@@ -4449,6 +4449,132 @@ describe("ContainerExecutor", () => {
     });
   });
 
+  describe("Gemini CLI runs", () => {
+    const GEMINI_IMAGE = `registry.example/gemini-worker@sha256:${"4".repeat(64)}`;
+    /**
+     * Starts one run (the overrides are its CodingRun snapshot) against the fake proxy and launcher,
+     * with all three providers configured; returns the session input, the job spec and the events.
+     */
+    const launchRun = async (overrides: Partial<ContainerRunSnapshot>) => {
+      const workerImage =
+        overrides.provider === "gemini-cli" ? GEMINI_IMAGE : overrides.provider === "claude-code" ? CLAUDE_IMAGE : null;
+      const created = await harness(
+        { workerImage, ...overrides },
+        IMAGE,
+        new InMemoryCodingRunObserver(),
+        { workerImage: CLAUDE_IMAGE, toolImage: CLAUDE_TOOL_IMAGE },
+        { geminiWorkerImage: GEMINI_IMAGE, geminiCredentialRef: "env:GEMINI_API_KEY" },
+      );
+      await created.executor.start("run-1");
+      return { created: created.sessions.lastInput!, spec: created.jobs.lastSpec!, events: created.observer.events };
+    };
+
+    it("creates an AI Studio session with the Gemini credential ref, the run's web tools and sub-agents", async () => {
+      const { created, spec } = await launchRun({
+        provider: "gemini-cli",
+        model: "google-ai-studio.gemini-4-neon",
+        webTools: "search",
+        subAgents: true,
+      });
+      expect(created).toMatchObject({
+        credentialRef: "env:GEMINI_API_KEY",
+        protocol: "gemini-generate-content",
+        allowedModels: ["google-ai-studio.gemini-4-neon"],
+        webTools: "search",
+        subAgents: true,
+      });
+      expect(created.terms?.entry).toMatchObject({
+        modelId: "google-ai-studio.gemini-4-neon",
+        provider: "google-ai-studio",
+      });
+      expect(spec).toMatchObject({
+        provider: "gemini-cli",
+        image: GEMINI_IMAGE,
+        subAgents: true,
+        webTools: "search",
+      });
+      expect(spec.commandTimeouts).toEqual({ defaultMs: 600_000, maxMs: 600_000 });
+      expect(spec.toolImage).toBeUndefined();
+    });
+
+    it("hands a Gemini run with web tools and sub-agents off exactly that, and asks the proxy for neither", async () => {
+      const { created, spec } = await launchRun({
+        provider: "gemini-cli",
+        model: "google-ai-studio.gemini-4-neon",
+        webTools: "off",
+        subAgents: false,
+      });
+      expect(created).not.toHaveProperty("webTools");
+      expect(created).not.toHaveProperty("subAgents");
+      expect(spec).toMatchObject({ subAgents: false, webTools: "off" });
+      // A snapshot from before the columns: both off.
+      const older = await launchRun({ provider: "gemini-cli", model: "google-ai-studio.gemini-4-neon" });
+      expect(older.spec).toMatchObject({ subAgents: false, webTools: "off" });
+    });
+
+    it("uses the proxy's Application Default Credentials for a Vertex model", async () => {
+      const { created } = await launchRun({ provider: "gemini-cli", model: "us.gemini-4-neon" });
+      expect(created.credentialRef).toBe("gcp:application-default");
+      expect(created.protocol).toBe("gemini-generate-content");
+    });
+
+    it("caps the Gemini command timeout at the run's timeout", async () => {
+      const { spec } = await launchRun({
+        provider: "gemini-cli",
+        model: "google-ai-studio.gemini-4-neon",
+        timeoutSec: 120,
+      });
+      expect(spec.commandTimeouts).toEqual({ defaultMs: 120_000, maxMs: 120_000 });
+    });
+
+    it("gives Claude Code runs sub-agents but never web tools, and Codex runs neither", async () => {
+      const claude = await launchRun({
+        provider: "claude-code",
+        model: "claude-sonnet-5",
+        webTools: "search",
+        subAgents: true,
+      });
+      expect(claude.created.subAgents).toBe(true);
+      expect(claude.created.webTools).toBeUndefined();
+      expect(claude.spec.subAgents).toBe(true);
+      expect(claude.spec.webTools).toBeUndefined();
+      const claudeOff = await launchRun({ provider: "claude-code", model: "claude-sonnet-5" });
+      expect(claudeOff.created).not.toHaveProperty("subAgents");
+      expect(claudeOff.spec.subAgents).toBe(false);
+      const codex = await launchRun({ provider: "codex", model: "gpt-5.6-sol", webTools: "search", subAgents: true });
+      expect(codex.created.subAgents).toBeUndefined();
+      expect(codex.created.webTools).toBeUndefined();
+      expect(codex.spec).not.toHaveProperty("subAgents");
+      expect(codex.spec).not.toHaveProperty("webTools");
+      expect(codex.spec.commandTimeouts).toBeUndefined();
+    });
+
+    it("refuses a Gemini run without a worker image instead of launching the Codex image", async () => {
+      const created = await harness(
+        { provider: "gemini-cli", model: "google-ai-studio.gemini-4-neon", workerImage: null },
+        IMAGE,
+        new InMemoryCodingRunObserver(),
+        undefined,
+        { geminiCredentialRef: "env:GEMINI_API_KEY" },
+      );
+      await created.executor.start("run-1");
+      expect(created.jobs.specs).toEqual([]);
+      expect((created.store.terminations[0] as { error: string }).error).toMatch(/^coding_failure_preflight:/);
+      expect(
+        logged.some((entry) => String(entry.payload.reason).includes("coding_provider_not_configured:gemini-cli")),
+      ).toBe(true);
+    });
+
+    it("reports the Gemini protocol on the terminal event", async () => {
+      const { events } = await launchRun({ provider: "gemini-cli", model: "google-ai-studio.gemini-4-neon" });
+      expect(events.find((event) => event.stage === "terminal")).toMatchObject({
+        outcome: "succeeded",
+        workerProvider: "gemini-cli",
+        proxyProtocol: "gemini-generate-content",
+      });
+    });
+  });
+
   it("passes the worker's summary, tests, and tag through to VCS finalization and the persisted result", async () => {
     const created = await harness();
     created.jobs.result.resultArtifact = JSON.stringify({

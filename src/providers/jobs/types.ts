@@ -5,6 +5,7 @@
  */
 
 import type { CodingProvider } from "../../coding/provider.js";
+import type { WebTools } from "../../coding/google-web-tools.js";
 
 export interface JobResourceLimits {
   cpus: number;
@@ -61,7 +62,7 @@ export interface JobSpec {
    */
   warm?: JobWarmStart;
   /** Omitted specs are legacy Codex jobs and retain the single-worker topology. */
-  provider?: "codex" | "claude-code";
+  provider?: CodingProvider;
   image: string;
   /** Required only for Claude's credential-free repository tool container. */
   toolImage?: string;
@@ -93,10 +94,18 @@ export interface JobSpec {
    */
   tunnelCaCert?: string;
   /**
-   * Claude Code only: run_command's default and longest per-command time limit, in ms, delivered to
-   * the tool runner in its setup (claude-tool-setup.ts). Already capped at timeoutSec (claudeCommandTimeouts).
+   * Claude Code (tool runner) and Gemini CLI: the per-command default and longest time limit, in ms,
+   * already capped at timeoutSec (cappedClaudeCommandTimeouts). Claude Code's tool runner gets both in
+   * its setup (claude-tool-setup.ts); Gemini CLI gets defaultMs as WARDBY_COMMAND_TIMEOUT_MS. Absent on Codex runs.
    */
   commandTimeouts?: { defaultMs: number; maxMs: number };
+  /**
+   * Claude Code and Gemini CLI: codingProfile.subAgents fixed at dispatch (CodingRun.subAgents); the
+   * launcher delivers it as WARDBY_SUB_AGENTS. Absent on Codex runs.
+   */
+  subAgents?: boolean;
+  /** Gemini CLI only: codingProfile.webTools fixed at dispatch (CodingRun.webTools); delivered as WARDBY_WEB_TOOLS. */
+  webTools?: WebTools;
   timeoutSec: number;
   limits: JobResourceLimits;
   labels: Record<string, string>;

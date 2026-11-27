@@ -42,6 +42,7 @@ import {
   CODING_PROVIDERS,
   codingProviderForModelProvider,
   codingProviderProtocol,
+  codingProviderTakesSubAgents,
   type CodingProvider,
 } from "../../coding/provider.js";
 import { CodingProfileSchema } from "../../coding/profile.js";
@@ -144,6 +145,7 @@ import { CODING_PROXY_ALIAS, CODING_PROXY_PORT, isImmutableDockerImage } from ".
 import { configuredRegistryAdapters } from "../../coding/registry/adapters.js";
 import { normalizeRegistryLockfiles } from "../../coding/registry/lockfiles.js";
 import { warningRefusals } from "../../coding/registry/report.js";
+import { VERTEX_CREDENTIAL_REF } from "../coding-proxy/gemini-upstream.js";
 import type { ProxyModelTerms, ProxyProtocol } from "../coding-proxy/types.js";
 import {
   hostBudgetSentence,
@@ -2020,8 +2022,9 @@ export interface ContainerExecutorOptions {
   /** Operator ceiling (MiB) on CodingRun.workspaceDiskMb; see coding_workspace_disk_exceeds_limit in jobSpec. */
   maxDiskMb: number;
   /**
-   * Claude Code runs' per-command time limits (CODING_BASH_DEFAULT_TIMEOUT_MS / CODING_BASH_MAX_TIMEOUT_MS),
-   * capped per run at its timeoutSec in jobSpec; DEFAULT_CLAUDE_COMMAND_TIMEOUT_MS for both when absent.
+   * Claude Code and Gemini CLI runs' per-command time limits (CODING_BASH_DEFAULT_TIMEOUT_MS /
+   * CODING_BASH_MAX_TIMEOUT_MS), capped per run at its timeoutSec in jobSpec; DEFAULT_CLAUDE_COMMAND_TIMEOUT_MS
+   * for both when absent. Gemini CLI takes the default only (it has no per-command maximum).
    */
   claudeCommandTimeouts?: ClaudeCommandTimeouts;
   /**
@@ -2477,7 +2480,7 @@ export class ContainerExecutor implements Executor {
         const tunnelHosts = (await this.options.tunnelHostPins?.(run.agentId)) ?? [];
         const session = await this.options.sessions.createSession({
           runId,
-          credentialRef: this.credentialRef(run.provider),
+          credentialRef: this.credentialRef(run),
           protocol: codingProviderProtocol(run.provider),
           allowedModels: [run.model],
           deadlineAt,
@@ -2493,6 +2496,13 @@ export class ContainerExecutor implements Executor {
           (run.claudeBareMode === false || run.workflowName) &&
           run.repoSkills !== false
             ? { skills: true }
+            : {}),
+          // Claude Code and Gemini CLI with sub-agents on: an Anthropic session then accepts the Agent tool,
+          // a Gemini one invoke_agent; Substrate bridges read it from the input answer. Never on Codex.
+          ...(codingProviderTakesSubAgents(run.provider) && run.subAgents === true ? { subAgents: true } : {}),
+          // Gemini only: the proxy refuses web tools on any other protocol at session creation.
+          ...(run.provider === "gemini-cli" && run.webTools && run.webTools !== "off"
+            ? { webTools: run.webTools }
             : {}),
         });
         spendEnabled = true;
@@ -3013,7 +3023,7 @@ export class ContainerExecutor implements Executor {
 
   /** The run's stored model terms; a run from before the catalog resolves them from the current catalog. */
   private modelTerms(run: ContainerRunSnapshot): ProxyModelTerms {
-    if (run.provider !== "codex" && run.provider !== "claude-code") throw new Error("coding_provider_unsupported");
+    if (!(CODING_PROVIDERS as readonly string[]).includes(run.provider)) throw new Error("coding_provider_unsupported");
     const stored = parseStoredEntry(run.pricingSnapshot);
     if (stored && run.pricingVersion) {
       if (stored.modelId !== run.model || codingProviderForModelProvider(stored.provider) !== run.provider) {
@@ -3021,7 +3031,7 @@ export class ContainerExecutor implements Executor {
       }
       return { version: run.pricingVersion, entry: stored };
     }
-    const entry = resolveCodingEntry(run.provider, run.model);
+    const entry = resolveCodingEntry(run.provider as CodingProvider, run.model);
     return { version: entry.priceVersion, entry: parseStoredEntry(entry)! };
   }
 
@@ -5137,13 +5147,23 @@ export class ContainerExecutor implements Executor {
     workspaces: RunWorkspaces | null,
     options: { mcpTools?: boolean; capacityProbe?: boolean } = {},
   ): JobSpec {
-    const provider = run.provider === "claude-code" ? "claude-code" : "codex";
+    // Anything but a known provider is a legacy Codex job (JobSpec.provider).
+    const provider: CodingProvider = (CODING_PROVIDERS as readonly string[]).includes(run.provider)
+      ? (run.provider as CodingProvider)
+      : "codex";
     if (provider === "claude-code" && (!run.workerImage || !this.options.claudeToolRunnerImage)) {
       throw new Error("coding_provider_not_configured:claude-code");
     }
-    // Runs keep the image they were dispatched with; one without it needs the deployment default.
-    const image = run.workerImage ?? this.options.workerImage;
-    if (!image) throw new Error("coding_provider_not_configured:codex");
+    // Runs keep the image they were dispatched with; one without it needs its provider's deployment
+    // default (Gemini CLI's own node image, Codex's CODING_WORKER_IMAGE), never another provider's.
+    const image =
+      run.workerImage ??
+      (provider === "gemini-cli"
+        ? this.options.geminiWorkerImage
+        : provider === "codex"
+          ? this.options.workerImage
+          : undefined);
+    if (!image) throw new Error(`coding_provider_not_configured:${provider}`);
     if (run.workspaceDiskMb && run.workspaceDiskMb > this.options.maxDiskMb) {
       throw new Error("coding_workspace_disk_exceeds_limit");
     }
@@ -5175,8 +5195,9 @@ export class ContainerExecutor implements Executor {
       // Only when the tunnel is on: every other run's spec stays exactly what it was.
       ...(this.options.tunnelPort ? { tunnelPort: this.options.tunnelPort } : {}),
       ...(this.options.tunnelPort && this.options.tunnelCaCert ? { tunnelCaCert: this.tunnelCaCert()! } : {}),
-      // Claude Code only: the tool runner's per-command limits, capped so no command outlives the run.
-      ...(provider === "claude-code"
+      // Claude Code's tool runner and Gemini CLI's shell: per-command limits, capped so no command
+      // outlives the run. Codex specs stay exactly what they were.
+      ...(provider === "claude-code" || provider === "gemini-cli"
         ? {
             commandTimeouts: cappedClaudeCommandTimeouts(
               this.options.claudeCommandTimeouts ?? {
@@ -5187,6 +5208,10 @@ export class ContainerExecutor implements Executor {
             ),
           }
         : {}),
+      // Claude Code and Gemini CLI: the launcher hands these to the agent as WARDBY_* run settings
+      // (WARDBY_SUB_AGENTS, WARDBY_WEB_TOOLS). Fixed at dispatch; a snapshot from before them is off.
+      ...(codingProviderTakesSubAgents(provider) ? { subAgents: run.subAgents === true } : {}),
+      ...(provider === "gemini-cli" ? { webTools: run.webTools ?? ("off" as const) } : {}),
       timeoutSec: run.timeoutSec,
       limits: { ...this.options.limits, ...(run.workspaceDiskMb ? { diskMb: run.workspaceDiskMb } : {}) },
       labels: {},
@@ -5204,10 +5229,27 @@ export class ContainerExecutor implements Executor {
     return typeof caCert === "function" ? caCert() : caCert;
   }
 
-  private credentialRef(provider: string): string {
-    if (provider === "codex") return this.options.credentialRef;
-    if (provider === "claude-code" && this.options.anthropicCredentialRef) return this.options.anthropicCredentialRef;
-    throw new Error("coding_provider_not_configured:claude-code");
+  /**
+   * The session's credential reference. Gemini CLI: Vertex models use the proxy's own Google identity
+   * (Application Default Credentials, VERTEX_CREDENTIAL_REF; the project is the proxy's CODING_VERTEX_PROJECT);
+   * AI Studio models the operator's key reference (CODING_GEMINI_CREDENTIAL_REF). A reference only: the
+   * value stays with the proxy and never reaches the job spec, a log or the run record.
+   */
+  private credentialRef(run: ContainerRunSnapshot): string {
+    if (run.provider === "codex") return this.options.credentialRef;
+    if (run.provider === "claude-code") {
+      if (this.options.anthropicCredentialRef) return this.options.anthropicCredentialRef;
+      throw new Error("coding_provider_not_configured:claude-code");
+    }
+    if (run.provider === "gemini-cli") {
+      // The run's own terms (stored at dispatch), not the live catalog; the proxy re-checks the pairing
+      // of backend and credential at session creation.
+      const backend = this.modelTerms(run).entry.provider;
+      if (backend === "vertex-gemini") return VERTEX_CREDENTIAL_REF;
+      if (backend === "google-ai-studio" && this.options.geminiCredentialRef) return this.options.geminiCredentialRef;
+      throw new Error("coding_provider_not_configured:gemini-cli");
+    }
+    throw new Error("coding_provider_unsupported");
   }
 
   private async writeInput(

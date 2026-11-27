@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { MAX_CODING_TASK_BYTES } from "../coding/protocol.js";
 import { BUILTIN_CODING_SERVICES } from "../coding/services/builtins.js";
 import { resolvedFromDefinition } from "../coding/services/catalog.js";
-import { SERVICE_INSTRUCTIONS_TOO_LARGE_SENTENCE } from "../coding/services/wording.js";
+import { geminiReservedVariableSentence, SERVICE_INSTRUCTIONS_TOO_LARGE_SENTENCE } from "../coding/services/wording.js";
 import type { Executor } from "../providers/executor/types.js";
 import { createPrismaClient } from "./db.js";
 import { resolveDeferredCodingRun } from "./deferred-coding.js";
@@ -342,6 +342,73 @@ describe.skipIf(!process.env.DATABASE_URL)("resolveDeferredCodingRun (database)"
         error: "coding_repositories_unsupported: this deployment cannot resolve extra repositories.",
       });
       expect((await codingRunOf(run.id)).workerImage).toBeNull();
+    });
+  });
+
+  describe("a Gemini CLI run whose service sets a Gemini-reserved variable", () => {
+    const geminiAgentId = `defcode-gemini-${suffix}`;
+    const serviceName = `collector-${suffix}`;
+
+    beforeAll(async () => {
+      // An admin-created service like the built-in postgres 16, whose testEnv names a variable the
+      // Gemini driver reserves for the CLI's own configuration.
+      const {
+        id: _id,
+        createdAt: _c,
+        updatedAt: _u,
+        ...postgres
+      } = await db.codingService.findUniqueOrThrow({
+        where: { name_version: { name: "postgres", version: "16" } },
+      });
+      await db.codingService.create({
+        data: {
+          ...(postgres as never),
+          name: serviceName,
+          builtin: false,
+          testEnv: { OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4318" },
+        },
+      });
+      await db.agent.create({
+        data: {
+          id: geminiAgentId,
+          name: geminiAgentId,
+          kind: "coding",
+          systemPrompt: "Run the tests first.",
+          model: "google-ai-studio.gemini-4-neon",
+          budgetUsd: 1,
+          codingProfile: {
+            create: {
+              provider: "gemini-cli",
+              repository: "openai/example",
+              protectedPaths: ["CODEOWNERS"],
+              services: [serviceName],
+            },
+          },
+        },
+      });
+    });
+    afterAll(async () => {
+      await db.run.deleteMany({ where: { agentId: geminiAgentId } });
+      await db.agent.deleteMany({ where: { id: geminiAgentId } });
+      await db.codingService.deleteMany({ where: { name: serviceName } });
+    });
+
+    it("refuses the run at start, as dispatch does, naming the service and the variable", async () => {
+      const run = await unresolvedRun("Add 20 jokes", null, geminiAgentId);
+      await db.codingRun.update({
+        where: { runId: run.id },
+        data: { provider: "gemini-cli", model: "google-ai-studio.gemini-4-neon" },
+      });
+      const { executor, spies } = fakeExecutor(`services:\n  ${serviceName}: "16"\n`);
+
+      await expect(resolveDeferredCodingRun({ db, executor, runId: run.id })).resolves.toBe(false);
+
+      expect(await runOf(run.id)).toMatchObject({
+        status: "refused",
+        error: `service_declaration_invalid: ${geminiReservedVariableSentence(serviceName, "OTEL_EXPORTER_OTLP_ENDPOINT")}`,
+      });
+      expect(spies.resolveCodingWorkerImage).not.toHaveBeenCalled();
+      expect(await codingRunOf(run.id)).toMatchObject({ workerImage: null, services: [] });
     });
   });
 
