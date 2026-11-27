@@ -1,6 +1,6 @@
 # Remote MCP servers for native and coding agents
 
-A native, Claude Code or Codex agent can call the tools of a remote MCP server. You register the
+A native, Claude Code, Codex or Gemini CLI agent can call the tools of a remote MCP server. You register the
 server once (its HTTPS URL plus your brokered secrets), Wardby saves the
 server's tool list, and you attach an allowlisted subset of those tools to
 an agent. A native agent sees each tool as `<server name>__<tool name>`; coding agents see
@@ -64,7 +64,7 @@ carry credentials: a username, password or fragment is refused.
 3. `attach_mcp_server` with the agent, the server and `allowedTools`: exact
    tool names from the saved list, at least one, no wildcards. Attaching
    replaces the agent's earlier allowlist and time limit for that server.
-   Native, Claude Code and Codex agents can attach a server (see [Coding agents](#coding-agents)).
+   Native, Claude Code, Codex and Gemini CLI agents can attach a server (see [Coding agents](#coding-agents)).
 
 The agent sees each tool as `<server name>__<tool name>`, with any character
 outside letters, digits, `_` and `-` changed to `_`; the result must be at
@@ -137,7 +137,7 @@ or `secret_reauth_required`, and only the owner can reconnect.
 
 ## Coding agents
 
-A Claude Code or Codex agent can use attached servers too. Attach them the same way, with
+A Claude Code, Codex or Gemini CLI agent can use attached servers too. Attach them the same way, with
 `attach_mcp_server`. The tools reach the run like this:
 
 1. The worker calls the coding proxy's `/mcp` route with a per-run MCP token (`rmt_…`, in the
@@ -155,22 +155,28 @@ deadline, and only its hash is stored.
 - **Claude Code agents** see each tool as `mcp__wardby_mcp__<server name>__<tool name>` and may use
   any allowed tool. The 64-character limit on `<server name>__<tool name>` is the same as for
   native agents; the prefix adds no other limit.
-- **Codex agents may use only tools the server marks `readOnlyHint: true`.** Wardby enforces this
-  when you attach (an allowlist with another tool is refused), when a run loads its tools (a tool
-  whose saved annotations no longer say read-only, for example after `refresh_mcp_server`, is left
-  out) and on every call. The reason is that repository code running in a Codex run can read the
-  run's MCP token, so only tools that don't change anything are safe to give it. `readOnlyHint` is
+- **Gemini CLI agents** see each tool as `mcp_wardby_mcp_<server name>__<tool name>`.
+- **Codex and Gemini CLI agents may use only tools the server marks `readOnlyHint: true`.** Both
+  run their commands next to the agent, in one container. Wardby enforces this when you attach (an
+  allowlist with another tool is refused: "Coding agents that run commands next to the agent
+  (Codex, Gemini CLI) can use only tools the server marks read-only (… isn't)."), when a run loads
+  its tools (a tool whose saved annotations no longer say read-only, for example after
+  `refresh_mcp_server`, is left out) and on every call. The reason is that repository code running
+  in such a run can read the run's MCP token, so only tools that don't change anything are safe to
+  give it. `readOnlyHint` is
   the server's own claim, which Wardby can't verify. The allowlist stays your control: allow only
   tools you trust to be read-only.
 
   A run follows the provider it was started with, even if the agent's provider changes before the
   run launches. A coding agent with no coding profile is treated as Codex when you attach.
 
-- **Switching an agent to Codex.** When `update_agent` makes an agent a Codex agent (changing
-  `codingProfile.provider` to `codex`, or making a native agent a coding agent, which uses Codex by
-  default) and some of its attached tools aren't marked read-only, the change still goes ahead and
-  the result's `warnings` names those tools: "These MCP tools aren't read-only and won't be
-  available to Codex runs: …". They stay attached but Codex runs don't get them. Detach them, or
+- **Switching an agent to Codex or Gemini CLI.** When `update_agent` makes an agent a Codex or
+  Gemini CLI agent (changing `codingProfile.provider` to `codex` or `gemini-cli` from
+  `claude-code`, or making a native agent a coding agent, which uses Codex by default) and some of
+  its attached tools aren't marked read-only, the change still goes ahead and the result's
+  `warnings` names those tools: "These MCP tools aren't read-only and won't be available to this
+  agent's runs (Codex and Gemini CLI run commands next to the agent, so they get read-only tools
+  only): …". They stay attached but those runs don't get them. Detach them, or
   re-attach the server with only read-only tools, to remove the warning's cause.
 - **Substrate.** MCP tools work on the Substrate launcher too; the token never enters the worker.
   See [MCP tools on Substrate](substrate-backend.md#mcp-tools).
@@ -245,11 +251,13 @@ tool over the same path as their MCP tools: worker → coding proxy `/mcp` → n
   `console.log` lines go to the gateway's log with the same values removed.
 - **Call limit.** Native tool calls count against `WARDBY_MCP_MAX_CALLS_PER_RUN` together with the
   run's MCP tool calls, and `stop_run` stops a call in flight.
-- **Codex.** Not yet supported. `attach_tool` refuses a Codex coding agent (or one with no coding
-  profile): "Native tools work only on Claude Code coding agents for now; Codex support is tracked
-  separately." A Codex run never gets native tools. When `update_agent` makes an agent a Codex
-  agent while tools are attached, the change goes ahead and the result's `warnings` says "These
-  native tools won't be available to Codex runs: …". Making an agent a Claude Code agent (from a
+- **Codex and Gemini CLI.** Not yet supported. `attach_tool` refuses a Codex or Gemini CLI coding
+  agent (or one with no coding profile): "Native tools work only on Claude Code coding agents for
+  now: a coding agent that runs its commands next to the agent (Codex, Gemini CLI) can't take them
+  yet." A Codex or Gemini CLI run never gets native tools. When `update_agent` makes an agent a
+  Codex or Gemini CLI agent while tools are attached, the change goes ahead and the result's
+  `warnings` says "These native tools won't be available to this agent's runs (Codex and Gemini CLI
+  can't take native tools yet): …". Making an agent a Claude Code agent (from a
   native agent, or from Codex) keeps its tools; when some of them can't be offered to Claude Code
   (see **Naming**), the change goes ahead and `warnings` names them: "These native tools won't be
   available to Claude Code runs (…): …".
@@ -313,8 +321,8 @@ offers OAuth sign-in works through an [OAuth secret](#oauth-only-servers).
 A server's results are untrusted input to the model, like any tool result. The
 allowlist is the control: attach only the tools an agent needs. A server's
 annotations (read-only, destructive and so on) are hints from the server, not
-something Wardby can verify. The one place Wardby acts on a hint is Codex coding
-agents, which may use only tools marked `readOnlyHint: true` (see
+something Wardby can verify. The one place Wardby acts on a hint is Codex and
+Gemini CLI coding agents, which may use only tools marked `readOnlyHint: true` (see
 [Coding agents](#coding-agents)).
 
 ## Sharing a server

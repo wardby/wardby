@@ -148,7 +148,8 @@ needs an admin again.
    those the ceiling allows at that moment (and `*` only with its recorded
    approval), and pins them on the run's proxy session, next to its tunnel token.
    An edit to the agent after that does not change the running run; the next run
-   gets the new list. Codex and Claude Code runs are handled the same way.
+   gets the new list. Codex, Claude Code and Gemini CLI runs are handled the
+   same way.
 2. The tunnel allows a target that is on the server list, or that matches one of
    the run's pinned entries. The proxy applies its own `CODING_TUNNEL_AGENT_HOSTS`
    too, so set it on both: an entry above the proxy's ceiling is ignored.
@@ -388,7 +389,14 @@ control plane has `CODING_TUNNEL_PORT` set. Every command the run starts gets:
   interception CA: a public certificate at `.cache/tunnel/ca.crt` in the run's
   workspace, with `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS` and `PIP_CERT` pointing at it
   (see [Setting it up](#setting-it-up)). The Claude Code tool runner and the Codex
-  worker are configured the same way.
+  and Gemini CLI workers are configured the same way.
+
+A Gemini CLI run's model calls never use the tunnel: the worker adds the
+proxy's own address to `NO_PROXY` for the CLI, so they go to the proxy's main
+port directly, while the commands the CLI runs get the tunnel variables as on
+Codex. The CLI's web tools (`webTools`) are not tunnel traffic either: Google
+runs the search or fetch itself, so a fetched host need not be on the tunnel
+allowlist, and the allowlist does not limit it.
 
 On Kubernetes the run's NetworkPolicy also admits the tunnel port on the proxy
 pods, in the same single rule that admits the proxy port. Nothing else is added.

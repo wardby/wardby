@@ -54,14 +54,19 @@ start`s it if it exists but is stopped, or leaves it alone if it's
    version `"3.12"`), the runtime image (`deploy/Dockerfile`, `runtime`
    target), and the Claude agent and tool-runner images
    (`src/claude-coding-worker/Dockerfile`, `src/claude-tool-runner/Dockerfile`
-   — used by agents whose provider is `"claude-code"`) to the registry, then
-   resolves each one's pulled-by-digest reference.
-6. Verifies the coding-worker, node-python coding-worker, and Claude worker
-   images have `tar`, `head`, and `test`, which the run pod's keeper uses to
-   seed and collect the workspace.
+   — used by agents whose provider is `"claude-code"`), and the Gemini CLI
+   worker images (`src/gemini-coding-worker/Dockerfile`, for the `node`
+   toolchain and the `node-python` toolchain on Python 3.12 — used by agents
+   whose provider is `"gemini-cli"`) to the registry, then resolves each one's
+   pulled-by-digest reference.
+6. Verifies the coding-worker, node-python coding-worker, Claude worker and
+   Gemini CLI worker images have `tar`, `head`, and `test`, which the run pod's
+   keeper uses to seed and collect the workspace.
 7. Applies the namespace, then creates or updates the proxy's
    `wardby-coding-proxy-env` Secret directly in the cluster from
-   `.env.local`'s `DATABASE_URL`, `OPENAI_API_KEY`, and `ANTHROPIC_API_KEY`.
+   `.env.local`'s `DATABASE_URL`, `OPENAI_API_KEY`, and `ANTHROPIC_API_KEY`,
+   plus `GEMINI_API_KEY` when it is set (Gemini CLI coding agents on Google AI
+   Studio; the kind setup does not wire Vertex AI).
    Each name is read out of `.env.local` on its own (the file is never
    `source`d, so nothing else in it is ever exported); the Secret's YAML —
    `data:` values base64-encoded with bash's own `printf` builtin, never an
@@ -98,6 +103,8 @@ CODING_CLAUDE_TOOL_RUNNER_IMAGE=localhost:5001/wardby-claude-tool-runner@sha256:
 CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12=localhost:5001/wardby-claude-tool-runner-node-python@sha256:...
 CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_13=localhost:5001/wardby-claude-tool-runner-node-python-3-13@sha256:...
 CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_14=localhost:5001/wardby-claude-tool-runner-node-python-3-14@sha256:...
+CODING_GEMINI_WORKER_IMAGE=localhost:5001/wardby-gemini-coding-worker@sha256:...
+CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12=localhost:5001/wardby-gemini-coding-worker-node-python@sha256:...
 KUBERNETES_ENFORCEMENT_EXEC_TIMEOUT_MS=60000
 ```
 
@@ -166,6 +173,8 @@ runs one. To actually see a coding agent do work against this cluster:
    CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12=localhost:5001/wardby-claude-tool-runner-node-python@sha256:...
    CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_13=localhost:5001/wardby-claude-tool-runner-node-python-3-13@sha256:...
    CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_14=localhost:5001/wardby-claude-tool-runner-node-python-3-14@sha256:...
+   CODING_GEMINI_WORKER_IMAGE=localhost:5001/wardby-gemini-coding-worker@sha256:...
+   CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12=localhost:5001/wardby-gemini-coding-worker-node-python@sha256:...
    KUBERNETES_ENFORCEMENT_EXEC_TIMEOUT_MS=60000
    ```
    `CODING_WORKER_IMAGE_NODE_PYTHON_3_12`, `_3_13` and `_3_14` are only needed if the agent you
@@ -174,6 +183,10 @@ runs one. To actually see a coding agent do work against this cluster:
    `CODING_CLAUDE_TOOL_RUNNER_IMAGE` are only needed to trigger an agent whose
    provider is `claude-code`, and `CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12`
    only for a `claude-code` agent on the `node-python` toolchain.
+   `CODING_GEMINI_WORKER_IMAGE` is only needed for an agent whose provider is
+   `gemini-cli`, and `CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12` only for a
+   `gemini-cli` agent on the `node-python` toolchain at Python 3.12 (the kind
+   setup builds no Gemini CLI image for 3.13 or 3.14).
 3. **coding agents can't be started with `wardby run`.** The CLI's `run`
    command refuses `kind: "coding"` agents on purpose — a coding run needs a
    repository, a base ref, and (for Task overrides) resource-sharing checks

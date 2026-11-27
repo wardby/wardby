@@ -36,7 +36,9 @@ The chart runs on infrastructure you provide. Before installing, have:
   sandbox turns (`codingWorker`, `codingWorkerNodePython`, `codingWorkerNodePython313`,
   `codingWorkerNodePython314`, `claudeCodingWorker`, `claudeToolRunner`,
   `claudeToolRunnerNodePython`, `claudeToolRunnerNodePython313`,
-  `claudeToolRunnerNodePython314`, `nativeWorker`) run only by
+  `claudeToolRunnerNodePython314`, `geminiCodingWorker`,
+  `geminiCodingWorkerNodePython`, `geminiCodingWorkerNodePython313`,
+  `geminiCodingWorkerNodePython314`, `nativeWorker`) run only by
   digest, so each needs `image.<name>.digest`; the chart refuses to render
   without one. Set an optional worker's `repository` to `""` to leave it
   unconfigured.
@@ -49,7 +51,8 @@ The chart runs on infrastructure you provide. Before installing, have:
   | Coding proxy   | `wardby-coding-proxy-env` (`codingProxy.envFromSecret`)     | model provider keys, registry credentials                                                                                                                         |
   | Native gateway | `wardby-native-gateway-env` (`nativeGateway.envFromSecret`) | `SECRET_APP_KEY`, model provider keys, GitHub App ID and private key                                                                                              |
 
-  `wardby-jira-env` and `wardby-slack-env` are loaded too when they exist. To
+  `wardby-jira-env` and `wardby-slack-env` are loaded too when they exist, and
+  `wardby-gemini-env` (see [Models and budgets](#models-and-budgets)). To
   load secrets another way (one Secret per key, for example), set
   `envFromSecret: ""` and list them under `extraEnv` as `secretKeyRef`
   entries. Never put a secret value in a values file.
@@ -75,6 +78,10 @@ image:
   claudeToolRunnerNodePython: { digest: "sha256:..." } # Python 3.12
   claudeToolRunnerNodePython313: { digest: "sha256:..." }
   claudeToolRunnerNodePython314: { digest: "sha256:..." }
+  geminiCodingWorker: { digest: "sha256:..." }
+  geminiCodingWorkerNodePython: { digest: "sha256:..." } # Python 3.12
+  geminiCodingWorkerNodePython313: { digest: "sha256:..." }
+  geminiCodingWorkerNodePython314: { digest: "sha256:..." }
   nativeWorker: { digest: "sha256:..." }
 
 database:
@@ -116,11 +123,17 @@ workload's Secret as `DATABASE_URL`, with `database.urls.<workload>` left empty.
 Model provider keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) come from the
 workload Secrets, or from one shared Secret named in `models.providerSecret`.
 To use Google Gemini models, put `GEMINI_API_KEY` in a separate Secret named
-`wardby-gemini-env` (loaded by `controlPlane.extraEnvFrom` and
-`nativeGateway.extraEnvFrom`), not in `models.providerSecret`, which also
-reaches the coding proxy. For Vertex AI, set `models.vertexProject` and give the
-server's service account `roles/aiplatform.user`; see
-[Google Gemini](models.md#google-gemini).
+`wardby-gemini-env`, not in `models.providerSecret`, which also reaches the
+migration Job. `wardby-gemini-env` is loaded by `controlPlane.extraEnvFrom`,
+`nativeGateway.extraEnvFrom` and `codingProxy.extraEnvFrom`; the coding proxy
+reads it for Gemini CLI coding agents on Google AI Studio. Setting one of those
+`extraEnvFrom` lists replaces the chart's default list rather than adding to
+it, so keep the `wardby-gemini-env` entry (with `optional: true`) in any list
+you set. For Vertex AI, set `models.vertexProject`, which sets `VERTEX_PROJECT`
+on the control plane and native gateway and `CODING_VERTEX_PROJECT` on the
+coding proxy, and give each of their service accounts `roles/aiplatform.user`;
+see [Google Gemini](models.md#google-gemini) and
+[Gemini CLI agents](coding-agent-setup.md#gemini-cli-agents).
 Agent budgets and the model catalog live in the database and are managed with
 the MCP tools, not the chart; see [Models and pricing](models.md).
 

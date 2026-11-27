@@ -98,7 +98,7 @@ const PROVIDER_KEYS: Record<CodingProvider, "OPENAI_API_KEY" | "ANTHROPIC_API_KE
   codex: "OPENAI_API_KEY",
   "claude-code": "ANTHROPIC_API_KEY",
   // Google AI Studio only: Vertex needs Application Default Credentials on the coding proxy, which the
-  // quickstart does not set up (docs/coding-agent-setup.md).
+  // quickstart does not set up (docs/coding-agent-setup.md#gemini-cli-agents).
   "gemini-cli": "GEMINI_API_KEY",
 };
 

@@ -9,8 +9,8 @@ fresh, empty instance, and the run's sandbox and network policy do not change.
 Services work on the Kubernetes job launcher (`JOB_LAUNCHER=kubernetes`,
 running Kubernetes 1.29 or later, which its native sidecars need), on the
 Docker job launcher (`JOB_LAUNCHER=docker`) and on the experimental Substrate
-job launcher (`JOB_LAUNCHER=substrate`), for Codex and Claude Code agents on
-all three; see [coding-worker-isolation.md](coding-worker-isolation.md) and
+job launcher (`JOB_LAUNCHER=substrate`), for Codex, Gemini CLI and Claude
+Code agents on all three; see [coding-worker-isolation.md](coding-worker-isolation.md) and
 [On the Substrate job launcher](#on-the-substrate-job-launcher). A run
 whose agent allows at least one service is refused if its repository declares
 one and the deployment can't start services (for example
@@ -60,7 +60,7 @@ committed `.wardby/services.yaml` at the base ref, never from the working tree.
 On the experimental Substrate launcher (see
 [substrate-backend.md](substrate-backend.md#coding-services)), each service is
 a container in the run's workspace actor: the tool actor for Claude Code, or
-the Codex actor. The agent's shells reach it on `127.0.0.1` and receive the
+the run's one actor for Codex and Gemini CLI. The agent's shells reach it on `127.0.0.1` and receive the
 same variables as on the other launchers.
 
 - **Image and command.** The container runs the entry's `substrateImage` when
@@ -196,12 +196,12 @@ An entry has:
 
 ### Where each kind runs
 
-| Kind        | Job launchers                            | Coding agents      |
-| ----------- | ---------------------------------------- | ------------------ |
-| `sidecar`   | Kubernetes, Docker, Substrate            | Codex, Claude Code |
-| `toolchain` | Kubernetes, Docker                       | Claude Code        |
-| `docker`    | Kubernetes with the gVisor runtime class | Codex, Claude Code |
-| `setup`     | Kubernetes, Docker                       | Codex, Claude Code |
+| Kind        | Job launchers                            | Coding agents                  |
+| ----------- | ---------------------------------------- | ------------------------------ |
+| `sidecar`   | Kubernetes, Docker, Substrate            | Codex, Gemini CLI, Claude Code |
+| `toolchain` | Kubernetes, Docker                       | Claude Code                    |
+| `docker`    | Kubernetes with the gVisor runtime class | Codex, Gemini CLI, Claude Code |
+| `setup`     | Kubernetes, Docker                       | Codex, Gemini CLI, Claude Code |
 
 A run may declare a toolchain and a `docker` service together (on
 Kubernetes with gVisor, for a Claude Code agent). Docker then works from the
@@ -573,8 +573,9 @@ every command the agent runs is sent there. Reading and editing files,
 collection and the pull request work as before.
 
 Toolchains work for **Claude Code agents on the Kubernetes and Docker job
-launchers**. On the Substrate launcher, and for Codex agents, dispatch refuses
-a run that declares one (see "Errors"). A toolchain is not the same thing as
+launchers**. On the Substrate launcher, and for any coding agent that runs its
+commands next to the agent (Codex, Gemini CLI), dispatch refuses a run that
+declares one (see "Errors"). A toolchain is not the same thing as
 `codingProfile.toolchain` (`node` or `node-python`), which picks Wardby's own
 standard image.
 
@@ -700,7 +701,7 @@ service is ready and before the agent starts, from the run's own checkout, and
 fails before the agent starts if the job fails.
 
 Setup jobs work on the **Kubernetes and Docker job launchers**, for Claude
-Code and Codex agents. On the Substrate launcher, dispatch refuses a run that
+Code, Codex and Gemini CLI agents. On the Substrate launcher, dispatch refuses a run that
 declares one (see "Errors").
 
 ### Register a setup job
@@ -801,26 +802,42 @@ Protected-path entries also accept a leading `!` for your own exceptions:
 
 ## Errors
 
-| Problem                                         | When     | Run                                        | What the requester sees                                                                                                                                                               |
-| ----------------------------------------------- | -------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `services.yaml` is invalid                      | Dispatch | refused, `service_declaration_invalid`     | "`.wardby/services.yaml` is invalid: <line and reason>."                                                                                                                              |
-| The file couldn't be read                       | Dispatch | refused, `service_declaration_unavailable` | "wardby couldn't read `.wardby/services.yaml` from the base branch, so the run was not started. Try again."                                                                           |
-| A name and version the catalog doesn't have     | Dispatch | refused, `service_unknown`                 | "This repository asks for `<name> <version>`, which wardby's service catalog doesn't have."                                                                                           |
-| A service the agent isn't allowed               | Dispatch | refused, `service_not_allowed`             | "This repository asks for `<name>`, which this agent isn't allowed to use. An admin or the agent's owner can allow it."                                                               |
-| Services on a deployment that can't start them  | Dispatch | refused, `service_launcher_unsupported`    | "This repository asks for services, which this wardby deployment can't start: services need the Kubernetes, Docker or Substrate job launcher."                                        |
-| A service this launcher can't start             | Dispatch | refused, `service_launcher_unsupported`    | "This repository asks for `<name>`, which this wardby deployment can't start: <reason>." (Substrate; reasons below)                                                                   |
-| Setup jobs on the Substrate launcher            | Dispatch | refused, `service_launcher_unsupported`    | "This repository asks for the setup job `<name>`, which this wardby deployment can't start: setup jobs are not supported on this launcher yet."                                       |
-| A setup job's `waitFor` service isn't declared  | Dispatch | refused, `service_declaration_invalid`     | "`.wardby/services.yaml` is invalid: `<job>` needs `<service>`; declare it under `services:`."                                                                                        |
-| A setup job failed                              | Launch   | failed, category `service_setup`           | "The `<name>` setup job failed, so the run didn't start."                                                                                                                             |
-| A toolchain on the Substrate launcher           | Dispatch | refused, `service_launcher_unsupported`    | "This repository asks for the toolchain `<name>`, which this wardby deployment can't start: toolchains are not supported on this launcher yet."                                       |
-| A toolchain for a Codex agent                   | Dispatch | refused, `service_launcher_unsupported`    | "This repository asks for the toolchain `<name>`, which this agent can't use: toolchains are not supported for Codex agents yet."                                                     |
-| An entry under the wrong key in `services.yaml` | Dispatch | refused, `service_declaration_invalid`     | "`.wardby/services.yaml` is invalid: `<name>` is a toolchain; declare it under `toolchain:`." (or the reverse for a service)                                                          |
-| A `docker` service where it can't start         | Dispatch | refused, `service_kind_unsupported`        | "This repository asks for `<name>`, which this wardby deployment can't start: Docker services need the Kubernetes job launcher with the gVisor runtime class."                        |
-| Two `docker` services in one run                | Dispatch | refused, `service_declaration_invalid`     | "`.wardby/services.yaml` is invalid: it names more than one Docker service, and a run can have only one."                                                                             |
-| A service never became ready                    | Launch   | failed, category `service_unready`         | "The `<name>` service didn't become ready, so the run couldn't start."                                                                                                                |
-| The run's changes touched a protected path      | Collect  | failed, category `protected_path`          | "its changes include `<path>`, which this agent may not edit, so none of its changes were kept. Ask again without changing that file, or have the repository owner make that change." |
+| Problem                                             | When     | Run                                        | What the requester sees                                                                                                                                                                                                          |
+| --------------------------------------------------- | -------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services.yaml` is invalid                          | Dispatch | refused, `service_declaration_invalid`     | "`.wardby/services.yaml` is invalid: <line and reason>."                                                                                                                                                                         |
+| The file couldn't be read                           | Dispatch | refused, `service_declaration_unavailable` | "wardby couldn't read `.wardby/services.yaml` from the base branch, so the run was not started. Try again."                                                                                                                      |
+| A name and version the catalog doesn't have         | Dispatch | refused, `service_unknown`                 | "This repository asks for `<name> <version>`, which wardby's service catalog doesn't have."                                                                                                                                      |
+| A service the agent isn't allowed                   | Dispatch | refused, `service_not_allowed`             | "This repository asks for `<name>`, which this agent isn't allowed to use. An admin or the agent's owner can allow it."                                                                                                          |
+| Services on a deployment that can't start them      | Dispatch | refused, `service_launcher_unsupported`    | "This repository asks for services, which this wardby deployment can't start: services need the Kubernetes, Docker or Substrate job launcher."                                                                                   |
+| A service this launcher can't start                 | Dispatch | refused, `service_launcher_unsupported`    | "This repository asks for `<name>`, which this wardby deployment can't start: <reason>." (Substrate; reasons below)                                                                                                              |
+| Setup jobs on the Substrate launcher                | Dispatch | refused, `service_launcher_unsupported`    | "This repository asks for the setup job `<name>`, which this wardby deployment can't start: setup jobs are not supported on this launcher yet."                                                                                  |
+| A setup job's `waitFor` service isn't declared      | Dispatch | refused, `service_declaration_invalid`     | "`.wardby/services.yaml` is invalid: `<job>` needs `<service>`; declare it under `services:`."                                                                                                                                   |
+| A setup job failed                                  | Launch   | failed, category `service_setup`           | "The `<name>` setup job failed, so the run didn't start."                                                                                                                                                                        |
+| A toolchain on the Substrate launcher               | Dispatch | refused, `service_launcher_unsupported`    | "This repository asks for the toolchain `<name>`, which this wardby deployment can't start: toolchains are not supported on this launcher yet."                                                                                  |
+| A toolchain for a Codex or Gemini CLI agent         | Dispatch | refused, `service_launcher_unsupported`    | "This repository asks for the toolchain `<name>`, which this agent can't use: toolchains need a coding agent with a separate tool runner (Claude Code), and this agent runs its commands next to the agent (Codex, Gemini CLI)." |
+| A service sets a variable a Gemini CLI run reserves | Dispatch | refused, `service_declaration_invalid`     | "The service `<name>` sets `<variable>` in testEnv, which a Gemini CLI agent's runs reserve for the CLI's own configuration. Remove it from .wardby/services.yaml, or use a Codex or Claude Code agent for this repository."     |
+| An entry under the wrong key in `services.yaml`     | Dispatch | refused, `service_declaration_invalid`     | "`.wardby/services.yaml` is invalid: `<name>` is a toolchain; declare it under `toolchain:`." (or the reverse for a service)                                                                                                     |
+| A `docker` service where it can't start             | Dispatch | refused, `service_kind_unsupported`        | "This repository asks for `<name>`, which this wardby deployment can't start: Docker services need the Kubernetes job launcher with the gVisor runtime class."                                                                   |
+| Two `docker` services in one run                    | Dispatch | refused, `service_declaration_invalid`     | "`.wardby/services.yaml` is invalid: it names more than one Docker service, and a run can have only one."                                                                                                                        |
+| A service never became ready                        | Launch   | failed, category `service_unready`         | "The `<name>` service didn't become ready, so the run couldn't start."                                                                                                                                                           |
+| The run's changes touched a protected path          | Collect  | failed, category `protected_path`          | "its changes include `<path>`, which this agent may not edit, so none of its changes were kept. Ask again without changing that file, or have the repository owner make that change."                                            |
 
 For a coding sub-agent of a sandboxed run, these refusals appear when the run starts instead of at dispatch, and the parent's delegation call receives the result.
+
+A Gemini CLI run reserves the variables its worker sets or blanks for the CLI
+itself, so a service's `testEnv` value for one of them would never reach the
+agent's shells; dispatch refuses the run instead. The reserved names are any
+name starting `GEMINI_CLI_` or `GEMINI_TELEMETRY_`, and `GEMINI_API_KEY`,
+`GEMINI_API_KEY_AUTH_MECHANISM`, `GEMINI_CONTEXT_TRACE_DIR`,
+`GEMINI_DEBUG_LOG_FILE`, `GEMINI_EXP`, `GEMINI_MODEL`, `GEMINI_RESTRICTED_MODE`,
+`GEMINI_SANDBOX`, `GEMINI_SYSTEM_MD`, `GEMINI_WRITE_SYSTEM_MD`,
+`GOOGLE_API_KEY`, `GOOGLE_GEMINI_BASE_URL`, `GOOGLE_GENAI_API_VERSION`,
+`GOOGLE_GENAI_USE_GCA`, `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_VERTEX_BASE_URL`,
+`IS_BINARY`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` and
+`OTEL_SDK_DISABLED`; on a Vertex AI model, `GOOGLE_CLOUD_LOCATION` too.
+(`WARDBY_` names are refused for every provider, above.) The refusal names the
+first reserved variable in name order. Codex and Claude Code runs of the same
+repository are unaffected.
 
 On the Substrate launcher, `<reason>` is one of:
 

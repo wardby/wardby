@@ -145,9 +145,9 @@ An image pulled from one registry and pushed to another has a digest for each,
 in no promised order, so pick the one in your registry as above rather than the
 first. The same applies to an image you built once and pushed to two registries.
 
-Releases also publish `wardby-coding-worker`, `wardby-claude-coding-worker` and
-`wardby-claude-tool-runner` under the same prefix, for deployments that run
-coding agents. The migration image is not published; build it as above.
+Releases also publish `wardby-coding-worker`, `wardby-claude-coding-worker`,
+`wardby-claude-tool-runner` and `wardby-gemini-coding-worker` under the same
+prefix, for deployments that run coding agents. The migration image is not published; build it as above.
 
 Use the first digest as `container_image` and the second as
 `migration_image` in your `terraform.tfvars` (not mutable tags — consistent

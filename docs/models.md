@@ -176,8 +176,9 @@ redeploy before pointing Claude Code agents at the new model.
 
 ## Google Gemini
 
-Native agents can run Gemini 4 models through two providers. Coding agents
-cannot use Gemini models.
+Native agents can run Gemini 4 models through two providers. Coding agents run
+Gemini models with the Gemini CLI provider (see
+[Gemini CLI agents](coding-agent-setup.md#gemini-cli-agents)).
 
 | Provider                                  | Credentials                                                                                                   | Model ids                                                                                                                               |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -220,19 +221,25 @@ the project is out of prepaid credit.
 Where each deployment target takes the credentials:
 
 - GKE (`deploy/gke`): put `GEMINI_API_KEY` in `.env.local` before running
-  `up.sh` (seeded as the optional Secret Manager entry `gemini-api-key`), and/or
-  set `vertex_ai_enabled = true` in `terraform.tfvars`.
+  `up.sh` (seeded as the optional Secret Manager entry `gemini-api-key`, and
+  read by the control plane, the native gateway and the coding proxy), and/or
+  set `vertex_ai_enabled = true` in `terraform.tfvars`, which also grants the
+  coding proxy's service account `roles/aiplatform.user` and sets
+  `CODING_VERTEX_PROJECT` on the proxy.
 - Helm: put `GEMINI_API_KEY` in a Secret named `wardby-gemini-env`, loaded by
-  `controlPlane.extraEnvFrom` and `nativeGateway.extraEnvFrom`; set
-  `models.vertexProject` for Vertex. Do not put it in `models.providerSecret`,
-  which also reaches the coding proxy.
+  `controlPlane.extraEnvFrom`, `nativeGateway.extraEnvFrom` and
+  `codingProxy.extraEnvFrom` (the coding proxy reads it for Gemini CLI coding
+  agents); set `models.vertexProject` for Vertex, which also sets
+  `CODING_VERTEX_PROJECT` on the coding proxy. Do not put it in
+  `models.providerSecret`, which also reaches the migration Job.
 - Google Cloud Run (`deploy/gcp`): set `gemini_api_key_value`, and/or set
   `vertex_ai_enabled = true` in `terraform.tfvars`. That enables the Vertex AI
   API, grants the Cloud Run service's service account `roles/aiplatform.user`,
   and sets `VERTEX_PROJECT` on the service.
 - Local kind cluster (`deploy/kind-coding`): only `GEMINI_API_KEY` (AI Studio)
-  is wired, from `.env.local`. Vertex needs Google Cloud credentials in the
-  control plane and the native gateway, which the kind setup does not provide.
+  is wired, from `.env.local`, for native agents and Gemini CLI coding agents
+  alike. Vertex needs Google Cloud credentials in the control plane, the native
+  gateway and the coding proxy, which the kind setup does not provide.
 
 ## Disabling and resetting
 

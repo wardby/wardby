@@ -7,8 +7,9 @@ wardby's published **driver base image** and point your agent's
 `workerImageRef` at it, instead of waiting for wardby to hand-author a new
 `Dockerfile.<toolchain>`.
 
-The driver image is for Codex agents. A Claude Code agent's image starts from a
-different base; see [Codex and Claude Code](#codex-and-claude-code).
+The driver image is for Codex agents. Gemini CLI and Claude Code agents' images
+start from other bases; see
+[Codex, Gemini CLI and Claude Code](#codex-gemini-cli-and-claude-code).
 
 ## The driver image
 
@@ -132,24 +133,36 @@ point one at an arbitrary image without the step-up scope. The scope alone
 isn't enough: the caller must also hold the admin role (see
 [roles and privileged operations](security-deployment.md#roles-and-privileged-operations)).
 
-## Codex and Claude Code
+## Codex, Gemini CLI and Claude Code
 
-A Codex agent runs in one container, and its commands run there too. A Claude
-Code agent uses two containers: one runs Claude Code and holds its API key; the
-other runs the agent's commands and has your repository. `workerImageRef` always
-replaces the container that runs commands.
+A Codex or Gemini CLI agent runs in one container, and its commands run there
+too. A Claude Code agent uses two containers: one runs Claude Code and holds its
+API key; the other runs the agent's commands and has your repository.
+`workerImageRef` always replaces the container that runs commands.
 
-|                                     | Codex agent                                                       | Claude Code agent                                                                                               |
-| ----------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| What `workerImageRef` replaces      | the agent's only container                                        | the container that runs commands                                                                                |
-| Build your image `FROM`             | [the coding-worker driver image](#the-driver-image) (`driver-vN`) | the `wardby-claude-tool-runner` image from the same wardby release (or `wardby-claude-tool-runner-node-python`) |
-| Rebuild when                        | the driver image changes                                          | you upgrade wardby                                                                                              |
-| Claude Code itself runs on          | —                                                                 | wardby's standard image, never yours                                                                            |
-| On the Substrate launcher, also add | the bridge layer from `wardby-substrate-codex`                    | the bridge layer from `wardby-substrate-tool`, or build `FROM` `wardby-substrate-tool`                          |
+|                                     | Codex agent                                                       | Gemini CLI agent                                                                                                    | Claude Code agent                                                                                               |
+| ----------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| What `workerImageRef` replaces      | the agent's only container                                        | the agent's only container                                                                                          | the container that runs commands                                                                                |
+| Build your image `FROM`             | [the coding-worker driver image](#the-driver-image) (`driver-vN`) | the `wardby-gemini-coding-worker` image from the same wardby release (or `wardby-gemini-coding-worker-node-python`) | the `wardby-claude-tool-runner` image from the same wardby release (or `wardby-claude-tool-runner-node-python`) |
+| Rebuild when                        | the driver image changes                                          | you upgrade wardby                                                                                                  | you upgrade wardby                                                                                              |
+| Claude Code itself runs on          | —                                                                 | —                                                                                                                   | wardby's standard image, never yours                                                                            |
+| On the Substrate launcher, also add | the bridge layer from `wardby-substrate-codex`                    | the bridge, built with `src/substrate-bridge/Dockerfile.gemini`                                                     | the bridge layer from `wardby-substrate-tool`, or build `FROM` `wardby-substrate-tool`                          |
 
-The driver image sections above are for Codex. The subsections below are for
-Claude Code. In them, "tool runner" means the container that runs a Claude Code
-agent's commands.
+The driver image sections above are for Codex. The next subsection is for
+Gemini CLI, and the ones after it are for Claude Code. In those, "tool runner"
+means the container that runs a Claude Code agent's commands.
+
+### Build a custom image for a Gemini CLI agent
+
+Build `FROM` this release's `wardby-gemini-coding-worker` image (or
+`wardby-gemini-coding-worker-node-python`), add your languages and tools as
+root, and end with `USER 10001:10001`. Keep `/etc/gemini-cli` (its files, owner
+and modes) and the installed Gemini CLI unchanged: the worker checks both at
+every start and refuses the run with `worker_agent_cli_incompatible` otherwise.
+Rebuild the image from each new release's image. On the Substrate launcher,
+build `src/substrate-bridge/Dockerfile.gemini` with `--build-arg BASE=` your
+image (build context the repository root, after `npm run build`; see
+[Custom images](substrate-backend.md#custom-images)).
 
 ### Build a custom image for a Claude Code agent
 

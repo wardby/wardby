@@ -8,8 +8,9 @@
 
 The Substrate backend runs each Claude Code coding run as two actors on
 [Agent Substrate](https://github.com/agent-substrate) (version 1.0 or later), a
-Kubernetes add-on that runs sandboxed actors under gVisor. A Codex coding run
-is a single actor instead (see [Codex runs](#codex-runs)).
+Kubernetes add-on that runs sandboxed actors under gVisor. A Codex or Gemini
+CLI coding run is a single actor instead (see [Codex runs](#codex-runs) and
+[Gemini CLI runs](#gemini-cli-runs)).
 
 - the **agent actor** runs the Claude Code worker;
 - the **tool actor** runs the credential-free tool runner (the commands and the
@@ -101,17 +102,20 @@ Docker and Kubernetes ones.
 ### Images
 
 Releases publish the bridge images to the GitHub Container Registry, each built
-on that release's Claude Code worker or tool-runner image. The digest-pinned
+on that release's Claude Code worker, tool-runner, Codex worker or Gemini CLI
+worker image. The digest-pinned
 reference for the installed version is listed in `dist/quickstart-images.json`
 inside the npm package; use each one as-is:
 
-| Variable                                           | Key in `dist/quickstart-images.json` | Image                                |
-| -------------------------------------------------- | ------------------------------------ | ------------------------------------ |
-| `CODING_CLAUDE_WORKER_IMAGE`                       | `substrateAgent`                     | `wardby-substrate-agent`             |
-| `CODING_CLAUDE_TOOL_RUNNER_IMAGE`                  | `substrateTool`                      | `wardby-substrate-tool`              |
-| `CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12` | `substrateToolNodePython`            | `wardby-substrate-tool-node-python`  |
-| `CODING_WORKER_IMAGE`                              | `substrateCodex`                     | `wardby-substrate-codex`             |
-| `CODING_WORKER_IMAGE_NODE_PYTHON_3_12`             | `substrateCodexNodePython`           | `wardby-substrate-codex-node-python` |
+| Variable                                           | Key in `dist/quickstart-images.json` | Image                                 |
+| -------------------------------------------------- | ------------------------------------ | ------------------------------------- |
+| `CODING_CLAUDE_WORKER_IMAGE`                       | `substrateAgent`                     | `wardby-substrate-agent`              |
+| `CODING_CLAUDE_TOOL_RUNNER_IMAGE`                  | `substrateTool`                      | `wardby-substrate-tool`               |
+| `CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12` | `substrateToolNodePython`            | `wardby-substrate-tool-node-python`   |
+| `CODING_WORKER_IMAGE`                              | `substrateCodex`                     | `wardby-substrate-codex`              |
+| `CODING_WORKER_IMAGE_NODE_PYTHON_3_12`             | `substrateCodexNodePython`           | `wardby-substrate-codex-node-python`  |
+| `CODING_GEMINI_WORKER_IMAGE`                       | `substrateGemini`                    | `wardby-substrate-gemini`             |
+| `CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12`      | `substrateGeminiNodePython`          | `wardby-substrate-gemini-node-python` |
 
 ```dotenv
 CODING_CLAUDE_WORKER_IMAGE=ghcr.io/your-org/wardby-substrate-agent@sha256:replace-with-digest
@@ -128,7 +132,10 @@ Claude Code worker image and `src/substrate-bridge/Dockerfile.tool` on each
 tool-runner image (`--build-arg BASE=<repo>@sha256:<digest>`, build context the
 repository root, after `npm run build`). For Codex, build
 `src/substrate-bridge/Dockerfile.codex` on the Codex worker image the same way
-(`docker build -f src/substrate-bridge/Dockerfile.codex --build-arg BASE=<worker>@sha256:… .`).
+(`docker build -f src/substrate-bridge/Dockerfile.codex --build-arg BASE=<worker>@sha256:… .`),
+and for Gemini CLI build `src/substrate-bridge/Dockerfile.gemini` on the Gemini
+CLI worker image (`npm run substrate:gemini:local` does it for the local
+`wardby-gemini-coding-worker:local` image).
 Push them to a registry the cluster
 can pull from, and pin the resulting digests. For an agent's custom image
 (`workerImageRef`), see [Custom images](#custom-images).
@@ -193,6 +200,8 @@ must arrive within ten minutes of being authenticated.
 - Codex coding runs, with the same features: the package registry, run steps,
   stop, run deadlines, the budget stop, `codingProfile.gitHistory` runs and
   capacity requeue. See [Codex runs](#codex-runs).
+- Gemini CLI coding runs, with the same features as Codex runs, plus turn
+  limits, sub-agents and web tools. See [Gemini CLI runs](#gemini-cli-runs).
 - Plan documents (`codingProfile.planDocument`, `buildFromPlan`): input plan
   files travel in the run input, and the bridge uploads the worker's
   `plan-files.json` before the result, up to the protocol's plan limit (no
@@ -200,15 +209,15 @@ must arrive within ten minutes of being authenticated.
   planner run on it stores no plan (`planFilesStatus` `plan_files_missing`):
   use the bridge images from the same release as the proxy.
 - `codingProfile.gitHistory` runs (see [Git history](#git-history)).
-- Coding runs with remote MCP tools, for Claude Code and Codex (see
+- Coding runs with remote MCP tools, for all three providers (see
   [MCP tools](#mcp-tools)).
-- Coding runs with extra repositories, for Claude Code and Codex (see
+- Coding runs with extra repositories, for all three providers (see
   [Extra repositories](#extra-repositories)).
 - Coding runs with the dependency cache (`codingProfile.dependencyCache`), for
-  Claude Code and Codex (see [Dependency cache](#dependency-cache)).
-- Custom worker images (`codingProfile.workerImageRef`), for Claude Code and
-  Codex (see [Custom images](#custom-images)).
-- Coding services (`.wardby/services.yaml`), for Claude Code and Codex (see
+  all three providers (see [Dependency cache](#dependency-cache)).
+- Custom worker images (`codingProfile.workerImageRef`), for all three
+  providers (see [Custom images](#custom-images)).
+- Coding services (`.wardby/services.yaml`), for all three providers (see
   [Coding services](#coding-services)).
 - Capacity: a run that cannot be placed because the WorkerPool has no room
   waits in the queue and is retried, like a quota refusal on Kubernetes.
@@ -224,10 +233,22 @@ Its commands run inside the same actor, under the same proxy allowlist and
 budget as on the other launchers. When the run ends, the bridge ends any
 process the run's commands left behind.
 
+### Gemini CLI runs
+
+A Gemini CLI run is a single actor, like a Codex run: the Gemini CLI worker
+holds the workspace and runs the agent's commands itself. The actor holds only
+a placeholder for the run capability, in the `x-goog-api-key` header the CLI
+sends its key in; Substrate's egress gateway fills that header with the real
+capability on the way to the coding proxy. The run's sub-agents and web tools
+settings come from the run's proxy session, and its command timeout from the
+launcher's setup, so they match the other launchers. Gemini CLI runs have no
+warm rounds, and, as for every provider, no CONNECT tunnel on this launcher
+yet. See [Gemini CLI agents](coding-agent-setup.md#gemini-cli-agents).
+
 ### MCP tools
 
 A coding agent's attached [remote MCP server](mcp-servers.md#coding-agents)
-tools work on this launcher, for Claude Code and Codex.
+tools work on this launcher, for all three providers.
 
 - The coding proxy needs `WARDBY_MCP_GATEWAY_URL` and a network path to the
   native gateway, as for the other launchers (see
@@ -237,8 +258,8 @@ tools work on this launcher, for Claude Code and Codex.
   egress gateway puts it in the `X-Wardby-Mcp-Token` header of the agent
   actor's requests to the proxy's `/mcp` route. The token never enters an
   actor, and a Claude Code tool actor never receives it.
-- Codex runs still get only read-only tools. Their commands can use the injected
-  token through the proxy's `/mcp` route, but cannot read it.
+- Codex and Gemini CLI runs still get only read-only tools. Their commands can
+  use the injected token through the proxy's `/mcp` route, but cannot read it.
 - MCP runs need this release's coding proxy, Claude worker image, Codex driver
   image and Substrate bridge images. With an older proxy a run's MCP calls are
   refused (401) and the agent has no MCP tools. Upgrade the proxy before you
@@ -267,8 +288,9 @@ Docker and Kubernetes. See
 
 A run with extra repositories (see
 [Several repositories in one run](coding-agent-setup.md#several-repositories-in-one-run))
-works for Claude Code and Codex. Each extra is at `/repos/<name>` in the tool
-actor (Claude Code) or the Codex actor, never in Claude's agent actor.
+works for all three providers. Each extra is at `/repos/<name>` in the tool
+actor (Claude Code) or the run's one actor (Codex, Gemini CLI), never in
+Claude's agent actor.
 
 - **Read repositories** are read-only through file permissions, not a mount:
   a file with an execute bit becomes `0555`, other files `0444`, directories
@@ -323,7 +345,7 @@ actor (Claude Code) or the Codex actor, never in Claude's agent actor.
 ### Dependency cache
 
 The dependency cache (see [Dependency cache](coding-packages.md#dependency-cache))
-works on Substrate for Claude Code and Codex as it does on Docker and
+works on Substrate for all three providers as it does on Docker and
 Kubernetes. It needs the same switch on the coding proxy,
 `WARDBY_DEPENDENCY_CACHE=true`, and uses the proxy's `BLOB_STORE`, which the
 Substrate routes already need. Snapshots are stored under `dependency-cache/`
@@ -352,9 +374,9 @@ in that store, next to the run files under `substrate/runs/`.
 
 ### Coding services
 
-[Coding services](coding-services.md) run on Substrate for Claude Code and
-Codex. Each service is a container in the run's workspace actor (the tool
-actor, or the Codex actor), started by a wardby script after the run begins;
+[Coding services](coding-services.md) run on Substrate for all three
+providers. Each service is a container in the run's workspace actor (the tool
+actor, or the Codex or Gemini CLI actor), started by a wardby script after the run begins;
 the agent actor of a Claude Code run resumes only once every service is ready.
 The agent's shells receive the same variables as on the other launchers.
 
@@ -400,6 +422,7 @@ Substrate as on the other launchers. It replaces the same thing:
 - **Claude Code:** the tool actor. Claude Code itself always runs on
   `CODING_CLAUDE_WORKER_IMAGE`, never on a custom image.
 - **Codex:** the run's one actor.
+- **Gemini CLI:** the run's one actor.
 
 The image must contain **this release's Substrate bridge**. Add it on top of
 your image, with the digest from the `substrateTool` key (Claude Code) or the
@@ -414,7 +437,10 @@ RUN mkdir -p /run/wardby/input /run/wardby/output /run/wardby/tool /workspace \
 USER 10001:10001
 ```
 
-For Codex, copy from `wardby-substrate-codex` instead. For Claude Code you can
+For Codex, copy from `wardby-substrate-codex` instead. For Gemini CLI, build
+`src/substrate-bridge/Dockerfile.gemini` with `--build-arg BASE=` your image
+(see
+[Build a custom image for a Gemini CLI agent](coding-worker-byo-images.md#build-a-custom-image-for-a-gemini-cli-agent)). For Claude Code you can
 instead build `FROM` the release's `wardby-substrate-tool` (or
 `wardby-substrate-tool-node-python`) image rather than
 `wardby-claude-tool-runner`: it already has the bridge. Two complete examples,
@@ -520,7 +546,8 @@ park or adoption last used it.
 
 ## Warm rounds
 
-Warm rounds apply to Claude Code only; Codex rounds always start fresh.
+Warm rounds apply to Claude Code only; Codex and Gemini CLI rounds always start
+fresh.
 
 By default every round of a coding run (a continuation made with
 `trigger_agent`'s `continuePriorRun`, a lead's follow-up, a review fix round)

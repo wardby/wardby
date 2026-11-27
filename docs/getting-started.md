@@ -164,7 +164,7 @@ or other project, build a worker image with that toolchain on Wardby's driver
 base image, and point the builder at it with `codingProfile.workerImageRef`.
 These steps are for a **Codex** builder. For a Claude Code builder, the image
 starts from Wardby's tool runner image instead; see
-[Codex and Claude Code](coding-worker-byo-images.md#codex-and-claude-code).
+[Codex, Gemini CLI and Claude Code](coding-worker-byo-images.md#codex-gemini-cli-and-claude-code).
 
 1. Complete path A with Codex (`--coding-provider codex`).
 2. Run `npx @wardby/cli@latest doctor`. It prints the base image to build on:

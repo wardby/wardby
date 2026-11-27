@@ -33,7 +33,8 @@ repository. It is intentionally scoped to the test repository because a coding
 run can push a branch and create a draft pull request.
 
 Coding runs can also have services such as a PostgreSQL database next to them,
-for Codex and Claude Code runs on the Kubernetes and Docker launchers; see
+for Codex, Gemini CLI and Claude Code runs on the Kubernetes and Docker
+launchers; see
 [coding-services.md](coding-services.md).
 
 ## Repository authorization
@@ -698,6 +699,7 @@ Run these commands from the repository root:
 npm run coding:local:up
 npm run worker:image:local
 npm run claude:images:local
+npm run gemini:images:local
 ```
 
 The image commands create local tags. Resolve every enabled image with
@@ -708,12 +710,17 @@ following values, replacing image IDs and GitHub values:
 Set the images for the providers you use: `CODING_WORKER_IMAGE` for Codex
 agents, the `CODING_CLAUDE_*` pair for Claude Code agents, and
 `CODING_GEMINI_WORKER_IMAGE` for Gemini CLI agents (`npm run gemini:images:local`
-builds the Gemini CLI worker images). Each provider's
-images are optional, but at least one provider must be configured. A Claude-only
-deployment can leave `CODING_WORKER_IMAGE` unset (and skip
-`npm run worker:image:local`); a Codex agent there is then refused with
-`coding_provider_not_configured:codex` unless it names its own worker image
-(see [Coding provider not configured](../help/errors/coding-provider-not-configured.md)).
+builds the Gemini CLI worker images, `wardby-gemini-coding-worker:local` and
+`wardby-gemini-coding-worker-node-python:local`). Each provider's images are
+optional, but at least one of Codex, Claude Code and Gemini CLI must be
+configured. A deployment can leave out the providers it doesn't use, and skip
+their image commands: a Claude-only deployment leaves `CODING_WORKER_IMAGE`
+unset (and skips `npm run worker:image:local`). A Codex or Gemini CLI agent
+whose provider's image is not set is refused with
+`coding_provider_not_configured:codex` or
+`coding_provider_not_configured:gemini-cli` unless it names its own worker
+image; a Claude Code agent always needs the `CODING_CLAUDE_*` pair (see
+[Coding provider not configured](../help/errors/coding-provider-not-configured.md)).
 
 ```dotenv
 # Leave this as local until every value below is set and reviewed.
@@ -754,16 +761,22 @@ names (`GEMINI_API_KEY` by default). For a Vertex AI model it uses Google Cloud
 application default credentials and bills the project in
 `CODING_VERTEX_PROJECT`, a coding proxy setting (unset, it falls back to
 `VERTEX_PROJECT`, then `GOOGLE_CLOUD_PROJECT`); without a project, Vertex
-requests are refused with `vertex_project_unset`.
+requests are refused with `vertex_project_unset`. A `CODING_VERTEX_PROJECT`
+that is not a Google Cloud project id stops the proxy at start; an invalid
+`VERTEX_PROJECT` or `GOOGLE_CLOUD_PROJECT` is skipped with a warning, and Vertex
+stays unset. See [Gemini CLI agents](#gemini-cli-agents).
 
 On the local Docker deployment the proxy gets those credentials from the
 `deploy/local/docker-compose.vertex-adc.yml` overlay: set `CODING_VERTEX_PROJECT`
-and `WARDBY_VERTEX_ADC_FILE` (the path of a Google credentials file, for example
-the one `gcloud auth application-default login` writes) in `.env.local`, then
+and `WARDBY_VERTEX_ADC_FILE` (the absolute path of a Google credentials file,
+for example the one `gcloud auth application-default login` writes) in
+`.env.local`, then
 start the proxy with `npm run coding:local:up:vertex` instead of
 `npm run coding:local:up`. The file is mounted read-only into the proxy
 container only; workers never receive it. The proxy runs as the image's `node`
-user, so the file must be readable by it.
+user, so the file must be readable by it. Give the path in full: Docker Compose
+resolves a relative path against `deploy/local`, not the repository root, and
+does not expand `~`.
 
 `npm run claude:images:local` builds the Claude agent image and both tool-runner
 images (`wardby-claude-tool-runner:phase5`, and
@@ -784,9 +797,9 @@ change `JOB_LAUNCHER=docker` and run:
 npm run cli -- coding preflight
 ```
 
-The preflight checks that every configured worker image (the Codex worker and/or
-the Claude Code worker and tool runner) is immutable and that Docker can inspect
-it. A real
+The preflight checks that every configured worker image (the Codex worker, the
+Gemini CLI worker, and the Claude Code worker and tool runner) is immutable and
+that Docker can inspect it. A real
 run additionally verifies the proxy's isolated-network attachment immediately
 before launching the worker.
 
@@ -822,9 +835,9 @@ includes it. See [Architecture knowledge bundles](knowledge.md).
 - `kubernetes`: a pod per run; see
   [Coding-worker isolation](coding-worker-isolation.md#kubernetes-launcher-job_launcherkubernetes).
 - `substrate` (**experimental**): two gVisor-sandboxed Agent Substrate actors
-  per run for Claude Code, or one actor for Codex, with no Wardby secret in
-  either. Both providers support coding services (each catalog entry needs a
-  `startCommand`; see
+  per run for Claude Code, or one actor for Codex or Gemini CLI, with no Wardby
+  secret in any of them. All three providers support coding services (each
+  catalog entry needs a `startCommand`; see
   [On the Substrate job launcher](coding-services.md#on-the-substrate-job-launcher))
   and custom worker images (`workerImageRef`). See
   [Substrate job launcher](substrate-backend.md).
@@ -842,6 +855,8 @@ Every coding run loads the repository's own instructions; there is no
 written for another coding agent still has its instructions in Claude Code.
 Subdirectory `CLAUDE.md` files (anything other than the repository root and
 `.claude/CLAUDE.md`) are not loaded unless an imported file pulls them in.
+The Gemini CLI reads `GEMINI.md`, `AGENTS.md` and `CLAUDE.md` itself, every one
+it finds; see [What the agent sees](#what-the-agent-sees).
 
 Claude Code's instructions and skills are read from the checkout and bounded:
 at most 64 KiB per file, 200 files, and 256 KiB combined; symlinks and
@@ -893,10 +908,11 @@ The agent owner or an admin can change it:
 `codingProfile.repoSkills` loads the repository's own agent skills into a
 run. It defaults to `true`.
 
-| Builder     | Reads skills from                   | `repoSkills: true` (default)                        | `repoSkills: false`                |
-| ----------- | ----------------------------------- | --------------------------------------------------- | ---------------------------------- |
-| Codex       | `.agents/skills/`, `.codex/skills/` | Repository skills load                              | Every repository skill is disabled |
-| Claude Code | `.claude/skills/<name>/SKILL.md`    | Repository skills load (bare or native mode, above) | No skill context is collected      |
+| Builder     | Reads skills from                    | `repoSkills: true` (default)                        | `repoSkills: false`                |
+| ----------- | ------------------------------------ | --------------------------------------------------- | ---------------------------------- |
+| Codex       | `.agents/skills/`, `.codex/skills/`  | Repository skills load                              | Every repository skill is disabled |
+| Claude Code | `.claude/skills/<name>/SKILL.md`     | Repository skills load (bare or native mode, above) | No skill context is collected      |
+| Gemini CLI  | `.gemini/skills/`, `.agents/skills/` | Repository skills load                              | Skills are turned off              |
 
 Codex's own four built-in skills (`imagegen`, `openai-docs`, `skill-creator`,
 `skill-installer`) are always disabled, whatever `repoSkills` is set to —
@@ -904,7 +920,8 @@ wardby's coding runs never offer them. With `repoSkills: false`, the Codex
 worker scans both roots for the skill names to disable; that scan stops after
 2000 directory entries, to bound the work an adversarial skills tree could
 cause, logs `codex_skill_scan_truncated`, and disables whatever names it found
-so far rather than failing the run.
+so far rather than failing the run. The Gemini CLI's own built-in skills are
+always turned off too.
 
 Claude Code skills ship to the worker as their `SKILL.md` only. A skill's
 other files (scripts, references, data) stay in the repository checkout and
@@ -1041,7 +1058,7 @@ the host, use a new `branch` name for the next run.
 ## Branch only: no pull request
 
 A coding run can push its branch and open no pull request. Its final answer sets
-`"pullRequest": "none"`, which both Codex and Claude Code agents do when the task
+`"pullRequest": "none"`, which Codex, Claude Code and Gemini CLI agents do when the task
 says not to open a pull request, and a workflow script can return the same field.
 In a multi-repository run, each entry of `pullRequests` carries its own choice,
 and the top-level field is the default repository's.
@@ -1360,10 +1377,11 @@ mentioning the App on GitHub, or the service account on a Jira issue.
   be asked, a pull request wardby marked ready counts as not a draft.
 - Nothing is kept from a worker that crashed, timed out or was stopped.
 
-## Turn limit (Claude Code)
+## Turn limit (Claude Code and Gemini CLI)
 
-A Claude Code run stops after a fixed number of agent turns (model calls),
-200 by default. Every file it reads, command it runs and edit it makes is a
+A Claude Code or Gemini CLI run stops after a fixed number of agent turns
+(model calls), 200 by default. On Gemini CLI it is the CLI's session turn
+limit. Every file it reads, command it runs and edit it makes is a
 turn, so raise the limit for agents that make large changes, or lower it to
 stop runaway loops sooner:
 
@@ -1378,20 +1396,21 @@ failure. The run's `budgetUsd` and `timeoutSec` still apply and are usually the
 better limits. Codex runs have no turn limit, so `maxTurns` does not affect
 them.
 
-## Output tokens per reply (Claude Code)
+## Output tokens per reply (Claude Code and Gemini CLI)
 
-A Claude Code run caps each model reply at 32000 output tokens by default.
-Thinking counts toward that cap, so a model with adaptive or extended thinking
-can reach it on a long reply; Claude Code then ends with an error that the
-response exceeded the output token maximum, and the run fails as a stream
+A Claude Code or Gemini CLI run caps each model reply at 32000 output tokens by
+default. Thinking counts toward that cap, so a model with adaptive or extended
+thinking can reach it on a long reply; Claude Code then ends with an error that
+the response exceeded the output token maximum, and the run fails as a stream
 failure. Raise the cap per agent:
 
 ```json
 { "id": "<coding agent id>", "codingProfile": { "maxOutputTokens": 64000 } }
 ```
 
-`maxOutputTokens` is 1024 to 128000; `null` restores the default. Pick a value
-the agent's model supports. It is fixed on each run when the run is
+`maxOutputTokens` is 1024 to 128000 on Claude Code and 1024 to 65536 on Gemini
+CLI (Gemini 4's output limit); `null` restores the default. Pick a value the
+agent's model supports. It is fixed on each run when the run is
 dispatched. The coding proxy reserves `maxOutputTokens` × the model's output
 price (plus the request's input, see
 [How a request's hold is estimated](#how-a-requests-hold-is-estimated)) against the run's budget for every
@@ -1400,17 +1419,18 @@ price, 32000 tokens reserve $0.80 per request and 128000 reserve $3.20. A
 request whose reservation does not fit in what is left of the budget is
 refused and the run ends as `budget_exhausted` (see
 [Why a run stopped](#why-a-run-stopped)), so a higher value makes a run
-with a small budget end sooner. Only Claude Code agents take
+with a small budget end sooner. Only Claude Code and Gemini CLI agents take
 `maxOutputTokens`; `create_agent` and `update_agent` refuse it on a Codex
 agent, and changing an agent's provider to `codex` needs it set to `null` in
-the same `update_agent` call (or before).
+the same `update_agent` call (or before). Changing a provider to `gemini-cli`
+needs a value of at most 65536 (or `null`).
 
-The 32000 default and `maxOutputTokens` need a Claude Code worker image from a
+On Claude Code, the 32000 default and `maxOutputTokens` need a Claude Code worker image from a
 release that supports them (Wardby 0.7.0 or later). An older pinned image still
 caps each reply at 4096 tokens, and rejects the input of a run whose agent sets
 `maxOutputTokens` as invalid.
 
-## Command time limit (Claude Code)
+## Command time limit (Claude Code and Gemini CLI)
 
 A Claude Code run gives each shell command it runs 10 minutes by default, and a
 command may ask for at most 10 minutes. Both limits are capped at the run's
@@ -1422,9 +1442,150 @@ executor) with `CODING_BASH_DEFAULT_TIMEOUT_MS` and `CODING_BASH_MAX_TIMEOUT_MS`
 see [Control plane configuration](coding-worker-isolation.md#control-plane-configuration). They are not
 per-agent settings. Codex runs don't use them.
 
-Runs get the limits only with a Claude Code tool runner image from Wardby 0.9.5
+A Gemini CLI run works differently: `CODING_BASH_DEFAULT_TIMEOUT_MS`, capped at
+the run's `timeoutSec`, becomes the CLI's shell **inactivity** timeout, rounded
+up to whole seconds. A command is stopped once it has printed nothing for that
+long, however long it has run in all. The CLI has no per-command maximum, so
+`CODING_BASH_MAX_TIMEOUT_MS` has no effect on Gemini CLI runs.
+
+Claude Code runs get the limits only with a Claude Code tool runner image from Wardby 0.9.5
 or later. An older tool runner image, including a custom `workerImageRef` built
 from one, still stops each command after 2 minutes.
+
+## Gemini CLI agents
+
+A coding agent with `codingProfile.provider: "gemini-cli"` runs Google's Gemini
+CLI on a Gemini 4 model, with the same sandbox, budget guard, run steps, MCP
+tools, packages, services, branch-only and plan-document behaviour as Codex and
+Claude Code. Like Codex, the CLI and the commands it runs share one container
+(there is no separate tool runner).
+
+### Models and credentials
+
+| Backend          | Model ids                                                                                                  | Credential (held by the coding proxy only)                                                                                                                                       |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google AI Studio | `google-ai-studio.gemini-4-neon`, `google-ai-studio.gemini-4-hydrogen`, `google-ai-studio.gemini-4-carbon` | `GEMINI_API_KEY` on the coding proxy; the control plane's `CODING_GEMINI_CREDENTIAL_REF` names it (default `env:GEMINI_API_KEY`)                                                 |
+| Vertex AI        | `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-carbon`, and the same ids prefixed `us.` or `eu.`          | The coding proxy's own Google identity (Application Default Credentials; Workload Identity on GKE) with `roles/aiplatform.user`, and `CODING_VERTEX_PROJECT` on the coding proxy |
+
+The worker never holds a Google credential: it sends the run's capability, and
+the proxy adds the real key or token. `CODING_VERTEX_PROJECT` falls back to
+`VERTEX_PROJECT`, then `GOOGLE_CLOUD_PROJECT`; an invalid
+`CODING_VERTEX_PROJECT` stops the proxy at start, and with no project a Vertex
+run's model requests are refused with `vertex_project_unset`. Enable the Vertex
+AI API (`aiplatform.googleapis.com`) on that project.
+
+On a local Docker deployment, give the proxy credentials with the
+`deploy/local/docker-compose.vertex-adc.yml` overlay (`WARDBY_VERTEX_ADC_FILE`,
+an absolute path, and `CODING_VERTEX_PROJECT`; start the proxy with
+`npm run coding:local:up:vertex`), as described in
+[Start the trusted proxy](#start-the-trusted-proxy). The kind setup wires AI
+Studio only.
+
+### Images
+
+`CODING_GEMINI_WORKER_IMAGE` is the image for the `node` toolchain, and
+`CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12`, `_3_13` and `_3_14` are the
+images for the `node-python` toolchain, one per `toolchainVersion`. Build them
+locally with `npm run gemini:images:local` (the `node` image and the
+`node-python` image for Python 3.12). The release publishes
+`wardby-gemini-coding-worker` and `wardby-gemini-coding-worker-node-python`
+(Python 3.12). `deploy/gke` builds and pins all four, `deploy/kind-coding`
+builds and pins the `node` and Python 3.12 images, and the Helm chart takes
+them as `image.geminiCodingWorker*` values. A Gemini CLI agent without its
+image is refused with `coding_provider_not_configured:gemini-cli`, or, on the
+`node-python` toolchain, with `coding_toolchain_unsupported:gemini-cli`. On
+Kubernetes and Substrate each image must be a registry digest
+(`repo@sha256:...`); the control plane refuses to start otherwise.
+
+### Settings
+
+- `webTools`: `off` (default), `search` (Google Search grounding, the CLI's
+  `google_web_search`), or `search-and-fetch` (also URL fetch, `web_fetch`).
+  It takes effect on Gemini CLI agents only; Codex and Claude Code agents
+  accept it with no effect. Google runs the search or fetch itself, outside the
+  run's tunnel hosts, and bills grounded queries separately from tokens: the
+  run's budget does not see that charge. URL fetch needs the run's container to
+  resolve public DNS names (no outbound connection is needed); without that the
+  fetch tool fails and the run goes on. Run pods on the Kubernetes launcher
+  have no DNS resolver, so there URL fetch always fails.
+- `subAgents` (default `true`, shared with Claude Code): the CLI's
+  `invoke_agent` sub-agents, its built-in ones and any the repository defines
+  in `.gemini/agents`. Every sub-agent and helper call uses the run's model and
+  counts against the run's budget. When a repository agent file cannot be read
+  safely enough to pin it to the run's model, sub-agents are turned off for
+  that run (the worker logs a `gemini_sub_agents_disabled` warning). `false` turns them
+  off.
+- `maxTurns`: the CLI's session turn limit (default 200); a run that reaches it
+  fails with `coding_turn_limit`. See [Turn limit](#turn-limit-claude-code-and-gemini-cli).
+- `maxOutputTokens`: the cap on each reply, thinking included (default 32000; at
+  most 65536). The proxy holds that many output tokens per request against the
+  budget. See
+  [Output tokens per reply](#output-tokens-per-reply-claude-code-and-gemini-cli).
+- `claudeBareMode` is accepted and ignored; `sessionResume` and `workflow` are
+  Claude Code only.
+- Per-command time limit: `CODING_BASH_DEFAULT_TIMEOUT_MS` becomes the CLI's
+  shell **inactivity** timeout, capped by the run's `timeoutSec`;
+  `CODING_BASH_MAX_TIMEOUT_MS` has no effect. See
+  [Command time limit](#command-time-limit-claude-code-and-gemini-cli).
+
+### What the agent sees
+
+- **Repository instructions:** `GEMINI.md`, `AGENTS.md` and `CLAUDE.md`, every
+  one the CLI finds. A link or other non-regular file with one of those names
+  anywhere in the checkout fails the run with `coding_context_file_refused`.
+- **Repository skills** (`repoSkills`): `.gemini/skills` and `.agents/skills`.
+  The CLI's built-in skills are always turned off.
+- **MCP tools:** an attached server's tools appear as
+  `mcp_wardby_mcp_<server name>__<tool name>`. As on Codex, the agent's shells
+  share its container, so a Gemini CLI agent gets only the MCP tools the server
+  marks read-only, and no native tools (`attach_tool` refuses it). On the Docker
+  and Kubernetes launchers its shells can read the run's capability, as on
+  Codex; see [MCP servers](mcp-servers.md#coding-agents).
+- **The task text:** every `@` reaches the model as `\@` (the CLI would
+  otherwise read the text after an `@` as a file to inline), and the model is
+  told so.
+- **Never applied from the repository:** `.gemini/settings.json`, `.env` files,
+  extensions, hooks and a system prompt override. Custom commands
+  (`.gemini/commands`) are never run: the task prompt never starts with `/`. A
+  repository's `.gemini/policies` cannot undo the worker's own rules. The
+  worker's settings are baked into the image, root-owned, under
+  `/etc/gemini-cli`, and checked at every start together with the CLI version;
+  a changed file or version fails the run with `worker_agent_cli_incompatible`.
+- **Services:** sidecars, `docker` services and setup jobs work as on Codex;
+  toolchain services need Claude Code. A service whose `testEnv` sets a
+  variable the Gemini CLI run reserves (for example `GEMINI_MODEL`,
+  `OTEL_EXPORTER_OTLP_ENDPOINT`, any name starting `GEMINI_CLI_` or
+  `GEMINI_TELEMETRY_`, or `GOOGLE_CLOUD_LOCATION` on a Vertex model) refuses
+  the run with `service_declaration_invalid`; see
+  [Services for coding runs](coding-services.md#errors).
+- **Not yet on Gemini CLI:** session transcripts and `wardby resume`. As for
+  every provider, Substrate runs have no CONNECT tunnel yet, and Substrate warm
+  rounds are Claude Code only.
+
+### Cost
+
+The proxy prices each request from the catalog entry's rates (`get_model`
+shows them). Gemini caches repeated input implicitly: after the first calls of
+a conversation, most of each request's input is usually billed at the cached
+input rate, while the first call of each conversation (the main session, and
+each sub-agent) pays the full input rate. Set `budgetUsd` with the output hold
+in mind: each request holds `maxOutputTokens` × the output price, plus its
+input, until it settles (see
+[How a request's hold is estimated](#how-a-requests-hold-is-estimated)).
+
+### Sub-agents on Claude Code agents
+
+`subAgents` is shared with Claude Code. A Claude Code agent created after the
+upgrade defaults to `true`; Claude Code agents that existed before it are set
+to `false` when the database is migrated, so they keep their behaviour. On
+Claude Code, sub-agents (Claude Code's `Agent` tool) need
+`claudeBareMode: false`: in bare mode, the default, `subAgents: true` is
+accepted and has no effect. Sub-agents use the run's model and budget, and a
+sub-agent may start its own. To turn them on for an existing agent:
+
+```json
+{ "id": "<coding agent id>", "codingProfile": { "subAgents": true, "claudeBareMode": false } }
+```
 
 ## Resume a run locally
 
@@ -1677,7 +1838,7 @@ JSON `{ "error": "<code>" }`; `wardby resume` explains each code (see the
 
 ## Run steps
 
-Claude Code and Codex runs record their steps (each command with its status, and
+Claude Code, Codex and Gemini CLI runs record their steps (each command with its status, and
 what the model said, one short line each) when the server's run-steps listener is
 set up: `WARDBY_RUN_STEPS_LISTEN` on `wardby serve` and `WARDBY_RUN_STEPS_URL` on
 the coding proxy. Without them, coding runs record no steps. Read the steps with

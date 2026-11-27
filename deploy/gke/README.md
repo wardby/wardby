@@ -252,7 +252,7 @@ fails with `coding_workspace_disk_exceeds_limit`.
 ## Coding pod memory and CPU
 
 Every coding run's pod gets 2048 MiB of memory and 1 CPU by default. In a Codex
-run the agent and the commands it runs (installs, linters, tests) share that
+or Gemini CLI run the agent and the commands it runs (installs, linters, tests) share that
 pod. A repository with a large lint or test suite can run out of memory, which
 fails the run with `coding_failure_executor`. To give every coding run more,
 deploy with `CODING_MEMORY_MB` and `CODING_CPUS`:
@@ -270,7 +270,7 @@ more for every coding run while it runs. Leaving them unset keeps the defaults.
 
 In a Claude Code run, the commands run in a separate tool-runner container whose
 share of the pod is limited (at most 512 MiB and 0.25 CPU), so raising these
-values mostly benefits Codex runs.
+values mostly benefits Codex and Gemini CLI runs.
 
 ## Claude Code command time limits
 
@@ -286,7 +286,10 @@ CODING_BASH_MAX_TIMEOUT_MS=1800000 deploy/gke/up.sh
 
 `up.sh` adds them to the control plane only, which launches the coding runs.
 Each must be a whole number of milliseconds between 1000 and 7200000. Leaving
-them unset keeps the 600000 defaults. Codex runs don't use them.
+them unset keeps the 600000 defaults. Codex runs don't use them. A Gemini CLI
+run uses `CODING_BASH_DEFAULT_TIMEOUT_MS` as its shell inactivity timeout and
+ignores the maximum (see
+[Command time limit](../../docs/coding-agent-setup.md#command-time-limit-claude-code-and-gemini-cli)).
 
 ## Egress
 
@@ -300,18 +303,28 @@ it.
 
 ## Gemini models
 
-Native agents can use Google Gemini models (see
-[Google Gemini](../../docs/models.md#google-gemini)). Two independent options:
+Native agents and Gemini CLI coding agents can use Google Gemini models (see
+[Google Gemini](../../docs/models.md#google-gemini) and
+[Gemini CLI agents](../../docs/coding-agent-setup.md#gemini-cli-agents)). Two
+independent options:
 
 - **Google AI Studio key.** Set `GEMINI_API_KEY` in `.env.local`. `seed-secrets.mjs`
   stores it as the optional Secret Manager entry `gemini-api-key`, and an
-  ExternalSecret syncs it into `wardby-gemini-env`, read only by the control
-  plane and native gateway (never the coding proxy). Without it, nothing is
+  ExternalSecret syncs it into `wardby-gemini-env`, which the control plane,
+  the native gateway and the coding proxy load as an optional Secret (the
+  coding proxy for Gemini CLI agents on AI Studio). Without it, nothing is
   created.
 - **Vertex AI.** Set `vertex_ai_enabled = true`. Terraform enables
   `aiplatform.googleapis.com` and grants `roles/aiplatform.user` to the
-  control-plane and native-gateway service accounts; `up.sh` then sets
-  `VERTEX_PROJECT` on both.
+  control-plane, native-gateway and coding-proxy service accounts; `up.sh` then
+  sets `VERTEX_PROJECT` on the control plane and native gateway, and
+  `CODING_VERTEX_PROJECT` on the coding proxy.
+
+`up.sh` builds, pushes and pins the Gemini CLI worker images with the others
+(the `gemini-coding-worker` bake targets, for the `node` toolchain and the
+`node-python` toolchain on Python 3.12, 3.13 and 3.14) and sets
+`CODING_GEMINI_WORKER_IMAGE` and `CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12`,
+`_3_13` and `_3_14` on the control plane.
 
 ## Secrets
 

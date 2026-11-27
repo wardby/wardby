@@ -367,7 +367,8 @@ codingProxy:
   envOrder: []
   envFromSecret: wardby-coding-proxy-env
   # -- Optional Secrets/ConfigMaps loaded with envFrom after `envFromSecret`. The Gemini key
-  # (GEMINI_API_KEY) for Gemini CLI coding agents on Google AI Studio comes from here.
+  # (GEMINI_API_KEY) for Gemini CLI coding agents on Google AI Studio comes from here. Setting
+  # this list replaces the default, so keep the wardby-gemini-env entry in it.
   extraEnvFrom:
     - secretRef: { name: wardby-gemini-env, optional: true }
   env: {}

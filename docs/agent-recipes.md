@@ -348,7 +348,7 @@ rejected). Setting it needs the `agents:admin` scope and the admin role. The
 Dockerfile shape, the driver image, and what Wardby does and does not verify are
 in [Bring-your-own worker images](coding-worker-byo-images.md). For a Claude
 Code agent, build the image on the release's tool runner image instead; see
-[Codex and Claude Code](coding-worker-byo-images.md#codex-and-claude-code).
+[Codex, Gemini CLI and Claude Code](coding-worker-byo-images.md#codex-gemini-cli-and-claude-code).
 
 ```json
 {

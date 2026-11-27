@@ -20,7 +20,8 @@ dedicated worker node or VM with no production credentials beyond those
 required by the proxy. The Kubernetes launcher section below describes the
 corresponding pod and network rules.
 
-The Codex worker has one network attachment: a unique per-run internal bridge using
+The Codex worker (and the Gemini CLI worker, which has the same one-container
+shape) has one network attachment: a unique per-run internal bridge using
 Docker's isolated gateway mode. It has no default external route, published
 port, host mapping, custom DNS server, or direct connection to the control
 plane. A dedicated proxy container is attached to both that internal network
@@ -149,8 +150,8 @@ the proxy audit log as `request.rejected` with the run id and the refusal
 code, so a smuggling attempt is attributable to its run. JSON nested too
 deeply to process is refused with `request_nesting_too_deep`.
 
-On the experimental [Substrate launcher](substrate-backend.md) a Codex worker
-holds only a placeholder, not the run capability. Substrate's egress gateway
+On the experimental [Substrate launcher](substrate-backend.md) a Codex or
+Gemini CLI worker holds only a placeholder, not the run capability. Substrate's egress gateway
 injects the real capability on the wire, so commands in the worker can use it
 within the proxy allowlist and budget but cannot read it or send it anywhere
 else.
@@ -214,6 +215,46 @@ else.
     (`openai_client_metadata_key_not_allowed:<key>`). The proxy still
     forces `store: false` and `background: false` and adds a
     `max_output_tokens` ceiling when Codex omits it.
+- **Gemini generateContent** (`parseGeminiRequest`), built from what the
+  pinned Gemini CLI sends (recorded in
+  `src/providers/coding-proxy/fixtures/gemini-cli-<version>-requests.json`):
+  - Routes: `POST /v1beta/models/<model>:streamGenerateContent?alt=sse` and
+    `…:generateContent` (Google AI Studio's shape), and the same two methods
+    under `/v1beta1/publishers/google/models/<model>` (Vertex AI's express
+    shape; the proxy sends it on to the Vertex endpoint of the model's
+    location, global, `us` or `eu`, in the proxy's project). Any other method is refused with
+    `gemini_method_not_supported`, and any other query (a `key=` included)
+    with `gemini_query_not_allowed`. A route of the other backend than the
+    run's model is refused with `gemini_backend_mismatch`.
+  - The capability travels only in `x-goog-api-key`. A request that also
+    carries `Authorization` or `x-api-key` is refused.
+  - Top-level keys: `contents`, `systemInstruction`, `tools`, `toolConfig`,
+    `generationConfig`, `safetySettings`.
+  - Tools: function declarations are client tools and pass on their shape
+    (at most 512 of them), as Codex's do. Of Google's server-side tools only
+    `googleSearch` and `urlContext` pass, and only as far as the run's
+    `webTools` allows (`web_tools_not_allowed` otherwise); any other tool is
+    refused with `tools_not_allowed`.
+  - Parts: text, thoughts and thought signatures, function calls and
+    responses, and inline data (PNG, JPEG, GIF, WebP or PDF). A `fileData`
+    part (a file Google would fetch itself), executable code, code execution
+    results and video metadata are refused with `gemini_part_not_allowed`.
+  - Every request is on the run's model (`model_not_allowed` otherwise).
+    `generationConfig.maxOutputTokens` may not exceed the run's cap
+    (`invalid_max_output_tokens`), a thinking level must be one the catalog
+    entry lists (`unsupported_effort`), and a request that sets no output cap
+    is held at 65,536 output tokens.
+  - The proxy's refusals on a Gemini route are in Google's error shape
+    (`error.code`, `error.status`, `error.message`, with Wardby's code in
+    `error.type`), so the CLI reports them as it reports Google's. A budget
+    refusal's message says `limit: 0`, so the CLI stops at once instead of
+    retrying. Google's own quota refusals are passed on as one of two fixed
+    codes, never Google's text: `gemini_quota_exhausted` (a zero limit or a
+    per-day quota; the run ends with `coding_stream_quota_exceeded`) or
+    `gemini_rate_limited` (a limit the CLI may retry).
+  - A Vertex request that cannot be sent is refused with
+    `vertex_project_unset` (the proxy has no project set) or
+    `vertex_auth_unavailable` (the proxy found no Google credentials).
 
 A Codex release that sends a new key or item type fails closed at the proxy
 rather than silently widening what reaches OpenAI. Upgrading the pinned
@@ -507,7 +548,12 @@ test fixtures with catalog credentials; do not treat them as a boundary.
 
 The capability value is inherited from the trusted launcher's child-process
 environment with `--env WARDBY_RUN_CAPABILITY`; it is never included in command
-arguments. Docker administrators can still inspect container environment, so
+arguments. The agent container's `WARDBY_*` environment is attested exactly: the
+proxy URL, the capability, the MCP token on a run with MCP tools, and the run
+settings its provider takes (`WARDBY_SUB_AGENTS`, `WARDBY_WEB_TOOLS` and
+`WARDBY_COMMAND_TIMEOUT_MS` for Gemini CLI; `WARDBY_SUB_AGENTS` for Claude Code,
+only when on). The run settings are never secrets, so they are passed as
+literal values; a missing, changed or extra variable fails the attestation. Docker administrators can still inspect container environment, so
 daemon access remains privileged and must be tightly restricted.
 
 ## Ephemeral Storage
@@ -600,11 +646,19 @@ weaker profile.
 Set `JOB_LAUNCHER=docker` and `CODING_PROXY_CONTAINER` to the dedicated proxy
 container name, plus the worker images for the providers you use, each an
 immutable repository digest or Docker local image ID: `CODING_WORKER_IMAGE` for
-Codex agents, and `CODING_CLAUDE_WORKER_IMAGE` plus
-`CODING_CLAUDE_TOOL_RUNNER_IMAGE` for Claude Code agents. At least one
-provider's images must be set or the control plane refuses to start. Without
-`CODING_WORKER_IMAGE`, a Codex agent that doesn't name its own `workerImageRef`
-is refused with `coding_provider_not_configured:codex`; see
+Codex agents, `CODING_CLAUDE_WORKER_IMAGE` plus
+`CODING_CLAUDE_TOOL_RUNNER_IMAGE` for Claude Code agents, and
+`CODING_GEMINI_WORKER_IMAGE` for Gemini CLI agents. The `node-python` toolchain
+takes one more image per Python version you offer:
+`CODING_WORKER_IMAGE_NODE_PYTHON_3_12` (Codex),
+`CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12` (Claude Code) and
+`CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12` (Gemini CLI), and the same with
+`_3_13` and `_3_14`. At least one provider's images must be set or the control
+plane refuses to start. Without `CODING_WORKER_IMAGE`, a Codex agent that
+doesn't name its own `workerImageRef` is refused with
+`coding_provider_not_configured:codex`, and without
+`CODING_GEMINI_WORKER_IMAGE` a Gemini CLI agent is refused with
+`coding_provider_not_configured:gemini-cli`; see
 [Coding provider not configured](../help/errors/coding-provider-not-configured.md).
 To let agents use git repositories on the control plane's own machine
 (`local:/absolute/path`), also set `LOCAL_REPO_ROOTS` to the trusted folders; see
@@ -640,7 +694,10 @@ tool of the tool runner, which runs every Claude Code command. Each run caps
 both at its own `timeoutSec` × 1000, so a command never outlives its run. Set
 only the default, and the maximum rises to match it when it would be lower; set
 both with the maximum below the default, and the control plane refuses to
-start. They apply to Claude Code coding runs only: Codex runs are unchanged.
+start. Codex runs don't use them. On a Gemini CLI run the default (capped the
+same way) becomes the CLI's shell inactivity timeout, and the maximum has no
+effect; see
+[Command time limit](coding-agent-setup.md#command-time-limit-claude-code-and-gemini-cli).
 
 A coding agent's profile carries an optional `workspaceDiskMb` (MiB; `null`
 means "use the deployment default `CODING_DISK_MB`"). It is snapshotted onto
@@ -750,9 +807,20 @@ billable proxy session is created. The server still starts without them (so it
 can serve local repositories alone), but a run on a GitHub repository then fails
 with `vcs_github_not_configured`, and with neither these nor `LOCAL_REPO_ROOTS`
 set the server logs a startup warning naming both. Upstream keys remain behind
-`CODING_OPENAI_CREDENTIAL_REF` and `CODING_ANTHROPIC_CREDENTIAL_REF` and are
-never written to the database, input
-artifact, Docker arguments, or Git workspace.
+`CODING_OPENAI_CREDENTIAL_REF`, `CODING_ANTHROPIC_CREDENTIAL_REF` and
+`CODING_GEMINI_CREDENTIAL_REF` (default `env:GEMINI_API_KEY`, for Google AI
+Studio models), each a reference the coding proxy resolves, and are never
+written to the database, input artifact, Docker arguments, or Git workspace.
+Vertex AI models of Gemini CLI agents use no key at all: the coding proxy calls
+Vertex as its own Google identity (Application Default Credentials), billed to
+the project in `CODING_VERTEX_PROJECT`.
+
+The coding proxy reads `CODING_VERTEX_PROJECT`; unset, it falls back to
+`VERTEX_PROJECT`, then `GOOGLE_CLOUD_PROJECT`. A `CODING_VERTEX_PROJECT` that is
+not a Google Cloud project id stops the proxy at start; an invalid fallback is
+skipped with a warning that names the variable (never its value), and Vertex
+stays unset, so Vertex model requests are refused with `vertex_project_unset`.
+See [Gemini CLI agents](coding-agent-setup.md#gemini-cli-agents).
 
 The embedded Codex SDK runs with its inner sandbox disabled because the
 worker's Docker boundary is authoritative: it has a read-only root filesystem,
@@ -984,7 +1052,15 @@ One pod per run, built by the canonical, deny-by-default policy in
   (`WORKER_GATE`) that waits for `/run/wardby/input/.seeded` before
   `import()`-ing the image's real entrypoint — for a Claude Code run, the
   Claude entrypoint, which never mounts `/workspace` (only `/run/wardby/tool`,
-  to reach the socket, plus `input` and `output`). A pod's containers all
+  to reach the socket, plus `input` and `output`). Codex and Gemini CLI runs
+  have this one worker container and no tool runner: the agent and the commands
+  it runs share it, and it mounts the workspace (and holds a `docker`
+  service's socket). Besides the proxy URL, the capability and, on a run with
+  MCP tools, the MCP token (both from the run Secret), the worker gets the run settings its provider
+  takes (`WARDBY_SUB_AGENTS`, `WARDBY_WEB_TOOLS` and `WARDBY_COMMAND_TIMEOUT_MS`
+  for Gemini CLI; `WARDBY_SUB_AGENTS` for Claude Code, only when on) as plain
+  values: they are never secrets, and attestation compares them with the rest
+  of the pod. A pod's containers all
   start together — Kubernetes has no "start this container later" — so the
   gate is what makes "seed first, run second" possible without a native
   sidecar (which Kubernetes terminates when the main container exits, killing

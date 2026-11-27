@@ -35,7 +35,7 @@ there resolves against npmjs.com instead of this repository. -->
 [![SBOM](https://img.shields.io/badge/SBOM-SPDX%20JSON-0f766e.svg)](https://github.com/wardby/wardby/actions/workflows/security.yml?query=branch%3Amain)
 
 > **Project status:** the control plane, scheduler, budget groups, MCP server,
-> native agents, isolated Codex and Claude Code workers, GitHub draft-PR flow,
+> native agents, isolated Codex, Claude Code and Gemini CLI workers, GitHub draft-PR flow,
 > and local observability stack are implemented and tested. Production
 > readiness and cloud deployment coverage are still being expanded.
 
@@ -298,13 +298,13 @@ independently instead of defining the agent architecture. This reduces
 control-plane lock-in without pretending that source control, model providers,
 or monitoring systems disappear.
 
-| Target                                                                                  | Current support                                                                                                                                                              |
-| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Local quickstart**                                                                    | Containerized PostgreSQL and a local control plane for development and evaluation.                                                                                           |
-| **Self-hosted container deployment** (e.g., Docker Compose on a VM or on-premises host) | Runtime and migration images plus a Compose/Caddy reference. The operator supplies the database, secrets, network controls, backups, monitoring, and a separate coding host. |
-| **GKE Autopilot**                                                                       | Supported Google Cloud reference with private Cloud SQL, isolated Codex and Claude Code worker pods, HTTPS Gateway, and immutable images. Complete the production checks.    |
-| **AWS**                                                                                 | The portable runtime and Bedrock model adapter are available; a native AWS deployment module is planned.                                                                     |
-| **Other clouds**                                                                        | Run the portable runtime and provide equivalent database, identity, secret, ingress, egress, isolation, and monitoring controls.                                             |
+| Target                                                                                  | Current support                                                                                                                                                                       |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Local quickstart**                                                                    | Containerized PostgreSQL and a local control plane for development and evaluation.                                                                                                    |
+| **Self-hosted container deployment** (e.g., Docker Compose on a VM or on-premises host) | Runtime and migration images plus a Compose/Caddy reference. The operator supplies the database, secrets, network controls, backups, monitoring, and a separate coding host.          |
+| **GKE Autopilot**                                                                       | Supported Google Cloud reference with private Cloud SQL, isolated Codex, Claude Code and Gemini CLI worker pods, HTTPS Gateway, and immutable images. Complete the production checks. |
+| **AWS**                                                                                 | The portable runtime and Bedrock model adapter are available; a native AWS deployment module is planned.                                                                              |
+| **Other clouds**                                                                        | Run the portable runtime and provide equivalent database, identity, secret, ingress, egress, isolation, and monitoring controls.                                                      |
 
 The [`kind` harness](https://github.com/wardby/wardby/blob/main/deploy/kind-coding/README.md)
 is for local Kubernetes testing, not production deployment.
@@ -358,14 +358,14 @@ operator responsibilities. See the
   never reach another owner's agent without a grant on that exact resource.
 - **Sandboxed tools:** native agent tools execute inside a constrained QuickJS
   environment with controlled fetch and secret bindings.
-- **Isolated coding workers:** Codex and Claude Code run in hardened containers
+- **Isolated coding workers:** Codex, Claude Code and Gemini CLI run in hardened containers
   with resource limits, protected paths, and bounded output. Egress is limited
   to the coding proxy; runs can also reach explicitly declared services inside
   their isolated run environment.
 - **Allowlisted package installs:** a coding agent's `npm`/`pip` installs are
   limited to an approved dependency graph, served through the same proxy with
   a minimum release age, an OSV vulnerability audit, and every package
-  recorded, for Codex and Claude Code runs alike (pip on the `node-python`
+  recorded, for Codex, Claude Code and Gemini CLI runs alike (pip on the `node-python`
   toolchain).
 - **Credential separation:** workers do not receive provider credentials or the
   GitHub App private key; trusted components proxy model use and finalize Git.
@@ -418,7 +418,7 @@ for the repository's own dependency-override policy.
 - QuickJS tool isolation with host allowlists, secret bindings, and brokered
   secrets (0.6.0+) that tools send to chosen hosts without reading
   ([guide](docs/tool-secrets.md)).
-- Containerized Codex and Claude Code executors with trusted GitHub draft-PR
+- Containerized Codex, Claude Code and Gemini CLI executors with trusted GitHub draft-PR
   finalization.
 - Optional, outbound-only [Slack workflow notifications](https://github.com/wardby/wardby/blob/main/docs/slack-notifications.md) (0.6.0+):
   link a channel to a Jira project or an agent to follow a card from pickup
@@ -430,7 +430,7 @@ for the repository's own dependency-override policy.
   anchored comments, share links for guests, and comment threads sent to a
   coding agent that edits the file.
 - Per-run PostgreSQL, Redis and MySQL services for coding runs, declared in the
-  repository and allowed per agent, for Codex and Claude Code runs on the
+  repository and allowed per agent, for Codex, Claude Code and Gemini CLI runs on the
   Kubernetes and Docker launchers.
 - A [Claude Code plugin](https://github.com/wardby/wardby/blob/main/docs/claude-code-plugin.md) (0.8.0+) that
   shows your runs beside the chat, grouped by pull request, with run details and
@@ -451,8 +451,8 @@ This project is under active development. Run the
 src/core/       Agents, runner, scheduler, triggers, budgets, and sandbox
 src/mcp/        MCP transports, authentication, and management tools
 src/providers/  Swappable model, job, VCS, email, auth, secret, and storage seams
-src/coding-worker/ and src/claude-coding-worker/
-                Isolated Codex and Claude Code execution
+src/coding-worker/, src/claude-coding-worker/ and src/gemini-coding-worker/
+                Isolated Codex, Claude Code and Gemini CLI execution
 plugins/claude-code/
                 The wardby-runs Claude Code plugin (this repository is its marketplace)
 deploy/         Local, production-reference, observability, and cloud deployment

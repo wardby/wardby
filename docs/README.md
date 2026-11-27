@@ -18,7 +18,9 @@
 - [Debugging an agent run](debugging-agent-runs.md) triages a run that failed,
   opened no pull request, or missed what you expected.
 - [Coding-agent setup](coding-agent-setup.md) configures the local trusted proxy
-  and isolated Codex or Claude Code workers.
+  and isolated Codex, Claude Code or Gemini CLI workers, including
+  [Gemini CLI agents](coding-agent-setup.md#gemini-cli-agents) on Google AI
+  Studio or Vertex AI.
 - [Claude Code plugin](claude-code-plugin.md) (0.8.0+) installs the `wardby-runs`
   pane: your runs beside the chat, grouped by pull request, with run details and
   Continue locally.
