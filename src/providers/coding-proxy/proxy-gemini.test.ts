@@ -334,6 +334,46 @@ describe("relaying Gemini calls", () => {
     expect(await h.ledger.upstreamFailure(h.session.id)).toBe("insufficient_quota");
   });
 
+  it("ends a Google quota refusal at once: limit: 0 to the CLI, the fixed code on the session, no Google text", async () => {
+    const h = await gemini({
+      fetch: async () =>
+        Response.json(
+          {
+            error: {
+              code: 429,
+              status: "RESOURCE_EXHAUSTED",
+              message: `Quota exceeded SECRET-ISH-DETAIL key ${FAKE_GEMINI_KEY} limit: 0`,
+              details: [],
+            },
+          },
+          { status: 429 },
+        ),
+    });
+    const sink = await h.execute(body());
+    expect(sink.status).toBe(429);
+    expect(JSON.parse(sink.text()).error.message).toBe("upstream_quota_exceeded: gemini_quota_exhausted (limit: 0)");
+    for (const mark of ["SECRET-ISH-DETAIL", FAKE_GEMINI_KEY, h.session.capability]) {
+      expect(sink.text()).not.toContain(mark);
+      expect(JSON.stringify(h.events)).not.toContain(mark);
+    }
+    expect(await h.ledger.upstreamFailure(h.session.id)).toBe("gemini_quota_exhausted");
+  });
+
+  it("files a per-minute Google 429 as rate limited, relayed as the plain upstream_rejected body", async () => {
+    const h = await gemini({
+      fetch: async () =>
+        Response.json(
+          { error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Too many requests SECRET-ISH-DETAIL" } },
+          { status: 429 },
+        ),
+    });
+    const sink = await h.execute(body());
+    expect(sink.status).toBe(429);
+    expect(JSON.parse(sink.text()).error).toMatchObject({ message: "upstream_rejected", type: "upstream_rejected" });
+    expect(sink.text()).not.toContain("SECRET-ISH-DETAIL");
+    expect(await h.ledger.upstreamFailure(h.session.id)).toBe("gemini_rate_limited");
+  });
+
   it("never relays a quota-looking upstream code that carries the key or the budget marker", async () => {
     for (const code of [`quota_${FAKE_GEMINI_KEY}`, "wardby_budget_exhausted_quota"]) {
       const h = await gemini({

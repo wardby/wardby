@@ -18,6 +18,7 @@ import {
   type GeminiUpstreamOptions,
 } from "./gemini-upstream.js";
 import { GeminiRequestRefused, parseGeminiRequest, type GeminiParseContext } from "./gemini-request.js";
+import { googleUpstreamErrorCode } from "./gemini-upstream-error.js";
 import { geminiUpstreamRejectedBody } from "./gemini-refusal.js";
 import { classifyProviderFailure } from "../../core/provider-wording.js";
 import type { GeminiRoute } from "./gemini-route.js";
@@ -1735,7 +1736,9 @@ export class CodingProxy {
 
     if (!upstream.ok) {
       // Read while the deadline still bounds the body; the body itself is never relayed.
-      const code = (await rejectedUpstreamErrorCode(upstream)) ?? `http_${upstream.status}`;
+      const code =
+        (await rejectedUpstreamErrorCode(upstream, session.protocol === "gemini-generate-content")) ??
+        `http_${upstream.status}`;
       cleanupActive();
       await this.recordUpstreamFailure(session, code);
       await this.ledger.release(request.id, upstream.status);
@@ -2455,11 +2458,14 @@ function geminiRelayedTextBytes(frame: string): number {
 }
 
 /** The safe error code in a rejected upstream's JSON body, or undefined when it names none or cannot be read. */
-async function rejectedUpstreamErrorCode(upstream: Response): Promise<string | undefined> {
+async function rejectedUpstreamErrorCode(upstream: Response, gemini: boolean): Promise<string | undefined> {
   try {
     const bytes = await readBoundedBody(upstream.body, MAX_UPSTREAM_ERROR_BYTES);
     const value: unknown = JSON.parse(Buffer.from(bytes).toString("utf8"));
-    return value && typeof value === "object" ? safeUpstreamErrorCode(value as Record<string, unknown>) : undefined;
+    if (!value || typeof value !== "object") return undefined;
+    const record = value as Record<string, unknown>;
+    // Google's own shape first on a Gemini route (gemini-upstream-error.ts); the shared reader otherwise.
+    return (gemini ? googleUpstreamErrorCode(record) : undefined) ?? safeUpstreamErrorCode(record);
   } catch {
     return undefined;
   }
