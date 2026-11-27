@@ -1,7 +1,8 @@
 /**
- * What a Codex run's Substrate bridge needs from the trusted launcher (the single-actor shape): the
- * run's registry-only token (deriveRegistryToken, never the capability), which the bridge hands the
- * unchanged Codex worker as WARDBY_REGISTRY_TOKEN, and what the workspace upload leaves out. Staged
+ * What a single-actor run's Substrate bridge (Codex, Gemini CLI) needs from the trusted launcher:
+ * the run's registry-only token (deriveRegistryToken, never the capability), which the bridge hands the
+ * unchanged worker as WARDBY_REGISTRY_TOKEN, what the workspace upload leaves out and, for Gemini
+ * CLI, the per-command timeout (per-run launcher data, so never in the shared template). Staged
  * as BLOB.toolSetup(token) and served by the coding proxy to the workspace holder (here the agent
  * actor). The bridge parses exactly this shape. On a run with extra repositories, `repositories`
  * (HolderSetupRepository, shared with the Claude Code tool setup) tells the holder's bridge which
@@ -46,7 +47,7 @@ export interface HolderSetupService {
   script: string;
 }
 
-export interface CodexWorkerSetup {
+export interface SingleActorSetup {
   schemaVersion: 1;
   /** deriveRegistryToken(capability): the run's registry-only token. Never the capability. */
   registryToken: string;
@@ -59,16 +60,19 @@ export interface CodexWorkerSetup {
   services?: HolderSetupService[];
   /** Present exactly with `services`: servicesWaitMs(...), the bridge's bound for all of them. */
   servicesWaitMs?: number;
+  /** Gemini CLI only: WARDBY_COMMAND_TIMEOUT_MS for the worker (JobSpec.commandTimeouts.defaultMs). */
+  commandTimeoutMs?: number;
 }
 
 /** Same bound as the Claude tool setup's whole document (CLAUDE_TOOL_SETUP_LIMITS.maxSetupBytes). */
-export const CODEX_WORKER_SETUP_LIMITS = { maxSetupBytes: 96 * 1024 } as const;
+export const SINGLE_ACTOR_SETUP_LIMITS = { maxSetupBytes: 96 * 1024 } as const;
 
 /**
- * JSON for BLOB.toolSetup(token). Throws "codex_worker_setup_provider" for a non-Codex spec,
- * "codex_worker_setup_too_large" past the bound.
+ * JSON for BLOB.toolSetup(token). Throws "single_actor_setup_provider" for a spec of any provider but
+ * Codex or Gemini CLI, "single_actor_setup_too_large" past the bound. A Gemini CLI spec must have
+ * passed assertRunSettings (validateSpec), so its commandTimeouts.defaultMs is set and in bounds.
  */
-export function codexWorkerSetup(
+export function singleActorSetup(
   spec: JobSpec,
   capability: string,
   options: {
@@ -77,8 +81,10 @@ export function codexWorkerSetup(
     services?: { entries: HolderSetupService[]; waitMs: number };
   },
 ): string {
-  if (spec.provider !== "codex") throw new Error("codex_worker_setup_provider");
-  const setup: CodexWorkerSetup = {
+  if (spec.provider !== "codex" && spec.provider !== "gemini-cli") throw new Error("single_actor_setup_provider");
+  const commandTimeoutMs = spec.provider === "gemini-cli" ? spec.commandTimeouts?.defaultMs : undefined;
+  if (spec.provider === "gemini-cli" && commandTimeoutMs === undefined) throw new Error("single_actor_setup_provider");
+  const setup: SingleActorSetup = {
     schemaVersion: 1,
     registryToken: deriveRegistryToken(capability),
     // The Kubernetes launcher's default for a spec without exclusions: the built-in names.
@@ -101,10 +107,12 @@ export function codexWorkerSetup(
           servicesWaitMs: options.services.waitMs,
         }
       : {}),
+    // A number only (validated by assertRunSettings): never anything else of the spec.
+    ...(commandTimeoutMs !== undefined ? { commandTimeoutMs } : {}),
   };
   const raw = JSON.stringify(setup);
-  if (Buffer.byteLength(raw) > CODEX_WORKER_SETUP_LIMITS.maxSetupBytes) {
-    throw new Error("codex_worker_setup_too_large");
+  if (Buffer.byteLength(raw) > SINGLE_ACTOR_SETUP_LIMITS.maxSetupBytes) {
+    throw new Error("single_actor_setup_too_large");
   }
   return raw;
 }

@@ -6,7 +6,7 @@
  */
 import type { PrismaClient } from "#prisma";
 
-export type SubstrateTemplateRole = "agent" | "tool" | "codex";
+export type SubstrateTemplateRole = "agent" | "tool" | "codex" | "gemini";
 
 /** A template row. Never a secret: a name, an atespace, a role, an image digest, counters and times. */
 export interface SubstrateTemplateRecord {
@@ -110,7 +110,7 @@ interface Row {
   readyAt: Date | null;
 }
 
-/** Rows are only written by touch and restore, so `role` is always one of the three. */
+/** Rows are only written by touch and restore, so `role` is always a SubstrateTemplateRole. */
 function toRecord(row: Row): SubstrateTemplateRecord {
   return {
     name: row.name,

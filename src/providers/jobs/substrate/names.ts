@@ -16,7 +16,7 @@ export function toolActorName(token: string): string {
 
 /**
  * The actors of one run, by its shape: the paired shape (Claude Code) has the agent and the tool,
- * the single shape (Codex) the agent only.
+ * the single shape (Codex, Gemini CLI) the agent only.
  */
 export function actorNamesFor(token: string, shape: SubstrateActorShape): string[] {
   return shape === "single" ? [agentActorName(token)] : [agentActorName(token), toolActorName(token)];
@@ -41,12 +41,12 @@ export function toolActorSubject(atespace: string, token: string): string {
   return `actor/${atespace}/${toolActorName(token)}`;
 }
 
-const TEMPLATE_NAME = /^wardby-(agent|tool|codex)-[0-9a-f]{16}$/;
+const TEMPLATE_NAME = /^wardby-(agent|tool|codex|gemini)-[0-9a-f]{16}$/;
 
 /** The role a templateName() names; undefined for any other string (not a template wardby names). */
-export function templateRoleOf(name: string): "agent" | "tool" | "codex" | undefined {
+export function templateRoleOf(name: string): "agent" | "tool" | "codex" | "gemini" | undefined {
   const match = TEMPLATE_NAME.exec(name);
-  return match ? (match[1] as "agent" | "tool" | "codex") : undefined;
+  return match ? (match[1] as "agent" | "tool" | "codex" | "gemini") : undefined;
 }
 
 /**

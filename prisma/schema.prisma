@@ -3094,7 +3094,7 @@ model SubstrateTemplate {
   /// templateName(...): wardby-<role>-<16 hex>.
   name           String    @id
   atespace       String
-  /// agent | tool | codex
+  /// agent | tool | codex | gemini
   role           String
   /// The template's image (repo@sha256:...), for operator diagnostics.
   image          String

@@ -6,8 +6,8 @@
 // header.
 //
 // A run with extra repositories gets one more durable volume, `repos`, mounted at /repos on the
-// workspace holder only (the tool actor, or a Codex run's one actor; never Claude's agent). The
-// volume carries no repository name: the holder's bridge makes /repos/<name> from its setup.
+// workspace holder only (the tool actor, or a Codex or Gemini CLI run's one actor; never Claude's
+// agent). The volume carries no repository name: the holder's bridge makes /repos/<name> from its setup.
 //
 // Every template sets the bridge's command (BRIDGE_COMMANDS), standard and custom images alike,
 // and the command is part of its name: an image's ENTRYPOINT is never used.
@@ -63,7 +63,8 @@ export const BRIDGE_COMMANDS = {
   agent: ["node", "/opt/wardby/substrate-bridge/agent.js"],
   tool: ["node", "/opt/wardby/substrate-bridge/tool.js"],
   codex: ["node", "/opt/wardby/substrate-bridge/codex.js"],
-} as const satisfies Record<"agent" | "tool" | "codex", readonly string[]>;
+  gemini: ["node", "/opt/wardby/substrate-bridge/gemini.js"],
+} as const satisfies Record<"agent" | "tool" | "codex" | "gemini", readonly string[]>;
 
 /**
  * A service container's command (the template's only service-specific code, and no value): wait for
@@ -234,24 +235,46 @@ export function agentTemplate(spec: JobSpec, config: SubstrateLaunchConfig): Act
  * Never the warm-rounds env: Codex rounds always start cold, so the bridge never stays for one.
  */
 export function codexTemplate(spec: JobSpec, config: SubstrateLaunchConfig): ActorTemplateSpec {
+  return singleActorTemplate(spec, config, "codex");
+}
+
+/**
+ * A Gemini CLI run's one actor (the single shape, like Codex): the Gemini bridge and worker in one
+ * container, with the agent's egress rule only. Never the warm-rounds env (no Gemini warm rounds, as
+ * Codex). Per-run settings never go here: sub-agents and web tools come from the input answer
+ * (substrate/routes.ts), the command timeout from the setup blob (singleActorSetup).
+ */
+export function geminiTemplate(spec: JobSpec, config: SubstrateLaunchConfig): ActorTemplateSpec {
+  return singleActorTemplate(spec, config, "gemini");
+}
+
+/**
+ * The single shape's one actor for `role` (its template name prefix, variant and bridge command):
+ * the run's whole size plus its services', the holder's storage, and the services' containers.
+ */
+function singleActorTemplate(
+  spec: JobSpec,
+  config: SubstrateLaunchConfig,
+  role: "codex" | "gemini",
+): ActorTemplateSpec {
   const size = add(toSize(spec.limits.cpus, spec.limits.memoryMb), servicesShare(spec));
   const cold = { ...config, warmRounds: false };
   const storage = holderStorage(spec);
   return {
     atespace: config.atespace,
     name: templateName(
-      "codex",
+      role,
       spec.image,
       size.cpuMillicores,
       size.memoryBytes,
-      templateVariant(cold, "codex", { repos: storage.repos, services: storage.services }),
+      templateVariant(cold, role, { repos: storage.repos, services: storage.services }),
     ),
     ...(config.workerSelector ? { workerSelector: config.workerSelector } : {}),
     containers: [
       {
         name: "agent",
         image: spec.image,
-        command: [...BRIDGE_COMMANDS.codex],
+        command: [...BRIDGE_COMMANDS[role]],
         env: workerEnv(cold),
         wakeupProbe: { path: "/readyz", port: READY_PORT },
         volumeMounts: storage.volumeMounts,
@@ -298,12 +321,23 @@ export function toolTemplate(spec: JobSpec, config: SubstrateLaunchConfig): Acto
 /** The per-run Secret's key for the run's MCP token (runSecret; agentEgress with `mcp`). */
 export const RUN_SECRET_MCP_TOKEN_KEY = "mcpToken";
 
+/** The header the Gemini CLI sends its key in (the placeholder): the Gemini template's rule fills it too. */
+export const GEMINI_KEY_EGRESS_HEADER = "x-goog-api-key";
+
 /**
  * The agent's one rule: the proxy, its X-Api-Key filled from the per-run Secret (named after the
  * token). With `mcp`, the same rule also fills X-Wardby-Mcp-Token from the Secret's mcpToken key;
  * the gateway replaces a header only when the request carries it, so non-MCP requests are unchanged.
+ * With `capabilityHeader: "x-goog-api-key"` (a Gemini CLI run), the rule fills that header from the
+ * same key as well: the Gemini CLI sends its key there, while the bridge's own /substrate/ requests
+ * still send X-Api-Key (the routes authenticate the agent by it), so the rule fills both. A request
+ * carries one or the other, never both (the proxy refuses a Gemini request that carries x-api-key).
  */
-export function agentEgress(token: string, config: SubstrateLaunchConfig, options?: { mcp?: boolean }): EgressRule[] {
+export function agentEgress(
+  token: string,
+  config: SubstrateLaunchConfig,
+  options?: { mcp?: boolean; capabilityHeader?: "X-Api-Key" | typeof GEMINI_KEY_EGRESS_HEADER },
+): EgressRule[] {
   const secretUri = (key: string) => credentialUri(config.credentialsNamespace, token, key);
   return [
     {
@@ -312,6 +346,9 @@ export function agentEgress(token: string, config: SubstrateLaunchConfig, option
       ports: [config.proxyPort],
       replaceHeaders: [
         { header: "X-Api-Key", credentialUri: secretUri("capability") },
+        ...(options?.capabilityHeader === GEMINI_KEY_EGRESS_HEADER
+          ? [{ header: GEMINI_KEY_EGRESS_HEADER, credentialUri: secretUri("capability") }]
+          : []),
         ...(options?.mcp
           ? [{ header: MCP_TOKEN_EGRESS_HEADER, credentialUri: secretUri(RUN_SECRET_MCP_TOKEN_KEY) }]
           : []),

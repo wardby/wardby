@@ -143,7 +143,7 @@ export function substrateServiceProblems(services: readonly ResolvedCodingServic
       problems.push({ name: service.name, reason: "data_path_reserved" });
       continue;
     }
-    // Measured as the script will sit in the setup JSON (codexWorkerSetup, the Claude setup document):
+    // Measured as the script will sit in the setup JSON (singleActorSetup, the Claude setup document):
     // JSON.stringify escapes each `"`, `\` and newline to two bytes, so a quote- or backslash-heavy
     // value that fits raw could still push the setup past its 96 KiB bound at launch.
     const size = Buffer.byteLength(JSON.stringify(serviceStartScript(service)));

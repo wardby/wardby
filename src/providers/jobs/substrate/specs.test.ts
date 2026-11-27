@@ -12,6 +12,7 @@ import {
   agentEgress,
   agentTemplate,
   codexTemplate,
+  geminiTemplate,
   runSecret,
   toolEgress,
   toolTemplate,
@@ -50,6 +51,18 @@ function fakeClaudeSpec(): JobSpec {
 function fakeCodexSpec(): JobSpec {
   const { toolImage: _tool, ...spec } = fakeClaudeSpec();
   return { ...spec, provider: "codex", image: `registry.example/substrate-codex@sha256:${"d".repeat(64)}` };
+}
+
+function fakeGeminiSpec(): JobSpec {
+  return {
+    ...fakeCodexSpec(),
+    runId: "run-gemini-1",
+    provider: "gemini-cli",
+    image: `registry.example/substrate-gemini@sha256:${"7".repeat(64)}`,
+    subAgents: true,
+    webTools: "search",
+    commandTimeouts: { defaultMs: 600_000, maxMs: 600_000 },
+  };
 }
 
 const REPOSITORIES: NonNullable<JobSpec["repositories"]> = [
@@ -624,6 +637,83 @@ describe("substrate spec builders", () => {
       expect(json).not.toContain("rrp_");
       expect(json).not.toContain(spec.runId);
       expect(json).not.toContain("wr-");
+    });
+  });
+
+  describe("Gemini CLI on Substrate", () => {
+    it("is one actor running the Gemini bridge, its own template family, with no per-run value in it", () => {
+      const gemini = fakeGeminiSpec();
+      const template = geminiTemplate(gemini, CONFIG);
+      expect(BRIDGE_COMMANDS.gemini).toEqual(["node", "/opt/wardby/substrate-bridge/gemini.js"]);
+      expect(template.containers[0].command).toEqual([...BRIDGE_COMMANDS.gemini]);
+      expect(template.name).toMatch(/^wardby-gemini-[0-9a-f]{16}$/);
+      // Same image and size: only the role and the bridge command tell the two families apart.
+      const codexShaped = codexTemplate({ ...gemini, provider: "codex" }, CONFIG);
+      expect(template.name).not.toBe(codexShaped.name);
+      expect({ ...template, name: "", containers: [{ ...template.containers[0], command: [] }] }).toEqual({
+        ...codexShaped,
+        name: "",
+        containers: [{ ...codexShaped.containers[0], command: [] }],
+      });
+      const text = JSON.stringify(template);
+      for (const value of [
+        "WARDBY_SUB_AGENTS",
+        "WARDBY_WEB_TOOLS",
+        "WARDBY_COMMAND_TIMEOUT_MS",
+        "600000",
+        "search",
+        gemini.runId,
+        FAKE_CAP,
+        "rrp_",
+        "rrg_",
+      ]) {
+        expect(text).not.toContain(value);
+      }
+      // Two runs with different settings share the template.
+      expect(
+        geminiTemplate(
+          {
+            ...gemini,
+            runId: "run-2",
+            subAgents: false,
+            webTools: "off",
+            commandTimeouts: { defaultMs: 1_000, maxMs: 1_000 },
+          },
+          CONFIG,
+        ).name,
+      ).toBe(template.name);
+    });
+
+    it("never takes the warm-rounds env, and holds repositories and services as Codex does", () => {
+      const gemini = fakeGeminiSpec();
+      expect(geminiTemplate(gemini, { ...CONFIG, warmRounds: true })).toEqual(geminiTemplate(gemini, CONFIG));
+      const withBoth = { ...gemini, repositories: REPOSITORIES, services: [POSTGRES_16_SERVICE] };
+      const codexBoth = codexTemplate({ ...withBoth, provider: "codex" }, CONFIG);
+      const t = geminiTemplate(withBoth, CONFIG);
+      expect(t.volumes).toEqual(codexBoth.volumes);
+      expect(t.containers.slice(1)).toEqual(codexBoth.containers.slice(1));
+      expect(t.containers[0].volumeMounts).toEqual(codexBoth.containers[0].volumeMounts);
+      expect([t.cpuMillicores, t.memoryBytes]).toEqual([codexBoth.cpuMillicores, codexBoth.memoryBytes]);
+    });
+
+    it("fills x-goog-api-key from the run Secret for Gemini as well as X-Api-Key; only X-Api-Key for every other agent", () => {
+      const capability = `ate-secret://k8s.io/default/${CONFIG.credentialsNamespace}/${TOKEN}/capability`;
+      const [gem] = agentEgress(TOKEN, CONFIG, { capabilityHeader: "x-goog-api-key" });
+      const [codex] = agentEgress(TOKEN, CONFIG);
+      // The CLI sends its key in x-goog-api-key; the bridge's own /substrate/ requests send X-Api-Key.
+      expect(gem.replaceHeaders).toEqual([
+        { header: "X-Api-Key", credentialUri: capability },
+        { header: "x-goog-api-key", credentialUri: capability },
+      ]);
+      expect(codex.replaceHeaders?.map((h) => h.header)).toEqual(["X-Api-Key"]);
+      expect(agentEgress(TOKEN, CONFIG, { capabilityHeader: "X-Api-Key" })).toEqual(agentEgress(TOKEN, CONFIG));
+      const [gemMcp] = agentEgress(TOKEN, CONFIG, { capabilityHeader: "x-goog-api-key", mcp: true });
+      expect(gemMcp.replaceHeaders?.map((h) => h.header)).toEqual([
+        "X-Api-Key",
+        "x-goog-api-key",
+        "X-Wardby-Mcp-Token",
+      ]);
+      expect(JSON.stringify([gem, gemMcp])).not.toContain(FAKE_CAP);
     });
   });
 });

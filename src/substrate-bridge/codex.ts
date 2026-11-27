@@ -153,7 +153,7 @@ export interface CodexHandle {
   close(): Promise<void>;
 }
 
-/** What the bridge reads from the setup file (providers/jobs/codex-worker-setup.ts CodexWorkerSetup). */
+/** What the bridge reads from the setup file (providers/jobs/codex-worker-setup.ts SingleActorSetup). */
 interface CodexSetup {
   registryToken: string;
   exclusions: CollectExclusions;

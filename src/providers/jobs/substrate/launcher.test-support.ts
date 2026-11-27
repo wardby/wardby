@@ -37,6 +37,8 @@ export const TOOL_IMAGE = `registry.example/tool@sha256:${"b".repeat(64)}`;
 export const PYTHON_TOOL_IMAGE = `registry.example/tool-python@sha256:${"c".repeat(64)}`;
 /** The configured Codex image (the Codex worker built on the Substrate Codex bridge). */
 export const CODEX_IMAGE = `registry.example/substrate-codex@sha256:${"d".repeat(64)}`;
+/** The configured Gemini CLI image (the Gemini worker built on the Substrate Gemini bridge). */
+export const GEMINI_IMAGE = `registry.example/substrate-gemini@sha256:${"7".repeat(64)}`;
 /** An agent's custom images (workerImageRef): registry digests the deployment does not configure. */
 export const CUSTOM_TOOL_IMAGE = `registry.example/byo-tool@sha256:${"e".repeat(64)}`;
 export const CUSTOM_CODEX_IMAGE = `registry.example/byo-codex@sha256:${"9".repeat(64)}`;
@@ -157,8 +159,12 @@ export async function makeHarness(
     capabilityFor?: (runId: string) => string;
     /** The MCP token per run (the launcher's resolveMcpToken); default none. */
     mcpTokenFor?: (runId: string) => string | undefined;
-    /** "codex": the spec is a Codex run (one actor) on CODEX_IMAGE, with no tool image. */
-    provider?: "claude-code" | "codex";
+    /**
+     * "codex": the spec is a Codex run (one actor) on CODEX_IMAGE, with no tool image. "gemini-cli":
+     * a Gemini CLI run (one actor) on GEMINI_IMAGE with its run settings (sub-agents on, web tools
+     * "search", a 600 s command timeout).
+     */
+    provider?: "claude-code" | "codex" | "gemini-cli";
     /**
      * Extra repositories: each gets `<workspaceRoot>/<runId>/repos/<name>/workspace/README.md`
      * (`# <name>`), and the spec lists it with that folder as its host path.
@@ -238,11 +244,19 @@ export async function makeHarness(
     runId,
     ...(options.provider === "codex"
       ? { provider: "codex" as const, image: CODEX_IMAGE }
-      : {
-          provider: "claude-code" as const,
-          image: `registry.example/agent@sha256:${"a".repeat(64)}`,
-          toolImage: TOOL_IMAGE,
-        }),
+      : options.provider === "gemini-cli"
+        ? {
+            provider: "gemini-cli" as const,
+            image: GEMINI_IMAGE,
+            subAgents: true,
+            webTools: "search" as const,
+            commandTimeouts: { defaultMs: 600_000, maxMs: 600_000 },
+          }
+        : {
+            provider: "claude-code" as const,
+            image: `registry.example/agent@sha256:${"a".repeat(64)}`,
+            toolImage: TOOL_IMAGE,
+          }),
     inputArtifact,
     timeoutSec: 600,
     limits: { cpus: 1, memoryMb: 1024, pids: 256, diskMb: 64 },

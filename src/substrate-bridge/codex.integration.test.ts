@@ -18,7 +18,7 @@ import { capabilityHash } from "../providers/coding-proxy/capability-hash.js";
 import { MemoryRelayStore } from "../providers/coding-proxy/substrate/memory-relay-store.js";
 import { createSubstrateRoutes } from "../providers/coding-proxy/substrate/routes.js";
 import type { ProxySession } from "../providers/coding-proxy/types.js";
-import { codexWorkerSetup } from "../providers/jobs/codex-worker-setup.js";
+import { singleActorSetup } from "../providers/jobs/codex-worker-setup.js";
 import { BLOB, REPO_BLOB, substrateRunToken } from "../providers/jobs/substrate/names.js";
 import type { JobSpec } from "../providers/jobs/types.js";
 import { serviceStartScript } from "../providers/jobs/substrate/service-script.js";
@@ -287,7 +287,7 @@ describe("Codex bridge, end to end without Substrate", () => {
   describe("extra repositories", () => {
     const repos = (...parts: string[]) => join(dir, "repos", ...parts);
     const extrasSetup = () =>
-      codexWorkerSetup(spec, FAKE_CAP, {
+      singleActorSetup(spec, FAKE_CAP, {
         collectResultBundle: false,
         repositories: [
           { name: "extra-alpha", access: "write" },
@@ -405,7 +405,7 @@ describe("Codex bridge, end to end without Substrate", () => {
     it("gates the input on the services", async () => {
       const entries = await service(FAKE_SERVICE);
       await stage(
-        codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false, services: { entries, waitMs: 10_000 } }),
+        singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false, services: { entries, waitMs: 10_000 } }),
       );
       let workerEnv: NodeJS.ProcessEnv | undefined;
       handle = await start((env) => {
@@ -438,7 +438,7 @@ describe("Codex bridge, end to end without Substrate", () => {
         readiness: { command: ["false"], periodSeconds: 1, timeoutSeconds: 1, failureThreshold: 2 },
       });
       await stage(
-        codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false, services: { entries, waitMs: 10_000 } }),
+        singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false, services: { entries, waitMs: 10_000 } }),
       );
       let launched = false;
       const error = (await start(() => {
@@ -457,7 +457,7 @@ describe("Codex bridge, end to end without Substrate", () => {
     }, 15_000);
 
     it("refuses a wait without services, as an invalid setup", async () => {
-      const setup = JSON.parse(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false })) as object;
+      const setup = JSON.parse(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false })) as object;
       await stage(JSON.stringify({ ...setup, servicesWaitMs: 10_000 }));
       await expect(start(() => ({ exited: Promise.resolve(0) }))).rejects.toMatchObject({
         code: "substrate_bridge_setup_invalid",
@@ -466,7 +466,7 @@ describe("Codex bridge, end to end without Substrate", () => {
     });
 
     it("refuses services without their wait, as an invalid setup", async () => {
-      const setup = JSON.parse(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false })) as object;
+      const setup = JSON.parse(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false })) as object;
       await stage(JSON.stringify({ ...setup, services: [{ name: "fakedb", script: "S" }] }));
       await expect(start(() => ({ exited: Promise.resolve(0) }))).rejects.toMatchObject({
         code: "substrate_bridge_setup_invalid",
@@ -476,7 +476,7 @@ describe("Codex bridge, end to end without Substrate", () => {
   });
 
   it("fetches setup, seed and input in order, runs the worker in header mode, then uploads result and workspace", async () => {
-    await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+    await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
     let workerEnv: NodeJS.ProcessEnv | undefined;
     let requestsAtLaunch = -1;
     handle = await start((env) => {
@@ -514,7 +514,7 @@ describe("Codex bridge, end to end without Substrate", () => {
   });
 
   it("uploads the worker's plan files before the result", async () => {
-    await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+    await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
     const planFilesPath = join(dir, "out", "plan-files.json");
     handle = await start(
       () => ({
@@ -542,7 +542,7 @@ describe("Codex bridge, end to end without Substrate", () => {
   });
 
   it("names protocol 1 on every request", async () => {
-    await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+    await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
     handle = await start(() => ({
       exited: (async () => {
         await writeFile(resultPath(), JSON.stringify({ summary: "done" }));
@@ -555,7 +555,7 @@ describe("Codex bridge, end to end without Substrate", () => {
   });
 
   it("names protocol 1 on every request of a failed run (diagnostics and exit)", async () => {
-    await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+    await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
     handle = await start(() => {
       // A stderr line, so the bridge really posts a diagnostics tail.
       const stderr = new PassThrough();
@@ -582,7 +582,7 @@ describe("Codex bridge, end to end without Substrate", () => {
     };
 
     it("reports a missing worker entry and starts nothing", async () => {
-      await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+      await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
       let launched = false;
       const error = (await start(
         () => {
@@ -610,7 +610,7 @@ describe("Codex bridge, end to end without Substrate", () => {
     });
 
     it("marks the report unreported when the post fails after its retries (main then exits non-zero)", async () => {
-      await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+      await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
       const error = (await start(
         () => ({ exited: Promise.resolve(0) }),
         undefined,
@@ -631,7 +631,7 @@ describe("Codex bridge, end to end without Substrate", () => {
     });
 
     it("reports root as user before the runner", async () => {
-      await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+      await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
       const error = (await start(
         () => ({ exited: Promise.resolve(0) }),
         undefined,
@@ -652,7 +652,7 @@ describe("Codex bridge, end to end without Substrate", () => {
     });
 
     it("runs by default: a bridge started without imageCheck checks its image", async () => {
-      await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+      await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
       let launched = false;
       // The default check reads the process uid and refuses root as `user`; CI agents run as root.
       const getuid = vi.spyOn(process, "getuid").mockReturnValue(10001);
@@ -686,7 +686,7 @@ describe("Codex bridge, end to end without Substrate", () => {
     });
 
     it("reports a missing prerequisite even when the temp directory cannot be made", async () => {
-      await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+      await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
       const error = (await start(
         () => ({ exited: Promise.resolve(0) }),
         undefined,
@@ -707,7 +707,7 @@ describe("Codex bridge, end to end without Substrate", () => {
     });
 
     it.skipIf(process.getuid?.() === 0)("reports an unwritable workspace", async () => {
-      await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+      await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
       const entry = join(dir, "main.js");
       await writeFile(entry, "\n");
       await mkdir(workspace, { recursive: true });
@@ -736,7 +736,7 @@ describe("Codex bridge, end to end without Substrate", () => {
   });
 
   it("passes a cache run's input and registry token through unchanged", async () => {
-    await stage(codexWorkerSetup({ ...spec, dependencyCache: true }, FAKE_CAP, { collectResultBundle: false }));
+    await stage(singleActorSetup({ ...spec, dependencyCache: true }, FAKE_CAP, { collectResultBundle: false }));
     files.set("input", Buffer.from(JSON.stringify({ task: "do the thing", dependencyCache: true, diskMb: 2048 })));
     let workerInput: unknown;
     let sealStatus = 0;
@@ -768,7 +768,7 @@ describe("Codex bridge, end to end without Substrate", () => {
   });
 
   it("on a failure posts a redacted diagnostics tail, then the exit report, then still the workspace", async () => {
-    await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+    await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
     handle = await start(() => {
       const stderr = new PassThrough();
       return {
@@ -804,7 +804,7 @@ describe("Codex bridge, end to end without Substrate", () => {
 
   describe("MCP tools", () => {
     const launched = async (extraEnv: NodeJS.ProcessEnv = {}): Promise<NodeJS.ProcessEnv> => {
-      await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+      await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
       let workerEnv: NodeJS.ProcessEnv | undefined;
       handle = await start(
         (env) => {
@@ -839,7 +839,7 @@ describe("Codex bridge, end to end without Substrate", () => {
 
     it("redacts the MCP placeholder from the diagnostics tail and the passed-on output", async () => {
       inputHeaders = { "x-wardby-mcp-tools": "1" };
-      await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+      await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
       const entry = join(dir, "mcp-worker.mjs");
       await writeFile(
         entry,
@@ -861,7 +861,7 @@ describe("Codex bridge, end to end without Substrate", () => {
   });
 
   it("ends the worker's whole process group before the workspace is read", async () => {
-    await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+    await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
     const fixture = join(dir, "worker-fixture.mjs");
     const pidFile = join(dir, "grandchild.pid");
     const late = join(workspace, "late.txt");
@@ -913,7 +913,7 @@ setTimeout(() => {
 
   it("leaves the setup's excluded names and paths out of the workspace", async () => {
     await stage(
-      codexWorkerSetup({ ...spec, collectExclude: collectExclusions(["src/skipped"]) }, FAKE_CAP, {
+      singleActorSetup({ ...spec, collectExclude: collectExclusions(["src/skipped"]) }, FAKE_CAP, {
         collectResultBundle: false,
       }),
     );
@@ -941,7 +941,7 @@ setTimeout(() => {
   });
 
   it("uploads only the result bundle from .git on a git-history run", async () => {
-    await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: true }));
+    await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: true }));
     handle = await start(historyWorker("file"));
     expect(await handle.collected).toBe("ok");
     const entries = await workspaceEntries();
@@ -950,7 +950,7 @@ setTimeout(() => {
   });
 
   it("fails the workspace on a symlinked result bundle, after the exit report", async () => {
-    await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: true }));
+    await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: true }));
     handle = await start(historyWorker("symlink"));
     expect(await handle.collected).toBe("failed");
     expect(posted("workspace")).toHaveLength(0);
@@ -966,14 +966,14 @@ setTimeout(() => {
     [
       "another schema version",
       JSON.stringify({
-        ...JSON.parse(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false })),
+        ...JSON.parse(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false })),
         schemaVersion: 2,
       }),
     ],
     [
       "a collectResultBundle that is not true",
       JSON.stringify({
-        ...JSON.parse(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false })),
+        ...JSON.parse(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false })),
         collectResultBundle: "yes",
       }),
     ],
@@ -998,7 +998,7 @@ setTimeout(() => {
   }
 
   it("touches nothing on the network while its name is a golden actor's", async () => {
-    await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+    await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
     const metadata = await names("d0275793-6b1a-4c1e-9f3e-0123456789ab");
     let readyPort: number | undefined;
     await mkdir(join(dir, "out"), { recursive: true });
@@ -1032,7 +1032,7 @@ setTimeout(() => {
   });
 
   it("refuses a tool actor's name", async () => {
-    await stage(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+    await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
     await expect(start(() => ({ exited: Promise.resolve(0) }), await names(`${TOKEN}-tool`))).rejects.toMatchObject({
       code: "substrate_bridge_identity_invalid",
     });
@@ -1084,7 +1084,7 @@ setTimeout(() => {
     proxyUrl = `http://127.0.0.1:${(proxy.address() as { port: number }).port}`;
     // The run has one writable extra: its seed is staged, and its upload lands in its own blob.
     await stage(
-      codexWorkerSetup(spec, FAKE_CAP, {
+      singleActorSetup(spec, FAKE_CAP, {
         collectResultBundle: false,
         repositories: [{ name: "extra-alpha", access: "write" }],
       }),

@@ -25,7 +25,7 @@ describe("substrate names", () => {
     expect(toolActorSubject("wardby-runs", t)).toBe(`actor/wardby-runs/${t}-tool`);
   });
   it("reads a template name's role back, and nothing else", () => {
-    for (const role of ["agent", "tool", "codex"] as const) {
+    for (const role of ["agent", "tool", "codex", "gemini"] as const) {
       expect(templateRoleOf(templateName(role, "r@sha256:aa", 1000, 2 ** 30, "v1"))).toBe(role);
     }
     for (const name of [

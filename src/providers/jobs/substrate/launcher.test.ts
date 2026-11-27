@@ -12,7 +12,7 @@ import { hostTarArchive } from "../kubernetes.js";
 import { createSubstrateRoutes } from "../../coding-proxy/substrate/routes.js";
 import { deriveRegistryToken } from "../../../coding/registry/token.js";
 import { collectExclusions } from "../../../coding/collect-exclude.js";
-import { codexWorkerSetup, type CodexWorkerSetup } from "../codex-worker-setup.js";
+import { singleActorSetup, type SingleActorSetup } from "../codex-worker-setup.js";
 import { deriveSnapshotKey, newBlobKey } from "../../coding-proxy/dependency-cache/key.js";
 import { JobCapacityError, type JobSpec } from "../types.js";
 import {
@@ -29,7 +29,16 @@ import {
   templateTtlFloorMs,
 } from "./launcher.js";
 import { serviceStartScript, servicesWaitMs } from "./service-script.js";
-import { agentEgress, agentTemplate, BRIDGE_COMMANDS, codexTemplate, toolEgress, toolTemplate } from "./specs.js";
+import {
+  agentEgress,
+  agentTemplate,
+  BRIDGE_COMMANDS,
+  codexTemplate,
+  geminiTemplate,
+  toolEgress,
+  toolTemplate,
+} from "./specs.js";
+import { stableSpecHash } from "../kubernetes.js";
 import {
   allBlobs,
   ATESPACE,
@@ -40,6 +49,7 @@ import {
   FAKE_CAP,
   FAKE_SERVICE,
   FAKE_MCP,
+  GEMINI_IMAGE,
   LOCAL_IMAGE_ID,
   makeHarness,
   POSTGRES_16_SERVICE,
@@ -1302,7 +1312,7 @@ describe("Codex (single actor)", () => {
     expect(await blobKeys(h)).toEqual(["input", "toolSetup", "seed"]);
 
     const raw = (await h.blobs.get(BLOB.toolSetup(h.token))).toString();
-    const setup = JSON.parse(raw) as CodexWorkerSetup;
+    const setup = JSON.parse(raw) as SingleActorSetup;
     expect(setup).toEqual({
       schemaVersion: 1,
       registryToken: deriveRegistryToken(FAKE_CAP),
@@ -1315,7 +1325,7 @@ describe("Codex (single actor)", () => {
     const h = await codex();
     await writeFile(h.spec.inputArtifact, JSON.stringify({ schemaVersion: 1, task: "x", gitHistory: {} }));
     await h.launcher.launch(h.spec);
-    const setup = JSON.parse((await h.blobs.get(BLOB.toolSetup(h.token))).toString()) as CodexWorkerSetup;
+    const setup = JSON.parse((await h.blobs.get(BLOB.toolSetup(h.token))).toString()) as SingleActorSetup;
     expect(setup.collectResultBundle).toBe(true);
   });
 
@@ -1616,6 +1626,127 @@ describe("Codex (single actor)", () => {
   });
 });
 
+describe("Gemini CLI (single actor)", () => {
+  const gemini = () => makeHarness({ provider: "gemini-cli" });
+
+  it("launches one actor from one Gemini template, fills x-goog-api-key, and stages the command timeout", async () => {
+    const h = await gemini();
+    expect(h.spec.image).toBe(GEMINI_IMAGE);
+    const calls = recordCalls(h);
+    const handle = await h.launcher.launch(h.spec);
+    expect(handle).toEqual({ backend: "substrate", id: `wardby-runs/${h.token}` });
+
+    const templates = named(calls, "ensureActorTemplate");
+    expect(templates).toHaveLength(1);
+    const template = templates[0].args[0] as ReturnType<typeof geminiTemplate>;
+    expect(template).toEqual(geminiTemplate(h.spec, CONFIG));
+    expect(template.name).toMatch(/^wardby-gemini-[0-9a-f]{16}$/);
+    expect(template.containers[0].command).toEqual([...BRIDGE_COMMANDS.gemini]);
+    expect(named(calls, "createActor").map((call) => call.args)).toEqual([
+      [CONFIG.atespace, agentActorName(h.token), template.name],
+    ]);
+    const egress = agentEgress(h.token, CONFIG, { capabilityHeader: "x-goog-api-key" });
+    expect(named(calls, "putEgressPolicy").map((call) => call.args)).toEqual([
+      [CONFIG.atespace, agentActorName(h.token), egress],
+    ]);
+    expect(egress[0].replaceHeaders?.map((r) => r.header)).toEqual(["X-Api-Key", "x-goog-api-key"]);
+    expect(h.api.actors.get(`wardby-runs/${toolActorName(h.token)}`)).toBeUndefined();
+
+    const record = await h.runs.get(h.spec.runId);
+    expect(record?.actorShape).toBe("single");
+    expect((await h.templates.get(template.name))?.role).toBe("gemini");
+    expect(await h.launcher.status(handle)).toEqual({ state: "running" });
+
+    const raw = (await h.blobs.get(BLOB.toolSetup(h.token))).toString();
+    expect(JSON.parse(raw)).toEqual({
+      schemaVersion: 1,
+      registryToken: deriveRegistryToken(FAKE_CAP),
+      collectExclude: collectExclusions([]),
+      commandTimeoutMs: 600_000,
+    });
+
+    // The capability's only home is the per-run Secret: no template, policy, blob, call or row holds it.
+    expect(h.secrets.secrets.get(`${CONFIG.credentialsNamespace}/${h.token}`)?.stringData).toEqual({
+      capability: FAKE_CAP,
+    });
+    const blobs = [...(await allBlobs(h)).values()];
+    for (const output of [
+      JSON.stringify([...h.api.templates.values(), ...h.api.egressPolicies.values()]),
+      JSON.stringify(calls),
+      JSON.stringify(record),
+      ...blobs,
+    ]) {
+      expect(output).not.toContain(FAKE_CAP);
+    }
+  });
+
+  it("puts the run settings in no template: two runs with other settings share it", async () => {
+    const a = await gemini();
+    await a.launcher.launch(a.spec);
+    const b = await makeHarness({ provider: "gemini-cli", runId: "run-2" });
+    const other = {
+      ...b.spec,
+      subAgents: false,
+      webTools: "off" as const,
+      commandTimeouts: { defaultMs: 5_000, maxMs: 5_000 },
+    };
+    await b.launcher.launch(other);
+    expect([...b.api.templates.values()].map((t) => t.name)).toEqual([...a.api.templates.values()].map((t) => t.name));
+    expect(JSON.parse((await b.blobs.get(BLOB.toolSetup(b.token))).toString()).commandTimeoutMs).toBe(5_000);
+  });
+
+  it("with MCP tools, the one rule fills both capability headers and the MCP token", async () => {
+    const h = await makeHarness({ provider: "gemini-cli", mcpTokenFor: () => FAKE_MCP });
+    await h.launcher.launch({ ...h.spec, mcpTools: true });
+    const policy = h.api.egressPolicies.get(`${CONFIG.atespace}/${agentActorName(h.token)}`);
+    expect(policy).toEqual(agentEgress(h.token, CONFIG, { mcp: true, capabilityHeader: "x-goog-api-key" }));
+    expect(JSON.stringify(policy)).not.toContain(FAKE_MCP);
+  });
+
+  it("refuses what a Gemini CLI run on Substrate does not support, before any side effect", async () => {
+    const h = await gemini();
+    const calls = recordCalls(h);
+    const cases: [Partial<JobSpec>, string][] = [
+      [{ toolImage: `registry.example/tool@sha256:${"b".repeat(64)}` }, "substrate_spec_invalid"],
+      [{ image: "registry.example/substrate-gemini:latest" }, "substrate_image_not_digest"],
+      [{ image: LOCAL_IMAGE_ID }, "substrate_image_not_digest"],
+      // Run settings: Gemini carries all three, in bounds.
+      [{ subAgents: undefined }, "substrate_spec_invalid"],
+      [{ webTools: undefined }, "substrate_spec_invalid"],
+      [{ webTools: "everything" as JobSpec["webTools"] }, "substrate_spec_invalid"],
+      [{ commandTimeouts: undefined }, "substrate_spec_invalid"],
+      [{ commandTimeouts: { defaultMs: 10, maxMs: 10 } }, "substrate_spec_invalid"],
+    ];
+    for (const [change, code] of cases) {
+      await expect(h.launcher.launch({ ...h.spec, ...change })).rejects.toThrow(code);
+      expect(h.launcher.plannedHandle({ ...h.spec, ...change })).toBeUndefined();
+    }
+    expect(calls).toEqual([]);
+    expect(await h.runs.get(h.spec.runId)).toBeUndefined();
+    expect(h.secrets.calls).toEqual([]);
+    expect(await blobKeys(h)).toEqual([]);
+  });
+
+  it("refuses run settings on a provider that does not take them, and keeps a pre-upgrade spec's hash", async () => {
+    const codex = await makeHarness({ provider: "codex" });
+    for (const change of [{ subAgents: true }, { webTools: "search" as const }]) {
+      await expect(codex.launcher.launch({ ...codex.spec, ...change })).rejects.toThrow("substrate_spec_invalid");
+    }
+    const claude = await makeHarness();
+    await expect(claude.launcher.launch({ ...claude.spec, webTools: "search" })).rejects.toThrow(
+      "substrate_spec_invalid",
+    );
+    // A Claude Code spec from before run settings (no subAgents) still launches, and its hash (the
+    // requeue fence) is the one a spec with sub-agents off has: the executor writes subAgents only when on.
+    await expect(claude.launcher.launch(claude.spec)).resolves.toBeDefined();
+    expect((await claude.runs.get(claude.spec.runId))?.specHash).toBe(stableSpecHash(claude.spec));
+    const on = await makeHarness({ runId: "run-on" });
+    await expect(on.launcher.launch({ ...on.spec, subAgents: true })).resolves.toBeDefined();
+    // Templates never carry the setting: on and off share the agent template.
+    expect([...on.api.templates.keys()].sort()).toEqual([...claude.api.templates.keys()].sort());
+  });
+});
+
 describe("MCP tools", () => {
   const agentPolicy = (h: Harness) => h.api.egressPolicies.get(`${CONFIG.atespace}/${agentActorName(h.token)}`);
   const secretOf = (h: Harness) => h.secrets.secrets.get(`${CONFIG.credentialsNamespace}/${h.token}`);
@@ -1836,7 +1967,7 @@ describe("extra repositories", () => {
     expect(hasReposVolume(h.api.templates.get(`${CONFIG.atespace}/${template.name}`))).toBe(true);
     expect(h.api.templates.size).toBe(1);
     const raw = (await h.blobs.get(BLOB.toolSetup(h.token))).toString();
-    expect((JSON.parse(raw) as CodexWorkerSetup).repositories).toEqual(NO_HISTORY_LIST);
+    expect((JSON.parse(raw) as SingleActorSetup).repositories).toEqual(NO_HISTORY_LIST);
     expect(raw).not.toContain(h.workspaceRoot);
     for (const name of ["extra-alpha", "extra-beta"]) {
       expect((await h.blobs.get(REPO_BLOB.seed(h.token, name))).toString("latin1")).toContain(`# ${name}`);
@@ -2181,7 +2312,7 @@ describe("dependency cache", () => {
     expect((await h.runs.get(h.spec.runId))?.phase).toBe("running");
     expect(withoutCache).not.toHaveProperty("dependencyCache");
     expect((await h.blobs.get(BLOB.toolSetup(h.token))).toString()).toBe(
-      codexWorkerSetup(withoutCache, FAKE_CAP, { collectResultBundle: false }),
+      singleActorSetup(withoutCache, FAKE_CAP, { collectResultBundle: false }),
     );
     expect((await h.blobs.get(BLOB.input(h.token))).toString()).toBe(await readFile(h.spec.inputArtifact, "utf8"));
     expect((await h.blobs.get(BLOB.input(h.token))).toString()).toBe(input);
@@ -3643,7 +3774,7 @@ describe("coding services", () => {
     expect(seen.names).toEqual([agentActorName(h.token)]);
     expect(h.sleeps()).toBe(1);
     expect((await h.runs.get("run-1"))?.phase).toBe("running");
-    const setup = (await setupOf(h)) as CodexWorkerSetup;
+    const setup = (await setupOf(h)) as SingleActorSetup;
     expect(setup.services?.[0].name).toBe("postgres");
     expect(setup.servicesWaitMs).toBe(servicesWaitMs([POSTGRES_16_SERVICE], DEFAULT_STARTUP_TIMEOUT_MS));
   });
@@ -3769,6 +3900,23 @@ describe("coding services", () => {
         state: "failed",
         reason: "image_unavailable",
       });
+    });
+
+    it("names the Gemini template's service-free twin for a Gemini CLI run", async () => {
+      const h = await makeHarness({ provider: "gemini-cli", services: SVC, onSleep: (x) => reportServices(x, READY) });
+      const withServices = geminiTemplate(h.spec, CONFIG);
+      const plain = geminiTemplate({ ...h.spec, services: undefined }, CONFIG);
+      const at = new Date(1_000_000);
+      await h.templates.touch({ name: plain.name, atespace: ATESPACE, role: "gemini", image: GEMINI_IMAGE }, at);
+      await h.templates.markReady([plain.name], at);
+      const get = h.api.getActorTemplate.bind(h.api);
+      h.api.getActorTemplate = async (atespace, name) => {
+        const info = await get(atespace, name);
+        return name === withServices.name && info ? { ...info, goldenSnapshotFailed: true } : info;
+      };
+      await expect(h.launcher.launch(h.spec)).rejects.toBeInstanceOf(JobCapacityError);
+      h.setNow(1_000_000 + 120_000);
+      await expect(h.launcher.launch(h.spec)).rejects.toThrow("coding_service_unready:fakedb");
     });
 
     it("but not without that record: the holder's image stays the suspect (image_unready)", async () => {

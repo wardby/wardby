@@ -3,10 +3,10 @@ import { collectExclusions } from "../../coding/collect-exclude.js";
 import { deriveRegistryToken } from "../../coding/registry/token.js";
 import type { ResolvedSidecarService } from "../../coding/services/catalog.js";
 import {
-  CODEX_WORKER_SETUP_LIMITS,
-  codexWorkerSetup,
+  SINGLE_ACTOR_SETUP_LIMITS,
+  singleActorSetup,
   holderSetupRepositories,
-  type CodexWorkerSetup,
+  type SingleActorSetup,
   type HolderSetupService,
   type HolderSetupRepository,
 } from "./codex-worker-setup.js";
@@ -25,59 +25,59 @@ const spec: JobSpec = {
   labels: {},
 };
 
-describe("codexWorkerSetup", () => {
+describe("singleActorSetup", () => {
   it("carries the derived registry token, never the capability", () => {
-    const raw = codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false });
-    const setup = JSON.parse(raw) as CodexWorkerSetup;
+    const raw = singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false });
+    const setup = JSON.parse(raw) as SingleActorSetup;
     expect(setup.schemaVersion).toBe(1);
     expect(setup.registryToken).toBe(deriveRegistryToken(FAKE_CAP));
     expect(raw).not.toContain(FAKE_CAP);
   });
 
   it("defaults the exclusions to the built-in names and honours the spec's", () => {
-    const plain = JSON.parse(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false })) as CodexWorkerSetup;
+    const plain = JSON.parse(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false })) as SingleActorSetup;
     expect(plain.collectExclude).toEqual(collectExclusions([]));
     const own = collectExclusions(["dist", "out/cache"]);
     const custom = JSON.parse(
-      codexWorkerSetup({ ...spec, collectExclude: own }, FAKE_CAP, { collectResultBundle: false }),
-    ) as CodexWorkerSetup;
+      singleActorSetup({ ...spec, collectExclude: own }, FAKE_CAP, { collectResultBundle: false }),
+    ) as SingleActorSetup;
     expect(custom.collectExclude).toEqual(own);
   });
 
   it("asks for the result bundle only on a git-history run", () => {
-    expect(JSON.parse(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }))).not.toHaveProperty(
+    expect(JSON.parse(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }))).not.toHaveProperty(
       "collectResultBundle",
     );
-    expect(JSON.parse(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: true })).collectResultBundle).toBe(true);
+    expect(JSON.parse(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: true })).collectResultBundle).toBe(true);
   });
 
   it("refuses a non-Codex spec", () => {
     expect(() =>
-      codexWorkerSetup({ ...spec, provider: "claude-code" }, FAKE_CAP, { collectResultBundle: false }),
-    ).toThrow("codex_worker_setup_provider");
-    expect(() => codexWorkerSetup({ ...spec, provider: undefined }, FAKE_CAP, { collectResultBundle: false })).toThrow(
-      "codex_worker_setup_provider",
+      singleActorSetup({ ...spec, provider: "claude-code" }, FAKE_CAP, { collectResultBundle: false }),
+    ).toThrow("single_actor_setup_provider");
+    expect(() => singleActorSetup({ ...spec, provider: undefined }, FAKE_CAP, { collectResultBundle: false })).toThrow(
+      "single_actor_setup_provider",
     );
   });
 
   it("refuses a setup past its bound", () => {
     // Past what collectExclusions allows, as an untrusted shape could be.
     const paths = Array.from({ length: 200 }, (_, i) => `${"p".repeat(500)}${i}`);
-    expect(JSON.stringify(paths).length).toBeGreaterThan(CODEX_WORKER_SETUP_LIMITS.maxSetupBytes);
+    expect(JSON.stringify(paths).length).toBeGreaterThan(SINGLE_ACTOR_SETUP_LIMITS.maxSetupBytes);
     expect(() =>
-      codexWorkerSetup({ ...spec, collectExclude: { names: [], paths } }, FAKE_CAP, { collectResultBundle: false }),
-    ).toThrow("codex_worker_setup_too_large");
+      singleActorSetup({ ...spec, collectExclude: { names: [], paths } }, FAKE_CAP, { collectResultBundle: false }),
+    ).toThrow("single_actor_setup_too_large");
   });
 
   it("has no repositories key without extras, and lists exactly what it is given, never a host path", () => {
-    expect(JSON.parse(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }))).not.toHaveProperty(
+    expect(JSON.parse(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }))).not.toHaveProperty(
       "repositories",
     );
     const repositories: HolderSetupRepository[] = [
       { name: "extra-alpha", access: "write", collectResultBundle: true },
       { name: "extra-beta", access: "read" },
     ];
-    const raw = codexWorkerSetup(
+    const raw = singleActorSetup(
       {
         ...spec,
         repositories: [
@@ -88,7 +88,7 @@ describe("codexWorkerSetup", () => {
       FAKE_CAP,
       { collectResultBundle: false, repositories },
     );
-    expect((JSON.parse(raw) as CodexWorkerSetup).repositories).toEqual(repositories);
+    expect((JSON.parse(raw) as SingleActorSetup).repositories).toEqual(repositories);
     expect(raw).not.toContain("hostPath");
     expect(raw).not.toContain("/runs/");
   });
@@ -109,9 +109,9 @@ const FAKE_SERVICE: ResolvedSidecarService = {
   writablePaths: [],
 };
 
-describe("codexWorkerSetup services", () => {
+describe("singleActorSetup services", () => {
   it("has neither services nor servicesWaitMs without services", () => {
-    const parsed = JSON.parse(codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+    const parsed = JSON.parse(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
     expect(parsed).not.toHaveProperty("services");
     expect(parsed).not.toHaveProperty("servicesWaitMs");
   });
@@ -119,8 +119,8 @@ describe("codexWorkerSetup services", () => {
   it("lists name and script only, with the wait bound", () => {
     const entries = [{ name: "fakedb", script: "S", env: { X: "y" } }] as never as HolderSetupService[];
     const setup = JSON.parse(
-      codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false, services: { entries, waitMs: 45_000 } }),
-    ) as CodexWorkerSetup;
+      singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false, services: { entries, waitMs: 45_000 } }),
+    ) as SingleActorSetup;
     expect(setup.services).toEqual([{ name: "fakedb", script: "S" }]);
     expect(setup.servicesWaitMs).toBe(45_000);
   });
@@ -129,20 +129,20 @@ describe("codexWorkerSetup services", () => {
     const entry = (name: string, size: number) => ({ name, script: "x".repeat(size) });
     const five = ["a", "b", "c", "d", "e"].map((n) => entry(n, MAX_SERVICE_SCRIPT_BYTES));
     expect(() =>
-      codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false, services: { entries: five, waitMs: 1 } }),
+      singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false, services: { entries: five, waitMs: 1 } }),
     ).not.toThrow();
     const six = Array.from({ length: 7 }, (_, i) => entry(`s${i}`, MAX_SERVICE_SCRIPT_BYTES));
     expect(() =>
-      codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false, services: { entries: six, waitMs: 1 } }),
-    ).toThrow("codex_worker_setup_too_large");
+      singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false, services: { entries: six, waitMs: 1 } }),
+    ).toThrow("single_actor_setup_too_large");
     const total = Array.from({ length: 4 }, (_, i) => entry(`t${i}`, MAX_SERVICE_SCRIPTS_BYTES / 4));
     expect(() =>
-      codexWorkerSetup(spec, FAKE_CAP, { collectResultBundle: false, services: { entries: total, waitMs: 1 } }),
+      singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false, services: { entries: total, waitMs: 1 } }),
     ).not.toThrow();
   });
 
   it("keeps service env values and the capability out of everything but the scripts", () => {
-    const raw = codexWorkerSetup({ ...spec, services: [FAKE_SERVICE] }, FAKE_CAP, {
+    const raw = singleActorSetup({ ...spec, services: [FAKE_SERVICE] }, FAKE_CAP, {
       collectResultBundle: false,
       services: { entries: [{ name: "fakedb", script: serviceStartScript(FAKE_SERVICE) }], waitMs: 33_000 },
     });
@@ -174,5 +174,43 @@ describe("holderSetupRepositories", () => {
       { name: "extra-alpha", access: "write" },
       { name: "extra-beta", access: "read" },
     ]);
+  });
+});
+
+describe("singleActorSetup on Gemini CLI", () => {
+  const geminiSpec: JobSpec = {
+    ...spec,
+    provider: "gemini-cli",
+    image: `registry.example/wardby-substrate-gemini@sha256:${"7".repeat(64)}`,
+    subAgents: true,
+    webTools: "search",
+    commandTimeouts: { defaultMs: 600_000, maxMs: 600_000 },
+  };
+
+  it("gives a Gemini actor its command timeout, and never the capability", () => {
+    const body = singleActorSetup(geminiSpec, FAKE_CAP, { collectResultBundle: false });
+    const setup = JSON.parse(body) as SingleActorSetup;
+    expect(setup).toEqual({
+      schemaVersion: 1,
+      registryToken: deriveRegistryToken(FAKE_CAP),
+      collectExclude: collectExclusions([]),
+      commandTimeoutMs: 600_000,
+    });
+    expect(body).not.toContain(FAKE_CAP);
+    // Sub-agents and web tools come from the input answer, never the setup.
+    expect(body).not.toContain("subAgents");
+    expect(body).not.toContain("webTools");
+    const codex = JSON.parse(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false })) as SingleActorSetup;
+    expect(codex.commandTimeoutMs).toBeUndefined();
+    expect(() =>
+      singleActorSetup({ ...spec, provider: "claude-code" }, FAKE_CAP, { collectResultBundle: false }),
+    ).toThrow("single_actor_setup_provider");
+  });
+
+  it("refuses a Gemini spec without its command timeout", () => {
+    const { commandTimeouts: _omitted, ...withoutTimeout } = geminiSpec;
+    expect(() => singleActorSetup(withoutTimeout, FAKE_CAP, { collectResultBundle: false })).toThrow(
+      "single_actor_setup_provider",
+    );
   });
 });

@@ -1,10 +1,13 @@
 /**
  * SubstrateJobLauncher (JOB_LAUNCHER=substrate, experimental): runs one Claude Code coding job as
  * two Agent Substrate actors — the agent (the worker) and the tool (the credential-free tool
- * runner, which holds the workspace) — built from shared, secret-free templates. A Codex job runs
- * as one actor (the single shape, recorded on the row as actorShape): the agent, whose Codex bridge
- * runs the unchanged Codex worker and holds the workspace, with the agent's egress rule only. Codex
- * runs never park or adopt (warm rounds are Claude Code only).
+ * runner, which holds the workspace) — built from shared, secret-free templates. A Codex or Gemini
+ * CLI job runs as one actor (the single shape, recorded on the row as actorShape): the agent, whose
+ * Codex or Gemini bridge runs the unchanged worker and holds the workspace, with the agent's egress
+ * rule only (for Gemini CLI it also fills x-goog-api-key, the header the CLI sends its key in).
+ * Single-shape runs never park or adopt (warm rounds are Claude Code only). Run settings never go in
+ * a template: sub-agents and web tools reach the bridges on the input answer (from the proxy
+ * session), and Gemini's command timeout in the setup blob.
  *
  * The Substrate client, the call and error vocabulary, the template and actor steps and the Secret
  * shape both launchers share live in src/providers/substrate/.
@@ -99,7 +102,8 @@ import type { RelayStore } from "../../coding-proxy/substrate/relay-store.js";
 import { logger } from "../../../core/logger.js";
 import { BlobStoreError, type BlobStore } from "../../storage/types.js";
 import { claudeToolSetup } from "../claude-tool-setup.js";
-import { codexWorkerSetup, holderSetupRepositories } from "../codex-worker-setup.js";
+import { singleActorSetup, holderSetupRepositories } from "../codex-worker-setup.js";
+import { assertRunSettings } from "../run-settings-env.js";
 import { MAX_CODING_SERVICES } from "../../../coding/protocol.js";
 import {
   StoredCodingServicesSchema,
@@ -183,6 +187,7 @@ import {
   agentEgress,
   agentTemplate,
   codexTemplate,
+  geminiTemplate,
   runSecret,
   toolEgress,
   toolTemplate,
@@ -513,17 +518,18 @@ function validateServices(spec: JobSpec): void {
 }
 
 /**
- * Substrate runs Claude Code (two actors) and Codex (one) on any registry-digest images (a custom
- * workerImageRef included: it must carry this release's bridge, which the proxy's protocol check and
- * the bridge's own image check verify at run time), without the features that need more actors or
- * extra secrets. A local image ID or a tag is refused (substrate_image_not_digest). MCP tools
+ * Substrate runs Claude Code (two actors), Codex and Gemini CLI (one each) on any registry-digest
+ * images (a custom workerImageRef included: it must carry this release's bridge, which the proxy's
+ * protocol check and the bridge's own image check verify at run time), without the features that
+ * need more actors or extra secrets. A local image ID or a tag is refused (substrate_image_not_digest). MCP tools
  * are supported: the run's MCP token is a key of the per-run Secret, injected by the agent's egress
  * rule (never in a template, an env or a blob). Extra repositories are supported on both shapes: the
  * list must be well formed (jobRepositoriesValid, so every name is a link name before the claim);
  * each host path is checked against the workspace root in launch (checkRepositoryPaths). The
  * dependency cache is supported on both shapes: the cache lives behind the coding proxy and the blob
  * store, keyed by the run's recorded image; an adopted round skips it (`workspaceReused`). Coding
- * services are supported on both shapes (validateServices).
+ * services are supported on both shapes (validateServices). Run settings must fit the provider
+ * (assertRunSettings, shared with the Docker and Kubernetes launchers).
  */
 function validateSpec(spec: JobSpec): void {
   if (spec.kind !== "coding-agent" || !RUN_ID.test(spec.runId)) throw new Error("substrate_spec_invalid");
@@ -534,7 +540,7 @@ function validateSpec(spec: JobSpec): void {
       throw new Error("substrate_image_not_digest");
     }
     validateServices(spec);
-  } else if (spec.provider === "codex") {
+  } else if (spec.provider === "codex" || spec.provider === "gemini-cli") {
     if (!isRepositoryDigest(spec.image)) throw new Error("substrate_image_not_digest");
     // One actor: a tool image has nowhere to run.
     if (spec.toolImage !== undefined) throw new Error("substrate_spec_invalid");
@@ -542,6 +548,7 @@ function validateSpec(spec: JobSpec): void {
   } else {
     throw new Error("substrate_provider_unsupported");
   }
+  assertRunSettings(spec, () => new Error("substrate_spec_invalid"));
 }
 
 function validateWarm(spec: JobSpec): void {
@@ -924,6 +931,7 @@ export class SubstrateJobLauncher implements WorkspaceJobLauncher {
   private templatesFor(spec: JobSpec): RunTemplates {
     validateSpec(spec);
     if (spec.provider === "codex") return { shape: "single", agent: codexTemplate(spec, this.config) };
+    if (spec.provider === "gemini-cli") return { shape: "single", agent: geminiTemplate(spec, this.config) };
     return { shape: "pair", agent: agentTemplate(spec, this.config), tool: toolTemplate(spec, this.config) };
   }
 
@@ -1019,9 +1027,17 @@ export class SubstrateJobLauncher implements WorkspaceJobLauncher {
       // After the actors: an egress policy belongs to its actor (a foreign key in Substrate). Every
       // policy is in place before any actor resumes, so none ever runs without one. A single-shape
       // run's one actor gets the agent's rule only (no tool rule, no actor JWT). With MCP tools the
-      // agent's rule also fills the MCP token header; the tool's never does.
+      // agent's rule also fills the MCP token header; the tool's never does. A Gemini CLI run's rule
+      // also fills x-goog-api-key, where the CLI sends its key.
       await call("putEgressPolicy", () =>
-        this.api.putEgressPolicy(atespace, agent, agentEgress(token, this.config, { mcp: mcpToken !== undefined })),
+        this.api.putEgressPolicy(
+          atespace,
+          agent,
+          agentEgress(token, this.config, {
+            mcp: mcpToken !== undefined,
+            ...(spec.provider === "gemini-cli" ? { capabilityHeader: "x-goog-api-key" as const } : {}),
+          }),
+        ),
       );
       if (shape === "pair") {
         await call("putEgressPolicy", () => this.api.putEgressPolicy(atespace, tool, toolEgress(this.config)));
@@ -1197,8 +1213,9 @@ export class SubstrateJobLauncher implements WorkspaceJobLauncher {
     const services = servicesInOrder(spec.services ?? []);
     if (services.length === 0) return undefined;
     const plain = { ...spec, services: undefined };
+    // The holder's service-free twin: the tool template (pair), else the one actor's (Codex or Gemini CLI).
     const name =
-      templates.shape === "pair" ? toolTemplate(plain, this.config).name : codexTemplate(plain, this.config).name;
+      templates.shape === "pair" ? toolTemplate(plain, this.config).name : this.templatesFor(plain).agent.name;
     const row = await this.templates.get(name);
     return row?.readyAt ? services[0].name : undefined;
   }
@@ -1443,9 +1460,10 @@ export class SubstrateJobLauncher implements WorkspaceJobLauncher {
   }
 
   /**
-   * The setup blob, for the workspace holder (the tool actor, or a Codex run's one actor): the
-   * run's registry-only token lives here (and in the holder) only. Claude Code: the tool setup with
-   * the exclusions; Codex: codexWorkerSetup. `collectResultBundle` (a run with git history, #536):
+   * The setup blob, for the workspace holder (the tool actor, or a single-shape run's one actor):
+   * the run's registry-only token lives here (and in the holder) only. Claude Code: the tool setup
+   * with the exclusions; Codex and Gemini CLI: singleActorSetup (Gemini's carries its command
+   * timeout). `collectResultBundle` (a run with git history, #536):
    * the holder's workspace upload then carries, from the root `.git`, only the result bundle
    * (materializeWorkspace takes it); set only then, so a bridge without history uploads as before.
    * `repositories` (a run with extras only): each extra's name and access, and a result bundle for a
@@ -1471,8 +1489,8 @@ export class SubstrateJobLauncher implements WorkspaceJobLauncher {
       : undefined;
     const waitMs = spec.services ? servicesWaitMs(spec.services, this.startupTimeoutMs) : undefined;
     const body =
-      spec.provider === "codex"
-        ? codexWorkerSetup(spec, capability, {
+      spec.provider === "codex" || spec.provider === "gemini-cli"
+        ? singleActorSetup(spec, capability, {
             collectResultBundle,
             ...(repositories ? { repositories } : {}),
             ...(services && waitMs !== undefined ? { services: { entries: services, waitMs } } : {}),

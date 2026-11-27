@@ -114,6 +114,21 @@ describe("JOB_LAUNCHER=substrate", () => {
     expect(build({ CODING_WORKER_IMAGE_NODE_PYTHON_3_12: REGISTRY_IMAGE })).toBeInstanceOf(RoutingExecutor);
   });
 
+  it("refuses a Gemini CLI worker image that isn't a registry digest (the Substrate Gemini bridge's image)", () => {
+    expect(() => build({ CODING_GEMINI_WORKER_IMAGE: LOCAL_IMAGE })).toThrow(
+      "CODING_GEMINI_WORKER_IMAGE must be a registry digest (repo@sha256:...) when JOB_LAUNCHER=substrate.",
+    );
+    expect(() => build({ CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_13: LOCAL_IMAGE })).toThrow(
+      "CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_13 must be a registry digest (repo@sha256:...) when JOB_LAUNCHER=substrate.",
+    );
+    expect(
+      build({
+        CODING_GEMINI_WORKER_IMAGE: REGISTRY_IMAGE,
+        CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12: REGISTRY_IMAGE,
+      }),
+    ).toBeInstanceOf(RoutingExecutor);
+  });
+
   it("checks every additional Codex worker image, not only node-python 3.12", () => {
     const digest = `registry.example/worker@sha256:${"e".repeat(64)}`;
     expect(() =>

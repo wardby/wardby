@@ -533,7 +533,7 @@ describe("substrateServiceProblems", () => {
   });
 
   it("measures a script as it sits in the setup JSON, where quotes and backslashes take two bytes", () => {
-    // Raw, the script fits its bound; JSON-escaped (codexWorkerSetup), it would not.
+    // Raw, the script fits its bound; JSON-escaped (singleActorSetup), it would not.
     const heavy = `"\\`.repeat(300);
     const serviceEnv = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`V${i}`, heavy]));
     const service = { ...FAKE_SERVICE, serviceEnv };

@@ -28,9 +28,14 @@
  * in a tail is refused too; the actors hold only its placeholder. A tool-side tail is refused: the
  * tool actor runs the model's commands, and the proxy holds no exact value to redact its tail with.
  *
- * MCP tools: a 200 `input` answer carries MCP_TOOLS_INPUT_HEADER: "1" exactly when the session the
- * request authenticated with has at least one pinned MCP tool, so the agent bridge starts that round's
- * worker in MCP header mode. It is a fixed flag, never a token, pin or name; no other answer has it.
+ * Run flags on the input answer: a 200 `input` answer carries, from the session the request
+ * authenticated with (looked up by the capability's hash, never a tunnel token),
+ * MCP_TOOLS_INPUT_HEADER: "1" exactly when it has at least one pinned MCP tool (the agent bridge then
+ * starts that round's worker in MCP header mode), SUB_AGENTS_INPUT_HEADER: "1" exactly when it has
+ * sub-agents on (Claude Code, Gemini CLI), and WEB_TOOLS_INPUT_HEADER: its web-tools policy when it
+ * is `search` or `search-and-fetch` (Gemini CLI). They are fixed values, never a token, pin, name or
+ * anything from the request; no other answer has them. Per-run settings go here, not in the
+ * templates, which are shared across runs.
  *
  * Once the proxy has written a run's `done` marker its outcome is fixed: `workspace` and
  * `workspace-failed` are refused (409 substrate_run_collected), so a late or forged post cannot
@@ -98,6 +103,7 @@ import {
 import type { SubstrateRunLayout } from "../../jobs/substrate/run-store.js";
 import { workerDiagnosticOf, type WorkerDiagnostic } from "../../jobs/worker-diagnostic.js";
 import { BlobStoreError, type BlobStore } from "../../storage/types.js";
+import { isWebTools } from "../../../coding/google-web-tools.js";
 import { capabilityHash } from "../capability-hash.js";
 import type { ProxyLedger, ProxySession } from "../types.js";
 import type { IdentityResult } from "./actor-identity.js";
@@ -123,6 +129,10 @@ const TOKEN_SHAPE = /(?:rr[pg]|rmt)_[A-Za-z0-9_-]/;
 
 /** Set to "1" on a 200 `input` answer exactly when the run's session has MCP tools (the bridges read it). */
 export const MCP_TOOLS_INPUT_HEADER = "x-wardby-mcp-tools";
+/** "1" on a 200 `input` answer exactly when the run's session has sub-agents on (the bridges read it). */
+export const SUB_AGENTS_INPUT_HEADER = "x-wardby-sub-agents";
+/** The session's web-tools policy on a 200 `input` answer, only when it is not "off" (Gemini bridge). */
+export const WEB_TOOLS_INPUT_HEADER = "x-wardby-web-tools";
 /** Runs (per side) whose diagnostics this replica already logged; oldest forgotten first past the cap. */
 const DIAGNOSTICS_SEEN_MAX = 10_000;
 /** The time an upload has to arrive once it is authenticated. */
@@ -682,7 +692,7 @@ export function createSubstrateRoutes(
       const shape = layout.shape;
       if (shape === "single" && RELAY_ROUTES.has(matched.name)) throw new RouteError(404, "not_found");
       const side = matched.caller === "holder" ? (shape === "single" ? "agent" : "tool") : matched.caller;
-      // The agent side's session (the input answer's MCP flag reads it); the tool side has none.
+      // The agent side's session (the input answer's run flags read it); the tool side has none.
       let session: ProxySession | undefined;
       if (side === "agent") session = await agentSession(request, token);
       const allowed = side === "agent" ? session !== undefined : await toolAuth(request, token);
@@ -717,10 +727,15 @@ export function createSubstrateRoutes(
           // (no `started` record) never fires on a run that did start. A single-shape run has no events
           // poll, so its tool setup (read by the same actor before its input) is deleted here, best effort:
           // the launcher's startup timeout also waits for that deletion.
-          // The MCP flag follows this round's own session (warm rounds: each round has its own).
+          // The run flags follow this round's own session (warm rounds: each round has its own).
           const round = await roundFor(url, token, "download");
-          const mcpFlag: Record<string, string> =
-            (session?.mcpTools?.length ?? 0) > 0 ? { [MCP_TOOLS_INPUT_HEADER]: "1" } : {};
+          const webTools = session?.webTools;
+          const runFlags: Record<string, string> = {
+            ...((session?.mcpTools?.length ?? 0) > 0 ? { [MCP_TOOLS_INPUT_HEADER]: "1" } : {}),
+            ...(session?.subAgents === true ? { [SUB_AGENTS_INPUT_HEADER]: "1" } : {}),
+            // A fixed enum value only (isWebTools): never anything from the request.
+            ...(isWebTools(webTools) && webTools !== "off" ? { [WEB_TOOLS_INPUT_HEADER]: webTools } : {}),
+          };
           await sendBlob(
             response,
             BLOB.input(token, round),
@@ -737,7 +752,7 @@ export function createSubstrateRoutes(
                 );
               }
             },
-            mcpFlag,
+            runFlags,
           );
           return;
         }

@@ -20,7 +20,13 @@ import { capabilityHash } from "../capability-hash.js";
 import type { ProxySession } from "../types.js";
 import { MemoryRelayStore } from "./memory-relay-store.js";
 import { RelayBusyError, RelayUnknownError, type RelayStore } from "./relay-store.js";
-import { createSubstrateRoutes, MCP_TOOLS_INPUT_HEADER, type SubstrateRouteOptions } from "./routes.js";
+import {
+  createSubstrateRoutes,
+  MCP_TOOLS_INPUT_HEADER,
+  SUB_AGENTS_INPUT_HEADER,
+  WEB_TOOLS_INPUT_HEADER,
+  type SubstrateRouteOptions,
+} from "./routes.js";
 
 const ATESPACE = "wardby-runs";
 const CAPABILITY = "rrp_fake_capability_value_000001";
@@ -1460,6 +1466,97 @@ describe("substrate routes", () => {
         ["bytes", "durationMs", "event", "route", "runToken", "status"].sort(),
       );
       expect(JSON.stringify(logCalls)).not.toContain("docs__search");
+    });
+  });
+
+  describe("run settings on the input answer", () => {
+    const withSession = (fields: Partial<ProxySession>): void => {
+      overrides = {
+        ...overrides,
+        ledger: {
+          findSessionByCapabilityHash: async (hash) =>
+            hash === capabilityHash(CAPABILITY) ? { ...sessionFor("run-1"), ...fields } : null,
+        },
+      };
+    };
+    const downloadInput = async (fields: Partial<ProxySession>, shape: "single" | "pair" = "single") => {
+      withSession(fields);
+      overrides = { ...overrides, runLayoutForToken: async () => ({ shape }) };
+      await blobs.put(BLOB.input(TOKEN), Buffer.from('{"task":"x"}'));
+      await start();
+      const res = await fetch(`${base}/input`, agent());
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe('{"task":"x"}');
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+      return res;
+    };
+
+    it("names the headers the bridges read", () => {
+      expect(SUB_AGENTS_INPUT_HEADER).toBe("x-wardby-sub-agents");
+      expect(WEB_TOOLS_INPUT_HEADER).toBe("x-wardby-web-tools");
+    });
+
+    it("flags sub-agents and web tools on the input answer from the run's session, never other values", async () => {
+      const on = await downloadInput({ subAgents: true, webTools: "search-and-fetch" });
+      expect(on.headers.get("x-wardby-sub-agents")).toBe("1");
+      expect(on.headers.get("x-wardby-web-tools")).toBe("search-and-fetch");
+      expect(wardbyHeaders(on).sort()).toEqual(["x-wardby-sub-agents", "x-wardby-web-tools"]);
+      const search = await downloadInput({ subAgents: false, webTools: "search" });
+      expect(wardbyHeaders(search)).toEqual(["x-wardby-web-tools"]);
+      expect(search.headers.get("x-wardby-web-tools")).toBe("search");
+      const off = await downloadInput({ subAgents: false, webTools: "off" });
+      expect(off.headers.get("x-wardby-sub-agents")).toBeNull();
+      expect(off.headers.get("x-wardby-web-tools")).toBeNull();
+      expect(wardbyHeaders(off)).toEqual([]);
+    });
+
+    it("flags a pair (Claude Code) run's sub-agents the same way", async () => {
+      const res = await downloadInput({ subAgents: true, webTools: "off" }, "pair");
+      expect(wardbyHeaders(res)).toEqual(["x-wardby-sub-agents"]);
+    });
+
+    it("sends nothing for a session without the fields or with an unreadable value", async () => {
+      expect(wardbyHeaders(await downloadInput({}))).toEqual([]);
+      const odd = await downloadInput({
+        subAgents: "true" as unknown as boolean,
+        webTools: "everything; x-evil: 1" as unknown as ProxySession["webTools"],
+      });
+      expect(wardbyHeaders(odd)).toEqual([]);
+    });
+
+    it("sends all three flags together with MCP tools", async () => {
+      const res = await downloadInput({
+        subAgents: true,
+        webTools: "search",
+        mcpTools: [PIN],
+      });
+      expect(wardbyHeaders(res).sort()).toEqual(["x-wardby-mcp-tools", "x-wardby-sub-agents", "x-wardby-web-tools"]);
+    });
+
+    it("a 404 input (not staged) carries none of them", async () => {
+      withSession({ subAgents: true, webTools: "search" });
+      await start();
+      const res = await fetch(`${base}/input`, agent());
+      expect(res.status).toBe(404);
+      expect(wardbyHeaders(res)).toEqual([]);
+    });
+
+    it("no other route's answer carries them", async () => {
+      withSession({ subAgents: true, webTools: "search" });
+      await blobs.put(BLOB.seed(TOKEN), Buffer.from("tar-bytes"));
+      await blobs.put(BLOB.toolSetup(TOKEN), Buffer.from("{}"));
+      await start();
+      for (const res of [
+        await fetch(`${base}/seed`, tool()),
+        await fetch(`${base}/tool-setup`, tool()),
+        await fetch(`${base}/result`, agent({ method: "POST", body: "{}" })),
+      ]) {
+        expect(res.status).toBe(200);
+        expect(wardbyHeaders(res)).toEqual([]);
+      }
     });
   });
 

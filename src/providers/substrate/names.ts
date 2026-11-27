@@ -34,7 +34,7 @@ export function nativeCanaryActorName(nonce: string): string {
  * in any field never share a name.
  */
 export function templateName(
-  role: "agent" | "tool" | "codex" | "native",
+  role: "agent" | "tool" | "codex" | "gemini" | "native",
   image: string,
   cpuMillicores: number,
   memoryBytes: number,
