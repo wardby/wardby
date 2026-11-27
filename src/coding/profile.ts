@@ -11,6 +11,7 @@ import {
   normalizeLocalRepository,
 } from "./protocol.js";
 import { MAX_COLLECT_EXCLUDE_PATHS, validateCollectExcludePath } from "./collect-exclude.js";
+import { MAX_CODING_TIMEOUT_SEC, MIN_CODING_TIMEOUT_SEC } from "./timeout-limits.js";
 import { CODING_PROVIDERS } from "./provider.js";
 import { GOOGLE_WEB_TOOLS } from "./google-web-tools.js";
 import { WARDBY_PROTECTED_PATHS, isWellFormedProtectedPath, protectsSomePath } from "./protected-paths.js";
@@ -27,8 +28,7 @@ import {
 /** Gemini 4's published output limit (thinking counts toward it); the proxy holds an unset request at this. */
 export const GEMINI_MAX_OUTPUT_TOKENS = 65_536;
 
-export const MIN_CODING_TIMEOUT_SEC = 60;
-export const MAX_CODING_TIMEOUT_SEC = 7200;
+export { MAX_CODING_TIMEOUT_SEC, MIN_CODING_TIMEOUT_SEC };
 export const MAX_PROTECTED_PATHS = 128;
 export const DEFAULT_PROTECTED_PATHS = [
   ".github/workflows/**",

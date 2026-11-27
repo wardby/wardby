@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { MCP_TOKEN_ENV } from "../../coding/mcp-token.js";
-import type { CodingProvider } from "../../coding/provider.js";
+import { CODING_PROVIDERS, type CodingProvider } from "../../coding/provider.js";
+import { assertRunSettings, runSettingsEnvironment } from "./run-settings-env.js";
 import { jobRepositoriesValid, REPOSITORY_MOUNT_ROOT } from "./storage-init.js";
 import type { ResolvedCodingService } from "../../coding/services/catalog.js";
 import type { JobSpec } from "./types.js";
@@ -254,8 +255,9 @@ function validateSpec(spec: JobSpec): void {
     throw isolationError();
   }
   if (!isImmutableDockerImage(spec.image)) throw isolationError();
-  if (spec.provider !== undefined && spec.provider !== "codex" && spec.provider !== "claude-code")
+  if (spec.provider !== undefined && !(CODING_PROVIDERS as readonly string[]).includes(spec.provider))
     throw isolationError();
+  assertRunSettings(spec, isolationError);
   if (spec.provider === "claude-code") {
     if (!spec.toolImage || !isImmutableDockerImage(spec.toolImage)) throw isolationError();
     if (spec.limits.cpus < 0.35 || spec.limits.memoryMb < 256 || spec.limits.pids < CLAUDE_MIN_PIDS)
@@ -520,8 +522,17 @@ function mcpTokenEnvArgs(spec: JobSpec): string[] {
 }
 
 /**
- * The agent container's exact WARDBY_ environment: the proxy URL, the capability, and for a run with
- * MCP tools its MCP token. Anything missing, changed or extra fails the attestation.
+ * The run settings as literal values (never secrets; run-settings-env.ts). Nothing for Codex, nor for
+ * Claude Code with sub-agents off, so those arguments stay exactly what they were.
+ */
+function runSettingsEnvArgs(spec: JobSpec): string[] {
+  return runSettingsEnvironment(spec).flatMap(([name, value]) => ["--env", `${name}=${value}`]);
+}
+
+/**
+ * The agent container's exact WARDBY_ environment: the proxy URL, the capability, the MCP token on a
+ * run with MCP tools, and the run settings its spec gives its provider (run-settings-env.ts), each
+ * with the exact value the spec fixes. Anything missing, changed or extra fails the attestation.
  */
 function agentEnvironmentMatches(
   environment: readonly string[],
@@ -534,6 +545,7 @@ function agentEnvironmentMatches(
     `WARDBY_PROXY_URL=http://${CODING_PROXY_ALIAS}:${CODING_PROXY_PORT}`,
     `WARDBY_RUN_CAPABILITY=${expectedCapability}`,
     ...(spec.mcpTools ? [`${MCP_TOKEN_ENV}=${expectedMcpToken}`] : []),
+    ...runSettingsEnvironment(spec).map(([name, value]) => `${name}=${value}`),
   ];
   return environment.length === expected.length && expected.every((value) => environment.includes(value));
 }
@@ -594,6 +606,7 @@ export function buildWorkerCreateArgs(spec: JobSpec, proxyPort = CODING_PROXY_PO
     "--env",
     "WARDBY_RUN_CAPABILITY",
     ...mcpTokenEnvArgs(spec),
+    ...runSettingsEnvArgs(spec),
     "--restart",
     "no",
     "--stop-signal",
@@ -697,6 +710,7 @@ export function buildClaudeAgentCreateArgs(spec: JobSpec, proxyPort = CODING_PRO
     "--env",
     "WARDBY_RUN_CAPABILITY",
     ...mcpTokenEnvArgs(spec),
+    ...runSettingsEnvArgs(spec),
     "--restart",
     "no",
     "--stop-signal",

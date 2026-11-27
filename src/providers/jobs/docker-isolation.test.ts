@@ -1062,3 +1062,130 @@ describe("Docker isolation with a toolchain (#599)", () => {
     }
   });
 });
+
+describe("Gemini CLI worker", () => {
+  const gemini: JobSpec = {
+    ...spec,
+    provider: "gemini-cli",
+    subAgents: false,
+    webTools: "search-and-fetch",
+    commandTimeouts: { defaultMs: 120_000, maxMs: 120_000 },
+  };
+  const envs = (args: string[]) => args.flatMap((arg, i) => (args[i - 1] === "--env" ? [arg] : []));
+  const geminiEnv = [
+    "WARDBY_PROXY_URL=http://wardby-proxy:8787",
+    "WARDBY_RUN_CAPABILITY=test-capability",
+    "WARDBY_SUB_AGENTS=false",
+    "WARDBY_WEB_TOOLS=search-and-fetch",
+    "WARDBY_COMMAND_TIMEOUT_MS=120000",
+  ];
+  const workerWithEnv = (env: string[]): DockerContainerInspection => {
+    const inspection = validWorkerInspection();
+    inspection.Config!.Env = [...env, "PATH=/usr/local/bin:/usr/bin"];
+    return inspection;
+  };
+
+  it("runs as one container, like Codex, with its run settings as literal --env values", () => {
+    const args = buildWorkerCreateArgs(gemini);
+    expect(envs(args)).toEqual([
+      "WARDBY_PROXY_URL=http://wardby-proxy:8787",
+      "WARDBY_RUN_CAPABILITY",
+      "WARDBY_SUB_AGENTS=false",
+      "WARDBY_WEB_TOOLS=search-and-fetch",
+      "WARDBY_COMMAND_TIMEOUT_MS=120000",
+    ]);
+    // The same hardening as Codex's worker: only the run-settings --env pairs differ.
+    const codex = buildWorkerCreateArgs(spec);
+    const withoutSettings = args.filter(
+      (arg, i) =>
+        !/^WARDBY_(SUB_AGENTS|WEB_TOOLS|COMMAND_TIMEOUT_MS)=/.test(arg) &&
+        !/^WARDBY_(SUB_AGENTS|WEB_TOOLS|COMMAND_TIMEOUT_MS)=/.test(args[i + 1] ?? ""),
+    );
+    expect(withoutSettings).toEqual(codex);
+    expect(args).toContain("--read-only");
+    expect(args).toContain("--init");
+    const plan = buildDockerIsolationPlan(gemini, "wardby-coding-proxy");
+    expect(plan.workerCreateArgs).toEqual(args);
+    expect(plan.toolCreateArgs).toBeUndefined();
+  });
+
+  it("gives Claude Code's agent its sub-agents setting only when on, and Codex nothing new", () => {
+    expect(envs(buildClaudeAgentCreateArgs({ ...claudeWithoutServices, subAgents: true }))).toContain(
+      "WARDBY_SUB_AGENTS=true",
+    );
+    // Off: the agent's arguments are exactly what they were before run settings existed.
+    expect(envs(buildClaudeAgentCreateArgs(claudeWithoutServices))).toEqual([
+      "WARDBY_PROXY_URL=http://wardby-proxy:8787",
+      "WARDBY_RUN_CAPABILITY",
+    ]);
+    expect(buildWorkerCreateArgs(spec).some((arg) => arg.startsWith("WARDBY_SUB_AGENTS"))).toBe(false);
+    expect(envs(buildWorkerCreateArgs(spec))).toEqual([
+      "WARDBY_PROXY_URL=http://wardby-proxy:8787",
+      "WARDBY_RUN_CAPABILITY",
+    ]);
+  });
+
+  it("attests exactly those variables: a missing, changed or extra one fails", () => {
+    expect(() => assertWorkerContainerInspection(workerWithEnv(geminiEnv), gemini, "test-capability")).not.toThrow();
+    expect(() =>
+      assertWorkerContainerInspection(workerWithEnv(geminiEnv.slice(0, 4)), gemini, "test-capability"),
+    ).toThrow("docker_isolation_unsupported");
+    expect(() =>
+      assertWorkerContainerInspection(
+        workerWithEnv([...geminiEnv.slice(0, 4), "WARDBY_COMMAND_TIMEOUT_MS=1"]),
+        gemini,
+        "test-capability",
+      ),
+    ).toThrow("docker_isolation_unsupported");
+    expect(() =>
+      assertWorkerContainerInspection(workerWithEnv([...geminiEnv, "WARDBY_EXTRA=1"]), gemini, "test-capability"),
+    ).toThrow("docker_isolation_unsupported");
+    // A Codex worker's attestation is unchanged: no run setting expected, an extra one fails.
+    expect(() =>
+      assertWorkerContainerInspection(workerWithEnv(geminiEnv.slice(0, 2)), spec, "test-capability"),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkerContainerInspection(workerWithEnv(geminiEnv.slice(0, 3)), spec, "test-capability"),
+    ).toThrow("docker_isolation_unsupported");
+  });
+
+  it("attests Claude Code's agent with its sub-agents setting, and a pre-upgrade agent without one", () => {
+    const agent = (extra: string[]) => {
+      const inspection = claudeInspection("agent", isolationNames(spec.runId).network, [
+        isolationNames(spec.runId).network,
+      ]);
+      inspection.Config!.Env = [...inspection.Config!.Env!, ...extra];
+      return inspection;
+    };
+    const on = { ...claudeWithoutServices, subAgents: true as const };
+    expect(() =>
+      assertClaudeAgentContainerInspection(agent(["WARDBY_SUB_AGENTS=true"]), on, "test-capability"),
+    ).not.toThrow();
+    expect(() => assertClaudeAgentContainerInspection(agent([]), on, "test-capability")).toThrow(
+      "docker_isolation_unsupported",
+    );
+    expect(() =>
+      assertClaudeAgentContainerInspection(agent([]), claudeWithoutServices, "test-capability"),
+    ).not.toThrow();
+    expect(() =>
+      assertClaudeAgentContainerInspection(agent(["WARDBY_SUB_AGENTS=true"]), claudeWithoutServices, "test-capability"),
+    ).toThrow("docker_isolation_unsupported");
+  });
+
+  it("refuses a Gemini spec with a tool image, session resume, a toolchain, or settings that don't fit", () => {
+    expect(() =>
+      buildWorkerCreateArgs({ ...gemini, toolImage: `registry.example/t@sha256:${"b".repeat(64)}` }),
+    ).toThrow("docker_isolation_unsupported");
+    expect(() => buildWorkerCreateArgs({ ...gemini, sessionResume: true })).toThrow("docker_isolation_unsupported");
+    expect(() => buildWorkerCreateArgs({ ...gemini, webTools: undefined })).toThrow("docker_isolation_unsupported");
+    expect(() => buildWorkerCreateArgs({ ...gemini, commandTimeouts: undefined })).toThrow(
+      "docker_isolation_unsupported",
+    );
+    expect(() => buildWorkerCreateArgs({ ...spec, provider: "codex", subAgents: true })).toThrow(
+      "docker_isolation_unsupported",
+    );
+    expect(() => buildWorkerCreateArgs({ ...spec, provider: "other" as never })).toThrow(
+      "docker_isolation_unsupported",
+    );
+  });
+});

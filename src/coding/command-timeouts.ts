@@ -5,7 +5,7 @@
  * (loadClaudeCommandTimeouts, config/providers.ts), named after Claude Code's own
  * BASH_DEFAULT_TIMEOUT_MS / BASH_MAX_TIMEOUT_MS. Codex runs do not use them.
  */
-import { MAX_CODING_TIMEOUT_SEC } from "./profile.js";
+import { MAX_CODING_TIMEOUT_SEC } from "./timeout-limits.js";
 
 /** Both limits when the operator sets neither: ten minutes. */
 export const DEFAULT_CLAUDE_COMMAND_TIMEOUT_MS = 600_000;

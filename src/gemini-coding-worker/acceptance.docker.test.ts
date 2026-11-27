@@ -1,7 +1,7 @@
 // The Gemini CLI worker image under the real Docker launcher (read-only root, tmpfs home, internal
 // network, isolation attestation), with wardby-sim's scripted model behind the real coding proxy, on
-// both backends (AI Studio and Vertex). The launcher has no gemini-cli provider yet, so the image
-// runs in the Codex shape (JobSpec.provider unset), which is this worker's shape. Fake values only.
+// both backends (AI Studio and Vertex). It runs as `provider: "gemini-cli"`, as the executor launches
+// it: one container (the Codex shape) with its run settings as attested WARDBY_* values. Fake values only.
 import { execFile } from "node:child_process";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -24,7 +24,7 @@ import { CODING_PROXY_PORT, isolationNames } from "../providers/jobs/docker-isol
 import type { JobSpec } from "../providers/jobs/types.js";
 import { shippedCatalog } from "../providers/llm/catalog.js";
 import { entryOf } from "../providers/llm/catalog-types.js";
-import { GEMINI_DOCKER_ENABLED, GEMINI_IMAGE } from "./docker.test-support.js";
+import { declaredTools, GEMINI_DOCKER_ENABLED, GEMINI_IMAGE } from "./docker.test-support.js";
 
 const execute = promisify(execFile);
 const docker = async (args: string[]) => (await execute("docker", args, { encoding: "utf8" })).stdout.trim();
@@ -36,6 +36,8 @@ let simBase: string;
 let root: string;
 /** The launcher runs only an immutable image (a digest or a local image ID), never a tag. */
 let imageId: string;
+/** Every model request body that reached wardby-sim (after the proxy). */
+const observedRequests: { body: Record<string, unknown> }[] = [];
 
 const FIXED = "export function sum(a, b) {\n  return a + b;\n}\n";
 const answer = JSON.stringify({
@@ -59,6 +61,8 @@ beforeAll(async () => {
     req.on("end", () => {
       void (async () => {
         const url = new URL(req.url ?? "/", "http://sim.invalid");
+        const raw = Buffer.concat(chunks).toString("utf8");
+        if (raw.startsWith("{")) observedRequests.push({ body: JSON.parse(raw) as Record<string, unknown> });
         const path = url.pathname.startsWith(MODEL_PREFIX) ? url.pathname.slice(MODEL_PREFIX.length) : url.pathname;
         const response = (await service.handle(
           simRequest(req.method ?? "GET", `${path}${url.search}`, Buffer.concat(chunks)),
@@ -142,6 +146,7 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker under the Docker laun
         deadlineAt: new Date(Date.now() + 600_000),
         budgetUsd: 5,
         terms: { version: "acceptance", entry },
+        subAgents: true,
       });
       const server = await startCodingProxyServer(proxy, { host: "0.0.0.0", port: 0 });
       try {
@@ -203,7 +208,12 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker under the Docker laun
           timeoutSec: 300,
           limits: { cpus: 2, memoryMb: 2048, pids: 256, diskMb: 1024 },
           labels: {},
+          provider: "gemini-cli",
+          subAgents: true,
+          webTools: "off",
+          commandTimeouts: { defaultMs: 600_000, maxMs: 600_000 },
         };
+        observedRequests.length = 0;
         const handle = await launcher.launch(spec);
         let status = await launcher.status(handle);
         for (let i = 0; i < 600 && (status.state === "pending" || status.state === "running"); i += 1) {
@@ -230,6 +240,23 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker under the Docker laun
         expect(logText.trim()).not.toBe("");
         expect(logText).not.toContain("gemini_process_sweep_skipped");
         expect(logText).not.toContain(session.capability);
+        // Its run settings reached it and were valid: sub-agents on, so the model sees invoke_agent.
+        expect(logText).not.toContain("worker_run_settings_invalid");
+        const env = JSON.parse(
+          await docker([
+            "container",
+            "inspect",
+            "--format",
+            "{{json .Config.Env}}",
+            isolationNames(runId).workerContainer,
+          ]),
+        ) as string[];
+        expect(env.filter((value) => /^WARDBY_(SUB_AGENTS|WEB_TOOLS|COMMAND_TIMEOUT_MS)=/.test(value)).sort()).toEqual([
+          "WARDBY_COMMAND_TIMEOUT_MS=600000",
+          "WARDBY_SUB_AGENTS=true",
+          "WARDBY_WEB_TOOLS=off",
+        ]);
+        expect(observedRequests.some((request) => declaredTools(request.body).includes("invoke_agent"))).toBe(true);
         await launcher.remove(handle);
       } finally {
         await server.close();
@@ -237,6 +264,8 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker under the Docker laun
         for (const name of [names.workerContainer, names.keeperContainer]) {
           await docker(["container", "rm", "--force", name]).catch(() => "");
         }
+        // The forwarder joined the run's network; a failed run leaves it attached.
+        await docker(["network", "disconnect", "--force", names.network, forwarder]).catch(() => "");
         await docker(["network", "rm", names.network]).catch(() => "");
         await docker(["volume", "rm", names.storageVolume]).catch(() => "");
       }
