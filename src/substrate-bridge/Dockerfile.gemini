@@ -1,0 +1,20 @@
+# The Gemini CLI worker image plus the Substrate bridge as entrypoint (build context: the repository
+# root, after `npm run build`). BASE is the worker image (src/gemini-coding-worker/Dockerfile, either
+# target: runtime or node-python).
+ARG BASE
+FROM ${BASE}
+USER root
+# The paths the worker reads and writes; the bridge (PID 1, same user as the worker) extracts the seed.
+RUN mkdir -p /run/wardby/input /run/wardby/output /workspace \
+    && chown -R 10001:10001 /run/wardby /workspace
+# The leftover-process sweep's marker (gemini-coding-worker/leftovers.ts), kept root-owned from the
+# base: the bridge is the actor's PID 1 and the driver's parent, so the driver is in this image's own
+# pid namespace. A file, not an ENV: the image bakes no WARDBY_* variable.
+RUN touch /opt/wardby/worker-pid-namespace \
+    && chown root:root /opt/wardby /opt/wardby/worker-pid-namespace \
+    && chmod 0755 /opt/wardby \
+    && chmod 0644 /opt/wardby/worker-pid-namespace
+COPY dist/substrate-bridge/ /opt/wardby/substrate-bridge/
+RUN printf '{"type":"module"}\n' > /opt/wardby/substrate-bridge/package.json
+USER 10001:10001
+ENTRYPOINT ["node", "/opt/wardby/substrate-bridge/gemini.js"]

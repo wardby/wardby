@@ -34,8 +34,9 @@ const writeResult = async (): Promise<void> => {
     input = await readCodingInput(INPUT_PATH);
     stage = "execution";
     const proxyBaseUrl = required("WARDBY_PROXY_URL");
-    // WARDBY_RUN_CAPABILITY, plus on Substrate the header mode and the registry token (credentials.ts).
-    const credentials = readWorkerCredentials(process.env);
+    // WARDBY_RUN_CAPABILITY, plus on Substrate the header mode (x-goog-api-key, the header the CLI
+    // sends its key in and the gateway fills) and the registry token (credentials.ts).
+    const credentials = readWorkerCredentials(process.env, ["x-goog-api-key"]);
     const { capability, capabilityHeader, registryToken } = credentials;
     // Set only when the run has MCP tools; the driver then adds the wardby_mcp server.
     const mcp = readMcpConfig();

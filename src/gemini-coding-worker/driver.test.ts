@@ -468,7 +468,7 @@ describe("runGeminiCodingWorker", () => {
   });
 
   it("refuses header mode with a real capability (Substrate holds only the placeholder)", async () => {
-    const o = await options({ spawnCli: fakeCli().spawnCli, capabilityHeader: "x-api-key" });
+    const o = await options({ spawnCli: fakeCli().spawnCli, capabilityHeader: "x-goog-api-key" });
     expect((await runGeminiCodingWorker(o).catch((e: Error) => e)) as Error).toHaveProperty(
       "message",
       "worker_capability_header_needs_placeholder",

@@ -1,5 +1,6 @@
 /**
- * The one actor of a Codex run's PID 1 (Substrate job launcher). A Codex run has no tool actor: the
+ * The one actor of a Codex run's PID 1 (Substrate job launcher); gemini.ts runs the same bridge for a
+ * Gemini CLI run (runSingleActorMain), with that worker's entry, header mode and run settings. A Codex run has no tool actor: the
  * unchanged Codex worker runs its tools itself, in /workspace. This bridge fetches the run's setup,
  * then its seed, then its input through the coding proxy (strictly in that order: the proxy deletes
  * the setup when the input is first downloaded), starts the worker in header mode, uploads its result
@@ -44,6 +45,7 @@ import { pathToFileURL } from "node:url";
 import {
   DiagnosticsTail,
   mcpWorkerEnv,
+  runSettingsWorkerEnv,
   postCapped,
   proxyHeaders,
   requireProxyUrl,
@@ -51,6 +53,7 @@ import {
   stderrLogger,
   waitForRunToken,
   withoutMcpEnv,
+  withoutRunSettingsEnv,
   type Logger,
 } from "./common.js";
 import {
@@ -58,6 +61,8 @@ import {
   CODEX_WORKER_ENTRY,
   DEFAULT_METADATA_DIR,
   DEFAULT_READY_PORT,
+  MAX_COMMAND_TIMEOUT_MS,
+  MIN_COMMAND_TIMEOUT_MS,
   PLACEHOLDER_CAPABILITY,
   REGISTRY_TOKEN_ENV,
   REPOSITORY_MOUNT_ROOT,
@@ -133,6 +138,17 @@ export interface CodexOptions {
   /** The worker's entry point (default CODEX_WORKER_ENTRY): the default launch and the image check use it. */
   workerEntry?: string;
   /**
+   * The header the worker sends its key in, in header mode (WARDBY_CAPABILITY_HEADER; default
+   * x-api-key, the Gemini CLI: x-goog-api-key). The bridge's own proxy calls always send x-api-key.
+   */
+  capabilityHeader?: "x-api-key" | "x-goog-api-key";
+  /**
+   * The worker reads run settings (the Gemini CLI's): the setup must carry commandTimeoutMs, and the
+   * worker gets runSettingsWorkerEnv from the input answer's flags and that timeout. Without it (Codex)
+   * the worker gets no run-settings variable.
+   */
+  runSettings?: boolean;
+  /**
    * The image self-check, over the production values (the worker entry, the tar, the workspace and the
    * input and result directories). `false` skips it (tests only).
    */
@@ -164,13 +180,30 @@ interface CodexSetup {
   services: SetupService[];
   /** How long the bridge waits for all of them: set exactly when `services` is non-empty. */
   servicesWaitMs?: number;
+  /** The worker's command timeout (Gemini CLI setups only). */
+  commandTimeoutMs?: number;
+}
+
+/** A setup's commandTimeoutMs: absent, or a safe integer within the bounds; null when invalid. */
+function parseCommandTimeoutMs(value: unknown): number | undefined | null {
+  if (value === undefined) return undefined;
+  return typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= MIN_COMMAND_TIMEOUT_MS &&
+    value <= MAX_COMMAND_TIMEOUT_MS
+    ? value
+    : null;
 }
 
 /**
  * The checked setup, or undefined. `onSecret` receives the registry token (any string there) before
  * anything else happens, so it is redacted from every later log line and tail.
  */
-function parseSetup(body: Buffer, onSecret: (value: string) => void): CodexSetup | undefined {
+function parseSetup(
+  body: Buffer,
+  onSecret: (value: string) => void,
+  requireCommandTimeout: boolean,
+): CodexSetup | undefined {
   let value: unknown;
   try {
     value = JSON.parse(body.toString("utf8"));
@@ -193,6 +226,8 @@ function parseSetup(body: Buffer, onSecret: (value: string) => void): CodexSetup
   // servicesWaitMs comes exactly with a non-empty services list.
   if (services.length > 0 !== (setup.servicesWaitMs !== undefined) || (services.length > 0 && !servicesWaitMs))
     return undefined;
+  const commandTimeoutMs = parseCommandTimeoutMs(setup.commandTimeoutMs);
+  if (commandTimeoutMs === null || (requireCommandTimeout && commandTimeoutMs === undefined)) return undefined;
   return {
     registryToken: setup.registryToken,
     exclusions,
@@ -200,6 +235,7 @@ function parseSetup(body: Buffer, onSecret: (value: string) => void): CodexSetup
     repositories,
     services,
     ...(services.length > 0 ? { servicesWaitMs } : {}),
+    ...(commandTimeoutMs !== undefined ? { commandTimeoutMs } : {}),
   };
 }
 
@@ -328,7 +364,7 @@ export async function run(options: CodexOptions): Promise<CodexHandle> {
   let setup: CodexSetup | undefined;
   try {
     const body = await fetchSetup(`${base}/tool-setup`, headers, policy, log, SETUP_DEADLINE_MS);
-    setup = parseSetup(body, (value) => secrets.push(value));
+    setup = parseSetup(body, (value) => secrets.push(value), options.runSettings === true);
   } catch (error) {
     if (error instanceof BridgeError && error.code === "substrate_bridge_setup_failed") return abortStart(error.code);
     throw error;
@@ -390,8 +426,10 @@ export async function run(options: CodexOptions): Promise<CodexHandle> {
     }
   }
 
-  // 5. The input, and from its answer whether the worker gets MCP tools.
+  // 5. The input, and from its answer whether the worker gets MCP tools (and, for the Gemini CLI, its
+  // sub-agents and web tools).
   let mcpEnv: Record<string, string>;
+  let runSettingsEnv: Record<string, string> = {};
   try {
     await mkdir(dirname(inputPath), { recursive: true });
     const input = await withRetry(
@@ -400,6 +438,7 @@ export async function run(options: CodexOptions): Promise<CodexHandle> {
     );
     if (input.status !== 200) return await abortStart("substrate_bridge_input_failed");
     mcpEnv = mcpWorkerEnv(input.headers);
+    if (options.runSettings) runSettingsEnv = runSettingsWorkerEnv(input.headers, setup.commandTimeoutMs);
   } catch (error) {
     if (error instanceof BridgeError && error.code === "substrate_bridge_input_failed") throw error;
     if (error instanceof BridgeError && error.code === "substrate_bridge_stopped") throw error;
@@ -414,12 +453,13 @@ export async function run(options: CodexOptions): Promise<CodexHandle> {
       spawnCodexWorker(workerEnv, workerSecrets, workerEntry));
   const worker = launch(
     {
-      ...withoutMcpEnv(env),
+      ...withoutRunSettingsEnv(withoutMcpEnv(env)),
       WARDBY_PROXY_URL: options.proxyUrl,
       WARDBY_RUN_CAPABILITY: PLACEHOLDER_CAPABILITY,
-      [CAPABILITY_HEADER_ENV]: "x-api-key",
+      [CAPABILITY_HEADER_ENV]: options.capabilityHeader ?? "x-api-key",
       [REGISTRY_TOKEN_ENV]: registryToken,
       ...mcpEnv,
+      ...runSettingsEnv,
     },
     () => secrets,
   );
@@ -503,10 +543,14 @@ export async function run(options: CodexOptions): Promise<CodexHandle> {
   };
 }
 
-export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+/** A single-actor bridge's main (Codex here, the Gemini CLI in gemini.ts), with that worker's options. */
+export async function runSingleActorMain(
+  env: NodeJS.ProcessEnv,
+  options: Pick<CodexOptions, "workerEntry" | "capabilityHeader" | "runSettings"> = {},
+): Promise<void> {
   let handle: CodexHandle;
   try {
-    handle = await run({ proxyUrl: requireProxyUrl(env), env });
+    handle = await run({ proxyUrl: requireProxyUrl(env), env, ...options });
   } catch (error) {
     if (error instanceof ImageIncompleteError && error.reported) {
       // Reported to the proxy; idle with the probe answering (the readiness server holds the event loop open).
@@ -524,6 +568,10 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
   }
   await handle.collected;
   // Stay alive so the actor's probe keeps answering; the readiness server holds the event loop open.
+}
+
+export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  await runSingleActorMain(env);
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

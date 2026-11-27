@@ -193,3 +193,30 @@ it("matches the launcher's service paths and bounds", async () => {
   expect(bridge.SERVICE_NAME.source).toBe(protocol.CODING_SERVICE_NAME.source);
   expect(bridge.SERVICE_NAME.flags).toBe(protocol.CODING_SERVICE_NAME.flags);
 });
+
+it("matches the Gemini CLI worker's entry point in both of its image targets", async () => {
+  const bridge = await import("./constants.js");
+  const dockerfile = await readFile(new URL("../gemini-coding-worker/Dockerfile", import.meta.url), "utf8");
+  const entrypoints = [...dockerfile.matchAll(/^ENTRYPOINT\s+\["node",\s*"([^"]+)"\]/gm)].map((m) => m[1]);
+  // node-python and runtime.
+  expect(entrypoints).toEqual([bridge.GEMINI_WORKER_ENTRY, bridge.GEMINI_WORKER_ENTRY]);
+});
+
+it("matches the proxy's run-settings flags, the workers' run-settings names and the command-timeout bounds", async () => {
+  const bridge = await import("./constants.js");
+  const routes = await import("../providers/coding-proxy/substrate/routes.js");
+  const runSettings = await import("../coding/run-settings.js");
+  const webTools = await import("../coding/google-web-tools.js");
+  const timeouts = await import("../coding/command-timeouts.js");
+  const gemini = await import("../gemini-coding-worker/settings.js");
+  expect(bridge.SUB_AGENTS_INPUT_HEADER).toBe(routes.SUB_AGENTS_INPUT_HEADER);
+  expect(bridge.WEB_TOOLS_INPUT_HEADER).toBe(routes.WEB_TOOLS_INPUT_HEADER);
+  expect(bridge.SUB_AGENTS_ENV).toBe(runSettings.SUB_AGENTS_ENV);
+  expect(bridge.WEB_TOOLS_ENV).toBe(runSettings.WEB_TOOLS_ENV);
+  expect(bridge.COMMAND_TIMEOUT_ENV).toBe(runSettings.COMMAND_TIMEOUT_ENV);
+  expect(bridge.WEB_TOOLS_ON).toEqual(webTools.GOOGLE_WEB_TOOLS.filter((value) => value !== "off"));
+  expect(bridge.MIN_COMMAND_TIMEOUT_MS).toBe(timeouts.MIN_CLAUDE_COMMAND_TIMEOUT_MS);
+  expect(bridge.MAX_COMMAND_TIMEOUT_MS).toBe(timeouts.MAX_CLAUDE_COMMAND_TIMEOUT_MS);
+  expect(bridge.MIN_COMMAND_TIMEOUT_MS).toBe(gemini.MIN_COMMAND_TIMEOUT_MS);
+  expect(bridge.MAX_COMMAND_TIMEOUT_MS).toBe(gemini.MAX_COMMAND_TIMEOUT_MS);
+});

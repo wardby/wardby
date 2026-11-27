@@ -89,6 +89,8 @@ export const WORKER_PLACEHOLDERS: readonly string[] = [PLACEHOLDER_CAPABILITY, I
  * stay equal.
  */
 export const CODEX_WORKER_ENTRY = "/opt/wardby/coding-worker/main.js";
+/** The Gemini CLI worker's entry point (src/gemini-coding-worker/Dockerfile ENTRYPOINT; constants.test.ts). */
+export const GEMINI_WORKER_ENTRY = "/opt/wardby/gemini-coding-worker/main.js";
 export const CAPABILITY_HEADER_ENV = "WARDBY_CAPABILITY_HEADER";
 export const REGISTRY_TOKEN_ENV = "WARDBY_REGISTRY_TOKEN";
 /** A run's registry-only token (coding-worker/credentials.ts REGISTRY_TOKEN_SHAPE). */
@@ -114,3 +116,18 @@ export const MAX_SETUP_SERVICES = 5;
 export const SERVICE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 /** service-script.ts MAX_SERVICE_SCRIPT_BYTES. */
 export const MAX_SERVICE_SCRIPT_BYTES = 16 * 1024;
+
+/**
+ * Run settings (coding/run-settings.ts): the proxy's flags on the `input` answer (routes.ts
+ * SUB_AGENTS_INPUT_HEADER, WEB_TOOLS_INPUT_HEADER), the worker environment they become, the web-tools
+ * values that pass (coding/google-web-tools.ts, without "off") and the setup's command-timeout bounds
+ * (coding/command-timeouts.ts). constants.test.ts asserts they stay equal.
+ */
+export const SUB_AGENTS_INPUT_HEADER = "x-wardby-sub-agents";
+export const WEB_TOOLS_INPUT_HEADER = "x-wardby-web-tools";
+export const SUB_AGENTS_ENV = "WARDBY_SUB_AGENTS";
+export const WEB_TOOLS_ENV = "WARDBY_WEB_TOOLS";
+export const COMMAND_TIMEOUT_ENV = "WARDBY_COMMAND_TIMEOUT_MS";
+export const WEB_TOOLS_ON: readonly string[] = ["search", "search-and-fetch"];
+export const MIN_COMMAND_TIMEOUT_MS = 1_000;
+export const MAX_COMMAND_TIMEOUT_MS = 7_200_000;

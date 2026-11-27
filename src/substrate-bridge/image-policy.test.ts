@@ -7,6 +7,7 @@ describe.each([
   { file: "Dockerfile.agent", entrypoint: "/opt/wardby/substrate-bridge/agent.js" },
   { file: "Dockerfile.tool", entrypoint: "/opt/wardby/substrate-bridge/tool.js" },
   { file: "Dockerfile.codex", entrypoint: "/opt/wardby/substrate-bridge/codex.js" },
+  { file: "Dockerfile.gemini", entrypoint: "/opt/wardby/substrate-bridge/gemini.js" },
 ])("Substrate bridge image policy: $file", ({ file, entrypoint }) => {
   it("builds only on a required BASE, runs as non-root and carries no secrets", async () => {
     const dockerfile = await readFile(new URL(`./${file}`, import.meta.url), "utf8");
@@ -31,15 +32,35 @@ describe.each([
   });
 });
 
-it("adds no package manager, downloader or remote shell on top of the Codex worker image", async () => {
-  const dockerfile = await readFile(new URL("./Dockerfile.codex", import.meta.url), "utf8");
-  const commands = dockerfile
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "" && !line.startsWith("#"));
-  for (const word of ["apt-get", "apt", "apk", "curl", "wget", "ssh", "npm", "pip"]) {
-    expect(commands.some((line) => new RegExp(`\\b${word}\\b`).test(line))).toBe(false);
-  }
+it.each(["Dockerfile.codex", "Dockerfile.gemini"])(
+  "adds no package manager, downloader or remote shell on top of the worker image: %s",
+  async (file) => {
+    const dockerfile = await readFile(new URL(`./${file}`, import.meta.url), "utf8");
+    const commands = dockerfile
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && !line.startsWith("#"));
+    for (const word of ["apt-get", "apt", "apk", "curl", "wget", "ssh", "npm", "pip"]) {
+      expect(commands.some((line) => new RegExp(`\\b${word}\\b`).test(line))).toBe(false);
+    }
+  },
+);
+
+// gemini-coding-worker/image-policy.test.ts holds the worker image to the same: the launchers attest
+// the worker's exact WARDBY_* environment, and the sweep needs its root-owned marker.
+it("keeps the Gemini worker's pid-namespace marker root-owned and bakes no WARDBY_* variable", async () => {
+  const dockerfile = await readFile(new URL("./Dockerfile.gemini", import.meta.url), "utf8");
+  expect(dockerfile).toContain("touch /opt/wardby/worker-pid-namespace");
+  expect(dockerfile).toContain("chown root:root /opt/wardby /opt/wardby/worker-pid-namespace");
+  expect(dockerfile).toContain("chmod 0644 /opt/wardby/worker-pid-namespace");
+  const lines = dockerfile.split("\n").map((line) => line.trim());
+  // Written as root, before the image drops to the worker's user.
+  const marker = lines.findIndex((line) => line.startsWith("RUN touch /opt/wardby/worker-pid-namespace"));
+  expect(marker).toBeGreaterThan(lines.indexOf("USER root"));
+  expect(marker).toBeLessThan(lines.indexOf("USER 10001:10001"));
+  // Nothing hands /opt/wardby or the marker to the worker's user.
+  expect(dockerfile).not.toMatch(/chown[^\n]*10001[^\n]*\/opt\/wardby/);
+  expect(lines.filter((line) => /^(ENV|ARG)\s/.test(line) && /\bWARDBY_/.test(line))).toEqual([]);
 });
 
 // Operators copy these to add the Substrate bridge to their own custom image (workerImageRef): both

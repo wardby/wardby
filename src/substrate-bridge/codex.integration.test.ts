@@ -860,6 +860,119 @@ describe("Codex bridge, end to end without Substrate", () => {
     });
   });
 
+  describe("Gemini CLI (gemini.ts's options)", () => {
+    const geminiSpec: JobSpec = {
+      ...spec,
+      provider: "gemini-cli",
+      image: `registry.example/wardby-substrate-gemini@sha256:${"b".repeat(64)}`,
+      commandTimeouts: { defaultMs: 300_000, maxMs: 300_000 },
+      subAgents: true,
+      webTools: "search",
+    };
+    const GEMINI = { capabilityHeader: "x-goog-api-key", runSettings: true } as const;
+    const launchedWith = async (
+      setup: string,
+      overrides: Partial<CodexOptions>,
+      extraEnv: NodeJS.ProcessEnv = {},
+    ): Promise<NodeJS.ProcessEnv> => {
+      await stage(setup);
+      let workerEnv: NodeJS.ProcessEnv | undefined;
+      handle = await start(
+        (env) => {
+          workerEnv = env;
+          return { exited: writeFile(resultPath(), "{}").then(() => 0) };
+        },
+        undefined,
+        extraEnv,
+        false,
+        overrides,
+      );
+      expect(await handle.collected).toBe("ok");
+      return workerEnv!;
+    };
+    const wardbyEnv = (env: NodeJS.ProcessEnv) =>
+      Object.fromEntries(Object.entries(env).filter(([name]) => name.startsWith("WARDBY_")));
+
+    it("starts the worker in x-goog-api-key header mode with the input answer's flags and the setup's timeout", async () => {
+      inputHeaders = { "x-wardby-sub-agents": "1", "x-wardby-web-tools": "search" };
+      const env = await launchedWith(singleActorSetup(geminiSpec, FAKE_CAP, { collectResultBundle: false }), GEMINI, {
+        // Stale values the bridge's own env held: only the bridge's helpers may set these.
+        WARDBY_SUB_AGENTS: "false",
+        WARDBY_WEB_TOOLS: "search-and-fetch",
+        WARDBY_COMMAND_TIMEOUT_MS: "1000",
+      });
+      expect(wardbyEnv(env)).toStrictEqual({
+        [WARM_ROUNDS_ENV]: "1",
+        WARDBY_PROXY_URL: proxyUrl,
+        WARDBY_RUN_CAPABILITY: PLACEHOLDER_CAPABILITY,
+        WARDBY_CAPABILITY_HEADER: "x-goog-api-key",
+        WARDBY_REGISTRY_TOKEN: REGISTRY_TOKEN,
+        WARDBY_SUB_AGENTS: "true",
+        WARDBY_WEB_TOOLS: "search",
+        WARDBY_COMMAND_TIMEOUT_MS: "300000",
+      });
+      expect(JSON.stringify(env)).not.toContain(FAKE_CAP);
+      // The bridge's own proxy calls still send the placeholder in x-api-key (the egress rule fills it).
+      expect(order()).toEqual(["GET tool-setup", "GET seed", "GET input", "POST result", "POST workspace"]);
+      for (const request of requests) {
+        expect(request.apiKey).toBe(PLACEHOLDER_CAPABILITY);
+        expect(request.headers).not.toHaveProperty("x-goog-api-key");
+      }
+      for (const value of forbidden) expect(logs.join("\n")).not.toContain(value);
+    });
+
+    it("without the input answer's flags, sub-agents are off (the Gemini worker reads absent as on) and web tools unset", async () => {
+      inputHeaders = { "x-wardby-sub-agents": "0", "x-wardby-web-tools": "everything" };
+      const env = await launchedWith(singleActorSetup(geminiSpec, FAKE_CAP, { collectResultBundle: false }), GEMINI);
+      expect(env.WARDBY_SUB_AGENTS).toBe("false");
+      expect(env).not.toHaveProperty("WARDBY_WEB_TOOLS");
+      expect(env.WARDBY_COMMAND_TIMEOUT_MS).toBe("300000");
+    });
+
+    it.each([
+      ["without commandTimeoutMs", undefined],
+      ["with commandTimeoutMs below the bounds", 999],
+      ["with commandTimeoutMs above the bounds", 7_200_001],
+      ["with a fractional commandTimeoutMs", 1_500.5],
+      ["with a string commandTimeoutMs", "300000"],
+    ])("ends the start with the setup-invalid code for a setup %s", async (_label, value) => {
+      const setup = JSON.parse(singleActorSetup(geminiSpec, FAKE_CAP, { collectResultBundle: false })) as Record<
+        string,
+        unknown
+      >;
+      if (value === undefined) delete setup.commandTimeoutMs;
+      else setup.commandTimeoutMs = value;
+      await stage(JSON.stringify(setup));
+      let launched = false;
+      const started = start(
+        () => {
+          launched = true;
+          return { exited: Promise.resolve(0) };
+        },
+        undefined,
+        {},
+        false,
+        GEMINI,
+      );
+      await expect(started).rejects.toThrow("substrate_bridge_setup_invalid");
+      expect(launched).toBe(false);
+      expect(order()).toEqual(["GET tool-setup", "POST workspace-failed", "POST exit"]);
+    });
+
+    it("leaves the Codex worker unchanged: no run-settings variable, x-api-key header mode, whatever the flags", async () => {
+      inputHeaders = { "x-wardby-sub-agents": "1", "x-wardby-web-tools": "search" };
+      const env = await launchedWith(
+        singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }),
+        {},
+        { WARDBY_SUB_AGENTS: "true", WARDBY_WEB_TOOLS: "search", WARDBY_COMMAND_TIMEOUT_MS: "5000" },
+      );
+      expect(env.WARDBY_CAPABILITY_HEADER).toBe("x-api-key");
+      expect(env).not.toHaveProperty("WARDBY_SUB_AGENTS");
+      expect(env).not.toHaveProperty("WARDBY_WEB_TOOLS");
+      expect(env).not.toHaveProperty("WARDBY_COMMAND_TIMEOUT_MS");
+    });
+  });
+
   it("ends the worker's whole process group before the workspace is read", async () => {
     await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
     const fixture = join(dir, "worker-fixture.mjs");

@@ -10,10 +10,12 @@
  */
 import { spawn } from "node:child_process";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import type { IncomingHttpHeaders } from "node:http";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  claudeRunSettingsWorkerEnv,
   DiagnosticsTail,
   mcpWorkerEnv,
   postBestEffort,
@@ -24,6 +26,7 @@ import {
   waitForRound,
   waitForRunToken,
   withoutMcpEnv,
+  withoutRunSettingsEnv,
   withRound,
   type Logger,
 } from "./common.js";
@@ -161,6 +164,11 @@ async function writeRoundInput(path: string, body: Buffer, resumeSessionId: stri
   await rename(temporary, path);
 }
 
+/** A round's worker env from its input answer: MCP header mode and Claude's sub-agents flag (common.ts). */
+function answerWorkerEnv(headers: IncomingHttpHeaders): Record<string, string> {
+  return { ...mcpWorkerEnv(headers), ...claudeRunSettingsWorkerEnv(headers) };
+}
+
 export async function run(options: AgentOptions): Promise<AgentHandle> {
   // The operator-diagnostics tail: the worker's stderr and this bridge's events. The worker holds no
   // real secret (the gateway injects the capability and the MCP token on the wire), only the
@@ -197,16 +205,16 @@ export async function run(options: AgentOptions): Promise<AgentHandle> {
   const shutdown = new AbortController();
   const sockets = new Set<Socket>();
 
-  // 1. The input, and from its answer whether round 1's worker gets MCP tools.
+  // 1. The input, and from its answer whether round 1's worker gets MCP tools and sub-agents.
   await mkdir(dirname(inputPath), { recursive: true });
-  let firstMcpEnv: Record<string, string>;
+  let firstAnswerEnv: Record<string, string>;
   try {
     const input = await withRetry(
       () => send(`${base}/input`, { method: "GET", headers, downloadTo: inputPath, timeoutMs: 5 * 60_000 }),
       { policy, deadlineMs: INPUT_DEADLINE_MS, signal: shutdown.signal },
     );
     if (input.status !== 200) throw new BridgeError("substrate_bridge_input_failed");
-    firstMcpEnv = mcpWorkerEnv(input.headers);
+    firstAnswerEnv = answerWorkerEnv(input.headers);
   } catch (error) {
     ready.server.close();
     throw error instanceof BridgeError && error.code === "substrate_bridge_input_failed"
@@ -373,17 +381,18 @@ export async function run(options: AgentOptions): Promise<AgentHandle> {
 
   // 3. The worker, and 4. its transcript and result once it has exited (per round).
   const transcriptDeadlineMs = options.transcriptDeadlineMs ?? TRANSCRIPT_DEADLINE_MS;
-  // Each round's MCP env comes from that round's own input answer; an inherited one never reaches the worker.
+  // Each round's MCP and sub-agents env comes from that round's own input answer; an inherited one
+  // never reaches the worker.
   const startRound = (
     round: number,
-    mcpEnv: Record<string, string>,
+    answerEnv: Record<string, string>,
   ): { exited: Promise<number>; uploaded: Promise<void> } => {
     const tail = diagnostics;
     const worker = (options.launchWorker ?? spawnWorker)({
-      ...withoutMcpEnv(env),
+      ...withoutRunSettingsEnv(withoutMcpEnv(env)),
       WARDBY_PROXY_URL: options.proxyUrl,
       WARDBY_RUN_CAPABILITY: PLACEHOLDER_CAPABILITY,
-      ...mcpEnv,
+      ...answerEnv,
     });
     log("substrate_bridge_worker_started", { runToken: token, ...(round > 1 ? { round } : {}) });
     return superviseWorker(worker, {
@@ -401,7 +410,7 @@ export async function run(options: AgentOptions): Promise<AgentHandle> {
       signal: shutdown.signal,
     });
   };
-  const first = startRound(1, firstMcpEnv);
+  const first = startRound(1, firstAnswerEnv);
 
   /**
    * Warm rounds: after a round's uploads, wait (across the launcher's suspend and resume) for the next
@@ -435,7 +444,7 @@ export async function run(options: AgentOptions): Promise<AgentHandle> {
       await writeRoundInput(inputPath, answer.body, sessionId);
       log("substrate_bridge_input_ready", { runToken: token, round, resumed: sessionId ? 1 : 0 });
       options.onRoundStarted?.(round, sessionId);
-      uploaded = startRound(round, mcpWorkerEnv(answer.headers)).uploaded;
+      uploaded = startRound(round, answerWorkerEnv(answer.headers)).uploaded;
     }
   };
   if (warmRounds) {

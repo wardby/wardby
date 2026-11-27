@@ -6,6 +6,7 @@ import {
   BRIDGE_PROTOCOL,
   BRIDGE_PROTOCOL_HEADER,
   CANARY_SUFFIX,
+  COMMAND_TIMEOUT_ENV,
   DIAGNOSTICS_TAIL,
   INJECTED_MCP_TOKEN_PLACEHOLDER,
   MCP_TOKEN_ENV,
@@ -14,7 +15,12 @@ import {
   MCP_TOOLS_INPUT_HEADER,
   NATIVE_SUFFIX,
   RUN_TOKEN_PATTERN,
+  SUB_AGENTS_ENV,
+  SUB_AGENTS_INPUT_HEADER,
   TOOL_SUFFIX,
+  WEB_TOOLS_ENV,
+  WEB_TOOLS_INPUT_HEADER,
+  WEB_TOOLS_ON,
 } from "./constants.js";
 import { LineTail, redactExact, type LineFeed } from "./diagnostics.js";
 import { abortableSleep, BridgeError, send, withRetry, type HttpResult, type RetryPolicy } from "./http.js";
@@ -324,6 +330,39 @@ export function withoutMcpEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const rest = { ...env };
   delete rest[MCP_TOKEN_ENV];
   delete rest[MCP_TOKEN_HEADER_ENV];
+  return rest;
+}
+
+/**
+ * The Gemini CLI worker's run settings (coding/run-settings.ts) from the input answer's fixed flags
+ * (substrate/routes.ts SUB_AGENTS_INPUT_HEADER, WEB_TOOLS_INPUT_HEADER) and the setup's command
+ * timeout. Only the fixed values pass; anything else is the off default. WARDBY_SUB_AGENTS is always
+ * set, because the Gemini worker reads an absent one as on.
+ */
+export function runSettingsWorkerEnv(headers: IncomingHttpHeaders, commandTimeoutMs?: number): Record<string, string> {
+  const webTools = headers[WEB_TOOLS_INPUT_HEADER];
+  return {
+    [SUB_AGENTS_ENV]: headers[SUB_AGENTS_INPUT_HEADER] === "1" ? "true" : "false",
+    ...(typeof webTools === "string" && WEB_TOOLS_ON.includes(webTools) ? { [WEB_TOOLS_ENV]: webTools } : {}),
+    ...(commandTimeoutMs !== undefined ? { [COMMAND_TIMEOUT_ENV]: String(commandTimeoutMs) } : {}),
+  };
+}
+
+/**
+ * The Claude Code worker's run settings from one round's input answer: WARDBY_SUB_AGENTS=true exactly
+ * when the flag is "1", nothing otherwise (as the Docker and Kubernetes launchers set it: the Claude
+ * worker reads an absent one as off). Web tools and the command timeout reach Claude Code another way.
+ */
+export function claudeRunSettingsWorkerEnv(headers: IncomingHttpHeaders): Record<string, string> {
+  return headers[SUB_AGENTS_INPUT_HEADER] === "1" ? { [SUB_AGENTS_ENV]: "true" } : {};
+}
+
+/** `env` without the three run-settings variables: only the helpers above may set them. */
+export function withoutRunSettingsEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const rest = { ...env };
+  delete rest[SUB_AGENTS_ENV];
+  delete rest[WEB_TOOLS_ENV];
+  delete rest[COMMAND_TIMEOUT_ENV];
   return rest;
 }
 

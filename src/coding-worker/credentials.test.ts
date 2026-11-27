@@ -91,4 +91,32 @@ describe("readWorkerCredentials", () => {
     expect(String(error)).not.toContain(REAL_CAPABILITY);
     expect(String(error)).not.toContain(INJECTED_CAPABILITY_PLACEHOLDER);
   });
+
+  it("takes x-goog-api-key header mode only where the worker allows it", () => {
+    const env = {
+      WARDBY_RUN_CAPABILITY: INJECTED_CAPABILITY_PLACEHOLDER,
+      [CAPABILITY_HEADER_ENV]: "x-goog-api-key",
+      [REGISTRY_TOKEN_ENV]: TOKEN,
+    };
+    // Codex (the default) keeps x-api-key only.
+    expect(() => readWorkerCredentials(env)).toThrow("worker_credentials_invalid");
+    expect(readWorkerCredentials(env, ["x-goog-api-key"])).toStrictEqual({
+      capability: INJECTED_CAPABILITY_PLACEHOLDER,
+      capabilityHeader: "x-goog-api-key",
+      registryToken: TOKEN,
+    });
+    // The Gemini worker takes x-goog-api-key only.
+    expect(() => readWorkerCredentials({ ...env, [CAPABILITY_HEADER_ENV]: "x-api-key" }, ["x-goog-api-key"])).toThrow(
+      "worker_credentials_invalid",
+    );
+    // Header mode still needs the placeholder: a real capability is refused, and never named.
+    let error: unknown;
+    try {
+      readWorkerCredentials({ ...env, WARDBY_RUN_CAPABILITY: REAL_CAPABILITY }, ["x-goog-api-key"]);
+    } catch (caught) {
+      error = caught;
+    }
+    expect((error as Error).message).toBe("worker_credentials_invalid");
+    expect(JSON.stringify(error) + String(error)).not.toContain(REAL_CAPABILITY);
+  });
 });

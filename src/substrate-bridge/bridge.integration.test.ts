@@ -98,6 +98,8 @@ describe("substrate bridges, end to end without Substrate", () => {
   let proxyDelay: ((url: string) => number) | undefined;
   /** The session's MCP tools (harness parameter): pinned tools turn the input's MCP flag on. */
   let mcpTools: ProxySession["mcpTools"] | undefined;
+  /** The session's run settings (harness parameter): sub-agents and web tools turn the input's flags on. */
+  let sessionRunSettings: Partial<Pick<ProxySession, "subAgents" | "webTools">>;
   /** The run row's layout (harness parameter): stage() sets it for a run with extra repositories. */
   let layout: SubstrateRunLayout | undefined;
   /** The bridge protocol the test server passes the routes in place of the one received (harness parameter). */
@@ -117,6 +119,7 @@ describe("substrate bridges, end to end without Substrate", () => {
     proxyOverride = undefined;
     proxyDelay = undefined;
     mcpTools = undefined;
+    sessionRunSettings = {};
     layout = undefined;
     servedProtocol = undefined;
     serviceShells = [];
@@ -132,6 +135,7 @@ describe("substrate bridges, end to end without Substrate", () => {
                 deadlineAt: new Date(Date.now() + 60_000),
                 status: "active",
                 ...(mcpTools !== undefined ? { mcpTools } : {}),
+                ...sessionRunSettings,
               } as ProxySession)
             : null,
       },
@@ -1302,6 +1306,51 @@ describe("substrate bridges, end to end without Substrate", () => {
       expect(passedOn).not.toContain(INJECTED_MCP_TOKEN_PLACEHOLDER);
       expect(JSON.stringify([routeLogs, routeWarns])).not.toContain(INJECTED_MCP_TOKEN_PLACEHOLDER);
       expect(await tool.collected).toBe("ok");
+    });
+  });
+
+  describe("sub-agents", () => {
+    async function capturedEnv(env: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
+      const { workspace, toolSetup } = await stage();
+      tool = await startTool(workspace, toolSetup);
+      let workerEnv: NodeJS.ProcessEnv | undefined;
+      agent = await runAgent(
+        await workerOptions({
+          env,
+          launchWorker: (launched) => {
+            workerEnv = launched;
+            return { exited: Promise.resolve(2) };
+          },
+        }),
+      );
+      await agent.uploaded;
+      expect(await tool.collected).toBe("ok");
+      return workerEnv!;
+    }
+
+    it("gives the Claude worker WARDBY_SUB_AGENTS=true when the session has sub-agents on, and no other run setting", async () => {
+      // webTools on a Claude session is refused at session creation; even if one were there, it never passes.
+      sessionRunSettings = { subAgents: true, webTools: "search" };
+      const env = await capturedEnv({ PATH: "/usr/bin" });
+      expect(env.WARDBY_SUB_AGENTS).toBe("true");
+      expect(env).not.toHaveProperty("WARDBY_WEB_TOOLS");
+      expect(env).not.toHaveProperty("WARDBY_COMMAND_TIMEOUT_MS");
+    });
+
+    it.each([
+      ["off", { subAgents: false }],
+      ["absent", {}],
+    ])("with sub-agents %s the worker gets no run-settings variable, even one inherited", async (_label, settings) => {
+      sessionRunSettings = settings;
+      const env = await capturedEnv({
+        PATH: "/usr/bin",
+        WARDBY_SUB_AGENTS: "true",
+        WARDBY_WEB_TOOLS: "search",
+        WARDBY_COMMAND_TIMEOUT_MS: "5000",
+      });
+      expect(env).not.toHaveProperty("WARDBY_SUB_AGENTS");
+      expect(env).not.toHaveProperty("WARDBY_WEB_TOOLS");
+      expect(env).not.toHaveProperty("WARDBY_COMMAND_TIMEOUT_MS");
     });
   });
 

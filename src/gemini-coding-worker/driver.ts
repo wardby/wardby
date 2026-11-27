@@ -44,8 +44,11 @@ export interface GeminiRunOptions extends RunFrameOptions {
   /** The run's MCP token (WARDBY_MCP_TOKEN), set only when the run has MCP tools. */
   mcpToken?: string;
   mcpTokenHeader?: typeof MCP_TOKEN_HEADER;
-  /** Substrate (phase 4): the capability is the gateway's placeholder. */
-  capabilityHeader?: "x-api-key";
+  /**
+   * Substrate: the capability is the gateway's placeholder, which the CLI sends in x-goog-api-key and
+   * the gateway replaces on the wire.
+   */
+  capabilityHeader?: "x-goog-api-key";
   /** Tests only. */
   spawnCli?: GeminiCliSpawner;
   /** Tests only: where the system settings are and who must own them. */

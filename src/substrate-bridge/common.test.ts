@@ -2,7 +2,15 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { mcpWorkerEnv, waitForRunActor, waitForRunToken, withoutMcpEnv } from "./common.js";
+import {
+  claudeRunSettingsWorkerEnv,
+  mcpWorkerEnv,
+  runSettingsWorkerEnv,
+  waitForRunActor,
+  waitForRunToken,
+  withoutMcpEnv,
+  withoutRunSettingsEnv,
+} from "./common.js";
 
 describe("the worker's MCP env", () => {
   it("is header mode with the placeholder exactly when the input answer's flag is 1", () => {
@@ -115,5 +123,56 @@ describe("waitForRunToken on the shared poll loop", () => {
     await new Promise((done) => setTimeout(done, 60));
     controller.abort();
     await expect(waiting).rejects.toMatchObject({ message: "substrate_bridge_stopped" });
+  });
+});
+
+describe("runSettingsWorkerEnv", () => {
+  it("maps the input answer's flags and the setup's timeout to the worker's run settings", () => {
+    expect(runSettingsWorkerEnv({ "x-wardby-sub-agents": "1", "x-wardby-web-tools": "search" }, 300_000)).toEqual({
+      WARDBY_SUB_AGENTS: "true",
+      WARDBY_WEB_TOOLS: "search",
+      WARDBY_COMMAND_TIMEOUT_MS: "300000",
+    });
+    expect(runSettingsWorkerEnv({ "x-wardby-web-tools": "search-and-fetch" })).toEqual({
+      WARDBY_SUB_AGENTS: "false",
+      WARDBY_WEB_TOOLS: "search-and-fetch",
+    });
+    expect(runSettingsWorkerEnv({})).toEqual({ WARDBY_SUB_AGENTS: "false" });
+    // Only the fixed values pass; anything else is dropped to the safe default and the worker sees off.
+    expect(runSettingsWorkerEnv({ "x-wardby-sub-agents": "yes", "x-wardby-web-tools": "everything" })).toEqual({
+      WARDBY_SUB_AGENTS: "false",
+    });
+  });
+
+  it.each([
+    ["a flag sent twice", { "x-wardby-sub-agents": ["1"], "x-wardby-web-tools": ["search"] }],
+    ["a flag with spaces", { "x-wardby-sub-agents": " 1", "x-wardby-web-tools": "search " }],
+    ["off sent explicitly", { "x-wardby-sub-agents": "0", "x-wardby-web-tools": "off" }],
+  ])("is the off default with %s", (_label, headers) => {
+    expect(runSettingsWorkerEnv(headers as Record<string, string>)).toStrictEqual({ WARDBY_SUB_AGENTS: "false" });
+  });
+});
+
+describe("claudeRunSettingsWorkerEnv", () => {
+  it("sets WARDBY_SUB_AGENTS=true only when the flag is on, and nothing else ever", () => {
+    expect(claudeRunSettingsWorkerEnv({ "x-wardby-sub-agents": "1", "x-wardby-web-tools": "search" })).toStrictEqual({
+      WARDBY_SUB_AGENTS: "true",
+    });
+    expect(claudeRunSettingsWorkerEnv({})).toStrictEqual({});
+    expect(claudeRunSettingsWorkerEnv({ "x-wardby-sub-agents": "true" })).toStrictEqual({});
+    expect(claudeRunSettingsWorkerEnv({ "x-wardby-web-tools": "search-and-fetch" })).toStrictEqual({});
+  });
+});
+
+describe("withoutRunSettingsEnv", () => {
+  it("drops the three run-settings variables from an inherited env, and only those", () => {
+    const env = {
+      PATH: "/bin",
+      WARDBY_SUB_AGENTS: "true",
+      WARDBY_WEB_TOOLS: "search",
+      WARDBY_COMMAND_TIMEOUT_MS: "5000",
+    };
+    expect(withoutRunSettingsEnv(env)).toStrictEqual({ PATH: "/bin" });
+    expect(env.WARDBY_SUB_AGENTS).toBe("true");
   });
 });

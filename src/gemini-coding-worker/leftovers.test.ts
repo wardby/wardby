@@ -227,4 +227,28 @@ describe("killLeftoverProcesses", () => {
     }
     expect(calls).toEqual([]);
   });
+
+  it("on Substrate (the bridge as PID 1), keeps the bridge and the driver and sweeps only the CLI's leftovers", async () => {
+    const proc = await fakeProc([
+      [1, 0, "S", "node"], // the Gemini bridge (substrate-bridge/gemini.js), the actor's command
+      [7, 1, "S", "node"], // the driver, the bridge's child
+      [9, 7, "S", "gemini"], // the CLI (already ended in a real run; still listed here)
+      [12, 1, "S", "sleep"], // a shell's background job the CLI left, re-parented to PID 1
+    ]);
+    const killed: number[] = [];
+    const result = await killLeftoverProcesses({
+      procRoot: proc,
+      self: 7,
+      ...ENV,
+      pauseMs: 1,
+      kill: (pid, signal) => {
+        if (signal === "SIGKILL") {
+          killed.push(pid);
+          gone(proc, pid);
+        }
+      },
+    });
+    expect(result).toBe("swept");
+    expect(killed.sort((a, b) => a - b)).toEqual([9, 12]);
+  });
 });
