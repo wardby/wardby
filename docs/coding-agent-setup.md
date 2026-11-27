@@ -706,7 +706,9 @@ The image commands create local tags. Resolve every enabled image with
 following values, replacing image IDs and GitHub values:
 
 Set the images for the providers you use: `CODING_WORKER_IMAGE` for Codex
-agents, and the `CODING_CLAUDE_*` pair for Claude Code agents. Each provider's
+agents, the `CODING_CLAUDE_*` pair for Claude Code agents, and
+`CODING_GEMINI_WORKER_IMAGE` for Gemini CLI agents (`npm run gemini:images:local`
+builds the Gemini CLI worker images). Each provider's
 images are optional, but at least one provider must be configured. A Claude-only
 deployment can leave `CODING_WORKER_IMAGE` unset (and skip
 `npm run worker:image:local`); a Codex agent there is then refused with
@@ -726,15 +728,31 @@ CODING_CLAUDE_TOOL_RUNNER_IMAGE=sha256:replace-with-claude-tool-runner-image-id
 CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12=sha256:replace-with-claude-tool-runner-node-python-image-id
 CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_13=sha256:replace-with-claude-tool-runner-node-python-3-13-image-id
 CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_14=sha256:replace-with-claude-tool-runner-node-python-3-14-image-id
+# Gemini CLI agents only:
+CODING_GEMINI_WORKER_IMAGE=sha256:replace-with-gemini-worker-image-id
+# Only for Gemini CLI agents on the node-python toolchain, one per toolchainVersion you offer:
+CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12=sha256:replace-with-gemini-worker-node-python-image-id
+CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_13=sha256:replace-with-gemini-worker-node-python-3-13-image-id
+CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_14=sha256:replace-with-gemini-worker-node-python-3-14-image-id
 CODING_PROXY_CONTAINER=wardby-coding-proxy
 VCS_WORK_ROOT=/tmp/wardby-vcs
 CODING_JOB_STATE_ROOT=/tmp/wardby-docker-jobs
 CODING_ARTIFACT_ROOT=/tmp/wardby-coding-artifacts
 CODING_OPENAI_CREDENTIAL_REF=env:OPENAI_API_KEY
 CODING_ANTHROPIC_CREDENTIAL_REF=env:ANTHROPIC_API_KEY
+# Google AI Studio models of Gemini CLI agents (the default reads GEMINI_API_KEY):
+CODING_GEMINI_CREDENTIAL_REF=env:GEMINI_API_KEY
 GITHUB_APP_ID=replace-with-app-id
 GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----"
 ```
+
+Gemini CLI agents call their model through the coding proxy too. For a Google
+AI Studio model the proxy reads the key that `CODING_GEMINI_CREDENTIAL_REF`
+names (`GEMINI_API_KEY` by default). For a Vertex AI model it uses Google Cloud
+application default credentials and bills the project in
+`CODING_VERTEX_PROJECT`, a coding proxy setting (unset, it falls back to
+`VERTEX_PROJECT`, then `GOOGLE_CLOUD_PROJECT`); without a project, Vertex
+requests are refused with `vertex_project_unset`.
 
 `npm run claude:images:local` builds the Claude agent image and both tool-runner
 images (`wardby-claude-tool-runner:phase5`, and

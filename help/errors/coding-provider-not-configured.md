@@ -1,9 +1,20 @@
 ---
 id: errors/coding-provider-not-configured
 title: Coding provider not configured
-summary: A coding run was refused because this server has no worker images for the agent's coding provider (Codex or Claude Code).
+summary: A coding run was refused because this server has no worker images for the agent's coding provider (Codex, Claude Code or Gemini CLI).
 audience: operator
-tags: [error, coding-agents, configuration, coding_provider_not_configured, CODING_WORKER_IMAGE, codex, claude-code]
+tags:
+  [
+    error,
+    coding-agents,
+    configuration,
+    coding_provider_not_configured,
+    CODING_WORKER_IMAGE,
+    CODING_GEMINI_WORKER_IMAGE,
+    codex,
+    claude-code,
+    gemini-cli,
+  ]
 appliesTo: ">=0.5.0"
 ---
 
@@ -11,7 +22,7 @@ appliesTo: ">=0.5.0"
 
 `coding_provider_not_configured:<provider>` means a coding agent's provider has
 no worker images on this wardby server. Each provider's images are optional, so
-a server can run Codex agents only, Claude Code agents only, or both. Starting
+a server can run any combination of Codex, Claude Code and Gemini CLI agents. Starting
 the run (a trigger, schedule, or webhook) fails at dispatch with this error,
 before any worker starts and before anything is spent. A run records its worker
 image at dispatch, so removing an image later doesn't affect most runs already
@@ -28,8 +39,14 @@ runs recorded it) when `CODING_WORKER_IMAGE` has since been unset.
 - **`coding_provider_not_configured:claude-code`**: `CODING_CLAUDE_WORKER_IMAGE`
   or `CODING_CLAUDE_TOOL_RUNNER_IMAGE` isn't set. Claude Code needs both, even
   for an agent with its own `workerImageRef`.
+- **`coding_provider_not_configured:gemini-cli`**: `CODING_GEMINI_WORKER_IMAGE`
+  (the Gemini CLI worker) isn't set, and the agent names no worker image of its
+  own (`codingProfile.workerImageRef`) and uses the `node` toolchain. A run on a
+  Google AI Studio model also fails this way when `CODING_GEMINI_CREDENTIAL_REF`
+  is set empty; left unset it names `env:GEMINI_API_KEY`, and a missing
+  `GEMINI_API_KEY` on the coding proxy fails later, at the first model call.
 
-This error is about images, not API keys. A missing or invalid model API key
+Apart from that Gemini CLI case, this error is about images, not API keys. A missing or invalid model API key
 fails later, when the run calls the model.
 
 ## What to do
@@ -41,6 +58,9 @@ Choose one:
    - Codex: `CODING_WORKER_IMAGE`.
    - Claude Code: `CODING_CLAUDE_WORKER_IMAGE` and
      `CODING_CLAUDE_TOOL_RUNNER_IMAGE`.
+   - Gemini CLI: `CODING_GEMINI_WORKER_IMAGE` (and
+     `CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12`, `_3_13` or `_3_14` for the
+     `node-python` toolchain).
 
    Each image must be immutable: a local `sha256:` image ID or a
    `repo@sha256:` digest for Docker, and a registry digest for Kubernetes. With
@@ -53,7 +73,7 @@ Choose one:
    its `codingProfile.provider` and pick a model for that provider.
 
 The server refuses to start with a coding launcher (`JOB_LAUNCHER=docker`,
-`kubernetes` or `substrate`) when neither provider has images. That startup error names both
+`kubernetes` or `substrate`) when no provider has images. That startup error names the
 options.
 
 Related: [Local git repositories](../local-repositories.md),

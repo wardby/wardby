@@ -8323,6 +8323,22 @@ describe("CATEGORY_BY_PREFIX", () => {
       expect(failureCategory(new Error(code)), code).toBe(category);
     }
   });
+
+  it("files the Gemini CLI worker codes", () => {
+    const expected: Record<string, string> = {
+      job_worker_agent_cli_incompatible: "preflight",
+      worker_agent_cli_incompatible: "preflight",
+      job_worker_run_settings_invalid: "preflight",
+      worker_run_settings_invalid: "preflight",
+      job_worker_repository_missing: "workspace",
+      worker_repository_missing: "workspace",
+      job_coding_context_file_refused: "context_file_refused",
+      coding_context_file_refused: "context_file_refused",
+    };
+    for (const [code, category] of Object.entries(expected)) {
+      expect(failureCategory(new Error(code)), code).toBe(category);
+    }
+  });
 });
 
 describe("storedTests", () => {

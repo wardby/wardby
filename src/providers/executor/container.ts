@@ -5947,6 +5947,20 @@ export const CATEGORY_BY_PREFIX: ReadonlyArray<readonly [prefix: string, categor
   // configuration, like a missing worker image; the worker's code arrives as job_<code>.
   ["job_worker_git_unavailable", "preflight"],
   ["worker_git_unavailable", "preflight"],
+  // A coding agent CLI (Gemini CLI) whose version or baked, root-owned configuration is not the one the
+  // worker was built with (a BYO image that changed /etc/gemini-cli or the CLI): the image's configuration.
+  ["job_worker_agent_cli_incompatible", "preflight"],
+  ["worker_agent_cli_incompatible", "preflight"],
+  // A run setting the launcher handed the worker (WARDBY_SUB_AGENTS, WARDBY_WEB_TOOLS,
+  // WARDBY_COMMAND_TIMEOUT_MS) is not one it takes: the control plane and worker images differ.
+  ["job_worker_run_settings_invalid", "preflight"],
+  ["worker_run_settings_invalid", "preflight"],
+  // An extra repository's mount is missing in the worker: the workspace the launcher prepared.
+  ["job_worker_repository_missing", "workspace"],
+  ["worker_repository_missing", "workspace"],
+  // A repository's GEMINI.md, AGENTS.md or CLAUDE.md is a symlink or not a regular file (Gemini CLI).
+  ["job_coding_context_file_refused", "context_file_refused"],
+  ["coding_context_file_refused", "context_file_refused"],
   // An invalid result-bundle limit (CODING_MAX_RESULT_BUNDLE_MB, refused at start-up first): configuration.
   ["job_result_bundle_limit_invalid", "preflight"],
   // The Kubernetes collector could not read a history run's result bundle: collecting the workspace failed.

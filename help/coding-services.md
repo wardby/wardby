@@ -3,7 +3,26 @@ id: coding-services
 title: Give coding runs the services their tests need
 summary: Let coding runs on the Kubernetes, Docker or Substrate launcher start fresh PostgreSQL, Redis or MySQL instances declared in the repository's .wardby/services.yaml; startCommand and substrateImage for Substrate; a rootless Docker daemon (docker kind) on Kubernetes with gVisor; a headless browser service reaching the web through the run's CONNECT tunnel.
 audience: operator
-tags: [coding-agents, services, postgres, redis, valkey, mysql, substrate, startCommand, substrateImage, docker, docker compose, bind mount, browser, chromium, playwright, cdp, tunnel]
+tags:
+  [
+    coding-agents,
+    services,
+    postgres,
+    redis,
+    valkey,
+    mysql,
+    substrate,
+    startCommand,
+    substrateImage,
+    docker,
+    docker compose,
+    bind mount,
+    browser,
+    chromium,
+    playwright,
+    cdp,
+    tunnel,
+  ]
 appliesTo: >=0.2.1
 ---
 

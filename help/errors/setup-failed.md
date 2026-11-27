@@ -9,7 +9,8 @@ appliesTo: ">=0.10.2"
 
 # A setup job failed
 
-`coding_setup_failed:<name>` (failure category `service_setup`) means a
+`coding_setup_failed:<name>` (failure category `service_setup`, error
+`coding_failure_service_setup`) means a
 [setup job](../coding-setup-jobs.md) the repository declares did not finish
 with exit 0, so Wardby stopped the run before its agent started. The run's
 status says "The `<name>` setup job failed, so the run didn't start." No model

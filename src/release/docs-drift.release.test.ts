@@ -124,7 +124,7 @@ const KNOWN_UNDOCUMENTED_CODES = new Set<string>([
   // A run's error codes (CHILD_RUN_FAILURE_CODES).
   ...["coding_profile_missing", "message_too_large", "message_not_json", "message_invalid"],
   ...["unsupported_protocol_version", "invalid_merge_order", "coding_worker_image_invalid", "run_tree_exhausted"],
-  ...["coding_failure_turn_limit", "coding_failure_service_unready", "coding_failure_preflight"],
+  ...["coding_failure_turn_limit", "coding_failure_service_unready"],
   ...["coding_failure_job", "coding_failure_repo_access_unavailable", "coding_failure_repo_access"],
   ...["coding_failure_github", "coding_failure_protected_path", "coding_failure_continuation_closed"],
   ...["coding_failure_target_merge", "coding_failure_budget", "coding_failure_artifact"],
@@ -146,13 +146,13 @@ const KNOWN_UNDOCUMENTED_CODES = new Set<string>([
   ...["coding_stream_agent_exited", "coding_stream_failed", "coding_stream_proxy_denied"],
   ...["coding_stream_proxy_unreachable", "coding_stream_rate_limited", "coding_stream_timeout"],
   ...["coding_stream_upstream_error", "coding_toolchain_unsupported", "coding_turn_failed"],
-  ...["model_not_allowed", "executor_run_not_found", "run_not_drivable"],
+  ...["executor_run_not_found", "run_not_drivable"],
   ...["ownership_lost", "step_replay_mismatch", "worker_error", "worker_tool_runner_unreachable"],
   ...["sandbox_dispatch_unavailable", "native_sandbox_invalid_run_id", "native_sandbox_invalid_warm_token"],
   ...["native_sandbox_platform_unsupported", "native_sandbox_recovery_unavailable"],
   // Package registry refusals.
   ...["wardby_lockfile_integrity_mismatch", "wardby_package_not_found", "wardby_registry_integrity_missing"],
-  ...["wardby_upstream_host_not_allowed", "wardby_metadata_too_large", "wardby_file_not_allowed"],
+  ...["wardby_upstream_host_not_allowed", "wardby_metadata_too_large"],
 ]);
 
 /** Every MCP tool name. */
@@ -172,7 +172,7 @@ function mcpTools(): string[] {
 
 /** MCP tools named nowhere in docs/ or help/ when this suite was written: finding D2. */
 const KNOWN_UNDOCUMENTED_TOOLS = new Set<string>([
-  ...["update_budget_group", "list_budget_groups", "delete_budget_group", "detach_tool"],
+  ...["update_budget_group", "list_budget_groups", "delete_budget_group"],
   ...["list_datastores", "delete_datastore"],
   ...["detach_datastore", "datastore_get", "datastore_list", "datastore_delete", "detach_subagent"],
   ...["get_agent_memory", "list_agent_memory", "delete_agent_memory"],
@@ -216,6 +216,7 @@ const INTERNAL_ENV: Record<string, string> = {
   WARDBY_WEB_TOOLS: "set by the launchers for the Gemini CLI worker they start, from codingProfile.webTools",
   WARDBY_COMMAND_TIMEOUT_MS:
     "set by the launchers for the Gemini CLI worker they start, from the run's command timeout",
+  WARDBY_GEMINI_AUTH_TYPE: "set by the Gemini CLI driver for the CLI it runs (the backend's auth type)",
   WARDBY_DOCKER_SEED_DEBUG: "test-only: read only when NODE_ENV=test",
   WARDBY_MERGE_STATE_MSG: "not a variable: the name of a file in a git directory",
   WARDBY_TEST_SIMULATORS: "test-only: the release suite's simulator switch, refused alongside production configuration",
