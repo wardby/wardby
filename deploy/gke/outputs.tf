@@ -91,7 +91,7 @@ output "dependency_cache_bucket" {
 }
 
 output "vertex_ai_enabled" {
-  description = "Whether native agents may use Vertex AI Gemini models (vertex_ai_enabled); deploy/gke/up.sh sets VERTEX_PROJECT on the control plane and native gateway when true."
+  description = "Whether native agents may use Vertex AI Gemini models (vertex_ai_enabled); deploy/gke/up.sh sets VERTEX_PROJECT on the control plane and native gateway, and CODING_VERTEX_PROJECT on the coding proxy, when true."
   value       = var.vertex_ai_enabled
 }
 

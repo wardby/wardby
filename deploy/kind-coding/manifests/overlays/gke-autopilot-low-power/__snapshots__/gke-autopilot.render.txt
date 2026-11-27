@@ -298,6 +298,8 @@ spec:
           value: http://wardby-control-plane-internal:8792
         - name: DATABASE_URL
           value: wardby-proxy-database-url
+        - name: CODING_VERTEX_PROJECT
+          value: wardby-vertex-project
         - name: NODE_ENV
           value: production
         - name: WARDBY_MCP_GATEWAY_URL
@@ -305,6 +307,9 @@ spec:
         envFrom:
         - secretRef:
             name: wardby-coding-proxy-env
+        - secretRef:
+            name: wardby-gemini-env
+            optional: true
         image: wardby-runtime
         name: proxy
         ports:
@@ -498,6 +503,14 @@ spec:
           value: wardby-claude-tool-runner-image-node-python-3-13
         - name: CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_14
           value: wardby-claude-tool-runner-image-node-python-3-14
+        - name: CODING_GEMINI_WORKER_IMAGE
+          value: wardby-gemini-coding-worker-image
+        - name: CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12
+          value: wardby-gemini-coding-worker-image-node-python-3-12
+        - name: CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_13
+          value: wardby-gemini-coding-worker-image-node-python-3-13
+        - name: CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_14
+          value: wardby-gemini-coding-worker-image-node-python-3-14
         envFrom:
         - secretRef:
             name: wardby-control-plane-env

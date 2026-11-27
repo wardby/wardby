@@ -50,7 +50,8 @@ connector_enforcement = "REQUIRED"
 # session_transcripts_bucket_name    = "your-unique-session-transcripts-bucket"
 # session_transcripts_retention_days = 30
 
-# Vertex AI Gemini models for native agents (off by default). Enables the
-# aiplatform API and grants the control plane and native gateway service
-# accounts roles/aiplatform.user; up.sh then sets VERTEX_PROJECT on both.
+# Vertex AI Gemini models for native agents and Gemini CLI coding agents (off
+# by default). Enables the aiplatform API and grants the control plane, native
+# gateway and coding proxy service accounts roles/aiplatform.user; up.sh then
+# sets VERTEX_PROJECT on the first two and CODING_VERTEX_PROJECT on the proxy.
 # vertex_ai_enabled = true

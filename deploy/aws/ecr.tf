@@ -16,6 +16,10 @@ locals {
     "claude-tool-runner-node-python",
     "claude-tool-runner-node-python-3-13",
     "claude-tool-runner-node-python-3-14",
+    "gemini-coding-worker",
+    "gemini-coding-worker-node-python",
+    "gemini-coding-worker-node-python-3-13",
+    "gemini-coding-worker-node-python-3-14",
     "native-worker",
     # Optional PNG/PDF export renderer: built from the renderer bake target, not in its default group.
     "renderer",

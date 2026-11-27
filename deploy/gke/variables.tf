@@ -170,7 +170,7 @@ variable "dependency_cache_max_age_days" {
 }
 
 variable "vertex_ai_enabled" {
-  description = "Grant the control plane and native gateway service accounts roles/aiplatform.user so native agents can use Vertex AI Gemini models (provider vertex-gemini). Also enable the aiplatform.googleapis.com API on the project. Off by default."
+  description = "Grant the control plane, native gateway and coding proxy service accounts roles/aiplatform.user so native agents (provider vertex-gemini) and Gemini CLI coding agents can use Vertex AI Gemini models. Also enable the aiplatform.googleapis.com API on the project. Off by default."
   type        = bool
   default     = false
 }

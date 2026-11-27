@@ -12,6 +12,9 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY must be set in .env.local}
       # Optional: Gemini CLI coding agents on Google AI Studio (the proxy holds the key; workers never do).
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Optional: the project Vertex AI calls of Gemini CLI coding agents bill (empty = unset). Vertex also
+      # needs Google credentials in this container: docker-compose.vertex-adc.yml mounts them.
+      CODING_VERTEX_PROJECT: ${CODING_VERTEX_PROJECT:-}
       NODE_ENV: production
       # Private registry (JFrog Artifactory): empty means public npm and PyPI. The
       # credential variables hold env:NAME references; the proxy resolves them from the

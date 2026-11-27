@@ -22,6 +22,10 @@ group "default" {
     "claude-tool-runner-node-python",
     "claude-tool-runner-node-python-3-13",
     "claude-tool-runner-node-python-3-14",
+    "gemini-coding-worker",
+    "gemini-coding-worker-node-python",
+    "gemini-coding-worker-node-python-3-13",
+    "gemini-coding-worker-node-python-3-14",
     "native-worker",
   ]
 }
@@ -102,6 +106,36 @@ target "claude-tool-runner-node-python-3-14" {
   inherits = ["claude-tool-runner-node-python"]
   args     = { PYTHON_DEFAULT_VERSION = "3.14" }
   tags     = ["${REGISTRY}/claude-tool-runner-node-python-3-14:latest"]
+}
+
+target "gemini-coding-worker" {
+  inherits   = ["_gke"]
+  dockerfile = "src/gemini-coding-worker/Dockerfile"
+  tags       = ["${REGISTRY}/gemini-coding-worker:latest"]
+}
+
+target "gemini-coding-worker-node-python" {
+  inherits   = ["_gke"]
+  dockerfile = "src/gemini-coding-worker/Dockerfile"
+  target     = "node-python"
+  args       = { PYTHON_DEFAULT_VERSION = "3.12" }
+  tags       = ["${REGISTRY}/gemini-coding-worker-node-python:latest"]
+}
+
+target "gemini-coding-worker-node-python-3-13" {
+  inherits   = ["_gke"]
+  dockerfile = "src/gemini-coding-worker/Dockerfile"
+  target     = "node-python"
+  args       = { PYTHON_DEFAULT_VERSION = "3.13" }
+  tags       = ["${REGISTRY}/gemini-coding-worker-node-python-3-13:latest"]
+}
+
+target "gemini-coding-worker-node-python-3-14" {
+  inherits   = ["_gke"]
+  dockerfile = "src/gemini-coding-worker/Dockerfile"
+  target     = "node-python"
+  args       = { PYTHON_DEFAULT_VERSION = "3.14" }
+  tags       = ["${REGISTRY}/gemini-coding-worker-node-python-3-14:latest"]
 }
 
 # The native sandbox worker (docs/native-sandbox.md): sandbox-mode native agents run in it, one pod

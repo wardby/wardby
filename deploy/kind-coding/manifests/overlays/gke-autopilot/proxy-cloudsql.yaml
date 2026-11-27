@@ -57,8 +57,19 @@ spec:
               ephemeral-storage: 100Mi
       containers:
         - name: proxy
+          # A patch replaces envFrom as a whole, so the base's Secret is repeated here.
+          envFrom:
+            - secretRef:
+                name: wardby-coding-proxy-env
+            # Optional: GEMINI_API_KEY for Gemini CLI coding agents on Google AI Studio.
+            - secretRef:
+                name: wardby-gemini-env
+                optional: true
           env:
             # This is the only source of DATABASE_URL -- the Secret
             # (wardby-coding-proxy-env) no longer carries one.
             - name: DATABASE_URL
               value: wardby-proxy-database-url
+            # Vertex AI for Gemini CLI coding agents: the project the proxy bills Vertex calls to (empty = off).
+            - name: CODING_VERTEX_PROJECT
+              value: wardby-vertex-project

@@ -1,0 +1,13 @@
+# deploy/local/docker-compose.vertex-adc.yml
+# Optional overlay: Vertex AI for Gemini CLI coding agents on the local Docker deployment. The coding
+# proxy authenticates Vertex calls with Google Application Default Credentials (it never gives them to
+# a worker). Point WARDBY_VERTEX_ADC_FILE at a credentials file (for example the one
+# `gcloud auth application-default login` writes) and set CODING_VERTEX_PROJECT; then add
+# `-f deploy/local/docker-compose.vertex-adc.yml` to the compose command that starts coding-proxy.
+services:
+  coding-proxy:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/wardby/google-adc.json
+      CODING_VERTEX_PROJECT: ${CODING_VERTEX_PROJECT:?CODING_VERTEX_PROJECT must be set for Vertex}
+    volumes:
+      - ${WARDBY_VERTEX_ADC_FILE:?WARDBY_VERTEX_ADC_FILE must name a Google credentials file}:/run/wardby/google-adc.json:ro

@@ -406,6 +406,16 @@ spec:
               value: wardby-claude-tool-runner-image-node-python-3-13
             - name: CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_14
               value: wardby-claude-tool-runner-image-node-python-3-14
+            # Gemini CLI runs (agents whose provider is "gemini-cli"): one worker image per
+            # toolchain, substituted the same way; the launcher refuses anything that is not a digest.
+            - name: CODING_GEMINI_WORKER_IMAGE
+              value: wardby-gemini-coding-worker-image
+            - name: CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12
+              value: wardby-gemini-coding-worker-image-node-python-3-12
+            - name: CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_13
+              value: wardby-gemini-coding-worker-image-node-python-3-13
+            - name: CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_14
+              value: wardby-gemini-coding-worker-image-node-python-3-14
           ports:
             - name: mcp
               containerPort: 8080

@@ -155,7 +155,7 @@ data:
     help: "https://kind.sigs.k8s.io/docs/user/local-registry/"
 EOF
 
-echo "==> 5/${TOTAL_STEPS} build and push the worker, node-python worker, runtime, and Claude images"
+echo "==> 5/${TOTAL_STEPS} build and push the worker, node-python worker, runtime, Claude and Gemini CLI images"
 docker build -f src/coding-worker/Dockerfile -t "localhost:${REGISTRY_PORT}/wardby-coding-worker:dev" .
 docker build -f src/coding-worker/Dockerfile.node-python --build-arg PYTHON_DEFAULT_VERSION=3.12 -t "localhost:${REGISTRY_PORT}/wardby-coding-worker-node-python:dev" .
 # `python` in a node-python image is the version it is built for, so each toolchainVersion has its own image.
@@ -167,6 +167,8 @@ docker build -f src/claude-tool-runner/Dockerfile -t "localhost:${REGISTRY_PORT}
 docker build -f src/claude-tool-runner/Dockerfile --target node-python --build-arg PYTHON_DEFAULT_VERSION=3.12 -t "localhost:${REGISTRY_PORT}/wardby-claude-tool-runner-node-python:dev" .
 docker build -f src/claude-tool-runner/Dockerfile --target node-python --build-arg PYTHON_DEFAULT_VERSION=3.13 -t "localhost:${REGISTRY_PORT}/wardby-claude-tool-runner-node-python-3-13:dev" .
 docker build -f src/claude-tool-runner/Dockerfile --target node-python --build-arg PYTHON_DEFAULT_VERSION=3.14 -t "localhost:${REGISTRY_PORT}/wardby-claude-tool-runner-node-python-3-14:dev" .
+docker build -f src/gemini-coding-worker/Dockerfile -t "localhost:${REGISTRY_PORT}/wardby-gemini-coding-worker:dev" .
+docker build -f src/gemini-coding-worker/Dockerfile --target node-python --build-arg PYTHON_DEFAULT_VERSION=3.12 -t "localhost:${REGISTRY_PORT}/wardby-gemini-coding-worker-node-python:dev" .
 docker build -f src/native-worker/Dockerfile -t "localhost:${REGISTRY_PORT}/wardby-native-worker:dev" .
 docker push "localhost:${REGISTRY_PORT}/wardby-coding-worker:dev"
 docker push "localhost:${REGISTRY_PORT}/wardby-coding-worker-node-python:dev"
@@ -178,6 +180,8 @@ docker push "localhost:${REGISTRY_PORT}/wardby-claude-tool-runner:dev"
 docker push "localhost:${REGISTRY_PORT}/wardby-claude-tool-runner-node-python:dev"
 docker push "localhost:${REGISTRY_PORT}/wardby-claude-tool-runner-node-python-3-13:dev"
 docker push "localhost:${REGISTRY_PORT}/wardby-claude-tool-runner-node-python-3-14:dev"
+docker push "localhost:${REGISTRY_PORT}/wardby-gemini-coding-worker:dev"
+docker push "localhost:${REGISTRY_PORT}/wardby-gemini-coding-worker-node-python:dev"
 docker push "localhost:${REGISTRY_PORT}/wardby-native-worker:dev"
 # The digest in this registry: an image also tagged for another registry has a
 # digest for each, in no promised order.
@@ -201,12 +205,14 @@ CLAUDE_TOOL_RUNNER_DIGEST="$(registry_digest "localhost:${REGISTRY_PORT}/wardby-
 CLAUDE_TOOL_RUNNER_NODE_PYTHON_DIGEST="$(registry_digest "localhost:${REGISTRY_PORT}/wardby-claude-tool-runner-node-python:dev")"
 CLAUDE_TOOL_RUNNER_NODE_PYTHON_313_DIGEST="$(registry_digest "localhost:${REGISTRY_PORT}/wardby-claude-tool-runner-node-python-3-13:dev")"
 CLAUDE_TOOL_RUNNER_NODE_PYTHON_314_DIGEST="$(registry_digest "localhost:${REGISTRY_PORT}/wardby-claude-tool-runner-node-python-3-14:dev")"
+GEMINI_WORKER_DIGEST="$(registry_digest "localhost:${REGISTRY_PORT}/wardby-gemini-coding-worker:dev")"
+GEMINI_WORKER_NODE_PYTHON_DIGEST="$(registry_digest "localhost:${REGISTRY_PORT}/wardby-gemini-coding-worker-node-python:dev")"
 
 echo "==> 6/${TOTAL_STEPS} verify the worker images have tar, head, and test"
 # Both worker images (plain node, and the node-python toolchain agents on CODING_WORKER_IMAGE_NODE_PYTHON_3_12
-# use) need this: the run pod's keeper seeds and collects the workspace through them. The Claude worker
-# image's keeper needs the same.
-for image_digest in "$WORKER_DIGEST" "$WORKER_NODE_PYTHON_DIGEST" "$WORKER_NODE_PYTHON_313_DIGEST" "$WORKER_NODE_PYTHON_314_DIGEST" "$CLAUDE_WORKER_DIGEST"; do
+# use) need this: the run pod's keeper seeds and collects the workspace through them. The Claude and
+# Gemini CLI worker images' keepers need the same.
+for image_digest in "$WORKER_DIGEST" "$WORKER_NODE_PYTHON_DIGEST" "$WORKER_NODE_PYTHON_313_DIGEST" "$WORKER_NODE_PYTHON_314_DIGEST" "$CLAUDE_WORKER_DIGEST" "$GEMINI_WORKER_DIGEST" "$GEMINI_WORKER_NODE_PYTHON_DIGEST"; do
   if ! docker run --rm --entrypoint sh "$image_digest" -c 'command -v tar && command -v head && command -v test' >/dev/null; then
     echo "up.sh: worker image $image_digest is missing tar, head, or test; Task 5's seeding and collection depend on them." >&2
     exit 1
@@ -226,8 +232,7 @@ kubectl --context "$KUBE_CONTEXT" apply -f "${MANIFEST_DIR}/manifests/base/names
 DATABASE_URL="$(env_value DATABASE_URL)"
 OPENAI_API_KEY="$(env_value OPENAI_API_KEY)"
 ANTHROPIC_API_KEY="$(env_value ANTHROPIC_API_KEY)"
-# Optional: Gemini models on native agents. Empty is fine (it goes to the
-# native gateway's Secret only; Gemini models are never coding models).
+# Optional: Gemini on native agents and Gemini CLI coding agents (AI Studio). Empty is fine.
 GEMINI_API_KEY="$(optional_env_value GEMINI_API_KEY)"
 # The proxy runs inside the kind node; the Docker-published local Postgres
 # is reachable at host.docker.internal, not localhost/127.0.0.1.
@@ -265,6 +270,7 @@ fi
   printf '  DATABASE_URL: %s\n' "$DATABASE_URL_B64"
   printf '  OPENAI_API_KEY: %s\n' "$OPENAI_API_KEY_B64"
   printf '  ANTHROPIC_API_KEY: %s\n' "$ANTHROPIC_API_KEY_B64"
+  if [[ -n "$GEMINI_API_KEY_LINE" ]]; then printf '%s\n' "$GEMINI_API_KEY_LINE"; fi
 } | kubectl --context "$KUBE_CONTEXT" apply -f -
 # The native sandbox gateway's env: the proxy's values, SECRET_APP_KEY (required: the gateway decrypts
 # the agent secrets a sandboxed tool reads, and refuses to start without it), and the GitHub App's
@@ -355,6 +361,8 @@ CODING_CLAUDE_TOOL_RUNNER_IMAGE=${CLAUDE_TOOL_RUNNER_DIGEST}
 CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12=${CLAUDE_TOOL_RUNNER_NODE_PYTHON_DIGEST}
 CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_13=${CLAUDE_TOOL_RUNNER_NODE_PYTHON_313_DIGEST}
 CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_14=${CLAUDE_TOOL_RUNNER_NODE_PYTHON_314_DIGEST}
+CODING_GEMINI_WORKER_IMAGE=${GEMINI_WORKER_DIGEST}
+CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12=${GEMINI_WORKER_NODE_PYTHON_DIGEST}
 
 # The keeper's NetworkPolicy-enforcement probe routinely takes longer than the
 # launcher's 10 s per-probe default under kind's default node resources (250m CPU / 128Mi); 60 s

@@ -742,6 +742,8 @@ CODING_OPENAI_CREDENTIAL_REF=env:OPENAI_API_KEY
 CODING_ANTHROPIC_CREDENTIAL_REF=env:ANTHROPIC_API_KEY
 # Google AI Studio models of Gemini CLI agents (the default reads GEMINI_API_KEY):
 CODING_GEMINI_CREDENTIAL_REF=env:GEMINI_API_KEY
+# Vertex AI models of Gemini CLI agents only (a coding proxy setting; see below):
+# CODING_VERTEX_PROJECT=your-project-id
 GITHUB_APP_ID=replace-with-app-id
 GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----"
 ```
@@ -753,6 +755,15 @@ application default credentials and bills the project in
 `CODING_VERTEX_PROJECT`, a coding proxy setting (unset, it falls back to
 `VERTEX_PROJECT`, then `GOOGLE_CLOUD_PROJECT`); without a project, Vertex
 requests are refused with `vertex_project_unset`.
+
+On the local Docker deployment the proxy gets those credentials from the
+`deploy/local/docker-compose.vertex-adc.yml` overlay: set `CODING_VERTEX_PROJECT`
+and `WARDBY_VERTEX_ADC_FILE` (the path of a Google credentials file, for example
+the one `gcloud auth application-default login` writes) in `.env.local`, then
+start the proxy with `npm run coding:local:up:vertex` instead of
+`npm run coding:local:up`. The file is mounted read-only into the proxy
+container only; workers never receive it. The proxy runs as the image's `node`
+user, so the file must be readable by it.
 
 `npm run claude:images:local` builds the Claude agent image and both tool-runner
 images (`wardby-claude-tool-runner:phase5`, and

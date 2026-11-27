@@ -597,7 +597,7 @@ echo "==> 3/${TOTAL_STEPS} build and push images (linux/amd64)"
 # concurrently from one context, and the Dockerfiles compile JavaScript on the
 # builder's own platform, so an arm64 Mac only emulates what actually ships.
 REGISTRY="$REGISTRY" docker buildx bake -f deploy/gke/docker-bake.hcl --load >/dev/null
-IMAGES=(runtime migration coding-worker coding-worker-node-python coding-worker-node-python-3-13 coding-worker-node-python-3-14 claude-coding-worker claude-tool-runner claude-tool-runner-node-python claude-tool-runner-node-python-3-13 claude-tool-runner-node-python-3-14 native-worker)
+IMAGES=(runtime migration coding-worker coding-worker-node-python coding-worker-node-python-3-13 coding-worker-node-python-3-14 claude-coding-worker claude-tool-runner claude-tool-runner-node-python claude-tool-runner-node-python-3-13 claude-tool-runner-node-python-3-14 gemini-coding-worker gemini-coding-worker-node-python gemini-coding-worker-node-python-3-13 gemini-coding-worker-node-python-3-14 native-worker)
 if [[ "$WARDBY_RENDERER" = true ]]; then
   # Not in bake's default group: only a deployment that turns the renderer on builds it.
   REGISTRY="$REGISTRY" docker buildx bake -f deploy/gke/docker-bake.hcl renderer --load >/dev/null
@@ -645,6 +645,10 @@ CLAUDE_TOOL_RUNNER_IMAGE="$(digest_of claude-tool-runner)"
 CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON="$(digest_of claude-tool-runner-node-python)"
 CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_313="$(digest_of claude-tool-runner-node-python-3-13)"
 CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_314="$(digest_of claude-tool-runner-node-python-3-14)"
+GEMINI_WORKER_IMAGE="$(digest_of gemini-coding-worker)"
+GEMINI_WORKER_IMAGE_NODE_PYTHON="$(digest_of gemini-coding-worker-node-python)"
+GEMINI_WORKER_IMAGE_NODE_PYTHON_313="$(digest_of gemini-coding-worker-node-python-3-13)"
+GEMINI_WORKER_IMAGE_NODE_PYTHON_314="$(digest_of gemini-coding-worker-node-python-3-14)"
 NATIVE_WORKER_IMAGE="$(digest_of native-worker)"
 RENDERER_IMAGE=""
 if [[ "$WARDBY_RENDERER" = true ]]; then
@@ -654,16 +658,17 @@ fi
 echo "==> 4/${TOTAL_STEPS} verify the worker images have tar, head and test"
 # Seeding and collection shell out to these. Without them every launch hangs
 # until its deadline, with nothing naming the cause. The keeper of a Claude
-# run runs from the Claude worker image, so it needs the same check.
-for image in "$WORKER_IMAGE" "$WORKER_IMAGE_NODE_PYTHON" "$WORKER_IMAGE_NODE_PYTHON_313" "$WORKER_IMAGE_NODE_PYTHON_314" "$CLAUDE_WORKER_IMAGE"; do
+# run runs from the Claude worker image, so it needs the same check, and a
+# Gemini CLI run runs entirely in its worker image.
+for image in "$WORKER_IMAGE" "$WORKER_IMAGE_NODE_PYTHON" "$WORKER_IMAGE_NODE_PYTHON_313" "$WORKER_IMAGE_NODE_PYTHON_314" "$CLAUDE_WORKER_IMAGE" "$GEMINI_WORKER_IMAGE" "$GEMINI_WORKER_IMAGE_NODE_PYTHON" "$GEMINI_WORKER_IMAGE_NODE_PYTHON_313" "$GEMINI_WORKER_IMAGE_NODE_PYTHON_314"; do
   if ! docker run --rm --platform linux/amd64 --entrypoint sh "$image" -c 'command -v tar && command -v head && command -v test' >/dev/null; then
     echo "up.sh: worker image ${image} is missing tar, head or test." >&2
     exit 1
   fi
 done
 # The node-python images exist to run a Python project's own checks, and `python` in each is the
-# version it is built for.
-for entry in "3.12:$WORKER_IMAGE_NODE_PYTHON" "3.13:$WORKER_IMAGE_NODE_PYTHON_313" "3.14:$WORKER_IMAGE_NODE_PYTHON_314"; do
+# version it is built for. The Gemini CLI node-python workers are checked the same way.
+for entry in "3.12:$WORKER_IMAGE_NODE_PYTHON" "3.13:$WORKER_IMAGE_NODE_PYTHON_313" "3.14:$WORKER_IMAGE_NODE_PYTHON_314" "3.12:$GEMINI_WORKER_IMAGE_NODE_PYTHON" "3.13:$GEMINI_WORKER_IMAGE_NODE_PYTHON_313" "3.14:$GEMINI_WORKER_IMAGE_NODE_PYTHON_314"; do
   version="${entry%%:*}"
   image="${entry#*:}"
   if ! docker run --rm --platform linux/amd64 --entrypoint sh "$image" -c "python --version | grep -q '^Python ${version}\\.' && python -m pytest --version && python -m ruff --version" >/dev/null; then
@@ -934,6 +939,10 @@ OVERLAY_MANIFEST="$(kubectl kustomize "$OVERLAY" \
         -e "s|value: wardby-claude-tool-runner-image-node-python-3-14$|value: ${CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_314}|" \
         -e "s|value: wardby-claude-tool-runner-image$|value: ${CLAUDE_TOOL_RUNNER_IMAGE}|" \
         -e "s|value: wardby-claude-coding-worker-image$|value: ${CLAUDE_WORKER_IMAGE}|" \
+        -e "s|value: wardby-gemini-coding-worker-image-node-python-3-12$|value: ${GEMINI_WORKER_IMAGE_NODE_PYTHON}|" \
+        -e "s|value: wardby-gemini-coding-worker-image-node-python-3-13$|value: ${GEMINI_WORKER_IMAGE_NODE_PYTHON_313}|" \
+        -e "s|value: wardby-gemini-coding-worker-image-node-python-3-14$|value: ${GEMINI_WORKER_IMAGE_NODE_PYTHON_314}|" \
+        -e "s|value: wardby-gemini-coding-worker-image$|value: ${GEMINI_WORKER_IMAGE}|" \
         -e "s|value: wardby-coding-worker-image$|value: ${WORKER_IMAGE}|" \
         -e "s|value: wardby-native-worker-image$|value: ${NATIVE_WORKER_IMAGE}|" \
         -e "s|value: wardby-apiserver-host|value: ${API_HOST}|" \
