@@ -24,6 +24,7 @@ import { geminiCliEnvironment } from "./environment.js";
 import { geminiRunEnd, jsonOutputResult, type GeminiRunEnd } from "./failure.js";
 import { killLeftoverProcesses, type SweepResult } from "./leftovers.js";
 import { assertGeminiContextFilesRegular } from "./context-files.js";
+import { assertIncludedDirectories } from "./include-dirs.js";
 import { geminiOutputJsonSchema, geminiRepairPrompt, geminiTaskPrompt } from "./output.js";
 import { spawnGeminiCli, type GeminiCliDone, type GeminiCliSpawner } from "./process.js";
 import {
@@ -185,6 +186,7 @@ export async function runGeminiCodingWorker(options: GeminiRunOptions): Promise<
   const prepareTurn = async (): Promise<void> => {
     await sweep();
     await resetGeminiAgentState(home);
+    await assertIncludedDirectories(includeDirectories);
     // The CLI follows a symlinked GEMINI.md/AGENTS.md/CLAUDE.md under any root it trusts (context-files.ts): refuse the run first.
     await assertGeminiContextFilesRegular([options.workspace, ...includeDirectories]);
     const agents = options.runSettings.subAgents

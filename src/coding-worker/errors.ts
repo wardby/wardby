@@ -42,6 +42,9 @@ const SAFE_WORKER_ERROR_CODES = new Set([
   // Gemini CLI: a run setting the launcher passes in the environment (WARDBY_SUB_AGENTS,
   // WARDBY_WEB_TOOLS, WARDBY_COMMAND_TIMEOUT_MS) is not a valid value (gemini-coding-worker/settings.ts).
   "worker_run_settings_invalid",
+  // Gemini CLI: an extra repository's mount (/repos/<name>) is missing or not a directory
+  // (gemini-coding-worker/include-dirs.ts); the CLI would exit on it.
+  "worker_repository_missing",
 ]);
 
 export const WORKER_AGENT_CLI_INCOMPATIBLE = "worker_agent_cli_incompatible";

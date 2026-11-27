@@ -263,6 +263,19 @@ describe("runGeminiCodingWorker", () => {
     expect(refused.calls.map((c) => c.args[0])).toEqual(["--version"]);
   });
 
+  it("fails the run with worker_repository_missing when an extra repository's mount is missing", async () => {
+    const repositories = [
+      { name: "api", path: "/repos/api", access: "write" as const, repository: "your-org/api", commit: "a".repeat(40) },
+    ];
+    const cli = fakeCli("success-tools");
+    const o = await options({ spawnCli: cli.spawnCli, input: { ...input, repositories } });
+    o.reposRoot = await mkdtemp(join(root!, "empty-repos-"));
+    const error = await runGeminiCodingWorker(o).catch((e: unknown) => e);
+    expect(safeWorkerErrorCode(error)).toBe("worker_repository_missing");
+    expect((error as Error).message).not.toContain(o.reposRoot);
+    expect(cli.calls.map((c) => c.args[0]).filter((a) => a !== "--version")).toEqual([]);
+  });
+
   it("stops leftover processes after every CLI run, before the next turn and before finishing", async () => {
     const order: string[] = [];
     const cli = fakeCli("prose-final", "repair-json");
