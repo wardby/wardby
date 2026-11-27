@@ -2205,3 +2205,148 @@ describe("buildRunPod with setup jobs (#589)", () => {
     });
   });
 });
+
+describe("Gemini CLI pods", () => {
+  const TOOL_IMAGE = `localhost:5001/wardby-claude-tool-runner@sha256:${"b".repeat(64)}`;
+  const claudeSpec: JobSpec = { ...spec, provider: "claude-code", toolImage: TOOL_IMAGE };
+  const gemini: JobSpec = {
+    ...spec,
+    provider: "gemini-cli",
+    subAgents: true,
+    webTools: "off",
+    commandTimeouts: { defaultMs: 600_000, maxMs: 600_000 },
+  };
+  const geminiPod = (s: JobSpec = gemini, o: typeof options & { runtimeClassName?: string } = options) =>
+    buildRunPod(s, o);
+  const geminiWorker = (p: V1Pod = geminiPod()) => worker(p);
+  /** A pod without its worker's command and environment: what Gemini and Codex must share. */
+  const withoutWorkerStart = (p: V1Pod): V1Pod => {
+    const c = structuredClone(p);
+    delete worker(c).command;
+    delete worker(c).env;
+    return c;
+  };
+
+  it("starts the Gemini driver behind the seeded gate, in one container with the workspace", () => {
+    expect(geminiWorker().command?.join(" ")).toContain("/opt/wardby/gemini-coding-worker/main.js");
+    expect(geminiWorker().command?.join(" ")).not.toContain("/opt/wardby/coding-worker/main.js");
+    expect(geminiWorker().command?.slice(0, 2)).toEqual(["node", "-e"]);
+    expect(geminiPod().spec!.initContainers!.map((c) => c.name)).toEqual(["storage-init"]);
+    expect(geminiPod().spec!.containers.map((c) => c.name)).toEqual(["keeper", "worker"]);
+    expect(geminiWorker().volumeMounts?.map((m) => m.mountPath)).toEqual(
+      expect.arrayContaining(["/workspace", "/tmp", "/home/wardby"]),
+    );
+  });
+
+  it("hands it the run settings as plain values, never from a Secret", () => {
+    const env = geminiWorker().env!;
+    expect(env.filter((e) => e.value !== undefined).map((e) => [e.name, e.value])).toEqual([
+      ["WARDBY_PROXY_URL", expect.any(String)],
+      ["WARDBY_SUB_AGENTS", "true"],
+      ["WARDBY_WEB_TOOLS", "off"],
+      ["WARDBY_COMMAND_TIMEOUT_MS", "600000"],
+    ]);
+    // Only the capability comes from the run's Secret (and the MCP token, on a run with MCP tools).
+    expect(env.filter((e) => e.valueFrom !== undefined).map((e) => e.name)).toEqual(["WARDBY_RUN_CAPABILITY"]);
+    const withMcp = geminiWorker(geminiPod({ ...gemini, mcpTools: true, subAgents: false, webTools: "search" })).env!;
+    expect(withMcp.filter((e) => e.valueFrom !== undefined).map((e) => e.name)).toEqual([
+      "WARDBY_RUN_CAPABILITY",
+      "WARDBY_MCP_TOKEN",
+    ]);
+    expect(withMcp).toContainEqual({ name: "WARDBY_SUB_AGENTS", value: "false" });
+    expect(withMcp).toContainEqual({ name: "WARDBY_WEB_TOOLS", value: "search" });
+  });
+
+  it("keeps every container's root filesystem read-only (the CLI writes only under $HOME and /tmp)", () => {
+    const p = geminiPod();
+    for (const container of [...p.spec!.containers, ...(p.spec!.initContainers ?? [])]) {
+      expect(container.securityContext?.readOnlyRootFilesystem).toBe(true);
+    }
+    const scratch = p.spec!.volumes!.filter((v) => v.name === "tmp" || v.name === "home");
+    expect(scratch.map((v) => [v.name, v.emptyDir?.medium])).toEqual([
+      ["tmp", "Memory"],
+      ["home", "Memory"],
+    ]);
+  });
+
+  it("is exactly the Codex pod but for the worker's entrypoint and run settings: same isolation, no extra privileges", () => {
+    const codex = buildRunPod(spec, { ...options, runtimeClassName: "gvisor" });
+    const built = geminiPod(gemini, { ...options, runtimeClassName: "gvisor" });
+    expect(withoutWorkerStart(built)).toEqual(withoutWorkerStart(codex));
+    expect(built.spec!.shareProcessNamespace).toBe(false);
+    expect(built.spec!.runtimeClassName).toBe("gvisor");
+    expect(built.spec!.securityContext?.seccompProfile).toEqual({ type: "RuntimeDefault" });
+    expect(geminiWorker(built).securityContext).toEqual({
+      allowPrivilegeEscalation: false,
+      privileged: false,
+      readOnlyRootFilesystem: true,
+      runAsNonRoot: true,
+      capabilities: { drop: ["ALL"] },
+    });
+    // The gate imports the driver into the container's first process: in the worker's own pid
+    // namespace the driver is PID 1, so the leftover-process sweep (leftovers.ts) sees PID 1 among the
+    // driver and its ancestors and runs.
+    expect(geminiWorker(built).command![2]).toContain('import("/opt/wardby/gemini-coding-worker/main.js")');
+  });
+
+  it("wires the run's services to the worker exactly as for Codex", () => {
+    const POSTGRES = resolvedFromDefinition(
+      BUILTIN_CODING_SERVICES.find((s) => s.name === "postgres" && s.version === "16")!,
+    );
+    const DOCKER: ResolvedDockerService = {
+      kind: "docker",
+      name: "docker",
+      version: "29",
+      image: `registry.example/wardby-docker-service@sha256:${"d".repeat(64)}`,
+      resources: { cpuMillicores: 1000, memoryMib: 2048, diskMib: 4096 },
+    };
+    const gvisor = { ...options, runtimeClassName: "gvisor" };
+    const services = [POSTGRES, DOCKER];
+    const codex = buildRunPod({ ...spec, services }, gvisor);
+    const built = geminiPod({ ...gemini, services }, gvisor);
+    expect(built.spec!.initContainers!.map((c) => c.name)).toEqual([
+      "storage-init",
+      "service-postgres",
+      "service-docker",
+    ]);
+    expect(withoutWorkerStart(built)).toEqual(withoutWorkerStart(codex));
+    // The agent runs its shell commands itself, so it holds the docker service's socket, like Codex.
+    expect(geminiWorker(built).volumeMounts).toContainEqual({ name: "docker-socket", mountPath: "/wardby/docker" });
+  });
+
+  it("attests its own pod after an API round trip", () => {
+    const built = geminiPod();
+    expect(() => assertRunPodMatches(apiRoundTrip(built, "V1Pod"), built)).not.toThrow();
+  });
+
+  it("gives Claude Code's agent its sub-agents setting only when on, so a pre-upgrade pod still matches", () => {
+    const agent = (s: JobSpec) => worker(buildRunPod(s, options));
+    expect(agent({ ...claudeSpec, subAgents: true }).env).toContainEqual({ name: "WARDBY_SUB_AGENTS", value: "true" });
+    expect(agent({ ...claudeSpec, subAgents: false }).env!.map((e) => e.name)).not.toContain("WARDBY_SUB_AGENTS");
+    expect(agent(claudeSpec).env!.map((e) => e.name)).not.toContain("WARDBY_SUB_AGENTS");
+    expect(buildRunPod({ ...claudeSpec, subAgents: false }, options)).toEqual(buildRunPod(claudeSpec, options));
+  });
+
+  it("leaves the Codex worker's environment without run settings", () => {
+    expect(worker(pod()).env!.map((e) => e.name)).toEqual(["WARDBY_PROXY_URL", "WARDBY_RUN_CAPABILITY"]);
+  });
+
+  it.each([
+    ["without its command timeout", { ...gemini, commandTimeouts: undefined }],
+    ["without its sub-agents setting", { ...gemini, subAgents: undefined }],
+    ["without its web tools", { ...gemini, webTools: undefined }],
+    ["with web tools on Codex", { ...spec, webTools: "off" as const }],
+    ["with sub-agents on Codex", { ...spec, subAgents: true }],
+  ] satisfies Array<[string, JobSpec]>)("refuses a spec %s", (_label, invalid) => {
+    expect(() => buildRunPod(invalid, options)).toThrow(`${KUBERNETES_ISOLATION_ERROR}:run-settings-invalid`);
+  });
+
+  it("refuses a Gemini spec with a tool image or session resume (Claude Code only)", () => {
+    expect(() => validateKubernetesSpec({ ...gemini, toolImage: TOOL_IMAGE })).toThrow(
+      `${KUBERNETES_ISOLATION_ERROR}:tool-image-set`,
+    );
+    expect(() => validateKubernetesSpec({ ...gemini, sessionResume: true })).toThrow(
+      `${KUBERNETES_ISOLATION_ERROR}:session-resume-not-claude`,
+    );
+  });
+});

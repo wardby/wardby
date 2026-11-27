@@ -33,6 +33,8 @@ import {
   type ResolvedToolchainService,
 } from "../../coding/services/catalog.js";
 import { MCP_TOKEN_ENV } from "../../coding/mcp-token.js";
+import { CODING_PROVIDERS } from "../../coding/provider.js";
+import { assertRunSettings, runSettingsEnvironment } from "./run-settings-env.js";
 import {
   jobRepositoriesValid,
   REPOSITORY_MOUNT_ROOT,
@@ -101,6 +103,7 @@ export const DOCKER_TUNNEL_CA_SECRET_KEY = "docker-tunnel-ca";
 export const TOOL_SOCKET_PATH = "/run/wardby/tool/runner.sock";
 const CODEX_ENTRYPOINT = "/opt/wardby/coding-worker/main.js";
 const CLAUDE_ENTRYPOINT = "/opt/wardby/claude-coding-worker/main.js";
+const GEMINI_ENTRYPOINT = "/opt/wardby/gemini-coding-worker/main.js";
 /** Every service sidecar's container name starts with this (service-postgres, service-redis, ...). */
 export const SERVICE_CONTAINER_PREFIX = "service-";
 /** Disk-backed scratch for each of a service's writablePaths (a socket directory, /tmp). */
@@ -242,6 +245,13 @@ export const ENFORCEMENT_PROBE_DENY_REFUSED = 5;
 const WORKER_SERVICE_ACCOUNT = "wardby-coding-worker";
 export const RUN_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/;
 
+/** The worker image's driver: Gemini CLI's and Codex's run beside the workspace, Claude Code's agent without it. */
+function workerEntrypoint(provider: JobSpec["provider"]): string {
+  if (provider === "claude-code") return CLAUDE_ENTRYPOINT;
+  if (provider === "gemini-cli") return GEMINI_ENTRYPOINT;
+  return CODEX_ENTRYPOINT;
+}
+
 /**
  * The worker waits for the launcher's seeded marker, then runs its provider's entrypoint. On a run
  * with setup jobs (#589) it also waits for the last job's result file, and starts only when it reads
@@ -365,9 +375,10 @@ function isWholeMillicores(cpus: number): boolean {
 
 export function validateKubernetesSpec(spec: JobSpec): void {
   if (spec.kind !== "coding-agent" || !RUN_ID.test(spec.runId)) throw isolationError("run-id");
-  if (spec.provider !== undefined && spec.provider !== "codex" && spec.provider !== "claude-code") {
+  if (spec.provider !== undefined && !(CODING_PROVIDERS as readonly string[]).includes(spec.provider)) {
     throw isolationError("provider");
   }
+  assertRunSettings(spec, () => isolationError("run-settings-invalid"));
   if (spec.provider === "claude-code") {
     if (spec.toolImage === undefined || !isRegistryDigest(spec.toolImage)) {
       throw isolationError("tool-image-not-registry-digest");
@@ -844,7 +855,10 @@ export function buildRunPod(spec: JobSpec, options: RunPodOptions): V1Pod {
   const worker: V1Container = {
     name: WORKER_CONTAINER,
     image: spec.image,
-    command: ["node", "-e", workerGate(claude ? CLAUDE_ENTRYPOINT : CODEX_ENTRYPOINT, setupJobs.at(-1)?.name)],
+    // The gate imports the driver into the container's first process, so in the worker's own pid
+    // namespace (shareProcessNamespace false) the driver is PID 1: Gemini's leftover-process sweep
+    // (gemini-coding-worker/leftovers.ts) needs PID 1 among the driver and its ancestors.
+    command: ["node", "-e", workerGate(workerEntrypoint(spec.provider), setupJobs.at(-1)?.name)],
     env: [
       { name: "WARDBY_PROXY_URL", value: `http://${CODING_PROXY_ALIAS}:${CODING_PROXY_PORT}` },
       { name: "WARDBY_RUN_CAPABILITY", valueFrom: { secretKeyRef: { name: names.secret, key: "capability" } } },
@@ -852,6 +866,8 @@ export function buildRunPod(spec: JobSpec, options: RunPodOptions): V1Pod {
       ...(spec.mcpTools
         ? [{ name: MCP_TOKEN_ENV, valueFrom: { secretKeyRef: { name: names.secret, key: MCP_TOKEN_SECRET_KEY } } }]
         : []),
+      // Run settings (run-settings-env.ts): plain values, never secrets; attested with the rest of the pod.
+      ...runSettingsEnvironment(spec).map(([name, value]) => ({ name, value })),
     ],
     securityContext: containerSecurity(),
     resources: conformResources(profile, {
@@ -878,7 +894,7 @@ export function buildRunPod(spec: JobSpec, options: RunPodOptions): V1Pod {
             { name: "storage", mountPath: "/run/wardby/output", subPath: "output" },
             { name: "tmp", mountPath: "/tmp" },
             { name: "home", mountPath: "/home/wardby" },
-            // Codex runs the agent's shell commands itself, so it holds the docker service's socket.
+            // Codex and Gemini CLI run the agent's shell commands themselves, so the worker holds the docker socket.
             ...dockerSocket,
           ]),
       // The setup jobs' result files (#589): the gate reads the last one before starting the agent.
