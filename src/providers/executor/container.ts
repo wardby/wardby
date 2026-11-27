@@ -2010,6 +2010,10 @@ export interface ContainerExecutorOptions {
    * image is the same for every toolchain; only the tool runner, which runs the commands, differs.
    */
   claudeToolRunnerImages?: Record<string, Record<string, string>>;
+  /** The Gemini CLI worker for the "node" toolchain (CODING_GEMINI_WORKER_IMAGE). Optional. */
+  geminiWorkerImage?: string;
+  /** Gemini CLI worker images for toolchains beyond "node", keyed by toolchain, then version. */
+  geminiWorkerImages?: Record<string, Record<string, string>>;
   anthropicCredentialRef?: string;
   geminiCredentialRef?: string;
   limits: JobResourceLimits;
@@ -2208,6 +2212,14 @@ export class ContainerExecutor implements Executor {
       throw new Error("coding_worker_image_invalid");
     }
     for (const versions of Object.values(options.additionalWorkerImages ?? {})) {
+      for (const image of Object.values(versions)) {
+        if (!isImmutableDockerImage(image)) throw new Error("coding_worker_image_invalid");
+      }
+    }
+    if (options.geminiWorkerImage !== undefined && !isImmutableDockerImage(options.geminiWorkerImage)) {
+      throw new Error("coding_worker_image_invalid");
+    }
+    for (const versions of Object.values(options.geminiWorkerImages ?? {})) {
       for (const image of Object.values(versions)) {
         if (!isImmutableDockerImage(image)) throw new Error("coding_worker_image_invalid");
       }
@@ -4697,6 +4709,25 @@ export class ContainerExecutor implements Executor {
       if (!isImmutableDockerImage(image)) throw new Error("coding_worker_image_invalid");
       return image;
     }
+    if (selector.provider === "gemini-cli") {
+      // A BYO image replaces the whole Gemini worker (as on Codex); its driver refuses a changed
+      // /etc/gemini-cli or CLI version at start (worker_agent_cli_incompatible).
+      if (selector.workerImageRef !== null) {
+        if (!isImmutableDockerImage(selector.workerImageRef)) throw new Error("coding_worker_image_invalid");
+        return selector.workerImageRef;
+      }
+      const image =
+        selector.toolchain === "node" && selector.toolchainVersion === null
+          ? this.options.geminiWorkerImage
+          : selector.toolchainVersion !== null
+            ? this.options.geminiWorkerImages?.[selector.toolchain]?.[selector.toolchainVersion]
+            : undefined;
+      if (selector.toolchain === "node" && selector.toolchainVersion === null && !image) {
+        throw new Error("coding_provider_not_configured:gemini-cli");
+      }
+      if (!image) throw new Error("coding_toolchain_unsupported:gemini-cli");
+      return image;
+    }
     if (selector.provider !== "codex") {
       throw new Error(`coding_provider_unsupported:${String(selector.provider)}`);
     }
@@ -5886,7 +5917,7 @@ export const CATEGORY_BY_PREFIX: ReadonlyArray<readonly [prefix: string, categor
   [TARGET_MERGE_FAILED_ERROR, TARGET_MERGE_CATEGORY],
   // A continuation whose pull request was merged or closed: nothing pushed (coding/continuation-wording.ts).
   [CONTINUATION_CLOSED_ERROR, CONTINUATION_CLOSED_CATEGORY],
-  // A provider whose worker images this deployment doesn't configure (codex or claude-code): configuration.
+  // A provider whose worker images this deployment doesn't configure (Codex, Gemini CLI or Claude Code): configuration.
   ["coding_provider_not_configured", "preflight"],
   // A GitHub repository on a server with no GitHub App: configuration, like an unsupported service.
   ["vcs_github_not_configured", "preflight"],

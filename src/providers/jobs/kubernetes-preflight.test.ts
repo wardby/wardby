@@ -721,6 +721,13 @@ describe("preflightCanaryImage", () => {
     expect(preflightCanaryImage({ workerImage: "", claudeWorkerImage: CLAUDE })).toBe(CLAUDE);
   });
 
+  it("uses the Gemini CLI worker image after Codex and before Claude Code", () => {
+    const gemini = `localhost:5001/wardby-gemini-coding-worker@sha256:${"c".repeat(64)}`;
+    expect(preflightCanaryImage({ workerImage: IMAGE, geminiWorkerImage: gemini })).toBe(IMAGE);
+    expect(preflightCanaryImage({ geminiWorkerImage: gemini, claudeWorkerImage: CLAUDE })).toBe(gemini);
+    expect(preflightCanaryImage({ workerImage: "", geminiWorkerImage: gemini })).toBe(gemini);
+  });
+
   it("has nothing to run with neither image", () => {
     expect(preflightCanaryImage({})).toBeUndefined();
   });

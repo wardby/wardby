@@ -58,7 +58,7 @@ import type { ServiceStateReporter } from "../jobs/service-state.js";
 import { isRegistryDigest } from "../jobs/kubernetes-isolation.js";
 import { assertPlatformConfig, platformProfile } from "../jobs/kubernetes-platform.js";
 import { preflightCanaryImage, runKubernetesPreflight } from "../jobs/kubernetes-preflight.js";
-import { CODING_WORKER_IMAGES_REQUIRED } from "../../coding/docker-preflight.js";
+import { CODING_WORKER_IMAGES_REQUIRED, codingImagesConfigured } from "../../coding/docker-preflight.js";
 import { KubernetesJobLauncher } from "../jobs/kubernetes.js";
 import { loadCodingTunnelConfig } from "../../config/coding-proxy-tunnel.js";
 import { parseTunnelCaCert, tunnelCaCertSource } from "../../coding/tunnel-trust-ca.js";
@@ -215,7 +215,12 @@ export function assertSubstrateDigestImages(config: Pick<ContainerExecutorConfig
 function assertDigestImages(
   config: Pick<
     ReturnType<typeof loadContainerExecutorConfig>,
-    "workerImage" | "claudeWorkerImage" | "claudeToolRunnerImage" | "claudeToolRunnerImages"
+    | "workerImage"
+    | "claudeWorkerImage"
+    | "claudeToolRunnerImage"
+    | "claudeToolRunnerImages"
+    | "geminiWorkerImage"
+    | "geminiWorkerImages"
   >,
   launcher: "kubernetes" | "substrate",
 ): void {
@@ -226,6 +231,18 @@ function assertDigestImages(
     if (image !== undefined && !isRegistryDigest(image)) {
       throw new Error(
         `CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE must be registry digests (repo@sha256:...) when JOB_LAUNCHER=${launcher}.`,
+      );
+    }
+  }
+  if (config.geminiWorkerImage !== undefined && !isRegistryDigest(config.geminiWorkerImage)) {
+    throw new Error(
+      `CODING_GEMINI_WORKER_IMAGE must be a registry digest (repo@sha256:...) when JOB_LAUNCHER=${launcher}.`,
+    );
+  }
+  for (const [version, image] of Object.entries(config.geminiWorkerImages["node-python"] ?? {})) {
+    if (!isRegistryDigest(image)) {
+      throw new Error(
+        `CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_${version.replace(".", "_")} must be a registry digest (repo@sha256:...) when JOB_LAUNCHER=${launcher}.`,
       );
     }
   }
@@ -378,9 +395,8 @@ export function buildConfiguredExecutor(options: ConfiguredExecutorOptions): Exe
 
   const github = loadGitHubVcsConfig(env);
   const config = loadContainerExecutorConfig(env);
-  // Each provider's images are optional, but a coding launcher with neither can run nothing.
-  const claudeConfigured = Boolean(config.claudeWorkerImage && config.claudeToolRunnerImage);
-  if (!config.workerImage && !claudeConfigured) {
+  // Each provider's images are optional, but a coding launcher with none can run nothing.
+  if (!codingImagesConfigured(config)) {
     throw new Error(`${CODING_WORKER_IMAGES_REQUIRED} when JOB_LAUNCHER=${providerConfig.jobs}.`);
   }
   if (config.claudeCommandMaxRaised) {
@@ -590,6 +606,8 @@ export function buildConfiguredExecutor(options: ConfiguredExecutorOptions): Exe
     claudeWorkerImage: config.claudeWorkerImage,
     claudeToolRunnerImage: config.claudeToolRunnerImage,
     claudeToolRunnerImages: config.claudeToolRunnerImages,
+    geminiWorkerImage: config.geminiWorkerImage,
+    geminiWorkerImages: config.geminiWorkerImages,
     additionalWorkerImages: config.additionalWorkerImages,
     credentialRef: config.credentialRef,
     anthropicCredentialRef: config.anthropicCredentialRef,

@@ -5966,6 +5966,31 @@ describe("resolveCodingToolImage", () => {
 });
 
 describe("resolveCodingWorkerImage", () => {
+  it("resolves a Gemini CLI worker: BYO first, then node, then node-python by version", async () => {
+    const node = `sha256:${"1".repeat(64)}`;
+    const py = `sha256:${"2".repeat(64)}`;
+    const byo = `sha256:${"3".repeat(64)}`;
+    const { executor } = await harness({}, IMAGE, new InMemoryCodingRunObserver(), undefined, {
+      geminiWorkerImage: node,
+      geminiWorkerImages: { "node-python": { "3.13": py } },
+    });
+    const base = { provider: "gemini-cli", toolchain: "node", toolchainVersion: null, workerImageRef: null } as const;
+    expect(executor.resolveCodingWorkerImage?.(base)).toBe(node);
+    expect(executor.resolveCodingWorkerImage?.({ ...base, toolchain: "node-python", toolchainVersion: "3.13" })).toBe(
+      py,
+    );
+    expect(() =>
+      executor.resolveCodingWorkerImage?.({ ...base, toolchain: "node-python", toolchainVersion: "3.12" }),
+    ).toThrow("coding_toolchain_unsupported:gemini-cli");
+    expect(executor.resolveCodingWorkerImage?.({ ...base, workerImageRef: byo })).toBe(byo);
+    expect(() => executor.resolveCodingWorkerImage?.({ ...base, workerImageRef: "not-a-digest" })).toThrow(
+      "coding_worker_image_invalid",
+    );
+    expect(executor.resolveCodingToolImage?.(base)).toBeNull();
+    const { executor: bare } = await harness();
+    expect(() => bare.resolveCodingWorkerImage?.(base)).toThrow("coding_provider_not_configured:gemini-cli");
+  });
+
   it("returns the node baseline (options.workerImage) for toolchain=node", async () => {
     const { executor } = await harness();
     expect(

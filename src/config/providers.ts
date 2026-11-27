@@ -300,6 +300,10 @@ export interface ContainerExecutorConfig {
   claudeToolRunnerImage?: string;
   /** Claude tool-runner images for toolchains beyond "node", keyed by toolchain, then version. */
   claudeToolRunnerImages: Record<string, Record<string, string>>;
+  /** CODING_GEMINI_WORKER_IMAGE: the Gemini CLI worker for the "node" toolchain. Optional. */
+  geminiWorkerImage?: string;
+  /** CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_<3_12|3_13|3_14>, keyed by toolchain, then version. */
+  geminiWorkerImages: Record<string, Record<string, string>>;
   proxyContainer?: string;
   stateRoot?: string;
   artifactRoot?: string;
@@ -408,6 +412,9 @@ export function loadContainerExecutorConfig(env: NodeJS.ProcessEnv = process.env
   const claudeToolRunnerImages: Record<string, Record<string, string>> = {};
   const nodePythonToolRunners = nodePythonImages(env, "CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON");
   if (nodePythonToolRunners) claudeToolRunnerImages["node-python"] = nodePythonToolRunners;
+  const geminiWorkerImages: Record<string, Record<string, string>> = {};
+  const nodePythonGemini = nodePythonImages(env, "CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON");
+  if (nodePythonGemini) geminiWorkerImages["node-python"] = nodePythonGemini;
   const diskMb = optionalPositiveInteger(env.CODING_DISK_MB, "CODING_DISK_MB") ?? 2048;
   // Defaults to the effective diskMb: raising the ceiling an agents:write caller can request is an
   // explicit operator choice, so upgrading with an unchanged environment changes nothing.
@@ -421,6 +428,8 @@ export function loadContainerExecutorConfig(env: NodeJS.ProcessEnv = process.env
     claudeWorkerImage: imageVariable(env.CODING_CLAUDE_WORKER_IMAGE),
     claudeToolRunnerImage: imageVariable(env.CODING_CLAUDE_TOOL_RUNNER_IMAGE),
     claudeToolRunnerImages,
+    geminiWorkerImage: imageVariable(env.CODING_GEMINI_WORKER_IMAGE),
+    geminiWorkerImages,
     proxyContainer: env.CODING_PROXY_CONTAINER,
     stateRoot: env.CODING_JOB_STATE_ROOT,
     artifactRoot: env.CODING_ARTIFACT_ROOT,

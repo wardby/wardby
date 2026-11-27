@@ -307,7 +307,7 @@ describe("buildConfiguredExecutor", () => {
         kubernetesApi: new FakeKubernetesApi(),
       }),
     ).toThrow(
-      "CODING_WORKER_IMAGE (Codex) or both CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE (Claude Code) are required when JOB_LAUNCHER=kubernetes.",
+      "CODING_WORKER_IMAGE (Codex), CODING_GEMINI_WORKER_IMAGE (Gemini CLI), or both CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE (Claude Code) are required when JOB_LAUNCHER=kubernetes.",
     );
   });
 
@@ -319,7 +319,7 @@ describe("buildConfiguredExecutor", () => {
         env: { ...baseEnv, JOB_LAUNCHER: "docker", CODING_PROXY_CONTAINER: "proxy" },
       }),
     ).toThrow(
-      "CODING_WORKER_IMAGE (Codex) or both CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE (Claude Code) are required when JOB_LAUNCHER=docker.",
+      "CODING_WORKER_IMAGE (Codex), CODING_GEMINI_WORKER_IMAGE (Gemini CLI), or both CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE (Claude Code) are required when JOB_LAUNCHER=docker.",
     );
   });
 
@@ -552,6 +552,23 @@ describe("buildConfiguredExecutor", () => {
     ).toThrow("CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12 must be a registry digest");
   });
 
+  it("rejects a Gemini CLI worker image that isn't a registry digest on Kubernetes", () => {
+    const REGISTRY_IMAGE = `registry.example/wardby-coding-worker@sha256:${"a".repeat(64)}`;
+    const build = (extra: Record<string, string>) => () =>
+      buildConfiguredExecutor({
+        native,
+        db,
+        env: { ...baseEnv, JOB_LAUNCHER: "kubernetes", CODING_WORKER_IMAGE: REGISTRY_IMAGE, ...extra },
+        kubernetesApi: new FakeKubernetesApi(),
+      });
+    expect(build({ CODING_GEMINI_WORKER_IMAGE: LOCAL_IMAGE })).toThrow(
+      "CODING_GEMINI_WORKER_IMAGE must be a registry digest (repo@sha256:...) when JOB_LAUNCHER=kubernetes.",
+    );
+    expect(build({ CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12: LOCAL_IMAGE })).toThrow(
+      "CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12 must be a registry digest",
+    );
+  });
+
   it("rejects a Claude node-python 3.14 tool-runner image that isn't a registry digest on Kubernetes", () => {
     const REGISTRY_IMAGE = `registry.example/wardby-coding-worker@sha256:${"a".repeat(64)}`;
     expect(() =>
@@ -665,7 +682,7 @@ describe("buildConfiguredExecutor", () => {
         kubernetesApi: new FakeKubernetesApi(),
       }),
     ).toThrow(
-      "CODING_WORKER_IMAGE (Codex) or both CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE (Claude Code) are required when JOB_LAUNCHER=kubernetes.",
+      "CODING_WORKER_IMAGE (Codex), CODING_GEMINI_WORKER_IMAGE (Gemini CLI), or both CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE (Claude Code) are required when JOB_LAUNCHER=kubernetes.",
     );
   });
 });

@@ -891,3 +891,18 @@ describe("loadSubstrateConnectionConfig", () => {
     ).toThrow("SUBSTRATE_API_URL is required when NATIVE_SANDBOX_LAUNCHER=substrate.");
   });
 });
+
+describe("Gemini CLI worker images", () => {
+  it("loads the Gemini CLI worker images, node and node-python per version", () => {
+    const config = loadContainerExecutorConfig({
+      CODING_GEMINI_WORKER_IMAGE: ` sha256:${"a".repeat(64)} `,
+      CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12: `sha256:${"b".repeat(64)}`,
+      CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_14: `sha256:${"c".repeat(64)}`,
+    });
+    expect(config.geminiWorkerImage).toBe(`sha256:${"a".repeat(64)}`);
+    expect(config.geminiWorkerImages).toEqual({
+      "node-python": { "3.12": `sha256:${"b".repeat(64)}`, "3.14": `sha256:${"c".repeat(64)}` },
+    });
+    expect(loadContainerExecutorConfig({ CODING_GEMINI_WORKER_IMAGE: "" }).geminiWorkerImage).toBeUndefined();
+  });
+});

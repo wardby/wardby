@@ -37,10 +37,14 @@ export interface KubernetesPreflightOptions {
 
 /**
  * The image the preflight canary runs (it only needs node): the Codex worker when configured,
- * else the Claude Code worker, so a Claude-only deployment is checked too.
+ * else the Gemini CLI worker, else the Claude Code worker, so every single-provider deployment is checked too.
  */
-export function preflightCanaryImage(images: { workerImage?: string; claudeWorkerImage?: string }): string | undefined {
-  return images.workerImage || images.claudeWorkerImage || undefined;
+export function preflightCanaryImage(images: {
+  workerImage?: string;
+  geminiWorkerImage?: string;
+  claudeWorkerImage?: string;
+}): string | undefined {
+  return images.workerImage || images.geminiWorkerImage || images.claudeWorkerImage || undefined;
 }
 
 export interface CanaryResult {

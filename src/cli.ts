@@ -34,6 +34,7 @@ import {
 import { drainCodingQueue } from "./core/coding-queue.js";
 import {
   CODING_WORKER_IMAGES_REQUIRED,
+  codingImagesConfigured,
   configuredCodingImages,
   dockerCodingPreflight,
 } from "./coding/docker-preflight.js";
@@ -866,9 +867,9 @@ async function codingOps(args: string[]): Promise<void> {
     fail("coding operations require JOB_LAUNCHER=docker or kubernetes.");
   }
   const container = loadContainerExecutorConfig();
-  // Either provider's images are enough: CODING_WORKER_IMAGE (Codex) or the Claude Code pair.
+  // Any provider's images are enough: CODING_WORKER_IMAGE (Codex), CODING_GEMINI_WORKER_IMAGE or the Claude Code pair.
   const canaryImage = preflightCanaryImage(container);
-  if (!container.workerImage && !(container.claudeWorkerImage && container.claudeToolRunnerImage)) {
+  if (!codingImagesConfigured(container)) {
     fail(`${CODING_WORKER_IMAGES_REQUIRED} when JOB_LAUNCHER=${config.jobs}.`);
   }
   if (config.jobs === "docker" && !container.proxyContainer) {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { dockerCodingPreflight } from "./docker-preflight.js";
+import {
+  CODING_WORKER_IMAGES_REQUIRED,
+  codingImagesConfigured,
+  configuredCodingImages,
+  dockerCodingPreflight,
+} from "./docker-preflight.js";
 
 const ID = `sha256:${"a".repeat(64)}`;
 
@@ -63,7 +68,30 @@ describe("dockerCodingPreflight", () => {
   it("names both options when neither provider's images are set", async () => {
     const result = await dockerCodingPreflight({ claudeWorkerImage: ID, proxyContainer: "p" }, async () => true);
     expect(result).toBe(
-      "CODING_WORKER_IMAGE (Codex) or both CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE (Claude Code) are required when JOB_LAUNCHER=docker.",
+      "CODING_WORKER_IMAGE (Codex), CODING_GEMINI_WORKER_IMAGE (Gemini CLI), or both CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE (Claude Code) are required when JOB_LAUNCHER=docker.",
     );
+  });
+});
+
+describe("Gemini CLI images in the Docker preflight", () => {
+  const gemini = `sha256:${"d".repeat(64)}`;
+  it("names all three providers when none is configured", async () => {
+    expect(CODING_WORKER_IMAGES_REQUIRED).toBe(
+      "CODING_WORKER_IMAGE (Codex), CODING_GEMINI_WORKER_IMAGE (Gemini CLI), or both CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE (Claude Code) are required",
+    );
+    expect(await dockerCodingPreflight({ proxyContainer: "p" }, async () => true)).toBe(
+      `${CODING_WORKER_IMAGES_REQUIRED} when JOB_LAUNCHER=docker.`,
+    );
+  });
+  it("accepts a Gemini-only deployment and checks its images", async () => {
+    expect(codingImagesConfigured({ geminiWorkerImage: gemini })).toBe(true);
+    expect(codingImagesConfigured({ claudeWorkerImage: gemini })).toBe(false);
+    expect(configuredCodingImages({ geminiWorkerImage: gemini })).toEqual([["CODING_GEMINI_WORKER_IMAGE", gemini]]);
+    expect(
+      await dockerCodingPreflight({ geminiWorkerImage: gemini, proxyContainer: "p" }, async () => true),
+    ).toBeNull();
+    expect(
+      await dockerCodingPreflight({ geminiWorkerImage: "gemini:latest", proxyContainer: "p" }, async () => true),
+    ).toBe("CODING_GEMINI_WORKER_IMAGE must use an immutable repository digest or local image ID.");
   });
 });
