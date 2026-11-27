@@ -359,3 +359,26 @@ tests:
             name: CODING_TUNNEL_INTERCEPT_CA_KEY
             valueFrom: { secretKeyRef: { name: wardby-ca-key, key: ca-key } }
         documentIndex: 1
+  - it: loads the optional Gemini key Secret after its own env Secret
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - secretRef: { name: wardby-coding-proxy-env }
+            - secretRef: { name: wardby-gemini-env, optional: true }
+  - it: sets CODING_VERTEX_PROJECT from models.vertexProject
+    documentIndex: 1
+    set:
+      models.vertexProject: your-project-id
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CODING_VERTEX_PROJECT, value: your-project-id }
+  - it: leaves CODING_VERTEX_PROJECT out when no Vertex project is set
+    documentIndex: 1
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CODING_VERTEX_PROJECT }
+          any: true

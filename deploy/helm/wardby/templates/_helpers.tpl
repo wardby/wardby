@@ -307,6 +307,9 @@ podSelector:
 {{- define "wardby.codingProxy.env" -}}
 {{- $m := .Values.codingProxy.metrics -}}
 {{- $t := .Values.codingProxy.tunnel -}}
+{{- if .Values.models.vertexProject }}
+CODING_VERTEX_PROJECT: {{ .Values.models.vertexProject | quote }}
+{{- end }}
 {{- if $m.enabled }}
 METRICS_BIND: {{ printf "0.0.0.0:%d" (int $m.port) | quote }}
 METRICS_ALLOW_NON_LOOPBACK: "true"

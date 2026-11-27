@@ -38,6 +38,10 @@
   "CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12" (include "wardby.runImage" (list $ "claudeToolRunnerNodePython"))
   "CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_13" (include "wardby.runImage" (list $ "claudeToolRunnerNodePython313"))
   "CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_14" (include "wardby.runImage" (list $ "claudeToolRunnerNodePython314"))
+  "CODING_GEMINI_WORKER_IMAGE" (include "wardby.runImage" (list $ "geminiCodingWorker"))
+  "CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12" (include "wardby.runImage" (list $ "geminiCodingWorkerNodePython"))
+  "CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_13" (include "wardby.runImage" (list $ "geminiCodingWorkerNodePython313"))
+  "CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_14" (include "wardby.runImage" (list $ "geminiCodingWorkerNodePython314"))
   "CODING_CPUS" $runs.cpus
   "CODING_MEMORY_MB" $runs.memoryMb
   "CODING_DISK_MB" $runs.diskMb

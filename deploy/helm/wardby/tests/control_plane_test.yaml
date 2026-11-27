@@ -144,6 +144,34 @@ tests:
           content:
             name: CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_14
             value: ghcr.io/wardby/wardby-claude-tool-runner-node-python-3-14@sha256:0000000000000000000000000000000000000000000000000000000000000007
+  - it: sets the Gemini CLI worker images, one per toolchain
+    documentIndex: 1
+    set:
+      image.geminiCodingWorker.digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+      image.geminiCodingWorkerNodePython.digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
+      image.geminiCodingWorkerNodePython313.digest: sha256:3333333333333333333333333333333333333333333333333333333333333333
+      image.geminiCodingWorkerNodePython314.digest: sha256:4444444444444444444444444444444444444444444444444444444444444444
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CODING_GEMINI_WORKER_IMAGE
+            value: ghcr.io/wardby/wardby-gemini-coding-worker@sha256:1111111111111111111111111111111111111111111111111111111111111111
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12
+            value: ghcr.io/wardby/wardby-gemini-coding-worker-node-python@sha256:2222222222222222222222222222222222222222222222222222222222222222
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_13
+            value: ghcr.io/wardby/wardby-gemini-coding-worker-node-python-3-13@sha256:3333333333333333333333333333333333333333333333333333333333333333
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_14
+            value: ghcr.io/wardby/wardby-gemini-coding-worker-node-python-3-14@sha256:4444444444444444444444444444444444444444444444444444444444444444
   - it: serves and binds on controlPlane.port
     set:
       controlPlane.port: 9000
