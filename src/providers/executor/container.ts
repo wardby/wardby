@@ -2478,14 +2478,15 @@ export class ContainerExecutor implements Executor {
         const mcpToken = mcpTools.length > 0 ? mintMcpToken() : undefined;
         // The same for Claude Code and Codex: both reach the internet only through the tunnel.
         const tunnelHosts = (await this.options.tunnelHostPins?.(run.agentId)) ?? [];
+        const terms = this.modelTerms(run);
         const session = await this.options.sessions.createSession({
           runId,
-          credentialRef: this.credentialRef(run),
+          credentialRef: this.credentialRef(run, terms),
           protocol: codingProviderProtocol(run.provider),
           allowedModels: [run.model],
           deadlineAt,
           budgetUsd: run.budgetUsd,
-          terms: this.modelTerms(run),
+          terms,
           ...(mcpToken ? { mcpTools, mcpTokenHash: mcpTokenHash(mcpToken) } : {}),
           ...(tunnelHosts.length > 0 ? { tunnelHosts } : {}),
           ...(run.runStepsLevel ? { runStepsLevel: run.runStepsLevel } : {}),
@@ -5210,7 +5211,11 @@ export class ContainerExecutor implements Executor {
         : {}),
       // Claude Code and Gemini CLI: the launcher hands these to the agent as WARDBY_* run settings
       // (WARDBY_SUB_AGENTS, WARDBY_WEB_TOOLS). Fixed at dispatch; a snapshot from before them is off.
-      ...(codingProviderTakesSubAgents(provider) ? { subAgents: run.subAgents === true } : {}),
+      // Claude Code: only when on, so every other Claude run's spec (and its hash, which a requeued or
+      // relaunched run is matched by) stays exactly what it was; an absent key means off. Gemini CLI
+      // always carries both (no Gemini run predates them).
+      ...(provider === "gemini-cli" ? { subAgents: run.subAgents === true } : {}),
+      ...(provider === "claude-code" && run.subAgents === true ? { subAgents: true as const } : {}),
       ...(provider === "gemini-cli" ? { webTools: run.webTools ?? ("off" as const) } : {}),
       timeoutSec: run.timeoutSec,
       limits: { ...this.options.limits, ...(run.workspaceDiskMb ? { diskMb: run.workspaceDiskMb } : {}) },
@@ -5235,7 +5240,7 @@ export class ContainerExecutor implements Executor {
    * AI Studio models the operator's key reference (CODING_GEMINI_CREDENTIAL_REF). A reference only: the
    * value stays with the proxy and never reaches the job spec, a log or the run record.
    */
-  private credentialRef(run: ContainerRunSnapshot): string {
+  private credentialRef(run: ContainerRunSnapshot, terms: ProxyModelTerms): string {
     if (run.provider === "codex") return this.options.credentialRef;
     if (run.provider === "claude-code") {
       if (this.options.anthropicCredentialRef) return this.options.anthropicCredentialRef;
@@ -5244,7 +5249,7 @@ export class ContainerExecutor implements Executor {
     if (run.provider === "gemini-cli") {
       // The run's own terms (stored at dispatch), not the live catalog; the proxy re-checks the pairing
       // of backend and credential at session creation.
-      const backend = this.modelTerms(run).entry.provider;
+      const backend = terms.entry.provider;
       if (backend === "vertex-gemini") return VERTEX_CREDENTIAL_REF;
       if (backend === "google-ai-studio" && this.options.geminiCredentialRef) return this.options.geminiCredentialRef;
       throw new Error("coding_provider_not_configured:gemini-cli");

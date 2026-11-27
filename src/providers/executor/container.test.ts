@@ -67,6 +67,7 @@ import type {
 import { countWorkspaceEntries, GitCommandError, redactGitOutput } from "../vcs/git.js";
 import { pullRequestBody, type DescriptionBaseline, type RelatedPullRequestEntry } from "../vcs/github.js";
 import { descriptionSha256 } from "../vcs/pr-description.js";
+import { stableSpecHash } from "../jobs/kubernetes.js";
 import {
   CAPACITY_RETRY_BACKOFF_MS,
   CATEGORY_BY_PREFIX,
@@ -4497,7 +4498,7 @@ describe("ContainerExecutor", () => {
       expect(spec.toolImage).toBeUndefined();
     });
 
-    it("hands a Gemini run with web tools and sub-agents off exactly that, and asks the proxy for neither", async () => {
+    it("puts web tools and sub-agents off in a Gemini spec, and leaves both out of its session", async () => {
       const { created, spec } = await launchRun({
         provider: "gemini-cli",
         model: "google-ai-studio.gemini-4-neon",
@@ -4538,9 +4539,12 @@ describe("ContainerExecutor", () => {
       expect(claude.created.webTools).toBeUndefined();
       expect(claude.spec.subAgents).toBe(true);
       expect(claude.spec.webTools).toBeUndefined();
-      const claudeOff = await launchRun({ provider: "claude-code", model: "claude-sonnet-5" });
-      expect(claudeOff.created).not.toHaveProperty("subAgents");
-      expect(claudeOff.spec.subAgents).toBe(false);
+      // Off (or a snapshot from before the column): no key, so the spec and its hash are unchanged.
+      for (const overrides of [{}, { subAgents: false }]) {
+        const claudeOff = await launchRun({ provider: "claude-code", model: "claude-sonnet-5", ...overrides });
+        expect(claudeOff.created).not.toHaveProperty("subAgents");
+        expect(claudeOff.spec).not.toHaveProperty("subAgents");
+      }
       const codex = await launchRun({ provider: "codex", model: "gpt-5.6-sol", webTools: "search", subAgents: true });
       expect(codex.created.subAgents).toBeUndefined();
       expect(codex.created.webTools).toBeUndefined();
@@ -4563,6 +4567,30 @@ describe("ContainerExecutor", () => {
       expect(
         logged.some((entry) => String(entry.payload.reason).includes("coding_provider_not_configured:gemini-cli")),
       ).toBe(true);
+    });
+
+    it("hashes a Claude Code spec from a pre-upgrade snapshot exactly as before sub-agents existed", async () => {
+      const { spec } = await launchRun({ provider: "claude-code", model: "claude-sonnet-5" });
+      // The spec jobSpec built for this run before sub-agents existed, field by field.
+      const before: JobSpec = {
+        kind: "coding-agent",
+        runId: "run-1",
+        agentId: "agent-1",
+        provider: "claude-code",
+        image: CLAUDE_IMAGE,
+        toolImage: CLAUDE_TOOL_IMAGE,
+        inputArtifact: spec.inputArtifact,
+        commandTimeouts: { defaultMs: 600_000, maxMs: 600_000 },
+        timeoutSec: 900,
+        limits: { cpus: 1, memoryMb: 1024, pids: 64, diskMb: 512 },
+        labels: {},
+        collectExclude: spec.collectExclude,
+      };
+      expect(spec).toEqual(before);
+      expect(stableSpecHash(spec)).toBe(stableSpecHash(before));
+      // With sub-agents on, the hash changes, as it should for a run dispatched after the upgrade.
+      const on = await launchRun({ provider: "claude-code", model: "claude-sonnet-5", subAgents: true });
+      expect(stableSpecHash(on.spec)).not.toBe(stableSpecHash(spec));
     });
 
     it("reports the Gemini protocol on the terminal event", async () => {

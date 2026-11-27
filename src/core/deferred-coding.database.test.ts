@@ -361,12 +361,14 @@ describe.skipIf(!process.env.DATABASE_URL)("resolveDeferredCodingRun (database)"
         where: { name_version: { name: "postgres", version: "16" } },
       });
       await db.codingService.create({
+        // The row's JSON columns read back as JsonValue (null included), which the create input types
+        // apart; the values are the seeded row's own, so they are valid as they are.
         data: {
-          ...(postgres as never),
+          ...(postgres as object),
           name: serviceName,
           builtin: false,
           testEnv: { OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4318" },
-        },
+        } as never,
       });
       await db.agent.create({
         data: {
