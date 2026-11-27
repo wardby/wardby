@@ -356,6 +356,10 @@ jobs:
       - run: npm run test:gemini-docker
         env:
           WARDBY_GEMINI_WORKER_IMAGE: wardby-gemini-coding-worker:${{ github.sha }}
+      # The same checks on the Node + Python image, including what uid 10001 can write there.
+      - run: npm run test:gemini-docker
+        env:
+          WARDBY_GEMINI_WORKER_IMAGE: wardby-gemini-coding-worker-node-python:${{ github.sha }}
       - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
           image: wardby-gemini-coding-worker:${{ github.sha }}

@@ -142,6 +142,8 @@ RUN apt-get update \
     && apt-get purge -y --auto-remove python3-pip \
     && rm -rf /var/lib/apt/lists/* \
     && UV_NO_CACHE=1 UV_PYTHON_INSTALL_DIR=/opt/uv-python uv python install --no-bin 3.12 3.13 3.14 \
+    # uv leaves its install lock world-writable (0666); uid 10001 only reads the managed Pythons.
+    && if [ -e /opt/uv-python/.lock ]; then chmod 0644 /opt/uv-python/.lock; fi \
     # Each managed CPython ships its own pip, and pip vendors certifi: the pip these builds carry
     # (26.2.1) bundles a certifi with compromised root CAs (GHSA-6q48-6c7w-9gw2), fixed in 26.2.2.
     && for python in /opt/uv-python/cpython-*/bin/python3; do \
