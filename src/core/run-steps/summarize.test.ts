@@ -22,6 +22,13 @@ describe("displayToolName", () => {
     expect(displayToolName("run_command")).toBe("Bash");
     expect(displayToolName("mcp__wardby_mcp__search_issues")).toBe("mcp:search_issues");
     expect(displayToolName("echo", "mcp__wardby_mcp")).toBe("mcp:echo");
+    // Gemini CLI's name for the same tool: mcp_<server key>_<exposed name>, shown the same way. The
+    // exposed name is <server>__<tool> (mcp-servers.ts exposedToolName); a server name with "_" stays whole.
+    expect(displayToolName("mcp_wardby_mcp_search_issues")).toBe("mcp:search_issues");
+    expect(displayToolName("mcp_wardby_mcp_my_server__list_items")).toBe("mcp:my_server__list_items");
+    expect(displayToolName("mcp__wardby_mcp__my_server__list_items")).toBe("mcp:my_server__list_items");
+    // Only the bare name: a namespaced tool of that name is someone else's.
+    expect(displayToolName("mcp_wardby_mcp_x", "collaboration")).toBe("collaboration.mcp_wardby_mcp_x");
     expect(displayToolName("list_agents", "collaboration")).toBe("collaboration.list_agents");
     // Codex's shell tools show as Bash, the name Claude Code's has: one name for the same tool.
     expect(displayToolName("exec_command")).toBe("Bash");

@@ -262,7 +262,10 @@ the default set for that run (`[]` means the default repository only):
 - Per writable repository: `VCS_MAX_CHANGED_FILES`, `VCS_MAX_DIFF_BYTES` and
   the protected paths apply to each repository's own changes.
 - Only the default repository supplies `CLAUDE.md`, skills, the dependency
-  cache, `services.yaml` and the knowledge index.
+  cache, `services.yaml` and the knowledge index. On a Gemini CLI agent the
+  extras are the CLI's included folders, so the CLI also reads any `GEMINI.md`,
+  `AGENTS.md` or `CLAUDE.md` it finds in them, and a link with one of those
+  names in any repository fails the run with `coding_context_file_refused`.
 - `CODING_MAX_RESULT_BUNDLE_MB` (default `256`, a positive whole number, capped
   at the run's disk) caps the result bundle a git-history run returns for each
   repository; see [Git history in a run](#git-history-in-a-run). A bad value
@@ -774,7 +777,10 @@ for example the one `gcloud auth application-default login` writes) in
 start the proxy with `npm run coding:local:up:vertex` instead of
 `npm run coding:local:up`. The file is mounted read-only into the proxy
 container only; workers never receive it. The proxy runs as the image's `node`
-user, so the file must be readable by it. Give the path in full: Docker Compose
+user, so the file must be readable by it. On Linux a credentials file with mode
+`600` owned by another user can't be read: leave the original as it is, copy it
+into a folder only you can open (mode `700`), give the copy mode `644`, and point
+`WARDBY_VERTEX_ADC_FILE` at the copy. Give the path in full: Docker Compose
 resolves a relative path against `deploy/local`, not the repository root, and
 does not expand `~`.
 

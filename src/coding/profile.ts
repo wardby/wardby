@@ -160,9 +160,9 @@ export type CodingWorkflow = NonNullable<z.infer<typeof WorkflowSchema>>;
 const maxTurnsSchema = z.number().int().min(1).max(MAX_CODING_TURNS).nullable();
 /**
  * Claude Code and Gemini CLI runs: the most output tokens per model reply; null = the
- * worker default (DEFAULT_CLAUDE_MAX_OUTPUT_TOKENS; on Gemini CLI, GEMINI_MAX_OUTPUT_TOKENS,
- * which is also its upper bound). The proxy reserves this x the output price per request
- * against the run budget.
+ * worker default (DEFAULT_CLAUDE_MAX_OUTPUT_TOKENS, on Gemini CLI too; a Gemini CLI agent's
+ * value is at most GEMINI_MAX_OUTPUT_TOKENS). The proxy reserves this x the output price per
+ * request against the run budget.
  */
 const maxOutputTokensSchema = z
   .number()

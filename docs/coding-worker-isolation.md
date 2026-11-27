@@ -435,7 +435,17 @@ keys, GitHub tokens) are redacted, and each line is capped at 16 KiB.
   duration. They also trace Claude Code's own error output (`sdk_stderr`) and
   stream failures (`stream_error`). A command's duration is the difference
   between the `at` of its `tool_use` message and that of its `tool_result`.
-- Both write `worker_error` when the worker itself fails.
+- **Gemini CLI** runs trace every event of the CLI's JSON stream (`event`):
+  `init`, each `message`, each `tool_use` with its arguments, each
+  `tool_result` with its output, and the final `result`. They also trace the last part of the CLI's own error output
+  (`cli_stderr`, after each CLI run), a failed check of the CLI version or its
+  settings (`gemini_cli_incompatible`), an error after the run was stopped
+  (`cli_after_abort_error`), stream lines too long to read
+  (`cli_stdout_oversized`), a final answer that did not match the schema
+  (`final_answer_invalid`) and the reply to the request to fix it
+  (`repair_output`), and sub-agents turned off for the run
+  (`gemini_sub_agents_disabled`).
+- All three write `worker_error` when the worker itself fails.
 
 Each traced run's total is capped at 2 MiB by default. Once the cap is reached
 the worker writes one `limit_reached` line and stops tracing that run. An admin

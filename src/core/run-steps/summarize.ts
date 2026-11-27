@@ -22,6 +22,12 @@ import {
 export const CLAUDE_COMMAND_TOOL = "mcp__wardby_tools__run_command";
 /** The namespace Codex gives the worker's MCP tools. */
 const CODEX_MCP_NAMESPACE = `mcp__${WORKER_MCP_SERVER_KEY}`;
+/**
+ * The prefix Gemini CLI gives the worker's MCP tools: `mcp_<server key>_<exposed name>`, where the
+ * exposed name is `<server>__<tool>` (core/mcp-servers.ts exposedToolName). Everything after the
+ * prefix is the exposed name, whatever underscores the server name has.
+ */
+const GEMINI_MCP_TOOL_PREFIX = `mcp_${WORKER_MCP_SERVER_KEY}_`;
 /** Arguments longer than this are not parsed whole; their leading field is read instead. */
 const MAX_PARSE_CHARS = 256 * 1024;
 
@@ -41,11 +47,14 @@ const SHELL_TOOLS = new Set(["exec_command", "shell", "local_shell", "shell_comm
 /** A tool's name as a step shows it; anything that isn't a plain name becomes "tool". */
 export function displayToolName(name: string, namespace?: string): string {
   let shown: string;
-  // Claude Code's one shell tool, and Codex's, show as the shell tool they stand for.
+  // Claude Code's one shell tool, and Codex's, show as the shell tool they stand for; every agent's
+  // MCP tools show as mcp:<exposed name>.
   if (name === CLAUDE_COMMAND_TOOL || name === "run_command" || (!namespace && SHELL_TOOLS.has(name))) {
     shown = "Bash";
   } else if (name.startsWith(CLAUDE_MCP_TOOL_PREFIX)) shown = `mcp:${name.slice(CLAUDE_MCP_TOOL_PREFIX.length)}`;
   else if (namespace === CODEX_MCP_NAMESPACE) shown = `mcp:${name}`;
+  else if (!namespace && name.startsWith(GEMINI_MCP_TOOL_PREFIX))
+    shown = `mcp:${name.slice(GEMINI_MCP_TOOL_PREFIX.length)}`;
   else if (namespace) shown = `${namespace}.${name}`;
   else shown = name;
   return STEP_TOOL_NAME.test(shown) ? shown : "tool";
