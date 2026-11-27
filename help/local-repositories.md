@@ -3,7 +3,7 @@ id: local-repositories
 title: Use local git repositories without a GitHub App
 summary: Point coding and review agents at a git folder on the wardby host (local:/abs/path), with no GitHub App and no git worktree. Results land as branches in that repository. Needs LOCAL_REPO_ROOTS trusted folders and the Docker or Kubernetes job launcher.
 audience: operator
-tags: [local, local-repo, worktree, git, quickstart, review, coding, LOCAL_REPO_ROOTS]
+tags: [local, local-repo, worktree, git, quickstart, review, coding, LOCAL_REPO_ROOTS, coding-provider, gemini-cli]
 appliesTo: ">=0.5.0"
 ---
 
@@ -129,26 +129,30 @@ then trigger the review agent with `review: {branch: "<resultBranch>"}`.
 
 `quickstart` asks "Set up coding + review agents against a local git repo?"
 after the sample agent. It needs Docker and, for the coding provider you
-choose, an `OPENAI_API_KEY` (Codex) or `ANTHROPIC_API_KEY` (Claude Code). It
-then:
+choose, an `OPENAI_API_KEY` (Codex), `ANTHROPIC_API_KEY` (Claude Code) or
+`GEMINI_API_KEY` (Gemini CLI on Google AI Studio; `local-builder` then uses
+`google-ai-studio.gemini-4-neon`, and Vertex AI is not set up by quickstart).
+The key goes to `.wardby/.env` for the coding proxy only. It then:
 
 - asks which folders to trust (offering the git root of the current directory)
   and writes `LOCAL_REPO_ROOTS` and `JOB_LAUNCHER=docker` to `.wardby/.env`;
 - gets only the chosen provider's images, pulled by digest from a release or
   built from a wardby source checkout: the runtime image plus the Codex worker
-  for Codex, or the runtime image plus the Claude worker and tool-runner images
-  for Claude Code. A Claude-only setup does not need or set
+  for Codex, the runtime image plus the Claude worker and tool-runner images
+  for Claude Code, or the runtime image plus the Gemini CLI worker for Gemini
+  CLI. A Claude-only setup does not need or set
   `CODING_WORKER_IMAGE`; images another provider set up on an earlier run are
   kept. `WARDBY_RUNTIME_IMAGE` together with `CODING_WORKER_IMAGE`, or
-  `CODING_CLAUDE_WORKER_IMAGE` plus `CODING_CLAUDE_TOOL_RUNNER_IMAGE`, override
-  them with your own digests;
+  `CODING_CLAUDE_WORKER_IMAGE` plus `CODING_CLAUDE_TOOL_RUNNER_IMAGE`, or
+  `CODING_GEMINI_WORKER_IMAGE`, override them with your own digests;
 - starts the coding proxy and runs the coding preflight;
 - detects Python projects: if the repository's committed root holds
   `pyproject.toml`, `setup.py`, `setup.cfg`, `Pipfile` or a `requirements*.txt`,
   `local-builder` gets a Node + Python 3.12 workspace (`toolchain: node-python`)
-  for Codex and Claude Code, with `pytest` and `ruff`, so it can run the tests.
-  The images come from `CODING_WORKER_IMAGE_NODE_PYTHON_3_12` (Codex) and
-  `CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12` (Claude Code); set them to
+  for Codex, Claude Code and Gemini CLI, with `pytest` and `ruff`, so it can
+  run the tests. The images come from `CODING_WORKER_IMAGE_NODE_PYTHON_3_12`
+  (Codex), `CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12` (Claude Code) and
+  `CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12` (Gemini CLI); set them to
   override. For a project that needs Python 3.13 or 3.14, set `toolchainVersion`
   to `3.13` or `3.14` on the agent and set the matching `_3_13` or `_3_14`
   variable to the image built for that version. If this version has no Python image, quickstart says so and the
@@ -188,7 +192,7 @@ requires` build packages (or `setuptools` and `wheel` when there is no
   branch" is whichever branch is checked out when quickstart runs.
 
 Flags: `--coding` (run the step), `--no-coding` (skip it), `--trust <dir>`
-(repeatable), `--coding-provider codex|claude-code`,
+(repeatable), `--coding-provider codex|claude-code|gemini-cli`,
 `--starter-services postgres,redis|none` and `--allow-repo-packages` (or
 `--no-allow-repo-packages`). In `--non-interactive` mode the step
 only runs with `--coding`, and it needs at least one `--trust`. `doctor` and

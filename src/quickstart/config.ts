@@ -2,6 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
+import type { CodingProvider } from "../coding/provider.js";
+
 export type QuickstartProvider = "openai" | "anthropic";
 export type McpClient = "none" | "codex" | "claude" | "both";
 
@@ -128,6 +130,12 @@ export function ensureWardbyIgnored(projectDir: string): void {
 
 export function defaultModel(provider: QuickstartProvider): string {
   return provider === "openai" ? "gpt-5.6-luna" : "claude-haiku-4-5";
+}
+
+/** The builder agent's model per coding provider: the low-cost tier each provider's key can run. */
+export function defaultCodingModel(provider: CodingProvider): string {
+  if (provider === "gemini-cli") return "google-ai-studio.gemini-4-neon";
+  return defaultModel(provider === "codex" ? "openai" : "anthropic");
 }
 
 /** The local-reviewer's model: one tier above the base default, runnable with the same provider key. */

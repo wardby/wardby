@@ -29,3 +29,18 @@ describe("doctor's Claude Code pane section", () => {
     expect(lines.some((line) => line.startsWith("✗"))).toBe(false);
   });
 });
+
+describe("--coding-provider", () => {
+  it.each(["codex", "claude-code", "gemini-cli"] as const)("accepts %s", async (provider) => {
+    const { parseCodingProvider } = await import("./index.js");
+    expect(parseCodingProvider(provider)).toBe(provider);
+  });
+
+  it("names all three providers when it refuses a value", async () => {
+    const { parseCodingProvider } = await import("./index.js");
+    expect(parseCodingProvider(undefined)).toBeUndefined();
+    expect(() => parseCodingProvider("gemini")).toThrow(
+      '--coding-provider must be codex, claude-code or gemini-cli; got "gemini".',
+    );
+  });
+});

@@ -12,6 +12,12 @@ export interface QuickstartImages {
   /** Node + Python 3.12 workspace images (Codex worker, Claude Code tool runner); each optional on its own. */
   workerNodePython?: string;
   claudeToolRunnerNodePython?: string;
+  /**
+   * The Gemini CLI worker and its Node + Python 3.12 variant; each optional (absent from releases
+   * before they existed) and pinned when present.
+   */
+  geminiWorker?: string;
+  geminiWorkerNodePython?: string;
   /** The coding-worker driver image every worker is built on: the base for a bring-your-own worker image. */
   driver?: string;
   /** The native sandbox worker image (docs/native-sandbox.md); absent from releases before it existed. */
@@ -27,6 +33,9 @@ export interface QuickstartImages {
   /** The Codex worker images with the bridge as entrypoint (one actor per run); optional and pinned, as above. */
   substrateCodex?: string;
   substrateCodexNodePython?: string;
+  /** The Gemini CLI worker images with the bridge as entrypoint (one actor per run); optional and pinned, as above. */
+  substrateGemini?: string;
+  substrateGeminiNodePython?: string;
   source: "env" | "package" | "build";
 }
 
@@ -47,6 +56,10 @@ type PackageImages = Pick<
   | "substrateToolNodePython"
   | "substrateCodex"
   | "substrateCodexNodePython"
+  | "geminiWorker"
+  | "geminiWorkerNodePython"
+  | "substrateGemini"
+  | "substrateGeminiNodePython"
 >;
 
 const OPTIONAL_PINNED = [
@@ -56,6 +69,10 @@ const OPTIONAL_PINNED = [
   "substrateToolNodePython",
   "substrateCodex",
   "substrateCodexNodePython",
+  "geminiWorker",
+  "geminiWorkerNodePython",
+  "substrateGemini",
+  "substrateGeminiNodePython",
 ] as const;
 
 function readPackageImages(packageRoot: string): PackageImages | undefined {
@@ -91,7 +108,7 @@ function readPackageImages(packageRoot: string): PackageImages | undefined {
       if (typeof driver !== "string" || !DIGEST_REF.test(driver)) return undefined;
       result.driver = driver;
     }
-    // Likewise the native sandbox worker and the Substrate bridge images, each on its own.
+    // Likewise the native sandbox worker, the Gemini CLI workers and the Substrate bridge images, each on its own.
     for (const key of OPTIONAL_PINNED) {
       const value = (parsed as Record<string, unknown>)[key];
       if (value === undefined) continue;
@@ -150,10 +167,15 @@ export function resolveQuickstartImages(opts: {
   const claudeToolRunner = imageVariable(env.CODING_CLAUDE_TOOL_RUNNER_IMAGE);
   const workerNodePython = imageVariable(env.CODING_WORKER_IMAGE_NODE_PYTHON_3_12);
   const claudeToolRunnerNodePython = imageVariable(env.CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12);
+  const geminiWorker = imageVariable(env.CODING_GEMINI_WORKER_IMAGE);
+  const geminiWorkerNodePython = imageVariable(env.CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12);
   // Each Node + Python image is independent: an env override beats the package or local build.
-  const envNodePython = {
+  // The Gemini CLI worker is a single image, so it overrides on its own too.
+  const envIndependent = {
     ...(workerNodePython ? { workerNodePython } : {}),
     ...(claudeToolRunnerNodePython ? { claudeToolRunnerNodePython } : {}),
+    ...(geminiWorker ? { geminiWorker } : {}),
+    ...(geminiWorkerNodePython ? { geminiWorkerNodePython } : {}),
   };
   const envClaude = claudeWorker && claudeToolRunner ? { claudeWorker, claudeToolRunner } : {};
   if (runtimeImage && workerImage) {
@@ -163,13 +185,13 @@ export function resolveQuickstartImages(opts: {
       runtime: runtimeImage,
       worker: workerImage,
       ...envClaude,
-      ...envNodePython,
+      ...envIndependent,
       ...(driver ? { driver } : {}),
       source: "env",
     };
   }
   const pinned = readPackageImages(packageRoot);
-  if (pinned) return { ...pinned, ...envClaude, ...envNodePython, source: "package" };
+  if (pinned) return { ...pinned, ...envClaude, ...envIndependent, source: "package" };
   if (hasSource(packageRoot)) {
     const driver = sourceDriver(packageRoot);
     return {
@@ -179,6 +201,8 @@ export function resolveQuickstartImages(opts: {
       claudeToolRunner: "wardby-claude-tool-runner:local",
       workerNodePython: "wardby-coding-worker-node-python:local",
       claudeToolRunnerNodePython: "wardby-claude-tool-runner-node-python:local",
+      geminiWorker: "wardby-gemini-coding-worker:local",
+      geminiWorkerNodePython: "wardby-gemini-coding-worker-node-python:local",
       ...(driver ? { driver } : {}),
       source: "build",
     };

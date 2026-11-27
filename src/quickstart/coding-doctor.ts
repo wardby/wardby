@@ -69,12 +69,14 @@ export async function codingDoctorLines(
   for (const root of missing) lines.push(bad(`Trusted folder ${root}`, "does not exist"));
   if (roots.length === 0 && missing.length === 0) lines.push(bad("Trusted folders", "LOCAL_REPO_ROOTS is empty"));
 
-  // Each provider's images are optional (Codex: CODING_WORKER_IMAGE; Claude Code: its pair); check what is set.
+  // Each provider's images are optional (Codex: CODING_WORKER_IMAGE; Claude Code: its pair; Gemini CLI:
+  // CODING_GEMINI_WORKER_IMAGE); check what is set.
   // Blank is unset, as the server reads it (imageVariable).
   const codexSet = Boolean(imageVariable(env.CODING_WORKER_IMAGE));
   const claudeSet = Boolean(
     imageVariable(env.CODING_CLAUDE_WORKER_IMAGE) || imageVariable(env.CODING_CLAUDE_TOOL_RUNNER_IMAGE),
   );
+  const geminiSet = Boolean(imageVariable(env.CODING_GEMINI_WORKER_IMAGE));
   const checkImage = (label: string, name: string) => {
     const image = imageVariable(env[name]);
     if (!image) lines.push(bad(label, `${name} is not set`));
@@ -88,11 +90,12 @@ export async function codingDoctorLines(
     checkImage("Claude Code worker image", "CODING_CLAUDE_WORKER_IMAGE");
     checkImage("Claude Code tool runner image", "CODING_CLAUDE_TOOL_RUNNER_IMAGE");
   }
-  if (!codexSet && !claudeSet) {
+  if (geminiSet) checkImage("Gemini CLI worker image", "CODING_GEMINI_WORKER_IMAGE");
+  if (!codexSet && !claudeSet && !geminiSet) {
     lines.push(
       bad(
         "Coding worker image",
-        "set CODING_WORKER_IMAGE for Codex, or CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE for Claude Code",
+        "set CODING_WORKER_IMAGE for Codex, CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE for Claude Code, or CODING_GEMINI_WORKER_IMAGE for Gemini CLI",
       ),
     );
   }

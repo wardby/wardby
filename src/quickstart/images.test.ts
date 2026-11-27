@@ -19,6 +19,10 @@ const substrateTool = `ghcr.io/o/r/wardby-substrate-tool@${digest("4")}`;
 const substrateToolNodePython = `ghcr.io/o/r/wardby-substrate-tool-node-python@${digest("5")}`;
 const substrateCodex = `ghcr.io/o/r/wardby-substrate-codex@${digest("6")}`;
 const substrateCodexNodePython = `ghcr.io/o/r/wardby-substrate-codex-node-python@${digest("7")}`;
+const geminiWorker = `ghcr.io/o/r/wardby-gemini-coding-worker@${digest("8")}`;
+const geminiWorkerNodePython = `ghcr.io/o/r/wardby-gemini-coding-worker-node-python@${digest("9")}`;
+const substrateGemini = `ghcr.io/o/r/wardby-substrate-gemini@${digest("0")}`;
+const substrateGeminiNodePython = `ghcr.io/o/r/wardby-substrate-gemini-node-python@${digest("a")}`;
 
 function root(): string {
   return mkdtempSync(join(tmpdir(), "wardby-images-"));
@@ -186,6 +190,8 @@ describe("resolveQuickstartImages", () => {
       claudeToolRunner: "wardby-claude-tool-runner:local",
       workerNodePython: "wardby-coding-worker-node-python:local",
       claudeToolRunnerNodePython: "wardby-claude-tool-runner-node-python:local",
+      geminiWorker: "wardby-gemini-coding-worker:local",
+      geminiWorkerNodePython: "wardby-gemini-coding-worker-node-python:local",
       source: "build",
     });
   });
@@ -290,6 +296,56 @@ describe("resolveQuickstartImages", () => {
       writePackageFile(dir, { runtime, worker, ...bad });
       expect(resolveQuickstartImages({ env: {}, packageRoot: dir })).toHaveProperty("unavailable");
     }
+  });
+
+  it("reads the Gemini CLI images when the release has them, each optional and pinned", () => {
+    const dir = root();
+    const all = { geminiWorker, geminiWorkerNodePython, substrateGemini, substrateGeminiNodePython };
+    writePackageFile(dir, { runtime, worker, ...all });
+    expect(resolveQuickstartImages({ env: {}, packageRoot: dir })).toEqual({
+      runtime,
+      worker,
+      ...all,
+      source: "package",
+    });
+    writePackageFile(dir, { runtime, worker, geminiWorker });
+    expect(resolveQuickstartImages({ env: {}, packageRoot: dir })).toEqual({
+      runtime,
+      worker,
+      geminiWorker,
+      source: "package",
+    });
+    for (const bad of [
+      { geminiWorker: "ghcr.io/o/r/wardby-gemini-coding-worker:v1" },
+      { geminiWorkerNodePython: "ghcr.io/o/r/wardby-gemini-coding-worker-node-python:v1" },
+      { substrateGemini: 7 },
+      { substrateGeminiNodePython: null },
+    ]) {
+      writePackageFile(dir, { runtime, worker, ...bad });
+      expect(resolveQuickstartImages({ env: {}, packageRoot: dir })).toHaveProperty("unavailable");
+    }
+  });
+
+  it("takes each Gemini CLI image from the environment on its own, ignoring blanks", () => {
+    const dir = root();
+    writePackageFile(dir, { runtime, worker, geminiWorker, geminiWorkerNodePython });
+    expect(
+      resolveQuickstartImages({
+        env: { CODING_GEMINI_WORKER_IMAGE: "gw:1", CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12: " " },
+        packageRoot: dir,
+      }),
+    ).toMatchObject({ geminiWorker: "gw:1", geminiWorkerNodePython, source: "package" });
+    expect(
+      resolveQuickstartImages({
+        env: {
+          WARDBY_RUNTIME_IMAGE: "r:1",
+          CODING_WORKER_IMAGE: "w:1",
+          CODING_GEMINI_WORKER_IMAGE: "gw:1",
+          CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12: "gwp:1",
+        },
+        packageRoot: dir,
+      }),
+    ).toEqual({ runtime: "r:1", worker: "w:1", geminiWorker: "gw:1", geminiWorkerNodePython: "gwp:1", source: "env" });
   });
 
   it("ignores keys it does not know", () => {

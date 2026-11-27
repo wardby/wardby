@@ -279,21 +279,28 @@ GitHub repositories they also need a dedicated GitHub App. Run
 To try a coding agent and a review agent without a GitHub App, quickstart can
 point them at a git repository on your machine. After the sample agent it asks
 "Set up coding + review agents against a local git repo?"; the default is no.
-This step needs Docker, and an `OPENAI_API_KEY` (Codex) or `ANTHROPIC_API_KEY`
-(Claude Code) for the coding agent. It:
+This step needs Docker, and an `OPENAI_API_KEY` (Codex), `ANTHROPIC_API_KEY`
+(Claude Code) or `GEMINI_API_KEY` (Gemini CLI) for the coding agent. Gemini CLI
+runs on Google AI Studio here, with `local-builder` on
+`google-ai-studio.gemini-4-neon`; Vertex AI needs Application Default
+Credentials on the coding proxy, which quickstart does not set up (see
+[Coding agent setup](coding-agent-setup.md)). The key is stored in
+`.wardby/.env` for the coding proxy; the worker never sees it. It:
 
 1. asks which folders to trust (it offers the git root of the current
    directory) and writes them to `.wardby/.env` as `LOCAL_REPO_ROOTS`, together
    with `JOB_LAUNCHER=docker`;
 2. gets the images for the provider you chose, pulled by digest from a
    published release or built from a wardby source checkout: the runtime image
-   plus the Codex worker for Codex, or the runtime image plus the Claude worker
-   and tool-runner images for Claude Code. Each setup pulls only its own
+   plus the Codex worker for Codex, the runtime image plus the Claude worker
+   and tool-runner images for Claude Code, or the runtime image plus the Gemini
+   CLI worker for Gemini CLI. Each setup pulls only its own
    provider's images, so a Claude-only setup never needs the Codex worker (and
    does not set `CODING_WORKER_IMAGE`); images another provider set up on an
    earlier run are kept. Set `WARDBY_RUNTIME_IMAGE` together with
    `CODING_WORKER_IMAGE`, or `CODING_CLAUDE_WORKER_IMAGE` plus
-   `CODING_CLAUDE_TOOL_RUNNER_IMAGE`, to use images of your own;
+   `CODING_CLAUDE_TOOL_RUNNER_IMAGE`, or `CODING_GEMINI_WORKER_IMAGE`, to use
+   images of your own;
 3. starts the coding proxy and runs the coding preflight;
 4. creates `local-builder` (a coding agent, $2 budget) and `local-reviewer` (a
    review agent, $1.50 budget, on Claude Sonnet 5 or `gpt-5.6-terra` by default:
@@ -337,7 +344,7 @@ and treats it as a Python project when it holds `pyproject.toml`, `setup.py`,
 `setup.cfg`, `Pipfile` or a `requirements*.txt` file. For a Python project it
 prepares the Node + Python 3.12 workspace image for the provider you chose
 (`toolchain: node-python`, version `3.12`) and creates `local-builder` on it, for
-both Codex and Claude Code. The builder can then run the project's tests:
+Codex, Claude Code and Gemini CLI. The builder can then run the project's tests:
 `pytest` and `ruff` are installed. Quickstart prints
 "Python project detected: local-builder uses a Node + Python 3.12 workspace".
 
@@ -349,6 +356,7 @@ image id before running quickstart:
 | ----------- | ------------------------------------------------------------ |
 | Codex       | `CODING_WORKER_IMAGE_NODE_PYTHON_3_12`                       |
 | Claude Code | `CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12`           |
+| Gemini CLI  | `CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12`                |
 
 If your wardby version ships no Python workspace image, quickstart prints
 "Python project detected, but this version has no Python workspace image" and
@@ -418,8 +426,8 @@ OPENAI_API_KEY="..." npx --yes @wardby/cli@latest quickstart \
   `--non-interactive` the step runs only with `--coding`.
 - `--trust <dir>` names a trusted folder; repeat it for several. Folders trusted
   by an earlier run are kept. Non-interactive runs need at least one.
-- `--coding-provider codex|claude-code` picks the coding agent; by default it
-  uses the provider whose key is available.
+- `--coding-provider codex|claude-code|gemini-cli` picks the coding agent; by
+  default it uses the provider whose key is available.
 - `--starter-services postgres,redis|none` answers the starter-file question.
 - `--allow-repo-packages` allows the repository's declared packages without
   asking; `--no-allow-repo-packages` allows none. Non-interactive runs allow

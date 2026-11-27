@@ -15,11 +15,11 @@ import { delimiter, join, resolve, sep } from "node:path";
 import { dockerCodingPreflight } from "../coding/docker-preflight.js";
 import { cleanGitEnv } from "../coding/local-git.js";
 import { LOCAL_REPO_PREFIX, loadLocalRepoRoots, resolveLocalRepository } from "../coding/local-repo.js";
-import type { CodingProvider } from "../coding/provider.js";
+import { CODING_PROVIDER_LABELS, CODING_PROVIDERS, type CodingProvider } from "../coding/provider.js";
 import type { DeclaredService } from "../coding/services/declaration.js";
 import { BUILDER_AGENT, REVIEWER_AGENT, type CodingSeedInput, type CodingSeedResult } from "./coding-seed.js";
 import {
-  defaultModel,
+  defaultCodingModel,
   defaultReviewerModel,
   readQuickstartEnv,
   writeQuickstartEnv,
@@ -97,12 +97,9 @@ export interface CodingStepResult {
 const PROVIDER_KEYS: Record<CodingProvider, "OPENAI_API_KEY" | "ANTHROPIC_API_KEY" | "GEMINI_API_KEY"> = {
   codex: "OPENAI_API_KEY",
   "claude-code": "ANTHROPIC_API_KEY",
+  // Google AI Studio only: Vertex needs Application Default Credentials on the coding proxy, which the
+  // quickstart does not set up (docs/coding-agent-setup.md).
   "gemini-cli": "GEMINI_API_KEY",
-};
-const PROVIDER_LABELS: Record<CodingProvider, string> = {
-  codex: "Codex",
-  "claude-code": "Claude Code",
-  "gemini-cli": "Gemini CLI",
 };
 
 /** The top level of the git work tree containing `cwd`, realpath'd; null outside one. */
@@ -124,11 +121,12 @@ export function defaultTrustedFolder(cwd: string): string | null {
 export function codingEnvUpdates(input: {
   roots: string[];
   provider: string;
-  /** The Codex worker; absent for claude-code, which doesn't need one. */
+  /** The Codex worker; absent for claude-code and gemini-cli, which don't need one. */
   workerImage?: string;
   runtimeImage: string;
   claudeWorkerImage?: string;
   claudeToolRunnerImage?: string;
+  geminiWorkerImage?: string;
 }): Record<string, string> {
   const updates: Record<string, string> = {
     LOCAL_REPO_ROOTS: input.roots.join(delimiter),
@@ -136,7 +134,10 @@ export function codingEnvUpdates(input: {
     WARDBY_RUNTIME_IMAGE: input.runtimeImage,
     CODING_PROXY_CONTAINER,
   };
-  if (input.provider !== "claude-code" && input.workerImage) updates.CODING_WORKER_IMAGE = input.workerImage;
+  if (input.provider === "codex" && input.workerImage) updates.CODING_WORKER_IMAGE = input.workerImage;
+  if (input.provider === "gemini-cli" && input.geminiWorkerImage) {
+    updates.CODING_GEMINI_WORKER_IMAGE = input.geminiWorkerImage;
+  }
   if (input.provider === "claude-code" && input.claudeWorkerImage && input.claudeToolRunnerImage) {
     updates.CODING_CLAUDE_WORKER_IMAGE = input.claudeWorkerImage;
     updates.CODING_CLAUDE_TOOL_RUNNER_IMAGE = input.claudeToolRunnerImage;
@@ -219,19 +220,25 @@ async function chooseProvider(
     Boolean(deps.env[PROVIDER_KEYS[provider]] || config[PROVIDER_KEYS[provider]]);
   let provider = opts.provider;
   if (!provider) {
-    const available = (["codex", "claude-code"] as const).filter(hasKey);
+    const available = CODING_PROVIDERS.filter(hasKey);
     if (available.length === 1 || (opts.nonInteractive && available.length > 0)) provider = available[0];
-    else if (opts.nonInteractive) throw new CodingSkip("set OPENAI_API_KEY (Codex) or ANTHROPIC_API_KEY (Claude Code)");
+    else if (opts.nonInteractive)
+      throw new CodingSkip(
+        "set OPENAI_API_KEY (Codex), ANTHROPIC_API_KEY (Claude Code) or GEMINI_API_KEY (Gemini CLI)",
+      );
     else {
-      const answer = (await deps.prompts.line("Coding agent: [1] Codex, [2] Claude Code [1] ", "1")).toLowerCase();
+      const answer = (
+        await deps.prompts.line("Coding agent: [1] Codex, [2] Claude Code, [3] Gemini CLI [1] ", "1")
+      ).toLowerCase();
       if (answer === "1" || answer === "codex") provider = "codex";
       else if (answer === "2" || answer === "claude-code" || answer === "claude") provider = "claude-code";
+      else if (answer === "3" || answer === "gemini-cli" || answer === "gemini") provider = "gemini-cli";
       else throw new CodingSkip(`unknown coding agent "${answer}"`);
     }
   }
   const keyName = PROVIDER_KEYS[provider];
   if (!hasKey(provider)) {
-    if (opts.nonInteractive) throw new CodingSkip(`${keyName} is required for ${PROVIDER_LABELS[provider]}`);
+    if (opts.nonInteractive) throw new CodingSkip(`${keyName} is required for ${CODING_PROVIDER_LABELS[provider]}`);
     const key = await deps.prompts.secret(`${keyName}: `);
     if (!key) throw new CodingSkip(`${keyName} cannot be empty`);
     config[keyName] = key;
@@ -441,7 +448,7 @@ async function preparePythonWorkspace(
   }
   if (!image) {
     deps.log(
-      "! Python project detected, but this version has no Python workspace image; the builder can edit code but not run Python tests. Upgrade, or set CODING_WORKER_IMAGE_NODE_PYTHON_3_12 / CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12",
+      "! Python project detected, but this version has no Python workspace image; the builder can edit code but not run Python tests. Upgrade, or set CODING_WORKER_IMAGE_NODE_PYTHON_3_12 / CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12 / CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12",
     );
     return false;
   }
@@ -558,12 +565,16 @@ export async function codingStep(
         runtimeImage: images.runtime,
         claudeWorkerImage: images.claudeWorker,
         claudeToolRunnerImage: images.claudeToolRunner,
+        geminiWorkerImage: images.geminiWorker,
       }),
     };
     // An earlier quickstart run, or a manual setting, may have pointed CODING_WORKER_IMAGE at the Claude
-    // worker; that would start the wrong driver for a Codex run. A real Codex worker from a Codex run stays.
+    // or Gemini CLI worker; that would start the wrong driver for a Codex run. A real Codex worker from a
+    // Codex run stays.
     const staleClaude = [config.CODING_CLAUDE_WORKER_IMAGE, images.claudeWorker].filter(Boolean);
     if (provider === "claude-code" && staleClaude.includes(next.CODING_WORKER_IMAGE)) delete next.CODING_WORKER_IMAGE;
+    const staleGemini = [config.CODING_GEMINI_WORKER_IMAGE, images.geminiWorker].filter(Boolean);
+    if (provider === "gemini-cli" && staleGemini.includes(next.CODING_WORKER_IMAGE)) delete next.CODING_WORKER_IMAGE;
     writeQuickstartEnv(paths, next);
     deps.log(`✓ Trusted folders: ${roots.join(", ")}`);
 
@@ -572,6 +583,7 @@ export async function codingStep(
     const preflight = await dockerCodingPreflight(
       {
         workerImage: images.worker,
+        geminiWorkerImage: images.geminiWorker,
         claudeWorkerImage: images.claudeWorker,
         claudeToolRunnerImage: images.claudeToolRunner,
         proxyContainer: CODING_PROXY_CONTAINER,
@@ -597,7 +609,7 @@ export async function codingStep(
     const repository = `${LOCAL_REPO_PREFIX}${repo}`;
     const seed = await deps.seed({
       provider,
-      builderModel: defaultModel(provider === "codex" ? "openai" : "anthropic"),
+      builderModel: defaultCodingModel(provider),
       reviewerModel: defaultReviewerModel(state.provider),
       repository,
       baseRef: base.branch,

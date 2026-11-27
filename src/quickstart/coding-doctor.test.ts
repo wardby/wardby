@@ -119,10 +119,21 @@ describe("codingDoctorLines", () => {
     );
   });
 
-  it("names both options when no worker image is configured", async () => {
+  it("names every option when no worker image is configured", async () => {
     const lines = await codingDoctorLines({ LOCAL_REPO_ROOTS: scratch, JOB_LAUNCHER: "docker" }, deps([]));
     expect(lines).toContain(
-      "✗ Coding worker image (set CODING_WORKER_IMAGE for Codex, or CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE for Claude Code)",
+      "✗ Coding worker image (set CODING_WORKER_IMAGE for Codex, CODING_CLAUDE_WORKER_IMAGE and CODING_CLAUDE_TOOL_RUNNER_IMAGE for Claude Code, or CODING_GEMINI_WORKER_IMAGE for Gemini CLI)",
+    );
+  });
+
+  it("checks the Gemini CLI worker on a Gemini-only setup without asking for another provider's images", async () => {
+    const env = { LOCAL_REPO_ROOTS: scratch, JOB_LAUNCHER: "docker", CODING_GEMINI_WORKER_IMAGE: WORKER };
+    const lines = await codingDoctorLines(env, deps([]));
+    expect(lines).toContain("✓ Gemini CLI worker image");
+    expect(lines.some((line) => /CODING_WORKER_IMAGE|CODING_CLAUDE/.test(line))).toBe(false);
+    const bad = await codingDoctorLines({ ...env, CODING_GEMINI_WORKER_IMAGE: "gemini:latest" }, deps([]));
+    expect(bad).toContain(
+      "✗ Gemini CLI worker image (CODING_GEMINI_WORKER_IMAGE must be an immutable digest or image id)",
     );
   });
 

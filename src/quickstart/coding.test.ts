@@ -12,8 +12,15 @@ import {
   type CodingDeps,
   type CommandResult,
 } from "./coding.js";
+import { NODE_PYTHON_ENV } from "./coding-images.js";
 import type { CodingSeedInput } from "./coding-seed.js";
-import { quickstartPaths, readQuickstartEnv, writeQuickstartEnv, type QuickstartState } from "./config.js";
+import {
+  defaultCodingModel,
+  quickstartPaths,
+  readQuickstartEnv,
+  writeQuickstartEnv,
+  type QuickstartState,
+} from "./config.js";
 
 const RUNTIME = `ghcr.io/wardby/wardby-runtime@sha256:${"1".repeat(64)}`;
 const WORKER = `ghcr.io/wardby/wardby-coding-worker@sha256:${"2".repeat(64)}`;
@@ -830,7 +837,7 @@ describe("codingStep with a Python repository", () => {
     expect(seeds[0].toolchain ?? "node").toBe("node");
     expect(readQuickstartEnv(paths())[WORKER_VAR]).toBeUndefined();
     expect(logs.join("\n")).toContain(
-      "Python project detected, but this version has no Python workspace image; the builder can edit code but not run Python tests. Upgrade, or set CODING_WORKER_IMAGE_NODE_PYTHON_3_12 / CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12",
+      "Python project detected, but this version has no Python workspace image; the builder can edit code but not run Python tests. Upgrade, or set CODING_WORKER_IMAGE_NODE_PYTHON_3_12 / CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12 / CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12",
     );
   });
 
@@ -1048,5 +1055,232 @@ describe("codingStep offers the repository's declared packages", () => {
     await nonInteractive(deps, true);
     expect(logs.some((line) => line.startsWith("! Could not read the dependencies in pyproject.toml"))).toBe(true);
     expect(seeds[0].packageAllowlist).toEqual({ pypi: ["flask"] });
+  });
+});
+
+describe("Gemini CLI in the coding step", () => {
+  const FAKE_KEY = "AIzaFAKE_NOT_REAL_KEY";
+  const GEMINI = `ghcr.io/wardby/wardby-gemini-coding-worker@sha256:${"a".repeat(64)}`;
+  const GEMINI_NP = `ghcr.io/wardby/wardby-gemini-coding-worker-node-python@sha256:${"b".repeat(64)}`;
+  const withGeminiImages = (extra: Record<string, string> = {}) =>
+    writeFileSync(
+      join(packageRoot, "dist", "quickstart-images.json"),
+      JSON.stringify({ runtime: RUNTIME, worker: WORKER, geminiWorker: GEMINI, ...extra }),
+    );
+  function sourceCheckout(): void {
+    rmSync(join(packageRoot, "dist", "quickstart-images.json"));
+    mkdirSync(join(packageRoot, "deploy"));
+    writeFileSync(join(packageRoot, "deploy", "Dockerfile"), "FROM scratch\n");
+    mkdirSync(join(packageRoot, "src", "coding-worker"), { recursive: true });
+    writeFileSync(join(packageRoot, "src", "coding-worker", "Dockerfile"), "FROM scratch\n");
+  }
+  const gemini = (deps: CodingDeps) =>
+    codingStep(paths(), state, { nonInteractive: true, coding: true, trust: [repoA], provider: "gemini-cli" }, deps);
+
+  it("is offered as [3] and asks for GEMINI_API_KEY, which the coding proxy then reads", async () => {
+    withGeminiImages();
+    writeQuickstartEnv(paths(), {});
+    const questions: string[] = [];
+    const answers = new Map<RegExp, string | boolean>([
+      [/Set up coding/, true],
+      [/Trust/, true],
+      [/Add another/, ""],
+      [/Coding agent/, "3"],
+      [/services\.yaml/, "n"],
+    ]);
+    const answer = (question: string) => {
+      questions.push(question);
+      for (const [pattern, value] of answers) if (pattern.test(question)) return value;
+      throw new Error(`unexpected question: ${question}`);
+    };
+    const secrets: string[] = [];
+    const { deps, calls, logs, seeds } = harness({
+      prompts: {
+        line: async (question) => answer(question) as string,
+        yesNo: async (question) => answer(question) as boolean,
+        secret: async (question) => {
+          secrets.push(question);
+          return FAKE_KEY;
+        },
+      },
+    });
+    const result = await codingStep(paths(), state, { nonInteractive: false, trust: [] }, deps);
+    expect(result?.provider).toBe("gemini-cli");
+    expect(questions).toContain("Coding agent: [1] Codex, [2] Claude Code, [3] Gemini CLI [1] ");
+    expect(secrets).toEqual(["GEMINI_API_KEY: "]);
+    expect(readQuickstartEnv(paths()).GEMINI_API_KEY).toBe(FAKE_KEY);
+    // The key goes only into the quickstart env file: never into a log line or a command's argv.
+    expect(logs.join("\n")).not.toContain(FAKE_KEY);
+    expect(calls.flat().join("\n")).not.toContain(FAKE_KEY);
+    expect(seeds[0]).toMatchObject({ provider: "gemini-cli", builderModel: "google-ai-studio.gemini-4-neon" });
+  });
+
+  it("picks Gemini CLI by itself when GEMINI_API_KEY is the only key, and copies it for the proxy", async () => {
+    withGeminiImages();
+    writeQuickstartEnv(paths(), {});
+    const { deps, logs } = harness({ env: { GEMINI_API_KEY: FAKE_KEY } });
+    const result = await codingStep(paths(), state, { nonInteractive: true, coding: true, trust: [repoA] }, deps);
+    expect(result?.provider).toBe("gemini-cli");
+    expect(readQuickstartEnv(paths()).GEMINI_API_KEY).toBe(FAKE_KEY);
+    expect(logs.join("\n")).not.toContain(FAKE_KEY);
+  });
+
+  it("names all three keys when none is set non-interactively", async () => {
+    writeQuickstartEnv(paths(), {});
+    const { deps, logs } = harness();
+    expect(await codingStep(paths(), state, { nonInteractive: true, coding: true, trust: [repoA] }, deps)).toBeNull();
+    expect(logs.join("\n")).toContain(
+      "set OPENAI_API_KEY (Codex), ANTHROPIC_API_KEY (Claude Code) or GEMINI_API_KEY (Gemini CLI)",
+    );
+  });
+
+  it("needs GEMINI_API_KEY for --coding-provider gemini-cli", async () => {
+    withGeminiImages();
+    writeQuickstartEnv(paths(), { OPENAI_API_KEY: "sk-test" });
+    const { deps, logs, calls } = harness();
+    expect(await gemini(deps)).toBeNull();
+    expect(logs.join("\n")).toContain("GEMINI_API_KEY is required for Gemini CLI");
+    expect(calls).toEqual([]);
+  });
+
+  it("sets the Gemini worker image only", () => {
+    expect(
+      codingEnvUpdates({
+        roots: ["/r"],
+        provider: "gemini-cli",
+        runtimeImage: "rt",
+        geminiWorkerImage: `sha256:${"9".repeat(64)}`,
+      }),
+    ).toMatchObject({ CODING_GEMINI_WORKER_IMAGE: `sha256:${"9".repeat(64)}` });
+    const updates = codingEnvUpdates({
+      roots: ["/r"],
+      provider: "gemini-cli",
+      runtimeImage: "rt",
+      workerImage: WORKER,
+    });
+    expect(updates.CODING_WORKER_IMAGE).toBeUndefined();
+    expect(updates.CODING_GEMINI_WORKER_IMAGE).toBeUndefined();
+  });
+
+  it("seeds the builder on Gemini 4 Neon through AI Studio", () => {
+    expect(defaultCodingModel("gemini-cli")).toBe("google-ai-studio.gemini-4-neon");
+    expect(defaultCodingModel("codex")).toBe("gpt-5.6-luna");
+    expect(defaultCodingModel("claude-code")).toBe("claude-haiku-4-5");
+  });
+
+  it("pulls the packaged Gemini CLI worker by digest, preflights it, and writes only it", async () => {
+    withGeminiImages();
+    writeQuickstartEnv(paths(), { GEMINI_API_KEY: FAKE_KEY });
+    const { deps, calls, seeds } = harness();
+    await gemini(deps);
+    const pulled = calls.filter((call) => call[1] === "pull").map((call) => call[2]);
+    expect(pulled).toEqual([RUNTIME, GEMINI]);
+    expect(calls).toContainEqual(["docker", "image", "inspect", GEMINI]);
+    expect(calls.some((call) => call.includes(WORKER))).toBe(false);
+    const env = readQuickstartEnv(paths());
+    expect(env.CODING_GEMINI_WORKER_IMAGE).toBe(GEMINI);
+    expect(env.CODING_WORKER_IMAGE).toBeUndefined();
+    expect(seeds[0]).toMatchObject({ provider: "gemini-cli", builderModel: "google-ai-studio.gemini-4-neon" });
+  });
+
+  it("skips Gemini CLI with a clear message when its image is not available", async () => {
+    writeQuickstartEnv(paths(), { GEMINI_API_KEY: FAKE_KEY });
+    const before = readFileSync(paths().envFile, "utf8");
+    const { deps, logs, seeds } = harness();
+    expect(await gemini(deps)).toBeNull();
+    expect(logs.join("\n")).toContain("The Gemini CLI image isn't available: set CODING_GEMINI_WORKER_IMAGE");
+    expect(readFileSync(paths().envFile, "utf8")).toBe(before);
+    expect(seeds).toEqual([]);
+  });
+
+  it("refuses a mutable CODING_GEMINI_WORKER_IMAGE", async () => {
+    writeQuickstartEnv(paths(), { GEMINI_API_KEY: FAKE_KEY });
+    const { deps, logs } = harness({ env: { CODING_GEMINI_WORKER_IMAGE: "ghcr.io/x/gemini:latest" } });
+    expect(await gemini(deps)).toBeNull();
+    expect(logs.join("\n")).toMatch(/CODING_GEMINI_WORKER_IMAGE must be an immutable digest/);
+  });
+
+  it("builds only the Gemini worker for gemini-cli from a source checkout, pinned by image id", async () => {
+    sourceCheckout();
+    writeQuickstartEnv(paths(), { GEMINI_API_KEY: FAKE_KEY });
+    const { deps, calls } = harness();
+    await gemini(deps);
+    const builds = calls.filter((call) => call[1] === "build");
+    expect(builds.map((call) => call[call.indexOf("--file") + 1])).toEqual([
+      join(packageRoot, "deploy", "Dockerfile"),
+      join(packageRoot, "src", "gemini-coding-worker", "Dockerfile"),
+    ]);
+    expect(builds.map((call) => call[call.indexOf("--tag") + 1])).toEqual([
+      "wardby-runtime:local",
+      "wardby-gemini-coding-worker:local",
+    ]);
+    expect(builds[1]).not.toContain("--target");
+    const env = readQuickstartEnv(paths());
+    expect(env.CODING_GEMINI_WORKER_IMAGE).toBe(BUILT_ID);
+    expect(env.CODING_WORKER_IMAGE).toBeUndefined();
+    expect(NODE_PYTHON_ENV["gemini-cli"]).toBe("CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12");
+  });
+
+  it("drops a CODING_WORKER_IMAGE an earlier run pointed at the Gemini CLI worker", async () => {
+    withGeminiImages();
+    const oldGemini = `sha256:${"8".repeat(64)}`;
+    writeQuickstartEnv(paths(), {
+      GEMINI_API_KEY: FAKE_KEY,
+      CODING_WORKER_IMAGE: oldGemini,
+      CODING_GEMINI_WORKER_IMAGE: oldGemini,
+    });
+    const { deps } = harness();
+    await gemini(deps);
+    const env = readQuickstartEnv(paths());
+    expect(env.CODING_WORKER_IMAGE).toBeUndefined();
+    expect(env.CODING_GEMINI_WORKER_IMAGE).toBe(GEMINI);
+  });
+
+  it("keeps a Codex CODING_WORKER_IMAGE from an earlier Codex run when Gemini CLI is set up", async () => {
+    withGeminiImages();
+    writeQuickstartEnv(paths(), { GEMINI_API_KEY: FAKE_KEY, CODING_WORKER_IMAGE: WORKER });
+    const { deps } = harness();
+    await gemini(deps);
+    expect(readQuickstartEnv(paths()).CODING_WORKER_IMAGE).toBe(WORKER);
+  });
+
+  describe("with a Python repository", () => {
+    function commitPython(): void {
+      writeFileSync(join(repoA, "pyproject.toml"), "[project]\nname = 'x'\n");
+      gitIn(repoA, "add", "pyproject.toml");
+      gitIn(repoA, "commit", "-q", "-m", "python");
+    }
+
+    it("pulls the packaged Node + Python Gemini worker and selects the toolchain", async () => {
+      commitPython();
+      withGeminiImages({ geminiWorkerNodePython: GEMINI_NP });
+      writeQuickstartEnv(paths(), { GEMINI_API_KEY: FAKE_KEY });
+      const { deps, calls, seeds } = harness();
+      await gemini(deps);
+      expect(calls.filter((call) => call[1] === "pull").map((call) => call[2])).toContain(GEMINI_NP);
+      expect(readQuickstartEnv(paths()).CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12).toBe(GEMINI_NP);
+      expect(seeds[0]).toMatchObject({ toolchain: "node-python", toolchainVersion: "3.12" });
+    });
+
+    it("builds the node-python target of the Gemini worker from a source checkout", async () => {
+      commitPython();
+      sourceCheckout();
+      writeQuickstartEnv(paths(), { GEMINI_API_KEY: FAKE_KEY });
+      const { deps, calls, seeds } = harness();
+      await gemini(deps);
+      const last = calls.filter((call) => call[1] === "build").at(-1)!;
+      expect(last).toEqual(
+        expect.arrayContaining([
+          "--file",
+          join(packageRoot, "src", "gemini-coding-worker", "Dockerfile"),
+          "--target",
+          "node-python",
+          "--tag",
+          "wardby-gemini-coding-worker-node-python:local",
+        ]),
+      );
+      expect(readQuickstartEnv(paths()).CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12).toBe(BUILT_ID);
+      expect(seeds[0]).toMatchObject({ toolchain: "node-python", toolchainVersion: "3.12" });
+    });
   });
 });

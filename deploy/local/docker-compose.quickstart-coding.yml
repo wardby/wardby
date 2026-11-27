@@ -13,6 +13,8 @@ services:
       DATABASE_URL: postgresql://${WARDBY_POSTGRES_USER:-wardby}:${WARDBY_POSTGRES_PASSWORD:-wardby}@postgres:5432/${WARDBY_POSTGRES_DB:-wardby}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Optional: Gemini CLI coding agents on Google AI Studio (the proxy holds the key; workers never do).
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       NODE_ENV: production
       # Private registry (JFrog Artifactory): empty means public npm and PyPI. The
       # credential variables hold env:NAME references; the proxy resolves them from the

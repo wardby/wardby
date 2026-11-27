@@ -1,8 +1,9 @@
 /**
  * The coding step's images: the wardby runtime (coding proxy) plus the chosen
- * provider's own images -- the Codex worker, or Claude Code's worker and tool
- * runner. Pulled by digest from a release, or built from a source checkout
- * and pinned by local image id (the Docker launcher refuses mutable tags).
+ * provider's own images -- the Codex worker, Claude Code's worker and tool
+ * runner, or the Gemini CLI worker. Pulled by digest from a release, or built
+ * from a source checkout and pinned by local image id (the Docker launcher
+ * refuses mutable tags).
  */
 import { join } from "node:path";
 
@@ -22,6 +23,8 @@ export interface PreparedImages {
   /** Claude Code's worker and tool runner; only for claude-code. */
   claudeWorker?: string;
   claudeToolRunner?: string;
+  /** The Gemini CLI worker; only for gemini-cli. */
+  geminiWorker?: string;
 }
 
 function imageId(deps: CodingDeps, tag: string): string {
@@ -46,7 +49,7 @@ function pullOrPresent(deps: CodingDeps, image: string): void {
   throw new CodingSkip(`could not pull ${image}`);
 }
 
-/** Only the chosen provider's images: a Claude-only setup never builds or pulls the Codex worker. */
+/** Only the chosen provider's images: a Claude-only or Gemini-only setup never builds or pulls the Codex worker. */
 export function prepareImages(
   provider: CodingProvider,
   config: Record<string, string>,
@@ -56,7 +59,12 @@ export function prepareImages(
   if ("unavailable" in resolved) throw new CodingSkip(resolved.unavailable);
   if (resolved.source === "build") {
     build(deps, "deploy/Dockerfile", resolved.runtime, "runtime");
-    if (provider !== "claude-code") {
+    if (provider === "gemini-cli") {
+      const tag = resolved.geminiWorker ?? "wardby-gemini-coding-worker:local";
+      build(deps, "src/gemini-coding-worker/Dockerfile", tag);
+      return { runtime: resolved.runtime, geminiWorker: imageId(deps, tag) };
+    }
+    if (provider === "codex") {
       build(deps, "src/coding-worker/Dockerfile", resolved.worker);
       return { runtime: resolved.runtime, worker: imageId(deps, resolved.worker) };
     }
@@ -71,7 +79,20 @@ export function prepareImages(
     };
   }
   let images: PreparedImages;
-  if (provider !== "claude-code") {
+  if (provider === "gemini-cli") {
+    const geminiWorker = resolved.geminiWorker || config.CODING_GEMINI_WORKER_IMAGE;
+    if (!geminiWorker) {
+      throw new CodingSkip(
+        "The Gemini CLI image isn't available: set CODING_GEMINI_WORKER_IMAGE, upgrade to a release that publishes it, or run from a wardby source checkout",
+      );
+    }
+    if (!isImmutableDockerImage(geminiWorker)) {
+      throw new CodingSkip(
+        "CODING_GEMINI_WORKER_IMAGE must be an immutable digest (repo@sha256:...) or local image id",
+      );
+    }
+    images = { runtime: resolved.runtime, geminiWorker };
+  } else if (provider === "codex") {
     if (!isImmutableDockerImage(resolved.worker)) {
       throw new CodingSkip("CODING_WORKER_IMAGE must be an immutable digest (repo@sha256:...) or local image id");
     }
@@ -91,7 +112,13 @@ export function prepareImages(
     }
     images = { runtime: resolved.runtime, claudeWorker, claudeToolRunner };
   }
-  for (const image of [images.runtime, images.worker, images.claudeWorker, images.claudeToolRunner]) {
+  for (const image of [
+    images.runtime,
+    images.worker,
+    images.claudeWorker,
+    images.claudeToolRunner,
+    images.geminiWorker,
+  ]) {
     if (image) pullOrPresent(deps, image);
   }
   return images;
@@ -105,9 +132,9 @@ export const NODE_PYTHON_ENV: Record<CodingProvider, string> = {
 };
 
 /**
- * Prepares the chosen provider's Node + Python image (Codex: the worker; Claude Code: the tool runner,
- * whose worker is the one already prepared). Returns undefined when this install has none. An env
- * override wins over every source, including a source build; a source build is pinned by local image id.
+ * Prepares the chosen provider's Node + Python image (Codex and Gemini CLI: the worker; Claude Code:
+ * the tool runner, whose worker is the one already prepared). Returns undefined when this install has
+ * none. An env override wins over every source, including a source build; a source build is pinned by local image id.
  * Throws CodingSkip when the image exists but cannot be built, pulled, or pinned.
  */
 export function prepareNodePythonImage(
@@ -118,19 +145,21 @@ export function prepareNodePythonImage(
   const name = NODE_PYTHON_ENV[provider];
   const resolved = resolveQuickstartImages({ env: deps.env, packageRoot: deps.packageRoot });
   if ("unavailable" in resolved) return undefined;
-  const claude = provider === "claude-code";
+  const released: Record<CodingProvider, string | undefined> = {
+    codex: resolved.workerNodePython,
+    "claude-code": resolved.claudeToolRunnerNodePython,
+    "gemini-cli": resolved.geminiWorkerNodePython,
+  };
   const fromEnv = imageVariable(deps.env[name]);
   if (!fromEnv && resolved.source === "build") {
-    const tag = claude ? resolved.claudeToolRunnerNodePython : resolved.workerNodePython;
+    const tag = released[provider];
     if (!tag) return undefined;
-    if (claude) build(deps, "src/claude-tool-runner/Dockerfile", tag, "node-python");
+    if (provider === "claude-code") build(deps, "src/claude-tool-runner/Dockerfile", tag, "node-python");
+    else if (provider === "gemini-cli") build(deps, "src/gemini-coding-worker/Dockerfile", tag, "node-python");
     else build(deps, "src/coding-worker/Dockerfile.node-python", tag);
     return imageId(deps, tag);
   }
-  const image =
-    fromEnv ||
-    (claude ? resolved.claudeToolRunnerNodePython : resolved.workerNodePython) ||
-    imageVariable(config[name]);
+  const image = fromEnv || released[provider] || imageVariable(config[name]);
   if (!image) return undefined;
   if (!isImmutableDockerImage(image))
     throw new CodingSkip(`${name} must be an immutable digest (repo@sha256:...) or local image id`);

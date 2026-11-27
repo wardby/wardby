@@ -22,6 +22,7 @@ import {
   type QuickstartProvider,
   type QuickstartState,
 } from "./config.js";
+import { CODING_PROVIDERS, type CodingProvider } from "../coding/provider.js";
 import { codingStep, quickstartComposeFiles, type CodingDeps, type CodingStepOptions } from "./coding.js";
 import { prismaCatalogImages, prismaLocalAgents, prismaSeedCodingAgents } from "./coding-db.js";
 import { codingDoctorLines } from "./coding-doctor.js";
@@ -216,12 +217,12 @@ function parseProvider(value: string | undefined): QuickstartProvider | undefine
   return value;
 }
 
-function parseCodingProvider(value: string | undefined): CodingStepOptions["provider"] {
+export function parseCodingProvider(value: string | undefined): CodingStepOptions["provider"] {
   if (value === undefined) return undefined;
-  if (value !== "codex" && value !== "claude-code") {
-    throw new Error(`--coding-provider must be codex or claude-code; got "${value}".`);
+  if (!(CODING_PROVIDERS as readonly string[]).includes(value)) {
+    throw new Error(`--coding-provider must be codex, claude-code or gemini-cli; got "${value}".`);
   }
-  return value;
+  return value as CodingProvider;
 }
 
 function codingDeps(paths: QuickstartPaths): CodingDeps {
