@@ -19,11 +19,12 @@ What to do:
 1. **A custom image** (`codingProfile.workerImageRef`): rebuild it on this
    release's bridge. The bridge digest is the `substrateTool` (Claude Code) or
    `substrateCodex` (Codex) key in `dist/quickstart-images.json` of the release
-   your coding proxy runs. See
+   your coding proxy runs. For Gemini CLI, rebuild
+   `src/substrate-bridge/Dockerfile.gemini` from that release on your image. See
    [Custom images](../../docs/substrate-backend.md#custom-images).
 2. **The deployment's bridge images**: set `CODING_CLAUDE_WORKER_IMAGE`,
-   `CODING_CLAUDE_TOOL_RUNNER_IMAGE`, `CODING_WORKER_IMAGE` and their
-   per-toolchain variants to the bridge images of the same release as the
+   `CODING_CLAUDE_TOOL_RUNNER_IMAGE`, `CODING_WORKER_IMAGE`,
+   `CODING_GEMINI_WORKER_IMAGE` and their per-toolchain variants to the bridge images of the same release as the
    proxy.
 3. **Right after an upgrade**: a run that started on the older bridge images
    fails this way once the new proxy serves it. Run it again. Upgrade with no

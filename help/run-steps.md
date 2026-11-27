@@ -55,17 +55,22 @@ for more than the instance allows, the value is stored, `update_agent` and
 > tool output you are prepared to keep for the retention period.
 
 Steps are recorded for native runs (in the control plane and on the native
-sandbox) and for Claude Code and Codex runs. Every agent's shell command shows
-as `Bash`: a native agent's `run_command`, Claude Code's command tool, and
-Codex's `exec_command`, `shell`, `local_shell` and `shell_command`. Another tool
+sandbox) and for Claude Code, Codex and Gemini CLI runs. Every agent's shell command shows
+as `Bash`: a native agent's `run_command`, Claude Code's command tool,
+Codex's `exec_command`, `shell`, `local_shell` and `shell_command`, and the
+Gemini CLI's `run_shell_command`. Another tool
 shows under its own name (for example `apply_patch`), and a remote MCP tool as
 `mcp:<tool>`.
 
-A Claude Code or Codex run's final answer is one `said` step: the start of the
+A Claude Code, Codex or Gemini CLI run's final answer is one `said` step: the start of the
 summary it returned (the pull request description), or `Finished` with the
 outcome (for example `Finished: changes ready`) when it returned none.
 
-For Claude Code and Codex runs, the coding proxy reads the steps from the
+On a Gemini CLI run, a step a sub-agent (`subAgents`) made has `agent`, a short
+id for that sub-agent's conversation; a step without it is the main session's.
+The model's thoughts are never steps.
+
+For Claude Code, Codex and Gemini CLI runs, the coding proxy reads the steps from the
 model's replies after relaying them and posts them to the server, which needs a
 listener for them: `WARDBY_RUN_STEPS_LISTEN` on `wardby serve` and
 `WARDBY_RUN_STEPS_URL` on the proxy. The reference GKE manifests set both; the

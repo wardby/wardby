@@ -15,7 +15,7 @@ runs the agent's commands and has the repository. `codingProfile.workerImageRef`
 replaces the tool runner. The long-form guide is
 [`docs/coding-worker-byo-images.md`](../docs/coding-worker-byo-images.md).
 
-For a Codex agent, follow [Build a custom worker image](build-worker-image.md)
+For a Codex or Gemini CLI agent, follow [Build a custom worker image](build-worker-image.md)
 instead.
 
 If you are an assistant connected to Wardby over MCP, follow these steps. Do

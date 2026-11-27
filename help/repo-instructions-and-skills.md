@@ -1,7 +1,7 @@
 ---
 id: repo-instructions-and-skills
 title: Repository instructions and skills in coding runs
-summary: What AGENTS.md, CLAUDE.md, and repo skills a coding run loads, and how to turn repo skills off per agent with codingProfile.repoSkills.
+summary: What AGENTS.md, CLAUDE.md, GEMINI.md, and repo skills a coding run loads, and how to turn repo skills off per agent with codingProfile.repoSkills.
 audience: all
 tags:
   [
@@ -11,9 +11,11 @@ tags:
     claudeBareMode,
     CLAUDE.md,
     AGENTS.md,
+    GEMINI.md,
     SKILL.md,
     codex,
     claude-code,
+    gemini-cli,
     workflow,
     .claude/workflows,
   ]
@@ -23,16 +25,17 @@ appliesTo: ">=0.6.0"
 # Repository instructions and skills in coding runs
 
 Every coding run loads the repository's own instructions, and by default
-also loads whatever agent skills the repository ships. This is on for both
-builders and cannot be turned off for instructions; skills can be turned off
+also loads whatever agent skills the repository ships. This is on for every
+builder and cannot be turned off for instructions; skills can be turned off
 per agent.
 
 ## Repository instructions (always on)
 
-| Builder     | Gets                                                                              |
-| ----------- | --------------------------------------------------------------------------------- |
-| Codex       | `AGENTS.md`, read directly from the checkout                                      |
-| Claude Code | `CLAUDE.md`, `.claude/CLAUDE.md`, and their `@path` imports (up to 5 levels deep) |
+| Builder     | Gets                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| Codex       | `AGENTS.md`, read directly from the checkout                                             |
+| Claude Code | `CLAUDE.md`, `.claude/CLAUDE.md`, and their `@path` imports (up to 5 levels deep)        |
+| Gemini CLI  | `GEMINI.md`, `AGENTS.md` and `CLAUDE.md`, every one the CLI finds, as the CLI loads them |
 
 A repository that only has `AGENTS.md` still gets it in Claude Code, through
 a one-line `CLAUDE.md` wardby synthesizes for it. Subdirectory `CLAUDE.md`
@@ -47,6 +50,13 @@ to Claude Code — only Markdown instruction files and
 `.claude/skills/<name>/SKILL.md` files are allowed through, whatever an
 instruction file imports.
 
+On Gemini CLI, a `GEMINI.md`, `AGENTS.md` or `CLAUDE.md` anywhere in the
+checkout that is a link or not a regular file fails the run with
+`coding_context_file_refused` (help article `errors/coding-context-file-refused`), because
+the CLI would follow it. A repository's `.gemini/settings.json`, `.env` files,
+extensions, hooks, system prompt override and custom commands are never
+applied, and its `.gemini/policies` cannot undo the worker's own rules.
+
 Repository instructions and skills are untrusted guidance: they can shape a
 run's work but never relax the worker's sandbox rules.
 
@@ -60,13 +70,15 @@ run. It defaults to `true`, and the agent owner or an admin can set it with
 { "id": "<agent-id>", "codingProfile": { "repoSkills": false } }
 ```
 
-| Builder     | Reads skills from                   | `repoSkills: false`                |
-| ----------- | ----------------------------------- | ---------------------------------- |
-| Codex       | `.agents/skills/`, `.codex/skills/` | Every repository skill is disabled |
-| Claude Code | `.claude/skills/<name>/SKILL.md`    | No skill context is collected      |
+| Builder     | Reads skills from                    | `repoSkills: false`                |
+| ----------- | ------------------------------------ | ---------------------------------- |
+| Codex       | `.agents/skills/`, `.codex/skills/`  | Every repository skill is disabled |
+| Claude Code | `.claude/skills/<name>/SKILL.md`     | No skill context is collected      |
+| Gemini CLI  | `.gemini/skills/`, `.agents/skills/` | The CLI's skills are turned off    |
 
 Codex's own four built-in skills (`imagegen`, `openai-docs`, `skill-creator`,
-`skill-installer`) are always disabled, whatever `repoSkills` is set to.
+`skill-installer`) are always disabled, whatever `repoSkills` is set to, and
+so are the Gemini CLI's built-in skills.
 
 A Claude Code skill ships to the worker as its `SKILL.md` only; its other
 files (scripts, references, data) stay in the repository checkout, read or
@@ -102,8 +114,8 @@ workflow files are never loaded. A workflow run is always in native mode. See
 
 ## See also
 
-- [Remote MCP servers](../docs/mcp-servers.md) (0.8.0+) are for native agents only; a coding run loads no
-  MCP configuration.
+- [Remote MCP servers](../docs/mcp-servers.md) (0.8.0+) attach MCP tools to an agent; a coding run never
+  loads a repository's own MCP configuration.
 - [Choose a native or coding agent](creating-agents.md) for `codingProfile`
   basics and the other fields it accepts.
 - [Bring-Your-Own Coding-Worker Images](../docs/coding-worker-byo-images.md)
@@ -112,3 +124,5 @@ workflow files are never loaded. A workflow run is always in native mode. See
   `repoSkills: false` and keeps offering Codex's built-in skills.
 - [Build a tool runner image for a Claude Code agent](build-claude-code-image.md)
   to give a Claude Code agent's commands the tools your project needs.
+- The `gemini-cli-agents` help article, for what else a Gemini CLI
+  agent sees.

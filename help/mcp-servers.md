@@ -1,15 +1,27 @@
 ---
 id: mcp-servers
 title: Remote MCP server tools for native and coding agents
-summary: Register a remote MCP server, then attach an allowlist of its tools to a native, Claude Code or Codex agent; credentials stay in brokered secrets.
+summary: Register a remote MCP server, then attach an allowlist of its tools to a native, Claude Code, Codex or Gemini CLI agent; credentials stay in brokered secrets.
 audience: operator
-tags: [mcp, codex, register_mcp_server, attach_mcp_server, WARDBY_MCP_SERVERS, X-Wardby-Mcp-Token, substrate]
+tags:
+  [
+    mcp,
+    codex,
+    gemini-cli,
+    coding-agents,
+    readOnlyHint,
+    register_mcp_server,
+    attach_mcp_server,
+    WARDBY_MCP_SERVERS,
+    X-Wardby-Mcp-Token,
+    substrate,
+  ]
 appliesTo: ">=0.8.0"
 ---
 
 # Remote MCP server tools for native and coding agents
 
-A native, Claude Code or Codex agent can call tools from a remote MCP server (Streamable HTTP, HTTPS only).
+A native, Claude Code, Codex or Gemini CLI agent can call tools from a remote MCP server (Streamable HTTP, HTTPS only).
 
 1. Create a [brokered secret](brokered-secrets.md) for the server's host, for example
    `Authorization: Bearer {value}`.
@@ -33,14 +45,16 @@ won't see it. Arguments that aren't a JSON object return `invalid_arguments`.
 
 ## Coding agents
 
-`attach_mcp_server` also takes a Claude Code or Codex agent. Its run reaches the tools only through
+`attach_mcp_server` also takes a Claude Code, Codex or Gemini CLI agent. Its run reaches the tools only through
 the coding proxy and the native gateway; the worker never sees the server's URL or secrets.
 
 - Claude Code agents see each tool as `mcp__wardby_mcp__<server name>__<tool name>` and may use any
   allowed tool.
-- Codex agents may use only tools the server marks `readOnlyHint: true`. Wardby checks this when
-  you attach, when a run loads and on every call. Repository code in a Codex run can read the run's
-  MCP token, so a Codex agent must not be given tools that change things. `readOnlyHint` is the
+- Gemini CLI agents see each tool as `mcp_wardby_mcp_<server name>__<tool name>`.
+- Codex and Gemini CLI agents may use only tools the server marks `readOnlyHint: true`: they run
+  their commands next to the agent. Wardby checks this when you attach, when a run loads and on
+  every call. Repository code in a Codex or Gemini CLI run can read the run's MCP token, so such an
+  agent must not be given tools that change things. `readOnlyHint` is the
   server's claim, which Wardby can't verify, so the allowlist stays your control.
 - A run may make `WARDBY_MCP_MAX_CALLS_PER_RUN` calls (default `100`, failed calls count); more are
   refused with [`mcp_call_limit`](errors/mcp-call-limit.md).
@@ -53,8 +67,10 @@ the coding proxy and the native gateway; the worker never sees the server's URL 
 - A repository's MCP configuration is still never loaded.
 - Codex models that use tool search load MCP tools on demand. They need this release's coding
   proxy; an older one refuses their requests with `openai_tool_not_allowed:tool_search`.
-- Switching an agent to Codex with `update_agent` keeps its attachments, but tools not marked
-  read-only won't reach Codex runs; the result's `warnings` names them.
+- Switching an agent to Codex or Gemini CLI with `update_agent` keeps its attachments, but tools
+  not marked read-only won't reach its runs; the result's `warnings` names them: "These MCP tools
+  aren't read-only and won't be available to this agent's runs (Codex and Gemini CLI run commands
+  next to the agent, so they get read-only tools only): …".
 - The proxy gives up on a coding run's MCP call after 5 minutes, whatever
   `WARDBY_TOOL_MAX_TIMEOUT_MS` says ([`mcp_unavailable`](errors/mcp-unavailable.md)).
 - A Claude Code agent can also call native Wardby tools attached with `attach_tool`, as

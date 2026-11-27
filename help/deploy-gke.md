@@ -12,7 +12,7 @@ appliesTo: >=0.2.1
 The supported Google Cloud deployment creates a GKE Autopilot cluster, private
 Cloud SQL for PostgreSQL, Artifact Registry, HTTPS Gateway, Google Secret
 Manager synchronization, and isolated gVisor-backed coding-worker pods for
-Codex and Claude Code. It also applies namespace RBAC and default-deny network
+Codex, Claude Code and Gemini CLI. It also applies namespace RBAC and default-deny network
 policies.
 
 Use a dedicated billed project, a hostname you control, remote Terraform state,
@@ -54,8 +54,15 @@ kubeconfig context, so switching contexts in another terminal mid-deploy can't
 send a step to another cluster. Run one deploy of a cluster at a time: a second
 stops with `another operation (install/upgrade/rollback) is in progress`.
 
-The Kubernetes launcher runs Codex and Claude Code coding workers; a Claude
-Code pod adds a tool-runner sidecar with its own image. Configure an identity
+The Kubernetes launcher runs Codex, Claude Code and Gemini CLI coding workers; a
+Claude Code pod adds a tool-runner sidecar with its own image. `up.sh` builds,
+pushes and pins the Gemini CLI worker images (`CODING_GEMINI_WORKER_IMAGE` and
+the `CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_*` images) with the others. For
+Gemini CLI agents on Google AI Studio, set `GEMINI_API_KEY` in `.env.local`
+(`up.sh` stores it as the Secret Manager entry `gemini-api-key`); for Vertex AI, set `vertex_ai_enabled = true`, which grants the
+coding proxy's service account Vertex access and sets `CODING_VERTEX_PROJECT`
+on the coding proxy. See
+[Gemini models](../deploy/gke/README.md#gemini-models). Configure an identity
 provider and GitHub App before allowing people to use the public endpoint.
 
 To lower the idle cost of a lightly used deployment, see
@@ -75,8 +82,9 @@ the right target. Then ask for, one at a time, and record:
    [Configure identity and privileged access](identity-and-access.md)).
 4. The GitHub App: which repositories it is installed on (see
    [Connect GitHub repositories](github.md)).
-5. Which coding providers the agents use (Codex, Claude Code or both), and
-   which provider keys and worker images that needs.
+5. Which coding providers the agents use (Codex, Claude Code, Gemini CLI, or
+   several), and which provider keys and worker images that needs (Gemini CLI:
+   a Google AI Studio key, or Vertex AI on the project).
 6. Where Terraform state lives, and the monthly cloud budget and alerts.
 7. Optional: Jira.
 

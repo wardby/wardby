@@ -1,7 +1,7 @@
 ---
 id: errors/mcp-call-limit
 title: A coding run used up its remote tool calls (mcp_call_limit)
-summary: A Claude Code or Codex run made more remote MCP tool calls than WARDBY_MCP_MAX_CALLS_PER_RUN allows, so further calls are refused.
+summary: A Claude Code, Codex or Gemini CLI run made more remote MCP tool calls than WARDBY_MCP_MAX_CALLS_PER_RUN allows, so further calls are refused.
 audience: operator
 tags: [mcp, mcp_call_limit, WARDBY_MCP_MAX_CALLS_PER_RUN, coding agent, claude code, codex, call limit]
 appliesTo: ">=0.8.0"
@@ -11,7 +11,7 @@ appliesTo: ">=0.8.0"
 
 ## What happened
 
-A call to a remote MCP tool returned `mcp_call_limit`. Each coding run (Claude Code or Codex) may make a fixed number of remote MCP tool calls, `100` by default. Every call counts, including calls that failed or timed out, and a Claude Code run's calls to its attached native tools count too. Once the run reaches the limit, further calls are refused; the agent sees the refusal as the tool's result and the run goes on.
+A call to a remote MCP tool returned `mcp_call_limit`. Each coding run (Claude Code, Codex or Gemini CLI) may make a fixed number of remote MCP tool calls, `100` by default. Every call counts, including calls that failed or timed out, and a Claude Code run's calls to its attached native tools count too. Once the run reaches the limit, further calls are refused; the agent sees the refusal as the tool's result and the run goes on.
 
 ## What to do
 

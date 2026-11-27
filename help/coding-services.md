@@ -56,8 +56,8 @@ Services need the Kubernetes job launcher with Kubernetes 1.29 or later (each
 service runs as a native sidecar in the run's pod), the Docker job launcher
 (each service runs as its own container sharing the run's network namespace)
 or the experimental Substrate job launcher (see
-[Substrate launcher](#substrate-launcher)); all three start them for Codex and
-Claude Code agents. Each run gets its own empty
+[Substrate launcher](#substrate-launcher)); all three start them for Codex,
+Claude Code and Gemini CLI agents. Each run gets its own empty
 instance, reachable on `127.0.0.1`; the run's sandbox and network policy do
 not change, and the instance is deleted with the run. Each service's CPU,
 memory and disk count toward the run: on Kubernetes toward its pod, namespace
@@ -105,11 +105,26 @@ If a run is refused or fails over its services, read the page for its code:
 Read [`docs/coding-services.md`](../docs/coding-services.md) for the file
 format, catalog fields, built-in variables, custom entries, and capacity.
 
+## Codex and Gemini CLI agents
+
+Sidecars, `docker` services and setup jobs work the same for every provider.
+A toolchain needs a separate tool runner (Claude Code): a Codex or Gemini CLI
+run whose repository declares one is refused with
+[`service_launcher_unsupported`](errors/service-launcher-unsupported.md).
+
+A Gemini CLI run reserves the variables its worker sets or blanks for the CLI
+(for example `GEMINI_MODEL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, any name starting
+`GEMINI_CLI_` or `GEMINI_TELEMETRY_`, and `GOOGLE_CLOUD_LOCATION` on a Vertex
+AI model). A service whose `testEnv` sets one refuses the run with
+[`service_declaration_invalid`](errors/service-declaration-invalid.md). The
+full list is in
+[`docs/coding-services.md`](../docs/coding-services.md#errors).
+
 ## Substrate launcher
 
 From release 0.10.1 the experimental `JOB_LAUNCHER=substrate` starts services
-too, for Claude Code and Codex. Each service is a container in the run's
-workspace actor (the tool actor, or the Codex actor), reachable on
+too, for Claude Code, Codex and Gemini CLI. Each service is a container in the run's
+workspace actor (the tool actor, or the Codex or Gemini CLI actor), reachable on
 `127.0.0.1`, and the agent's shells receive the same variables as on the other
 launchers.
 
@@ -217,8 +232,9 @@ images it builds. Its shells receive
   volumes and readiness, and refuses `port`, `serviceEnv`, `testEnv`,
   `readiness`, `startCommand`, `substrateImage`, `dataPath` and
   `writablePaths`. No `docker` entry is built in.
-- **CLI.** The Claude Code tool runner image and the Codex worker driver
-  image ship the `docker` CLI and `docker compose` plugin. A bring-your-own
+- **CLI.** The Claude Code tool runner image, the Codex worker driver
+  image and the Gemini CLI worker image ship the `docker` CLI and
+  `docker compose` plugin. A bring-your-own
   image built on an older base needs them installed.
 - **With a toolchain.** A Claude Code run may declare a toolchain and a
   `docker` service together. Its commands run in the toolchain, so Wardby

@@ -3,7 +3,21 @@ id: build-worker-image
 title: Build a custom worker image for another language
 summary: A procedure an MCP assistant follows to build a custom coding worker image for Go, Java, Rust or another language on Wardby's driver base image, check it, and point a Codex coding agent at it with workerImageRef; on Substrate, the custom image also needs the Substrate bridge.
 audience: operator
-tags: [worker-image, custom-image, workerImageRef, toolchain, other-language, go, java, rust, ruby, codex, substrate]
+tags:
+  [
+    worker-image,
+    custom-image,
+    workerImageRef,
+    toolchain,
+    other-language,
+    go,
+    java,
+    rust,
+    ruby,
+    codex,
+    gemini-cli,
+    substrate,
+  ]
 appliesTo: ">=0.5.3"
 ---
 
@@ -16,8 +30,13 @@ on top of Wardby's driver base image and set the coding agent's
 [`docs/coding-worker-byo-images.md`](../docs/coding-worker-byo-images.md).
 
 These steps build on the driver image (`codingProfile.provider: codex`). For a
-`claude-code` agent, search help for a Claude Code image article for this
-version; if there is none, tell the user and stop.
+`claude-code` agent, follow
+[Build a tool runner image for a Claude Code agent](build-claude-code-image.md)
+instead. For a `gemini-cli` agent, build `FROM` this release's
+`wardby-gemini-coding-worker` image (or `wardby-gemini-coding-worker-node-python`),
+keep `/etc/gemini-cli` and the installed Gemini CLI unchanged, and end with
+`USER 10001:10001`; see
+[Build a custom image for a Gemini CLI agent](../docs/coding-worker-byo-images.md#build-a-custom-image-for-a-gemini-cli-agent).
 
 If you are an assistant connected to Wardby over MCP, follow these steps. Do
 them in order, ask the user instead of guessing, and stop at the first failed

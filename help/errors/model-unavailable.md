@@ -48,16 +48,19 @@ never look up a provider adapter at all, so a model can pass this check and
 still fail later for reasons `model_unavailable` never reports.
 
 One such failure has a specific name: dispatching a coding run throws
-`coding_provider_not_configured:codex` or
-`coding_provider_not_configured:claude-code` when this deployment has no
+`coding_provider_not_configured:codex`,
+`coding_provider_not_configured:claude-code` or
+`coding_provider_not_configured:gemini-cli` when this deployment has no
 worker images for that provider (`CODING_WORKER_IMAGE` for Codex;
 `CODING_CLAUDE_WORKER_IMAGE` and `CODING_CLAUDE_TOOL_RUNNER_IMAGE` for Claude
-Code). It means the images themselves aren't configured, not a missing
+Code; `CODING_GEMINI_WORKER_IMAGE` for Gemini CLI). It means the images themselves aren't configured, not a missing
 credential. See [Coding provider not configured](coding-provider-not-configured.md).
 
 A missing or invalid API key behind a coding run's model-provider credential
 (`CODING_OPENAI_CREDENTIAL_REF` for Codex, `CODING_ANTHROPIC_CREDENTIAL_REF`
-for Claude Code) is a different problem with no dedicated error code
+for Claude Code, `CODING_GEMINI_CREDENTIAL_REF` for Gemini CLI on Google AI
+Studio; the coding proxy's Google credentials and `CODING_VERTEX_PROJECT` on
+Vertex AI) is a different problem with no dedicated error code
 documented here: the run starts, then fails when it actually calls the
 model — not as `model_unavailable`, and not at dispatch. Check the coding
 proxy's own logs for that run.

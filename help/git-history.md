@@ -33,7 +33,8 @@ carries the agent's real commits, merge commits included.
   `gitHistoryFull` (true or false); `create_agent` and `update_agent` take
   the single `gitHistory` object. `full` overrides depth.
 - Codex runs need a worker image on `driver-v31` or later with `git` in it; a
-  Claude Code tool runner needs `git` too. The standard images have it. See
+  Claude Code tool runner and a Gemini CLI worker image need `git` too. The
+  standard images have it. See
   [Build a custom worker image](build-worker-image.md) for your own.
 
 ## Remote links: an upstream as a git remote

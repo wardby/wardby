@@ -26,7 +26,11 @@ branch (not by task text, which can hold secret values).
 A failed coding run's specific reason is only in the server log. Send an operator
 the run ID and its `diagnosticId`. For Claude Code agents with `sessionResume` on,
 `get_run_transcript` shows what the agent did; see
-[Resume Claude Code runs locally](../resume-runs-locally.md).
+[Resume Claude Code runs locally](../resume-runs-locally.md); Codex and Gemini
+CLI runs keep no transcript. For any coding agent an admin can turn on a debug
+trace (`codingProfile.debugTraceMinutes`); on Gemini CLI it also holds the
+CLI's own error output, redacted. See
+[Troubleshoot coding workers](coding-workers.md#debug-trace).
 
 Long replies come in pages, so they fit an MCP client's result limit, and
 nothing is cut away. `get_run` returns a `request`, `taskOverride`,

@@ -104,7 +104,8 @@ the people who maintain pricing — see
 [Configure identity and privileged access](identity-and-access.md).
 
 Native agents can also run Google Gemini 4 models through Vertex AI or Google
-AI Studio; read the `gemini-models` help article.
+AI Studio; read the `gemini-models` help article. Coding agents run them with
+Google's Gemini CLI; see the `gemini-cli-agents` help article.
 
 If a run can't use a model, see
 [Model not available](errors/model-unavailable.md).

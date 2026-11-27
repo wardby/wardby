@@ -3,7 +3,7 @@ id: troubleshooting/coding-workers
 title: Troubleshoot coding workers
 summary: Investigate coding-worker setup, isolation preflight, and safe failure handling.
 audience: operator
-tags: [coding-agents, get_run, request, requestUnavailable, quota, coding_queue_timeout, docker, kubernetes, isolation, services, debug-trace, debugTraceMinutes, debugTraceMaxMb, maxOutputTokens, output-tokens, claude-code, codex, memory, CODING_MEMORY_MB, CODING_CPUS, out-of-memory, command-timeout, timeout_ms, exit-code-124, CODING_BASH_DEFAULT_TIMEOUT_MS, CODING_BASH_MAX_TIMEOUT_MS, package-registry, coding-proxy, wardby_package_limit, wardby_plan_in_progress, wardby_package_not_allowed, proxy-restart]
+tags: [coding-agents, get_run, request, requestUnavailable, quota, coding_queue_timeout, docker, kubernetes, isolation, services, debug-trace, debugTraceMinutes, debugTraceMaxMb, maxOutputTokens, output-tokens, claude-code, codex, gemini-cli, memory, CODING_MEMORY_MB, CODING_CPUS, out-of-memory, command-timeout, timeout_ms, exit-code-124, CODING_BASH_DEFAULT_TIMEOUT_MS, CODING_BASH_MAX_TIMEOUT_MS, package-registry, coding-proxy, wardby_package_limit, wardby_plan_in_progress, wardby_package_not_allowed, proxy-restart]
 appliesTo: >=0.2.1
 ---
 
@@ -18,7 +18,7 @@ Wardby refuses to weaken an isolation profile when a required host feature,
 network setting, mount, environment, or cleanup guarantee cannot be verified.
 Investigate the host configuration instead of bypassing the refusal.
 
-Codex and Claude Code workers have different supported launcher combinations.
+Codex, Claude Code and Gemini CLI workers have different supported launcher combinations.
 Review the deployment guide for your target before assigning a coding profile.
 
 On the experimental Substrate launcher, see the `job-launcher-substrate` help
@@ -55,8 +55,9 @@ any time for a one-off check against the same cluster.
 
 ## Runs that stop at the turn limit
 
-A Claude Code run whose failure category is `turn_limit` reached its agent's
-turn limit (worker error `coding_turn_limit`): 200 model calls by default. The
+A Claude Code or Gemini CLI run whose failure category is `turn_limit` reached its agent's
+turn limit (worker error `coding_turn_limit`): 200 model calls by default (on
+Gemini CLI, the CLI's session turn limit). The
 work was too large for the limit, or the agent was looping. Read the run's
 summary and debug trace (`codingProfile.debugTraceMinutes`) to tell which;
 raise `codingProfile.maxTurns` (up to 1000) with `update_agent` for the first,
@@ -76,7 +77,7 @@ run's budget for every model request, so a higher value needs a larger
 `budgetUsd`; a request whose reservation does not fit ends the run as
 `budget_exhausted` (see the help article `errors/budget-exhausted`), so a small
 budget runs out sooner. Codex agents refuse the
-setting. The default and the setting need a Claude Code worker image from
+setting. Gemini CLI agents take it too, with the same 32000 default and at most 65536. The default and the setting need a Claude Code worker image from
 Wardby 0.7.0 or later: an older pinned image still caps replies at 4096 tokens
 and rejects a run whose agent sets `maxOutputTokens`.
 
@@ -93,7 +94,7 @@ account fails the same way until the limit is raised; see the help article
 A run that fails with `coding_failure_executor` while it runs a linter, a type
 check or a test suite has often run out of memory. Each coding pod gets
 `CODING_MEMORY_MB` (2048 MiB by default) and `CODING_CPUS` (1 by default). In a
-Codex run the agent and its commands share that pod. In a Claude Code run the
+Codex or Gemini CLI run the agent and its commands share that pod. In a Claude Code run the
 commands run in a tool-runner container limited to at most 512 MiB and 0.25 CPU.
 
 1. Turn on a debug trace (below) and run it again. A Node.js crash shows as
@@ -101,7 +102,7 @@ commands run in a tool-runner container limited to at most 512 MiB and 0.25 CPU.
 2. Raise `CODING_MEMORY_MB` and `CODING_CPUS` on the control plane. On GKE, deploy
    with `CODING_MEMORY_MB=6144 CODING_CPUS=2 deploy/gke/up.sh` (see the GKE deploy
    guide). This applies to every coding run.
-3. For a Claude Code agent with heavy checks, run it on Codex instead, since raising
+3. For a Claude Code agent with heavy checks, run it on Codex or Gemini CLI instead, since raising
    the pod's memory doesn't raise the tool runner's limit.
 
 ## Runs that fail when the coding proxy stops mid-request
@@ -124,6 +125,9 @@ the run's `timeoutSec`. To give long builds or test suites more time, raise
 milliseconds, 1000 to 7200000) on the control plane, and the agent's
 `timeoutSec` if it's the lower limit. They map to Claude Code's
 `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS`. Codex runs don't use them.
+On a Gemini CLI run, `CODING_BASH_DEFAULT_TIMEOUT_MS` (capped at `timeoutSec`)
+is an inactivity limit: a command is stopped once it has printed nothing for
+that long, and `CODING_BASH_MAX_TIMEOUT_MS` has no effect.
 A tool runner image older than Wardby 0.9.5 still stops every command after 2
 minutes; see [Coding worker isolation](../../docs/coding-worker-isolation.md#control-plane-configuration).
 
@@ -142,7 +146,8 @@ trace the agent's runs for a while:
 `update_agent { "id": "<agent id>", "codingProfile": { "debugTraceMinutes": 30 } }`.
 Each run dispatched in that window writes its whole agent stream, redacted, to
 its worker container's log under a `debugTrace` key. That covers Codex events,
-or, for Claude Code (Wardby 0.7.0 or later), every Agent SDK message:
+Gemini CLI stream events with the CLI's own error output (`cli_stderr`, redacted
+by exact value), or, for Claude Code (Wardby 0.7.0 or later), every Agent SDK message:
 each command the agent ran with its output, the final usage and duration, plus
 stream failures in full. For Claude Code, the time between a command's
 `tool_use` and its `tool_result` line is how long that command took. A run's
@@ -151,6 +156,29 @@ admin only) for more. The trace can hold prompts and repository content, so
 keep it on briefly. See
 [the debug trace section](../../docs/coding-worker-isolation.md#debug-trace)
 for where the log lives and what is redacted.
+
+## Gemini CLI runs
+
+A Gemini CLI run that fails at start or at the model usually has one of these
+codes:
+
+- `worker_agent_cli_incompatible` (help article `errors/worker-agent-cli-incompatible`):
+  the image's Gemini CLI or its settings under `/etc/gemini-cli` are not the
+  ones the worker expects (often a custom `workerImageRef`).
+- `coding_context_file_refused` (help article `errors/coding-context-file-refused`): a
+  `GEMINI.md`, `AGENTS.md` or `CLAUDE.md` in the repository is a link.
+- `worker_run_settings_invalid` (help article `errors/worker-run-settings-invalid`): a
+  run setting from the launcher was not a value the worker accepts.
+- [`coding_proxy_refused`](../errors/coding-proxy-refused.md): the proxy
+  refused a request, for example `vertex_project_unset`,
+  `vertex_auth_unavailable` or `web_tools_not_allowed`.
+- [`coding_stream_quota_exceeded`](../errors/coding-stream-quota-exceeded.md):
+  Google reported `gemini_quota_exhausted` or `gemini_rate_limited`.
+- [`coding_provider_not_configured:gemini-cli`](../errors/coding-provider-not-configured.md)
+  or `coding_toolchain_unsupported:gemini-cli`: no Gemini CLI worker image for
+  the agent's toolchain.
+
+See the `gemini-cli-agents` help article.
 
 ## Runs that wait for cluster capacity
 

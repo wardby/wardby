@@ -1,9 +1,9 @@
 ---
 id: creating-agents
 title: Choose a native or coding agent
-summary: Decide whether a task should run as a native Wardby agent or an isolated Codex or Claude Code coding agent.
+summary: Decide whether a task should run as a native Wardby agent or an isolated Codex, Claude Code or Gemini CLI coding agent.
 audience: developer
-tags: [agents, native-agents, coding-agents, codex, claude-code, schedules, set_schedule]
+tags: [agents, native-agents, coding-agents, codex, claude-code, gemini-cli, schedules, set_schedule]
 appliesTo: >=0.2.1
 ---
 
@@ -17,7 +17,7 @@ project checks, and optionally open a draft pull request.
 | Choose       | Best for                                                                             | Execution model                                                                                    | Typical result                                                     |
 | ------------ | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Native agent | Review, triage, analysis, reporting, workflow coordination, and API-backed tasks     | Wardby's managed native run loop with only its attached tools, secrets, datastores, and sub-agents | A structured result, report, decision, or bounded follow-up action |
-| Coding agent | Repository changes, tests, dependency updates, implementation work, and PR revisions | An isolated Codex or Claude Code worker with a trusted proxy and Git finalization                  | No changes, a bounded result, or one controlled draft pull request |
+| Coding agent | Repository changes, tests, dependency updates, implementation work, and PR revisions | An isolated Codex, Claude Code or Gemini CLI worker with a trusted proxy and Git finalization      | No changes, a bounded result, or one controlled draft pull request |
 
 How a coding run names its pull request and commits is in
 [Pull request titles and commit messages](help://pull-request-titles).
@@ -35,8 +35,9 @@ incoming information into a report for a person to act on.
 
 ## Use a coding agent for repository work
 
-Coding agents use a `codingProfile` that selects Codex or Claude Code and names
-the authorized repository. They run in isolated workers; Wardby keeps provider
+Coding agents use a `codingProfile` that selects Codex, Claude Code or Gemini
+CLI (`provider`: `codex`, `claude-code` or `gemini-cli`) and names the
+authorized repository; see the `gemini-cli-agents` help article. They run in isolated workers; Wardby keeps provider
 credentials and the GitHub App private key in trusted components. A coding run
 can change a checkout and run approved checks, but trusted finalization is what
 validates the result, pushes a controlled branch, and opens a draft pull
@@ -63,7 +64,7 @@ admin has disabled. For a native agent, they also refuse a model whose
 provider has no credentials configured for native runs here (such a model
 shows `routable: false` in `list_models`). A coding agent's model isn't checked against
 `routable` at all — a coding run uses the coding proxy's own credentials
-instead, so confirm those are configured for Codex or Claude Code
+instead, so confirm those are configured for Codex, Claude Code or Gemini CLI
 separately; a missing one fails the run itself at dispatch, not
 `create_agent`/`update_agent`. See [Models and pricing](models.md) and
 [Model not available](errors/model-unavailable.md).
@@ -106,7 +107,7 @@ Choose a coding agent when any of these are true:
 
 - The agent must edit a repository or execute the project's test suite.
 - The reviewable outcome should be a branch or draft pull request.
-- The task needs a coding-agent builder such as Codex or Claude Code inside an
+- The task needs a coding-agent builder such as Codex, Claude Code or Gemini CLI inside an
   isolated workspace.
 
 Do not use a coding agent merely because a task is complex. Start with the

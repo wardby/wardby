@@ -29,7 +29,7 @@ If the repository uses npm `overrides`, also approve each overridden package:
 an override installs a version its parent doesn't ask for, so Wardby approves
 it, and what it depends on, only when its name is on the allowlist.
 
-Registry mode works for Codex and Claude Code runs alike, on the `node`
+Registry mode works for Codex, Claude Code and Gemini CLI runs alike, on the `node`
 toolchain (npm) and the `node-python` toolchain (npm, pip and uv; the image also
 has poetry, which cannot reach the registry and works only with dependencies
 already installed). The `node-python` images ship CPython 3.12, 3.13 and 3.14 for

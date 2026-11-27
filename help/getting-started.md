@@ -29,7 +29,9 @@ Claude Code. Run `wardby doctor` afterwards to verify the local installation.
   `wardby/run-<run id>` into your repository and leaves your checkout alone.
   Review that branch with
   `trigger_agent {"agentId": "<reviewer id>", "review": {"branch": "wardby/run-<run id>"}}`.
-  You need Docker and an OpenAI key (Codex) or an Anthropic key (Claude Code).
+  You need Docker and an OpenAI key (Codex), an Anthropic key (Claude Code) or
+  a Google AI Studio key, `GEMINI_API_KEY` (Gemini CLI; see
+  the `gemini-cli-agents` help article).
   For a Python project (a root `pyproject.toml`, `setup.py`, `setup.cfg`,
   `Pipfile` or `requirements*.txt`), the builder gets a Node + Python 3.12
   workspace and can run `pytest`. Quickstart also offers the packages the

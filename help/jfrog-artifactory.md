@@ -42,11 +42,12 @@ and PyPI, as before.
 
 A `uv.lock` a run changes is written back with the Artifactory addresses (the
 simple index as `registry`, and each file's own Artifactory URL), for Claude
-Code and Codex alike, including private packages and versions the committed
+Code, Codex and Gemini CLI alike, including private packages and versions the committed
 lock did not have. If the proxy cannot give an address the run fails with
 [`coding_pypi_lockfile_unresolved`](errors/coding-pypi-lockfile-unresolved.md).
 
-Limitations: Codex runs are not covered for npm yet (use Claude Code), and a
+Limitations: Codex and Gemini CLI runs are not covered for npm yet (use Claude
+Code), and a
 repository's own `.npmrc` that maps a scope to Artifactory is not routed
 through the proxy, so those installs fail. The PyPI index must serve the JSON
 Simple API (PEP 691).

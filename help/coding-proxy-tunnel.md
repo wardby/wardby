@@ -74,8 +74,8 @@ addresses, ports, schemes, paths, `*` inside a label, a public suffix (`*.com`,
 ceiling, and anything while it is `off`.
 
 Dispatch pins the entries the ceiling allows then onto the run's proxy session: an
-edit to the agent does not change a running run. Codex and Claude Code runs work
-the same way. The proxy allows a host on the server list or matching one of the
+edit to the agent does not change a running run. Codex, Claude Code and Gemini CLI
+runs work the same way. The proxy allows a host on the server list or matching one of the
 run's entries (case-insensitive, on a label boundary), within its own
 `CODING_TUNNEL_AGENT_HOSTS`, so set it on both. Port 443, the private and metadata
 address block (`*` never reaches an internal network), the per-run limits and the
@@ -86,6 +86,15 @@ session checks apply as always, and interception rules stay exact and server-wid
 notes `tunnel:<entry>` (`tunnel:*`) on each agent that has them. `*` lets a run
 send what it holds to any public host: allow it only where that is acceptable.
 See the [guide](../docs/coding-proxy-tunnel.md#per-agent-tunnel-hosts).
+
+## Gemini CLI runs
+
+A Gemini CLI run's model calls never use the tunnel: they go to the proxy's main
+port directly, while the commands the CLI runs get the tunnel variables as on
+Codex. The CLI's web search (`webTools`) is not tunnel traffic: Google runs it.
+When Google's URL fetch fails or returns nothing, the CLI fetches the URL itself,
+and that request goes through the tunnel and its allowlist. See
+the `gemini-cli-agents` help article.
 
 ## From a coding service
 

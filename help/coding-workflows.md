@@ -28,7 +28,7 @@ process in phases, with a sub-agent for each step. A Claude Code coding agent
 can run one: the run uses Claude Code's own `Workflow` tool inside the
 worker, in the same sandbox as any other coding run.
 
-Claude Code only. A Codex agent can't run a workflow.
+Claude Code only. A Codex or Gemini CLI agent can't run a workflow: `create_agent` and `update_agent` refuse `workflow` on them.
 
 ## Set it up
 

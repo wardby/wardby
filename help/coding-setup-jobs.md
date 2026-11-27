@@ -12,7 +12,7 @@ appliesTo: ">=0.10.2"
 A **setup job** is a one-off step a run's tests need before they can pass:
 database migrations, search-index mappings, seed data. Wardby runs it after
 every declared service is ready and before the agent starts, on the Kubernetes
-and Docker job launchers, for Claude Code and Codex agents. The Substrate
+and Docker job launchers, for Claude Code, Codex and Gemini CLI agents. The Substrate
 launcher refuses setup jobs.
 
 1. **Register it** with `create_service`, `kind: "setup"`, pinned by digest:

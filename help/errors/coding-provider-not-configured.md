@@ -41,13 +41,19 @@ runs recorded it) when `CODING_WORKER_IMAGE` has since been unset.
   for an agent with its own `workerImageRef`.
 - **`coding_provider_not_configured:gemini-cli`**: `CODING_GEMINI_WORKER_IMAGE`
   (the Gemini CLI worker) isn't set, and the agent names no worker image of its
-  own (`codingProfile.workerImageRef`) and uses the `node` toolchain. A run on a
-  Google AI Studio model also fails this way when `CODING_GEMINI_CREDENTIAL_REF`
-  is set empty; left unset it names `env:GEMINI_API_KEY`, and a missing
-  `GEMINI_API_KEY` on the coding proxy fails later, at the first model call.
+  own (`codingProfile.workerImageRef`) and uses the `node` toolchain. On the
+  `node-python` toolchain, a missing
+  `CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12` (or `_3_13`, `_3_14`) is
+  refused as `coding_toolchain_unsupported:gemini-cli` instead.
 
-Apart from that Gemini CLI case, this error is about images, not API keys. A missing or invalid model API key
-fails later, when the run calls the model.
+This error is about images, not API keys. A missing or invalid model API key
+fails later, when the run calls the model: for Gemini CLI,
+`CODING_GEMINI_CREDENTIAL_REF` left unset names `env:GEMINI_API_KEY`, and a
+missing `GEMINI_API_KEY` on the coding proxy fails at the first model call. A
+`CODING_GEMINI_CREDENTIAL_REF` (like `CODING_OPENAI_CREDENTIAL_REF` and
+`CODING_ANTHROPIC_CREDENTIAL_REF`) that is set empty or is not a valid
+reference stops the server at start with a coding launcher, with
+`coding_credential_ref_invalid`; no run is dispatched.
 
 ## What to do
 

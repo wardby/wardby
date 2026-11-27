@@ -69,7 +69,10 @@ own folder, `/repos/<name>`:
 - All repositories share the agent's toolchain, budget, prompt, protected paths
   and package allowlist, and the run's disk and 100,000-entry limits. Only the
   default repository supplies `CLAUDE.md`, skills, services and the dependency
-  cache.
+  cache. On a Gemini CLI agent the extras are the CLI's included folders, so the
+  CLI also reads any `GEMINI.md`, `AGENTS.md` or `CLAUDE.md` it finds in them,
+  and a link with one of those names in any repository fails the run
+  (`coding_context_file_refused`; see the help article `errors/coding-context-file-refused`).
 - A Codex agent with its own `workerImageRef` needs that image rebuilt on
   `driver-v30` or later before its runs get extras; an older driver rejects the
   run input (`worker_input_failed`). Runs with only the default repository are
@@ -146,7 +149,7 @@ recipes](agent-recipes.md), [Local repositories](local-repositories.md) and
 ## Substrate launcher
 
 On the experimental `JOB_LAUNCHER=substrate` (0.9.15 and later) these runs work
-for Claude Code and Codex. A read repository is read-only by file permissions
+for Claude Code, Codex and Gemini CLI. A read repository is read-only by file permissions
 and never uploaded; the default repository and the extras share the run's disk
 limit; a failed collection of the default repository fails the whole run; and
 such runs always start fresh under warm rounds. See the

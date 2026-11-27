@@ -1,7 +1,7 @@
 ---
 id: job-launcher-substrate
 title: Run coding agents on Substrate (experimental)
-summary: JOB_LAUNCHER=substrate runs Claude Code coding runs as two gVisor-sandboxed Agent Substrate actors, and Codex runs as one, with no Wardby secret inside; requirements, variables, limits and how it compares with the Docker and Kubernetes launchers.
+summary: JOB_LAUNCHER=substrate runs Claude Code coding runs as two gVisor-sandboxed Agent Substrate actors, and Codex and Gemini CLI runs as one, with no Wardby secret inside; requirements, variables, limits and how it compares with the Docker and Kubernetes launchers.
 audience: operator
 tags:
   [
@@ -11,6 +11,7 @@ tags:
     JOB_LAUNCHER,
     experimental,
     codex,
+    gemini-cli,
     repositories,
     multi repository,
     services,
@@ -24,8 +25,9 @@ appliesTo: ">=0.9.15"
 `JOB_LAUNCHER=substrate` is an experimental job launcher, next to `docker` and
 `kubernetes`. It runs each Claude Code coding run as two
 [Agent Substrate](https://github.com/agent-substrate) actors under gVisor: an
-agent actor (the worker) and a tool actor (the commands). A Codex coding run is
-one actor, which runs the worker and its commands and holds the workspace.
+agent actor (the worker) and a tool actor (the commands). A Codex or Gemini CLI
+coding run is one actor, which runs the worker and its commands and holds the
+workspace.
 Neither shape holds a Wardby secret; Substrate's egress gateway adds the run
 capability to the agent's requests, and the only destination either actor may
 reach is the coding proxy.
@@ -34,7 +36,7 @@ reach is the coding proxy.
 
 - your cluster already runs Substrate 1.0 or later (GKE Standard, not
   Autopilot) and you want its isolation and credential-free actors;
-- your coding agents are Claude Code or Codex. Coding services work too: each
+- your coding agents are Claude Code, Codex or Gemini CLI. Coding services work too: each
   catalog entry a run uses needs a `startCommand` (built-in entries have one);
   see the `coding-services` help article and
   [On the Substrate job launcher](../docs/coding-services.md#on-the-substrate-job-launcher).
@@ -62,7 +64,10 @@ Sandbox-mode native agents can run on Substrate too
    installed npm package. For Codex agents set `CODING_WORKER_IMAGE` to
    `substrateCodex` and, for the Node + Python toolchain,
    `CODING_WORKER_IMAGE_NODE_PYTHON_3_12` to `substrateCodexNodePython`. For
-   your own images, build the bridge onto them from a checkout (see Images in the
+   Gemini CLI agents set `CODING_GEMINI_WORKER_IMAGE` to `substrateGemini`
+   and, for the Node + Python toolchain,
+   `CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12` to
+   `substrateGeminiNodePython`. For your own images, build the bridge onto them from a checkout (see Images in the
    [Substrate backend guide](../docs/substrate-backend.md#images)).
 3. Set one blob store (`BLOB_STORE`) on both the control plane and the coding
    proxy.
@@ -80,7 +85,7 @@ Sandbox-mode native agents can run on Substrate too
    `NODE_EXTRA_CA_CERTS` on the proxy to the CA bundle from the
    `servicedns.podcert.ate.dev` ClusterTrustBundle.
 
-Run the coding proxy of the same release before sending Codex runs. When you
+Run the coding proxy of the same release before sending Codex or Gemini CLI runs. When you
 upgrade, go in this order:
 
 1. Apply the `20261121000000_substrate_codex_shape`,
@@ -99,7 +104,7 @@ bridge of another release
 ## MCP tools
 
 Coding agents with attached [remote MCP server](mcp-servers.md) tools run on
-Substrate, for Claude Code and Codex. The worker holds only a placeholder:
+Substrate, for Claude Code, Codex and Gemini CLI. The worker holds only a placeholder:
 Substrate's egress gateway adds the run's MCP token in the `X-Wardby-Mcp-Token`
 header of `/mcp` requests. Run this release's coding proxy before sending MCP
 runs, and set `WARDBY_MCP_GATEWAY_URL` on it. See
@@ -107,8 +112,8 @@ runs, and set `WARDBY_MCP_GATEWAY_URL` on it. See
 
 ## Extra repositories
 
-Runs with [extra repositories](multi-repository-runs.md) work for Claude Code
-and Codex. A read repository is read-only by file permissions and never
+Runs with [extra repositories](multi-repository-runs.md) work for Claude Code,
+Codex and Gemini CLI. A read repository is read-only by file permissions and never
 uploaded, the default repository and the extras share the run's disk limit, and
 such runs always start fresh under warm rounds. Run this release's coding proxy
 before sending them. See
@@ -117,8 +122,9 @@ before sending them. See
 ## Worker images
 
 The agent actor runs a Substrate bridge image, not the plain worker image: set
-`CODING_CLAUDE_WORKER_IMAGE` for Claude Code and `CODING_WORKER_IMAGE` for
-Codex to the bridge images by digest (step 2 above).
+`CODING_CLAUDE_WORKER_IMAGE` for Claude Code, `CODING_WORKER_IMAGE` for
+Codex and `CODING_GEMINI_WORKER_IMAGE` for Gemini CLI to the bridge images by
+digest (step 2 above).
 
 Every variable, default and limit is in the
 [Substrate backend guide](../docs/substrate-backend.md).
@@ -126,7 +132,8 @@ Every variable, default and limit is in the
 ## Custom images
 
 Custom worker images (`workerImageRef`) work when they contain this release's
-Substrate bridge; see [build-claude-code-image](build-claude-code-image.md),
+Substrate bridge (for Gemini CLI, build `src/substrate-bridge/Dockerfile.gemini`
+on your image); see [build-claude-code-image](build-claude-code-image.md),
 [build-worker-image](build-worker-image.md) and
 [Custom images](../docs/substrate-backend.md#custom-images). The image must be a
 registry digest the Substrate workers can pull, and its first run waits while
@@ -141,7 +148,7 @@ The dependency cache works as on Kubernetes; an adopted warm round skips it
 
 ## Coding services
 
-Coding services (`.wardby/services.yaml`) work for Claude Code and Codex: each
+Coding services (`.wardby/services.yaml`) work for Claude Code, Codex and Gemini CLI: each
 service is a container in the run's workspace actor, and the agent starts only
 once every service is ready. Substrate runs each service from its catalog
 entry's `startCommand` as the image's default user, so the built-in postgres
@@ -155,8 +162,18 @@ the `coding-services` help article and
 
 With `SUBSTRATE_WARM_ROUNDS=true` a finished round is kept suspended and the
 next round of the same run chain resumes it, workspace and session included.
-This is Claude Code only; Codex rounds always start fresh.
+This is Claude Code only; Codex and Gemini CLI rounds always start fresh.
 See [Warm rounds on Substrate](substrate-warm-rounds.md).
+
+## Gemini CLI runs
+
+A Gemini CLI run holds only a placeholder for the run capability, in the
+`x-goog-api-key` header the CLI sends its key in; the egress gateway fills it on
+the way to the coding proxy. Its sub-agents and web tools settings come from the
+run's proxy session. Whether `webTools: "search-and-fetch"` can fetch URLs
+depends on whether the sandbox resolves public names. See
+the `gemini-cli-agents` help article and
+[Gemini CLI runs](../docs/substrate-backend.md#gemini-cli-runs).
 
 ## When a run fails
 

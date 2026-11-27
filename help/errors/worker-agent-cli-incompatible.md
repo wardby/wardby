@@ -34,5 +34,6 @@ installed another Gemini CLI version, or runs as a different setup.
 3. Check that the control plane, coding proxy and worker images are the same
    Wardby release.
 
-See [Build a custom worker image](../build-worker-image.md) and
+See [Gemini CLI coding agents](../gemini-cli-agents.md),
+[Build a custom worker image](../build-worker-image.md) and
 [Google Gemini models](../gemini-models.md).

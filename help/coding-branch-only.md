@@ -15,7 +15,7 @@ branch is pushed as usual, and no pull request is opened.
 
 ## Ask for it
 
-- **Any coding run (Codex or Claude Code):** the run's final answer sets
+- **Any coding run (Codex, Claude Code or Gemini CLI):** the run's final answer sets
   `"pullRequest": "none"`. The agent does this when the task says not to open a
   pull request, so say so in the task ("push the branch, don't open a pull
   request").

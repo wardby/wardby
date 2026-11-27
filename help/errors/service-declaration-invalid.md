@@ -3,7 +3,7 @@ id: errors/service-declaration-invalid
 title: Service declaration invalid
 summary: Wardby refused the coding run because the repository's .wardby/services.yaml on the base branch is not a valid declaration.
 audience: operator
-tags: [error, coding-agents, services, refusal]
+tags: [error, coding-agents, services, refusal, gemini-cli, testEnv]
 appliesTo: >=0.2.1
 ---
 
@@ -28,6 +28,19 @@ line and reason. Wardby refuses the run before a coding worker starts.
 3. Merge the fix to the base branch; a fix on the run's own branch has no
    effect.
 4. Trigger a new run; a refused run is not resumed automatically.
+
+On a Gemini CLI agent the same code refuses a run whose service sets, in its
+catalog entry's `testEnv`, a variable the run reserves for the CLI: "The
+service `<name>` sets `<variable>` in testEnv, which a Gemini CLI agent's runs
+reserve for the CLI's own configuration. Remove it from .wardby/services.yaml,
+or use a Codex or Claude Code agent for this repository." The reserved names are
+any name starting `GEMINI_CLI_` or `GEMINI_TELEMETRY_`, the CLI's own settings
+such as `GEMINI_MODEL`, `GEMINI_API_KEY` and `OTEL_EXPORTER_OTLP_ENDPOINT`, and
+`GOOGLE_CLOUD_LOCATION` on a Vertex AI model; the full list is in
+[Coding services](../../docs/coding-services.md#errors). Change the catalog entry
+with `update_service`, leave that service out of the declaration, or use a
+Codex or Claude Code agent. Codex and Claude Code runs of the same repository are
+unaffected.
 
 The same code is used when the declared services' instructions would push the
 coding task over its size limit; declare fewer services in that case. See

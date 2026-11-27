@@ -61,7 +61,7 @@ If someone published a newer version while the run worked, Wardby never overwrit
 
 If the document was approved, rejected or archived while the agent worked, the edit is not applied and nothing is merged or re-applied: each thread gets "The document was approved while the agent worked, so its edit was not applied. It is on branch …" (or "rejected", or "archived").
 
-The same applies to designs and to Codex and Claude Code agents alike.
+The same applies to designs and to Codex, Claude Code and Gemini CLI agents alike.
 
 ## Limits
 

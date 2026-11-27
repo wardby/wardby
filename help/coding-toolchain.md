@@ -17,7 +17,8 @@ the agent runs goes there. You don't rebuild the image on top of Wardby's tool
 runner, as a `workerImageRef` requires.
 
 Toolchains work for **Claude Code agents on the Kubernetes and Docker job
-launchers**. On the Substrate launcher, and for Codex agents, the run is refused with
+launchers**. On the Substrate launcher, and for any coding agent that runs its
+commands next to the agent (Codex, Gemini CLI), the run is refused with
 [`service_launcher_unsupported`](errors/service-launcher-unsupported.md). Don't
 confuse it with `codingProfile.toolchain` (`node`/`node-python`), which picks
 Wardby's standard image.

@@ -3,7 +3,17 @@ id: errors/coding-stream-quota-exceeded
 title: Coding provider out of credit or over its spend limit
 summary: A coding run's model provider refused it because the account is out of credit or over its spend limit; retrying does not help until the limit is raised.
 audience: operator
-tags: [error, coding-agents, billing, quota, spend-limit, coding_stream_quota_exceeded, gemini_quota_exhausted]
+tags:
+  [
+    error,
+    coding-agents,
+    billing,
+    quota,
+    spend-limit,
+    coding_stream_quota_exceeded,
+    gemini_quota_exhausted,
+    gemini_rate_limited,
+  ]
 appliesTo: ">=0.7.0"
 ---
 

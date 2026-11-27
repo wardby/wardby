@@ -14,7 +14,11 @@ tags:
     gemini-cli,
     web_tools_not_allowed,
     gemini_method_not_supported,
+    gemini_query_not_allowed,
+    gemini_route_required,
+    gemini_session_invalid,
     vertex_project_unset,
+    vertex_auth_unavailable,
   ]
 appliesTo: ">=0.10.2"
 ---
@@ -81,5 +85,6 @@ so the run fails as an unavailable upstream. The coding proxy's
 
 ## See also
 
+- The `gemini-cli-agents` help article (Gemini CLI coding agents)
 - [Run a Claude Code workflow script](../coding-workflows.md)
 - [Repository instructions and skills](../repo-instructions-and-skills.md)

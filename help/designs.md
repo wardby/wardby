@@ -42,7 +42,7 @@ HTML (one board, or a whole prototype) needs nothing; PNG and PDF need the optio
 
 ## Send pins to a coding agent
 
-A design linked to a repository directory and `baseRef` can send open pin threads to a coding agent (Codex or Claude Code). Only files that differ from the repository are put in the task, which must fit the 64 KiB coding-task limit ([`document_too_large_for_agent`](errors/document-too-large-for-agent.md)). See [Send comment threads to a coding agent](comment-threads-and-agents.md).
+A design linked to a repository directory and `baseRef` can send open pin threads to a coding agent (Codex, Claude Code or Gemini CLI). Only files that differ from the repository are put in the task, which must fit the 64 KiB coding-task limit ([`document_too_large_for_agent`](errors/document-too-large-for-agent.md)). See [Send comment threads to a coding agent](comment-threads-and-agents.md).
 
 ## Limits
 

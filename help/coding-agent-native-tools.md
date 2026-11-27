@@ -1,7 +1,7 @@
 ---
 id: coding-agent-native-tools
 title: Native tools on Claude Code coding agents
-summary: Attach a native Wardby tool to a Claude Code coding agent with attach_tool; its runs call it as mcp__wardby_mcp__<tool name>, with the attachment's secrets, datastores and hosts, through the native gateway. Codex agents can't take native tools yet.
+summary: Attach a native Wardby tool to a Claude Code coding agent with attach_tool; its runs call it as mcp__wardby_mcp__<tool name>, with the attachment's secrets, datastores and hosts, through the native gateway. Codex and Gemini CLI agents can't take native tools yet.
 audience: operator
 tags:
   [
@@ -13,6 +13,7 @@ tags:
     sandbox tools,
     mcp,
     codex,
+    gemini-cli,
     datastore,
     brokered secrets,
     WARDBY_MCP_MAX_CALLS_PER_RUN,
@@ -75,15 +76,17 @@ same path as the agent's [remote MCP tools](mcp-servers.md). The gateway:
 - counts the call against `WARDBY_MCP_MAX_CALLS_PER_RUN` together with MCP tool calls
   ([`mcp_call_limit`](errors/mcp-call-limit.md)). `stop_run` stops a call in flight.
 
-## Codex agents
+## Codex and Gemini CLI agents
 
-Codex coding agents can't take native tools yet. `attach_tool` refuses a Codex agent (and a coding
-agent with no coding profile): "Native tools work only on Claude Code coding agents for now; Codex
-support is tracked separately." If `update_agent` switches an agent with attached tools to Codex,
-the change goes ahead, the tools stay attached but Codex runs don't get them, and the result's
-`warnings` names them: "These native tools won't be available to Codex runs: …".
+Codex and Gemini CLI coding agents can't take native tools yet: they run their commands next to the
+agent, in one container. `attach_tool` refuses a Codex or Gemini CLI agent (and a coding agent with
+no coding profile): "Native tools work only on Claude Code coding agents for now: a coding agent that
+runs its commands next to the agent (Codex, Gemini CLI) can't take them yet." If `update_agent`
+switches an agent with attached tools to Codex or Gemini CLI, the change goes ahead, the tools stay
+attached but its runs don't get them, and the result's `warnings` names them: "These native tools
+won't be available to this agent's runs (Codex and Gemini CLI can't take native tools yet): …".
 
-When `update_agent` makes an agent a Claude Code agent (from a native agent or from Codex), its
+When `update_agent` makes an agent a Claude Code agent (from a native agent, Codex or Gemini CLI), its
 tools stay attached. Any whose name or description Claude Code can't be offered are left out of
 its runs, and `warnings` names them: "These native tools won't be available to Claude Code runs
 (…): …". Rename the tool (create a new one) or shorten its description with `update_tool`.

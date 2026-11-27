@@ -275,7 +275,8 @@ trigger `comment`.
 
 - Planner, revision and builder runs (any run that writes or gets plan files)
   need a Codex worker image built on `driver-v37` or later; a Claude Code
-  `workerImageRef` tool runner must come from the current release. See
+  `workerImageRef` tool runner, or a Gemini CLI `workerImageRef` image, must
+  come from the current release. See
   [Build a worker image](build-worker-image.md) and
   [`coding-worker-byo-images.md`](../docs/coding-worker-byo-images.md#plan-documents-need-a-current-driver-and-tool-runner).
 - Keep `/tmp` writable in a custom image.

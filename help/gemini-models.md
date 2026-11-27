@@ -1,16 +1,33 @@
 ---
 id: gemini-models
 title: Google Gemini models
-summary: Run native agents on Gemini 4 models through Vertex AI or Google AI Studio.
+summary: Run native agents, and Gemini CLI coding agents, on Gemini 4 models through Vertex AI or Google AI Studio.
 audience: all
-tags: [models, gemini, google, vertex, vertex-ai, ai-studio, neon, hydrogen, carbon, providers, thought_signature]
+tags:
+  [
+    models,
+    gemini,
+    google,
+    vertex,
+    vertex-ai,
+    ai-studio,
+    neon,
+    hydrogen,
+    carbon,
+    providers,
+    thought_signature,
+    GEMINI_API_KEY,
+  ]
 appliesTo: ">=0.11.0"
 ---
 
 # Google Gemini models
 
-Native agents can use Gemini 4 models through two providers. Coding agents
-cannot use Gemini models.
+Native agents can use Gemini 4 models through two providers. Coding agents use
+them through Google's Gemini CLI (`codingProfile.provider: "gemini-cli"`), with
+the same model ids; the coding proxy holds their credentials (`GEMINI_API_KEY`
+for AI Studio, Google credentials and `CODING_VERTEX_PROJECT` for Vertex AI).
+See [Gemini CLI coding agents](gemini-cli-agents.md).
 
 | Provider                                  | Credentials                                                                                                   | Model ids                                                                                                                                 |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -56,4 +73,4 @@ sandbox-mode Gemini agents.
 - `vertex_auth_unavailable` — wardby could not get Google Cloud credentials. Check
   Workload Identity on GKE, or run `gcloud auth application-default login` locally.
 
-Related: [Models and pricing](models.md), [Model not available](errors/model-unavailable.md).
+Related: [Models and pricing](models.md), [Model not available](errors/model-unavailable.md), [Gemini CLI coding agents](gemini-cli-agents.md).

@@ -1,7 +1,7 @@
 ---
 id: errors/worker-git-unavailable
 title: Git missing in the worker image (worker_git_unavailable)
-summary: A git-history run needs git in the worker, and a custom Codex worker image or Claude Code tool runner image does not have it.
+summary: A git-history run needs git in the worker, and a custom Codex or Gemini CLI worker image or Claude Code tool runner image does not have it.
 audience: operator
 tags: [error, worker_git_unavailable, job_worker_git_unavailable, git history, driver-v31]
 appliesTo: ">=0.9.13"
@@ -21,6 +21,8 @@ The standard images include git. This appears with an agent's own
   or later for history) and keep `git` installed.
 - **Claude Code:** build the tool runner `FROM` the release's
   `wardby-claude-tool-runner` image and keep `git`.
+- **Gemini CLI:** build the image `FROM` the release's
+  `wardby-gemini-coding-worker` image (or `-node-python`) and keep `git`.
 
 Rebuild, set the new `workerImageRef` with `update_agent`, or clear it to use
 the standard image, or turn `gitHistory` off. See

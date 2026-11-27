@@ -41,7 +41,7 @@ commit moves the merge base forward, so the next run only merges what is new.
 The pull request carries the agent's merge commit with upstream's commits as its
 parents. The commit author is rewritten to Wardby; see
 [Git history in coding runs](git-history.md) for what is checked and the
-limits. Codex and Claude Code both have git in their standard images; a custom
+limits. Codex, Claude Code and Gemini CLI all have git in their standard images; a custom
 `workerImageRef` image needs `git` and, for Codex, `driver-v31` or later.
 
 ## Without git history: three folders
@@ -98,7 +98,7 @@ Use this variant when git is not available in the agent's image, or you prefer n
 
 ### The merge command
 
-- **Codex** has git: `git merge-file <fork file> <base file> <upstream file>`
+- **Codex** and **Gemini CLI** have git: `git merge-file <fork file> <base file> <upstream file>`
   merges into the fork file and exits non-zero while conflicts remain.
 - **Claude Code**'s tool runner also has git. `git merge-file` works the same;
   `diff3 -m -E <fork file> <base file> <upstream file>` is an alternative that

@@ -72,9 +72,11 @@ for folders restored from a snapshot.
 - The agent needs a package allowlist.
 - Every worker image must come from a release that includes the cache: the
   Codex worker images, the Claude Code worker image and its tool runner
-  images. An older Codex or Claude Code worker image fails the run at input
+  images, and the Gemini CLI worker images (every Gemini CLI release has it).
+  An older Codex or Claude Code worker image fails the run at input
   (`worker_input_failed`). Rebuild a `workerImageRef` image `FROM` that
-  release's driver image (Codex) or tool runner image (Claude Code) first;
+  release's driver image (Codex), tool runner image (Claude Code) or Gemini CLI
+  worker image (Gemini CLI) first;
   `create_agent` and `update_agent` warn when an agent has both.
 
 ## Turn it on
@@ -163,7 +165,7 @@ The full reference, with every limit, is
 ## Substrate launcher
 
 On the experimental `JOB_LAUNCHER=substrate` (0.9.15 and later) the cache works
-for Claude Code and Codex, using the coding proxy's `BLOB_STORE` under
+for Claude Code, Codex and Gemini CLI, using the coding proxy's `BLOB_STORE` under
 `dependency-cache/`. Scope any bucket lifecycle rule for Substrate's run files
 to `substrate/runs/`, so it never deletes snapshots. The coding proxy, tool
 runner and Substrate bridge images must be 0.9.15 or later. Older worker

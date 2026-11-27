@@ -26,7 +26,7 @@ remaining controls and verification before accepting production work.
   separate coding-controller host. Configure authentication for the deployment.
 - **Google Kubernetes Engine Autopilot:** the supported Google Cloud path. It
   provisions GKE, private-IP Cloud SQL with backups and point-in-time recovery,
-  Artifact Registry, isolated Codex and Claude Code workers, HTTPS Gateway, and
+  Artifact Registry, isolated Codex, Claude Code and Gemini CLI workers, HTTPS Gateway, and
   GCP-native secret and network controls. Operators still need to choose
   availability, test recovery, and configure alerts and retention. See
   [Deploy on GKE](deploy-gke.md).

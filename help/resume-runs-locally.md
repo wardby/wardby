@@ -12,7 +12,7 @@ appliesTo: ">=0.7.0"
 `sessionResume` makes a Claude Code agent keep a redacted copy of each run's
 conversation, so the session can be continued locally in Claude Code with
 `get_run_transcript` and `npx @wardby/cli@latest resume`. It is off by default and is not
-available for Codex agents. It needs Claude Code worker images from Wardby
+available for Codex or Gemini CLI agents. It needs Claude Code worker images from Wardby
 0.7.0 or later.
 
 ## Turn it on
