@@ -21,7 +21,7 @@ import { shippedCatalog } from "../providers/llm/catalog.js";
 import { entryOf } from "../providers/llm/catalog-types.js";
 
 const execute = promisify(execFile);
-export const GEMINI_IMAGE = process.env.WARDBY_GEMINI_WORKER_IMAGE ?? "wardby-gemini-coding-worker:phase3";
+export const GEMINI_IMAGE = process.env.WARDBY_GEMINI_WORKER_IMAGE ?? "wardby-gemini-coding-worker:local";
 export const GEMINI_DOCKER_ENABLED = process.env.WARDBY_GEMINI_DOCKER_TEST === "1";
 /** The value Google documents for replaying a functionCall without a real signature. */
 export const SKIP_SIGNATURE = "c2tpcF90aG91Z2h0X3NpZ25hdHVyZV92YWxpZGF0b3I=";

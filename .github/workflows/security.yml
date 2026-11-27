@@ -337,3 +337,53 @@ jobs:
           path: |
             claude-coding-worker.spdx.json
             claude-tool-runner.spdx.json
+
+  gemini-worker-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run src/gemini-coding-worker/image-policy.test.ts
+      - run: docker build -f src/gemini-coding-worker/Dockerfile -t wardby-gemini-coding-worker:${{ github.sha }} .
+      - run: docker build -f src/gemini-coding-worker/Dockerfile --target node-python -t wardby-gemini-coding-worker-node-python:${{ github.sha }} .
+      # The pinned CLI against the real proxy with a fake model, and the image under the Docker launcher: no key, no spend.
+      - run: npm run test:gemini-docker
+        env:
+          WARDBY_GEMINI_WORKER_IMAGE: wardby-gemini-coding-worker:${{ github.sha }}
+      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          image: wardby-gemini-coding-worker:${{ github.sha }}
+          format: spdx-json
+          output-file: gemini-coding-worker.spdx.json
+      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          image: wardby-gemini-coding-worker-node-python:${{ github.sha }}
+          format: spdx-json
+          output-file: gemini-coding-worker-node-python.spdx.json
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: wardby-gemini-coding-worker:${{ github.sha }}
+          version: v0.70.0
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: wardby-gemini-coding-worker-node-python:${{ github.sha }}
+          version: v0.70.0
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: gemini-worker-sboms
+          path: |
+            gemini-coding-worker.spdx.json
+            gemini-coding-worker-node-python.spdx.json

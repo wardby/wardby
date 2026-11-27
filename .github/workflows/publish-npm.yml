@@ -31,6 +31,10 @@ jobs:
       substrate-tool-node-python: ${{ steps.substrate-tool-node-python.outputs.digest }}
       substrate-codex: ${{ steps.substrate-codex.outputs.digest }}
       substrate-codex-node-python: ${{ steps.substrate-codex-node-python.outputs.digest }}
+      gemini-worker: ${{ steps.gemini-worker.outputs.digest }}
+      gemini-worker-node-python: ${{ steps.gemini-worker-node-python.outputs.digest }}
+      substrate-gemini: ${{ steps.substrate-gemini.outputs.digest }}
+      substrate-gemini-node-python: ${{ steps.substrate-gemini-node-python.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,9 +61,9 @@ jobs:
       - run: npm run build && node scripts/check-worker-protocol.mjs --from-dockerfile src/coding-worker/Dockerfile
       # The Node + Python worker is built on the same pinned driver, so it gets the same guard.
       - run: node scripts/check-worker-protocol.mjs --from-dockerfile src/coding-worker/Dockerfile.node-python
-      # The Codex policy script checks Codex-specific pins, so the Claude Code
-      # images are gated by their own policy tests instead.
-      - run: npx vitest run src/claude-coding-worker/image-policy.test.ts src/claude-tool-runner/image-policy.test.ts src/native-worker/image-policy.test.ts src/substrate-bridge/image-policy.test.ts
+      # The Codex policy script checks Codex-specific pins, so the Claude Code and
+      # Gemini CLI images are gated by their own policy tests instead.
+      - run: npx vitest run src/claude-coding-worker/image-policy.test.ts src/claude-tool-runner/image-policy.test.ts src/native-worker/image-policy.test.ts src/substrate-bridge/image-policy.test.ts src/gemini-coding-worker/image-policy.test.ts
       # The same driver-reference check the publish job runs before recording it in
       # dist/quickstart-images.json, here so a bad FROM fails before any image is pushed.
       - name: Verify the worker's driver reference is digest-pinned
@@ -117,6 +121,21 @@ jobs:
           push: true
           tags: ${{ env.IMAGE_PREFIX }}/wardby-claude-tool-runner-node-python:${{ github.event.release.tag_name }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: gemini-worker
+        with:
+          context: .
+          file: src/gemini-coding-worker/Dockerfile
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}/wardby-gemini-coding-worker:${{ github.event.release.tag_name }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: gemini-worker-node-python
+        with:
+          context: .
+          file: src/gemini-coding-worker/Dockerfile
+          target: node-python
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}/wardby-gemini-coding-worker-node-python:${{ github.event.release.tag_name }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: native-worker
         with:
           context: .
@@ -167,6 +186,23 @@ jobs:
           build-args: BASE=${{ env.IMAGE_PREFIX }}/wardby-coding-worker-node-python@${{ steps.worker-node-python.outputs.digest }}
           push: true
           tags: ${{ env.IMAGE_PREFIX }}/wardby-substrate-codex-node-python:${{ github.event.release.tag_name }}
+      # The Gemini CLI worker images above with the bridge as entrypoint (one actor per run, no tool actor).
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: substrate-gemini
+        with:
+          context: .
+          file: src/substrate-bridge/Dockerfile.gemini
+          build-args: BASE=${{ env.IMAGE_PREFIX }}/wardby-gemini-coding-worker@${{ steps.gemini-worker.outputs.digest }}
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}/wardby-substrate-gemini:${{ github.event.release.tag_name }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: substrate-gemini-node-python
+        with:
+          context: .
+          file: src/substrate-bridge/Dockerfile.gemini
+          build-args: BASE=${{ env.IMAGE_PREFIX }}/wardby-gemini-coding-worker-node-python@${{ steps.gemini-worker-node-python.outputs.digest }}
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}/wardby-substrate-gemini-node-python:${{ github.event.release.tag_name }}
 
   publish:
     needs: images
@@ -215,16 +251,22 @@ jobs:
           SUBSTRATE_TOOL_NODE_PYTHON_DIGEST: ${{ needs.images.outputs.substrate-tool-node-python }}
           SUBSTRATE_CODEX_DIGEST: ${{ needs.images.outputs.substrate-codex }}
           SUBSTRATE_CODEX_NODE_PYTHON_DIGEST: ${{ needs.images.outputs.substrate-codex-node-python }}
+          GEMINI_WORKER_DIGEST: ${{ needs.images.outputs.gemini-worker }}
+          GEMINI_WORKER_NODE_PYTHON_DIGEST: ${{ needs.images.outputs.gemini-worker-node-python }}
+          SUBSTRATE_GEMINI_DIGEST: ${{ needs.images.outputs.substrate-gemini }}
+          SUBSTRATE_GEMINI_NODE_PYTHON_DIGEST: ${{ needs.images.outputs.substrate-gemini-node-python }}
         run: >-
           node -e 'const { mkdirSync, readFileSync, writeFileSync } = require("node:fs");
           const { IMAGE_PREFIX, RUNTIME_DIGEST, WORKER_DIGEST, CLAUDE_WORKER_DIGEST, CLAUDE_TOOL_RUNNER_DIGEST,
           WORKER_NODE_PYTHON_DIGEST, CLAUDE_TOOL_RUNNER_NODE_PYTHON_DIGEST, NATIVE_WORKER_DIGEST,
           SUBSTRATE_AGENT_DIGEST, SUBSTRATE_TOOL_DIGEST, SUBSTRATE_TOOL_NODE_PYTHON_DIGEST,
-          SUBSTRATE_CODEX_DIGEST, SUBSTRATE_CODEX_NODE_PYTHON_DIGEST } = process.env;
+          SUBSTRATE_CODEX_DIGEST, SUBSTRATE_CODEX_NODE_PYTHON_DIGEST, GEMINI_WORKER_DIGEST,
+          GEMINI_WORKER_NODE_PYTHON_DIGEST, SUBSTRATE_GEMINI_DIGEST, SUBSTRATE_GEMINI_NODE_PYTHON_DIGEST } = process.env;
           for (const d of [RUNTIME_DIGEST, WORKER_DIGEST, CLAUDE_WORKER_DIGEST, CLAUDE_TOOL_RUNNER_DIGEST,
           WORKER_NODE_PYTHON_DIGEST, CLAUDE_TOOL_RUNNER_NODE_PYTHON_DIGEST, NATIVE_WORKER_DIGEST,
           SUBSTRATE_AGENT_DIGEST, SUBSTRATE_TOOL_DIGEST, SUBSTRATE_TOOL_NODE_PYTHON_DIGEST,
-          SUBSTRATE_CODEX_DIGEST, SUBSTRATE_CODEX_NODE_PYTHON_DIGEST])
+          SUBSTRATE_CODEX_DIGEST, SUBSTRATE_CODEX_NODE_PYTHON_DIGEST, GEMINI_WORKER_DIGEST,
+          GEMINI_WORKER_NODE_PYTHON_DIGEST, SUBSTRATE_GEMINI_DIGEST, SUBSTRATE_GEMINI_NODE_PYTHON_DIGEST])
           if (!/^sha256:[0-9a-f]{64}$/.test(d)) throw new Error(`bad digest ${d}`);
           const driver = /^FROM\s+(\S+)/im.exec(readFileSync("src/coding-worker/Dockerfile", "utf8"))?.[1] ?? "";
           if (!/^[a-z0-9][a-z0-9._\/:-]*@sha256:[0-9a-f]{64}$/.test(driver)) throw new Error(`bad driver ${driver}`);
@@ -242,6 +284,10 @@ jobs:
           substrateToolNodePython: `${IMAGE_PREFIX}/wardby-substrate-tool-node-python@${SUBSTRATE_TOOL_NODE_PYTHON_DIGEST}`,
           substrateCodex: `${IMAGE_PREFIX}/wardby-substrate-codex@${SUBSTRATE_CODEX_DIGEST}`,
           substrateCodexNodePython: `${IMAGE_PREFIX}/wardby-substrate-codex-node-python@${SUBSTRATE_CODEX_NODE_PYTHON_DIGEST}`,
+          geminiWorker: `${IMAGE_PREFIX}/wardby-gemini-coding-worker@${GEMINI_WORKER_DIGEST}`,
+          geminiWorkerNodePython: `${IMAGE_PREFIX}/wardby-gemini-coding-worker-node-python@${GEMINI_WORKER_NODE_PYTHON_DIGEST}`,
+          substrateGemini: `${IMAGE_PREFIX}/wardby-substrate-gemini@${SUBSTRATE_GEMINI_DIGEST}`,
+          substrateGeminiNodePython: `${IMAGE_PREFIX}/wardby-substrate-gemini-node-python@${SUBSTRATE_GEMINI_NODE_PYTHON_DIGEST}`,
           driver }) + "\n");'
       - run: npm run test:package
         env:
