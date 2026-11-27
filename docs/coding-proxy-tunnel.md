@@ -394,9 +394,12 @@ control plane has `CODING_TUNNEL_PORT` set. Every command the run starts gets:
 A Gemini CLI run's model calls never use the tunnel: the worker adds the
 proxy's own address to `NO_PROXY` for the CLI, so they go to the proxy's main
 port directly, while the commands the CLI runs get the tunnel variables as on
-Codex. The CLI's web tools (`webTools`) are not tunnel traffic either: Google
-runs the search or fetch itself, so a fetched host need not be on the tunnel
-allowlist, and the allowlist does not limit it.
+Codex. The CLI's web search (`webTools`) is not tunnel traffic: Google runs it
+itself. Its URL fetch normally is not either, since Google fetches the page, but
+when Google's fetch fails or returns nothing the CLI fetches the URL itself,
+and that request goes through the tunnel and its allowlist. URL fetch does not
+work yet on the Kubernetes or Docker launcher; see
+[Gemini CLI agents](coding-agent-setup.md#settings).
 
 On Kubernetes the run's NetworkPolicy also admits the tunnel port on the proxy
 pods, in the same single rule that admits the proxy port. Nothing else is added.

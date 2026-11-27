@@ -1502,12 +1502,23 @@ Kubernetes and Substrate each image must be a registry digest
 - `webTools`: `off` (default), `search` (Google Search grounding, the CLI's
   `google_web_search`), or `search-and-fetch` (also URL fetch, `web_fetch`).
   It takes effect on Gemini CLI agents only; Codex and Claude Code agents
-  accept it with no effect. Google runs the search or fetch itself, outside the
-  run's tunnel hosts, and bills grounded queries separately from tokens: the
-  run's budget does not see that charge. URL fetch needs the run's container to
-  resolve public DNS names (no outbound connection is needed); without that the
-  fetch tool fails and the run goes on. Run pods on the Kubernetes launcher
-  have no DNS resolver, so there URL fetch always fails.
+  accept it with no effect. Google runs the search, and normally the fetch,
+  itself, outside the run's tunnel hosts, and bills grounded queries separately
+  from tokens: the run's budget does not see that charge.
+
+  **URL fetch does not work yet on the Kubernetes or Docker launcher.** Before
+  it asks Google to fetch a page, the Gemini CLI looks up the URL's address
+  itself to check that it is not a private address, and it blocks the URL when
+  that lookup fails. Runs on those launchers have no outside name lookup, so
+  every URL is blocked: the fetch tool returns an error, the run goes on, and
+  `search-and-fetch` behaves like `search`. On the Substrate launcher it
+  depends on whether the sandbox resolves public names. A fix is planned.
+
+  When Google's fetch fails or returns nothing, the CLI fetches the URL itself.
+  That fallback needs outbound access from the run, which goes through the
+  [CONNECT tunnel](coding-proxy-tunnel.md) and its allowlist like any other
+  command's traffic.
+
 - `subAgents` (default `true`, shared with Claude Code): the CLI's
   `invoke_agent` sub-agents, its built-in ones and any the repository defines
   in `.gemini/agents`. Every sub-agent and helper call uses the run's model and

@@ -624,7 +624,7 @@ export const profileJsonSchema = {
       type: "string",
       enum: [...GOOGLE_WEB_TOOLS],
       description:
-        "Server-side web tools for this agent's runs. Takes effect on Gemini CLI runs today; Codex and Claude Code accept it with no effect yet. off (default): none. search: Google Search grounding (google_web_search). search-and-fetch: search plus URL fetch (web_fetch; the run's pod must resolve public DNS names). Google runs the search or fetch itself, outside the run's tunnel hosts, and grounded queries are billed by Google separately from tokens: wardby's budget does not see that charge.",
+        "Server-side web tools for this agent's runs. Takes effect on Gemini CLI runs today; Codex and Claude Code accept it with no effect yet. off (default): none. search: Google Search grounding (google_web_search). search-and-fetch: search plus URL fetch (web_fetch). URL fetch does not work yet on the Kubernetes or Docker launcher: the CLI checks each URL's address with a local name lookup, which those runs don't have, so it blocks every URL and search-and-fetch behaves like search there (a fix is planned). Google runs the search, and normally the fetch, itself, outside the run's tunnel hosts; if Google's fetch fails the CLI fetches the URL itself through the run's tunnel and its allowlist. Grounded queries are billed by Google separately from tokens: wardby's budget does not see that charge.",
     },
     subAgents: {
       type: "boolean",
