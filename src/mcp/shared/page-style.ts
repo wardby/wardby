@@ -28,6 +28,10 @@ export const PAGE_STYLE = `
   --red: #e33d37;
   --sky: #75d4ff;
   --shadow: 0 24px 70px rgba(6, 23, 47, 0.12);
+  /* The primary button: its own pair, so its text never matches its fill when --ink flips in dark mode. */
+  --button: #12243c;
+  --button-text: #fffaf0;
+  --button-hover: #15b982;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -37,6 +41,9 @@ export const PAGE_STYLE = `
     --muted: #9fb0c2;
     --line: #263a52;
     --shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+    --button: #43e6b1;
+    --button-text: #06172f;
+    --button-hover: #75efc6;
   }
 }
 * { box-sizing: border-box; }
@@ -108,14 +115,14 @@ button {
   font: inherit;
   font-size: 15px;
   font-weight: 700;
-  color: var(--cream);
-  background: var(--ink);
+  color: var(--button-text);
+  background: var(--button);
   border: none;
   border-radius: 10px;
   cursor: pointer;
   transition: background 140ms ease;
 }
-button:hover { background: var(--mint-deep); }
+button:hover { background: var(--button-hover); }
 button:focus-visible { outline: 3px solid var(--mint-deep); outline-offset: 2px; }
 .actions { display: flex; gap: 10px; margin-top: 4px; }
 .actions button { margin-top: 0; }
