@@ -15,6 +15,40 @@ export type SetRef = { kind: "plan"; planSetId: string } | { kind: "documents"; 
 
 type Tx = Prisma.TransactionClient;
 type SetsDb = Pick<PrismaClient, "documentSet" | "run">;
+type ContextDb = Pick<PrismaClient, "commentThread" | "document" | "run" | "runDocumentGrant">;
+
+/**
+ * The native set a run is working in, which a document the run creates joins (a work set grows as its work goes on):
+ * the set of a document whose comment threads were sent to this run, else of a document granted to this run or a
+ * run above it (a routed run's documents). Only a native set (never a plan), and only one owned by `ownerId`, the
+ * new document's owner. Null when none.
+ */
+export async function contextSetForRun(db: ContextDb, runId: string, ownerId: string): Promise<string | null> {
+  const inSet = async (documentIds: string[]) => {
+    if (documentIds.length === 0) return null;
+    const doc = await db.document.findFirst({
+      where: { id: { in: documentIds }, setId: { not: null }, planSetId: null, ownerId },
+      orderBy: { createdAt: "asc" },
+      select: { setId: true },
+    });
+    return doc?.setId ?? null;
+  };
+  const sent = await db.commentThread.findMany({ where: { sentRunId: runId }, select: { documentId: true } });
+  const fromThreads = await inSet([...new Set(sent.map((t) => t.documentId))]);
+  if (fromThreads) return fromThreads;
+  let id: string | null = runId;
+  for (let i = 0; id && i < 32; i++) {
+    const grants = await db.runDocumentGrant.findMany({ where: { runId: id }, select: { documentId: true } });
+    const found = await inSet(grants.map((g) => g.documentId));
+    if (found) return found;
+    const row: { parentRunId: string | null } | null = await db.run.findUnique({
+      where: { id },
+      select: { parentRunId: true },
+    });
+    id = row?.parentRunId ?? null;
+  }
+  return null;
+}
 
 /**
  * The set id for a native writer's run and set name: created on first use, with the router of the run

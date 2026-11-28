@@ -24,24 +24,6 @@ describe("routerTask", () => {
     expect(text).toContain("You may start only your attached agents. Do nothing if nothing is needed.");
     expect(text).not.toContain("builder");
   });
-  it("names what the document supports and what supports it, on one line each", () => {
-    const text = routerTask({
-      action: "approved",
-      subject: { kind: "document", title: "Loyalty epic" },
-      versions: [4],
-      documents: [{ id: "epic", label: null }],
-      byName: "Ann Lead",
-      note: null,
-      builderStarted: false,
-      supports: { id: "brief", title: "Loyalty\nbrief" },
-      supporting: [
-        { id: "wires", title: "Wireframes" },
-        { id: "spec", title: "API spec" },
-      ],
-    });
-    expect(text).toContain("It supports brief (Loyalty brief).");
-    expect(text).toContain("Supporting it: wires (Wireframes), spec (API spec).");
-  });
   it("says when a plan's builder already started, and leaves out a missing note", () => {
     const text = routerTask({
       action: "approved",

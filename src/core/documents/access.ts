@@ -74,9 +74,9 @@ async function planAccess(db: DocumentDb, doc: AccessDoc, principalId: string): 
 /**
  * What a native agent may do with a document (#625). Never derived from its owner's reach: only the document
  * it is linked to (write; comment inside a plan set), agent grants (capped at comment), and the planners named
- * in its documentTools.plans (comment). Both are live: the link counts only while the document's owner may
- * execute the agent, and a planner only while the agent's owner may execute it. No setting, or a non-native
- * agent, means none; access "read" caps at read.
+ * in its documentTools.plans (comment), and the other documents of a native set it writes in (read). All are live:
+ * the link counts only while the document's owner may execute the agent, and a planner only while the agent's owner
+ * may execute it. No setting, or a non-native agent, means none; access "read" caps at read.
  */
 export async function agentDocumentAccess(
   db: DocumentDb,
@@ -92,13 +92,22 @@ export async function agentDocumentAccess(
   if (!agent || !setting) return "none";
   const full = await db.document.findUnique({
     where: { id: doc.id },
-    select: { agentId: true, ownerId: true, planSet: { select: { agentId: true } } },
+    select: { agentId: true, ownerId: true, setId: true, planSet: { select: { agentId: true } } },
   });
   if (!full) return "none";
   let best: DocumentAccess = "none";
   // The link is good only while the document's owner still holds execute on the agent (assertNativeWriter's rule).
   if (full.agentId === agentId && (await canExecute(db, agent, full.ownerId))) {
     best = full.planSet ? "comment" : "write";
+  }
+  // A native set is one piece of work: the writer of one of its documents reads the others with the same owner,
+  // while that link is good (the owner may still execute the agent).
+  if (best === "none" && full.setId && !full.planSet) {
+    const sibling = await db.document.findFirst({
+      where: { setId: full.setId, agentId, ownerId: full.ownerId, id: { not: doc.id } },
+      select: { id: true },
+    });
+    if (sibling && (await canExecute(db, agent, full.ownerId))) best = "read";
   }
   const grant = await db.resourceGrant.findUnique({
     where: {

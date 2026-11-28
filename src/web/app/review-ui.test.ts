@@ -553,7 +553,7 @@ describe("ReviewPanel: Choose this option", () => {
   });
 });
 
-describe("ReviewPanel: Choose this option in a native option set", () => {
+describe("ReviewPanel: Choose this option in a native set", () => {
   const can = (over: Partial<ReviewPayload["can"]>): ReviewPayload["can"] => ({
     submit: false,
     review: false,
@@ -569,6 +569,7 @@ describe("ReviewPanel: Choose this option in a native option set", () => {
     kind: "document" as const,
     reviewState,
     path: option,
+    option,
     removed: false,
     current,
     pagePath: `/d/${id}`,
@@ -601,8 +602,8 @@ describe("ReviewPanel: Choose this option in a native option set", () => {
       typeof label === "string" ? b.textContent === label : label.test(b.textContent ?? ""),
     );
 
-  it("treats every open member as an alternative, ticks them all, and words the result without a plan", async () => {
-    // Labels in no option family: still alternatives of one another.
+  it("treats labels in no option family as one group of alternatives, ticks them all, and words the result without a plan", async () => {
+    // Labels in no option family: one group ("option-"), alternatives of one another.
     const docs = [opt("a", "go", "in_review", true), opt("b", "no-go"), opt("c", "maybe")];
     const { panel, reviewCall } = mount({ ...payload(1), can: can({ choose: true, review: true }) }, docs);
     expect(panel.textContent).toContain("Pick this option, or give your review.");

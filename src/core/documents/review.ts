@@ -18,6 +18,7 @@
  * transaction, as comment bodies are; events carry ids, states, version numbers and notes only.
  * Errors are codes; nothing here logs.
  */
+import { optionGroup } from "./option-family.js";
 import { Prisma, type PrismaClient } from "#prisma";
 import { atLeast, effectiveAccess, principalGranteeKey } from "../grants.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
@@ -688,11 +689,21 @@ export async function chooseOption(
   await requireDocumentAccess(db, input.documentId, viewer, "comment");
   const rows = await db.document.findMany({
     where: { id: { in: [input.documentId, ...rejectIds] } },
-    select: { id: true, agentId: true, planPath: true, option: true },
+    select: { id: true, agentId: true, planPath: true, option: true, setId: true, planSetId: true },
   });
   const chosenRow = rows.find((r) => r.id === input.documentId);
   if (!chosenRow) throw new Error("document_not_found");
   if (rows.length !== rejectIds.length + 1) throw new Error("document_not_found");
+  // In a native set a choice is within one group of alternatives (option-family.ts): the chosen document and every
+  // rejected one carry option labels of the same group, so nothing else in the set (an epic beside them) is rejected.
+  // (A document outside the set is refused below, as before.)
+  if (chosenRow.setId !== null && chosenRow.planSetId === null) {
+    const group = chosenRow.option === null ? null : optionGroup(chosenRow.option);
+    const sameSet = rows.filter((r) => r.setId === chosenRow.setId);
+    if (group === null || sameSet.some((r) => r.option === null || optionGroup(r.option) !== group)) {
+      throw new Error("document_choice_not_alternative");
+    }
+  }
   const userNote = input.note === undefined || input.note.trim() === "" ? null : input.note.trim();
   const text = choiceNote(chosenRow.option ?? chosenRow.planPath ?? "", userNote);
   // Each rejected document's note is redacted against its own agent's secret values, before the transaction.

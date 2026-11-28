@@ -1,4 +1,5 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
+import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
 import type { ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
 
 export const STATE_LABEL: Record<ReviewState, string> = {
@@ -75,15 +76,8 @@ export function chooseSummary(input: {
     : `${first} Other documents still need approval before the plan can be built.`;
 }
 
-/**
- * The option family a path names, or null: a prefix, a dash, then a one-letter or one-digit variant ending the name or
- * followed by "-", "." or "/" (option-a/, option-b-cards/, design-2.md share "option-" or "design-"). A word after the
- * dash is not a variant, so api-spec.md and api-client.md are not options of one another.
- */
-export function optionFamily(path: string): string | null {
-  const m = /^(.+?-)[a-z0-9](?:[-./]|$)/i.exec(path);
-  return m ? m[1].toLowerCase() : null;
-}
+/** The option family a path names (core/documents/option-family.ts). */
+export { optionFamily };
 
 /**
  * The alternatives among a plan's open documents: those named in one option family (optionFamily) with at least one
@@ -100,15 +94,24 @@ export function planAlternatives<T extends { path: string }>(docs: T[]): T[] {
 }
 
 /**
- * The alternatives a bar groups and picks between: a plan's option sets (optionSets), or, for a native option set,
- * all the given documents as one set ("option-", so Options / Pick an option) when there are two or more.
+ * The alternatives a bar groups and picks between: a plan's option sets (optionSets), or, for a native set, its
+ * documents' option labels grouped by family (optionGroup: "option-" for labels without one, so Options / Pick an
+ * option), each group with two or more.
  */
-export function alternativeSets<T extends { path: string }>(
+export function alternativeSets<T extends { path: string; option?: string }>(
   docs: T[],
   kind: SetKind = "plan",
 ): Array<{ family: string; docs: T[] }> {
   if (kind === "plan") return optionSets(docs);
-  return docs.length >= 2 ? [{ family: "option-", docs }] : [];
+  // A native set: its documents with an option label, grouped by family (wireframes-a, wireframes-b); a group needs
+  // two or more. Documents without one (an epic, its stories) are no one's alternative.
+  const groups = new Map<string, T[]>();
+  for (const d of docs) {
+    if (d.option === undefined) continue;
+    const g = optionGroup(d.option);
+    groups.set(g, [...(groups.get(g) ?? []), d]);
+  }
+  return [...groups].filter(([, list]) => list.length >= 2).map(([family, list]) => ({ family, docs: list }));
 }
 
 /** The plan's option sets (planAlternatives grouped by family), in the order their first document comes. */
@@ -125,8 +128,9 @@ export function optionSets<T extends { path: string }>(docs: T[]): Array<{ famil
 export function optionSetWords(family: string): { title: string; noun: string; pick: string } {
   const noun = family.replace(/-$/, "").toLowerCase();
   if (noun === "option") return { title: "Options", noun, pick: "Pick an option" };
-  const article = /^[aeiou]/.test(noun) ? "an" : "a";
-  return { title: `${noun[0].toUpperCase()}${noun.slice(1)} options`, noun, pick: `Pick ${article} ${noun}` };
+  // A plural name (wireframes-a, wireframes-b) takes no article: "Pick wireframes".
+  const article = /s$/.test(noun) ? "" : /^[aeiou]/.test(noun) ? "an " : "a ";
+  return { title: `${noun[0].toUpperCase()}${noun.slice(1)} options`, noun, pick: `Pick ${article}${noun}` };
 }
 
 /**
@@ -172,22 +176,63 @@ export function chooseCandidates(
     reviewState: string;
     removed: boolean;
     current: boolean;
+    option?: string;
   }>,
   kind: SetKind = "plan",
 ): ChooseCandidate[] {
   const chosen = documents.find((d) => d.current);
   if (!chosen) return [];
-  const options = kind === "options";
+  if (kind === "options") {
+    // A native set: only the chosen document's own group of alternatives, every one ticked; nothing else in the set
+    // (an epic beside the options) can be rejected by a choice.
+    if (chosen.option === undefined) return [];
+    const group = optionGroup(chosen.option);
+    return documents
+      .filter(
+        (d) =>
+          !d.current &&
+          !d.removed &&
+          d.option !== undefined &&
+          optionGroup(d.option) === group &&
+          OPEN_FOR_CHOICE.has(d.reviewState),
+      )
+      .map((d) => ({ id: d.id, title: d.title, path: d.path, reviewState: d.reviewState, ticked: true }));
+  }
   const family = optionFamily(chosen.path);
   return documents
-    .filter((d) => !d.current && !d.removed && (options || d.path !== "plan.md") && OPEN_FOR_CHOICE.has(d.reviewState))
+    .filter((d) => !d.current && !d.removed && d.path !== "plan.md" && OPEN_FOR_CHOICE.has(d.reviewState))
     .map((d) => ({
       id: d.id,
       title: d.title,
       path: d.path,
       reviewState: d.reviewState,
-      ticked: options || (family !== null && optionFamily(d.path) === family),
+      ticked: family !== null && optionFamily(d.path) === family,
     }));
+}
+
+/**
+ * Under Approve in a native set: the set's other documents that are not approved yet (an epic's wireframes still in
+ * draft, say), since approving one document approves only it. The current document's own alternatives are left
+ * out (choosing settles those). Null when every other document is approved, or outside a native set.
+ */
+export function approveAloneNote(
+  documents: Array<{ title: string; reviewState: string; removed: boolean; current: boolean; option?: string }>,
+  kind: SetKind,
+): string | null {
+  if (kind !== "options") return null;
+  const current = documents.find((d) => d.current);
+  const group = current?.option !== undefined ? optionGroup(current.option) : null;
+  const open = documents.filter(
+    (d) =>
+      !d.current &&
+      !d.removed &&
+      d.reviewState !== "approved" &&
+      d.reviewState !== "rejected" &&
+      !(group !== null && d.option !== undefined && optionGroup(d.option) === group),
+  );
+  if (open.length === 0) return null;
+  const named = open.map((d) => `${d.title} (${STATE_LABEL[d.reviewState as ReviewState] ?? d.reviewState})`);
+  return `Not approved yet in this set: ${listOf(named)}. Approving approves only this document.`;
 }
 
 /** Shown on an approved document to anyone who can't reopen it (a guest, or a member without write access). */

@@ -27,6 +27,8 @@ export interface PlanSetPayload {
     path: string;
     removed: boolean;
     current: boolean;
+    /** A native set member's option label: documents with labels of one family are alternatives (option-family.ts). */
+    option?: string;
     /** The current version number (what a choice made from the plan bar approves). */
     versionNumber?: number;
     pagePath: string; // "/d/<id>"; empty for a guest (member routes): the chip has no link

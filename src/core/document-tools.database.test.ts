@@ -458,6 +458,45 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     ).rejects.toThrow("document_reject_not_plan_document");
   });
 
+  it("a document made while working on a set's document joins that set; a writer in the set reads all of it", async () => {
+    const epic = await call("doc_create", { title: "Epic", markdown: "# E", set: "Loyalty" }, "run-ws-1");
+    expect(epic.setId).toBeDefined();
+    // A run granted the epic (a routed run, or one below it) is working on it: what it makes joins the set.
+    await db.runDocumentGrant.create({ data: { runId: "run-ws-2", documentId: epic.id } });
+    const wires = await call("doc_create", { kind: "document", title: "Wireframes", markdown: "# W" }, "run-ws-2");
+    expect(wires.setId).toBe(epic.setId);
+    // Another agent's document in the same set: a writer in the set reads it; an agent with none there does not.
+    const stories = (
+      await createDocument(db, cipher, {
+        ownerId: o.id,
+        title: "Stories",
+        markdown: "# S",
+        agentId: B,
+        setId: epic.setId,
+      })
+    ).id;
+    expect(await call("doc_get", { documentId: stories })).toMatchObject({ id: stories, markdown: "# S" });
+    expect(await callAs(R, "run-r", "doc_get", { documentId: stories })).toMatchObject({ error: "document_not_found" });
+    const listed = (await call("doc_list", {})).documents.map((d: { id: string }) => d.id);
+    expect(listed).toContain(stories);
+    // doc_get shows the set: its name and the other documents, each with its state and page path.
+    const got = await call("doc_get", { documentId: epic.id });
+    expect(got.set.name).toBe("Loyalty");
+    expect(got.set.documents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: wires.id,
+          title: "Wireframes",
+          reviewState: "draft",
+          pagePath: `/d/${wires.id}`,
+        }),
+        expect.objectContaining({ id: stories, title: "Stories" }),
+      ]),
+    );
+    expect(got.set.documents.some((d: { id: string }) => d.id === epic.id)).toBe(false);
+    await db.runDocumentGrant.deleteMany({ where: { runId: "run-ws-2" } });
+  });
+
   it("doc_create stores a set name and option label with the agent's secret values redacted", async () => {
     const out = await call(
       "doc_create",
@@ -515,30 +554,6 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect(home.status).toBe("open");
     expect(home.anchor).toMatchObject({ board: "home" });
     expect(threads.find((t) => t.id === onMenu)).toBeDefined();
-  });
-
-  it("doc_create with supports links the new document; doc_get lists the link both ways; a refused link makes nothing", async () => {
-    await db.document.updateMany({ where: { supportsId: linked }, data: { supportsId: null } });
-    const made = await call(
-      "doc_create",
-      { kind: "document", title: "Wireframes", markdown: "# W", supports: linked },
-      "run-supports",
-    );
-    expect(made.supports).toMatchObject({ id: linked, pagePath: `/d/${linked}` });
-    expect((await call("doc_get", { documentId: linked })).supporting).toEqual([
-      expect.objectContaining({ id: made.id, title: "Wireframes", pagePath: `/d/${made.id}` }),
-    ]);
-    expect((await call("doc_get", { documentId: made.id })).supports).toMatchObject({ id: linked });
-    const before = await db.documentVersion.count({ where: { runId: "run-supports-2" } });
-    // One level: the new document already supports another, so nothing can support it.
-    expect(
-      await call("doc_create", { title: "Deeper", markdown: "x", supports: made.id }, "run-supports-2"),
-    ).toMatchObject({ error: "document_supports_invalid" });
-    expect(
-      await call("doc_create", { title: "Nowhere", markdown: "x", supports: "no-such-document" }, "run-supports-2"),
-    ).toMatchObject({ error: "document_not_found" });
-    expect(await db.documentVersion.count({ where: { runId: "run-supports-2" } })).toBe(before);
-    await db.document.update({ where: { id: made.id }, data: { supportsId: null } });
   });
 
   it("limits new documents per run, including a resumed attempt of the same run", async () => {

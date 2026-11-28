@@ -22,6 +22,7 @@ import {
   OPTION_REJECT_EXPLAIN,
   OPTION_REJECTED_NOTE,
   alternativeSets,
+  approveAloneNote,
   chooseCandidates,
   choiceResult,
   type ChooseCandidate,
@@ -360,6 +361,10 @@ export class ReviewPanel {
     if (c.approve)
       row.append(this.button(c.approve, () => void this.verdict("approve"), choose ? "neutral" : "primary", "approve"));
     if (c.changes) row.append(this.button(c.changes, () => void this.verdict("request_changes"), "neutral", "changes"));
+    // In a native set, say what else in it is still open: approving this approves only this document.
+    const alone = c.approve
+      ? approveAloneNote(this.host.planDocuments?.() ?? [], this.host.planKind?.() ?? "plan")
+      : null;
     // Secondary: what changed since the viewer's last verdict, in History.
     const earlier = myVerdictVersion(r);
     if (c.since && earlier !== null)
@@ -371,6 +376,7 @@ export class ReviewPanel {
         ),
       );
     box.append(row);
+    if (alone) box.append(h("p", { class: "rv-set-note muted" }, alone));
     return box;
   }
 

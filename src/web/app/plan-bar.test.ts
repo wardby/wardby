@@ -304,13 +304,14 @@ describe("several option sets", () => {
   });
 });
 
-describe("a native option set's bar", () => {
+describe("a native set's bar", () => {
   const opt = (id: string, option: string, reviewState = "in_review", removed = false) => ({
     id,
     title: `Title of ${option}`,
     kind: "document" as const,
     reviewState,
     path: option,
+    option,
     removed,
     current: id === "a",
     versionNumber: 2,
@@ -333,7 +334,7 @@ describe("a native option set's bar", () => {
     const host = document.createElement("nav");
     renderPlanBar(host, { ...SET, documents: [...SET.documents, opt("c", "concept-c", "rejected", true)] });
     expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 approved");
-    expect([...host.querySelectorAll(".plan-group-head h3")].map((x) => x.textContent)).toEqual(["Options"]);
+    expect([...host.querySelectorAll(".plan-group-head h3")].map((x) => x.textContent)).toEqual(["Concept options"]);
     expect([...host.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual([
       "concept-a",
       "concept-b",
@@ -346,14 +347,14 @@ describe("a native option set's bar", () => {
     expect(host.querySelector(".plan-count")?.textContent).toBe("landing");
   });
 
-  it("picks between all open options, ticks the others, and says what the choice did", async () => {
+  it("picks between a group's open options, ticks the others, and says what the choice did", async () => {
     const host = document.createElement("nav");
     document.body.replaceChildren(host);
     const chooser = vi.fn(() => Promise.resolve({ review: { state: "approved" } }));
     setPlanBarChooser(host, chooser);
     renderPlanBar(host, SET);
-    button(host, "Pick an option")!.click();
-    expect(host.querySelector(".plan-pick h3")?.textContent).toBe("Which option should be kept?");
+    button(host, "Pick a concept")!.click();
+    expect(host.querySelector(".plan-pick h3")?.textContent).toBe("Which concept should be kept?");
     const radios = [...host.querySelectorAll<HTMLInputElement>('.plan-pick input[type="radio"]')];
     expect(radios.map((r) => r.parentElement!.querySelector("span")!.textContent)).toEqual(["concept-a", "concept-b"]);
     radios[1].checked = true;
@@ -369,5 +370,43 @@ describe("a native option set's bar", () => {
     await vi.waitFor(() => expect(host.querySelector(".plan-result")).not.toBeNull());
     expect(chooser).toHaveBeenCalledWith("b", { action: "choose", versionNumber: 2, reject: ["a"] });
     expect(host.querySelector(".plan-result span")!.textContent).toBe("You chose concept-b. Rejected: concept-a.");
+  });
+
+  it("lists a work set's own documents beside its groups of alternatives", () => {
+    const host = document.createElement("nav");
+    const own = (id: string, title: string, reviewState: string) => ({
+      id,
+      title,
+      kind: "document" as const,
+      reviewState,
+      path: title,
+      removed: false,
+      current: false,
+      versionNumber: 1,
+      pagePath: `/d/${id}`,
+    });
+    renderPlanBar(host, {
+      ...SET,
+      name: "Coffee Shop Loyalty",
+      documents: [
+        own("e", "Epic", "approved"),
+        opt("a", "wireframes-a"),
+        opt("b", "wireframes-b"),
+        own("s", "Stories", "draft"),
+      ],
+    });
+    expect([...host.querySelectorAll(".plan-group-head h3")].map((x) => x.textContent)).toEqual([
+      "Wireframes options",
+      "Other documents",
+    ]);
+    expect([...host.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual([
+      "wireframes-a",
+      "wireframes-b",
+      "Epic",
+      "Stories",
+    ]);
+    // With no alternatives, its documents are just Documents.
+    renderPlanBar(host, { ...SET, documents: [own("e", "Epic", "approved"), own("s", "Stories", "draft")] });
+    expect([...host.querySelectorAll(".plan-group-head h3")].map((x) => x.textContent)).toEqual(["Documents"]);
   });
 });

@@ -11,14 +11,13 @@ export interface RouterTaskInput {
    * The documents the router run may read (its grants), by id for doc_get: a set member's (redacted) option
    * label, null outside a set. doc_list does not list them.
    */
-  documents: { id: string; label: string | null }[];
+  documents: { id: string; label: string | null; title?: string; state?: string }[];
+  /** The native set a document action happened in (its name), when the action is on one document of it. */
+  setName?: string;
   chosen?: { option: string; rejected: string[] };
   byName: string | null;
   note: string | null;
   builderStarted: boolean;
-  /** The document this one supports (supports.ts), and the documents supporting it: stored titles. */
-  supports?: { id: string; title: string };
-  supporting?: { id: string; title: string }[];
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -29,12 +28,12 @@ export function routerTask(input: RouterTaskInput): string {
     input.versions.length === 1 ? `version ${input.versions[0]}` : `versions ${input.versions.join(", ")}`;
   const who = input.byName ? oneLine(input.byName) : "an agent";
   const lines = [`Review action: ${label} on ${oneLine(input.subject.title)} (${versions}).`];
-  const named = input.documents.map((d) => (d.label ? `${d.id} (${oneLine(d.label)})` : d.id));
+  if (input.setName) lines.push(`In the set: ${oneLine(input.setName)}.`);
+  const named = input.documents.map((d) => {
+    const about = [d.label, d.title, d.state?.replace(/_/g, " ")].filter((x): x is string => !!x).map(oneLine);
+    return about.length ? `${d.id} (${about.join(", ")})` : d.id;
+  });
   lines.push(`Documents: ${named.join(", ")}.`);
-  if (input.supports) lines.push(`It supports ${input.supports.id} (${oneLine(input.supports.title)}).`);
-  if (input.supporting?.length) {
-    lines.push(`Supporting it: ${input.supporting.map((d) => `${d.id} (${oneLine(d.title)})`).join(", ")}.`);
-  }
   if (input.chosen) {
     const rejected = input.chosen.rejected.length ? `; ${input.chosen.rejected.join(", ")} were rejected` : "";
     lines.push(`Option "${input.chosen.option}" was chosen${rejected}.`);

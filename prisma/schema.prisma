@@ -2731,11 +2731,6 @@ model Document {
   setId                    String?
   set                      DocumentSet?               @relation(fields: [setId], references: [id], onDelete: SetNull)
   option                   String?
-  /// The document this one supports (a design for an epic, say): one level, set by a writer of this document
-  /// who can read that one (src/core/documents/supports.ts). Deleting either leaves the other.
-  supportsId               String?
-  supports                 Document?                  @relation("DocumentSupports", fields: [supportsId], references: [id], onDelete: SetNull)
-  supporting               Document[]                 @relation("DocumentSupports")
 
   /// One document per plan path in a set. Postgres treats NULLs as distinct, so documents outside a set are unaffected.
   @@unique([planSetId, planPath])
@@ -2744,7 +2739,6 @@ model Document {
   @@index([planSetId])
   @@index([routerAgentId])
   @@index([setId])
-  @@index([supportsId])
 }
 
 /// A planner's plan for one repository and number (docs/private spec §4): its documents are Documents with planSetId.

@@ -1092,33 +1092,6 @@ img.ProseMirror-separator {
 .plan-rail[hidden] {
   display: none;
 }
-/* Related documents on the rail (plan-bar.ts): after the plan, or alone. */
-.plan-rail .related + .related,
-.plan-rail .plan-count ~ .related {
-  margin-top: 0.8rem;
-  padding-top: 0.6rem;
-  border-top: 1px solid var(--border);
-}
-.related-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.2rem 0.35rem;
-}
-.related-form input {
-  min-width: 0;
-}
-.related-form button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  align-self: flex-start;
-}
-.related-error {
-  margin: 0.3rem 0.35rem 0;
-  color: var(--bad);
-  font-size: 0.82rem;
-}
 .plan-count {
   font-weight: 600;
   padding: 0 0.35rem 0.4rem;
@@ -1698,4 +1671,9 @@ button.bubble .icon {
 }
 .collab-selection {
   background: rgba(25, 113, 194, 0.18);
+}
+/* Under Approve in a native set: what else in it is still open (review-model.ts approveAloneNote). */
+.rv-set-note {
+  margin: 0.4rem 0 0;
+  font-size: 0.82rem;
 }

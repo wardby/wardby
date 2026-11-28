@@ -312,7 +312,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
         // concept-a's page: the set bar lists both options by label.
         const a = await open(d.ownerCookie, d.documentId);
-        const barA = a.getByRole("navigation", { name: "Option set" });
+        const barA = a.getByRole("navigation", { name: "Set" });
         await expect.poll(() => barA.locator(".plan-count").textContent()).toBe("landing · 0 of 2 approved");
         expect(await barA.locator(".plan-title").allTextContents()).toEqual(["concept-a", "concept-b"]);
         expect(await barA.locator('[aria-current="page"] .plan-title').textContent()).toBe("concept-a");
@@ -320,7 +320,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
         // concept-b's page: Choose this option, with a note; concept-a is rejected.
         const p = await open(d.ownerCookie, b);
-        const bar = p.getByRole("navigation", { name: "Option set" });
+        const bar = p.getByRole("navigation", { name: "Set" });
         await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("landing · 0 of 2 approved");
         await p.getByRole("tab", { name: "Review" }).click();
         await p.locator(".rv-panel").getByRole("button", { name: "Choose this option" }).click();
@@ -347,6 +347,61 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await p.context().close();
       } finally {
         await server.db.document.deleteMany({ where: { id: b } });
+        await server.db.documentSet.deleteMany({ where: { agentId: writer.id } });
+        await server.db.agent.delete({ where: { id: writer.id } });
+      }
+    }, 90_000);
+
+    it("a work set lists its own documents beside a group of alternatives; Approve says what else is still open", async () => {
+      const d = await server.design({
+        title: "Loyalty epic",
+        kind: "document",
+        markdown: "# E\n\nx\n",
+        access: "owner",
+      });
+      const ownerId = d.principalIds.owner;
+      const make = async (title: string) =>
+        (await createDocument(server.db, TEST_CIPHER, { ownerId, title, markdown: `# ${title}\n\ny\n` })).id;
+      const cards = await make("Cards");
+      const list = await make("List");
+      const writer = await server.db.agent.create({
+        data: { name: `work-${cards}`, systemPrompt: "p", model: "m", budgetUsd: 1, ownerId },
+      });
+      try {
+        const set = await server.db.documentSet.create({
+          data: { agentId: writer.id, ownerId, name: "Coffee Shop Loyalty", createdByRunId: `run-${cards}` },
+        });
+        for (const [id, option] of [
+          [d.documentId, null],
+          [cards, "wireframes-a"],
+          [list, "wireframes-b"],
+        ] as const) {
+          await server.db.document.update({ where: { id }, data: { setId: set.id, option } });
+        }
+        await submitForReview(server.db, TEST_CIPHER, {
+          documentId: d.documentId,
+          viewer: owner(d.principalIds),
+          reviewers: [ownerId],
+        });
+        const p = await open(d.ownerCookie, d.documentId);
+        const bar = p.getByRole("navigation", { name: "Set" });
+        await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("Coffee Shop Loyalty · 0 of 3 approved");
+        expect(await bar.locator(".plan-group-head h3").allTextContents()).toEqual([
+          "Wireframes options",
+          "Other documents",
+        ]);
+        expect(await bar.getByRole("button", { name: "Pick wireframes" }).count()).toBe(0); // drafts: not open yet
+        await p.getByRole("tab", { name: "Review" }).click();
+        const panel = p.locator(".rv-panel");
+        await expect
+          .poll(() => panel.locator(".rv-set-note").textContent())
+          .toBe("Not approved yet in this set: Cards (Draft) and List (Draft). Approving approves only this document.");
+        // The epic is no one's alternative: no Choose.
+        expect(await panel.getByRole("button", { name: "Choose this option" }).count()).toBe(0);
+        await p.context().close();
+      } finally {
+        await server.db.document.deleteMany({ where: { id: { in: [cards, list] } } });
+        await server.db.document.update({ where: { id: d.documentId }, data: { setId: null } });
         await server.db.documentSet.deleteMany({ where: { agentId: writer.id } });
         await server.db.agent.delete({ where: { id: writer.id } });
       }
@@ -1196,37 +1251,6 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await local.click({ modifiers: [mod] });
       await expect.poll(() => new URL(page.url()).pathname).toBe("/d/elsewhere");
       await context.close();
-    }, 90_000);
-
-    it("Related links a document to the one it supports; each page's rail shows the other", async () => {
-      const d = await server.design({ title: "Wireframes", kind: "document", markdown: "# W\n", access: "owner" });
-      const epic = await createDocument(server.db, TEST_CIPHER, {
-        ownerId: d.principalIds.owner,
-        title: "Loyalty epic",
-        markdown: "# E\n",
-      });
-      const page = await open(d.ownerCookie, d.documentId);
-      const rail = page.locator("nav.plan-rail");
-      expect(await rail.isVisible()).toBe(false);
-      await page.locator(".topbar").getByRole("button", { name: "Related" }).click();
-      await expect.poll(() => rail.isVisible()).toBe(true);
-      await page.getByRole("textbox", { name: "Document this one supports" }).fill(`${server.origin}/d/${epic.id}`);
-      await rail.getByRole("button", { name: "Link" }).click();
-      await expect.poll(() => rail.locator(".related .plan-title").allTextContents()).toEqual(["Loyalty epic"]);
-      expect(await rail.locator(".related h3").allTextContents()).toEqual(["Supports"]);
-
-      // The epic's page lists the wireframes as supporting it, and they open from there.
-      await page.goto(`${server.origin}/d/${epic.id}`);
-      await expect
-        .poll(() => rail.locator(".related h3").allTextContents(), { timeout: 20_000 })
-        .toEqual(["Supporting"]);
-      await rail.locator(".related a.plan-chip", { hasText: "Wireframes" }).click();
-      await expect.poll(() => new URL(page.url()).pathname).toBe(`/d/${d.documentId}`);
-      // Remove clears it; the rail goes away with nothing left to show.
-      await expect.poll(() => rail.locator(".related h3").allTextContents(), { timeout: 20_000 }).toEqual(["Supports"]);
-      await rail.getByRole("button", { name: "Remove" }).click();
-      await expect.poll(() => rail.locator(".related h3").count()).toBe(0);
-      await page.context().close();
     }, 90_000);
 
     it("when the clipboard refuses, Share shows the link in a read-only box with Copy", async () => {

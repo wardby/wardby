@@ -61,10 +61,10 @@ A named reviewer can also request changes on a document every reviewer approved:
 
 ## Reject
 
-A document of a set, a [plan](plan-documents.md) or an option set made by a native agent (`doc_create` with `set` and `option`), can be **rejected** instead of approved, for example a design option nobody chose. The owner, the final approver or a named member reviewer chooses **Reject** in the Review tab (or calls `reject_document`) and gives a note, such as "Option B was chosen". The document becomes Rejected:
+A document of a set, a [plan](plan-documents.md) or a set made by a native agent (`doc_create` with `set`), can be **rejected** instead of approved, for example a design option nobody chose. The owner, the final approver or a named member reviewer chooses **Reject** in the Review tab (or calls `reject_document`) and gives a note, such as "Option B was chosen". The document becomes Rejected:
 
 - It is read-only, like an approved document. Comments stay open.
-- It leaves the set: it no longer counts toward the set's approval, and a plan's builder never gets it. The rail still lists it, struck through, as "Rejected", under **Out of the plan** (**Out of the set** for an option set).
+- It leaves the set: it no longer counts toward the set's approval, and a plan's builder never gets it. The rail still lists it, struck through, as "Rejected", under **Out of the plan** (**Out of the set** for a native agent's set).
 - Rejecting the last document the set was waiting for approves the set, the same as an approval does (for a plan with `onApproved: "build"`, ticket 1 starts).
 - A later planner run does not change a plan's rejected document or bring it back.
 
@@ -74,11 +74,17 @@ When a plan offers alternatives, such as `option-a/`, `option-b/` and `option-c/
 
 You can also start from the plan: each set of options in the plan rail has its own **Pick** button (**Pick an option**, or **Pick a layout** for `layout-a/`, `layout-b/`). It asks "Which layout should be built?", lists that set's alternatives (the planner names them `<set>-<letter>-<slug>`; shared parts such as `screens/` are not offered, and other sets are untouched), and then shows the same step for the one you pick. After confirming, the rail says what was rejected and what the plan still waits for. Each set's button is shown while at least two of its alternatives are still open.
 
-An option set made by a native agent (`doc_create` with `set` and `option`) works the same way on each option's page. The rail is titled by the set's name, such as "landing · 1 of 2 approved", and lists each option by its label (`concept-a`, `concept-b`). Every open option is an alternative to the others whatever its label, so **Choose this option** ticks all the others, and the rail's **Pick an option** asks "Which option should be kept?". There is nothing to build: after a choice the page says, for example, "You chose concept-b. Rejected: concept-a.", plus what still waits for approval. A rejected option is listed under **Out of the set**.
+### Sets made by native agents
+
+A native agent's documents can form a **set**: one piece of work, such as a concept, its epic, wireframes and stories. An agent starts one with `doc_create` `set` (a name), and anything it or another agent makes while working on a document of the set joins it (see [Documents from native agents](native-agent-documents.md)). Each document of the set is reviewed on its own: approving the epic approves only the epic.
+
+Inside a set, documents with option labels of one family (`wireframes-a`, `wireframes-b`; labels with no family, such as `go` and `stop`, are one group) are **alternatives** to choose between, as a plan's options are. Every page of the set shows the same rail, titled by the set's name ("Coffee Shop Loyalty · 2 of 5 approved"): each group of alternatives with its own **Pick** button (**Pick wireframes**, asking "Which wireframes should be kept?"), and the set's other documents under **Documents**. **Choose this option** on an alternative's Review tab rejects only the other alternatives of its group, never the set's other documents ([`document_choice_not_alternative`](errors/document-choice-not-alternative.md) otherwise). There is nothing to build: after a choice the page says, for example, "You chose wireframes-b. Rejected: wireframes-a.", plus what still waits for approval. A rejected alternative is listed under **Out of the set**.
+
+When you can approve a document of a set while others in it are not approved yet, the Review tab says so under **Approve**, for example "Not approved yet in this set: Wireframes (Draft). Approving approves only this document."
 
 The top bar shows the review status beside the title; clicking it opens the Review tab. The Review tab starts with what to do next (give your review, or on a plan option choose it), then the plan and management actions you may use. Choose, Reject, Force approve, editing reviewers, Reopen and Archive each ask you to confirm first, so no single click reopens, rejects or archives anything. After a choice, the page says what it rejected and what the plan still waits for.
 
-A writer reopens a rejected document for review to bring it back into its set: like reopening an approved one, it starts a new version and every reviewer gives their verdict again. A plan's own `plan.md`, and a document that is not part of a plan or an option set, cannot be rejected ([`document_reject_not_plan_document`](errors/document-reject-not-plan-document.md)).
+A writer reopens a rejected document for review to bring it back into its set: like reopening an approved one, it starts a new version and every reviewer gives their verdict again. A plan's own `plan.md`, and a document that is not part of a plan or a set, cannot be rejected ([`document_reject_not_plan_document`](errors/document-reject-not-plan-document.md)).
 
 ## The lock
 

@@ -15,6 +15,7 @@ import {
   isLockedState,
   STATE_LABEL,
   alternativeSets,
+  approveAloneNote,
   choiceResult,
   chooseCandidates,
   optionFamily,
@@ -322,33 +323,62 @@ describe("option sets", () => {
   });
 });
 
-describe("native option sets", () => {
-  const d = (id: string, path: string, current = false, reviewState = "in_review") => ({
+describe("native sets", () => {
+  const d = (id: string, path: string, current = false, reviewState = "in_review", option: string | null = path) => ({
     id,
     title: `Title ${path}`,
     path,
     reviewState,
     removed: false,
     current,
+    ...(option === null ? {} : { option }),
   });
 
-  it("are one set of alternatives whatever the labels, from two members", () => {
-    const docs = [{ path: "concept-a" }, { path: "go" }, { path: "plan.md" }];
-    expect(alternativeSets(docs, "options")).toEqual([{ family: "option-", docs }]);
-    expect(alternativeSets([{ path: "concept-a" }], "options")).toEqual([]);
-    // A plan still groups by option family.
-    expect(alternativeSets(docs)).toEqual([]);
+  it("group documents with option labels by family; labels without one are one group; the rest are no one's alternatives", () => {
+    const wa = { path: "wireframes-a", option: "wireframes-a" };
+    const wb = { path: "wireframes-b", option: "wireframes-b" };
+    const go = { path: "go", option: "go" };
+    const stop = { path: "stop", option: "stop" };
+    const epic = { path: "Epic" };
+    expect(alternativeSets([epic, wa, go, wb, stop], "options")).toEqual([
+      { family: "wireframes-", docs: [wa, wb] },
+      { family: "option-", docs: [go, stop] },
+    ]);
+    // One alternative left (the others rejected) is a choice already made.
+    expect(alternativeSets([epic, wa], "options")).toEqual([]);
+    // A plan still groups by path family.
+    expect(alternativeSets([{ path: "concept-a" }, { path: "go" }])).toEqual([]);
   });
 
-  it("tick every other open member to reject, plan.md or not", () => {
+  it("tick only the chosen document's own alternatives to reject", () => {
     const ticks = chooseCandidates(
-      [d("a", "concept-a", true), d("b", "go"), d("p", "plan.md"), d("x", "old", false, "draft")],
+      [
+        d("a", "concept-a", true),
+        d("b", "concept-b"),
+        d("x", "concept-c", false, "draft"),
+        d("w", "wireframes-a"),
+        d("e", "Epic", false, "in_review", null),
+      ],
       "options",
     ).map((c) => [c.path, c.ticked]);
-    expect(ticks).toEqual([
-      ["go", true],
-      ["plan.md", true],
-    ]);
+    expect(ticks).toEqual([["concept-b", true]]);
+    // A document with no label chooses nothing.
+    expect(chooseCandidates([d("e", "Epic", true, "in_review", null), d("b", "concept-b")], "options")).toEqual([]);
+  });
+
+  it("say under Approve what else in the set is not approved yet, leaving out the current document's alternatives", () => {
+    const docs = [
+      d("e", "Epic", true, "in_review", null),
+      d("w", "Wireframes", false, "draft", null),
+      d("s", "Stories", false, "approved", null),
+      d("a", "concept-a", false, "rejected"),
+    ];
+    expect(approveAloneNote(docs, "options")).toBe(
+      "Not approved yet in this set: Title Wireframes (Draft). Approving approves only this document.",
+    );
+    expect(approveAloneNote(docs, "plan")).toBeNull();
+    const choosing = [d("a", "concept-a", true), d("b", "concept-b")];
+    expect(approveAloneNote(choosing, "options")).toBeNull();
   });
 
   it("say what the choice did without a plan to build", () => {

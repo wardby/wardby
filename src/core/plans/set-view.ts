@@ -15,6 +15,8 @@ export interface PlanSetDocumentView {
   reviewState: string;
   versionNumber: number;
   removed: boolean;
+  /** A native set member's option label (its group of alternatives); absent when it has none, and in plans. */
+  option?: string;
 }
 
 export async function readablePlanSet(
@@ -100,6 +102,7 @@ async function readableMembers(
     reviewState: string;
     removedFromPlan: boolean;
     currentVersion: { number: number } | null;
+    option?: string | null;
   }>,
   viewer: Viewer,
 ): Promise<PlanSetDocumentView[]> {
@@ -114,6 +117,7 @@ async function readableMembers(
       reviewState: d.reviewState,
       versionNumber: d.currentVersion?.number ?? 0,
       removed: d.removedFromPlan,
+      ...(d.option ? { option: d.option } : {}),
     });
   }
   return documents;

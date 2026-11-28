@@ -43,12 +43,10 @@ import {
   planBarHost,
   planDocumentsOf,
   planKindOf,
-  openRelated,
   renderPlanBar,
   requestedTab,
   setPlanBarChooser,
   setPlanBarTab,
-  setRelated,
 } from "./plan-bar.js";
 import { ReviewPanel } from "./review-ui.js";
 import { unresolvedLinksText } from "../../core/plans/page-payload.js";
@@ -200,19 +198,6 @@ function mount(
   );
   commentBtn.addEventListener("mousedown", (e) => e.preventDefault());
   const toolbar = h("div", { class: "toolbar", role: "toolbar", aria: { label: "Formatting" }, hidden: !canWrite });
-  // Related: the documents this one supports and is supported by, on the rail (plan-bar.ts); a writer opens it here.
-  const linkSupports = async (id: string | null) => (await api.setSupports(id)).related;
-  const relatedBtn = h(
-    "button",
-    {
-      type: "button",
-      hidden: true,
-      title: "Link this document to the one it supports",
-      onClick: () => openRelated(planBar),
-    },
-    icon("link"),
-    "Related",
-  );
   clear(root);
   append(
     root,
@@ -234,7 +219,7 @@ function mount(
         ),
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
-        h("div", { class: "group page-actions" }, exportPdfBtn, relatedBtn, share.el, commentBtn),
+        h("div", { class: "group page-actions" }, exportPdfBtn, share.el, commentBtn),
         exportNote,
         saveState,
         liveNote,
@@ -257,8 +242,6 @@ function mount(
   let planTargets = planLinkTargets(payload.planLinks);
   const renderPlan = (p: DocumentPayload) => {
     renderPlanBar(planBar, p.planSet);
-    setRelated(planBar, p.related, linkSupports);
-    relatedBtn.hidden = p.related?.canLink !== true;
     planTargets = planLinkTargets(p.planLinks);
     clear(planWarnings);
     // An option set has no links (api.ts), so never a plan's warning.

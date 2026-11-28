@@ -634,46 +634,6 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     expect(got.json).toMatchObject({ repository: "acme/docs", path: "docs/a.md" });
   });
 
-  it("link_document supports: a writer sets it alone; get_document lists the link both ways, without titles", async () => {
-    const mine = await connect(owner);
-    const epic = (await mine("create_document", { title: "Epic", markdown: "# E" })).json.documentId as string;
-    const wires = (await mine("create_document", { title: "Wireframes", markdown: "# W" })).json.documentId as string;
-    // `other` may write the wireframes and read the epic, but owns neither.
-    for (const [id, level] of [
-      [wires, "write"],
-      [epic, "read"],
-    ] as const) {
-      await db.resourceGrant.create({
-        data: {
-          resourceType: "document",
-          resourceId: id,
-          granteeKind: "principal",
-          granteePrincipalId: other.id,
-          granteeKey: `principal:${other.id}`,
-          level,
-        },
-      });
-    }
-    const theirs = await connect(other);
-    const set = await theirs("link_document", { documentId: wires, supports: epic });
-    expect(set.isError).toBe(false);
-    expect(set.json).toMatchObject({ documentId: wires, supports: epic });
-    // Anything beyond supports is still the owner's.
-    expect((await theirs("link_document", { documentId: wires, supports: epic, unlink: true })).isError).toBe(true);
-    const got = await mine("get_document", { documentId: epic });
-    expect(got.json.supporting).toEqual([expect.objectContaining({ documentId: wires, kind: "document" })]);
-    expect(JSON.stringify(got.json.supporting)).not.toContain("Wireframes");
-    expect((await mine("get_document", { documentId: wires })).json.supports).toMatchObject({ documentId: epic });
-    // One level, and never itself.
-    expect((await mine("link_document", { documentId: epic, supports: wires })).text).toMatch(
-      /document_supports_invalid/,
-    );
-    expect((await theirs("link_document", { documentId: wires, supports: null })).json).toMatchObject({
-      supports: null,
-    });
-    expect((await mine("get_document", { documentId: epic })).json).not.toHaveProperty("supporting");
-  });
-
   it("links a coding agent only for its owner, or a grantee when the owner allows others' task text", async () => {
     const base = { title: "G", markdown: "x", repository: "acme/docs", path: "docs/g.md", agentId: profiledAgentId };
     await db.resourceGrant.create({

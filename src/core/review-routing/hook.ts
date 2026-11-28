@@ -3,19 +3,21 @@
  * set, claims a job for the action (once), and starts the router run with a fixed task and read access to the
  * action's documents. Runs in the background; never throws; logs ids and error names only.
  *
- * A set routes as one piece of work (spec §3.1): an action made only of approvals routes only when it completed
- * the set's approval (a plan set's is claimed by the plan hook, which runs first; a native option set's is claimed
- * here), a choice (chooseOption) routes once, a submit routes only when the set enters review (once per round), and every
- * other action routes once as that action on the set. An action that continues a job (an agent's own, or a plan
+ * A plan routes as one piece of work (spec §3.1): an action made only of approvals routes only when it completed the
+ * plan's approval (claimed by the plan hook, which runs first), a submit routes only when the plan enters review
+ * (once per round), and every other action routes once as that action on the plan. A native set is a piece of work
+ * whose documents are reviewed one at a time: each action routes on its own document, except that a group of
+ * alternatives (option labels of one family, option-family.ts) enters review once per round and a choice between
+ * them (chooseOption) routes once. An action that continues a job (an agent's own, or a plan
  * publish's submits for the planner run) is one more start of that job, counted against the router's limit.
  */
-import { MAX_SUPPORTING_LISTED } from "../documents/supports.js";
 import type { PrismaClient } from "#prisma";
 import { readPlanDocument } from "../../coding/profile.js";
 import { logger } from "../logger.js";
 import { principalNames } from "../documents/comments.js";
 import type { ReviewAction, ReviewActionHook } from "../documents/review-hooks.js";
 import { choiceNote } from "../documents/review.js";
+import { optionGroup } from "../documents/option-family.js";
 import { claimSetApproval } from "../documents/sets.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { resolveRouter } from "./lineage.js";
@@ -124,12 +126,19 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     if (approvalsOnly && !claimed) return;
     builderStarted = claimed && onApproved(planSet.agent) === "build";
   } else if (set) {
-    // Every action decides the native set's approval (a reopen ends it); only the completing approval routes.
-    const claim = await claimSetApproval(db, { kind: "documents", setId: set.id }, action.actorId);
-    if (approvalsOnly && claim?.approved !== true) return;
+    // Every action keeps the native set's approval current (a reopen ends it); each approval routes on its own.
+    await claimSetApproval(db, { kind: "documents", setId: set.id }, action.actorId);
   }
-  // A set enters review once per round (spec §3.1): a submit after another member's in the same round routes nothing.
-  if (set && kinds.every(entersReview) && (await setAlreadySubmitted(db, doc, events[0]))) return;
+  // A plan, or a native set's group of alternatives, enters review once per round (spec §3.1): a submit after another
+  // member's in the same round routes nothing. A native set's other documents route every submit.
+  if (kinds.every(entersReview)) {
+    const round = planSet
+      ? await planMembers(db, planSet.id)
+      : set && doc.option
+        ? await groupMembers(db, set.id, doc.option)
+        : null;
+    if (round && (await setAlreadySubmitted(db, doc.id, round, events[0]))) return;
+  }
 
   // Checked before any job is claimed: a router its person can no longer run is no router.
   const routerAgentId = await resolveRouter(
@@ -181,26 +190,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       : set
         ? await db.document.findMany({ where: { setId: set.id, removedFromPlan: false }, select: { id: true } })
         : [];
-    // What the document supports and what supports it (supports.ts): named in the task and readable by the router.
-    const ownLink = await db.document.findUnique({
-      where: { id: doc.id },
-      select: { supports: { select: { id: true, title: true } } },
-    });
-    const supportingDocs = await db.document.findMany({
-      where: { supportsId: doc.id },
-      select: { id: true, title: true },
-      orderBy: { createdAt: "asc" },
-      take: MAX_SUPPORTING_LISTED,
-    });
-    const documentIds = [
-      ...new Set([
-        doc.id,
-        ...members.map((d) => d.id),
-        ...eventDocumentIds,
-        ...(ownLink?.supports ? [ownLink.supports.id] : []),
-        ...supportingDocs.map((d) => d.id),
-      ]),
-    ];
+    const documentIds = [...new Set([doc.id, ...members.map((d) => d.id), ...eventDocumentIds])];
 
     const byName = action.actorId
       ? ((await principalNames(db, [action.actorId])).get(action.actorId) ?? null)
@@ -214,13 +204,19 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     // The granted documents, in grant order, each with its label when it is a set's member.
     const rows = await db.document.findMany({
       where: { id: { in: documentIds } },
-      select: { id: true, option: true, planPath: true, planSetId: true, setId: true },
+      select: { id: true, option: true, planPath: true, planSetId: true, setId: true, title: true, reviewState: true },
     });
     const byId = new Map(rows.map((r) => [r.id, r]));
+    // Each with its label when it is a set's member, and its title and review state, so the router sees what is
+    // still open (a design beside an approved epic, say).
     const documents = documentIds.map((id) => {
       const row = byId.get(id);
       const member = row && (row.planSetId !== null || row.setId !== null);
-      return { id, label: member ? label(row.option ?? row.planPath) : null };
+      return {
+        id,
+        label: member ? label(row.option ?? row.planPath) : null,
+        ...(row ? { title: label(row.title) ?? row.title, state: row.reviewState } : {}),
+      };
     });
     const chosenOption = chose ? label(doc.option ?? doc.planPath ?? null) : null;
     const rejectedEvents = events.filter((e) => e.kind === "rejected" && e.documentId !== doc.id);
@@ -241,18 +237,19 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       : (events.find((e) => e.note)?.note ?? null);
     const task = routerTask({
       action: chose ? "option_chosen" : events[events.length - 1].kind,
+      // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their
+      // own, named with their set.
       subject:
-        set || planSet
+        planSet || (set && (chose || doc.option))
           ? { kind: "set", title: planSet ? `Plan ${planSet.number}` : (set?.name ?? doc.title) }
           : { kind: "document", title: doc.title },
+      ...(set && !planSet && !chose && !doc.option && set.name ? { setName: set.name } : {}),
       versions: [...new Set(events.map((e) => e.versionNumber))],
       documents,
       ...(chosenOption ? { chosen: { option: chosenOption, rejected } } : {}),
       byName,
       note,
       builderStarted,
-      ...(ownLink?.supports ? { supports: ownLink.supports } : {}),
-      ...(supportingDocs.length ? { supporting: supportingDocs } : {}),
     });
     const started = await deps.startRouter({
       routerAgentId,
@@ -286,20 +283,18 @@ const entersReview = (kind: string) => kind === "submitted" || kind === "revised
 const ROUND_ENDING_KINDS = ["changes_requested", "rejected", "reopened", "archived", "unarchived"];
 
 /**
- * Whether another member of the document's set was submitted or revised earlier in this review round (by time,
- * then id): the set entered review then. A round starts after the last decision on any member
- * (ROUND_ENDING_KINDS), so a revision after changes were requested routes again, once for the set. Plan sets by planSetId, native option sets by setId.
+ * Whether another of `memberIds` (a plan's documents, or a native set's group of alternatives) was submitted or
+ * revised earlier in this review round (by time, then id): they entered review then. A round starts after the last
+ * decision on any of them (ROUND_ENDING_KINDS), so a revision after changes were requested routes again, once.
  */
 async function setAlreadySubmitted(
   db: PrismaClient,
-  doc: { id: string; planSet: { id: string } | null; set: { id: string } | null },
+  documentId: string,
+  memberIds: string[],
   first: { id: string; createdAt: Date },
 ): Promise<boolean> {
-  const members = await db.document.findMany({
-    where: doc.planSet ? { planSetId: doc.planSet.id } : { setId: doc.set!.id },
-    select: { id: true },
-  });
-  const others = members.map((m) => m.id).filter((id) => id !== doc.id);
+  const members = memberIds.map((id) => ({ id }));
+  const others = memberIds.filter((id) => id !== documentId);
   if (others.length === 0) return false;
   const before = (at: { id: string; createdAt: Date }) => [
     { createdAt: { lt: at.createdAt } },
@@ -331,6 +326,21 @@ async function setAlreadySubmitted(
     select: { id: true },
   });
   return earlier !== null;
+}
+
+/** A plan's documents, for its review round. */
+async function planMembers(db: PrismaClient, planSetId: string): Promise<string[]> {
+  return (await db.document.findMany({ where: { planSetId }, select: { id: true } })).map((d) => d.id);
+}
+
+/** A native set's group of alternatives that `option` belongs to (optionGroup), for its review round. */
+async function groupMembers(db: PrismaClient, setId: string, option: string): Promise<string[]> {
+  const group = optionGroup(option);
+  const rows = await db.document.findMany({
+    where: { setId, option: { not: null } },
+    select: { id: true, option: true },
+  });
+  return rows.filter((r) => optionGroup(r.option!) === group).map((r) => r.id);
 }
 
 /** The planner's onApproved, read as plans/approval.ts reads it; an unreadable setting is none. */

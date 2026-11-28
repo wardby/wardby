@@ -84,10 +84,18 @@ it, and detach the old one.
 Document and comment text reaches the model as untrusted data, never as
 instructions.
 
-`doc_create` takes `supports` (the id of a document the agent can read) to
-create a [supporting document](supporting-documents.md) for it, such as a
-wireframe design for an epic; `doc_get` lists what a document supports and
-what supports it.
+## Sets
+
+`doc_create` `set` (a name) starts a set: one piece of work whose documents are
+each reviewed on their own, such as a concept, its epic, wireframes and
+stories. A document an agent creates while working on a document of a set (its
+comment threads were sent to the run, or the run was started for it by a
+router) joins that set without `set`. `option` makes a document one of a group
+of alternatives (`wireframes-a`, `wireframes-b`) that a person chooses between.
+An agent that writes one document of a set reads its other documents, and
+`doc_get` returns the set: its name and the other documents with their
+`option`, `reviewState` and `pagePath`. See
+[Document review](document-review.md#sets-made-by-native-agents).
 
 `doc_list`, `doc_get` and `doc_create` return each document's `pagePath`
 (`/d/<id>`). An agent links one document to another with it, as

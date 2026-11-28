@@ -89,23 +89,6 @@ does **Open** on the card shown when the cursor is in a link. Wardby pages
 open in the same tab and other sites in a new tab; links with other schemes
 open nothing.
 
-## Supporting documents
-
-A document or design can support one other document, such as wireframes for
-an epic: `Document.supportsId`. Each keeps its own versions and review; the
-link shows both on each other's page (the **Related** section of the left
-rail, members only, listing only what the viewer can read), returns them from
-`get_document` (`supports`, `supporting`) and a native agent's `doc_get`, and
-names them in a router's task, which may read them.
-
-- Set it with `link_document` `supports` (an id, or `null` to clear; alone it
-  needs only write on the document and read on the target), a native agent's
-  `doc_create` `supports`, or **Related** on the page.
-- One level only: not itself, not a document that supports another, and not
-  while others support this one (`document_supports_invalid`).
-- A linked document with no router of its own takes the router of the
-  document it supports (or that document's set's).
-
 ## Access
 
 Documents are a `grant_access` resource type (`resourceType: "document"`).
@@ -794,27 +777,42 @@ their own (`link_document` refuses `routerAgentId` for them).
 **Which actions.** Every review action: submitted, revised (the first version
 published after changes were requested), approved (and force approved), option
 chosen, changes requested, rejected, reopened, archived, unarchived and
-reviewers changed. In a set, the set entering review once per round: its first
-submit or revision routes, a later member's in the same round routes nothing,
-and a published plan's documents enter review together. A round ends when a
-member gets changes requested, is rejected, reopened, archived or unarchived
-(an approval ends none). Then the approval that completes the set, a choice (once,
-not once per document) and each other action once. A plan approval routes only
-for the action that completed it, and an approval completed without a review
-action (for example removing the last waiting document) does not route. Each action routes once; a failure to
-start the router never fails or undoes the person's action.
+reviewers changed. A plan routes as one piece of work: it enters review once
+per round (its first submit or revision routes, a later document's in the same
+round routes nothing, and a published plan's documents enter review together;
+a round ends when a document gets changes requested, is rejected, reopened,
+archived or unarchived, not on an approval), then the approval that completes
+the plan, a choice (once, not once per document) and each other action once. A
+plan approval routes only for the action that completed it, and an approval
+completed without a review action (for example removing the last waiting
+document) does not route. A native agent's set routes each of its documents'
+actions on their own, except that a group of alternatives enters review once
+per round and a choice between them routes once (below). Each action routes
+once; a failure to start the router never fails or undoes the person's action.
 
-**Option sets.** A native writer can put documents in an option set with
-`doc_create` `set` (a name) and `option` (a label). A person picks one with
-**Choose this option** (or `choose_plan_option`); the choice is one action for
-the router. Each option's page shows the set in the same rail as a plan,
-titled by the set's name ("landing · 1 of 2 approved") with one row per option
-by its label, and the same **Choose this option** and **Pick an option** steps.
-In an option set every open option is an alternative to the others, whatever
-its label, so all the others start ticked to reject; there is no `plan.md`,
-no plan links and nothing to build, so the result says only what was rejected
-and what still waits for approval. A share-link guest sees only the option
-their link opens, with no count.
+**Sets made by native agents.** A native writer starts a set with
+`doc_create` `set` (a name): one piece of work, such as a concept, its epic,
+wireframes and stories. A document an agent creates while working on a
+document of a native set joins that set: one whose comment threads were sent
+to the run, or one granted to the run or a run above it (a routed run's
+documents). Each document is reviewed and routed on its own, named with its
+set; the router's task lists the set's documents with their titles and review
+states, and the router and the agents it starts can read them all. A writer of
+one document of a set reads the set's other documents with the same owner, and
+`doc_get` returns the set (`set.name`, `set.documents`).
+
+Documents with `option` labels of one family (`wireframes-a`,
+`wireframes-b`; labels with no family, such as `go`, are one group) are
+alternatives: a group enters review once per round, a person picks one with
+**Choose this option** (or `choose_plan_option`), which rejects only the other
+alternatives of its group (`document_choice_not_alternative` for anything
+else), and the choice is one action for the router. Every page of the set
+shows the same rail as a plan, titled by the set's name ("Coffee Shop Loyalty ·
+2 of 5 approved"), with each group and its **Pick** step and the other
+documents under **Documents**. There is no `plan.md`, no plan links and nothing
+to build. Under **Approve**, the Review tab lists the set's documents that are
+not approved yet. A share-link guest sees only the document their link opens,
+with no count.
 
 **The note.** `submit_for_review`, an approval, a choice and a request for
 changes take an optional `note` (up to the review-note limit). It reaches the
@@ -822,8 +820,8 @@ router labelled as that person's, with secret values removed as for any review
 note.
 
 **The router's task.** Fixed text written by Wardby: the action, the documents
-by id (and option labels), who acted, the note, and "The builder for this plan
-was already started." when the plan's `onApproved` is `build`. It carries no
+by id (with option labels, titles and review states), the set a document is
+in, who acted, the note, and "The builder for this plan was already started." when the plan's `onApproved` is `build`. It carries no
 document content. The router and the agents it starts read those documents by id
 with `doc_get` for the length of their run; the documents do not appear in
 `doc_list`. A native agent it starts needs `documentTools` when the router was

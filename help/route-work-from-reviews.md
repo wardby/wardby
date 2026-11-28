@@ -52,13 +52,15 @@ The router is checked again when each action happens: it must still be `router: 
 
 Every review action: submitted, revised (the first version published after changes were requested, by a writer, a person or a republished plan), approved (and force approved), option chosen, changes requested, rejected, reopened, archived, unarchived and reviewers changed. The router decides when nothing is needed.
 
-Documents in a set (a plan set, or an option set made with `doc_create` `set` and `option`) route as one piece of work: the set entering review once per round (its first submit or revision; a later member's in the same round routes nothing, and a published plan's documents enter review together; a round ends when a member gets changes requested, is rejected, reopened, archived or unarchived, not on an approval), the approval that completes the set, a choice (once, not once per document), and each other action once. A plan approval routes only for the action that completed it. Each action routes once: a repeated click or a retried hook starts nothing more.
+A plan routes as one piece of work: the plan entering review once per round (its first submit or revision; a later document's in the same round routes nothing, and a published plan's documents enter review together; a round ends when a document gets changes requested, is rejected, reopened, archived or unarchived, not on an approval), the approval that completes the plan, a choice (once, not once per document), and each other action once. A plan approval routes only for the action that completed it.
+
+A set made by native agents (`doc_create` `set`) is a piece of work whose documents are reviewed one at a time: each action on one of its documents routes on its own (approving the epic routes that approval, whatever the wireframes' state), named with the set. Its groups of alternatives (option labels of one family) act as the set: a group enters review once per round, and a choice between them routes once. Each action routes once: a repeated click or a retried hook starts nothing more.
 
 A person can add a `note` to `submit_for_review`, an approval, a choice or a request for changes. It reaches the router labelled as that person's.
 
 ## What the router is told
 
-A fixed text: the action, the documents by id (and option labels), who acted, the note, and "The builder for this plan was already started." when a plan's `onApproved` is `build` (the builder starts exactly as before; the router does not start it again). The router and the agents it starts can read those documents by id with `doc_get`; they do not appear in `doc_list`.
+A fixed text: the action, the documents by id (with option labels, titles and review states, so the router sees what is still open), the set a document is in, who acted, the note, and "The builder for this plan was already started." when a plan's `onApproved` is `build` (the builder starts exactly as before; the router does not start it again). The router and the agents it starts can read those documents by id with `doc_get`; they do not appear in `doc_list`.
 
 A native agent started this way needs `documentTools` when the router was given documents, otherwise the start is refused with [`review_route_target_no_documents`](errors/review-route-target-no-documents.md) (work from `request_work` carries no documents, so any attached agent may take it). A coding agent gets the documents as files in `/tmp/wardby-plan` (a planner gets none; documents too large for a coding run refuse with [`plan_too_large`](errors/plan-too-large.md)). An agent owned by someone else runs its own instructions; the router's task text is dropped.
 
@@ -72,13 +74,6 @@ A native agent started this way needs `documentTools` when the router was given 
 ## Ask for work in plain words
 
 `request_work` takes a `request`. Without `router`, it ranks up to 5 routers you can run by their descriptions and starts nothing (no match: it lists your routers, at most 20). With `router`, it starts that router with your request as its task. `router: true` means people who can run the agent may send it requests. Assistants are told to start the router when one clearly fits and to ask you when several do. Documents the work produces route back to that router.
-
-## Supporting documents
-
-When the document a review action is on supports another document, or others
-support it ([supporting documents](supporting-documents.md)), the router's task
-names them and the router may read them. A supporting document with no router
-of its own takes the router of the document it supports when it is linked.
 
 ## Link other work to a router
 

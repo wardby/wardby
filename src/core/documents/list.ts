@@ -107,6 +107,8 @@ export async function listDocumentsForAgent(
     OR: [
       { agentId },
       { id: { in: grants.map((g) => g.resourceId) } },
+      // The other documents of the native sets it writes in (agentDocumentAccess checks each one).
+      { set: { documents: { some: { agentId } } }, planSetId: null },
       ...(setting.plans.length ? [{ planSet: { agentId: { in: setting.plans } } }] : []),
     ],
   };

@@ -128,14 +128,16 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await db.$disconnect();
   });
 
-  const doc = async (input: { title?: string; agentId?: string; setId?: string; option?: string } = {}) =>
+  const doc = async (input: { title?: string; agentId?: string; setId?: string; option?: string | null } = {}) =>
     (
       await createDocument(db, cipher, {
         ownerId: owner.id,
         title: input.title ?? "Spec",
         markdown: "# Spec\n\nhello",
         agentId: input.agentId ?? writer,
-        ...(input.setId ? { setId: input.setId, option: input.option ?? "x" } : {}),
+        ...(input.setId ? { setId: input.setId } : {}),
+        // A set's document is an alternative ("x") unless given option null: then it is one of the set's own.
+        ...(input.setId && input.option !== null ? { option: input.option ?? "x" } : {}),
       })
     ).id;
   const routed = async (id: string) => db.document.update({ where: { id }, data: { routerAgentId: router } });
@@ -168,7 +170,8 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls[1].task).toContain("Review action: approved on Checkout spec (version 1).");
     expect(calls[1].task).toContain("By: Ann Lead.");
     expect(calls[1].documentIds).toEqual([id]);
-    expect(calls[1].task.split("\n")[1]).toBe(`Documents: ${id}.`);
+    // Each granted document with its title and review state.
+    expect(calls[1].task.split("\n")[1]).toBe(`Documents: ${id} (Checkout spec, approved).`);
     expect(calls[1].triggeredById).toBe(ann.id);
     const approvedEvent = (await eventsOf(id)).find((e) => e.kind === "approved")!;
     const job = await db.reviewJob.findUniqueOrThrow({ where: { reviewEventId: approvedEvent.id } });
@@ -196,7 +199,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await db.agent.update({ where: { id: router2 }, data: { router: true } });
   });
 
-  it("a set routes its approval once, when its last document is approved, with the set's name", async () => {
+  it("a set's alternatives enter review once; each approval routes on its own, with the set's name", async () => {
     install();
     const setId = await nativeSet(`Concepts ${s}`);
     const a = await doc({ setId, option: "concept-a" });
@@ -208,20 +211,62 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls).toHaveLength(1);
     expect(calls[0].task).toContain(`Review action: submitted on Concepts ${s} (version 1).`);
     calls = [];
+    // A native set's documents are reviewed one at a time: each approval routes, and the router sees the set.
     await approve(a);
-    await settle();
-    expect(calls).toEqual([]);
-    await approve(b);
     await settle();
     expect(calls).toHaveLength(1);
     expect(calls[0].task).toContain(`Review action: approved on Concepts ${s} (version 1).`);
-    expect(calls[0].documentIds.sort()).toEqual([a, b].sort());
-    expect(calls[0].task).toContain(`${a} (concept-a)`);
-    expect(calls[0].task).toContain(`${b} (concept-b)`);
+    expect(calls[0].task).toContain(`${b} (concept-b, Spec, in review)`);
+    await approve(b);
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].documentIds.sort()).toEqual([a, b].sort());
+    expect(calls[1].task).toContain(`${a} (concept-a, Spec, approved)`);
+    // The set's own approval is still kept when every document is approved.
     const set = await db.documentSet.findUniqueOrThrow({ where: { id: setId } });
     expect(set.approvedAt).not.toBeNull();
-    const job = await db.reviewJob.findUniqueOrThrow({ where: { id: calls[0].jobId } });
+    const job = await db.reviewJob.findUniqueOrThrow({ where: { id: calls[1].jobId } });
     expect(job).toMatchObject({ setId, documentId: null });
+  });
+
+  it("a work set's own documents route each action on their own, named with their set; its alternatives stay one group", async () => {
+    install();
+    const setId = await nativeSet(`Loyalty ${s}`);
+    const epic = await doc({ setId, option: null, title: "Epic" });
+    const stories = await doc({ setId, option: null, title: "Stories" });
+    const wa = await doc({ setId, option: "wireframes-a", title: "Cards" });
+    const wb = await doc({ setId, option: "wireframes-b", title: "List" });
+    await submit(epic);
+    await submit(stories);
+    await submit(wa);
+    await submit(wb);
+    await settle();
+    // Two ordinary documents route their own submits; the two alternatives enter review once.
+    expect(calls.map((c) => c.task.split("\n")[0])).toEqual([
+      "Review action: submitted on Epic (version 1).",
+      "Review action: submitted on Stories (version 1).",
+      `Review action: submitted on Loyalty ${s} (version 1).`,
+    ]);
+    expect(calls[0].task).toContain(`In the set: Loyalty ${s}.`);
+    // The router reads the whole set, and sees what is still open.
+    expect(calls[0].documentIds.sort()).toEqual([epic, stories, wa, wb].sort());
+    expect(calls[0].task).toContain(`${wa} (wireframes-a, Cards, draft)`);
+    calls = [];
+    await approve(epic);
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].task).toContain("Review action: approved on Epic (version 1).");
+    expect(calls[0].task).toContain(`${stories} (Stories, in review)`);
+    // Choosing a wireframe rejects only its alternative, never the epic or the stories.
+    calls = [];
+    await expect(
+      chooseOption(db, cipher, { documentId: wa, viewer: as(ann), versionNumber: 1, reject: [wb, stories] }),
+    ).rejects.toThrow("document_choice_not_alternative");
+    await chooseOption(db, cipher, { documentId: wa, viewer: as(ann), versionNumber: 1, reject: [wb] });
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].task).toContain(`Review action: option chosen on Loyalty ${s}`);
+    expect((await db.document.findUniqueOrThrow({ where: { id: stories } })).reviewState).toBe("in_review");
   });
 
   it("a set's revision after requested changes starts a new round: it routes once, however many members come back", async () => {
@@ -533,8 +578,8 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await settle();
     expect(calls).toHaveLength(1);
     expect(calls[0].task).toContain('Option "c-[REDACTED]" was chosen; d-[REDACTED].md were rejected.');
-    expect(calls[0].task).toContain(`${c} (c-[REDACTED])`);
-    expect(calls[0].task).toContain(`${d} (d-[REDACTED].md)`);
+    expect(calls[0].task).toContain(`${c} (c-[REDACTED],`);
+    expect(calls[0].task).toContain(`${d} (d-[REDACTED].md,`);
     expect(calls[0].task).not.toContain(SECRET);
   });
 
