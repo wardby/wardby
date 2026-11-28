@@ -517,6 +517,30 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect(threads.find((t) => t.id === onMenu)).toBeDefined();
   });
 
+  it("doc_create with supports links the new document; doc_get lists the link both ways; a refused link makes nothing", async () => {
+    await db.document.updateMany({ where: { supportsId: linked }, data: { supportsId: null } });
+    const made = await call(
+      "doc_create",
+      { kind: "document", title: "Wireframes", markdown: "# W", supports: linked },
+      "run-supports",
+    );
+    expect(made.supports).toMatchObject({ id: linked, pagePath: `/d/${linked}` });
+    expect((await call("doc_get", { documentId: linked })).supporting).toEqual([
+      expect.objectContaining({ id: made.id, title: "Wireframes", pagePath: `/d/${made.id}` }),
+    ]);
+    expect((await call("doc_get", { documentId: made.id })).supports).toMatchObject({ id: linked });
+    const before = await db.documentVersion.count({ where: { runId: "run-supports-2" } });
+    // One level: the new document already supports another, so nothing can support it.
+    expect(
+      await call("doc_create", { title: "Deeper", markdown: "x", supports: made.id }, "run-supports-2"),
+    ).toMatchObject({ error: "document_supports_invalid" });
+    expect(
+      await call("doc_create", { title: "Nowhere", markdown: "x", supports: "no-such-document" }, "run-supports-2"),
+    ).toMatchObject({ error: "document_not_found" });
+    expect(await db.documentVersion.count({ where: { runId: "run-supports-2" } })).toBe(before);
+    await db.document.update({ where: { id: made.id }, data: { supportsId: null } });
+  });
+
   it("limits new documents per run, including a resumed attempt of the same run", async () => {
     await db.agent.update({ where: { id: B }, data: { documentTools: { ...setting("write"), maxNewPerRun: 2 } } });
     const make = (runId: string) => callAs(B, runId, "doc_create", { title: "N", markdown: "x" });

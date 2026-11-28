@@ -16,6 +16,9 @@ export interface RouterTaskInput {
   byName: string | null;
   note: string | null;
   builderStarted: boolean;
+  /** The document this one supports (supports.ts), and the documents supporting it: stored titles. */
+  supports?: { id: string; title: string };
+  supporting?: { id: string; title: string }[];
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -28,6 +31,10 @@ export function routerTask(input: RouterTaskInput): string {
   const lines = [`Review action: ${label} on ${oneLine(input.subject.title)} (${versions}).`];
   const named = input.documents.map((d) => (d.label ? `${d.id} (${oneLine(d.label)})` : d.id));
   lines.push(`Documents: ${named.join(", ")}.`);
+  if (input.supports) lines.push(`It supports ${input.supports.id} (${oneLine(input.supports.title)}).`);
+  if (input.supporting?.length) {
+    lines.push(`Supporting it: ${input.supporting.map((d) => `${d.id} (${oneLine(d.title)})`).join(", ")}.`);
+  }
   if (input.chosen) {
     const rejected = input.chosen.rejected.length ? `; ${input.chosen.rejected.join(", ")} were rejected` : "";
     lines.push(`Option "${input.chosen.option}" was chosen${rejected}.`);

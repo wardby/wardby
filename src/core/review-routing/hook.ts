@@ -9,6 +9,7 @@
  * other action routes once as that action on the set. An action that continues a job (an agent's own, or a plan
  * publish's submits for the planner run) is one more start of that job, counted against the router's limit.
  */
+import { MAX_SUPPORTING_LISTED } from "../documents/supports.js";
 import type { PrismaClient } from "#prisma";
 import { readPlanDocument } from "../../coding/profile.js";
 import { logger } from "../logger.js";
@@ -180,7 +181,26 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       : set
         ? await db.document.findMany({ where: { setId: set.id, removedFromPlan: false }, select: { id: true } })
         : [];
-    const documentIds = [...new Set([doc.id, ...members.map((d) => d.id), ...eventDocumentIds])];
+    // What the document supports and what supports it (supports.ts): named in the task and readable by the router.
+    const ownLink = await db.document.findUnique({
+      where: { id: doc.id },
+      select: { supports: { select: { id: true, title: true } } },
+    });
+    const supportingDocs = await db.document.findMany({
+      where: { supportsId: doc.id },
+      select: { id: true, title: true },
+      orderBy: { createdAt: "asc" },
+      take: MAX_SUPPORTING_LISTED,
+    });
+    const documentIds = [
+      ...new Set([
+        doc.id,
+        ...members.map((d) => d.id),
+        ...eventDocumentIds,
+        ...(ownLink?.supports ? [ownLink.supports.id] : []),
+        ...supportingDocs.map((d) => d.id),
+      ]),
+    ];
 
     const byName = action.actorId
       ? ((await principalNames(db, [action.actorId])).get(action.actorId) ?? null)
@@ -231,6 +251,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       byName,
       note,
       builderStarted,
+      ...(ownLink?.supports ? { supports: ownLink.supports } : {}),
+      ...(supportingDocs.length ? { supporting: supportingDocs } : {}),
     });
     const started = await deps.startRouter({
       routerAgentId,

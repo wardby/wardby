@@ -17,7 +17,13 @@ import {
   STATE_LABEL,
   type SetKind,
 } from "./review-model.js";
-import { errorMessage, type ReviewAction, type ReviewState } from "./api.js";
+import {
+  errorMessage,
+  type RelatedDocumentView,
+  type RelatedPayload,
+  type ReviewAction,
+  type ReviewState,
+} from "./api.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon } from "./icons.js";
 
@@ -209,10 +215,17 @@ export function planKindOf(host: HTMLElement): SetKind {
 export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefined): void {
   clear(host);
   shown.set(host, plan);
-  host.hidden = !plan;
-  if (!plan) return;
+  const related = relatedStates.get(host);
+  const showRelated = related !== undefined && relatedVisible(related);
+  // The rail holds the plan (or option set) and the related documents; with neither it is hidden.
+  host.hidden = !plan && !showRelated;
+  host.setAttribute("aria-label", plan ? (kindOf(plan) === "options" ? "Option set" : "Plan") : "Related documents");
+  if (plan) renderPlan(host, plan);
+  if (showRelated) host.append(relatedSection(host, related));
+}
+
+function renderPlan(host: HTMLElement, plan: PlanSetPayload): void {
   const kind = kindOf(plan);
-  host.setAttribute("aria-label", kind === "options" ? "Option set" : "Plan");
   // A row: the name opens the document (on the side-panel tab open now); the state opens it on its Review tab.
   const row = (d: PlanSetPayload["documents"][number]) => {
     const link = h(
@@ -339,6 +352,150 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
     );
     if (open) slot.closest(".plan-group")!.after(pickPanel(host, plan, pick, chooser, set.family));
   }
+}
+
+// ---- related documents: what this document supports and what supports it (core/documents/supports.ts) ----
+
+/** Sets or clears what this document supports; answers the updated lists. */
+export type RelatedLinker = (supportsId: string | null) => Promise<RelatedPayload>;
+
+interface RelatedState {
+  payload: RelatedPayload;
+  linker: RelatedLinker | null;
+  /** Shown even with nothing related yet (a writer opened it to add a link). */
+  open: boolean;
+  busy: boolean;
+  error: string;
+}
+const relatedStates = new WeakMap<HTMLElement, RelatedState>();
+
+const relatedVisible = (r: RelatedState) => r.payload.supports !== null || r.payload.supporting.length > 0 || r.open;
+
+/** Gives the rail this document's related documents (members only; undefined clears them). */
+export function setRelated(host: HTMLElement, payload: RelatedPayload | undefined, linker: RelatedLinker | null): void {
+  if (!payload) relatedStates.delete(host);
+  else {
+    const was = relatedStates.get(host);
+    relatedStates.set(host, { payload, linker, open: was?.open ?? false, busy: false, error: was?.error ?? "" });
+  }
+  renderPlanBar(host, shown.get(host));
+}
+
+/** Opens the rail's Related section with its link field focused (the top bar's Related button). */
+export function openRelated(host: HTMLElement): void {
+  const r = relatedStates.get(host);
+  if (!r) return;
+  r.open = true;
+  renderPlanBar(host, shown.get(host));
+  host.querySelector<HTMLInputElement>(".related-form input")?.focus();
+}
+
+/** The document id in a pasted page link (…/d/<id>…) or a bare id; null when there is none. */
+export function documentIdOf(text: string): string | null {
+  const t = text.trim();
+  const m = /\/d\/([A-Za-z0-9_-]{1,128})/.exec(t);
+  if (m) return m[1];
+  return /^[A-Za-z0-9_-]{8,128}$/.test(t) ? t : null;
+}
+
+function relatedSection(host: HTMLElement, r: RelatedState): HTMLElement {
+  const rerender = () => renderPlanBar(host, shown.get(host));
+  const linkTo = async (id: string | null) => {
+    if (!r.linker) return;
+    r.busy = true;
+    r.error = "";
+    rerender();
+    try {
+      r.payload = await r.linker(id);
+    } catch (e) {
+      r.error = errorMessage(e);
+    }
+    r.busy = false;
+    rerender();
+  };
+  const row = (d: RelatedDocumentView) =>
+    h(
+      "li",
+      {},
+      h(
+        "div",
+        { class: `plan-row state-${d.reviewState}` },
+        h(
+          "a",
+          { class: "plan-chip", attrs: { href: withTab(d.pagePath, host.dataset.sideTab) }, title: d.title },
+          h("span", { class: "plan-kind", aria: { hidden: "true" } }, icon(d.kind === "design" ? "design" : "page")),
+          h("span", { class: "plan-title" }, d.title),
+        ),
+        h(
+          "a",
+          { class: "plan-review", attrs: { href: withTab(d.pagePath, "review") }, title: `Review of ${d.title}` },
+          h("span", { class: "plan-state" }, stateLabel(d.reviewState)),
+          h("span", { class: "plan-more", aria: { hidden: "true" } }, "›"),
+        ),
+      ),
+    );
+  const canLink = r.payload.canLink === true && r.linker !== null;
+  const section = h("section", { class: "related", aria: { label: "Related documents" } });
+  section.append(h("div", { class: "plan-count" }, "Related"));
+  const { supports, supporting } = r.payload;
+  if (supports) {
+    section.append(
+      h(
+        "div",
+        { class: "plan-group" },
+        h(
+          "div",
+          { class: "plan-group-head" },
+          h("h3", {}, "Supports"),
+          canLink
+            ? h(
+                "button",
+                { type: "button", class: "link", disabled: r.busy, onClick: () => void linkTo(null) },
+                "Remove",
+              )
+            : null,
+        ),
+        h("ul", { class: "plan-chips" }, row(supports)),
+      ),
+    );
+  }
+  if (supporting.length > 0) {
+    section.append(
+      h(
+        "div",
+        { class: "plan-group" },
+        h("div", { class: "plan-group-head" }, h("h3", {}, "Supporting")),
+        h("ul", { class: "plan-chips" }, ...supporting.map(row)),
+      ),
+    );
+  }
+  // One level: a document that others support cannot support another.
+  if (canLink && !supports && supporting.length === 0) {
+    const input = h("input", {
+      type: "text",
+      attrs: { placeholder: "Paste a document link", "aria-label": "Document this one supports" },
+    });
+    const form = h(
+      "form",
+      { class: "related-form" },
+      h("label", { class: "muted" }, "This document supports:"),
+      input,
+      h("button", { type: "submit", disabled: r.busy }, icon("link"), "Link"),
+    );
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const id = documentIdOf(input.value);
+      if (!id) {
+        r.error = "Paste a link to a Wardby document (…/d/<id>).";
+        rerender();
+        return;
+      }
+      void linkTo(id);
+    });
+    section.append(form);
+  }
+  if (r.error) section.append(h("p", { class: "related-error", role: "alert" }, r.error));
+  return section;
 }
 
 /** A `<nav>` for the bar, hidden until rendered with a plan. */

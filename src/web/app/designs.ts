@@ -52,10 +52,12 @@ import {
   planBarHost,
   planDocumentsOf,
   planKindOf,
+  openRelated,
   renderPlanBar,
   requestedTab,
   setPlanBarChooser,
   setPlanBarTab,
+  setRelated,
 } from "./plan-bar.js";
 import { ReviewPanel } from "./review-ui.js";
 import { isLockedState, isReopenCopy } from "./review-model.js";
@@ -208,6 +210,27 @@ function mount(
   // "Pick an option…" posts the choice to the chosen option (a guest's partial bar never offers it).
   setPlanBarChooser(planBar, (documentId, body) => api.reviewOf(documentId, body));
   renderPlanBar(planBar, payload.planSet);
+  // Related: the documents this design supports and is supported by, on the rail (plan-bar.ts).
+  const linkSupports = async (id: string | null) => {
+    const related = (await api.setSupports(id)).related;
+    setTimeout(syncLeft, 0); // after the rail re-renders with the answer
+    return related;
+  };
+  setRelated(planBar, payload.related, linkSupports);
+  const relatedBtn = h(
+    "button",
+    {
+      type: "button",
+      hidden: payload.related?.canLink !== true,
+      title: "Link this design to the document it supports",
+      onClick: () => {
+        openRelated(planBar);
+        syncLeft();
+      },
+    },
+    icon("link"),
+    "Related",
+  );
   const saveBanner = h("div", { class: "banner bad", hidden: true, role: "alert" });
 
   const deviceButtons = DEVICE_IDS.map((id) =>
@@ -387,7 +410,7 @@ function mount(
         ),
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
-        h("div", { class: "group page-actions" }, overviewBtn, playBtn, exportBtn, share.el, commentBtn),
+        h("div", { class: "group page-actions" }, overviewBtn, playBtn, exportBtn, relatedBtn, share.el, commentBtn),
         saveState,
         liveNote,
         who,
@@ -1124,6 +1147,7 @@ function mount(
     }
     // The plan bar follows every refetch, also while a newer version waits for unsaved edits.
     renderPlanBar(planBar, next.planSet);
+    setRelated(planBar, next.related, linkSupports);
     syncLeft();
     const act = versionAction({
       shown: baseNumber,
@@ -1157,7 +1181,9 @@ function mount(
   /** Another document of the plan set changed: only the plan bar is refetched. */
   const refreshPlan = coalesce(async () => {
     try {
-      renderPlanBar(planBar, (await api.load()).planSet);
+      const fresh = await api.load();
+      renderPlanBar(planBar, fresh.planSet);
+      setRelated(planBar, fresh.related, linkSupports);
       syncLeft();
     } catch {
       /* the next event or reconnect tries again */

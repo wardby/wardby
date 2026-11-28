@@ -28,6 +28,7 @@ import {
 } from "../core/documents/comments.js";
 import { MAX_THREADS_PER_SEND } from "../core/documents/agent-loop.js";
 import { documentLinkSendable, nativeWriterSendable } from "../core/documents/agent-link.js";
+import { setSupports, supportsView } from "../core/documents/supports.js";
 import { BOARD_ID } from "../core/documents/boards/ids.js";
 import { versionFrames } from "../core/documents/boards/frames.js";
 import { MANIFEST_PATH, parseManifest } from "../core/documents/boards/format.js";
@@ -133,6 +134,8 @@ export async function documentPayload(deps: WebDeps, documentId: string, viewer:
     member && linked && document.agentId
       ? ((await deps.db.agent.findUnique({ where: { id: document.agentId }, select: { name: true } }))?.name ?? null)
       : null;
+  // Supporting documents (supports.ts), members only: each is listed only when this viewer can read it.
+  const related = member ? await supportsView(deps.db, documentId, viewer) : null;
   const plan = document.planSetId
     ? await planPayload(
         deps,
@@ -169,6 +172,9 @@ export async function documentPayload(deps: WebDeps, documentId: string, viewer:
     mentionedGuests,
     review: reviewJson(review),
     ...(plan ? plan : {}),
+    ...(related
+      ? { related: { ...related, canLink: atLeast("document", me.access, "write") && !document.planSetId } }
+      : {}),
   };
 }
 
@@ -678,6 +684,20 @@ export async function postSend(
   if (!deps.sendThreads) throw new Error("document_send_not_available");
   const result = await deps.sendThreads({ documentId, threadIds: ids as string[], viewer });
   sendWebJson(res, 200, result ?? { ok: true });
+}
+
+/** Sets or clears the document this one supports (`supportsId`: an id, or null). Needs write (supports.ts). */
+export async function putSupports(
+  res: ServerResponse,
+  deps: WebDeps,
+  documentId: string,
+  viewer: Viewer,
+  body: Record<string, unknown>,
+): Promise<void> {
+  const target = body.supportsId;
+  if (target !== null && (typeof target !== "string" || target.length === 0 || target.length > 128)) invalid();
+  await setSupports(deps.db, { documentId, supportsId: target as string | null, viewer });
+  sendWebJson(res, 200, { related: await supportsView(deps.db, documentId, viewer) });
 }
 
 /** A positive integer query parameter, or undefined when absent; anything else is invalid_request. */

@@ -30,7 +30,7 @@ A document is a Markdown file (or a [design](designs.md): a set of HTML boards) 
 4. Share: `grant_access` with `resourceType: "document"` at `read`, `comment` or `write` for a person, or a [share link](document-share-links.md) for people who have no account (**Share** in the page's top bar copies a comment link; owners and writers).
 5. `publish_version` replaces the content (the page also saves versions). Pass `baseNumber`, the version you read: a newer version published since refuses the call with `document_version_conflict`.
 
-To link one document or design from another, use its page path in a Markdown link, such as `[Wireframes](/d/<documentId>)`: it works on any host that serves Wardby. In the page, a link opens with a plain click when the page is read-only; while editing, a click places the cursor, so Cmd-click (Ctrl-click on Windows and Linux) opens it, or use **Open** on the card that shows where a link goes when the cursor is in it. A Wardby page opens in the same tab, any other site in a new tab.
+To link one document or design from another, use its page path in a Markdown link, such as `[Wireframes](/d/<documentId>)`: it works on any host that serves Wardby. Saving Markdown that links to a placeholder address (`example.com`, `.org`, `.net` or the `.example` domain) or to a Wardby page by its full address returns a warning saying so (in `warnings`); the version is still saved. In the page, a link opens with a plain click when the page is read-only; while editing, a click places the cursor, so Cmd-click (Ctrl-click on Windows and Linux) opens it, or use **Open** on the card that shows where a link goes when the cursor is in it. A Wardby page opens in the same tab, any other site in a new tab.
 
 ## Tools
 
@@ -81,6 +81,7 @@ Codes such as `document_not_found`, `document_access_denied`, `document_too_larg
 - [Review and approve documents](document-review.md)
 - [Plan documents](plan-documents.md)
 - [Share a document by link](document-share-links.md)
+- [Supporting documents](supporting-documents.md)
 - [Send comment threads to a coding agent](comment-threads-and-agents.md)
 - [Documents from native agents](native-agent-documents.md)
 - [Browser sign-in for document pages](web-sign-in.md)

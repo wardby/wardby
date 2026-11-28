@@ -90,6 +90,23 @@ export interface DocumentPayload {
   planSet?: PlanSetPayload;
   /** A plan document's relative links to other documents of its set (Markdown documents only). */
   planLinks?: PlanLinksPayload;
+  /** Members only: what this document supports and what supports it, as far as the viewer can read. */
+  related?: RelatedPayload;
+}
+
+/** A supporting or supported document on the rail (core/documents/supports.ts RelatedDocument). */
+export interface RelatedDocumentView {
+  id: string;
+  title: string;
+  kind: "document" | "design";
+  reviewState: string;
+  pagePath: string;
+}
+export interface RelatedPayload {
+  supports: RelatedDocumentView | null;
+  supporting: RelatedDocumentView[];
+  /** Whether this viewer may set or clear what this document supports (a writer, not on a plan document). */
+  canLink?: boolean;
 }
 
 /** A document's review state (the page shows it in the banner and the Review tab). */
@@ -377,6 +394,11 @@ export class Api {
     return this.request("POST", this.doc("/share-links"), {});
   }
 
+  /** Sets (an id) or clears (null) the document this one supports; answers the updated lists. */
+  setSupports(supportsId: string | null): Promise<{ related: RelatedPayload }> {
+    return this.request("PUT", this.doc("/supports"), { supportsId });
+  }
+
   send(threadIds: string[]): Promise<unknown> {
     return this.request("POST", this.doc("/send"), { threadIds });
   }
@@ -416,6 +438,8 @@ export class Api {
 
 /** Fixed, user-facing text for each error code (never server text). */
 const MESSAGES: Record<string, string> = {
+  document_supports_invalid:
+    "That link is not allowed: a document cannot support itself, a document that supports another, or another document while others support it.",
   document_version_conflict: "Someone else saved a newer version — reload",
   document_base_unavailable: "This page is too far behind the document — reload",
   comment_thread_already_sent: "This thread is already with the agent.",

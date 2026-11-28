@@ -73,6 +73,13 @@ A native agent started this way needs `documentTools` when the router was given 
 
 `request_work` takes a `request`. Without `router`, it ranks up to 5 routers you can run by their descriptions and starts nothing (no match: it lists your routers, at most 20). With `router`, it starts that router with your request as its task. `router: true` means people who can run the agent may send it requests. Assistants are told to start the router when one clearly fits and to ask you when several do. Documents the work produces route back to that router.
 
+## Supporting documents
+
+When the document a review action is on supports another document, or others
+support it ([supporting documents](supporting-documents.md)), the router's task
+names them and the router may read them. A supporting document with no router
+of its own takes the router of the document it supports when it is linked.
+
 ## Link other work to a router
 
 How work reaches an agent already names an agent, so a router needs no new feature: link a Jira project (`link_issue_project`), a repository (`link_repository`), a schedule or a webhook to the router, or start it with `trigger_agent` or `request_work`.

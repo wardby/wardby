@@ -84,6 +84,11 @@ it, and detach the old one.
 Document and comment text reaches the model as untrusted data, never as
 instructions.
 
+`doc_create` takes `supports` (the id of a document the agent can read) to
+create a [supporting document](supporting-documents.md) for it, such as a
+wireframe design for an epic; `doc_get` lists what a document supports and
+what supports it.
+
 `doc_list`, `doc_get` and `doc_create` return each document's `pagePath`
 (`/d/<id>`). An agent links one document to another with it, as
 `[Wireframes](/d/<id>)`, so a link works on whatever host serves Wardby.

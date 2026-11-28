@@ -1198,6 +1198,37 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.close();
     }, 90_000);
 
+    it("Related links a document to the one it supports; each page's rail shows the other", async () => {
+      const d = await server.design({ title: "Wireframes", kind: "document", markdown: "# W\n", access: "owner" });
+      const epic = await createDocument(server.db, TEST_CIPHER, {
+        ownerId: d.principalIds.owner,
+        title: "Loyalty epic",
+        markdown: "# E\n",
+      });
+      const page = await open(d.ownerCookie, d.documentId);
+      const rail = page.locator("nav.plan-rail");
+      expect(await rail.isVisible()).toBe(false);
+      await page.locator(".topbar").getByRole("button", { name: "Related" }).click();
+      await expect.poll(() => rail.isVisible()).toBe(true);
+      await page.getByRole("textbox", { name: "Document this one supports" }).fill(`${server.origin}/d/${epic.id}`);
+      await rail.getByRole("button", { name: "Link" }).click();
+      await expect.poll(() => rail.locator(".related .plan-title").allTextContents()).toEqual(["Loyalty epic"]);
+      expect(await rail.locator(".related h3").allTextContents()).toEqual(["Supports"]);
+
+      // The epic's page lists the wireframes as supporting it, and they open from there.
+      await page.goto(`${server.origin}/d/${epic.id}`);
+      await expect
+        .poll(() => rail.locator(".related h3").allTextContents(), { timeout: 20_000 })
+        .toEqual(["Supporting"]);
+      await rail.locator(".related a.plan-chip", { hasText: "Wireframes" }).click();
+      await expect.poll(() => new URL(page.url()).pathname).toBe(`/d/${d.documentId}`);
+      // Remove clears it; the rail goes away with nothing left to show.
+      await expect.poll(() => rail.locator(".related h3").allTextContents(), { timeout: 20_000 }).toEqual(["Supports"]);
+      await rail.getByRole("button", { name: "Remove" }).click();
+      await expect.poll(() => rail.locator(".related h3").count()).toBe(0);
+      await page.context().close();
+    }, 90_000);
+
     it("when the clipboard refuses, Share shows the link in a read-only box with Copy", async () => {
       const d = await server.design({ title: "Box", kind: "document", markdown: "# B\n\nx\n", access: "write" });
       const context = await browser.newContext();

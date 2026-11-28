@@ -69,6 +69,43 @@ directory.
 Text people wrote (titles, Markdown, comment bodies, names) comes back wrapped
 as untrusted content: agents must treat it as data, never as instructions.
 
+## Links between documents
+
+Link one document or design from another by its page path in a Markdown link,
+such as `[Wireframes](/d/<documentId>)`. A path works on whichever host serves
+Wardby, so links survive a new domain or a copy of the data on another
+instance. The writer tools (`create_document`, `publish_version`, and a native
+agent's `doc_create` and `doc_publish_version`) say so, and `doc_list`,
+`doc_get` and `doc_create` return each document's `pagePath`.
+
+When Markdown is saved, links to a placeholder address (`example.com`,
+`example.org`, `example.net` or the `.example` domain) and full addresses of a
+Wardby page come back as `link` warnings. The warning text never repeats the
+URL, and the version is saved anyway.
+
+In the page, a link opens with a click when the page is read-only. While
+editing, a click places the cursor: Cmd-click (Ctrl-click) opens the link, as
+does **Open** on the card shown when the cursor is in a link. Wardby pages
+open in the same tab and other sites in a new tab; links with other schemes
+open nothing.
+
+## Supporting documents
+
+A document or design can support one other document, such as wireframes for
+an epic: `Document.supportsId`. Each keeps its own versions and review; the
+link shows both on each other's page (the **Related** section of the left
+rail, members only, listing only what the viewer can read), returns them from
+`get_document` (`supports`, `supporting`) and a native agent's `doc_get`, and
+names them in a router's task, which may read them.
+
+- Set it with `link_document` `supports` (an id, or `null` to clear; alone it
+  needs only write on the document and read on the target), a native agent's
+  `doc_create` `supports`, or **Related** on the page.
+- One level only: not itself, not a document that supports another, and not
+  while others support this one (`document_supports_invalid`).
+- A linked document with no router of its own takes the router of the
+  document it supports (or that document's set's).
+
 ## Access
 
 Documents are a `grant_access` resource type (`resourceType: "document"`).
