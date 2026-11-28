@@ -1170,8 +1170,10 @@ describe.skipIf(!process.env.DATABASE_URL)("DbosExecutor (database)", () => {
       const resumedLlm = scriptedLlm([finalAnswer("never paid for")]);
       executor = buildWith(resumedLlm, `${executorId}-missed-fork`, flaky, recordingChildExecutor().fake);
       await executor.launch();
-      const stale = new Date(0);
-      await db.run.update({ where: { id: run.id }, data: { heartbeatAt: stale } });
+      // A marker the fork's first beat moves past. Recent, not old: database test files share one database, and
+      // another file's reconciler pass would mark a run with an old heartbeat lost.
+      const marker = new Date(Date.now() - 1_000);
+      await db.run.update({ where: { id: run.id }, data: { heartbeatAt: marker } });
       await expect(executor.recover({ runId: run.id, backend: DBOS_BACKEND, id: run.id })).rejects.toThrow(
         "simulated failure recording the fork",
       );
@@ -1179,7 +1181,8 @@ describe.skipIf(!process.env.DATABASE_URL)("DbosExecutor (database)", () => {
       // The fork's body is running (it beats), past executeRun's check of a terminal row.
       await waitFor(
         "the fork's body to start",
-        async () => (await db.run.findUniqueOrThrow({ where: { id: run.id } })).heartbeatAt!.getTime() > 0,
+        async () =>
+          (await db.run.findUniqueOrThrow({ where: { id: run.id } })).heartbeatAt!.getTime() > marker.getTime(),
       );
       await new Promise((resolve) => setTimeout(resolve, 300));
 
