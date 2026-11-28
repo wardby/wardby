@@ -347,6 +347,32 @@ describe("a native set's bar", () => {
     expect(host.querySelector(".plan-count")?.textContent).toBe("landing");
   });
 
+  it("lists the set's inputs under their own title, by title and state, uncounted and never picked", () => {
+    const host = document.createElement("nav");
+    setPlanBarChooser(host, async () => undefined);
+    renderPlanBar(host, {
+      ...SET,
+      inputs: [
+        { id: "brief", title: "Feature brief", kind: "document", reviewState: "approved", pagePath: "/d/brief" },
+        { id: "tokens", title: "Design tokens", kind: "design", reviewState: "draft", pagePath: "/d/tokens" },
+      ],
+    });
+    expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 approved");
+    const inputs = [...host.querySelectorAll(".plan-group")].find(
+      (g) => g.querySelector("h3")?.textContent === "Inputs",
+    )!;
+    expect([...inputs.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual([
+      "Feature brief",
+      "Design tokens",
+    ]);
+    expect([...inputs.querySelectorAll(".plan-state")].map((t) => t.textContent)).toEqual(["Approved", "Draft"]);
+    expect(inputs.querySelector("a.plan-chip")?.getAttribute("href")).toBe("/d/brief");
+    expect(inputs.querySelector("button")).toBeNull();
+    // No inputs: no section.
+    renderPlanBar(host, SET);
+    expect([...host.querySelectorAll(".plan-group h3")].map((x) => x.textContent)).not.toContain("Inputs");
+  });
+
   it("picks between a group's open options, ticks the others, and says what the choice did", async () => {
     const host = document.createElement("nav");
     document.body.replaceChildren(host);

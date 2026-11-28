@@ -12,7 +12,7 @@ export const LINK_NOTE =
   "To link to another Wardby document or design, use its page path as a Markdown link, such as [Wireframes](/d/<id>) (the path of its url or pagePath); never a full or invented web address.";
 
 /** Markdown with fenced code blocks and code spans removed: a URL inside code is text, not a link. */
-function outsideCode(markdown: string): string {
+export function outsideCode(markdown: string): string {
   const kept: string[] = [];
   let fence: { ch: string; len: number } | null = null;
   for (const line of markdown.split(/\r?\n/)) {

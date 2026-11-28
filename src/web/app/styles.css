@@ -1192,6 +1192,17 @@ a.plan-review:hover .plan-state {
 .plan-rail .plan-pick-open {
   font-size: 0.78rem;
   padding: 0.15rem 0.5rem;
+  white-space: nowrap;
+}
+/* A narrow rail (the document page's) keeps the head on one line: the button never wraps, the title gives way. */
+.plan-group-head .plan-pick-slot {
+  flex: none;
+}
+.plan-group-head h3 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .plan-rail .plan-pick {
   max-width: none;

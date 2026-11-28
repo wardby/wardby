@@ -33,6 +33,11 @@ export interface PlanSetPayload {
     versionNumber?: number;
     pagePath: string; // "/d/<id>"; empty for a guest (member routes): the chip has no link
   }>;
+  /**
+   * What the set's work was based on (set-inputs.ts): documents outside the set that its documents link to by page
+   * path and the viewer can read. Never counted toward approval. Absent when there are none, and for a guest.
+   */
+  inputs?: Array<{ id: string; title: string; kind: "document" | "design"; reviewState: string; pagePath: string }>;
 }
 
 /** The page's view of a plan document's relative links (src/core/plans/links.ts). */

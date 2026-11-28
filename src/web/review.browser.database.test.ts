@@ -360,9 +360,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         access: "owner",
       });
       const ownerId = d.principalIds.owner;
-      const make = async (title: string) =>
-        (await createDocument(server.db, TEST_CIPHER, { ownerId, title, markdown: `# ${title}\n\ny\n` })).id;
-      const cards = await make("Cards");
+      const make = async (title: string, body = "y") =>
+        (await createDocument(server.db, TEST_CIPHER, { ownerId, title, markdown: `# ${title}\n\n${body}\n` })).id;
+      // An input: outside the set, linked from one of its documents.
+      const brief = await make("Feature brief");
+      const cards = await make("Cards", `From the [brief](/d/${brief}).`);
       const list = await make("List");
       const writer = await server.db.agent.create({
         data: { name: `work-${cards}`, systemPrompt: "p", model: "m", budgetUsd: 1, ownerId },
@@ -389,7 +391,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         expect(await bar.locator(".plan-group-head h3").allTextContents()).toEqual([
           "Wireframes options",
           "Other documents",
+          "Inputs",
         ]);
+        // The input is listed, uncounted (0 of 3 above), and links to its page.
+        const input = bar.locator(".plan-group").filter({ has: p.locator("h3", { hasText: "Inputs" }) });
+        expect(await input.locator(".plan-title").allTextContents()).toEqual(["Feature brief"]);
+        expect(await input.locator("a.plan-chip").getAttribute("href")).toMatch(new RegExp(`^/d/${brief}`));
         expect(await bar.getByRole("button", { name: "Pick wireframes" }).count()).toBe(0); // drafts: not open yet
         await p.getByRole("tab", { name: "Review" }).click();
         const panel = p.locator(".rv-panel");
@@ -400,7 +407,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         expect(await panel.getByRole("button", { name: "Choose this option" }).count()).toBe(0);
         await p.context().close();
       } finally {
-        await server.db.document.deleteMany({ where: { id: { in: [cards, list] } } });
+        await server.db.document.deleteMany({ where: { id: { in: [cards, list, brief] } } });
         await server.db.document.update({ where: { id: d.documentId }, data: { setId: null } });
         await server.db.documentSet.deleteMany({ where: { agentId: writer.id } });
         await server.db.agent.delete({ where: { id: writer.id } });

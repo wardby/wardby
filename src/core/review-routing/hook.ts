@@ -8,16 +8,19 @@
  * (once per round), and every other action routes once as that action on the plan. A native set is a piece of work
  * whose documents are reviewed one at a time: each action routes on its own document, except that a group of
  * alternatives (option labels of one family, option-family.ts) enters review once per round and a choice between
- * them (chooseOption) routes once. An action that continues a job (an agent's own, or a plan
- * publish's submits for the planner run) is one more start of that job, counted against the router's limit.
+ * them (chooseOption) routes once. The router also reads the work's inputs (set-inputs.ts) that its owner can read.
+ * An action that continues a job (an agent's own, or a plan publish's submits for the planner run) is one more start
+ * of that job, counted against the router's limit.
  */
 import type { PrismaClient } from "#prisma";
 import { readPlanDocument } from "../../coding/profile.js";
 import { logger } from "../logger.js";
+import { documentAccess } from "../documents/access.js";
 import { principalNames } from "../documents/comments.js";
 import type { ReviewAction, ReviewActionHook } from "../documents/review-hooks.js";
 import { choiceNote } from "../documents/review.js";
 import { optionGroup } from "../documents/option-family.js";
+import { setInputIds } from "../documents/set-inputs.js";
 import { claimSetApproval } from "../documents/sets.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { resolveRouter } from "./lineage.js";
@@ -191,6 +194,9 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
         ? await db.document.findMany({ where: { setId: set.id, removedFromPlan: false }, select: { id: true } })
         : [];
     const documentIds = [...new Set([doc.id, ...members.map((d) => d.id), ...eventDocumentIds])];
+    // What the work was based on (set-inputs.ts): documents these link to, read by the router only when the set's
+    // owner can read them, so a link alone never passes a document on.
+    const inputIds = await ownerReadable(db, await setInputIds(db, documentIds), set?.ownerId ?? doc.ownerId);
 
     const byName = action.actorId
       ? ((await principalNames(db, [action.actorId])).get(action.actorId) ?? null)
@@ -203,7 +209,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     const label = (value: string | null) => (value && planSet ? redactExactSecretValues(value, planSecrets) : value);
     // The granted documents, in grant order, each with its label when it is a set's member.
     const rows = await db.document.findMany({
-      where: { id: { in: documentIds } },
+      where: { id: { in: [...documentIds, ...inputIds] } },
       select: { id: true, option: true, planPath: true, planSetId: true, setId: true, title: true, reviewState: true },
     });
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -217,6 +223,10 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
         label: member ? label(row.option ?? row.planPath) : null,
         ...(row ? { title: label(row.title) ?? row.title, state: row.reviewState } : {}),
       };
+    });
+    const inputs = inputIds.map((id) => {
+      const row = byId.get(id);
+      return { id, ...(row ? { title: label(row.title) ?? row.title, state: row.reviewState } : {}) };
     });
     const chosenOption = chose ? label(doc.option ?? doc.planPath ?? null) : null;
     const rejectedEvents = events.filter((e) => e.kind === "rejected" && e.documentId !== doc.id);
@@ -246,6 +256,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       ...(set && !planSet && !chose && !doc.option && set.name ? { setName: set.name } : {}),
       versions: [...new Set(events.map((e) => e.versionNumber))],
       documents,
+      ...(inputs.length ? { inputs } : {}),
       ...(chosenOption ? { chosen: { option: chosenOption, rejected } } : {}),
       byName,
       note,
@@ -256,7 +267,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       task,
       triggeredById: startedById,
       jobId: job.id,
-      documentIds,
+      documentIds: [...documentIds, ...inputIds],
     });
     await db.reviewJob.update({
       where: { id: job.id },
@@ -271,6 +282,15 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       "review routing failed",
     );
   }
+}
+
+/** The documents of `ids` that `ownerId` can read, in order. */
+async function ownerReadable(db: PrismaClient, ids: string[], ownerId: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const id of ids) {
+    if ((await documentAccess(db, id, { kind: "principal", principalId: ownerId })) !== "none") out.push(id);
+  }
+  return out;
 }
 
 /** A submit, or a revision answering requested changes: the set (re-)enters review. */

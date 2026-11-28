@@ -100,6 +100,10 @@ An agent that writes one document of a set reads its other documents, and
 `doc_list`, `doc_get` and `doc_create` return each document's `pagePath`
 (`/d/<id>`). An agent links one document to another with it, as
 `[Wireframes](/d/<id>)`, so a link works on whatever host serves Wardby.
+Linking the documents a set's work was based on (a brief, a source plan,
+research) by page path makes them the set's **inputs**: the set's rail lists
+them, and its router reads them (see
+[Document review](document-review.md#sets-made-by-native-agents)).
 
 `doc_create` and `doc_publish_version` describe the
 [board format](design-boards-format.md) a design's files must follow. When a

@@ -269,6 +269,33 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect((await db.document.findUniqueOrThrow({ where: { id: stories } })).reviewState).toBe("in_review");
   });
 
+  it("a set's inputs reach the router, as a task line and read access, only when the set's owner can read them", async () => {
+    install();
+    const setId = await nativeSet(`Inputs ${s}`);
+    const brief = await doc({ title: "Feature brief" });
+    const hidden = (await createDocument(db, cipher, { ownerId: bob.id, title: "Bob's notes", markdown: "# n" })).id;
+    try {
+      const concept = (
+        await createDocument(db, cipher, {
+          ownerId: owner.id,
+          title: "Concept",
+          markdown: `# Concept\n\nFrom the [brief](/d/${brief}) and [notes](/d/${hidden}); \`/d/${brief}\` again in code.`,
+          agentId: writer,
+          setId,
+        })
+      ).id;
+      await submit(concept);
+      await settle();
+      expect(calls).toHaveLength(1);
+      expect(calls[0].task).toContain(`Inputs (what the work was based on): ${brief} (Feature brief, draft).`);
+      expect(calls[0].task).not.toContain(hidden);
+      expect(calls[0].documentIds).toContain(brief);
+      expect(calls[0].documentIds).not.toContain(hidden);
+    } finally {
+      await db.document.delete({ where: { id: hidden } });
+    }
+  });
+
   it("a set's revision after requested changes starts a new round: it routes once, however many members come back", async () => {
     install();
     const setId = await nativeSet(`Rounds ${s}`);

@@ -5,7 +5,8 @@
  * The chips carry the side-panel tab open on this page (`?tab=`), so moving between a plan's documents
  * keeps the reviewer on Review (or whichever tab they were on); the next page opens it if it has it.
  * A native option set (`kind: "options"`) shows in the same bar: "<set name> · 1 of 2 approved", one chip per
- * option by its label, all of them one set of alternatives to pick between.
+ * option by its label, all of them one set of alternatives to pick between. Under the set's documents, "Inputs"
+ * lists what they link to outside the set (set-inputs.ts), uncounted.
  */
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { append, clear, h } from "./dom.js";
@@ -277,6 +278,12 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
     group(null, planMd),
     ...sets.map((s) => group(optionSetWords(s.family).title, s.docs, pickSlots.get(s.family))),
     group(sets.length ? "Other documents" : "Documents", others),
+    // What the set's work was based on: documents outside it that its documents link to. Rows like the members',
+    // under their title; never counted, never picked.
+    group(
+      "Inputs",
+      (plan.inputs ?? []).map((d) => ({ ...d, path: d.title, removed: false, current: false })),
+    ),
   );
   if (out.length) {
     const fold = h(

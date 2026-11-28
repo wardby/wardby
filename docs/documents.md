@@ -83,6 +83,15 @@ When Markdown is saved, links to a placeholder address (`example.com`,
 Wardby page come back as `link` warnings. The warning text never repeats the
 URL, and the version is saved anyway.
 
+**Inputs.** The documents outside a set that the set's documents link to by
+page path (in Markdown, or a design board's `href`) are its inputs: what the
+work was based on. The set's rail lists them under **Inputs** with their review
+state, only those the viewer can read (none for a share-link guest), at most 20.
+They count toward no approval. A review router's task lists them too, and the
+router and the agents it starts may read them, only when the set's owner can
+read them. Inputs come from each document's current version and are never
+stored; they refresh with the rail.
+
 In the page, a link opens with a click when the page is read-only. While
 editing, a click places the cursor: Cmd-click (Ctrl-click) opens the link, as
 does **Open** on the card shown when the cursor is in a link. Wardby pages

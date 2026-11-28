@@ -53,7 +53,12 @@ import type { VersionWarning } from "../core/documents/warnings.js";
 import { getVersion, listVersions, MAX_VERSIONS_PAGE, restoreVersion } from "../core/documents/versions.js";
 import { resolvePlanLinks } from "../core/plans/links.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payload.js";
-import { readableOptionSet, readablePlanSet, type PlanSetDocumentView } from "../core/plans/set-view.js";
+import {
+  readableOptionSet,
+  readablePlanSet,
+  readableSetInputs,
+  type PlanSetDocumentView,
+} from "../core/plans/set-view.js";
 import { sendWebJson, WebError, type WebDeps } from "./context.js";
 
 export type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payload.js";
@@ -188,7 +193,11 @@ async function planPayload(
   const set = await readablePlanSet(deps.db, planSetId, viewer);
   if (!set) return null;
   const guest = viewer.kind === "guest";
-  const planSet: PlanSetPayload = { number: set.number, ...setBar(set.documents, documentId, viewer) };
+  const planSet: PlanSetPayload = {
+    number: set.number,
+    ...setBar(set.documents, documentId, viewer),
+    ...(await barInputs(deps, set.documents, viewer)),
+  };
   if (markdown === null) return { planSet };
   // A guest always sees a partial set; warned versus plain links would tell them which files are in it.
   if (guest) return { planSet, planLinks: { links: [], unresolved: [] } };
@@ -219,8 +228,29 @@ async function optionSetPayload(
   const set = await readableOptionSet(deps.db, setId, viewer);
   if (!set) return null;
   return {
-    planSet: { kind: "options", name: set.name, number: 0, ...setBar(set.documents, documentId, viewer) },
+    planSet: {
+      kind: "options",
+      name: set.name,
+      number: 0,
+      ...setBar(set.documents, documentId, viewer),
+      ...(await barInputs(deps, set.documents, viewer)),
+    },
   };
+}
+
+/**
+ * The bar's inputs (set-inputs.ts): what the set's open documents this viewer reads link to, kept to those the
+ * viewer reads too. None for a guest, whose view of the set is partial.
+ */
+async function barInputs(
+  deps: WebDeps,
+  members: PlanSetDocumentView[],
+  viewer: Viewer,
+): Promise<Pick<PlanSetPayload, "inputs">> {
+  if (viewer.kind === "guest") return {};
+  const open = members.filter((d) => !d.removed).map((d) => d.id);
+  const inputs = await readableSetInputs(deps.db, open, viewer);
+  return inputs.length ? { inputs: inputs.map((d) => ({ ...d, pagePath: `/d/${d.id}` })) } : {};
 }
 
 /** The bar's documents and count, shared by plans and option sets: removed last; a guest's bar is partial. */

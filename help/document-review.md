@@ -10,6 +10,8 @@ tags:
     review,
     approve,
     reviewers,
+    inputs,
+    set inputs,
     add reviewers,
     start review,
     comment link,
@@ -79,6 +81,8 @@ You can also start from the plan: each set of options in the plan rail has its o
 A native agent's documents can form a **set**: one piece of work, such as a concept, its epic, wireframes and stories. An agent starts one with `doc_create` `set` (a name), and anything it or another agent makes while working on a document of the set joins it (see [Documents from native agents](native-agent-documents.md)). Each document of the set is reviewed on its own: approving the epic approves only the epic.
 
 Inside a set, documents with option labels of one family (`wireframes-a`, `wireframes-b`; labels with no family, such as `go` and `stop`, are one group) are **alternatives** to choose between, as a plan's options are. Every page of the set shows the same rail, titled by the set's name ("Coffee Shop Loyalty · 2 of 5 approved"): each group of alternatives with its own **Pick** button (**Pick wireframes**, asking "Which wireframes should be kept?"), and the set's other documents under **Documents**. **Choose this option** on an alternative's Review tab rejects only the other alternatives of its group, never the set's other documents ([`document_choice_not_alternative`](errors/document-choice-not-alternative.md) otherwise). There is nothing to build: after a choice the page says, for example, "You chose wireframes-b. Rejected: wireframes-a.", plus what still waits for approval. A rejected alternative is listed under **Out of the set**.
+
+Under the set's documents, **Inputs** lists what the set's work was based on: the documents outside the set that its open documents link to by page path (`[Brief](/d/<id>)` in Markdown, or a board's `href`), with their review state. Only inputs you can read are listed (a share-link guest sees none), at most 20. Inputs are never counted toward the set's approval, never offered by **Pick**, and never block it: they are not members. They are worked out from each document's current version, so removing a link removes the input.
 
 When you can approve a document of a set while others in it are not approved yet, the Review tab says so under **Approve**, for example "Not approved yet in this set: Wireframes (Draft). Approving approves only this document."
 

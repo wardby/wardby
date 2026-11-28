@@ -12,6 +12,11 @@ export interface RouterTaskInput {
    * label, null outside a set. doc_list does not list them.
    */
   documents: { id: string; label: string | null; title?: string; state?: string }[];
+  /**
+   * What the work was based on (set-inputs.ts): documents outside it that its documents link to, which the router
+   * may also read. Absent when there are none.
+   */
+  inputs?: { id: string; title?: string; state?: string }[];
   /** The native set a document action happened in (its name), when the action is on one document of it. */
   setName?: string;
   chosen?: { option: string; rejected: string[] };
@@ -34,6 +39,13 @@ export function routerTask(input: RouterTaskInput): string {
     return about.length ? `${d.id} (${about.join(", ")})` : d.id;
   });
   lines.push(`Documents: ${named.join(", ")}.`);
+  if (input.inputs?.length) {
+    const inputs = input.inputs.map((d) => {
+      const about = [d.title, d.state?.replace(/_/g, " ")].filter((x): x is string => !!x).map(oneLine);
+      return about.length ? `${d.id} (${about.join(", ")})` : d.id;
+    });
+    lines.push(`Inputs (what the work was based on): ${inputs.join(", ")}.`);
+  }
   if (input.chosen) {
     const rejected = input.chosen.rejected.length ? `; ${input.chosen.rejected.join(", ")} were rejected` : "";
     lines.push(`Option "${input.chosen.option}" was chosen${rejected}.`);

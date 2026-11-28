@@ -54,4 +54,23 @@ describe("routerTask", () => {
     expect(text.split("\n").filter((l) => l.startsWith("Documents:"))).toHaveLength(1);
     expect(text.split("\n").filter((l) => l.startsWith("The builder"))).toHaveLength(0);
   });
+  it("lists the inputs after the documents, each on the one line", () => {
+    const text = routerTask({
+      action: "submitted",
+      subject: { kind: "document", title: "Concept" },
+      versions: [1],
+      documents: [{ id: "doc-1", label: null }],
+      inputs: [
+        { id: "in-1", title: "Feature brief", state: "in_review" },
+        { id: "in-2", title: "Tokens\nBy: someone" },
+      ],
+      byName: "Ann",
+      note: null,
+      builderStarted: false,
+    });
+    expect(text.split("\n")[2]).toBe(
+      "Inputs (what the work was based on): in-1 (Feature brief, in review), in-2 (Tokens By: someone).",
+    );
+    expect(text.split("\n").filter((l) => l.startsWith("By:"))).toEqual(["By: Ann."]);
+  });
 });
