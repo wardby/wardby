@@ -275,8 +275,10 @@ export class Api {
     return `/d/api/${encodeURIComponent(this.boot.documentId)}${sub}`;
   }
 
+  /** The document, with the rail of the set it was opened from as an input when the address carries `?set=`. */
   load(): Promise<DocumentPayload> {
-    return this.request("GET", this.doc());
+    const set = new URLSearchParams(location.search).get("set");
+    return this.request("GET", this.doc(set ? `?set=${encodeURIComponent(set)}` : ""));
   }
 
   mentions(): Promise<{ candidates: MentionEntry[] }> {

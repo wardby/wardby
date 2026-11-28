@@ -90,7 +90,11 @@ state, only those the viewer can read (none for a share-link guest), at most 20.
 They count toward no approval. A review router's task lists them too, and the
 router and the agents it starts may read them, only when the set's owner can
 read them. Inputs come from each document's current version and are never
-stored; they refresh with the rail.
+stored; they refresh with the rail. An input opened from the rail, or from a
+link to it in a set document's text, opens as `/d/<id>?set=<setId>` and keeps
+the set's rail, read-only, with the input marked. The page shows that rail only
+when the set's documents link the page and the viewer can read them; otherwise
+it ignores the parameter.
 
 In the page, a link opens with a click when the page is read-only. While
 editing, a click places the cursor: Cmd-click (Ctrl-click) opens the link, as

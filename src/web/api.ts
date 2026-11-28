@@ -105,15 +105,23 @@ export async function getDocumentJson(
   documentId: string,
   viewer: Viewer,
   anonymous: boolean,
+  contextSetId: string | null = null,
 ): Promise<void> {
-  sendWebJson(res, 200, await documentPayload(deps, documentId, viewer, anonymous));
+  sendWebJson(res, 200, await documentPayload(deps, documentId, viewer, anonymous, contextSetId));
 }
 
 /**
  * What GET /d/api/<id> answers: the document, its current version, the viewer, threads, review and plan. The
  * document page also carries it in its bootstrap, so the app draws its first frame without a request.
  */
-export async function documentPayload(deps: WebDeps, documentId: string, viewer: Viewer, anonymous: boolean) {
+export async function documentPayload(
+  deps: WebDeps,
+  documentId: string,
+  viewer: Viewer,
+  anonymous: boolean,
+  /** The set this page was opened from as an input (`?set=`): its rail is shown when inputContext allows it. */
+  contextSetId: string | null = null,
+) {
   await requireDocumentAccess(deps.db, documentId, viewer, "read");
   const { document, version, content } = await getDocument(deps.db, documentId);
   const me = await describeViewer(deps, documentId, viewer, anonymous);
@@ -148,7 +156,9 @@ export async function documentPayload(deps: WebDeps, documentId: string, viewer:
       )
     : document.setId
       ? await optionSetPayload(deps, document.setId, documentId, viewer)
-      : null;
+      : contextSetId
+        ? await inputContext(deps, contextSetId, documentId, viewer)
+        : null;
   return {
     document: {
       id: document.id,
@@ -194,6 +204,7 @@ async function planPayload(
   if (!set) return null;
   const guest = viewer.kind === "guest";
   const planSet: PlanSetPayload = {
+    setId: planSetId,
     number: set.number,
     ...setBar(set.documents, documentId, viewer),
     ...(await barInputs(deps, set.documents, viewer)),
@@ -230,10 +241,45 @@ async function optionSetPayload(
   return {
     planSet: {
       kind: "options",
+      setId,
       name: set.name,
       number: 0,
       ...setBar(set.documents, documentId, viewer),
       ...(await barInputs(deps, set.documents, viewer)),
+    },
+  };
+}
+
+/**
+ * The rail of the set an input was opened from (`?set=<id>`, a plan set's or a native set's id), for a document in
+ * no set of its own: shown only when the viewer is no guest, can read the set's documents, and those really link
+ * this document (it is one of the inputs they read). Marked as this page's, read-only (asInput). Anything else
+ * gives no rail, as if the parameter were not there.
+ */
+async function inputContext(
+  deps: WebDeps,
+  setId: string,
+  documentId: string,
+  viewer: Viewer,
+): Promise<{ planSet: PlanSetPayload } | null> {
+  if (viewer.kind === "guest") return null;
+  const plan = await deps.db.planSet.findUnique({ where: { id: setId }, select: { id: true } });
+  // A native set by its own id; a plan's shared set is reached by its plan set's id only.
+  const native = plan
+    ? null
+    : await deps.db.documentSet.findUnique({ where: { id: setId }, select: { planSet: { select: { id: true } } } });
+  const bar = plan
+    ? await planPayload(deps, plan.id, documentId, viewer, null)
+    : native && native.planSet === null
+      ? await optionSetPayload(deps, setId, documentId, viewer)
+      : null;
+  const inputs = bar?.planSet.inputs;
+  if (!bar || !inputs?.some((d) => d.id === documentId)) return null;
+  return {
+    planSet: {
+      ...bar.planSet,
+      asInput: true,
+      inputs: inputs.map((d) => (d.id === documentId ? { ...d, current: true } : d)),
     },
   };
 }

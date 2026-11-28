@@ -38,7 +38,7 @@ import {
   versionAction,
 } from "./live.js";
 import { isReopenCopy } from "./review-model.js";
-import { planLinkTargets } from "./extensions.js";
+import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
 import {
   planBarHost,
   planDocumentsOf,
@@ -239,10 +239,11 @@ function mount(
   document.body.append(bubble);
 
   // ---- the plan bar, and the plan's links (a plan document only) ----
-  let planTargets = planLinkTargets(payload.planLinks);
+  // A plan's relative links, and links to the set's inputs (opened with the set, link-open.ts).
+  let planTargets = mergeLinkTargets(planLinkTargets(payload.planLinks), inputLinkTargets(payload.planSet));
   const renderPlan = (p: DocumentPayload) => {
     renderPlanBar(planBar, p.planSet);
-    planTargets = planLinkTargets(p.planLinks);
+    planTargets = mergeLinkTargets(planLinkTargets(p.planLinks), inputLinkTargets(p.planSet));
     clear(planWarnings);
     // An option set has no links (api.ts), so never a plan's warning.
     const unresolved = p.planSet && p.planSet.kind !== "options" ? (p.planLinks?.unresolved ?? []) : [];

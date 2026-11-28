@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
-import { renderPlanBar, requestedTab, setPlanBarChooser, setPlanBarTab } from "./plan-bar.js";
+import { planDocumentsOf, renderPlanBar, requestedTab, setPlanBarChooser, setPlanBarTab } from "./plan-bar.js";
 
 const doc = (path: string, reviewState: string, removed = false): PlanSetPayload["documents"][number] => ({
   id: path,
@@ -368,9 +368,46 @@ describe("a native set's bar", () => {
     expect([...inputs.querySelectorAll(".plan-state")].map((t) => t.textContent)).toEqual(["Approved", "Draft"]);
     expect(inputs.querySelector("a.plan-chip")?.getAttribute("href")).toBe("/d/brief");
     expect(inputs.querySelector("button")).toBeNull();
+    // Opened with the set: the input's page keeps this rail.
+    renderPlanBar(host, {
+      ...SET,
+      setId: "set1",
+      inputs: [
+        { id: "brief", title: "Feature brief", kind: "document", reviewState: "approved", pagePath: "/d/brief" },
+      ],
+    });
+    expect(host.querySelector(".plan-group:last-child a.plan-chip")?.getAttribute("href")).toBe("/d/brief?set=set1");
     // No inputs: no section.
     renderPlanBar(host, SET);
     expect([...host.querySelectorAll(".plan-group h3")].map((x) => x.textContent)).not.toContain("Inputs");
+  });
+
+  it("on an input's own page, shows the set read-only: the input marked, no Pick, and no siblings for Review", () => {
+    const host = document.createElement("nav");
+    setPlanBarChooser(host, async () => undefined);
+    const asInput: PlanSetPayload = {
+      ...SET,
+      documents: SET.documents.map((d) => ({ ...d, current: false, reviewState: "in_review" })),
+      setId: "set1",
+      asInput: true,
+      inputs: [
+        {
+          id: "brief",
+          title: "Feature brief",
+          kind: "document",
+          reviewState: "approved",
+          pagePath: "/d/brief",
+          current: true,
+        },
+      ],
+    };
+    renderPlanBar(host, asInput);
+    expect(host.querySelector('[aria-current="page"] .plan-title')?.textContent).toBe("Feature brief");
+    expect(host.querySelector(".plan-pick-open")).toBeNull();
+    expect(planDocumentsOf(host)).toEqual([]);
+    // The same set on a member's page offers Pick.
+    renderPlanBar(host, { ...asInput, asInput: false });
+    expect(host.querySelector(".plan-pick-open")).not.toBeNull();
   });
 
   it("picks between a group's open options, ticks the others, and says what the choice did", async () => {

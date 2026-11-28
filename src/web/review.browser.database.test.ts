@@ -405,6 +405,26 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           .toBe("Not approved yet in this set: Cards (Draft) and List (Draft). Approving approves only this document.");
         // The epic is no one's alternative: no Choose.
         expect(await panel.getByRole("button", { name: "Choose this option" }).count()).toBe(0);
+        // Opening the input from the rail keeps the set's rail, read-only, with the input marked.
+        await input.locator("a.plan-chip").click();
+        await p.waitForURL(new RegExp(`/d/${brief}\\?set=`));
+        const kept = p.getByRole("navigation", { name: "Set" });
+        await expect
+          .poll(() => kept.locator(".plan-count").textContent())
+          .toBe("Coffee Shop Loyalty · 0 of 3 approved");
+        expect(await kept.locator('[aria-current="page"] .plan-title').textContent()).toBe("Feature brief");
+        expect(await kept.locator(".plan-pick-open").count()).toBe(0);
+        // Anything that is not a set linking this page gives no rail.
+        await p.goto(`${server.origin}/d/${brief}?set=${d.documentId}`);
+        await p.locator(".ProseMirror").first().waitFor();
+        expect(await p.locator("nav.plan-rail").isHidden()).toBe(true);
+        // A link in a set document's text to the input opens it with the set too.
+        await p.goto(`${server.origin}/d/${cards}`);
+        await p.locator(".ProseMirror a", { hasText: "brief" }).click({ modifiers: ["ControlOrMeta"] });
+        await p.waitForURL(new RegExp(`/d/${brief}\\?set=${set.id}`));
+        await expect
+          .poll(() => p.locator('nav.plan-rail [aria-current="page"] .plan-title').textContent())
+          .toBe("Feature brief");
         await p.context().close();
       } finally {
         await server.db.document.deleteMany({ where: { id: { in: [cards, list, brief] } } });

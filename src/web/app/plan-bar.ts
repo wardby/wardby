@@ -6,7 +6,8 @@
  * keeps the reviewer on Review (or whichever tab they were on); the next page opens it if it has it.
  * A native option set (`kind: "options"`) shows in the same bar: "<set name> · 1 of 2 approved", one chip per
  * option by its label, all of them one set of alternatives to pick between. Under the set's documents, "Inputs"
- * lists what they link to outside the set (set-inputs.ts), uncounted.
+ * lists what they link to outside the set (set-inputs.ts), uncounted. An input opens with `?set=<id>`, and its page
+ * shows this rail read-only (`asInput`), the input marked under Inputs.
  */
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { append, clear, h } from "./dom.js";
@@ -198,7 +199,9 @@ function pickPanel(
 
 /** The documents of the plan `host` shows now (empty when the page is not in a plan set). */
 export function planDocumentsOf(host: HTMLElement): PlanSetPayload["documents"] {
-  return shown.get(host)?.documents ?? [];
+  const plan = shown.get(host);
+  // An input's page shows a set it is not in: none of its documents are this page's siblings.
+  return plan && !plan.asInput ? plan.documents : [];
 }
 
 /** The kind of set `host` shows now: "options" for a native option set, else "plan". */
@@ -282,7 +285,14 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
     // under their title; never counted, never picked.
     group(
       "Inputs",
-      (plan.inputs ?? []).map((d) => ({ ...d, path: d.title, removed: false, current: false })),
+      (plan.inputs ?? []).map((d) => ({
+        ...d,
+        // Opened with the set, so the input's page keeps this rail (api.ts inputContext).
+        pagePath: plan.setId ? `${d.pagePath}?set=${encodeURIComponent(plan.setId)}` : d.pagePath,
+        path: d.title,
+        removed: false,
+        current: d.current === true,
+      })),
     ),
   );
   if (out.length) {
@@ -321,7 +331,7 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
       ),
     );
   }
-  if (!chooser || plan.partial) return;
+  if (!chooser || plan.partial || plan.asInput) return;
   // "Pick a layout" (or an option, a color…) on each set that still has two or more open; its step opens under it.
   for (const set of pickableSets(plan)) {
     const slot = pickSlots.get(set.family);

@@ -11,6 +11,13 @@ export interface PlanSetPayload {
   kind?: "plan" | "options";
   /** The option set's name (an option set only; null when it has none). */
   name?: string | null;
+  /** The set's id, as the rail's input links carry it (`?set=`): the plan set's for a plan, else the native set's. */
+  setId?: string;
+  /**
+   * True when the page is an input of this set opened from it (`?set=`, api.ts inputContext), not a member: the
+   * rail is shown read-only, with this page marked under Inputs, and nothing in it acts on the set.
+   */
+  asInput?: boolean;
   /** The plan's number; 0 for an option set, which the page never shows. */
   number: number;
   /** Counted documents (not removed) that are approved. */
@@ -37,7 +44,15 @@ export interface PlanSetPayload {
    * What the set's work was based on (set-inputs.ts): documents outside the set that its documents link to by page
    * path and the viewer can read. Never counted toward approval. Absent when there are none, and for a guest.
    */
-  inputs?: Array<{ id: string; title: string; kind: "document" | "design"; reviewState: string; pagePath: string }>;
+  inputs?: Array<{
+    id: string;
+    title: string;
+    kind: "document" | "design";
+    reviewState: string;
+    pagePath: string;
+    /** This page (an input opened from the rail). */
+    current?: boolean;
+  }>;
 }
 
 /** The page's view of a plan document's relative links (src/core/plans/links.ts). */

@@ -22,7 +22,7 @@ export function linkDestination(
   targets: PlanLinkTargets | null,
   origin: string = location.origin,
 ): LinkDestination | null {
-  const to = targets?.get(href) ?? href;
+  const to = targets?.get(href) ?? pageTarget(href, targets, origin) ?? href;
   if (/^\/(?!\/)/.test(to) || to.startsWith("#")) return { href: to, newTab: false };
   if (/^mailto:/i.test(to)) return { href: to, newTab: true };
   if (!/^https?:\/\//i.test(to)) return null;
@@ -31,6 +31,30 @@ export function linkDestination(
   } catch {
     return null;
   }
+}
+
+/**
+ * A link to a Wardby page (/d/<id>, as a path or a full same-origin address) whose page `targets` maps by its path
+ * (an input of the page's set, opened with `?set=`, extensions.ts inputLinkTargets), keeping the link's own query
+ * and fragment. Null for anything else.
+ */
+function pageTarget(href: string, targets: PlanLinkTargets | null, origin: string): string | null {
+  if (!targets?.size) return null;
+  let url: URL;
+  try {
+    url = new URL(href, origin);
+  } catch {
+    return null;
+  }
+  const m = url.origin === origin ? /^\/d\/([^/]+)\/?$/.exec(url.pathname) : null;
+  const target = m ? targets.get(`/d/${m[1]}`) : undefined;
+  if (!target) return null;
+  const out = new URL(target, origin);
+  url.searchParams.forEach((value, key) => {
+    if (!out.searchParams.has(key)) out.searchParams.set(key, value);
+  });
+  if (url.hash) out.hash = url.hash;
+  return `${out.pathname}${out.search}${out.hash}`;
 }
 
 export function openDestination(d: LinkDestination): void {
