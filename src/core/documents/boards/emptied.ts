@@ -1,0 +1,28 @@
+/**
+ * Boards a publish would empty: a board whose body had content in the version it replaces and has none now (only
+ * whitespace or comments, or no body). An agent that sends a board's head and style with its body left out, or
+ * replaced by a placeholder such as <!-- unchanged -->, would otherwise wipe the board without a word: the
+ * cleanup keeps an empty body as valid. Fixed text naming the board, never its content.
+ */
+const BODY = /<body\b[^>]*>([\s\S]*?)<\/body\s*>/i;
+
+/** Whether a board file's body has anything in it beyond whitespace and comments. */
+export function boardHasContent(html: string): boolean {
+  const body = BODY.exec(html)?.[1] ?? "";
+  return body.replace(/<!--[\s\S]*?-->/g, "").trim() !== "";
+}
+
+/** The problems for boards that had content `before` and are sent empty `after` (paths both versions have). */
+export function emptiedBoardProblems(before: Record<string, string>, after: Record<string, string>): string[] {
+  const problems: string[] = [];
+  for (const [path, text] of Object.entries(after)) {
+    if (!/^boards\/[^/]+\.html$/.test(path) || before[path] === undefined) continue;
+    if (boardHasContent(before[path]) && !boardHasContent(text)) {
+      const id = path.slice("boards/".length, -".html".length);
+      problems.push(
+        `board ${id}: its body is empty, but it had content; send every board's whole HTML, unchanged boards included (doc_get returns them), or remove the board from manifest.json to delete it`,
+      );
+    }
+  }
+  return problems;
+}

@@ -122,7 +122,7 @@ const filesProp = {
   propertyNames: { maxLength: 300 },
   additionalProperties: { type: "string" },
   description:
-    'A design\'s files by path ("manifest.json" and "boards/<id>.html"). Use this for designs, markdown for documents; never both.',
+    'A design\'s files by path ("manifest.json" and "boards/<id>.html"): the whole set, every board\'s full HTML, unchanged boards included (doc_get returns them); a board missing from manifest.json is deleted. Use this for designs, markdown for documents; never both.',
 };
 /**
  * The native set a document is in, as doc_get shows it: its name and the other documents this agent can read, each

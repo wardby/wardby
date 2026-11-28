@@ -1,3 +1,6 @@
+import { loadVersionFiles } from "./files.js";
+import { emptiedBoardProblems } from "./boards/emptied.js";
+import { BoardFormatError } from "./boards/errors.js";
 import { Prisma } from "#prisma";
 import type { Document, DocumentVersion, PrismaClient } from "#prisma";
 import type { loadAgentSecretValues } from "../secret-guard.js";
@@ -138,7 +141,7 @@ export async function publishVersion(
   }
   const doc = await db.document.findUnique({
     where: { id: input.documentId },
-    select: { agentId: true, kind: true, reviewState: true },
+    select: { agentId: true, kind: true, reviewState: true, currentVersionId: true },
   });
   if (!doc) throw new Error("document_not_found");
   // Early refusal (the transaction below decides): a locked design must not store orphan file text.
@@ -161,6 +164,19 @@ export async function publishVersion(
       prepared = fmt.prepare({ format: "boards-v1", files: merged.files }, secrets);
       expectedNumber = merged.latest;
     }
+  }
+  // An agent, MCP client or repository import that sends a board without its body would wipe it silently (the
+  // page's own editor saves exactly what is on the canvas, and a restore brings back what was there, so neither is
+  // checked).
+  if (
+    prepared.content.format === "boards-v1" &&
+    input.via !== "editor" &&
+    !input.allowRestoredSummary &&
+    doc.currentVersionId
+  ) {
+    const before = await loadVersionFiles(db, doc.currentVersionId);
+    const problems = emptiedBoardProblems(before, prepared.content.files);
+    if (problems.length > 0) throw new BoardFormatError(problems);
   }
   const summary = input.summary === undefined ? null : redactExactSecretValues(input.summary, secrets);
   const staged = await stageVersion(db, input.documentId, fmt, prepared, expectedNumber);

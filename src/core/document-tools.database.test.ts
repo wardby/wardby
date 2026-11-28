@@ -556,6 +556,22 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect(threads.find((t) => t.id === onMenu)).toBeDefined();
   });
 
+  it("doc_publish_version refuses a board sent without its body, naming the board, and keeps the version", async () => {
+    const made = await call("doc_create", { kind: "design", title: "Coffee", files: coffee() }, "run-empty");
+    const files = coffee();
+    files["boards/about.html"] = files["boards/about.html"].replace(
+      /<body([^>]*)>[\s\S]*<\/body>/,
+      "<body$1><!-- unchanged --></body>",
+    );
+    const refused = await call("doc_publish_version", { documentId: made.id, baseNumber: 1, files });
+    expect(refused).toMatchObject({ error: "board_format_invalid" });
+    expect(refused.problems).toEqual([expect.stringMatching(/^board about: its body is empty, but it had content/)]);
+    expect(await db.documentVersion.count({ where: { documentId: made.id } })).toBe(1);
+    // Every board sent whole: published.
+    const ok = await call("doc_publish_version", { documentId: made.id, baseNumber: 1, files: coffee() });
+    expect(ok.error).toBeUndefined();
+  });
+
   it("limits new documents per run, including a resumed attempt of the same run", async () => {
     await db.agent.update({ where: { id: B }, data: { documentTools: { ...setting("write"), maxNewPerRun: 2 } } });
     const make = (runId: string) => callAs(B, runId, "doc_create", { title: "N", markdown: "x" });
