@@ -123,7 +123,7 @@ tokens is $0.48 for the output part of one hold alone.
   system prompt override and custom commands.
 - Toolchain services need Claude Code; a service `testEnv` that sets a Gemini CLI variable refuses
   the run (`service_declaration_invalid`).
-- Not yet: warm rounds on Substrate.
+- Warm rounds on Substrate are not supported (as on Codex): every round starts a fresh worker.
 
 ## Vertex AI on the local Docker deployment
 

@@ -1628,25 +1628,28 @@ sub-agent may start its own. To turn them on for an existing agent:
 
 A Claude Code or Gemini CLI agent can keep a copy of each run's conversation so
 a developer can later continue that session in their own Claude Code or Gemini
-CLI. Keeping it is off by
-default. Turn it on per agent:
+CLI. Keeping it is off by default. Turn it on per agent:
 
 ```json
 { "id": "<coding agent id>", "codingProfile": { "sessionResume": true } }
 ```
 
-`sessionResume` applies to Claude Code and Gemini CLI agents (not Codex yet); `create_agent` and
-`update_agent` refuse it on a Codex agent. Wardby keeps each run's session,
-and `get_run_transcript` plus `npx @wardby/cli@latest resume` continue it on a
-developer's machine (see [Continue a run on your machine](#continue-a-run-on-your-machine)).
-This section covers what is stored, how to set it up, and how to resume.
+`sessionResume` applies to Claude Code and Gemini CLI agents (not Codex yet);
+`create_agent` and `update_agent` refuse it on a Codex agent. Wardby keeps each
+run's session, and `get_run_transcript` plus `npx @wardby/cli@latest resume`
+continue it on a developer's machine (see
+[Continue a run on your machine](#continue-a-run-on-your-machine)). This
+section covers what is stored, how to set it up, and how to resume.
 
-Session resume needs Claude Code worker images from a release that supports
-it (Wardby 0.7.0 or later); Gemini CLI worker images from the release that
+Session resume needs Claude Code worker images from a release that supports it
+(Wardby 0.7.0 or later), and Gemini CLI worker images from the release that
 added Gemini session resume. An older pinned image rejects the input of a run
-whose agent sets `sessionResume` as invalid (`worker_input_failed`).
+whose agent sets `sessionResume` as invalid (`worker_input_failed`). To resume
+locally the developer also needs their own `claude` or `gemini` install, signed
+in; the resume command warns when their `gemini` is a different version from
+the one that recorded the session.
 
-**What is kept.** The conversation as Claude Code recorded it: the user and
+**What is kept.** For a Claude Code run, the conversation as Claude Code recorded it: the user and
 assistant messages, tool calls and their results, compaction summaries (so a
 long run resumes from its last summary, as it would have in the worker), the
 files and skills the agent loaded, and a session title. When Claude Code made
@@ -1656,18 +1659,17 @@ and conversation that produced them and would not replay), the system prompt,
 the worker's environment, date and budget reminders, account and
 organisation details, billing records, and any record kind the pinned Claude
 Code version is not known to write. The content is then redacted against the
-values of the secrets attached to the agent, and the run's capability and
-registry token (and, for Gemini CLI, tunnel token) are redacted by their token
-shape. If the agent's secrets
-cannot be loaded, nothing is stored.
+values of the secrets attached to the agent, and the run's capability, registry
+token and tunnel token are redacted by their token shape, for every coding
+provider. If the agent's secrets cannot be loaded, nothing is stored.
 
 **Gemini CLI.** For a Gemini CLI run the kept conversation is the session file
 the CLI wrote for the run (under `~/.gemini/tmp/<project>/chats/`), as the CLI
 wrote it, together with the CLI version that wrote it. The CLI's environment
 context (the date, the operating system and the workspace file tree) is not
 kept, as with Claude Code's worker environment, and records in a form the
-pinned CLI version is not known to write are dropped. Redaction is the same,
-and also removes the run's tunnel token by its token shape.
+pinned CLI version is not known to write are dropped. Redaction is the same as
+above.
 
 **Which runs.** Claude Code and Gemini CLI runs that finish, stop at their budget, or fail.
 A run stopped with `stop_run` or ended by its timeout is not captured, because

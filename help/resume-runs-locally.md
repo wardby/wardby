@@ -1,6 +1,6 @@
 ---
 id: resume-runs-locally
-title: Resume runs locally (sessionResume, get_run_transcript, wardby resume)
+title: Resume coding runs locally (sessionResume, get_run_transcript, wardby resume)
 summary: Keep each Claude Code or Gemini CLI run's redacted conversation with sessionResume, fetch it with get_run_transcript, and continue it on your machine in claude or gemini with npx @wardby/cli@latest resume.
 audience: operator
 tags: [sessionResume, wardby resume, get_run_transcript, transcript, blob-store, WARDBY_SESSION_TRANSCRIPTS, gemini-cli]
@@ -13,7 +13,8 @@ appliesTo: ">=0.7.0"
 conversation, available through `get_run_transcript`. `npx @wardby/cli@latest resume`
 continues a stored session locally, in Claude Code or Gemini CLI as the run used.
 `sessionResume` is off by default and is not available for Codex agents.
-It needs Claude Code worker images from Wardby 0.7.0 or later.
+It needs Claude Code worker images from Wardby 0.7.0 or later, and Gemini CLI worker images from the
+release that added Gemini session resume.
 
 ## Turn it on
 
@@ -30,7 +31,8 @@ blob store nothing is stored, and `update_agent` warns you.
 
 ## What is stored
 
-- The conversation as Claude Code recorded it: user and assistant messages,
+- The conversation as Claude Code recorded it (for Gemini CLI, the CLI's own session file; see
+  [Gemini CLI transcripts](#gemini-cli-transcripts)): user and assistant messages,
   tool calls and their results, compaction summaries, files and skills the
   agent loaded, and a session title (`wardby run <id>: <task>` when Claude
   Code made none).
