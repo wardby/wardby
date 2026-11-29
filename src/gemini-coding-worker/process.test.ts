@@ -211,6 +211,36 @@ process.stdout.write('{"type":"result"}\\r\\n', () => process.exit(0));`,
     await run.done;
     expect(JSON.parse(lines[0])).toEqual(["--max-old-space-size=1234"]);
   });
+
+  it("sends nothing to the CLI's process group once it has exited (the group id may be reused)", async () => {
+    const path = await fakeCli();
+    const holder = join(root!, "holder.js");
+    await writeFile(holder, `setTimeout(() => process.exit(0), 600);`);
+    await writeFile(
+      path,
+      `const { spawn } = require("node:child_process");
+spawn(process.execPath, [${JSON.stringify(holder)}], { stdio: "inherit", detached: true });
+console.log(JSON.stringify({ type: "init" }));
+setInterval(() => {}, 1000);`,
+    );
+    const kill = vi.spyOn(process, "kill");
+    try {
+      const controller = new AbortController();
+      const run = spawnGeminiCli(path, { killGraceMs: 200 })(["x"], {
+        cwd: tmpdir(),
+        env: { PATH: process.env.PATH ?? "" },
+        signal: controller.signal,
+      });
+      setTimeout(() => controller.abort(), 100);
+      for await (const _ of run.lines) void _;
+      await run.done;
+      const group = kill.mock.calls.filter(([pid]) => typeof pid === "number" && pid < 0);
+      // SIGTERM on abort, one SIGKILL when the leader exits; the stop timer's SIGKILL never comes.
+      expect(group.map(([, signal]) => signal)).toEqual(["SIGTERM", "SIGKILL"]);
+    } finally {
+      kill.mockRestore();
+    }
+  }, 10_000);
 });
 
 describe("cliHeapMiB", () => {
@@ -231,30 +261,4 @@ describe("cliHeapMiB", () => {
   it("defaults to this process's view of memory", () => {
     expect(cliHeapMiB()).toBeGreaterThanOrEqual(MIN_CLI_HEAP_MIB);
   });
-
-  it("sends nothing to the CLI's process group once it has exited (the group id may be reused)", async () => {
-    const path = await fakeCli();
-    const holder = join(root!, "holder.js");
-    await writeFile(holder, `setTimeout(() => process.exit(0), 600);`);
-    await writeFile(
-      path,
-      `const { spawn } = require("node:child_process");
-spawn(process.execPath, [${JSON.stringify(holder)}], { stdio: "inherit", detached: true });
-console.log(JSON.stringify({ type: "init" }));
-setInterval(() => {}, 1000);`,
-    );
-    const kill = vi.spyOn(process, "kill");
-    const controller = new AbortController();
-    const run = spawnGeminiCli(path, { killGraceMs: 200 })(["x"], {
-      cwd: tmpdir(),
-      env: { PATH: process.env.PATH ?? "" },
-      signal: controller.signal,
-    });
-    setTimeout(() => controller.abort(), 100);
-    for await (const _ of run.lines) void _;
-    await run.done;
-    const group = kill.mock.calls.filter(([pid]) => typeof pid === "number" && pid < 0);
-    // SIGTERM on abort, one SIGKILL when the leader exits; the stop timer's SIGKILL never comes.
-    expect(group.map(([, signal]) => signal)).toEqual(["SIGTERM", "SIGKILL"]);
-  }, 10_000);
 });

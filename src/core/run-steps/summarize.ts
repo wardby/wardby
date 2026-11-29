@@ -45,7 +45,6 @@ export function bounded(text: string): { text: string; truncated: boolean } {
  */
 const SHELL_TOOLS = new Set(["exec_command", "shell", "local_shell", "shell_command", "run_shell_command"]);
 
-/** A tool's name as a step shows it; anything that isn't a plain name becomes "tool". */
 /**
  * The step names for a Gemini CLI run's pinned MCP tools: the CLI's name for each (shortened past 63
  * characters) -> `mcp:<exposed name>`, the name every coding agent's MCP steps show. Tools whose CLI names
@@ -60,6 +59,7 @@ export function geminiMcpStepToolNames(exposedNames: readonly string[]): Readonl
   );
 }
 
+/** A tool's name as a step shows it; anything that isn't a plain name becomes "tool". */
 export function displayToolName(name: string, namespace?: string): string {
   let shown: string;
   // Claude Code's one shell tool, and Codex's, show as the shell tool they stand for; every agent's

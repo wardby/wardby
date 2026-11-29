@@ -2667,6 +2667,9 @@ describe("ContainerExecutor", () => {
     ])("gives no token, pins or flag for %s", async (_label, pins) => {
       const { created, token } = await launched(pins);
       expect(token).toBeUndefined();
+      // Defined first: not.toHaveProperty passes on a session or job that was never created.
+      expect(created.sessions.lastInput).toBeDefined();
+      expect(created.jobs.lastSpec).toBeDefined();
       expect(created.sessions.lastInput).not.toHaveProperty("mcpTools");
       expect(created.sessions.lastInput).not.toHaveProperty("mcpTokenHash");
       expect(created.jobs.lastSpec).not.toHaveProperty("mcpTools");
@@ -2838,6 +2841,8 @@ describe("ContainerExecutor", () => {
         const created = await harness({}, IMAGE, undefined, undefined, { nativeToolPins });
         await created.executor.start("run-1");
         expect(nativeToolPins).not.toHaveBeenCalled();
+        expect(created.sessions.lastInput).toBeDefined();
+        expect(created.jobs.lastSpec).toBeDefined();
         expect(created.sessions.lastInput).not.toHaveProperty("mcpTools");
         expect(created.jobs.lastSpec).not.toHaveProperty("mcpTools");
       });
@@ -4508,7 +4513,7 @@ describe("ContainerExecutor", () => {
 
     const collidingPin = (exposedName: string): McpToolPin => ({
       exposedName,
-      toolName: exposedName.split("__")[1],
+      toolName: exposedName.split("__")[1] ?? exposedName,
       serverId: "srv-1",
       serverName: "srv",
       definition: { description: "d", inputSchema: { type: "object" } },
@@ -4518,6 +4523,8 @@ describe("ContainerExecutor", () => {
     const clashB = `srv__aaaaaaaaaa_TWO_${"z".repeat(40)}`;
     const clashing = async () => [collidingPin(clashA), collidingPin(clashB)];
 
+    // The check runs in the executor before any launcher is involved, so it is not repeated per launcher
+    // (Docker, Kubernetes, Substrate): none of them sees a run it refuses.
     it("refuses a run whose pinned MCP tools the CLI would show under one name, before anything starts", async () => {
       const created = await harness(
         { provider: "gemini-cli", model: "google-ai-studio.gemini-4-neon", workerImage: GEMINI_IMAGE },
@@ -4535,6 +4542,26 @@ describe("ContainerExecutor", () => {
           error: expect.stringMatching(/^coding_failure_mcp_tool_names_collide:coding_diag_[0-9a-f-]+$/),
         }),
       ]);
+    });
+
+    it("launches a run whose tools share a long prefix but differ in the part the CLI keeps", async () => {
+      // Different last 30 characters: the CLI's two ends differ, so the shortened names differ.
+      const nearA = `srv__aaaaaaaaaa_ONE_${"z".repeat(39)}A`;
+      const nearB = `srv__aaaaaaaaaa_ONE_${"z".repeat(39)}B`;
+      const created = await harness(
+        { provider: "gemini-cli", model: "google-ai-studio.gemini-4-neon", workerImage: GEMINI_IMAGE },
+        IMAGE,
+        new InMemoryCodingRunObserver(),
+        { workerImage: CLAUDE_IMAGE, toolImage: CLAUDE_TOOL_IMAGE },
+        {
+          geminiWorkerImage: GEMINI_IMAGE,
+          geminiCredentialRef: "env:GEMINI_API_KEY",
+          mcpToolPins: async () => [collidingPin(nearA), collidingPin(nearB)],
+        },
+      );
+      await created.executor.start("run-1");
+      expect(created.jobs.launches).toBe(1);
+      expect(created.store.run.status).toBe("succeeded");
     });
 
     it("takes the same two tools on a Claude Code run (its names are mcp__wardby_mcp__<name>, never shortened)", async () => {
@@ -4600,6 +4627,8 @@ describe("ContainerExecutor", () => {
         { nativeToolPins },
       );
       expect(nativeToolPins).not.toHaveBeenCalled();
+      expect(created).toBeDefined();
+      expect(spec).toBeDefined();
       expect(created).not.toHaveProperty("mcpTools");
       expect(spec).not.toHaveProperty("mcpTools");
     });

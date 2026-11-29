@@ -732,6 +732,8 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker image against the cod
       await runWorker({ input: taskInput(STUDIO), workspace: ws, env: workerEnv(stack) });
       const main = stack.requests.find((r) => r.kind === "main")!;
       expect(declared(main).includes("activate_skill"), `plant=${plant}`).toBe(offered);
+      // The skill's own text is in the request exactly when the folder was there.
+      expect(bodyText(main).includes("A demo skill."), `plant=${plant} skill text`).toBe(offered);
     }
   }, 600_000);
 });

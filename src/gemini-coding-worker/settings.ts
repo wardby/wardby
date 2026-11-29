@@ -96,16 +96,17 @@ export function geminiSubAgentsDisabledReason(
  */
 export async function hasRepoSkillFolder(workspace: string): Promise<boolean> {
   for (const root of GEMINI_REPO_SKILL_ROOTS) {
-    if (
-      await lstat(join(workspace, root)).then(
-        () => true,
-        () => false,
-      )
-    )
-      return true;
+    if (await exists(join(workspace, root))) return true;
   }
   return false;
 }
+
+/** Whether anything is at the path, a link included (not followed). */
+const exists = (path: string): Promise<boolean> =>
+  lstat(path).then(
+    () => true,
+    () => false,
+  );
 
 function perRunExclusions(input: GeminiUserSettingsInput): string[] {
   const subAgents = input.subAgents && geminiSubAgentsDisabledReason(input) === undefined;

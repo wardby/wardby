@@ -149,7 +149,10 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI 0.70.0 session store (pinned
       resumed("PROBE_SESSION_ID_FLAG") &&
       exits.MOVED_SESSION_ID === 0 &&
       resumed("PROBE_MOVED_SESSION_ID");
-    expect(byResume || bySessionId, JSON.stringify(exits)).toBe(true);
+    // The driver resumes with --resume <id> (driver.ts): pin that flag, and that --session-id (which starts a
+    // fresh session on this CLI) is not what carries the history, so a CLI bump that swaps them fails here.
+    expect(byResume, JSON.stringify(exits)).toBe(true);
+    expect(bySessionId, JSON.stringify(exits)).toBe(false);
     if (RECORD) {
       await writeFile(new URL("gemini-session-0.70.0.jsonl", FIXTURES), `${body}\n`);
       await writeFile(

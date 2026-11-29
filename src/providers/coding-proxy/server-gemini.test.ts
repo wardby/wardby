@@ -185,13 +185,17 @@ describe("coding proxy Gemini routes", () => {
 
   it("answers an unexpected failure on a Gemini route in Google's shape, with no detail", async () => {
     const spy = vi.spyOn(proxy, "execute").mockRejectedValueOnce(new Error(`boom ${FAKE_GEMINI_KEY}`));
-    const res = await post("/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse", {
-      "x-goog-api-key": session.capability,
-    });
-    spy.mockRestore();
+    let res: Awaited<ReturnType<typeof post>>;
+    try {
+      res = await post("/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse", {
+        "x-goog-api-key": session.capability,
+      });
+    } finally {
+      spy.mockRestore();
+    }
     expect(res.status).toBe(500);
     const body = (await res.json()) as { error: { code: number; status: string; message: string } };
-    expect(body.error).toMatchObject({ code: 500, message: "internal_error" });
+    expect(body.error).toMatchObject({ code: 500, status: "INTERNAL", message: "internal_error" });
     expect(JSON.stringify(body)).not.toContain(FAKE_GEMINI_KEY);
   });
 });
