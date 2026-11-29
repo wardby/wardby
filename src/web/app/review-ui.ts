@@ -51,6 +51,12 @@ const ROUTING_REFUSAL: Record<string, string> = {
   route_failed: "Not routed: something went wrong starting the router.",
 };
 
+/** A job waiting for, or taken by, the work's one router run at a time (review-routing/queue.ts). */
+const ROUTING_WAIT: Record<string, string> = {
+  queued: "Waiting: the router is still working on this; it will take this next.",
+  combined: "Routed together with the other actions that waited.",
+};
+
 /** The review panel's button styles (styles.css, under .rv-panel / .review-banner). */
 type ButtonVariant = "primary" | "tonal" | "neutral" | "danger";
 
@@ -313,15 +319,17 @@ export class ReviewPanel {
             "li",
             {},
             h("span", { class: "rv-when", title: j.at }, relativeTime(j.at)),
-            j.outcome === null
+            j.outcome === null || j.outcome === "starting"
               ? " Routing…"
-              : j.outcome === "started"
-                ? j.started.length
-                  ? j.started
-                      .map((c) => ` ${j.routerName} started: ${c.agentName}${c.task ? ` — ${c.task}` : ""}`)
-                      .join(";")
-                  : " Routed; no agent started."
-                : ` ${ROUTING_REFUSAL[j.outcome] ?? "Not routed."}`,
+              : j.outcome in ROUTING_WAIT
+                ? ` ${ROUTING_WAIT[j.outcome]}`
+                : j.outcome === "started"
+                  ? j.started.length
+                    ? j.started
+                        .map((c) => ` ${j.routerName} started: ${c.agentName}${c.task ? ` — ${c.task}` : ""}`)
+                        .join(";")
+                    : " Routed; no agent started."
+                  : ` ${ROUTING_REFUSAL[j.outcome] ?? "Not routed."}`,
           ),
         ),
       ),

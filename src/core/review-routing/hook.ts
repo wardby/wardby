@@ -26,6 +26,7 @@ import { redactExactSecretValues } from "../secret-spans.js";
 import { resolveRouter } from "./lineage.js";
 import { claimJob, continuedJob, countJobStart } from "./jobs.js";
 import { routerTask } from "./task.js";
+import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -46,11 +47,23 @@ export interface ReviewRouterDeps {
   secretValues: (agentId: string) => Promise<readonly string[]>;
 }
 
+/** The starter of the hook last created, for the leader's drain of queued actions (queue.ts). */
+let queuedStarter: StartRouter | null = null;
+
+/**
+ * Starts the router runs that queued review actions wait for (one per piece of work whose router run has ended).
+ * The scheduler leader calls it on each tick; a no-op until a review router hook exists.
+ */
+export async function drainQueuedRouting(db: PrismaClient): Promise<number> {
+  return queuedStarter ? drainQueuedReviewJobs(db, queuedStarter) : 0;
+}
+
 export function createReviewRouterHook(deps: {
   startRouter: StartRouter;
   secretValues: ReviewRouterDeps["secretValues"];
   track?: (work: Promise<void>) => void;
 }): ReviewActionHook {
+  queuedStarter = deps.startRouter;
   return async (db, action) => {
     if (action.eventIds.length === 0 || action.deferRouting) return;
     const work = route(db, deps, action).catch((err: unknown) => {
@@ -141,6 +154,16 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
         ? await groupMembers(db, set.id, doc.option)
         : null;
     if (round && (await setAlreadySubmitted(db, doc.id, round, events[0]))) return;
+  }
+
+  // Archiving a set's documents routes once for the set (archiving an old set's five documents is one decision):
+  // nothing more until another kind of action happens in the set.
+  if (
+    set &&
+    kinds.every((k) => k === "archived") &&
+    (await setArchiveRouted(db, set.id, planSet?.id ?? null, events[0]))
+  ) {
+    return;
   }
 
   // Checked before any job is claimed: a router its person can no longer run is no router.
@@ -265,6 +288,18 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       note,
       builderStarted,
     });
+    // One router decision at a time per piece of work (queue.ts): while its router run is running, this action
+    // waits, and the next router run takes every action that waited.
+    const slot = await reserveRouterSlot(db, {
+      jobId: job.id,
+      key: set?.id ?? doc.id,
+      task,
+      documentIds: [...documentIds, ...inputIds],
+    });
+    if (slot === "queued") {
+      log.info({ jobId: job.id, routerAgentId }, "router run queued behind the work's running router run");
+      return;
+    }
     const started = await deps.startRouter({
       routerAgentId,
       task,
@@ -285,6 +320,38 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       "review routing failed",
     );
   }
+}
+
+/**
+ * Whether an archive of one of the set's documents already routed since the set's last other review action: the
+ * archives that follow one another are one decision, routed once.
+ */
+async function setArchiveRouted(
+  db: PrismaClient,
+  setId: string,
+  planSetId: string | null,
+  event: { id: string; createdAt: Date },
+): Promise<boolean> {
+  const inSet = {
+    document: { OR: [{ setId }, ...(planSetId ? [{ planSetId }] : [])] },
+    id: { not: event.id },
+    createdAt: { lte: event.createdAt },
+  };
+  const lastOther = await db.documentReviewEvent.findFirst({
+    where: { ...inSet, kind: { not: "archived" } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { createdAt: true },
+  });
+  const archives = await db.documentReviewEvent.findMany({
+    where: {
+      ...inSet,
+      kind: "archived",
+      ...(lastOther ? { createdAt: { gte: lastOther.createdAt, lte: event.createdAt } } : {}),
+    },
+    select: { id: true },
+  });
+  if (archives.length === 0) return false;
+  return (await db.reviewJob.count({ where: { setId, reviewEventId: { in: archives.map((a) => a.id) } } })) > 0;
 }
 
 /** The documents of `ids` that `ownerId` can read, in order. */

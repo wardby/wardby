@@ -24,6 +24,7 @@ import { logger } from "./core/logger.js";
 import { DISABLED_POWER } from "./core/power.js";
 import { runFollowUpHandlersFor } from "./core/run-follow-up-handlers.js";
 import { drainRunFollowUps, type RunFollowUpObserver } from "./core/run-follow-ups.js";
+import { drainQueuedRouting } from "./core/review-routing/hook.js";
 import { startNotifications } from "./core/notifications.js";
 import { startRunHookDispatcher } from "./core/run-hooks/dispatcher.js";
 import { startReconciler } from "./core/reconciler.js";
@@ -193,6 +194,8 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
         }),
         observer: codingMetrics?.followUps,
       });
+      // Review actions that waited for their work's router run to end: one router run for each such piece of work.
+      await drainQueuedRouting(prisma);
       // Scale idle coding-proxy/native-gateway Deployments to zero (no-op unless WARDBY_LOW_POWER=1).
       await power.sleepIfIdle().catch((err) => serveLog.warn({ err }, "power_sleep_failed"));
       await runStepSweeper.maybeSweep();

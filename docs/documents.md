@@ -812,6 +812,14 @@ actions on their own, except that a group of alternatives enters review once
 per round and a choice between them routes once (below). Each action routes
 once; a failure to start the router never fails or undoes the person's action.
 
+**One router run at a time.** A set (or a document outside one) has at most one
+router run starting or running. An action that arrives meanwhile waits (the
+Routing section shows "Waiting"); when that run ends, the scheduler leader
+starts one router run for every action that waited, its task listing each of
+them oldest first (up to 20), so five submits in a row cost two router runs,
+not five, and two runs never act on the same work at once. Archiving documents
+of a set routes once for the set, until another kind of action happens in it.
+
 **Sets made by native agents.** A native writer starts a set with
 `doc_create` `set` (a name): one piece of work, such as a concept, its epic,
 wireframes and stories. A document an agent creates while working on a

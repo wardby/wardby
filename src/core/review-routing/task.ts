@@ -27,6 +27,26 @@ export interface RouterTaskInput {
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/** The task's last line: what the router is asked to do. */
+export const ROUTER_TASK_INSTRUCTION =
+  "Read the documents and decide who gets the work next, and what the work is. You may start only your attached agents. Do nothing if nothing is needed.";
+
+/**
+ * One router run's task for review actions that waited while the set's previous router run was running (queue.ts):
+ * each action's own task, oldest first, without its closing instruction, then the instruction once. The states in
+ * each are as they were when that action happened; the router reads the documents again for their state now.
+ */
+export function combinedRouterTask(tasks: string[]): string {
+  if (tasks.length === 1) return tasks[0];
+  const strip = (t: string) =>
+    t.endsWith(ROUTER_TASK_INSTRUCTION) ? t.slice(0, -ROUTER_TASK_INSTRUCTION.length).trimEnd() : t;
+  return [
+    `${tasks.length} review actions happened on this work while your previous run was working. Each is below, oldest first; the document states shown are as they were then, so read the documents again (doc_get) for their state now, and decide once for all of them.`,
+    ...tasks.map((t, i) => `--- Action ${i + 1} of ${tasks.length} ---\n${strip(t)}`),
+    ROUTER_TASK_INSTRUCTION,
+  ].join("\n\n");
+}
+
 export function routerTask(input: RouterTaskInput): string {
   const label = input.action.replace(/_/g, " ");
   const versions =
@@ -54,8 +74,6 @@ export function routerTask(input: RouterTaskInput): string {
   // One line: a multi-line note cannot imitate the task's own lines.
   if (input.note) lines.push(`Note from ${who}: "${oneLine(input.note)}"`);
   if (input.builderStarted) lines.push("The builder for this plan was already started.");
-  lines.push(
-    "Read the documents and decide who gets the work next, and what the work is. You may start only your attached agents. Do nothing if nothing is needed.",
-  );
+  lines.push(ROUTER_TASK_INSTRUCTION);
   return lines.join("\n");
 }

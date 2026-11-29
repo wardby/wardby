@@ -26,7 +26,7 @@ import { createPlanReviewHook, setPlanReviewHook } from "../plans/approval.js";
 import { createPlanSetFixture } from "../plans/build.test-support.js";
 import { publishPlanFromRun } from "../plans/publish.js";
 import { reviewRouterStarter } from "../../providers/executor/composition.js";
-import { createReviewRouterHook, type StartRouter } from "./hook.js";
+import { createReviewRouterHook, drainQueuedRouting, type StartRouter } from "./hook.js";
 
 const SECRET = "s3cret-router-789";
 
@@ -79,9 +79,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
   const startRouter: StartRouter = async (input) => {
     calls.push(input);
     if (refuse) return { refused: refuse };
-    const run = await db.run.create({ data: { agentId: input.routerAgentId } });
+    // A finished run unless a test keeps router runs live (the queue: one router run at a time per piece of work).
+    const run = await db.run.create({
+      data: { agentId: input.routerAgentId, status: liveRuns ? "running" : "succeeded" },
+    });
     return { runId: run.id };
   };
+  let liveRuns = false;
   /** The router hook's secret values: the stored ones, through the test cipher (documentSecretValues). */
   let secretValues = (agentId: string): Promise<readonly string[]> => documentSecretValues(db, cipher, agentId);
   const install = () =>
@@ -103,6 +107,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     calls = [];
     pending = [];
     refuse = null;
+    liveRuns = false;
     secretValues = (agentId) => documentSecretValues(db, cipher, agentId);
   });
   afterAll(async () => {
@@ -427,6 +432,63 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     // The note is kept with the chosen option too, where the next agents read it.
     const approved = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: b, kind: "approved" } });
     expect(approved.note).toBe("Chose b: Start with subscriptions.");
+  });
+
+  it("archiving a set's documents routes once for the set, until another kind of action happens", async () => {
+    install();
+    const setId = await nativeSet(`Old ${s}`);
+    const docs = await Promise.all([1, 2, 3].map((n) => doc({ setId, option: null, title: `Old ${n}` })));
+    await settle();
+    calls = [];
+    for (const id of docs) await setArchived(db, { documentId: id, viewer: as(owner), archived: true });
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].task).toContain("Review action: archived on");
+    // An unarchive is another action: it routes, and the next archive routes again.
+    calls = [];
+    await setArchived(db, { documentId: docs[0], viewer: as(owner), archived: false });
+    await settle();
+    expect(calls).toHaveLength(1);
+    calls = [];
+    await setArchived(db, { documentId: docs[0], viewer: as(owner), archived: true });
+    await settle();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("one router run at a time per set: actions meanwhile queue, and the next run takes them all at once", async () => {
+    install();
+    liveRuns = true;
+    const setId = await nativeSet(`Flows ${s}`);
+    const flows = await Promise.all([1, 2, 3, 4].map((n) => doc({ setId, option: null, title: `Flow ${n}` })));
+    // Submitted together: only one router run starts; the rest wait for it.
+    await Promise.all(flows.map((id) => submit(id)));
+    await settle();
+    expect(calls).toHaveLength(1);
+    const jobs = await db.reviewJob.findMany({ where: { setId }, orderBy: { createdAt: "asc" } });
+    expect(jobs.map((j) => j.outcome).sort()).toEqual(["queued", "queued", "queued", "started"]);
+    // Nothing starts while that run is running.
+    expect(await drainQueuedRouting(db)).toBe(0);
+    // Its end: the leader's drain starts ONE router run for the three waiting actions.
+    const first = jobs.find((j) => j.outcome === "started")!;
+    await db.run.update({ where: { id: first.routerRunId! }, data: { status: "succeeded" } });
+    calls = [];
+    expect(await drainQueuedRouting(db)).toBe(1);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].task).toMatch(/^3 review actions happened on this work while your previous run was working/);
+    expect(calls[0].task.match(/--- Action \d of 3 ---/g)).toHaveLength(3);
+    expect(calls[0].task.match(/Read the documents and decide/g)).toHaveLength(1);
+    expect(new Set(calls[0].documentIds)).toEqual(new Set(flows));
+    const after = await db.reviewJob.findMany({ where: { setId } });
+    const lead = after.find((j) => j.id === calls[0].jobId)!;
+    expect(lead.outcome).toBe("started");
+    expect(after.filter((j) => j.outcome === "combined").every((j) => j.combinedIntoId === lead.id)).toBe(true);
+    expect(after.filter((j) => j.outcome === "combined")).toHaveLength(2);
+    // A later action while the combined run runs queues again.
+    calls = [];
+    await reviewDocument(db, cipher, { documentId: flows[0], viewer: as(ann), verdict: "approve", versionNumber: 1 });
+    await settle();
+    expect(calls).toHaveLength(0);
+    expect(await db.reviewJob.count({ where: { setId, outcome: "queued" } })).toBe(1);
   });
 
   it("an agent's own action under a router run continues that job (rootJobId)", async () => {

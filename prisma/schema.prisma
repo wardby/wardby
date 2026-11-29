@@ -3247,26 +3247,33 @@ model DocumentSet {
 
 /// One review action that reached a router: once per action; counts the agents its work starts (spec §2, §4).
 model ReviewJob {
-  id            String   @id @default(cuid())
-  reviewEventId String   @unique
-  documentId    String?
-  setId         String?
-  routerAgentId String
-  routerAgent   Agent    @relation(fields: [routerAgentId], references: [id], onDelete: Cascade)
-  routerRunId   String?
+  id                String   @id @default(cuid())
+  reviewEventId     String   @unique
+  documentId        String?
+  setId             String?
+  routerAgentId     String
+  routerAgent       Agent    @relation(fields: [routerAgentId], references: [id], onDelete: Cascade)
+  routerRunId       String?
   /// The person's job this one continues (an agent's own action inside routed work); null for a person's action.
-  rootJobId     String?
-  startsUsed    Int      @default(0)
-  startedById   String?
-  /// "started", or a refusal code (review_router_invalid, run_refused, ...).
-  outcome       String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  rootJobId         String?
+  startsUsed        Int      @default(0)
+  startedById       String?
+  /// "started", "starting" (a router run is being started), "queued" (waiting for the set's running router run),
+  /// "combined" (started as part of combinedIntoId's run), or a refusal code (review_router_invalid, run_refused, ...).
+  outcome           String?
+  /// A queued job's router task and document grants, kept until the set's next router run takes it.
+  queuedTask        String?
+  queuedDocumentIds String[] @default([])
+  /// The queued job whose one router run this job's action was combined into.
+  combinedIntoId    String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   @@index([routerRunId])
   @@index([rootJobId])
   @@index([documentId, createdAt])
   @@index([setId, createdAt])
+  @@index([outcome])
 }
 
 /// Read access to a document for one run and every run below it in its tree (spec §2, ruling 3).
