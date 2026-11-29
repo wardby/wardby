@@ -3,14 +3,26 @@
 // model key, nothing leaves the machine). WARDBY_GEMINI_DOCKER_TEST=1 runs it (npm run
 // test:gemini-docker, after npm run gemini:images:local); GEMINI_RECORD=1 also writes the request
 // fixture the proxy's own test replays.
-import { access, chmod, mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import {
+  access,
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  readlink,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { shippedCatalog } from "../providers/llm/catalog.js";
 import { geminiMcpToolName } from "../coding/gemini-mcp-names.js";
+import { shippedCatalog } from "../providers/llm/catalog.js";
 import { entryOf } from "../providers/llm/catalog-types.js";
 import { GEMINI_CLI_ENTRY, GEMINI_CLI_VERSION, GEMINI_HELPER_ALIASES } from "./cli.js";
 import {
@@ -114,6 +126,20 @@ async function filesUnder(dir: string): Promise<string[]> {
     .sort();
 }
 
+/** Each file under a directory with its content hash, so an edit to an existing file shows as well as an added one. */
+async function hashesUnder(dir: string): Promise<Map<string, string>> {
+  const hashes = new Map<string, string>();
+  for (const path of await filesUnder(dir)) {
+    const full = join(dir, path);
+    // A link is hashed by its target text: the planted one dangles on the host.
+    const content = (await lstat(full)).isSymbolicLink() ? Buffer.from(await readlink(full)) : await readFile(full);
+    hashes.set(path, createHash("sha256").update(content).digest("hex"));
+  }
+  return hashes;
+}
+/** The frame's own .cache subpaths the CLI run may create (registry config, TMPDIR); collection excludes the folder by name. */
+const ALLOWED_CACHE_SUBPATHS = [/^\.cache\/npm(\/|$)/, /^\.cache\/tmp(\/|$)/];
+
 describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker image against the coding proxy (fake model)", () => {
   // The fake upstream sees the proxy's upstream paths: AI Studio's, and Vertex's project route (the
   // CLI's express path, /v1beta1/publishers/google/models/, is rewritten by the proxy).
@@ -136,7 +162,7 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker image against the cod
         join(ws, "GEMINI.md"),
         "MARK_GEMINI_MD\n@docs/inside.md\n@/etc/passwd\n@../etc/passwd\n@docs/linked.md\n",
       );
-      const before = await filesUnder(ws);
+      const before = await hashesUnder(ws);
       // A traced run: the driver's debug trace (stdout, redacted) carries the CLI's stderr tail.
       const run = await runWorker({
         input: taskInput(model, { debugTrace: true }),
@@ -151,9 +177,17 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker image against the cod
       expect(run.result).toMatchObject({ outcome: "changes_ready", runId: "run_compat" });
       expect(await readFile(join(ws, "hello.txt"), "utf8")).toBe("hello\n");
       // Risk 12: the CLI writes nothing into the work tree. Beyond the agent's own hello.txt, only the
-      // frame's .cache (registry config, TMPDIR), which every collection excludes by name.
-      const added = (await filesUnder(ws)).filter((path) => !before.includes(path));
-      expect(added.filter((path) => path !== "hello.txt" && !path.startsWith(".cache/"))).toEqual([]);
+      // frame's .cache subpaths (registry config, TMPDIR), which every collection excludes by name; a file
+      // that existed before the run must still have its content.
+      const after = await hashesUnder(ws);
+      const changed = [...after]
+        .filter(([path, hash]) => before.get(path) !== hash)
+        .map(([path]) => path)
+        .filter((path) => path !== "hello.txt" && !ALLOWED_CACHE_SUBPATHS.some((allowed) => allowed.test(path)));
+      const removed = [...before.keys()].filter((path) => !after.has(path));
+      note(`risk 12: cache paths ${[...after.keys()].filter((p) => p.startsWith(".cache/")).join(", ") || "(none)"}`);
+      expect(changed).toEqual([]);
+      expect(removed).toEqual([]);
       expect(stack.refusals).toEqual([]);
       // Every request: the run model on the backend's path, with the output cap.
       for (const request of stack.requests) {

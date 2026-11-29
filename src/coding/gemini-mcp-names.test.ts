@@ -1,4 +1,3 @@
-// src/coding/gemini-mcp-names.test.ts
 import { describe, expect, it } from "vitest";
 import {
   GEMINI_MCP_TOOL_NAME_MAX,
@@ -28,6 +27,23 @@ describe("geminiMcpToolName (risk spike 9, gemini-cli 0.70.0)", () => {
     expect(geminiMcpToolName("my server", "get/item v2")).toBe("mcp_my_server_get_item_v2");
     expect(geminiMcpToolName("mcp_x", "t")).toBe("mcp_x_t");
     expect(geminiMcpToolName("a.b", "c:d-e")).toBe("mcp_a.b_c:d-e");
+  });
+
+  it("never starts with anything but mcp_, whatever the server and tool begin with", () => {
+    expect(geminiMcpToolName("1server", "2tool")).toBe("mcp_1server_2tool");
+    expect(geminiMcpToolName("", "")).toBe("mcp__");
+  });
+
+  it("replaces each UTF-16 unit outside the allowed set, so an emoji becomes two underscores", () => {
+    expect(geminiMcpToolName("srv", "a\u{1F600}b")).toBe("mcp_srv_a__b");
+    expect(geminiMcpToolName("srv", "caf\u00e9")).toBe("mcp_srv_caf_");
+  });
+
+  it("cuts a name of 64 characters, one over the limit", () => {
+    const tool = "t".repeat(64 - "mcp_srv_".length);
+    const name = geminiMcpToolName("srv", tool);
+    expect(name).toHaveLength(GEMINI_MCP_TOOL_NAME_MAX);
+    expect(name).toBe(`mcp_srv_${"t".repeat(22)}...${"t".repeat(30)}`);
   });
 
   it("recognises the server's tools, shortened ones included, and nothing else", () => {
