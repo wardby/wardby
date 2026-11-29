@@ -1,3 +1,5 @@
+import { isGeminiMcpToolOf } from "../coding/gemini-mcp-names.js";
+import { WARDBY_MCP_SERVER } from "../coding-worker/mcp-config.js";
 import type { DebugTracer } from "../coding-worker/debug-trace.js";
 import type { WorkerProgressEvent } from "../coding-worker/types.js";
 
@@ -13,7 +15,7 @@ function activityKind(tool: string): string {
   if (tool === "write_file" || tool === "replace") return "file_change";
   if (tool === "google_web_search" || tool === "web_fetch") return "web_search";
   if (tool === "update_topic") return "todo_list";
-  if (tool.startsWith("mcp_")) return "mcp_tool_call";
+  if (isGeminiMcpToolOf(WARDBY_MCP_SERVER, tool)) return "mcp_tool_call";
   return "other";
 }
 

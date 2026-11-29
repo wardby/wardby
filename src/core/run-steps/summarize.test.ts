@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { geminiMcpToolName } from "../../coding/gemini-mcp-names.js";
 import {
   bounded,
   codingResultStepText,
   displayToolName,
+  geminiMcpStepToolNames,
   secretForms,
   stepSummarizer,
   stepSummary,
@@ -539,5 +541,20 @@ describe("codingResultStepText", () => {
     const partial = codingResultStepText(cut)!;
     expect(partial.truncated).toBe(true);
     expect(leaks(stepSummary({ kind: "said", ...partial }, [FAKE_SECRET]), FAKE_SECRET)).toBeUndefined();
+  });
+});
+
+describe("geminiMcpStepToolNames", () => {
+  it("maps each pinned tool's CLI name (shortened or not) to mcp:<exposed name>", () => {
+    const long = `github__${"x".repeat(60)}`;
+    const names = geminiMcpStepToolNames(["echo", long]);
+    expect(names.get("mcp_wardby_mcp_echo")).toBe("mcp:echo");
+    expect(names.get(geminiMcpToolName("wardby_mcp", long))).toBe(`mcp:${long}`);
+  });
+
+  it("maps neither of two tools whose CLI names collide (the run is refused before it starts anyway)", () => {
+    const a = `srv__aaaaaaaaaa_ONE_${"z".repeat(40)}`;
+    const b = `srv__aaaaaaaaaa_TWO_${"z".repeat(40)}`;
+    expect(geminiMcpStepToolNames([a, b]).size).toBe(0);
   });
 });

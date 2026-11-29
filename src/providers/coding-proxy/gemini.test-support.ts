@@ -7,6 +7,7 @@ import { entryOf } from "../llm/catalog-types.js";
 import { VERTEX_CREDENTIAL_REF } from "./gemini-upstream.js";
 import type { ProxyAuditEvent } from "./types.js";
 import type { RunStepSubmitter } from "../../core/run-steps/types.js";
+import type { CodingToolPin } from "../../core/coding-native-tools.js";
 import type { WebTools } from "../../coding/google-web-tools.js";
 
 export const NOW = new Date("2026-11-26T12:00:00.000Z");
@@ -70,6 +71,7 @@ export async function gemini(
     budgetUsd?: number;
     ledger?: MemoryProxyLedger;
     steps?: RunStepSubmitter;
+    mcpTools?: CodingToolPin[];
   } = {},
 ) {
   const model = opts.model ?? STUDIO;
@@ -100,6 +102,7 @@ export async function gemini(
     terms: { version: "test-v1", entry },
     ...(opts.steps ? { runStepsLevel: "detail" as const } : {}),
     ...(opts.webTools ? { webTools: opts.webTools } : {}),
+    ...(opts.mcpTools ? { mcpTools: opts.mcpTools, mcpTokenHash: "test-mcp-token-hash" } : {}),
   });
   const googleModel = vertex ? model.replace(/^(us|eu)\./, "") : model.replace(/^google-ai-studio\./, "");
   const execute = async (

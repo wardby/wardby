@@ -8,6 +8,7 @@
  */
 import { CODING_PROTOCOL_VERSION } from "../../coding/protocol.js";
 import { REDACTED, redactSecrets } from "../../coding/redact.js";
+import { geminiMcpNameCollisions, geminiMcpToolName } from "../../coding/gemini-mcp-names.js";
 import { CLAUDE_MCP_TOOL_PREFIX, WORKER_MCP_SERVER_KEY } from "../../coding/mcp-token.js";
 import { MIN_REDACTABLE_SECRET_LENGTH, withEscapedForms } from "../secret-spans.js";
 import {
@@ -45,6 +46,20 @@ export function bounded(text: string): { text: string; truncated: boolean } {
 const SHELL_TOOLS = new Set(["exec_command", "shell", "local_shell", "shell_command", "run_shell_command"]);
 
 /** A tool's name as a step shows it; anything that isn't a plain name becomes "tool". */
+/**
+ * The step names for a Gemini CLI run's pinned MCP tools: the CLI's name for each (shortened past 63
+ * characters) -> `mcp:<exposed name>`, the name every coding agent's MCP steps show. Tools whose CLI names
+ * collide are left out (such a run is refused at start; executor/container.ts).
+ */
+export function geminiMcpStepToolNames(exposedNames: readonly string[]): ReadonlyMap<string, string> {
+  const clashing = new Set(geminiMcpNameCollisions(WORKER_MCP_SERVER_KEY, exposedNames).flat());
+  return new Map(
+    exposedNames
+      .filter((name) => !clashing.has(name))
+      .map((name) => [geminiMcpToolName(WORKER_MCP_SERVER_KEY, name), `mcp:${name}`] as const),
+  );
+}
+
 export function displayToolName(name: string, namespace?: string): string {
   let shown: string;
   // Claude Code's one shell tool, and Codex's, show as the shell tool they stand for; every agent's

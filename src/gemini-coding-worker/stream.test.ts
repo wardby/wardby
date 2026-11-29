@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { geminiMcpToolName } from "../coding/gemini-mcp-names.js";
+import type { WorkerProgressEvent } from "../coding-worker/types.js";
 import { GeminiStreamReader } from "./stream.js";
 
 const lines = (scenario: string) =>
@@ -93,5 +95,23 @@ describe("GeminiStreamReader on recorded CLI output", () => {
     }
     expect(onProgress).toHaveBeenCalled();
     expect(JSON.stringify(onProgress.mock.calls)).not.toContain(secret);
+  });
+
+  it("files a wardby_mcp tool call, shortened or not, as an MCP call, and another server's as other", () => {
+    const events: WorkerProgressEvent[] = [];
+    const reader = new GeminiStreamReader("run_s", (event) => events.push(event));
+    const long = geminiMcpToolName("wardby_mcp", `github__${"x".repeat(60)}`);
+    for (const [id, name] of [
+      ["1", long],
+      ["2", "mcp_wardby_mcp_echo"],
+      ["3", "mcp_other_echo"],
+    ]) {
+      reader.line(JSON.stringify({ type: "tool_use", tool_id: id, tool_name: name }));
+    }
+    expect(events.map((e) => (e.type === "activity" ? e.kind : e.type))).toEqual([
+      "mcp_tool_call",
+      "mcp_tool_call",
+      "other",
+    ]);
   });
 });

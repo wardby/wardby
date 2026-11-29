@@ -13,6 +13,8 @@ import {
   streamStepExtractor,
   type StreamStepExtractor,
 } from "./extract.js";
+import { geminiMcpToolName } from "../../coding/gemini-mcp-names.js";
+import { geminiMcpStepToolNames } from "./summarize.js";
 import { recordedGemini } from "../../providers/coding-proxy/gemini.test-support.js";
 import { MAX_RESULT_OUTPUT_CHARS, MAX_STEP_TEXT_CHARS } from "./types.js";
 
@@ -654,6 +656,25 @@ describe("Gemini steps", () => {
       { callId: `gemini:${position.thread}:1:1`, status: "error" },
     ]);
     expect(resultsFromRequest("gemini-generate-content", { contents: next.contents })).toEqual([]);
+  });
+
+  it("names a Gemini MCP call by the run's tool map, a shortened name included", () => {
+    const long = `github__${"x".repeat(60)}`;
+    const cli = geminiMcpToolName("wardby_mcp", long);
+    const steps = stepsFromJson(
+      "gemini-generate-content",
+      {
+        candidates: [
+          {
+            content: { role: "model", parts: [{ functionCall: { name: cli, args: { q: "a" } } }] },
+            finishReason: "STOP",
+          },
+        ],
+      },
+      { toolNames: geminiMcpStepToolNames([long]) },
+      { thread: "t", turn: 1 },
+    );
+    expect(steps[0]).toMatchObject({ kind: "tool", tool: `mcp:${long}` });
   });
 
   it("marks a reply cut at the output limit or without a finish reason", () => {

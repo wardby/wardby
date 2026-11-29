@@ -3,6 +3,7 @@ import { MemoryProxyLedger } from "./memory-ledger.js";
 import { CodingProxy, capabilityHash } from "./proxy.js";
 import { shippedCatalog } from "../llm/catalog.js";
 import { entryOf } from "../llm/catalog-types.js";
+import { geminiMcpToolName } from "../../coding/gemini-mcp-names.js";
 import { VERTEX_CREDENTIAL_REF } from "./gemini-upstream.js";
 import {
   body,
@@ -257,6 +258,43 @@ describe("relaying Gemini calls", () => {
     expect(submitted.length).toBeGreaterThan(0);
     expect(JSON.stringify(submitted)).toContain("said [REDACTED]");
     expect(JSON.stringify(submitted)).not.toContain(FAKE_GEMINI_KEY);
+  });
+
+  it("names a shortened MCP tool call by its pinned tool in the run's steps, from a stream and a whole reply", async () => {
+    const exposedName = `github__${"x".repeat(60)}`;
+    const pin = {
+      exposedName,
+      toolName: "x",
+      serverId: "server-1",
+      serverName: "github",
+      definition: { description: "A tool", inputSchema: { type: "object" } },
+    };
+    const reply = {
+      candidates: [
+        {
+          content: {
+            role: "model",
+            parts: [{ functionCall: { name: geminiMcpToolName("wardby_mcp", exposedName), args: { q: "a" } } }],
+          },
+          finishReason: "STOP",
+        },
+      ],
+      usageMetadata: usage(10, 2),
+    };
+    const submitted: { steps: { tool?: string }[] }[] = [];
+    const steps = {
+      submit: (_capability: string, _runId: string, batch: unknown) => void submitted.push(batch as never),
+    };
+    const stream = await gemini({
+      steps,
+      mcpTools: [pin],
+      fetch: async () => new Response(sse([reply]), { status: 200 }),
+    });
+    await stream.execute(body());
+    const whole = await gemini({ steps, mcpTools: [pin], fetch: async () => Response.json(reply) });
+    await whole.execute(body(), "generateContent");
+    const tools = submitted.flatMap((batch) => batch.steps.map((step) => step.tool));
+    expect(tools).toEqual([`mcp:${exposedName}`, `mcp:${exposedName}`]);
   });
 
   it("answers a rejected call with a fixed body, recording Google's status code only", async () => {

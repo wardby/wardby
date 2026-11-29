@@ -61,7 +61,7 @@ import {
 } from "../../core/run-steps/extract.js";
 import { RUN_STEPS_LEVELS, type RunStepsLevel } from "../../core/run-steps/config.js";
 import { SeenIds } from "../../core/run-steps/seen.js";
-import { CLAUDE_RESULT_TOOL } from "../../core/run-steps/summarize.js";
+import { CLAUDE_RESULT_TOOL, geminiMcpStepToolNames } from "../../core/run-steps/summarize.js";
 import { WorkflowProgressSchema } from "../../core/run-steps/wire.js";
 import {
   STEP_AGENT_REF,
@@ -2080,7 +2080,7 @@ export class CodingProxy {
           stepsFromJson(
             wire,
             redacted === text ? value : JSON.parse(redacted),
-            { detail: capture === "detail" },
+            this.stepOptions(session, capture),
             stepPosition,
           ),
           agent,
@@ -2267,6 +2267,15 @@ export class CodingProxy {
     }
   }
 
+  /** The step capture options for a session: detail, and a Gemini run's MCP tool names (summarize.ts). */
+  private stepOptions(session: ProxySession, capture: "summary" | "detail"): StepCaptureOptions {
+    const pins = session.protocol === "gemini-generate-content" ? (session.mcpTools ?? []) : [];
+    return {
+      detail: capture === "detail",
+      ...(pins.length > 0 ? { toolNames: geminiMcpStepToolNames(pins.map((pin) => pin.exposedName)) } : {}),
+    };
+  }
+
   private newStepExtractor(session: ProxySession, position?: GeminiStepPosition): StreamStepExtractor | undefined {
     if (!this.steps) return undefined;
     // A Gemini helper call (no function declarations) has no position and gives no steps.
@@ -2275,7 +2284,7 @@ export class CodingProxy {
     const wire = stepWireProtocol(session.protocol);
     if (capture === "none" || !wire) return undefined;
     try {
-      return (this.createStepExtractor ?? streamStepExtractor)(wire, { detail: capture === "detail" }, position);
+      return (this.createStepExtractor ?? streamStepExtractor)(wire, this.stepOptions(session, capture), position);
     } catch {
       return undefined;
     }

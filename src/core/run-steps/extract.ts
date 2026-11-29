@@ -20,6 +20,12 @@ import { MAX_RESULT_OUTPUT_CHARS, MAX_STEP_TEXT_CHARS, tailOf } from "./types.js
 /** What an extractor keeps beyond the summary: the detail level's raw input and output tails. Off by default. */
 export interface StepCaptureOptions {
   detail?: boolean;
+  /**
+   * Gemini CLI runs: each pinned MCP tool's name as the CLI shows it (geminiMcpToolName) -> the step's tool name
+   * (`mcp:<exposed name>`), so a name the CLI shortened still reads as its tool. Built by the proxy from the
+   * session's pins; fixed strings only.
+   */
+  toolNames?: ReadonlyMap<string, string>;
 }
 
 export type StepWireProtocol = "openai-responses" | "anthropic-messages" | "gemini-generate-content";
@@ -104,7 +110,7 @@ function closeBlock(block: OpenBlock, options?: StepCaptureOptions): ExtractedSt
       : undefined;
   }
   if (block.name === CLAUDE_RESULT_TOOL) return resultStep(block.id, block.buffer || "{}", block.truncated);
-  const tool = displayToolName(block.name);
+  const tool = options?.toolNames?.get(block.name) ?? displayToolName(block.name);
   const text = toolStepText(tool, block.buffer || "{}");
   return {
     kind: "tool",
