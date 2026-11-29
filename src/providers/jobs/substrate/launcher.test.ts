@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { logger, setLogLineFilter } from "../../../core/logger.js";
 import { MAX_CODING_INPUT_BYTES } from "../../../coding/protocol.js";
 import { jobLauncherContract } from "../contract-suite.js";
-import { hostTarArchive } from "../kubernetes.js";
+import { hostTarArchive, stableSpecHash } from "../kubernetes.js";
 import { createSubstrateRoutes } from "../../coding-proxy/substrate/routes.js";
 import { deriveRegistryToken } from "../../../coding/registry/token.js";
 import { collectExclusions } from "../../../coding/collect-exclude.js";
@@ -38,7 +38,6 @@ import {
   toolEgress,
   toolTemplate,
 } from "./specs.js";
-import { stableSpecHash } from "../kubernetes.js";
 import {
   allBlobs,
   ATESPACE,

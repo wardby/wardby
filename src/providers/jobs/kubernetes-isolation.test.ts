@@ -2341,6 +2341,19 @@ describe("Gemini CLI pods", () => {
     expect(() => buildRunPod(invalid, options)).toThrow(`${KUBERNETES_ISOLATION_ERROR}:run-settings-invalid`);
   });
 
+  it("refuses a toolchain for a Gemini CLI run, as for Codex (only Claude Code's tool runner forwards its commands)", () => {
+    const toolchain = resolvedFromDefinition(
+      CodingServiceDefinitionSchema.parse({
+        name: "python-dev",
+        version: "3.13",
+        kind: "toolchain",
+        image: `localhost:5001/team@sha256:${"c".repeat(64)}`,
+        resources: { cpuMillicores: 500, memoryMib: 512, diskMib: 256 },
+      }),
+    );
+    expect(() => validateKubernetesSpec({ ...gemini, services: [toolchain] })).toThrow(KUBERNETES_ISOLATION_ERROR);
+  });
+
   it("refuses a Gemini spec with a tool image or session resume (Claude Code only)", () => {
     expect(() => validateKubernetesSpec({ ...gemini, toolImage: TOOL_IMAGE })).toThrow(
       `${KUBERNETES_ISOLATION_ERROR}:tool-image-set`,

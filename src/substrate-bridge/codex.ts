@@ -1,8 +1,8 @@
 /**
  * The one actor of a Codex run's PID 1 (Substrate job launcher); gemini.ts runs the same bridge for a
- * Gemini CLI run (runSingleActorMain), with that worker's entry, header mode and run settings. A Codex run has no tool actor: the
- * unchanged Codex worker runs its tools itself, in /workspace. This bridge fetches the run's setup,
- * then its seed, then its input through the coding proxy (strictly in that order: the proxy deletes
+ * Gemini CLI run (runSingleActorMain), with that worker's entry, header mode and run settings. A Codex
+ * run has no tool actor: the unchanged Codex worker runs its tools itself, in /workspace. This bridge
+ * fetches the run's setup, then its seed, then its input through the coding proxy (strictly in that order: the proxy deletes
  * the setup when the input is first downloaded), starts the worker in header mode, uploads its result
  * when it exits, ends the worker's whole process group, and uploads the workspace.
  *
@@ -45,8 +45,8 @@ import { pathToFileURL } from "node:url";
 import {
   DiagnosticsTail,
   mcpWorkerEnv,
-  runSettingsWorkerEnv,
   postCapped,
+  runSettingsWorkerEnv,
   proxyHeaders,
   requireProxyUrl,
   startReadyServer,
@@ -64,12 +64,12 @@ import {
   MAX_COMMAND_TIMEOUT_MS,
   MIN_COMMAND_TIMEOUT_MS,
   PLACEHOLDER_CAPABILITY,
+  PLAN_FILES_OUTPUT_PATH,
   REGISTRY_TOKEN_ENV,
-  REPOSITORY_MOUNT_ROOT,
   REGISTRY_TOKEN_SHAPE,
+  REPOSITORY_MOUNT_ROOT,
   SERVICES_ROOT,
   WORKER_PLACEHOLDERS,
-  PLAN_FILES_OUTPUT_PATH,
 } from "./constants.js";
 import { pipeRedacted, type LineSink } from "./diagnostics.js";
 import { checkImage, ImageIncompleteError, type ImageCheck } from "./image-check.js";

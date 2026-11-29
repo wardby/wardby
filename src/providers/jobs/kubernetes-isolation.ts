@@ -857,7 +857,8 @@ export function buildRunPod(spec: JobSpec, options: RunPodOptions): V1Pod {
     image: spec.image,
     // The gate imports the driver into the container's first process, so in the worker's own pid
     // namespace (shareProcessNamespace false) the driver is PID 1: Gemini's leftover-process sweep
-    // (gemini-coding-worker/leftovers.ts) needs PID 1 among the driver and its ancestors.
+    // (gemini-coding-worker/leftovers.ts) needs PID 1 among the driver and its ancestors. Node as PID 1
+    // does not reap orphaned grandchildren: as for Codex today, a few zombies until the pod ends.
     command: ["node", "-e", workerGate(workerEntrypoint(spec.provider), setupJobs.at(-1)?.name)],
     env: [
       { name: "WARDBY_PROXY_URL", value: `http://${CODING_PROXY_ALIAS}:${CODING_PROXY_PORT}` },

@@ -73,6 +73,16 @@ describe("run settings a launcher hands the agent", () => {
     expect(() =>
       assertRunSettings({ ...gemini, commandTimeouts: { defaultMs: 7_200_001, maxMs: 7_200_001 } }, fail),
     ).toThrow("isolation");
+    // maxMs is bounded too, the default is within it, and neither outlasts the job's timeout.
+    for (const commandTimeouts of [
+      { defaultMs: 600_000, maxMs: 999 },
+      { defaultMs: 600_000, maxMs: 300_000 },
+      { defaultMs: 300_000, maxMs: base.timeoutSec * 1000 + 1 },
+    ]) {
+      expect(() => assertRunSettings({ ...gemini, commandTimeouts }, fail), JSON.stringify(commandTimeouts)).toThrow(
+        "isolation",
+      );
+    }
     expect(() => assertRunSettings({ ...base, provider: "codex", subAgents: true }, fail)).toThrow("isolation");
     expect(() => assertRunSettings({ ...base, provider: "codex", webTools: "off" }, fail)).toThrow("isolation");
     expect(() => assertRunSettings({ ...base, webTools: "off" }, fail)).toThrow("isolation");

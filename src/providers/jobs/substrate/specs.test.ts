@@ -104,7 +104,7 @@ describe("substrate spec builders", () => {
   });
 
   it("uses the bridge images' own entrypoints", () => {
-    for (const role of ["agent", "tool", "codex"] as const) {
+    for (const role of ["agent", "tool", "codex", "gemini"] as const) {
       const dockerfile = readFileSync(new URL(`../../../substrate-bridge/Dockerfile.${role}`, import.meta.url), "utf8");
       expect(dockerfile).toContain(`ENTRYPOINT ${JSON.stringify(BRIDGE_COMMANDS[role]).replace(/,/g, ", ")}`);
     }

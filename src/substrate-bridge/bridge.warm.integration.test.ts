@@ -122,6 +122,8 @@ describe("substrate bridges, warm rounds", () => {
   let currentRun: string;
   /** The current run's session's MCP tools (harness parameter): pinned tools turn that round's input flag on. */
   let currentPins: ProxySession["mcpTools"] | undefined;
+  /** The current run's session's sub-agents setting (harness parameter): on turns that round's input flag on. */
+  let currentSubAgents: boolean | undefined;
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "bridge-warm-"));
@@ -133,6 +135,7 @@ describe("substrate bridges, warm rounds", () => {
     requests = [];
     currentRun = "run-1";
     currentPins = undefined;
+    currentSubAgents = undefined;
     const routes = createSubstrateRoutes({
       atespace: ATESPACE,
       relay,
@@ -145,6 +148,7 @@ describe("substrate bridges, warm rounds", () => {
                 deadlineAt: new Date(Date.now() + 60_000),
                 status: "active",
                 ...(currentPins !== undefined ? { mcpTools: currentPins } : {}),
+                ...(currentSubAgents !== undefined ? { subAgents: currentSubAgents } : {}),
               } as ProxySession)
             : null,
       },
@@ -480,6 +484,31 @@ describe("substrate bridges, warm rounds", () => {
     expect(mcp(envs[2])).toEqual(on);
     // No MCP field in any bridge or route log line.
     expect(JSON.stringify([logs, routeLogs])).not.toContain("rmt_placeholder_injected_by_gateway");
+  });
+
+  it("each round's Claude sub-agents setting follows that round's session, never an earlier round's", async () => {
+    currentSubAgents = true;
+    const { envs } = await startBridges(true);
+    await agent!.uploaded;
+    expect(await tool!.collected).toBe("ok");
+    expect(envs[0].WARDBY_SUB_AGENTS).toBe("true");
+    // Round 2's run has sub-agents off: the variable is gone, not inherited from round 1.
+    await waitFor(() => (requests.some((r) => r.includes("/input?round=2")) ? true : undefined));
+    currentSubAgents = false;
+    await stageRoundTwo();
+    await waitFor(async () => ((await blobs.head(BLOB.done(TOKEN, 2))) ? true : undefined));
+    expect(envs).toHaveLength(2);
+    expect(envs[1]).not.toHaveProperty("WARDBY_SUB_AGENTS");
+    // Round 3's run has them on again.
+    await waitFor(() => (requests.some((r) => r.includes("/input?round=3")) ? true : undefined));
+    currentSubAgents = true;
+    currentRun = "run-3";
+    await blobs.put(BLOB.input(TOKEN, 3), Buffer.from(JSON.stringify({ runId: "run-3", task: "round three" })));
+    await blobs.put(BLOB.toolSetup(TOKEN), toolSetupBlob(REGISTRY_TOKEN_2));
+    await blobs.put(roundBlob(TOKEN), Buffer.from('{"round":3}'));
+    await waitFor(async () => ((await blobs.head(BLOB.done(TOKEN, 3))) ? true : undefined));
+    expect(envs).toHaveLength(3);
+    expect(envs[2].WARDBY_SUB_AGENTS).toBe("true");
   });
 
   it("refuses a later round whose setup lists extra repositories (such runs always start cold)", async () => {

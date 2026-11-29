@@ -69,7 +69,8 @@ export const SINGLE_ACTOR_SETUP_LIMITS = { maxSetupBytes: 96 * 1024 } as const;
 
 /**
  * JSON for BLOB.toolSetup(token). Throws "single_actor_setup_provider" for a spec of any provider but
- * Codex or Gemini CLI, "single_actor_setup_too_large" past the bound. A Gemini CLI spec must have
+ * Codex or Gemini CLI, "single_actor_setup_invalid" for a Gemini CLI spec without its command timeout,
+ * "single_actor_setup_too_large" past the bound. A Gemini CLI spec must have
  * passed assertRunSettings (validateSpec), so its commandTimeouts.defaultMs is set and in bounds.
  */
 export function singleActorSetup(
@@ -83,7 +84,7 @@ export function singleActorSetup(
 ): string {
   if (spec.provider !== "codex" && spec.provider !== "gemini-cli") throw new Error("single_actor_setup_provider");
   const commandTimeoutMs = spec.provider === "gemini-cli" ? spec.commandTimeouts?.defaultMs : undefined;
-  if (spec.provider === "gemini-cli" && commandTimeoutMs === undefined) throw new Error("single_actor_setup_provider");
+  if (spec.provider === "gemini-cli" && commandTimeoutMs === undefined) throw new Error("single_actor_setup_invalid");
   const setup: SingleActorSetup = {
     schemaVersion: 1,
     registryToken: deriveRegistryToken(capability),

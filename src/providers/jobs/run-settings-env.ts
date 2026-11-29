@@ -39,13 +39,13 @@ export function assertRunSettings(spec: JobSpec, fail: () => Error): void {
   if (gemini) {
     if (spec.subAgents === undefined || spec.webTools === undefined) throw fail();
     const ms = spec.commandTimeouts?.defaultMs;
-    if (
-      typeof ms !== "number" ||
-      !Number.isSafeInteger(ms) ||
-      ms < MIN_CLAUDE_COMMAND_TIMEOUT_MS ||
-      ms > MAX_CLAUDE_COMMAND_TIMEOUT_MS
-    ) {
-      throw fail();
-    }
+    const max = spec.commandTimeouts?.maxMs;
+    const inBounds = (value: unknown): value is number =>
+      typeof value === "number" &&
+      Number.isSafeInteger(value) &&
+      value >= MIN_CLAUDE_COMMAND_TIMEOUT_MS &&
+      value <= MAX_CLAUDE_COMMAND_TIMEOUT_MS;
+    // The default is within the maximum, and neither outlasts the job's own timeout.
+    if (!inBounds(ms) || !inBounds(max) || ms > max || max > spec.timeoutSec * 1000) throw fail();
   }
 }

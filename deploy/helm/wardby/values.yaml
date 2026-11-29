@@ -223,7 +223,8 @@ models:
   providerSecret: ""
   # -- VERTEX_PROJECT (control plane, native gateway) and CODING_VERTEX_PROJECT (coding
   # proxy): the Google Cloud project for Vertex AI Gemini models (provider vertex-gemini
-  # and Gemini CLI coding agents). Empty = off. Those pods need Google credentials (Workload Identity on GKE) with roles/aiplatform.user.
+  # and Gemini CLI coding agents). Empty = off. Those pods need Google credentials (Workload
+  # Identity on GKE) with roles/aiplatform.user.
   vertexProject: ""
   # -- WARDBY_MODEL_CATALOG_REFRESH_SECONDS. Empty uses the server default.
   catalogRefreshSeconds: ""

@@ -270,8 +270,8 @@ function validateSpec(spec: JobSpec): void {
   }
   if (spec.mcpTools !== undefined && spec.mcpTools !== true) throw isolationError();
   if (spec.services !== undefined) {
-    // docker-services.ts re-validates every entry against the catalog schema. Both providers' shells
-    // share the network keeper's namespace: Codex's worker, and Claude Code's tool runner.
+    // docker-services.ts re-validates every entry against the catalog schema. All three providers' shells
+    // share the network keeper's namespace: Codex's worker, Claude Code's tool runner and Gemini CLI's worker.
     // A docker service (rootless dockerd) is Kubernetes-with-gVisor only: dispatch refuses it here.
     if (spec.services.length === 0 || spec.services.some((service) => service.kind === "docker")) {
       throw isolationError();

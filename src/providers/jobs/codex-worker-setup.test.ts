@@ -210,7 +210,7 @@ describe("singleActorSetup on Gemini CLI", () => {
   it("refuses a Gemini spec without its command timeout", () => {
     const { commandTimeouts: _omitted, ...withoutTimeout } = geminiSpec;
     expect(() => singleActorSetup(withoutTimeout, FAKE_CAP, { collectResultBundle: false })).toThrow(
-      "single_actor_setup_provider",
+      "single_actor_setup_invalid",
     );
   });
 });

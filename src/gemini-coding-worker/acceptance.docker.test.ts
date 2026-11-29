@@ -62,7 +62,14 @@ beforeAll(async () => {
       void (async () => {
         const url = new URL(req.url ?? "/", "http://sim.invalid");
         const raw = Buffer.concat(chunks).toString("utf8");
-        if (raw.startsWith("{")) observedRequests.push({ body: JSON.parse(raw) as Record<string, unknown> });
+        if (raw.startsWith("{")) {
+          // A body that is not JSON is not recorded (the service below answers it as it would any request).
+          try {
+            observedRequests.push({ body: JSON.parse(raw) as Record<string, unknown> });
+          } catch {
+            /* not recorded */
+          }
+        }
         const path = url.pathname.startsWith(MODEL_PREFIX) ? url.pathname.slice(MODEL_PREFIX.length) : url.pathname;
         const response = (await service.handle(
           simRequest(req.method ?? "GET", `${path}${url.search}`, Buffer.concat(chunks)),
