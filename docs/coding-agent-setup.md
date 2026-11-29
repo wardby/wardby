@@ -1548,8 +1548,8 @@ Kubernetes and Substrate each image must be a registry digest
   most 65536). The proxy holds that many output tokens per request against the
   budget. See
   [Output tokens per reply](#output-tokens-per-reply-claude-code-and-gemini-cli).
-- `claudeBareMode` is accepted and ignored; `sessionResume` and `workflow` are
-  Claude Code only.
+- `claudeBareMode` is accepted and ignored; `workflow` is Claude Code only.
+  `sessionResume` keeps the run's session as it does on Claude Code.
 - Per-command time limit: `CODING_BASH_DEFAULT_TIMEOUT_MS` becomes the CLI's
   shell **inactivity** timeout, capped by the run's `timeoutSec`;
   `CODING_BASH_MAX_TIMEOUT_MS` has no effect. See
@@ -1624,7 +1624,7 @@ default. Turn it on per agent:
 { "id": "<coding agent id>", "codingProfile": { "sessionResume": true } }
 ```
 
-`sessionResume` applies to Claude Code agents only; `create_agent` and
+`sessionResume` applies to Claude Code and Gemini CLI agents only; `create_agent` and
 `update_agent` refuse it on a Codex agent. Wardby keeps each run's session,
 and `get_run_transcript` plus `npx @wardby/cli@latest resume` continue it on a
 developer's machine (see [Continue a run on your machine](#continue-a-run-on-your-machine)).

@@ -9,11 +9,10 @@ appliesTo: ">=0.7.0"
 
 # Resume Claude Code runs locally
 
-`sessionResume` makes a Claude Code agent keep a redacted copy of each run's
-conversation, so the session can be continued locally in Claude Code with
+`sessionResume` makes a Claude Code or Gemini CLI agent keep a redacted copy of each run's
+conversation, so the session can be continued locally in the matching CLI with
 `get_run_transcript` and `npx @wardby/cli@latest resume`. It is off by default and is not
-available for Codex or Gemini CLI agents. It needs Claude Code worker images from Wardby
-0.7.0 or later.
+available for Codex agents. It needs Claude Code worker images from Wardby 0.7.0 or later.
 
 ## Turn it on
 

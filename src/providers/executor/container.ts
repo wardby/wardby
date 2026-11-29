@@ -43,6 +43,7 @@ import {
   CODING_PROVIDERS,
   codingProviderForModelProvider,
   codingProviderProtocol,
+  codingProviderKeepsTranscripts,
   codingProviderTakesSubAgents,
   type CodingProvider,
 } from "../../coding/provider.js";
@@ -1156,10 +1157,11 @@ export class PrismaContainerExecutionStore implements ContainerExecutionStore {
       ? await this.rootBranchOnly(row.codingRun.rootCodingRunId)
       : false;
     // The run's secrets, identity and version only (one query): for warm rounds' fingerprint, and for
-    // the versions a Claude Code run with session resume launches with (transcript capture compares
+    // the versions a Claude Code or Gemini CLI run with session resume launches with (transcript capture compares
     // them). A failed read leaves them unknown: never warm, and no transcript stored.
     const secretVersions =
-      (row.codingRun.provider === "claude-code" && (this.options.warmRounds === true || row.codingRun.sessionResume)) ||
+      (row.codingRun.provider === "claude-code" && this.options.warmRounds === true) ||
+      (codingProviderKeepsTranscripts(row.codingRun.provider) && row.codingRun.sessionResume) ||
       row.codingRun.collectPlanFiles ||
       row.codingRun.planRepositoryPath
         ? await agentSecretVersions(this.db, row.agentId).catch(() => undefined)
@@ -2540,7 +2542,9 @@ export class ContainerExecutor implements Executor {
         // The secret versions the run launches with (identity and version only), for transcript and
         // plan file capture; kept on this snapshot too, as a run that ends before the next poll is not reloaded.
         if (
-          ((run.provider === "claude-code" && run.sessionResume) || run.collectPlanFiles || run.planRepositoryPath) &&
+          ((codingProviderKeepsTranscripts(run.provider) && run.sessionResume) ||
+            run.collectPlanFiles ||
+            run.planRepositoryPath) &&
           run.secretVersions
         ) {
           const versions = run.secretVersions;
@@ -5206,8 +5210,9 @@ export class ContainerExecutor implements Executor {
       inputArtifact,
       // Only when on: every other run's spec stays exactly what it was.
       ...(run.dependencyCache ? { dependencyCache: true as const } : {}),
-      // Claude Code only: the launcher gives the SDK's config dir, where the session grows, its own scratch.
-      ...(run.sessionResume && provider === "claude-code" ? { sessionResume: true as const } : {}),
+      // Claude Code and Gemini CLI: the run keeps its session; on Claude Code the launcher gives the SDK's
+      // config dir its own scratch (Gemini's session is in HOME).
+      ...(run.sessionResume && codingProviderKeepsTranscripts(provider) ? { sessionResume: true as const } : {}),
       // Only for a run with MCP tools: the launcher then delivers WARDBY_MCP_TOKEN from the vault.
       ...(options.mcpTools ? { mcpTools: true as const } : {}),
       // Only when the tunnel is on: every other run's spec stays exactly what it was.
@@ -5408,7 +5413,7 @@ export class ContainerExecutor implements Executor {
           ? { dependencyCache: true as const, diskMb: run.workspaceDiskMb ?? this.options.limits.diskMb }
           : {}),
         // Only when on: every other run's input stays exactly what older workers expect.
-        ...(run.sessionResume && run.provider === "claude-code" ? { sessionResume: true as const } : {}),
+        ...(run.sessionResume && codingProviderKeepsTranscripts(run.provider) ? { sessionResume: true as const } : {}),
         // Only when the tunnel is on: every other run's input stays exactly what older workers expect.
         ...(this.options.tunnelPort
           ? {

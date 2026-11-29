@@ -639,7 +639,7 @@ export const profileJsonSchema = {
     sessionResume: {
       type: "boolean",
       description:
-        "Claude Code runs only. Keep each run's session transcript (redacted) on the server so the session can later be continued in a local Claude Code CLI. Once transcripts are served, anyone who can read a run can read everything its agent saw. Needs a blob store (BLOB_STORE) on the server. Default false.",
+        "Claude Code and Gemini CLI runs. Keep each run's session transcript (redacted) on the server so the session can later be continued in a local Claude Code or Gemini CLI. Once transcripts are served, anyone who can read a run can read everything its agent saw. Needs a blob store (BLOB_STORE) on the server. Default false.",
     },
     planDocument: {
       type: ["object", "null"],

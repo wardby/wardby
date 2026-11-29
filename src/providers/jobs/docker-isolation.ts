@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { MCP_TOKEN_ENV } from "../../coding/mcp-token.js";
-import { CODING_PROVIDERS, type CodingProvider } from "../../coding/provider.js";
+import { CODING_PROVIDERS, codingProviderKeepsTranscripts, type CodingProvider } from "../../coding/provider.js";
 import { assertRunSettings, runSettingsEnvironment } from "./run-settings-env.js";
 import { jobRepositoriesValid, REPOSITORY_MOUNT_ROOT } from "./storage-init.js";
 import type { ResolvedCodingService } from "../../coding/services/catalog.js";
@@ -265,7 +265,10 @@ function validateSpec(spec: JobSpec): void {
   } else if (spec.toolImage !== undefined) {
     throw isolationError();
   }
-  if (spec.sessionResume !== undefined && (spec.sessionResume !== true || spec.provider !== "claude-code")) {
+  if (
+    spec.sessionResume !== undefined &&
+    (spec.sessionResume !== true || !codingProviderKeepsTranscripts(spec.provider))
+  ) {
     throw isolationError();
   }
   if (spec.mcpTools !== undefined && spec.mcpTools !== true) throw isolationError();

@@ -6,6 +6,7 @@
  */
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
+import { codingProviderKeepsTranscripts } from "../../coding/provider.js";
 import { findReadableRun } from "./run-access.js";
 import {
   RUN_TRANSCRIPT_LINK_TTL_MS,
@@ -34,7 +35,8 @@ const MEANINGS: Record<string, string> = {
   failed: "Storing this run's transcript failed (see reason). Nothing was stored.",
   expired: "The transcript was deleted after RUN_TRANSCRIPT_RETENTION_DAYS.",
   unavailable: "The transcript was stored, but this server has no blob store configured to serve it from.",
-  unsupported: "Resuming this kind of run locally is not supported yet: only Claude Code coding runs can be resumed.",
+  unsupported:
+    "Resuming this kind of run locally is not supported yet: only Claude Code and Gemini CLI coding runs can be resumed.",
 };
 
 function notStored(runId: string, status: string, reason?: string | null) {
@@ -45,7 +47,7 @@ export function registerRunTranscriptTool(mcp: WardbyMcpServer, opts: RunTranscr
   mcp.registerTool({
     name: "get_run_transcript",
     description:
-      "Get a short-lived download link for a Claude Code coding run's session transcript, and the command that continues the session locally (npx @wardby/cli@latest resume -, which asks for the link). Give the user the command and the link to run in a terminal inside a clone of the run's repository; do not fetch the link yourself. Same access as get_run. The link works for 10 minutes.",
+      "Get a short-lived download link for a Claude Code or Gemini CLI coding run's session transcript, and the command that continues the session locally (npx @wardby/cli@latest resume -, which asks for the link; the resume command restores it for the matching CLI). Give the user the command and the link to run in a terminal inside a clone of the run's repository; do not fetch the link yourself. Same access as get_run. The link works for 10 minutes.",
     scope: "agents:read",
     inputSchema: { type: "object", properties: { runId: { type: "string" } }, required: ["runId"] },
     handler: async (args: { runId: string }, ctx) => {
@@ -55,7 +57,8 @@ export function registerRunTranscriptTool(mcp: WardbyMcpServer, opts: RunTranscr
         select: { provider: true, repository: true, headRef: true, resultBranch: true, baseSha: true },
       });
       if (!codingRun) return notStored(run.id, "unsupported", "not_a_coding_run");
-      if (codingRun.provider !== "claude-code") return notStored(run.id, "unsupported", "provider_unsupported");
+      if (!codingProviderKeepsTranscripts(codingRun.provider))
+        return notStored(run.id, "unsupported", "provider_unsupported");
       const row = await ctx.db.runTranscript.findUnique({ where: { runId: run.id } });
       if (!row) return notStored(run.id, "none");
       if (row.status !== "stored" || !row.sessionId) return notStored(run.id, row.status, row.reason);

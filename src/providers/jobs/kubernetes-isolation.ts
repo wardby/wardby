@@ -33,7 +33,7 @@ import {
   type ResolvedToolchainService,
 } from "../../coding/services/catalog.js";
 import { MCP_TOKEN_ENV } from "../../coding/mcp-token.js";
-import { CODING_PROVIDERS } from "../../coding/provider.js";
+import { CODING_PROVIDERS, codingProviderKeepsTranscripts } from "../../coding/provider.js";
 import { assertRunSettings, runSettingsEnvironment } from "./run-settings-env.js";
 import {
   jobRepositoriesValid,
@@ -388,8 +388,11 @@ export function validateKubernetesSpec(spec: JobSpec): void {
   } else if (spec.toolImage !== undefined) {
     throw isolationError("tool-image-set");
   }
-  if (spec.sessionResume !== undefined && (spec.sessionResume !== true || spec.provider !== "claude-code")) {
-    throw isolationError("session-resume-not-claude");
+  if (
+    spec.sessionResume !== undefined &&
+    (spec.sessionResume !== true || !codingProviderKeepsTranscripts(spec.provider))
+  ) {
+    throw isolationError("session-resume-provider");
   }
   if (spec.mcpTools !== undefined && spec.mcpTools !== true) throw isolationError("mcp-tools-invalid");
   if (!isRegistryDigest(spec.image)) throw isolationError("image-not-registry-digest");

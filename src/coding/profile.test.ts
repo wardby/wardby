@@ -163,14 +163,17 @@ describe("CodingProfileSchema", () => {
     ).toBeNull();
   });
 
-  it("accepts sessionResume on a Claude Code agent and refuses it on a Codex agent", () => {
+  it("accepts sessionResume on Claude Code and Gemini CLI agents and refuses it on a Codex agent", () => {
     const base = { repository: "openai/example" };
     expect(CodingProfileSchema.parse({ ...base, provider: "claude-code", sessionResume: true }).sessionResume).toBe(
       true,
     );
+    expect(CodingProfileSchema.parse({ ...base, provider: "gemini-cli", sessionResume: true }).sessionResume).toBe(
+      true,
+    );
     const result = CodingProfileSchema.safeParse({ ...base, provider: "codex", sessionResume: true });
     expect(result.success).toBe(false);
-    expect(JSON.stringify(result.error?.issues)).toMatch(/Claude Code/);
+    expect(JSON.stringify(result.error?.issues)).toMatch(/Claude Code and Gemini CLI agents only/);
     expect(CodingProfileSchema.parse({ ...base, provider: "codex", sessionResume: false }).sessionResume).toBe(false);
   });
 
@@ -443,15 +446,8 @@ describe("Gemini CLI profile settings", () => {
     ).toBe(128_000);
   });
 
-  it("keeps sessionResume and workflow Claude-only, and accepts claudeBareMode (ignored) on gemini-cli", () => {
-    const resume = CodingProfileSchema.safeParse({ ...geminiBase, sessionResume: true });
-    expect(resume.success).toBe(false);
-    expect(resume.error?.issues).toEqual([
-      expect.objectContaining({
-        path: ["sessionResume"],
-        message: expect.stringContaining("sessionResume applies to Claude Code agents only"),
-      }),
-    ]);
+  it("accepts sessionResume, keeps workflow Claude-only, and accepts claudeBareMode (ignored) on gemini-cli", () => {
+    expect(CodingProfileSchema.safeParse({ ...geminiBase, sessionResume: true }).success).toBe(true);
     const workflow = CodingProfileSchema.safeParse({
       ...geminiBase,
       workflow: { name: "w" },

@@ -1172,11 +1172,12 @@ describe("Gemini CLI worker", () => {
     ).toThrow("docker_isolation_unsupported");
   });
 
-  it("refuses a Gemini spec with a tool image, session resume, a toolchain, or settings that don't fit", () => {
+  it("refuses a Gemini spec with a tool image, a toolchain, or settings that don't fit", () => {
     expect(() =>
       buildWorkerCreateArgs({ ...gemini, toolImage: `registry.example/t@sha256:${"b".repeat(64)}` }),
     ).toThrow("docker_isolation_unsupported");
-    expect(() => buildWorkerCreateArgs({ ...gemini, sessionResume: true })).toThrow("docker_isolation_unsupported");
+    // Session resume takes nothing extra on Gemini CLI: its session lives in the HOME tmpfs.
+    expect(buildWorkerCreateArgs({ ...gemini, sessionResume: true })).toEqual(buildWorkerCreateArgs(gemini));
     expect(() => buildWorkerCreateArgs({ ...gemini, webTools: undefined })).toThrow("docker_isolation_unsupported");
     expect(() => buildWorkerCreateArgs({ ...gemini, commandTimeouts: undefined })).toThrow(
       "docker_isolation_unsupported",

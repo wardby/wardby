@@ -1283,6 +1283,7 @@ describe("ContainerExecutor", () => {
       overrides: Partial<ContainerRunSnapshot>,
       record: (input: RecordTranscriptInput) => Promise<RecordResult>,
       setup: (created: Awaited<ReturnType<typeof harness>>) => void = () => {},
+      extra: Partial<ContainerExecutorOptions> = {},
     ) {
       const calls: RecordTranscriptInput[] = [];
       const created = await harness(
@@ -1298,6 +1299,7 @@ describe("ContainerExecutor", () => {
               return record(input);
             },
           },
+          ...extra,
         },
       );
       setup(created);
@@ -1316,6 +1318,32 @@ describe("ContainerExecutor", () => {
       expect(calls[0]).not.toHaveProperty("capability");
       expect(await calls[0].read(123)).toBe("file:123");
       expect(created.events.indexOf("record")).toBeGreaterThan(-1);
+      expect(created.events.indexOf("record")).toBeLessThan(created.events.indexOf("remove"));
+    });
+
+    it("records a Gemini CLI session-resume run with its launch secret versions, before the job is removed", async () => {
+      const GEMINI = `registry.example/gemini-worker@sha256:${"4".repeat(64)}`;
+      const versions = [{ id: "secret-1", name: "API_KEY", updatedAt: "2026-03-01T00:00:00.000Z" }];
+      const { created, calls } = await recorded(
+        {
+          sessionResume: true,
+          provider: "gemini-cli",
+          model: "google-ai-studio.gemini-4-neon",
+          workerImage: GEMINI,
+          secretVersions: versions,
+        },
+        stored,
+        (c) => {
+          c.jobs.readTranscript = async () => "file";
+          // The launch records the versions it started with; the recorder then compares them at capture.
+          (
+            c.store as { recordLaunchSecretVersions?: ContainerExecutionStore["recordLaunchSecretVersions"] }
+          ).recordLaunchSecretVersions = async () => {};
+        },
+        { geminiWorkerImage: GEMINI, geminiCredentialRef: "env:GEMINI_API_KEY" },
+      );
+      expect(created.store.run.status).toBe("succeeded");
+      expect(calls).toEqual([expect.objectContaining({ provider: "gemini-cli", launchSecretVersions: versions })]);
       expect(created.events.indexOf("record")).toBeLessThan(created.events.indexOf("remove"));
     });
 
@@ -2453,14 +2481,18 @@ describe("ContainerExecutor", () => {
   });
 
   it("hands the worker sessionResume only when the run has it on", async () => {
+    const GEMINI = `registry.example/gemini-worker@sha256:${"4".repeat(64)}`;
     const launched = async (overrides: Partial<ContainerRunSnapshot>) => {
       const created = await harness(
         overrides.provider === "claude-code"
           ? { model: "claude-sonnet-5", workerImage: CLAUDE_IMAGE, ...overrides }
-          : overrides,
+          : overrides.provider === "gemini-cli"
+            ? { model: "google-ai-studio.gemini-4-neon", workerImage: GEMINI, ...overrides }
+            : overrides,
         IMAGE,
         new InMemoryCodingRunObserver(),
         { workerImage: CLAUDE_IMAGE, toolImage: CLAUDE_TOOL_IMAGE },
+        { geminiWorkerImage: GEMINI, geminiCredentialRef: "env:GEMINI_API_KEY" },
       );
       let input: Record<string, unknown> | undefined;
       let spec: Record<string, unknown> | undefined;
@@ -2475,6 +2507,9 @@ describe("ContainerExecutor", () => {
     expect(on.input).toMatchObject({ sessionResume: true });
     // The launcher gives the SDK's config dir (where the session is kept) its own scratch.
     expect(on.spec).toMatchObject({ sessionResume: true });
+    const gemini = await launched({ sessionResume: true, provider: "gemini-cli" });
+    expect(gemini.input).toMatchObject({ sessionResume: true });
+    expect(gemini.spec).toMatchObject({ sessionResume: true, provider: "gemini-cli" });
     const codex = await launched({ sessionResume: true, provider: "codex" });
     expect(codex.input).not.toHaveProperty("sessionResume");
     expect(codex.spec).not.toHaveProperty("sessionResume");

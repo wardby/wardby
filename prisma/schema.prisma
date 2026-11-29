@@ -774,7 +774,7 @@ model CodingRun {
 model RunTranscript {
   runId     String   @id
   run       Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
-  /// "claude-code" (Codex later).
+  /// "claude-code" or "gemini-cli" (Codex later).
   provider  String
   /// stored | too_large | not_captured | failed
   status    String

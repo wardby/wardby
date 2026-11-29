@@ -1629,7 +1629,9 @@ describe("buildRunPod for Claude Code", () => {
   });
 
   it("refuses sessionResume on a Codex spec", () => {
-    expect(() => validateKubernetesSpec({ ...spec, sessionResume: true })).toThrow(KUBERNETES_ISOLATION_ERROR);
+    expect(() => validateKubernetesSpec({ ...spec, sessionResume: true })).toThrow(
+      `${KUBERNETES_ISOLATION_ERROR}:session-resume-provider`,
+    );
   });
 
   it("gives the tool runner its own scratch, never the worker's /tmp or home", () => {
@@ -2354,12 +2356,11 @@ describe("Gemini CLI pods", () => {
     expect(() => validateKubernetesSpec({ ...gemini, services: [toolchain] })).toThrow(KUBERNETES_ISOLATION_ERROR);
   });
 
-  it("refuses a Gemini spec with a tool image or session resume (Claude Code only)", () => {
+  it("refuses a Gemini spec with a tool image", () => {
     expect(() => validateKubernetesSpec({ ...gemini, toolImage: TOOL_IMAGE })).toThrow(
       `${KUBERNETES_ISOLATION_ERROR}:tool-image-set`,
     );
-    expect(() => validateKubernetesSpec({ ...gemini, sessionResume: true })).toThrow(
-      `${KUBERNETES_ISOLATION_ERROR}:session-resume-not-claude`,
-    );
+    expect(() => validateKubernetesSpec({ ...gemini, sessionResume: true })).not.toThrow();
+    expect(buildRunPod({ ...gemini, sessionResume: true }, options)).toEqual(buildRunPod(gemini, options));
   });
 });

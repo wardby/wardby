@@ -37,6 +37,14 @@ export function codingProviderTakesSubAgents(provider: string | null | undefined
   return provider === "claude-code" || provider === "gemini-cli";
 }
 
+/**
+ * The providers whose runs can keep their session transcript for a local resume (codingProfile.sessionResume,
+ * get_run_transcript, wardby resume). Codex has none yet (#444).
+ */
+export function codingProviderKeepsTranscripts(provider: string | null | undefined): boolean {
+  return provider === "claude-code" || provider === "gemini-cli";
+}
+
 const PROTOCOLS: Readonly<Record<CodingProvider, ProxyProtocol>> = {
   codex: "openai-responses",
   "claude-code": "anthropic-messages",

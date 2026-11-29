@@ -5,6 +5,7 @@ import {
   assertCodingProviderModel,
   codingProviderForModelProvider,
   codingProviderHasToolRunner,
+  codingProviderKeepsTranscripts,
   codingProviderProtocol,
   codingProviderSupportsModel,
   codingProviderTakesSubAgents,
@@ -74,6 +75,9 @@ describe("gemini-cli is the third coding provider", () => {
     expect(codingProviderTakesSubAgents("claude-code")).toBe(true);
     expect(codingProviderTakesSubAgents("gemini-cli")).toBe(true);
     expect(codingProviderTakesSubAgents("codex")).toBe(false);
+    expect(
+      ["claude-code", "gemini-cli", "codex", "other", null, undefined].map(codingProviderKeepsTranscripts),
+    ).toEqual([true, true, false, false, false, false]);
     expect(CODING_PROVIDER_LABELS).toEqual({
       codex: "Codex",
       "claude-code": "Claude Code",

@@ -112,6 +112,17 @@ describe("get_run_transcript", () => {
     expect(result.text).not.toContain("hello");
   });
 
+  it("serves a Gemini CLI run's transcript the same way", async () => {
+    const db = fakeTranscriptDb(AGENTS, [
+      storedRun({ coding: { provider: "gemini-cli", repository: "your-org/your-repo", headRef: "b" } }),
+    ]);
+    const { call, tokens } = await setup(db, "trig");
+    const body = JSON.parse((await call("r1")).text) as Record<string, unknown> & { download: { url: string } };
+    expect(body).toMatchObject({ status: "stored", provider: "gemini-cli" });
+    expect(tokens).toHaveLength(1);
+    expect(body.download.url).toContain(encodeURIComponent(tokens[0]));
+  });
+
   it("gives the agent's owner a link; refuses another user as not found", async () => {
     const db = fakeTranscriptDb(
       AGENTS,

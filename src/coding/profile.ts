@@ -12,7 +12,7 @@ import {
 } from "./protocol.js";
 import { MAX_COLLECT_EXCLUDE_PATHS, validateCollectExcludePath } from "./collect-exclude.js";
 import { MAX_CODING_TIMEOUT_SEC, MIN_CODING_TIMEOUT_SEC } from "./timeout-limits.js";
-import { CODING_PROVIDERS } from "./provider.js";
+import { CODING_PROVIDERS, codingProviderKeepsTranscripts } from "./provider.js";
 import { GOOGLE_WEB_TOOLS } from "./google-web-tools.js";
 import { WARDBY_PROTECTED_PATHS, isWellFormedProtectedPath, protectsSomePath } from "./protected-paths.js";
 import { acceptedAdvisoriesSchema, parseAllowlist, resolvePolicy } from "./registry/allowlist.js";
@@ -352,11 +352,12 @@ export const CodingProfileSchema = z
           'a workflow run needs git history: set gitHistory (for example { "depth": 1 }) so the script\'s git commands and commits work',
       });
     }
-    if (profile.sessionResume && profile.provider !== "claude-code") {
+    if (profile.sessionResume && !codingProviderKeepsTranscripts(profile.provider)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["sessionResume"],
-        message: "sessionResume applies to Claude Code agents only (provider claude-code); set it to false",
+        message:
+          "sessionResume applies to Claude Code and Gemini CLI agents only (provider claude-code or gemini-cli); set it to false",
       });
     }
     if (profile.maxOutputTokens !== null && profile.provider !== "claude-code" && profile.provider !== "gemini-cli") {
