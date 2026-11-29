@@ -105,6 +105,8 @@ CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_13=localhost:5001/wardby-claude-to
 CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_14=localhost:5001/wardby-claude-tool-runner-node-python-3-14@sha256:...
 CODING_GEMINI_WORKER_IMAGE=localhost:5001/wardby-gemini-coding-worker@sha256:...
 CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12=localhost:5001/wardby-gemini-coding-worker-node-python@sha256:...
+CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_13=localhost:5001/wardby-gemini-coding-worker-node-python-3-13@sha256:...
+CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_14=localhost:5001/wardby-gemini-coding-worker-node-python-3-14@sha256:...
 KUBERNETES_ENFORCEMENT_EXEC_TIMEOUT_MS=60000
 ```
 
@@ -175,53 +177,60 @@ runs one. To actually see a coding agent do work against this cluster:
    CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_14=localhost:5001/wardby-claude-tool-runner-node-python-3-14@sha256:...
    CODING_GEMINI_WORKER_IMAGE=localhost:5001/wardby-gemini-coding-worker@sha256:...
    CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12=localhost:5001/wardby-gemini-coding-worker-node-python@sha256:...
-   KUBERNETES_ENFORCEMENT_EXEC_TIMEOUT_MS=60000
+   CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_13=localhost:5001/wardby-gemini-coding-worker-node-python-3-13@sha256:...
+   CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_14=localhost:5001/wardby-gemini-coding-worker-node-python-3-14@sha256:...
    ```
-   `CODING_WORKER_IMAGE_NODE_PYTHON_3_12`, `_3_13` and `_3_14` are only needed if the agent you
-   trigger uses the `node-python` toolchain at that version; a plain `node` Codex agent only
-   needs `CODING_WORKER_IMAGE`, which a Claude-only setup can leave out. `CODING_CLAUDE_WORKER_IMAGE` and
-   `CODING_CLAUDE_TOOL_RUNNER_IMAGE` are only needed to trigger an agent whose
-   provider is `claude-code`, and `CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12`
-   only for a `claude-code` agent on the `node-python` toolchain.
-   `CODING_GEMINI_WORKER_IMAGE` is only needed for an agent whose provider is
-   `gemini-cli`, and `CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12` only for a
-   `gemini-cli` agent on the `node-python` toolchain at Python 3.12 (the kind
-   setup builds no Gemini CLI image for 3.13 or 3.14).
+
+CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_13=localhost:5001/wardby-gemini-coding-worker-node-python-3-13@sha256:...
+CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_14=localhost:5001/wardby-gemini-coding-worker-node-python-3-14@sha256:...
+KUBERNETES_ENFORCEMENT_EXEC_TIMEOUT_MS=60000
+
+````
+`CODING_WORKER_IMAGE_NODE_PYTHON_3_12`, `_3_13` and `_3_14` are only needed if the agent you
+trigger uses the `node-python` toolchain at that version; a plain `node` Codex agent only
+needs `CODING_WORKER_IMAGE`, which a Claude-only setup can leave out. `CODING_CLAUDE_WORKER_IMAGE` and
+`CODING_CLAUDE_TOOL_RUNNER_IMAGE` are only needed to trigger an agent whose
+provider is `claude-code`, and `CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_12`
+only for a `claude-code` agent on the `node-python` toolchain.
+`CODING_GEMINI_WORKER_IMAGE` is only needed for an agent whose provider is
+`gemini-cli`, and `CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12` only for a
+`gemini-cli` agent on the `node-python` toolchain at Python 3.12 (`_3_13` and `_3_14`
+likewise for those versions).
 3. **coding agents can't be started with `wardby run`.** The CLI's `run`
-   command refuses `kind: "coding"` agents on purpose — a coding run needs a
-   repository, a base ref, and (for Task overrides) resource-sharing checks
-   that only MCP's `trigger_agent` performs. If `.env.local` sets
-   `MCP_TRANSPORT=http` for the long-running server, that's independent of
-   what you use to trigger a run here: MCP's stdio transport
-   (`loadMcpConfig`'s default) is a separate, short-lived process per
-   invocation, not the same one `wardby serve` runs.
+command refuses `kind: "coding"` agents on purpose — a coding run needs a
+repository, a base ref, and (for Task overrides) resource-sharing checks
+that only MCP's `trigger_agent` performs. If `.env.local` sets
+`MCP_TRANSPORT=http` for the long-running server, that's independent of
+what you use to trigger a run here: MCP's stdio transport
+(`loadMcpConfig`'s default) is a separate, short-lived process per
+invocation, not the same one `wardby serve` runs.
 4. **Trigger it.** A committed helper, `scripts/local-trigger-agent.mjs`,
-   spawns `wardby mcp` over stdio (forcing `MCP_TRANSPORT=stdio` for that
-   child regardless of what `.env.local` says) and drives it with
-   `@modelcontextprotocol/client`'s stdio transport — no separate MCP client
-   needed:
-   ```sh
-   npm run build   # the script runs bin/wardby.js, not source
-   node scripts/local-trigger-agent.mjs --list          # see visible coding agents
-   node scripts/local-trigger-agent.mjs <agentId>        # trigger with its default task
-   node scripts/local-trigger-agent.mjs <agentId> "fix the flaky test in foo.test.ts"
-   ```
-   It calls `list_agents` to resolve/validate the id, `trigger_agent`, then
-   polls `get_run` every 5 s until the run reaches a terminal status
-   (`succeeded`, `failed`, `refused`, `lost`, `budget_exhausted`, or
-   `cancelled`), printing status transitions to stderr and a final
-   status/error/cost/PR-url summary as JSON on stdout. The spawned `wardby
+spawns `wardby mcp` over stdio (forcing `MCP_TRANSPORT=stdio` for that
+child regardless of what `.env.local` says) and drives it with
+`@modelcontextprotocol/client`'s stdio transport — no separate MCP client
+needed:
+```sh
+npm run build   # the script runs bin/wardby.js, not source
+node scripts/local-trigger-agent.mjs --list          # see visible coding agents
+node scripts/local-trigger-agent.mjs <agentId>        # trigger with its default task
+node scripts/local-trigger-agent.mjs <agentId> "fix the flaky test in foo.test.ts"
+````
+
+It calls `list_agents` to resolve/validate the id, `trigger_agent`, then
+polls `get_run` every 5 s until the run reaches a terminal status
+(`succeeded`, `failed`, `refused`, `lost`, `budget_exhausted`, or
+`cancelled`), printing status transitions to stderr and a final
+status/error/cost/PR-url summary as JSON on stdout. The spawned `wardby
 mcp` process's own stderr is forwarded, so a launcher or config error
-   (e.g. a missing env var) is visible, not swallowed by the transport.
-5. **Watching pods, don't confuse the two pod shapes.** `wardby coding
+(e.g. a missing env var) is visible, not swallowed by the transport. 5. **Watching pods, don't confuse the two pod shapes.** `wardby coding
 preflight` (step 8 above) schedules a **canary** pod — worker container
-   only, no keeper — just to prove the platform and NetworkPolicy. A real
-   triggered run's pod (`wardby-run-<token>`, `kubectl get pods -n
+only, no keeper — just to prove the platform and NetworkPolicy. A real
+triggered run's pod (`wardby-run-<token>`, `kubectl get pods -n
 wardby-coding`) always has **two** containers: `keeper` (seeds the
-   workspace, runs the enforcement probes, collects the result) and `worker`
-   (runs the agent itself, gated until the keeper's seeded marker exists).
-   If you only ever see one container, you're looking at a canary from a
-   `preflight` run, not a triggered agent's run.
+workspace, runs the enforcement probes, collects the result) and `worker`
+(runs the agent itself, gated until the keeper's seeded marker exists).
+If you only ever see one container, you're looking at a canary from a
+`preflight` run, not a triggered agent's run.
 
 ## Native sandbox on the kind harness
 
