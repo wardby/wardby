@@ -63,17 +63,20 @@ image:
   claudeToolRunnerNodePython314:
     repository: wardby-claude-tool-runner-node-python-3-14
     digest: ""
+  # Gemini CLI coding agents are opt-in: the four gemini* images below are off until you set
+  # each `repository` (wardby-gemini-coding-worker, wardby-gemini-coding-worker-node-python,
+  # ...-node-python-3-13, ...-node-python-3-14) and its `digest`. A Gemini run is refused until then.
   geminiCodingWorker:
-    repository: wardby-gemini-coding-worker
+    repository: ""
     digest: ""
   geminiCodingWorkerNodePython:
-    repository: wardby-gemini-coding-worker-node-python
+    repository: ""
     digest: ""
   geminiCodingWorkerNodePython313:
-    repository: wardby-gemini-coding-worker-node-python-3-13
+    repository: ""
     digest: ""
   geminiCodingWorkerNodePython314:
-    repository: wardby-gemini-coding-worker-node-python-3-14
+    repository: ""
     digest: ""
   nativeWorker:
     repository: wardby-native-worker

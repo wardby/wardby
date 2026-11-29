@@ -144,9 +144,34 @@ tests:
           content:
             name: CODING_CLAUDE_TOOL_RUNNER_IMAGE_NODE_PYTHON_3_14
             value: ghcr.io/wardby/wardby-claude-tool-runner-node-python-3-14@sha256:0000000000000000000000000000000000000000000000000000000000000007
+  - it: renders the values of an install that predates Gemini CLI, with no Gemini image env
+    documentIndex: 1
+    values:
+      - values/pre-gemini-default-values.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CODING_GEMINI_WORKER_IMAGE }
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_12 }
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_13 }
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CODING_GEMINI_WORKER_IMAGE_NODE_PYTHON_3_14 }
+          any: true
   - it: sets the Gemini CLI worker images, one per toolchain
     documentIndex: 1
     set:
+      image.geminiCodingWorker.repository: wardby-gemini-coding-worker
+      image.geminiCodingWorkerNodePython.repository: wardby-gemini-coding-worker-node-python
+      image.geminiCodingWorkerNodePython313.repository: wardby-gemini-coding-worker-node-python-3-13
+      image.geminiCodingWorkerNodePython314.repository: wardby-gemini-coding-worker-node-python-3-14
       image.geminiCodingWorker.digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
       image.geminiCodingWorkerNodePython.digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
       image.geminiCodingWorkerNodePython313.digest: sha256:3333333333333333333333333333333333333333333333333333333333333333

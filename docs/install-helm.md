@@ -41,7 +41,20 @@ The chart runs on infrastructure you provide. Before installing, have:
   `geminiCodingWorkerNodePython314`, `nativeWorker`) run only by
   digest, so each needs `image.<name>.digest`; the chart refuses to render
   without one. Set an optional worker's `repository` to `""` to leave it
-  unconfigured.
+  unconfigured. The four Gemini CLI images are off by default (their
+  `repository` is `""`), so an existing install upgrades without them; to
+  run Gemini CLI coding agents, set each one's `repository` (for example
+  `wardby-gemini-coding-worker`) and `digest`:
+
+  ```yaml
+  image:
+    geminiCodingWorker: { repository: wardby-gemini-coding-worker, digest: "sha256:..." }
+    geminiCodingWorkerNodePython: { repository: wardby-gemini-coding-worker-node-python, digest: "sha256:..." } # Python 3.12
+    geminiCodingWorkerNodePython313: { repository: wardby-gemini-coding-worker-node-python-3-13, digest: "sha256:..." }
+    geminiCodingWorkerNodePython314: { repository: wardby-gemini-coding-worker-node-python-3-14, digest: "sha256:..." }
+  ```
+
+  Without them a Gemini coding run is refused as having no worker image.
 - **Secrets** in the release namespace. By default each workload loads one
   Secret with `envFrom`:
 
@@ -78,10 +91,6 @@ image:
   claudeToolRunnerNodePython: { digest: "sha256:..." } # Python 3.12
   claudeToolRunnerNodePython313: { digest: "sha256:..." }
   claudeToolRunnerNodePython314: { digest: "sha256:..." }
-  geminiCodingWorker: { digest: "sha256:..." }
-  geminiCodingWorkerNodePython: { digest: "sha256:..." } # Python 3.12
-  geminiCodingWorkerNodePython313: { digest: "sha256:..." }
-  geminiCodingWorkerNodePython314: { digest: "sha256:..." }
   nativeWorker: { digest: "sha256:..." }
 
 database:
