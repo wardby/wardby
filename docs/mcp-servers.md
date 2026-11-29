@@ -155,7 +155,9 @@ deadline, and only its hash is stored.
 - **Claude Code agents** see each tool as `mcp__wardby_mcp__<server name>__<tool name>` and may use
   any allowed tool. The 64-character limit on `<server name>__<tool name>` is the same as for
   native agents; the prefix adds no other limit.
-- **Gemini CLI agents** see each tool as `mcp_wardby_mcp_<server name>__<tool name>`.
+- **Gemini CLI agents** see each tool as `mcp_wardby_mcp_<server name>__<tool name>`. A name longer
+  than 63 characters is cut to its first and last 30 characters; two tools that come out the same
+  refuse the run before launch (`coding_failure_mcp_tool_names_collide`).
 - **Codex and Gemini CLI agents may use only tools the server marks `readOnlyHint: true`.** Both
   run their commands next to the agent, in one container. Wardby enforces this when you attach (an
   allowlist with another tool is refused: "Coding agents that run commands next to the agent

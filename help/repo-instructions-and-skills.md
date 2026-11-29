@@ -76,6 +76,10 @@ run. It defaults to `true`, and the agent owner or an admin can set it with
 | Claude Code | `.claude/skills/<name>/SKILL.md`     | No skill context is collected      |
 | Gemini CLI  | `.gemini/skills/`, `.agents/skills/` | The CLI's skills are turned off    |
 
+Gemini CLI skills are on only when `repoSkills` is true and the repository has a
+`.gemini/skills` or `.agents/skills` folder; with neither, the skill tool is not
+offered.
+
 Codex's own four built-in skills (`imagegen`, `openai-docs`, `skill-creator`,
 `skill-installer`) are always disabled, whatever `repoSkills` is set to, and
 so are the Gemini CLI's built-in skills.

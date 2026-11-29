@@ -914,11 +914,11 @@ The agent owner or an admin can change it:
 `codingProfile.repoSkills` loads the repository's own agent skills into a
 run. It defaults to `true`.
 
-| Builder     | Reads skills from                    | `repoSkills: true` (default)                        | `repoSkills: false`                |
-| ----------- | ------------------------------------ | --------------------------------------------------- | ---------------------------------- |
-| Codex       | `.agents/skills/`, `.codex/skills/`  | Repository skills load                              | Every repository skill is disabled |
-| Claude Code | `.claude/skills/<name>/SKILL.md`     | Repository skills load (bare or native mode, above) | No skill context is collected      |
-| Gemini CLI  | `.gemini/skills/`, `.agents/skills/` | Repository skills load                              | Skills are turned off              |
+| Builder     | Reads skills from                    | `repoSkills: true` (default)                                                                | `repoSkills: false`                |
+| ----------- | ------------------------------------ | ------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Codex       | `.agents/skills/`, `.codex/skills/`  | Repository skills load                                                                      | Every repository skill is disabled |
+| Claude Code | `.claude/skills/<name>/SKILL.md`     | Repository skills load (bare or native mode, above)                                         | No skill context is collected      |
+| Gemini CLI  | `.gemini/skills/`, `.agents/skills/` | Repository skills load, when the repository has either folder; with neither, skills are off | Skills are turned off              |
 
 Codex's own four built-in skills (`imagegen`, `openai-docs`, `skill-creator`,
 `skill-installer`) are always disabled, whatever `repoSkills` is set to —
@@ -1549,7 +1549,8 @@ Kubernetes and Substrate each image must be a registry digest
   budget. See
   [Output tokens per reply](#output-tokens-per-reply-claude-code-and-gemini-cli).
 - `claudeBareMode` is accepted and ignored; `workflow` is Claude Code only.
-  `sessionResume` keeps the run's session as it does on Claude Code.
+  `sessionResume` works as on Claude Code (see
+  [Resume a run locally](#resume-a-run-locally)).
 - Per-command time limit: `CODING_BASH_DEFAULT_TIMEOUT_MS` becomes the CLI's
   shell **inactivity** timeout, capped by the run's `timeoutSec`;
   `CODING_BASH_MAX_TIMEOUT_MS` has no effect. See
@@ -1561,9 +1562,16 @@ Kubernetes and Substrate each image must be a registry digest
   one the CLI finds. A link or other non-regular file with one of those names
   anywhere in the checkout fails the run with `coding_context_file_refused`.
 - **Repository skills** (`repoSkills`): `.gemini/skills` and `.agents/skills`.
-  The CLI's built-in skills are always turned off.
+  Skills are on only when `repoSkills` is true and the repository has one of
+  those folders; a repository with neither runs with skills off, so the model
+  is not offered the skill tool. The CLI's built-in skills are always turned off.
 - **MCP tools:** an attached server's tools appear as
-  `mcp_wardby_mcp_<server name>__<tool name>`. As on Codex, the agent's shells
+  `mcp_wardby_mcp_<server name>__<tool name>`. The CLI cuts a name longer than
+  63 characters to its first and last 30 characters; run steps still show the
+  full tool name. Two tools that come out the same refuse the run before it
+  launches with `coding_failure_mcp_tool_names_collide` (see
+  [the help article](../help/errors/coding-mcp-tool-names-collide.md)); rename
+  a server or narrow the allowlist. As on Codex, the agent's shells
   share its container, so a Gemini CLI agent gets only the MCP tools the server
   marks read-only, and no native tools (`attach_tool` refuses it). On the Docker
   and Kubernetes launchers its shells can read the run's capability, as on
@@ -1587,8 +1595,9 @@ Kubernetes and Substrate each image must be a registry digest
   [Services for coding runs](coding-services.md#errors).
 - **Resume:** `wardby resume` continues a Gemini CLI run in your own
   `gemini`; see [Gemini CLI runs](#gemini-cli-runs).
-- **Not yet on Gemini CLI:** as for every provider, Substrate runs have no
-  CONNECT tunnel yet, and Substrate warm rounds are Claude Code only.
+- **Substrate:** as for every provider, Substrate runs have no CONNECT tunnel
+  yet; warm rounds are Claude Code only, so every Gemini CLI round starts
+  fresh.
 
 ### Cost
 
@@ -1617,22 +1626,24 @@ sub-agent may start its own. To turn them on for an existing agent:
 
 ## Resume a run locally
 
-A Claude Code agent can keep a copy of each run's conversation so a developer
-can later continue that session in their own Claude Code. Keeping it is off by
+A Claude Code or Gemini CLI agent can keep a copy of each run's conversation so
+a developer can later continue that session in their own Claude Code or Gemini
+CLI. Keeping it is off by
 default. Turn it on per agent:
 
 ```json
 { "id": "<coding agent id>", "codingProfile": { "sessionResume": true } }
 ```
 
-`sessionResume` applies to Claude Code and Gemini CLI agents only; `create_agent` and
+`sessionResume` applies to Claude Code and Gemini CLI agents (not Codex yet); `create_agent` and
 `update_agent` refuse it on a Codex agent. Wardby keeps each run's session,
 and `get_run_transcript` plus `npx @wardby/cli@latest resume` continue it on a
 developer's machine (see [Continue a run on your machine](#continue-a-run-on-your-machine)).
 This section covers what is stored, how to set it up, and how to resume.
 
 Session resume needs Claude Code worker images from a release that supports
-it (Wardby 0.7.0 or later). An older pinned image rejects the input of a run
+it (Wardby 0.7.0 or later); Gemini CLI worker images from the release that
+added Gemini session resume. An older pinned image rejects the input of a run
 whose agent sets `sessionResume` as invalid (`worker_input_failed`).
 
 **What is kept.** The conversation as Claude Code recorded it: the user and
@@ -1646,10 +1657,19 @@ the worker's environment, date and budget reminders, account and
 organisation details, billing records, and any record kind the pinned Claude
 Code version is not known to write. The content is then redacted against the
 values of the secrets attached to the agent, and the run's capability and
-registry token are redacted by their token shape. If the agent's secrets
+registry token (and, for Gemini CLI, tunnel token) are redacted by their token
+shape. If the agent's secrets
 cannot be loaded, nothing is stored.
 
-**Which runs.** Claude Code runs that finish, stop at their budget, or fail.
+**Gemini CLI.** For a Gemini CLI run the kept conversation is the session file
+the CLI wrote for the run (under `~/.gemini/tmp/<project>/chats/`), as the CLI
+wrote it, together with the CLI version that wrote it. The CLI's environment
+context (the date, the operating system and the workspace file tree) is not
+kept, as with Claude Code's worker environment, and records in a form the
+pinned CLI version is not known to write are dropped. Redaction is the same,
+and also removes the run's tunnel token by its token shape.
+
+**Which runs.** Claude Code and Gemini CLI runs that finish, stop at their budget, or fail.
 A run stopped with `stop_run` or ended by its timeout is not captured, because
 its worker is removed before the transcript can be collected.
 
@@ -1746,8 +1766,11 @@ invalid `RUN_TRANSCRIPT_RETENTION_DAYS` or `RUN_TRANSCRIPT_MAX_BYTES`, stops the
 message naming the variable.
 
 **Custom worker images.** An agent that sets `workerImageRef` must rebuild its
-image from a release that includes session resume. Until then its runs fail at
-input (`worker_input_failed`). `update_agent` warns about this when you turn
+image from a release that includes session resume. Until then a Claude Code
+agent's runs fail at input (`worker_input_failed`). A Gemini CLI agent's image
+must be built FROM a release that includes Gemini session resume; an older one
+keeps no transcript, and `get_run_transcript` reports `not_captured` with
+reason `missing`. `update_agent` warns about this when you turn
 `sessionResume` on, and also warns when the server has no blob store.
 
 ### Continue a run on your machine

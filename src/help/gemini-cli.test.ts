@@ -44,8 +44,16 @@ describe("Gemini CLI agents article", () => {
     ["webTools", "gemini-cli-agents"],
     ["subAgents", "gemini-cli-agents"],
     ["google search grounding", "gemini-cli-agents"],
+    ["gemini resume", "resume-runs-locally"],
+    ["sessionResume gemini", "resume-runs-locally"],
+    ["mcp tool name too long gemini", "errors/coding-mcp-tool-names-collide"],
   ])("finds %s", (query, id) => {
     expect(top3(query)).toContain(id);
+  });
+
+  it("lists the resume article under the gemini-cli tag", () => {
+    const page = catalog.pages.find((p) => p.id === "resume-runs-locally");
+    expect(page?.tags).toContain("gemini-cli");
   });
 
   it("applies to the release that ships Gemini CLI agents", () => {

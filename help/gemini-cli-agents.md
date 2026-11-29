@@ -15,6 +15,8 @@ tags:
     web search,
     sub-agents,
     google search grounding,
+    sessionResume,
+    wardby resume,
     CODING_GEMINI_WORKER_IMAGE,
     CODING_GEMINI_CREDENTIAL_REF,
     CODING_VERTEX_PROJECT,

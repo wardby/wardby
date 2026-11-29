@@ -38,7 +38,7 @@ blob store nothing is stored, and `update_agent` warns you.
   and budget reminders, account and organisation details, and billing
   records.
 - Redacted: the values of the agent's attached secrets, plus the run's
-  capability and registry token by their token shape. If the agent's secrets
+  capability, registry token and tunnel token by their token shape. If the agent's secrets
   cannot be loaded, nothing is stored.
 - Not stored when one of the agent's secrets changed while the run ran (a new
   value, an OAuth sign-in or token refresh, a broker change, or a secret
@@ -70,6 +70,16 @@ can download its transcript, which includes
 what the agent saw in the repository and in command output. Redaction removes secret
 values, not other sensitive text. Turn this on only for agents whose runs you
 are comfortable sharing with everyone who can read them.
+
+## Gemini CLI transcripts
+
+For a Gemini CLI run what is stored is the session file the CLI wrote
+(`~/.gemini/tmp/<project>/chats/`), as the CLI wrote it, with the same
+redaction, plus the CLI version that wrote it. The CLI's environment context
+(date, operating system, file tree) is not kept. A Gemini CLI agent with
+`workerImageRef` needs an image built FROM a release that includes Gemini
+session resume; with an older one `get_run_transcript` reports `not_captured`
+(reason `missing`).
 
 ## Continue a run on your machine
 
