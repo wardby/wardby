@@ -1585,7 +1585,7 @@ Kubernetes and Substrate each image must be a registry digest
   `GEMINI_TELEMETRY_`, or `GOOGLE_CLOUD_LOCATION` on a Vertex model) refuses
   the run with `service_declaration_invalid`; see
   [Services for coding runs](coding-services.md#errors).
-- **Not yet on Gemini CLI:** session transcripts and `wardby resume`. As for
+- **Not yet on Gemini CLI:** `wardby resume` for its transcripts. As for
   every provider, Substrate runs have no CONNECT tunnel yet, and Substrate warm
   rounds are Claude Code only.
 

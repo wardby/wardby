@@ -66,6 +66,7 @@ locally.
 | `maxTurns`        | 200     | The CLI's session turn limit; reaching it fails with `coding_turn_limit`.                                                                                                                                                                                             |
 | `maxOutputTokens` | 32000   | Per reply, thinking included; at most 65536.                                                                                                                                                                                                                          |
 | `claudeBareMode`  | —       | Ignored.                                                                                                                                                                                                                                                              |
+| `sessionResume`   | `false` | Keeps each run's redacted session transcript, served by `get_run_transcript`. `wardby resume` restores Claude Code transcripts only for now.                                                                                                                          |
 | `workflow`        | —       | Claude Code only (refused).                                                                                                                                                                                                                                           |
 | `workerImageRef`  | —       | A custom image built FROM `wardby-gemini-coding-worker`, keeping `/etc/gemini-cli` and the CLI version.                                                                                                                                                               |
 
@@ -120,7 +121,7 @@ tokens is $0.48 for the output part of one hold alone.
   system prompt override and custom commands.
 - Toolchain services need Claude Code; a service `testEnv` that sets a Gemini CLI variable refuses
   the run (`service_declaration_invalid`).
-- Not yet: session transcripts and `wardby resume`, warm rounds on Substrate.
+- Not yet: `wardby resume` for Gemini CLI transcripts, warm rounds on Substrate.
 
 ## Vertex AI on the local Docker deployment
 

@@ -250,6 +250,8 @@ class FakeStore implements ContainerExecutionStore {
     this.completedFollowUps.push(kind);
   }
   heartbeats = 0;
+  /** The launch records the secret versions it started with; the recorder compares them at capture. */
+  async recordLaunchSecretVersions(_runId: string, _versions: readonly WarmSecretVersion[]): Promise<void> {}
   /** Answers relatedPullRequests when set; left undefined, the store has no such method behavior. */
   related?: RelatedPullRequestEntry[] | Error;
   /** Answers budgetEvent when set (the recorded budget refusal). */
@@ -1335,10 +1337,6 @@ describe("ContainerExecutor", () => {
         stored,
         (c) => {
           c.jobs.readTranscript = async () => "file";
-          // The launch records the versions it started with; the recorder then compares them at capture.
-          (
-            c.store as { recordLaunchSecretVersions?: ContainerExecutionStore["recordLaunchSecretVersions"] }
-          ).recordLaunchSecretVersions = async () => {};
         },
         { geminiWorkerImage: GEMINI, geminiCredentialRef: "env:GEMINI_API_KEY" },
       );
