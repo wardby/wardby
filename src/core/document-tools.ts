@@ -222,7 +222,7 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
           minLength: 1,
           maxLength: 100,
           description:
-            "Start a set for this run's documents, a piece of work whose documents are each reviewed on their own (documents with the same set name from this run join it). Not needed when you work on a document that is already in a set: what you create joins that set.",
+            "Start a set for this run's documents, a piece of work whose documents are each reviewed on their own (documents with the same set name from this run join it). Name a new set for a new stage of work, even when you were started from another set's document. Without set, a document you make while working on a document of a set joins that set, as does naming that set. The result's set is the set the document is in.",
         },
         option: {
           type: "string",
@@ -441,20 +441,27 @@ async function handleWrite(
       // resumed attempt of the same run because it reads the stored first versions.
       const made = await db.documentVersion.count({ where: { runId: ctx.runId, number: 1, via: "agent" } });
       if (made >= setting.maxNewPerRun) return errorResult("document_run_limit");
-      // A document made while working on a set's document joins that set (contextSetForRun); otherwise `set` names a
-      // new one for this run.
+      // `set` names the set, and wins: a router's next stage starts from an approval in the last stage's set but
+      // makes its own. Naming the set the run works in (contextSetForRun: a revision of one of its documents) joins
+      // it, as does naming none.
+      const contextSetId = await contextSetForRun(db, ctx.runId, ownerId);
+      // Model-written: redacted before it is stored (the same value maps to the same name, so a run's set stays one).
+      const named =
+        a.set !== undefined
+          ? redactExactSecretValues(a.set, await documentSecretValues(db, cipher, ctx.agentId))
+          : undefined;
+      const contextSet = contextSetId
+        ? await db.documentSet.findUnique({ where: { id: contextSetId }, select: { id: true, name: true } })
+        : null;
       const setId =
-        (await contextSetForRun(db, ctx.runId, ownerId)) ??
-        (a.set !== undefined
-          ? await ensureNamedSet(db, {
-              agentId: ctx.agentId,
-              ownerId,
-              runId: ctx.runId,
-              // Model-written: redacted before it is stored (the same value maps to the same name, so a run's set
-              // stays one set).
-              name: redactExactSecretValues(a.set, await documentSecretValues(db, cipher, ctx.agentId)),
-            })
-          : null);
+        named === undefined || named === contextSet?.name
+          ? (contextSet?.id ?? null)
+          : await ensureNamedSet(db, { agentId: ctx.agentId, ownerId, runId: ctx.runId, name: named });
+      const set = setId
+        ? setId === contextSet?.id
+          ? contextSet
+          : await db.documentSet.findUnique({ where: { id: setId }, select: { id: true, name: true } })
+        : null;
       const out = await createDocument(db, cipher, {
         kind: a.kind ?? "document",
         ownerId,
@@ -472,7 +479,8 @@ async function handleWrite(
         pagePath: pagePath(out.id),
         number: 1,
         warnings: out.warnings,
-        ...(setId ? { setId } : {}),
+        // The set the document is in, as it is: never only the one asked for.
+        ...(set ? { setId: set.id, set: { id: set.id, name: set.name } } : {}),
       });
     }
     case "doc_publish_version": {

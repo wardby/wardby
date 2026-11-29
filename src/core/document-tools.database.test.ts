@@ -497,6 +497,27 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     await db.runDocumentGrant.deleteMany({ where: { runId: "run-ws-2" } });
   });
 
+  it("a named set wins over the run's set: a routed next stage makes its own set, and the result says which", async () => {
+    const concept = await call("doc_create", { title: "Concept", markdown: "# C", set: "lead-concepts" }, "run-st-1");
+    expect(concept.set).toEqual({ id: concept.setId, name: "lead-concepts" });
+    // A router's run for the concept's approval, and the stage it starts (a run below it, granted the concept).
+    await db.runDocumentGrant.create({ data: { runId: "run-st-2", documentId: concept.id } });
+    const epic = await call(
+      "doc_create",
+      { title: "Epic", markdown: `# E\n\nFrom the [concept](/d/${concept.id}).`, set: "lead-epic" },
+      "run-st-2",
+    );
+    expect(epic.set.name).toBe("lead-epic");
+    expect(epic.setId).not.toBe(concept.setId);
+    expect((await db.document.findUniqueOrThrow({ where: { id: epic.id } })).setId).toBe(epic.setId);
+    // Naming the run's own set, or none, joins it.
+    const named = await call("doc_create", { title: "Notes", markdown: "# N", set: "lead-concepts" }, "run-st-2");
+    expect(named.setId).toBe(concept.setId);
+    const unnamed = await call("doc_create", { title: "More", markdown: "# M" }, "run-st-2");
+    expect(unnamed.set).toEqual({ id: concept.setId, name: "lead-concepts" });
+    await db.runDocumentGrant.deleteMany({ where: { runId: "run-st-2" } });
+  });
+
   it("doc_create stores a set name and option label with the agent's secret values redacted", async () => {
     const out = await call(
       "doc_create",

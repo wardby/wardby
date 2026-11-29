@@ -809,7 +809,11 @@ once; a failure to start the router never fails or undoes the person's action.
 wireframes and stories. A document an agent creates while working on a
 document of a native set joins that set: one whose comment threads were sent
 to the run, or one granted to the run or a run above it (a routed run's
-documents). Each document is reviewed and routed on its own, named with its
+documents), when `doc_create` names no `set` or names that set. A `set` with
+another name wins and starts that set: each stage of a routed loop (concepts,
+then the epic, then stories) is its own set, though each is started from an
+approval in the one before. `doc_create` returns the set the document is in.
+Each document is reviewed and routed on its own, named with its
 set; the router's task lists the set's documents with their titles and review
 states, and the router and the agents it starts can read them all. A writer of
 one document of a set reads the set's other documents with the same owner, and

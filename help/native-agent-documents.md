@@ -90,7 +90,11 @@ instructions.
 each reviewed on their own, such as a concept, its epic, wireframes and
 stories. A document an agent creates while working on a document of a set (its
 comment threads were sent to the run, or the run was started for it by a
-router) joins that set without `set`. `option` makes a document one of a group
+router) joins that set without `set`, or when `set` names it. A `set` with
+another name starts that set instead: a router's next stage, started from an
+approval in one set (the concepts), makes its own (the epic), with the
+documents it links as its inputs. `doc_create` returns the set the document is
+in (`set.id`, `set.name`). `option` makes a document one of a group
 of alternatives (`wireframes-a`, `wireframes-b`) that a person chooses between.
 An agent that writes one document of a set reads its other documents, and
 `doc_get` returns the set: its name and the other documents with their
