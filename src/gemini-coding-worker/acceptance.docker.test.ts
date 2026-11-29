@@ -218,7 +218,7 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker under the Docker laun
           provider: "gemini-cli",
           subAgents: true,
           webTools: "off",
-          commandTimeouts: { defaultMs: 600_000, maxMs: 600_000 },
+          commandTimeouts: { defaultMs: 300_000, maxMs: 300_000 },
         };
         observedRequests.length = 0;
         const handle = await launcher.launch(spec);
@@ -259,7 +259,7 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker under the Docker laun
           ]),
         ) as string[];
         expect(env.filter((value) => /^WARDBY_(SUB_AGENTS|WEB_TOOLS|COMMAND_TIMEOUT_MS)=/.test(value)).sort()).toEqual([
-          "WARDBY_COMMAND_TIMEOUT_MS=600000",
+          "WARDBY_COMMAND_TIMEOUT_MS=300000",
           "WARDBY_SUB_AGENTS=true",
           "WARDBY_WEB_TOOLS=off",
         ]);

@@ -119,6 +119,8 @@ export async function startStack(options: {
   fakeModel: FakeModel;
   budgetUsd?: number;
   webTools?: WebTools;
+  /** The session's sub-agents setting; true matches the worker's default with WARDBY_SUB_AGENTS unset. */
+  subAgents?: boolean;
   mcp?: boolean;
   tunnel?: boolean;
   direct?: boolean;
@@ -154,6 +156,7 @@ export async function startStack(options: {
     terms: { version: "compat", entry },
     runStepsLevel: "detail",
     ...(options.webTools ? { webTools: options.webTools } : {}),
+    subAgents: options.subAgents ?? true,
   });
   const proxyServer = await startCodingProxyServer(proxy, {
     host: "127.0.0.1",
