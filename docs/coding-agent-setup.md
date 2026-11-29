@@ -1504,8 +1504,8 @@ Studio only.
 images for the `node-python` toolchain, one per `toolchainVersion`. Build them
 locally with `npm run gemini:images:local` (the `node` image and the
 `node-python` image for Python 3.12). The release publishes
-`wardby-gemini-coding-worker` and `wardby-gemini-coding-worker-node-python`
-(Python 3.12). `deploy/gke` builds and pins all four, `deploy/kind-coding`
+`wardby-gemini-coding-worker`, `wardby-gemini-coding-worker-node-python`
+(Python 3.12), and `wardby-gemini-coding-worker-node-python-3-13` and `-3-14`. `deploy/gke` builds and pins all four, `deploy/kind-coding`
 builds and pins the `node` and Python 3.12 images, and the Helm chart takes
 them as `image.geminiCodingWorker*` values. A Gemini CLI agent without its
 image is refused with `coding_provider_not_configured:gemini-cli`, or, on the
