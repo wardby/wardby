@@ -816,9 +816,9 @@ export const CodingTaskInputSchema = z
      */
     maxTurns: z.number().int().min(1).max(MAX_CODING_TURNS).optional(),
     /**
-     * Claude Code output tokens per model reply (CodingAgentProfile.maxOutputTokens,
+     * Claude Code and Gemini CLI output tokens per model reply (CodingAgentProfile.maxOutputTokens,
      * fixed on the run at dispatch). Absent means the worker default
-     * (DEFAULT_CLAUDE_MAX_OUTPUT_TOKENS); written only when the agent sets one, so
+     * (DEFAULT_CODING_MAX_OUTPUT_TOKENS); written only when the agent sets one, so
      * other runs' input is unchanged for workers that predate it.
      */
     maxOutputTokens: z.number().int().min(MIN_CLAUDE_MAX_OUTPUT_TOKENS).max(MAX_CLAUDE_MAX_OUTPUT_TOKENS).optional(),

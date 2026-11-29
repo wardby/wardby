@@ -25,7 +25,7 @@ import {
   type PlanDocument,
 } from "../../coding/profile.js";
 import {
-  DEFAULT_CLAUDE_MAX_OUTPUT_TOKENS,
+  DEFAULT_CODING_MAX_OUTPUT_TOKENS,
   DEFAULT_CLAUDE_MAX_TURNS,
   MAX_CLAUDE_MAX_OUTPUT_TOKENS,
   MIN_CLAUDE_MAX_OUTPUT_TOKENS,
@@ -608,7 +608,7 @@ export const profileJsonSchema = {
       type: ["integer", "null"],
       minimum: MIN_CLAUDE_MAX_OUTPUT_TOKENS,
       maximum: MAX_CLAUDE_MAX_OUTPUT_TOKENS,
-      description: `Claude Code and Gemini CLI runs: the most output tokens per model reply (default ${DEFAULT_CLAUDE_MAX_OUTPUT_TOKENS}; up to ${MAX_CLAUDE_MAX_OUTPUT_TOKENS} on Claude Code, ${GEMINI_MAX_OUTPUT_TOKENS} on Gemini CLI). The coding proxy reserves this × the model's output price per request against the run budget, so higher values need a larger budgetUsd. Refused on a Codex agent. Null uses the default.`,
+      description: `Claude Code and Gemini CLI runs: the most output tokens per model reply (default ${DEFAULT_CODING_MAX_OUTPUT_TOKENS}; up to ${MAX_CLAUDE_MAX_OUTPUT_TOKENS} on Claude Code, ${GEMINI_MAX_OUTPUT_TOKENS} on Gemini CLI). The coding proxy reserves this × the model's output price per request against the run budget, so higher values need a larger budgetUsd. Refused on a Codex agent. Null uses the default.`,
     },
     repoSkills: {
       type: "boolean",

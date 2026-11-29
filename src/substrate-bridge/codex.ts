@@ -2,8 +2,8 @@
  * The one actor of a Codex run's PID 1 (Substrate job launcher); gemini.ts runs the same bridge for a
  * Gemini CLI run (runSingleActorMain), with that worker's entry, header mode and run settings. A Codex
  * run has no tool actor: the unchanged Codex worker runs its tools itself, in /workspace. This bridge
- * fetches the run's setup, then its seed, then its input through the coding proxy (strictly in that order: the proxy deletes
- * the setup when the input is first downloaded), starts the worker in header mode, uploads its result
+ * fetches the run's setup, then its seed, then its input through the coding proxy (strictly in that
+ * order: the proxy deletes the setup when the input is first downloaded), starts the worker in header mode, uploads its result
  * when it exits, ends the worker's whole process group, and uploads the workspace.
  *
  * The worker holds only the placeholder capability (the egress gateway injects the real one on the
@@ -46,9 +46,9 @@ import {
   DiagnosticsTail,
   mcpWorkerEnv,
   postCapped,
-  runSettingsWorkerEnv,
   proxyHeaders,
   requireProxyUrl,
+  runSettingsWorkerEnv,
   startReadyServer,
   stderrLogger,
   waitForRunToken,
