@@ -12,6 +12,7 @@ import {
   DEFAULT_COMMAND_TIMEOUT_MS,
   geminiSubAgentsDisabledReason,
   geminiUserSettings,
+  hasRepoSkillFolder,
   MAX_COMMAND_TIMEOUT_MS,
   MIN_COMMAND_TIMEOUT_MS,
   readGeminiRunSettings,
@@ -29,6 +30,7 @@ const base: GeminiUserSettingsInput = {
   subAgents: true,
   webTools: "off",
   repoSkills: true,
+  repoSkillFolder: true,
   repoAgentNames: [],
   repoAgentsUnpinnable: false,
   outputSchema: { type: "object" },
@@ -305,5 +307,38 @@ describe("writeGeminiUserSettings and readRepoAgents", () => {
     expect(await readRepoAgents(root!)).toEqual({ names: names.slice(0, 64), unpinnable: true });
     await rm(join(agents, "agent-64.md"));
     expect(await readRepoAgents(root!)).toEqual({ names: names.slice(0, 64), unpinnable: false });
+  });
+});
+
+describe("skills", () => {
+  it("are on only when repoSkills is on and the repository has a skill folder", () => {
+    expect(geminiUserSettings(base).skills).toEqual({
+      enabled: true,
+      disabled: ["skill-creator", "antigravity-support"],
+    });
+    expect(geminiUserSettings({ ...base, repoSkillFolder: false }).skills).toEqual({ enabled: false });
+    expect(geminiUserSettings({ ...base, repoSkills: false }).skills).toEqual({ enabled: false });
+  });
+
+  it("excludes activate_skill unless repoSkills is on and the repository has a skill folder", () => {
+    const exclude = (input: Partial<GeminiUserSettingsInput>) =>
+      (geminiUserSettings({ ...base, ...input }).tools as { exclude: string[] }).exclude;
+    expect(exclude({ repoSkillFolder: false })).toContain("activate_skill");
+    expect(exclude({ repoSkills: false })).toContain("activate_skill");
+    expect(exclude({})).not.toContain("activate_skill");
+  });
+
+  it("finds .gemini/skills or .agents/skills, a link included, and nothing else", async () => {
+    const ws = await mkdtemp(join(tmpdir(), "wardby-gemini-skills-"));
+    expect(await hasRepoSkillFolder(ws)).toBe(false);
+    await mkdir(join(ws, ".codex", "skills"), { recursive: true });
+    expect(await hasRepoSkillFolder(ws)).toBe(false);
+    await mkdir(join(ws, ".agents"), { recursive: true });
+    await symlink("/nowhere", join(ws, ".agents", "skills"));
+    expect(await hasRepoSkillFolder(ws)).toBe(true);
+    await rm(join(ws, ".agents"), { recursive: true });
+    await mkdir(join(ws, ".gemini", "skills"), { recursive: true });
+    expect(await hasRepoSkillFolder(ws)).toBe(true);
+    await rm(ws, { recursive: true, force: true });
   });
 });

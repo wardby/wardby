@@ -674,4 +674,25 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker image against the cod
     );
     expect(recordedForFixture.length).toBeGreaterThan(0);
   });
+
+  it("skills: no activate_skill without a skill folder; offered with one", async () => {
+    for (const [plant, offered] of [
+      [false, false],
+      [true, true],
+    ] as const) {
+      const stack = await startStack({ model: STUDIO, fakeModel: happy("run_compat") });
+      stacks.push(stack);
+      const ws = await workspace();
+      if (plant) {
+        await mkdir(join(ws, ".agents", "skills", "demo"), { recursive: true });
+        await writeFile(
+          join(ws, ".agents", "skills", "demo", "SKILL.md"),
+          "---\nname: demo\ndescription: A demo skill.\n---\nSay hi.\n",
+        );
+      }
+      await runWorker({ input: taskInput(STUDIO), workspace: ws, env: workerEnv(stack) });
+      const main = stack.requests.find((r) => r.kind === "main")!;
+      expect(declared(main).includes("activate_skill"), `plant=${plant}`).toBe(offered);
+    }
+  }, 600_000);
 });

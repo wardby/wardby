@@ -16,7 +16,13 @@ import {
   WARDBY_MCP_TIMEOUT_MS,
   wardbyMcpUrl,
 } from "../coding-worker/mcp-config.js";
-import { GEMINI_BUILTIN_AGENTS, GEMINI_BUILTIN_SKILLS, GEMINI_HELPER_ALIASES, type GeminiBackend } from "./cli.js";
+import {
+  GEMINI_BUILTIN_AGENTS,
+  GEMINI_BUILTIN_SKILLS,
+  GEMINI_HELPER_ALIASES,
+  GEMINI_REPO_SKILL_ROOTS,
+  type GeminiBackend,
+} from "./cli.js";
 
 /** coding/command-timeouts.ts's values (it imports the profile module, too heavy for the image; a test keeps them equal). */
 export const DEFAULT_COMMAND_TIMEOUT_MS = 600_000;
@@ -54,6 +60,11 @@ export interface GeminiUserSettingsInput {
   subAgents: boolean;
   webTools: WebTools;
   repoSkills: boolean;
+  /**
+   * The workspace has .gemini/skills or .agents/skills (hasRepoSkillFolder). Without one there is no skill to
+   * offer, so skills are off and activate_skill is not declared (spec §5).
+   */
+  repoSkillFolder: boolean;
   /** Local agents the repository defines (.gemini/agents), pinned to the run model (readRepoAgents). */
   repoAgentNames: readonly string[];
   /** readRepoAgents found an agent file it could not pin: sub-agents are turned off for the run. */
@@ -79,12 +90,31 @@ export function geminiSubAgentsDisabledReason(
   return input.subAgents && input.repoAgentsUnpinnable ? "repo_agents_unpinnable" : undefined;
 }
 
+/**
+ * Whether the workspace has a skill folder the CLI loads. Any entry counts, a link included: the CLI may
+ * follow a link this check does not, and a skill the repository has is never turned off by a guess.
+ */
+export async function hasRepoSkillFolder(workspace: string): Promise<boolean> {
+  for (const root of GEMINI_REPO_SKILL_ROOTS) {
+    if (
+      await lstat(join(workspace, root)).then(
+        () => true,
+        () => false,
+      )
+    )
+      return true;
+  }
+  return false;
+}
+
 function perRunExclusions(input: GeminiUserSettingsInput): string[] {
   const subAgents = input.subAgents && geminiSubAgentsDisabledReason(input) === undefined;
   return [
     ...(subAgents ? [] : ["invoke_agent"]),
     ...(input.webTools === "search" || input.webTools === "search-and-fetch" ? [] : ["google_web_search"]),
     ...(input.webTools === "search-and-fetch" ? [] : ["web_fetch"]),
+    // skills.enabled:false alone leaves activate_skill declared on CLI 0.70.0; if a CLI bump drops tools.exclude, a per-run policy deny is the replacement.
+    ...(input.repoSkills && input.repoSkillFolder ? [] : ["activate_skill"]),
   ];
 }
 
@@ -106,7 +136,10 @@ export function geminiUserSettings(input: GeminiUserSettingsInput): Record<strin
       // The CLI's one per-command limit: seconds without output (Decision 7).
       shell: { inactivityTimeout: Math.ceil(input.commandTimeoutMs / 1000) },
     },
-    skills: input.repoSkills ? { enabled: true, disabled: [...GEMINI_BUILTIN_SKILLS] } : { enabled: false },
+    skills:
+      input.repoSkills && input.repoSkillFolder
+        ? { enabled: true, disabled: [...GEMINI_BUILTIN_SKILLS] }
+        : { enabled: false },
     // Trusted roots for the file tools and context-file loading (context-files.ts scans the same
     // roots). Policies, commands, skills, agents and workspace settings still come only from the
     // workspace's .gemini (0.70.0 reads those from the target directory alone).

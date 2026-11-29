@@ -62,6 +62,9 @@ export const GEMINI_BUILTIN_AGENTS = ["codebase_investigator", "cli_help", "gene
 /** The CLI's built-in skills, never offered (as the Codex worker turns off Codex's). */
 export const GEMINI_BUILTIN_SKILLS = ["skill-creator", "antigravity-support"] as const;
 
+/** The repository skill folders the CLI loads (risk spike 8); the user-level ones are cleared each turn (agent-state.ts). */
+export const GEMINI_REPO_SKILL_ROOTS = [".gemini/skills", ".agents/skills"] as const;
+
 export type GeminiBackend = "ai-studio" | "vertex";
 
 /** wardby's AI Studio model ids (providers/llm/google-ai-studio.ts GOOGLE_AI_STUDIO_PREFIX; a test keeps them equal). */

@@ -107,7 +107,9 @@ tokens is $0.48 for the output part of one hold alone.
 
 - Repository instructions: `GEMINI.md`, `AGENTS.md` and `CLAUDE.md` all load. A link with one of those
   names fails the run (`coding_context_file_refused`).
-- Skills: `.gemini/skills` and `.agents/skills` when `repoSkills` is on.
+- Skills: the repository's `.gemini/skills` and `.agents/skills` when `repoSkills` is on. A repository
+  with neither folder runs with skills off, so the model is not offered the skill tool. The CLI's own
+  built-in skills are never offered.
 - MCP tools: named `mcp_wardby_mcp_<server name>__<tool name>`; read-only tools only, as on Codex. No
   native tools.
 - `@` in the task text reaches the model as `\@`.

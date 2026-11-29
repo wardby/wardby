@@ -103,6 +103,7 @@ const settingsOf = async (o: GeminiRunOptions) =>
   JSON.parse(await readFile(join(o.home!, ".gemini", "settings.json"), "utf8")) as {
     model: { maxSessionTurns: number };
     tools: { exclude: string[] };
+    skills: { enabled: boolean };
     modelConfigs: { customOverrides: { modelConfig: { generateContentConfig: { maxOutputTokens: number } } }[] };
   };
 
@@ -193,7 +194,23 @@ describe("runGeminiCodingWorker", () => {
       }
     };
     await runGeminiCodingWorker(o);
-    expect(seen).toEqual({ policies: false, exclude: ["google_web_search", "web_fetch"], session: "{}" });
+    expect(seen).toEqual({
+      policies: false,
+      exclude: ["google_web_search", "web_fetch", "activate_skill"],
+      session: "{}",
+    });
+  });
+
+  it("turns skills off for a repository with no skill folder, and on again when the repair turn finds one", async () => {
+    const cli = fakeCli("prose-final", "repair-json");
+    const o = await options({ spawnCli: cli.spawnCli });
+    const seen: boolean[] = [];
+    cli.hooks.before = async (run) => {
+      seen.push((await settingsOf(o)).skills.enabled);
+      if (run === 1) await mkdir(join(o.workspace, ".gemini", "skills", "demo"), { recursive: true });
+    };
+    await runGeminiCodingWorker(o).catch(() => undefined);
+    expect(seen).toEqual([false, true]);
   });
 
   it("verifies the system settings again before the repair turn", async () => {

@@ -30,6 +30,7 @@ import { spawnGeminiCli, type GeminiCliDone, type GeminiCliSpawner } from "./pro
 import {
   geminiSubAgentsDisabledReason,
   geminiUserSettings,
+  hasRepoSkillFolder,
   readRepoAgents,
   writeGeminiUserSettings,
   type GeminiRunSettings,
@@ -153,7 +154,7 @@ export async function runGeminiCodingWorker(options: GeminiRunOptions): Promise<
   const includeDirectories = (options.input.repositories ?? []).map((repository) =>
     join(options.reposRoot ?? DEFAULT_REPOS_ROOT, repository.name),
   );
-  const settingsInput: Omit<GeminiUserSettingsInput, "repoAgentNames" | "repoAgentsUnpinnable"> = {
+  const settingsInput: Omit<GeminiUserSettingsInput, "repoAgentNames" | "repoAgentsUnpinnable" | "repoSkillFolder"> = {
     backend: model.backend,
     googleModel: model.googleModel,
     maxOutputTokens: options.input.maxOutputTokens ?? DEFAULT_CODING_MAX_OUTPUT_TOKENS,
@@ -196,6 +197,8 @@ export async function runGeminiCodingWorker(options: GeminiRunOptions): Promise<
       ...settingsInput,
       repoAgentNames: agents.names,
       repoAgentsUnpinnable: agents.unpinnable,
+      // Read before every CLI start, like the agents: the repository as it is now.
+      repoSkillFolder: settingsInput.repoSkills && (await hasRepoSkillFolder(options.workspace)),
     };
     const reason = geminiSubAgentsDisabledReason(input);
     if (reason && !warnedSubAgents) {
