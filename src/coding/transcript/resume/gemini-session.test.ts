@@ -116,6 +116,18 @@ describe("restoreGeminiSession", () => {
     expect(await readdir(join(home, ".gemini"))).toEqual(["projects.json"]);
   });
 
+  it.each([".", "..", "..."])("refuses %j as the checkout's existing project name, writing nothing", async (bad) => {
+    const home = await mkdtemp(join(tmpdir(), "wardby-gemini-home-"));
+    await mkdir(join(home, ".gemini"), { recursive: true });
+    const registry = JSON.stringify({ projects: { [checkout]: bad } });
+    await writeFile(join(home, ".gemini", "projects.json"), registry);
+    await expect(restoreGeminiSession(transcript(), { home, checkout })).rejects.toThrow(
+      "names the checkout with a project name wardby will not use",
+    );
+    expect(await readFile(join(home, ".gemini", "projects.json"), "utf8")).toBe(registry);
+    expect(await readdir(join(home, ".gemini"))).toEqual(["projects.json"]);
+  });
+
   it("refuses symbolic links in the parts of ~/.gemini it writes, with nothing changed", async () => {
     const parts = [
       [".gemini"],

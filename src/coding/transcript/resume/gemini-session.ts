@@ -28,6 +28,8 @@ const gunzipAsync = promisify(gunzip);
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RUN_ID = /^[a-z0-9]{8,64}$/i;
 const SLUG = /^[A-Za-z0-9._-]{1,128}$/;
+/** A project name usable as one folder under ~/.gemini/tmp: never ".", "..", or any other all-dots name. */
+const usableSlug = (slug: string) => SLUG.test(slug) && !/^\.+$/.test(slug);
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 const MAX_PROJECTS_BYTES = 4 * 1024 * 1024;
 
@@ -155,7 +157,7 @@ export async function restoreGeminiSession(
   const registry = raw === undefined ? { projects: {} as Record<string, string> } : parseRegistry(raw, projectsPath);
   const known = Object.prototype.hasOwnProperty.call(registry.projects, opts.checkout);
   const slug = known ? registry.projects[opts.checkout] : `wardby-run-${meta.runId}`;
-  if (!SLUG.test(slug)) {
+  if (!usableSlug(slug)) {
     throw new ResumeError(`${projectsPath} names the checkout with a project name wardby will not use.`);
   }
   if (Object.entries(registry.projects).some(([path, other]) => other === slug && path !== opts.checkout)) {
