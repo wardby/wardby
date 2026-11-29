@@ -93,6 +93,16 @@ locally.
   `"codingProfile": { "subAgents": true, "claudeBareMode": false }`.
 - Every sub-agent's model calls go through the coding proxy and count against the run's budget.
 
+### Budget and the per-request hold
+
+Before each request the proxy holds the worst case against the run's budget: the prompt priced at the
+model's input plus cache-write rates, and up to `maxOutputTokens` at the output rate. On OpenAI and
+Gemini models the second request of each conversation (and of each sub-agent) also holds the worst
+case, because only cache reads count there. Set `budgetUsd` well above one such hold, or lower
+`maxOutputTokens`. A budget smaller than one hold ends the run before the first model call with
+"budget exhausted". For example, 32,000 output tokens on a model whose output rate is $15 per million
+tokens is $0.48 for the output part of one hold alone.
+
 ## What differs from Codex and Claude Code
 
 - Repository instructions: `GEMINI.md`, `AGENTS.md` and `CLAUDE.md` all load. A link with one of those

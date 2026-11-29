@@ -1228,11 +1228,21 @@ case: the whole request body as new input written to the cache (one token per
 byte) plus `maxOutputTokens` at the output rate.
 
 After a reply in the same conversation that read from or wrote to the prompt
-cache at least half of its prompt (on OpenAI models only cache reads count),
+cache at least half of its prompt (on OpenAI and Gemini models only cache reads count),
 the next request holds that cached part at the cache-read rate,
 and the rest (including whatever the body has grown by) at the input and
 cache-write rates, plus the output allowance. It never holds more than the
 worst case. A conversation is the main agent or one of its sub-agents.
+
+So the budget needs room for at least one worst-case hold: the prompt priced at
+the model's input plus cache-write rates, and up to `maxOutputTokens` at the
+output rate. On OpenAI and Gemini models the second request of each
+conversation (and of each sub-agent) also holds the worst case, because only
+cache reads count there. Set `budgetUsd` well above one such hold, or lower
+`maxOutputTokens`. A budget smaller than one hold ends the run before the first
+model call with "budget exhausted". For example, with 32,000 output tokens on a
+model whose output rate is $15 per million tokens, the output part of one hold
+alone is $0.48, before the prompt.
 
 The hold falls back to the worst case when:
 
