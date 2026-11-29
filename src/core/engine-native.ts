@@ -23,6 +23,42 @@ import { UNTRUSTED_CONTEXT_TAG, UNTRUSTED_TOOL_OUTPUT_TAG, wrapUntrusted } from 
 
 const engineLog = logger.child({ module: "engine-native" });
 
+/**
+ * A reply that stopped at the model's output limit (Claude's `max_tokens`; `length` from the OpenAI and Gemini
+ * adapters) is never taken as finished: a tool call it cut off does not run and gets this error back, and cut-off
+ * text is continued. After this many cut-off replies in a row the run fails with `output_capped`.
+ */
+export const MAX_CAPPED_REPLIES = 3;
+const CAPPED_STOP_REASONS = new Set(["max_tokens", "length"]);
+
+/** A cut-off call's result: what happened and what to do instead (the run steps show it as a failed call). */
+function cappedCallResult(limit: number | undefined): string {
+  const at = limit ? ` (${limit} output tokens)` : "";
+  return JSON.stringify({
+    error:
+      `output_capped: this call was cut off at the model's output limit${at} before its arguments were complete, ` +
+      "so it did not run. Send less in each reply: split the work into several smaller calls (for example one " +
+      "document or one board per call), then go on.",
+  });
+}
+
+function cappedTextNote(limit: number | undefined): string {
+  const at = limit ? ` (${limit} output tokens)` : "";
+  return (
+    `Your last reply was cut off at the model's output limit${at}. Continue exactly where it stopped, without ` +
+    "repeating anything, and keep each reply shorter."
+  );
+}
+
+const isJsonObject = (s: string): boolean => {
+  try {
+    const v: unknown = JSON.parse(s);
+    return typeof v === "object" && v !== null && !Array.isArray(v);
+  } catch {
+    return false;
+  }
+};
+
 const UNTRUSTED_TOOL_OUTPUT_OPEN = `<${UNTRUSTED_TOOL_OUTPUT_TAG}>`;
 const UNTRUSTED_CONTEXT_OPEN = `<${UNTRUSTED_CONTEXT_TAG}>`;
 
@@ -76,6 +112,8 @@ interface TurnResult {
   text: string;
   toolCalls: { id: string; name: string; argsJson: string; providerData?: string }[];
   budgetExceededMidStream: boolean;
+  /** The reply stopped at the model's output limit (absent in steps recorded before this existed). */
+  capped?: boolean;
   error?: string;
 }
 
@@ -110,6 +148,10 @@ export class NativeEngine implements Engine {
     let lastText = "";
     let turns = 0;
     let lastCacheRatio = 0;
+    // Text of cut-off replies continued since (the final answer is all of it), and how many replies in a row were cut.
+    let carried = "";
+    let cappedInARow = 0;
+    const limit = ctx.agent.maxOutputTokens;
 
     while (true) {
       turns += 1;
@@ -174,15 +216,45 @@ export class NativeEngine implements Engine {
         return this.windDown(ctx, messages, cumulative, turns, turn.text || lastText);
       }
 
+      // A reply cut off at the output limit: a call whose arguments are not complete never runs.
+      const capped = turn.capped === true;
+      cappedInARow = capped ? cappedInARow + 1 : 0;
+      const cut = new Set(
+        capped ? turn.toolCalls.flatMap((call, index) => (isJsonObject(call.argsJson) ? [] : [index])) : [],
+      );
+      if (capped) {
+        engineLog.warn(
+          { event: "output_capped", turn: turns, cutCalls: cut.size, inARow: cappedInARow },
+          "a reply stopped at the model's output limit",
+        );
+      }
+
       const assistantMessage: LlmMessage = { role: "assistant", content: turn.text };
-      if (turn.toolCalls.length > 0) assistantMessage.toolCalls = turn.toolCalls;
+      // A cut-off call keeps its id and name (its error result answers it) with empty arguments: the partial ones
+      // are not valid input for the provider.
+      if (turn.toolCalls.length > 0) {
+        assistantMessage.toolCalls = turn.toolCalls.map((call, index) =>
+          cut.has(index) ? { id: call.id, name: call.name, argsJson: "{}" } : call,
+        );
+      }
       messages.push(assistantMessage);
       // Provider data is for the next request only: events (and so run steps) never carry it.
       const shownCalls = turn.toolCalls.map(({ id, name, argsJson }) => ({ id, name, argsJson }));
       this.emitTurn(ctx, () => ({ kind: "turn", turn: turns, text: turn.text, toolCalls: shownCalls }));
 
+      if (capped && cappedInARow >= MAX_CAPPED_REPLIES) {
+        return this.finish(
+          "failed",
+          carried + (turn.text || lastText),
+          turns,
+          cumulative,
+          `output_capped: ${MAX_CAPPED_REPLIES} replies in a row stopped at the model's output limit` +
+            `${limit ? ` (${limit} output tokens)` : ""}; raise the agent's maxOutputTokens or ask for less per reply.`,
+        );
+      }
+
       if (turn.toolCalls.length > 0) {
-        const results = await this.runToolCalls(ctx, step, turns, turn.toolCalls);
+        const results = await this.runToolCalls(ctx, step, turns, turn.toolCalls, cut, cappedCallResult(limit));
         this.emitTurn(ctx, () => ({ kind: "results", turn: turns, toolCalls: shownCalls, results }));
         for (const [index, toolCall] of turn.toolCalls.entries()) {
           messages.push({
@@ -192,10 +264,19 @@ export class NativeEngine implements Engine {
             content: wrapUntrustedToolOutput(results[index]),
           });
         }
+        // Cut off after its complete calls (an adapter that drops a cut-off call itself): say what was lost.
+        if (capped && cut.size === 0) messages.push({ role: "user", content: cappedTextNote(limit) });
         continue;
       }
 
-      lastText = turn.text;
+      if (capped) {
+        // Cut-off text is no answer: it is continued, and the answer is all of it.
+        carried += turn.text;
+        messages.push({ role: "user", content: cappedTextNote(limit) });
+        continue;
+      }
+
+      lastText = carried + turn.text;
       return this.finish("succeeded", lastText, turns, cumulative);
     }
   }
@@ -290,8 +371,12 @@ export class NativeEngine implements Engine {
     step: StepRunner,
     turn: number,
     toolCalls: TurnResult["toolCalls"],
+    /** Calls cut off at the output limit: they never run and answer `cutResult`. */
+    cut: ReadonlySet<number> = new Set(),
+    cutResult = "",
   ): Promise<string[]> {
     const runCall = async (index: number): Promise<string> => {
+      if (cut.has(index)) return cutResult;
       const call = toolCalls[index];
       const recorded = await step(`turn:${turn}:tool:${index}`, async () => {
         const result = await ctx.runSandboxTool(call.name, call.argsJson, call.id);
@@ -364,6 +449,7 @@ export class NativeEngine implements Engine {
     let usage: LlmUsage | undefined;
     let outputTokensSoFar = 0;
     let budgetExceededMidStream = false;
+    let stopReason = "";
 
     try {
       for await (const event of ctx.providers.llm.stream(
@@ -372,6 +458,7 @@ export class NativeEngine implements Engine {
           messages,
           tools: tools.length > 0 ? tools : undefined,
           ...(ctx.agent.effort ? { effort: ctx.agent.effort } : {}),
+          ...(ctx.agent.maxOutputTokens ? { maxTokens: ctx.agent.maxOutputTokens } : {}),
         },
         controller.signal,
       )) {
@@ -412,6 +499,7 @@ export class NativeEngine implements Engine {
           });
         } else if (event.type === "done") {
           usage = event.usage;
+          stopReason = event.stopReason;
         }
       }
     } catch (err) {
@@ -485,6 +573,7 @@ export class NativeEngine implements Engine {
       text,
       toolCalls,
       budgetExceededMidStream: false,
+      ...(CAPPED_STOP_REASONS.has(stopReason) ? { capped: true } : {}),
     };
   }
 }

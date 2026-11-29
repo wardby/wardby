@@ -35,7 +35,15 @@ export interface CatalogEntry {
   /** Effort levels the model accepts; empty = never send one. */
   efforts: readonly LlmEffort[];
   thinkingMode: ThinkingMode;
+  /** The most output tokens one native reply may have on this model (agents may set their own); absent = the provider's default. */
+  maxOutputTokens?: number;
 }
+
+/** The largest maxOutputTokens a model or an agent may set; the provider refuses a value over the model's own limit. */
+export const MAX_OUTPUT_TOKENS_LIMIT = 1_000_000;
+
+export const isMaxOutputTokens = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 1 && v <= MAX_OUTPUT_TOKENS_LIMIT;
 
 /** An entry as the merged catalog serves it. */
 export interface ResolvedCatalogEntry extends CatalogEntry {
@@ -92,6 +100,8 @@ export function entryOf(entry: CatalogEntry): CatalogEntry {
     cacheWritePerMTok: entry.cacheWritePerMTok,
     efforts: [...entry.efforts],
     thinkingMode: entry.thinkingMode,
+    // Only when set, so an entry without it keeps the snapshot it always had.
+    ...(isMaxOutputTokens(entry.maxOutputTokens) ? { maxOutputTokens: entry.maxOutputTokens } : {}),
   };
 }
 
@@ -111,5 +121,7 @@ export function parseStoredEntry(value: unknown): CatalogEntry | null {
   if (![v.inputPerMTok, v.outputPerMTok, v.cachedInputPerMTok, v.cacheWritePerMTok].every(rate)) return null;
   if (!Array.isArray(v.efforts) || !v.efforts.every(isLlmEffort)) return null;
   if (!(THINKING_MODES as readonly unknown[]).includes(v.thinkingMode)) return null;
+  // Absent or null (a row without one) is unset; anything else must be a valid value.
+  if (v.maxOutputTokens != null && !isMaxOutputTokens(v.maxOutputTokens)) return null;
   return entryOf(v as unknown as CatalogEntry);
 }

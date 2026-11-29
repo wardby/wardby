@@ -22,6 +22,11 @@ wardby needs to route, price, tokenize and shape calls to one model:
   highest (empty means never send one).
 - `thinkingMode` — how the model takes extended thinking; see "Thinking mode
   and effort" below.
+- `maxOutputTokens` (optional) — the output limit of one native agent reply
+  on this model; an agent's own `maxOutputTokens` wins. Omit it for the
+  provider's default (16,000 for Claude). Keep it within the model's own
+  output limit. See "Output limit per reply" in
+  [Getting started](getting-started.md#output-limit-per-reply).
 
 A model id belongs to exactly one provider. If the shipped catalog has that
 id, the shipped provider owns it permanently: no other provider can ever
@@ -51,6 +56,7 @@ Fields on a returned entry:
 | `inputPerMTok`, `outputPerMTok`, `cachedInputPerMTok`, `cacheWritePerMTok` | USD per million tokens.                                                                               |
 | `efforts`                                                                  | Reasoning-effort levels this model accepts; empty means never send one.                               |
 | `thinkingMode`                                                             | `adaptive`, `manual`, `level` or `none` — see below.                                                  |
+| `maxOutputTokens`                                                          | The output limit of one native reply on this model, when set; absent = the provider's default.        |
 | `origin`                                                                   | `shipped` (came with this release) or `override` (an admin's row).                                    |
 | `priceVersion`                                                             | `shipped:<release version>` for a shipped entry, or the override row's last-updated timestamp.        |
 | `routable`                                                                 | Whether this deployment can actually route to it right now (its provider has credentials configured). |

@@ -25,6 +25,11 @@ export interface EngineAgent {
   /** Reasoning effort sent on every model call; absent = provider default. */
   effort?: LlmEffort;
   /**
+   * The most output tokens one reply may have (LlmRequest.maxTokens): the agent's maxOutputTokens, else its model's
+   * catalog value; absent = the provider's default.
+   */
+  maxOutputTokens?: number;
+  /**
    * Background for this run that nobody vetted (e.g. the title and
    * description of the GitHub issue a mention was made on). Delivered in the
    * first user message inside untrusted_context tags, never in the system

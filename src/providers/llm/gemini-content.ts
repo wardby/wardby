@@ -200,6 +200,7 @@ export async function* mapGeminiStream(
     outputTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
     cachedInputTokens: usage.cachedContentTokenCount ?? 0,
   };
-  const stopReason = sawToolCall ? "tool_calls" : finish === "MAX_TOKENS" ? "length" : "stop";
+  // Cut off at the output limit wins over calls made before it: the engine must not take the reply as finished.
+  const stopReason = finish === "MAX_TOKENS" ? "length" : sawToolCall ? "tool_calls" : "stop";
   yield { type: "done", stopReason, usage: { ...tokens, costUsd: price(tokens) } };
 }

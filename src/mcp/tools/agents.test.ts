@@ -3212,6 +3212,42 @@ describe("agent CRUD tools", () => {
       await client.close();
     });
 
+    it("create_agent and update_agent set, raise and clear maxOutputTokens on a native agent", async () => {
+      const client = await setup([nativeSeed(null)]);
+      const created = await client.callTool({
+        name: "create_agent",
+        arguments: { ...base, name: "designer", model: "claude-sonnet-5", maxOutputTokens: 32000 },
+      });
+      expect(created.isError).toBeFalsy();
+      expect(body(created).maxOutputTokens).toBe(32000);
+      const set = await client.callTool({ name: "update_agent", arguments: { id: "a1", maxOutputTokens: 64000 } });
+      expect(body(set).maxOutputTokens).toBe(64000);
+      const cleared = await client.callTool({ name: "update_agent", arguments: { id: "a1", maxOutputTokens: null } });
+      expect(body(cleared).maxOutputTokens).toBeNull();
+      for (const bad of [0, 1.5, 2_000_000]) {
+        const r = await client.callTool({ name: "update_agent", arguments: { id: "a1", maxOutputTokens: bad } });
+        expect(r.isError).toBe(true);
+      }
+      await client.close();
+    });
+
+    it("create_agent rejects maxOutputTokens on a coding agent", async () => {
+      const client = await setup();
+      const result = await client.callTool({
+        name: "create_agent",
+        arguments: {
+          ...base,
+          model: "claude-sonnet-5",
+          maxOutputTokens: 32000,
+          kind: "coding",
+          codingProfile: { provider: "claude-code", repository: "your-org/your-repo" },
+        },
+      });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).toMatch(/maxOutputTokens is only valid for native agents/);
+      await client.close();
+    });
+
     it("update_agent sets and clears effort", async () => {
       const client = await setup([nativeSeed(null)]);
       const set = await client.callTool({ name: "update_agent", arguments: { id: "a1", effort: "xhigh" } });

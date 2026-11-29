@@ -46,7 +46,7 @@ import {
   resolvePackageAuditPatch,
 } from "../../coding/registry/audit-mode.js";
 import { assertAgentModelAvailable } from "../../core/run-pricing.js";
-import { ModelUnavailableError } from "../../providers/llm/catalog-types.js";
+import { MAX_OUTPUT_TOKENS_LIMIT, ModelUnavailableError } from "../../providers/llm/catalog-types.js";
 import { currentModelCatalog } from "../../providers/llm/catalog-store.js";
 import { validateCronExpression } from "../../core/cron.js";
 import { scheduleStartFields } from "../../core/schedule-start.js";
@@ -355,6 +355,7 @@ const agentFields = {
   memoryEnabled: z.boolean(),
   documentTools: DocumentToolsSchema,
   effort: z.enum(LLM_EFFORT_LEVELS),
+  maxOutputTokens: z.number().int().min(1).max(MAX_OUTPUT_TOKENS_LIMIT),
   runSteps: z.enum(RUN_STEPS_LEVELS as [RunStepsLevel, ...RunStepsLevel[]]),
   nativeExecutionMode: z.enum(NATIVE_EXECUTION_MODES),
   defectProjectKey: z.string().regex(PROJECT_KEY, "must be an upper-case Jira project key"),
@@ -403,6 +404,7 @@ const CreateAgentSchema = z
     memoryEnabled: agentFields.memoryEnabled.default(false),
     documentTools: agentFields.documentTools.nullable().optional(),
     effort: agentFields.effort.optional(),
+    maxOutputTokens: agentFields.maxOutputTokens.optional(),
     runSteps: agentFields.runSteps.optional(),
     nativeExecutionMode: agentFields.nativeExecutionMode.optional(),
     defectProjectKey: agentFields.defectProjectKey.optional(),
@@ -472,6 +474,7 @@ const UpdateAgentSchema = z
     memoryEnabled: agentFields.memoryEnabled.optional(),
     documentTools: agentFields.documentTools.nullable().optional(),
     effort: agentFields.effort.nullable().optional(),
+    maxOutputTokens: agentFields.maxOutputTokens.nullable().optional(),
     runSteps: agentFields.runSteps.nullable().optional(),
     nativeExecutionMode: agentFields.nativeExecutionMode.optional(),
     defectProjectKey: agentFields.defectProjectKey.nullable().optional(),
@@ -780,6 +783,15 @@ function validateSchedule(schedule: string | null | undefined, timezone: string)
  * Effort only drives the native engine, and only on a model that accepts the
  * level; reject rather than store a setting that would silently do nothing.
  */
+const MAX_OUTPUT_TOKENS_DESCRIPTION =
+  "Native agents: the most output tokens one model reply may have. Unset uses the model's catalog value, else the provider default (16000 for Claude). Raise it for agents that write large designs or long documents in one call; keep it within the model's own output limit (a larger value is refused by the provider and fails the run). A reply cut off at the limit is never taken as finished: the engine tells the model and it continues (help article native-output-limit).";
+
+function validateMaxOutputTokens(kind: "native" | "coding", value: number | null | undefined): void {
+  if (value != null && kind !== "native") {
+    throw new McpError(400, "maxOutputTokens is only valid for native agents; coding agents set their own.");
+  }
+}
+
 function validateEffort(kind: "native" | "coding", model: string, effort: string | null | undefined): void {
   if (effort == null) return;
   if (kind !== "native") {
@@ -971,6 +983,12 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           enum: [...LLM_EFFORT_LEVELS],
           description: "Reasoning effort for native agents. Unset uses the provider default.",
         },
+        maxOutputTokens: {
+          type: "integer",
+          minimum: 1,
+          maximum: MAX_OUTPUT_TOKENS_LIMIT,
+          description: MAX_OUTPUT_TOKENS_DESCRIPTION,
+        },
         runSteps: { type: "string", description: RUN_STEPS_DESCRIPTION },
         nativeExecutionMode: {
           type: "string",
@@ -998,6 +1016,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       validateSchedule(args.schedule, args.timezone ?? "UTC");
       requireModelAvailable(ctx, args.model, args.kind);
       validateEffort(args.kind, args.model, args.effort);
+      validateMaxOutputTokens(args.kind, args.maxOutputTokens);
       validateNativeExecutionMode(ctx, args.kind, args.nativeExecutionMode);
       validateWorkspaceDiskMb(args.codingProfile?.workspaceDiskMb);
       if (args.codingProfile) await requireCatalogServiceNames(ctx.db, args.codingProfile.services);
@@ -1174,6 +1193,12 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           type: ["string", "null"],
           enum: [...LLM_EFFORT_LEVELS, null],
           description: "Reasoning effort for native agents. Null clears it back to the provider default.",
+        },
+        maxOutputTokens: {
+          type: ["integer", "null"],
+          minimum: 1,
+          maximum: MAX_OUTPUT_TOKENS_LIMIT,
+          description: `${MAX_OUTPUT_TOKENS_DESCRIPTION} Null clears it.`,
         },
         runSteps: { type: ["string", "null"], description: RUN_STEPS_DESCRIPTION },
         nativeExecutionMode: {
@@ -1412,6 +1437,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             );
           }
 
+          validateMaxOutputTokens(nextKind, args.maxOutputTokens);
           if (args.nativeExecutionMode !== undefined) {
             validateNativeExecutionMode(ctx, nextKind, args.nativeExecutionMode);
           } else if (nextKind === "coding" && existing.nativeExecutionMode === "sandbox") {

@@ -91,6 +91,10 @@ model Agent {
   /// Null = the provider's default.
   effort String?
 
+  /// Native agents: the most output tokens one model reply may have. Null = the model's catalog value, else the
+  /// provider's default.
+  maxOutputTokens Int?
+
   /// Native agents only: where their runs execute. control-plane (default) =
   /// in this server process (in-process or DBOS); sandbox = an isolated,
   /// single-use worker container/pod. Each Run snapshots this at creation
@@ -2338,6 +2342,8 @@ model ModelCatalogEntry {
   cacheWritePerMTok  Float
   efforts            String[]
   thinkingMode       String
+  /// The most output tokens one native reply may have on this model; null = the provider's default.
+  maxOutputTokens    Int?
   sourceUrl          String
   updatedBy          String
   createdAt          DateTime @default(now())

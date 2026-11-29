@@ -31,11 +31,12 @@ export interface ClaudeMessagesClient {
 }
 
 // Anthropic's own guidance: don't lowball max_tokens — hitting the cap
-// truncates output mid-thought with no error, silently handing engine-native.ts
-// (which never sets LlmRequest.maxTokens, and never checks stopReason) a
-// clipped "final" answer it treats as complete. This adapter streams, so a
-// generous ceiling costs nothing in latency; the budget guardrail is driven
-// by actual token counts (core/budget.ts), not by this cap.
+// truncates output mid-thought with no error. The default when a request sets
+// no maxTokens (an agent's or its model's maxOutputTokens, core/runner.ts);
+// engine-native.ts never takes a reply stopped at it (stopReason max_tokens)
+// as finished. This adapter streams, so a generous ceiling costs nothing in
+// latency; the budget guardrail is driven by actual token counts
+// (core/budget.ts), not by this cap.
 const DEFAULT_MAX_TOKENS = 16000;
 // Claude has no offline tokenizer; o200k_base is a proxy. Bias high so the
 // pre-flight refuse never admits an over-budget run on an under-count.

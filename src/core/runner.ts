@@ -144,7 +144,7 @@ import { startDeferredForRequest } from "./host-events.js";
 import { recordNativeModelUsage } from "./model-usage.js";
 import { pinNativeRunPricing } from "./run-pricing.js";
 import { RoutingLlmProvider } from "../providers/llm/routing.js";
-import { ModelUnavailableError } from "../providers/llm/catalog-types.js";
+import { isMaxOutputTokens, ModelUnavailableError } from "../providers/llm/catalog-types.js";
 import { trackRun } from "./in-flight-runs.js";
 import { dispatchRunStepsLevel } from "./run-steps/config.js";
 import { REVIEW_READ_TOOLS, ReviewReadLedger } from "./review-reads.js";
@@ -157,6 +157,12 @@ import { MAX_PLAN_NUMBER } from "./plans/number.js";
 import { planSummaryForRun, type PlanSummary } from "./plans/publish.js";
 import { createRepoAccessGate, requiredLevel, type RepoAccessGate } from "./repo-access.js";
 import { loadBudgetEvent, ownerBudgetSentence, type BudgetEventView } from "./budget-events.js";
+
+/** The most output tokens a native reply may have: the agent's own value, else its model's; none = the provider's default. */
+function maxOutputTokensOf(agentValue: number | null, modelValue: number | undefined): { maxOutputTokens?: number } {
+  if (isMaxOutputTokens(agentValue)) return { maxOutputTokens: agentValue };
+  return isMaxOutputTokens(modelValue) ? { maxOutputTokens: modelValue } : {};
+}
 
 export const runnerLog = logger.child({ module: "runner" });
 
@@ -1260,6 +1266,8 @@ export async function loadNativeRun(options: LoadNativeRunOptions) {
         // Only when set, so an unset agent's pinned step result is unchanged.
         // A stored value outside the known levels is ignored, not sent.
         ...(isLlmEffort(agent.effort) ? { effort: agent.effort } : {}),
+        // The agent's cap, else its model's (pinned with the run's prices); only when set, likewise.
+        ...maxOutputTokensOf(agent.maxOutputTokens, pricing?.entry.maxOutputTokens),
         // Likewise only when present.
         ...(untrustedContext ? { untrustedContext } : {}),
       },
