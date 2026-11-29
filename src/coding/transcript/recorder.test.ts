@@ -354,6 +354,15 @@ describe("RunTranscriptRecorder", () => {
       formatTranscriptFile(geminiHeader(), [
         ...GEMINI.split("\n").filter((line) => line.trim()),
         JSON.stringify({ id: "planted", type: "gemini", planted, [`key ${SECRET}`]: [`nested ${RAW2}`] }),
+        JSON.stringify({ $set: { note: `set ${SECRET} ${RAW2}` } }),
+        JSON.stringify({ $patch: { updates: [{ id: "u", content: [{ text: `patch ${SECRET} ${RAW2}` }] }] } }),
+        JSON.stringify({
+          id: "tool",
+          type: "gemini",
+          toolCalls: [
+            { id: "t1", name: "shell", args: { command: `echo ${SECRET}` }, result: [{ out: `got ${RAW2}` }] },
+          ],
+        }),
       ]);
 
     it("stores the recorded session redacted, header provider and CLI version kept", async () => {

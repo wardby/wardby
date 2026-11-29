@@ -41,6 +41,59 @@ describe("sanitizeGeminiTranscript (recorded from gemini-cli 0.70.0)", () => {
     expect(parsed(sanitized.lines).some((r) => r.$patch)).toBe(false);
   });
 
+  const withoutContextRecord = () => RECORDS.filter((line) => (JSON.parse(line) as Rec).id !== CONTEXT_ID).join("\n");
+  const noContext = (lines: string[]) => expect(lines.join("\n")).not.toContain("session_context");
+
+  it("drops the context a resume patch writes even when its record is not in the file", () => {
+    const sanitized = sanitizeGeminiTranscript(withoutContextRecord(), STORE.sessionId)!;
+    noContext(sanitized.lines);
+    expect(sanitized.lines.join("\n")).toContain("All done, I wrote the file.");
+  });
+
+  it("drops a second context record under a new id", () => {
+    const second = JSON.stringify({ id: "new-id", type: "user", content: [{ text: "<session_context>\nagain" }] });
+    noContext(sanitizeGeminiTranscript(`${FIXTURE}\n${second}\n`, STORE.sessionId)!.lines);
+  });
+
+  it("drops a patch update to another id that carries the context, and a $set that does", () => {
+    const patch = JSON.stringify({
+      $patch: {
+        updates: [
+          { id: "other", content: [{ text: "<session_context>x" }] },
+          { id: "kept", content: "ok" },
+        ],
+      },
+    });
+    const set = JSON.stringify({ $set: { note: "<session_context>y" } });
+    const sanitized = sanitizeGeminiTranscript(`${withoutContextRecord()}\n${patch}\n${set}\n`, STORE.sessionId)!;
+    noContext(sanitized.lines);
+    expect(sanitized.lines.join("\n")).toContain('"id":"kept"');
+  });
+
+  it("keeps only the keys the CLI's format uses on header and update records", () => {
+    const records = [
+      JSON.stringify({ sessionId: STORE.sessionId, projectHash: "h", kind: "main", extra: "EXTRA_HEADER" }),
+      JSON.stringify({ $set: { lastUpdated: "t" }, extra: "EXTRA_SET" }),
+      JSON.stringify({
+        $patch: { updates: [{ id: "a", content: "c" }, "STRAY"], more: "EXTRA_PATCH" },
+        extra: "EXTRA_TOP",
+      }),
+      JSON.stringify({ type: "telemetry", $set: { lastUpdated: "TYPED_SET" } }),
+    ];
+    const out = sanitizeGeminiTranscript(records.join("\n"), STORE.sessionId)!.lines.join("\n");
+    for (const dropped of ["EXTRA_HEADER", "EXTRA_SET", "STRAY", "EXTRA_PATCH", "EXTRA_TOP", "TYPED_SET"]) {
+      expect(out).not.toContain(dropped);
+    }
+    expect(out).toContain('"projectHash":"h"');
+    expect(out).toContain('"id":"a"');
+  });
+
+  it("keeps a header only for the session it is asked for", () => {
+    const other = JSON.stringify({ sessionId: "00000000-0000-4000-8000-000000000009", projectHash: "h" });
+    const set = JSON.stringify({ $set: { sessionId: STORE.sessionId } });
+    expect(sanitizeGeminiTranscript(`${other}\n${set}\n`, STORE.sessionId)).toBeNull();
+  });
+
   it("drops record types it does not know", () => {
     const unknown = JSON.stringify({ id: "x", type: "telemetry", content: "secret-ish" });
     const sanitized = sanitizeGeminiTranscript(`${FIXTURE}\n${unknown}\n`, STORE.sessionId)!;
