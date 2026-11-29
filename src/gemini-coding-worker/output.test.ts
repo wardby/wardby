@@ -46,6 +46,11 @@ describe("geminiOutputJsonSchema", () => {
       expect(dropped.length).toBeGreaterThan(0);
       expect(gemini).toEqual(original.filter((path) => !dropped.includes(path)));
       expect(JSON.stringify(geminiOutputJsonSchema(multi))).not.toContain('"maxItems"');
+      // Values too, not only keys: the Gemini schema is wardby's with every maxItems removed and nothing else.
+      const without = JSON.parse(
+        JSON.stringify(codingOutputJsonSchema(multi), (key, value) => (key === "maxItems" ? undefined : value)),
+      );
+      expect(geminiOutputJsonSchema(multi)).toEqual(without);
     });
   }
 
@@ -77,6 +82,13 @@ describe("prompts", () => {
     expect(geminiTaskPrompt({ instructions: "/cmd", task: "t", schema: {} }).startsWith("/")).toBe(false);
     expect(geminiRepairPrompt("run_g")).toContain("run_g");
     expect(geminiRepairPrompt("run_g").startsWith("/")).toBe(false);
+  });
+
+  it("never starts with a slash, even after leading whitespace", () => {
+    for (const instructions of ["/cmd x", "  /cmd x", "\n\t/cmd x"]) {
+      const prompt = geminiTaskPrompt({ instructions, task: "t", schema: { type: "object" } });
+      expect(prompt.trimStart().startsWith("/"), JSON.stringify(instructions)).toBe(false);
+    }
   });
 });
 

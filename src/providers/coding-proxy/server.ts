@@ -519,7 +519,13 @@ export async function startCodingProxyServer(
       // failure is indistinguishable from any other 500 (cost a live smoke
       // several blind runs).
       proxyLog.error({ event: "request.failed", err: error }, "coding proxy request failed");
-      sendError(response, 500, "internal_error");
+      sendError(
+        response,
+        500,
+        "internal_error",
+        undefined,
+        request.method === "POST" && matchGeminiRoute(request.url)?.ok === true,
+      );
     });
   });
   server.requestTimeout = extendedRequests ? requestMs + uploadWindowMs : requestMs;

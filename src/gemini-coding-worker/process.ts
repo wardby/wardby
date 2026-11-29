@@ -85,8 +85,13 @@ export function spawnGeminiCli(
       killTimer.unref();
     };
     run.signal.addEventListener("abort", stop, { once: true });
-    // The leader is gone: nothing else in its group may keep the pipes, and the run, open.
-    child.once("exit", () => killGroup(child, "SIGKILL"));
+    // The leader is gone: nothing else in its group may keep the pipes, and the run, open. The stop timer
+    // goes too: after this the group id may be reused, so no later signal is sent to it.
+    child.once("exit", () => {
+      if (killTimer) clearTimeout(killTimer);
+      killTimer = undefined;
+      killGroup(child, "SIGKILL");
+    });
     const counter = { oversized: 0 };
     const finish = () => {
       run.signal.removeEventListener("abort", stop);

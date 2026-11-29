@@ -35,7 +35,9 @@ describe("recorded Gemini CLI 0.70.0 output", () => {
       const meta = JSON.parse(readFileSync(new URL(`${scenario}.json`, dir), "utf8"));
       expect(meta.cli).toBe("0.70.0");
       const all = readFileSync(new URL(`${scenario}.jsonl`, dir), "utf8") + meta.stderrTail;
-      expect(all, scenario).not.toMatch(/fake-placeholder|AIza[0-9A-Za-z_-]{20,}|\/Users\//);
+      expect(all, scenario).not.toMatch(
+        /fake-placeholder|AIza[0-9A-Za-z_-]{20,}|\/Users\/|\/home\/(?!wardby\b)[^/\s"]+|[A-Za-z]:\\\\Users\\\\/,
+      );
     }
   });
 });

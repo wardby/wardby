@@ -60,8 +60,10 @@ export const GEMINI_AT_ESCAPE_NOTE =
  */
 export function geminiTaskPrompt(input: { instructions: string; task: string; schema: Schema }): string {
   const prompt = `${input.instructions}\n\n${input.task}\n\nWhen you have finished, your final reply must be only one JSON object (no prose, no code fences) that follows this JSON Schema:\n${JSON.stringify(input.schema)}`;
-  // A prompt starting with "/" would run a repository's custom command (.gemini/commands).
-  return `${escapeGeminiAtReferences(prompt.startsWith("/") ? ` ${prompt}` : prompt)}\n\n${GEMINI_AT_ESCAPE_NOTE}`;
+  // A prompt starting with "/" (after any whitespace the CLI may trim) would run a repository's custom
+  // command (.gemini/commands): such a prompt gets a plain first line.
+  const guarded = /^\s*\//.test(prompt) ? `Task instructions follow.\n${prompt}` : prompt;
+  return `${escapeGeminiAtReferences(guarded)}\n\n${GEMINI_AT_ESCAPE_NOTE}`;
 }
 
 /** The one repair turn after a missing or invalid final answer (run with --resume latest). */

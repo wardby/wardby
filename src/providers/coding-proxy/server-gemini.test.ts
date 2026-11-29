@@ -19,6 +19,7 @@ const sse = `data: ${JSON.stringify({
 describe("coding proxy Gemini routes", () => {
   let server: CodingProxyServerHandle;
   let session: CreatedCodingProxySession;
+  let proxy: CodingProxy;
   const lines: string[] = [];
   const upstream = vi.fn(
     async () => new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } }),
@@ -31,7 +32,7 @@ describe("coding proxy Gemini routes", () => {
       lines.push(line);
       return "";
     });
-    const proxy = new CodingProxy({
+    proxy = new CodingProxy({
       ledger: new MemoryProxyLedger(),
       credentials: { resolve: async () => FAKE_GEMINI_KEY },
       fetch: upstream,
@@ -180,6 +181,18 @@ describe("coding proxy Gemini routes", () => {
     });
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: { type: "invalid_capability", message: "invalid_capability" } });
+  });
+
+  it("answers an unexpected failure on a Gemini route in Google's shape, with no detail", async () => {
+    const spy = vi.spyOn(proxy, "execute").mockRejectedValueOnce(new Error(`boom ${FAKE_GEMINI_KEY}`));
+    const res = await post("/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse", {
+      "x-goog-api-key": session.capability,
+    });
+    spy.mockRestore();
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { error: { code: number; status: string; message: string } };
+    expect(body.error).toMatchObject({ code: 500, message: "internal_error" });
+    expect(JSON.stringify(body)).not.toContain(FAKE_GEMINI_KEY);
   });
 });
 
