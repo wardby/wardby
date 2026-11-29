@@ -160,7 +160,7 @@ function parseTriggerArgs(args: unknown): z.infer<typeof TriggerAgentSchema> {
  */
 function assertOverrideAllowed(
   principalId: string,
-  agent: { id: string } & CodingOverrideAgent,
+  agent: { id: string; kind?: string; allowTaskOverride?: boolean } & CodingOverrideAgent,
   args: {
     task?: string;
     baseRef?: string;
@@ -181,6 +181,18 @@ function assertOverrideAllowed(
   ) {
     return;
   }
+  // A native agent's task text (appended to its instructions for the run) is its owner's, or anyone's who can run
+  // it once the owner allows it (allowTaskOverride). Its other overrides are refused later: coding agents only.
+  if (agent.kind === "native") {
+    const isOwner = agent.ownerId !== null && agent.ownerId === principalId;
+    if (args.task !== undefined && !isOwner && agent.allowTaskOverride !== true) {
+      throw new McpError(
+        403,
+        `Agent "${agent.id}": only its owner can pass a task, unless the owner allows it (allowTaskOverride). Trigger it without one, or ask the owner. See help article "mcp".`,
+      );
+    }
+    return;
+  }
   if (!codingOverrideAllowed(principalId, agent)) {
     throw new McpError(
       403,
@@ -192,6 +204,8 @@ function assertOverrideAllowed(
 type TriggerableAgent = {
   id: string;
   ownerId: string | null;
+  kind?: string;
+  allowTaskOverride?: boolean;
   codingProfile: { allowWebhookTaskOverride: boolean } | null;
 };
 
@@ -277,7 +291,11 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
       additionalProperties: false,
       properties: {
         agentId: { type: "string" },
-        task: { type: "string" },
+        task: {
+          type: "string",
+          description:
+            "The run's task text. Coding agents: replaces the default task. Native agents: appended to the agent's instructions for this run. Only the agent's owner may pass it, unless the owner allows it (coding: codingProfile.allowWebhookTaskOverride; native: allowTaskOverride).",
+        },
         workflowArgs: {
           type: "object",
           description:
@@ -359,15 +377,20 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
       }
       if (
         agent.kind !== "coding" &&
-        (args.task !== undefined ||
-          args.baseRef !== undefined ||
+        (args.baseRef !== undefined ||
           args.branch !== undefined ||
           args.repository !== undefined ||
           args.repositories !== undefined)
       ) {
         throw new McpError(
           400,
-          "Task, baseRef, branch, repository and repositories overrides are only valid for coding agents.",
+          "baseRef, branch, repository and repositories overrides are only valid for coding agents.",
+        );
+      }
+      if (agent.kind === "native" && args.task !== undefined && args.review !== undefined) {
+        throw new McpError(
+          400,
+          "Invalid trigger_agent arguments: task: a manual review writes its own task; leave task out.",
         );
       }
 
@@ -461,7 +484,9 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
           selfDefects: { db: ctx.db, issueTrackers: ctx.providers.issueTrackers },
           agentId: agent.id,
           trigger: "manual",
-          codingTask: args.task,
+          codingTask: agent.kind === "coding" ? args.task : undefined,
+          // A native agent's task text, appended to its instructions for this run (allowTaskOverride for others).
+          ...(agent.kind === "native" && args.task !== undefined ? { taskOverride: args.task } : {}),
           ...(args.workflowArgs !== undefined ? { codingWorkflowArgs: args.workflowArgs } : {}),
           codingBaseRef: args.baseRef,
           codingBranch: args.branch,

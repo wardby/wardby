@@ -356,6 +356,7 @@ const agentFields = {
   documentTools: DocumentToolsSchema,
   effort: z.enum(LLM_EFFORT_LEVELS),
   maxOutputTokens: z.number().int().min(1).max(MAX_OUTPUT_TOKENS_LIMIT),
+  allowTaskOverride: z.boolean(),
   runSteps: z.enum(RUN_STEPS_LEVELS as [RunStepsLevel, ...RunStepsLevel[]]),
   nativeExecutionMode: z.enum(NATIVE_EXECUTION_MODES),
   defectProjectKey: z.string().regex(PROJECT_KEY, "must be an upper-case Jira project key"),
@@ -405,6 +406,7 @@ const CreateAgentSchema = z
     documentTools: agentFields.documentTools.nullable().optional(),
     effort: agentFields.effort.optional(),
     maxOutputTokens: agentFields.maxOutputTokens.optional(),
+    allowTaskOverride: agentFields.allowTaskOverride.optional(),
     runSteps: agentFields.runSteps.optional(),
     nativeExecutionMode: agentFields.nativeExecutionMode.optional(),
     defectProjectKey: agentFields.defectProjectKey.optional(),
@@ -475,6 +477,7 @@ const UpdateAgentSchema = z
     documentTools: agentFields.documentTools.nullable().optional(),
     effort: agentFields.effort.nullable().optional(),
     maxOutputTokens: agentFields.maxOutputTokens.nullable().optional(),
+    allowTaskOverride: agentFields.allowTaskOverride.optional(),
     runSteps: agentFields.runSteps.nullable().optional(),
     nativeExecutionMode: agentFields.nativeExecutionMode.optional(),
     defectProjectKey: agentFields.defectProjectKey.nullable().optional(),
@@ -786,6 +789,18 @@ function validateSchedule(schedule: string | null | undefined, timezone: string)
 const MAX_OUTPUT_TOKENS_DESCRIPTION =
   "Native agents: the most output tokens one model reply may have. Unset uses the model's catalog value, else the provider default (16000 for Claude). Raise it for agents that write large designs or long documents in one call; keep it within the model's own output limit (a larger value is refused by the provider and fails the run). A reply cut off at the limit is never taken as finished: the engine tells the model and it continues (help article native-output-limit).";
 
+const ALLOW_TASK_OVERRIDE_DESCRIPTION =
+  "Native agents, owner only: lets people who can run this agent pass task text in trigger_agent, appended to its instructions for that run (to restart one step with context). Its owner always can. Default false. Coding agents use codingProfile.allowWebhookTaskOverride.";
+
+function validateAllowTaskOverride(kind: "native" | "coding", value: boolean | undefined): void {
+  if (value === true && kind !== "native") {
+    throw new McpError(
+      400,
+      "allowTaskOverride is only valid for native agents; coding agents use codingProfile.allowWebhookTaskOverride.",
+    );
+  }
+}
+
 function validateMaxOutputTokens(kind: "native" | "coding", value: number | null | undefined): void {
   if (value != null && kind !== "native") {
     throw new McpError(400, "maxOutputTokens is only valid for native agents; coding agents set their own.");
@@ -989,6 +1004,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           maximum: MAX_OUTPUT_TOKENS_LIMIT,
           description: MAX_OUTPUT_TOKENS_DESCRIPTION,
         },
+        allowTaskOverride: { type: "boolean", description: ALLOW_TASK_OVERRIDE_DESCRIPTION },
         runSteps: { type: "string", description: RUN_STEPS_DESCRIPTION },
         nativeExecutionMode: {
           type: "string",
@@ -1017,6 +1033,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       requireModelAvailable(ctx, args.model, args.kind);
       validateEffort(args.kind, args.model, args.effort);
       validateMaxOutputTokens(args.kind, args.maxOutputTokens);
+      validateAllowTaskOverride(args.kind, args.allowTaskOverride);
       validateNativeExecutionMode(ctx, args.kind, args.nativeExecutionMode);
       validateWorkspaceDiskMb(args.codingProfile?.workspaceDiskMb);
       if (args.codingProfile) await requireCatalogServiceNames(ctx.db, args.codingProfile.services);
@@ -1200,6 +1217,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           maximum: MAX_OUTPUT_TOKENS_LIMIT,
           description: `${MAX_OUTPUT_TOKENS_DESCRIPTION} Null clears it.`,
         },
+        allowTaskOverride: { type: "boolean", description: ALLOW_TASK_OVERRIDE_DESCRIPTION },
         runSteps: { type: ["string", "null"], description: RUN_STEPS_DESCRIPTION },
         nativeExecutionMode: {
           type: "string",
@@ -1337,11 +1355,12 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         args.documentTools !== undefined ||
         args.router !== undefined ||
         args.reviewRouter !== undefined ||
-        args.maxStartsPerDecision !== undefined;
+        args.maxStartsPerDecision !== undefined ||
+        args.allowTaskOverride !== undefined;
       const refuseOwnerOnly = () => {
         throw new McpError(
           403,
-          `Agent "${args.id}": only its owner can change its coding profile, kind, budget group, run steps level, document tools or router settings.`,
+          `Agent "${args.id}": only its owner can change its coding profile, kind, budget group, run steps level, document tools, router settings or allowTaskOverride.`,
         );
       };
       if (!adminEdit && !isOwner && ownerOnlyChange(before.kind)) refuseOwnerOnly();
@@ -1438,6 +1457,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           }
 
           validateMaxOutputTokens(nextKind, args.maxOutputTokens);
+          validateAllowTaskOverride(nextKind, args.allowTaskOverride);
           if (args.nativeExecutionMode !== undefined) {
             validateNativeExecutionMode(ctx, nextKind, args.nativeExecutionMode);
           } else if (nextKind === "coding" && existing.nativeExecutionMode === "sandbox") {

@@ -16,6 +16,7 @@ tags:
     choose option agent,
     which agent,
     maxStartsPerDecision,
+    allowTaskOverride,
   ]
 appliesTo: ">=0.11.0"
 ---
@@ -85,6 +86,8 @@ A router with `documentTools` lists, in `doc_list`, the documents made by the ag
 ## Link other work to a router
 
 How work reaches an agent already names an agent, so a router needs no new feature: link a Jira project (`link_issue_project`), a repository (`link_repository`), a schedule or a webhook to the router, or start it with `trigger_agent` or `request_work`.
+
+To restart one step yourself, start that agent with `trigger_agent` and a `task` saying what to redo; a native agent appends it to its instructions for that run. Its owner can always do this; anyone else who can run it only when the owner sets `allowTaskOverride: true` (`update_agent`).
 
 ## See what happened
 

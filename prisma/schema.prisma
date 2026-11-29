@@ -114,6 +114,8 @@ model Agent {
   description          String?
   /// The agent routes work (review actions, request_work); see docs/documents.md "Review routing".
   router               Boolean       @default(false)
+  /// Native agents: people who can run it may pass a task in trigger_agent (its owner always can). Owner-only.
+  allowTaskOverride    Boolean       @default(false)
   /// On a writer or planner: where reviews of its documents go when no router started the work.
   reviewRouterId       String?
   reviewRouter         Agent?        @relation("ReviewRouter", fields: [reviewRouterId], references: [id], onDelete: SetNull)

@@ -262,17 +262,19 @@ Granting again replaces the level. A revoke takes effect on the next check
 **Owner-only, whatever the grants:** `delete_agent`, managing grants, the
 agent's secret, datastore and repository bindings, the whole coding profile
 (task, base ref, protected paths, task-override opt-in, image, packages,
-toolchain, limits), changing its kind, its budget group, attaching or
+toolchain, limits), a native agent's `allowTaskOverride`, changing its kind, its budget group, attaching or
 detaching sub-agents, reading or writing its memory and datastore contents,
 and granting capabilities to a tool attachment.
 
 **What execute hands over.** An execute-grantee runs your agent with your
 tools, secrets, datastores and repository, and every run shares the agent's
-memory. A non-owner supplies no instructions of their own: a native agent
-takes no task text from `trigger_agent` or from another owner's sub-agent
-delegation, and a coding agent takes a `task` or `baseRef` from a non-owner
-only if `codingProfile.allowWebhookTaskOverride` is on (the same opt-in
-webhooks use); otherwise the run uses your `defaultTask`. Webhooks still
+memory. A non-owner supplies no instructions of their own unless you allow it:
+a native agent takes `trigger_agent` task text (appended to its instructions
+for that run) from a non-owner only if its `allowTaskOverride` is on, and never
+from another owner's sub-agent delegation; a coding agent takes a `task` or
+`baseRef` from a non-owner only if `codingProfile.allowWebhookTaskOverride` is
+on (the same opt-in webhooks use); otherwise the run uses your `defaultTask`.
+You, the owner, can always pass a task. Webhooks still
 accept task text for native agents (the webhook creator needs `write` to make
 one). Runs are visible to their triggerer, to you, and to anyone you
 share the agent with at `execute` or `write`, who can also read every run's

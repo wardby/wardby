@@ -282,6 +282,15 @@ is continued in the next reply. After three cut-off replies in a row the run
 fails with [`output_capped`](../help/errors/output-capped.md). Coding agents set
 their own limit and do not use this setting.
 
+### Task text for one run
+
+`trigger_agent` `task` gives a native agent extra text for that run, appended
+to its instructions: for example, to restart one step of routed work with a
+note. The agent's owner can always pass it. Someone you granted `execute` can
+pass it only when you set `allowTaskOverride: true` (owner only, through
+`create_agent` or `update_agent`); otherwise their trigger is refused. Coding
+agents use `codingProfile.allowWebhookTaskOverride` for the same rule.
+
 ## Coding agents
 
 The first-run demo proves native model routing, budget admission, persistence,

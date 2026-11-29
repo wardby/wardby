@@ -3231,6 +3231,26 @@ describe("agent CRUD tools", () => {
       await client.close();
     });
 
+    it("create_agent and update_agent set allowTaskOverride on a native agent; a coding agent refuses it", async () => {
+      const client = await setup([nativeSeed(null)]);
+      const set = await client.callTool({ name: "update_agent", arguments: { id: "a1", allowTaskOverride: true } });
+      expect(set.isError).toBeFalsy();
+      expect(body(set).allowTaskOverride).toBe(true);
+      const coding = await client.callTool({
+        name: "create_agent",
+        arguments: {
+          ...base,
+          model: "claude-sonnet-5",
+          allowTaskOverride: true,
+          kind: "coding",
+          codingProfile: { provider: "claude-code", repository: "your-org/your-repo" },
+        },
+      });
+      expect(coding.isError).toBe(true);
+      expect(JSON.stringify(coding)).toMatch(/allowTaskOverride is only valid for native agents/);
+      await client.close();
+    });
+
     it("create_agent rejects maxOutputTokens on a coding agent", async () => {
       const client = await setup();
       const result = await client.callTool({
