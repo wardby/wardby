@@ -1,7 +1,8 @@
+import { JOIN_INSTRUCTIONS_BASE, JOINED_MESSAGE_PREFIX } from "../core/join-wording.js";
 import { access, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, join as join_ } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_CLAUDE_MAX_OUTPUT_TOKENS,
@@ -18,8 +19,16 @@ import {
   runClaudeCodingWorker,
   type ClaudeQueryFactory,
   type ClaudeQueryOptions,
+  WorkflowStoppedError,
 } from "./driver.js";
 import { callGitCheck, callResultBundle } from "./tool-socket.js";
+import {
+  JOIN_DEADLINE_MARGIN_MS,
+  joinedMessageText,
+  type ClaudeUserMessage,
+  type JoinEvents,
+  type JoinSource,
+} from "./join.js";
 
 const input: CodingTaskInput = {
   schemaVersion: 1,
@@ -1620,6 +1629,401 @@ describe("runClaudeCodingWorker workflow runs (#582)", () => {
       const { result } = await run([started, endedWith(path), answer("changes_ready")]);
       expect(result.summary).toBe("Body.");
       expect(((result as { commitTitle?: string }).commitTitle ?? "").length).toBeLessThan(500);
+    });
+  });
+});
+
+describe("runClaudeCodingWorker join (phase 1)", () => {
+  const answer = (summary: string, outcome = "no_changes") => ({
+    type: "result",
+    subtype: "success",
+    result: JSON.stringify({ schemaVersion: 1, runId: input.runId, outcome, summary, tests: [] }),
+  });
+
+  /** A join source the test drives: joined state and messages, as the proxy poll would deliver them. */
+  class FakeJoin implements JoinSource {
+    events: JoinEvents | undefined;
+    stopped = false;
+    start(events: JoinEvents) {
+      this.events = events;
+    }
+    stop() {
+      this.stopped = true;
+    }
+    joined(value: boolean) {
+      this.events?.joinedChanged(value);
+    }
+    send(text: string, interrupt = false, seq?: number) {
+      this.events?.message({ text, interrupt, ...(seq !== undefined ? { seq } : {}) });
+    }
+  }
+
+  /** A session that reads its streamed input and answers each message with the script's messages. */
+  const sessionOf =
+    (
+      script: (message: ClaudeUserMessage, index: number) => Array<Record<string, unknown>>,
+      seen: ClaudeUserMessage[],
+    ) =>
+    (options: ClaudeQueryOptions) =>
+      (async function* () {
+        expect(options.input).toBeDefined();
+        const iterator = (options.input as AsyncIterable<ClaudeUserMessage>)[Symbol.asyncIterator]();
+        for (let index = 0; ; index += 1) {
+          const next = await iterator.next();
+          if (next.done) return;
+          seen.push(next.value);
+          for (const message of script(next.value, index)) yield message as never;
+        }
+      })();
+
+  const later = (fn: () => void) => void setTimeout(fn, 5);
+
+  const run = (join: JoinSource, createQuery: ClaudeQueryFactory, deadlineAt = "2999-01-01T00:00:00.000Z") =>
+    runClaudeCodingWorker({
+      input: { ...input, deadlineAt },
+      proxyBaseUrl: "http://wardby-proxy:8787/",
+      capability: "rrp_worker_capability",
+      signal: new AbortController().signal,
+      createQuery,
+      join,
+    });
+
+  it("ends after the first answer when nobody joined, and stops polling", async () => {
+    const join = new FakeJoin();
+    const seen: ClaudeUserMessage[] = [];
+    const result = await run(
+      join,
+      sessionOf(() => [answer("First.")], seen),
+    );
+    expect(result.summary).toBe("First.");
+    expect(seen).toHaveLength(1);
+    // Text blocks, never a plain string: the proxy refuses string user content outside workflows.
+    expect(seen[0].message.content).toEqual([{ type: "text", text: expect.stringContaining(input.task) }]);
+    expect(seen[0].priority).toBeUndefined();
+    expect(join.stopped).toBe(true);
+  });
+
+  it("tells the agent people may join, only on a joinable run", async () => {
+    let instructions = "";
+    await run(new FakeJoin(), (options) => {
+      instructions = options.developerInstructions;
+      return sessionOf(() => [answer("First.")], [])(options);
+    });
+    expect(instructions).toContain(JOINED_MESSAGE_PREFIX);
+    // The wording shared with native agents: joined messages come from people allowed to direct the run.
+    expect(instructions).toContain(JOIN_INSTRUCTIONS_BASE);
+    expect(CLAUDE_WORKER_SECURITY_INSTRUCTIONS).not.toContain(JOINED_MESSAGE_PREFIX);
+  });
+
+  it("stays open while someone is joined, delivers their message, and ends with the last answer when they leave", async () => {
+    const join = new FakeJoin();
+    const seen: ClaudeUserMessage[] = [];
+    const result = await run(
+      join,
+      sessionOf((_message, index) => {
+        if (index === 0) {
+          join.joined(true);
+          later(() => join.send("Please also update the README."));
+          return [answer("First.")];
+        }
+        later(() => join.joined(false));
+        return [answer("Second.")];
+      }, seen),
+    );
+    expect(result.summary).toBe("Second.");
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toEqual({
+      type: "user",
+      message: { role: "user", content: [{ type: "text", text: joinedMessageText("Please also update the README.") }] },
+      parent_tool_use_id: null,
+      priority: "later",
+    });
+    expect(join.stopped).toBe(true);
+  });
+
+  it("never lets a joined question's no_changes answer replace the run's changes_ready answer", async () => {
+    const join = new FakeJoin();
+    const result = await run(
+      join,
+      sessionOf((_message, index) => {
+        if (index === 0) {
+          join.joined(true);
+          later(() => join.send("How many lines does notes.txt have?"));
+          return [answer("Wrote notes.txt.", "changes_ready")];
+        }
+        if (index === 1) {
+          later(() => join.send("Also add a footer."));
+          return [answer("It has 6 lines.")];
+        }
+        later(() => join.joined(false));
+        return [answer("Added the footer.", "changes_ready")];
+      }, []),
+    );
+    // A later changes_ready answer still wins; a no_changes one in between is kept out.
+    expect(result).toMatchObject({ outcome: "changes_ready", summary: "Added the footer." });
+  });
+
+  it("keeps the changes_ready answer when the last joined turn only answered a question", async () => {
+    const join = new FakeJoin();
+    const result = await run(
+      join,
+      sessionOf((_message, index) => {
+        if (index === 0) {
+          join.joined(true);
+          later(() => join.send("How many lines does notes.txt have?"));
+          return [answer("Wrote notes.txt.", "changes_ready")];
+        }
+        later(() => join.joined(false));
+        return [answer("It has 6 lines.")];
+      }, []),
+    );
+    expect(result).toMatchObject({ outcome: "changes_ready", summary: "Wrote notes.txt." });
+  });
+
+  it("sends an interrupt with priority now", async () => {
+    const join = new FakeJoin();
+    const seen: ClaudeUserMessage[] = [];
+    await run(
+      join,
+      sessionOf((_message, index) => {
+        if (index === 0) {
+          join.joined(true);
+          later(() => join.send("Stop that.", true));
+          return [answer("First.")];
+        }
+        later(() => join.joined(false));
+        return [answer("Stopped.")];
+      }, seen),
+    );
+    expect(seen[1].priority).toBe("now");
+  });
+
+  it("keeps the last valid answer when a joined turn hits its turn limit or gives no answer", async () => {
+    const join = new FakeJoin();
+    const result = await run(
+      join,
+      sessionOf((_message, index) => {
+        if (index === 0) {
+          join.joined(true);
+          later(() => join.send("One more thing."));
+          return [answer("First.")];
+        }
+        if (index === 1) {
+          later(() => join.send("And another."));
+          return [{ type: "result", subtype: "error_max_turns" }];
+        }
+        later(() => join.joined(false));
+        return [{ type: "result", subtype: "success", result: "not json" }];
+      }, []),
+    );
+    expect(result.summary).toBe("First.");
+  });
+
+  it("closes the session at the deadline margin even while someone is still joined", async () => {
+    const join = new FakeJoin();
+    const deadlineAt = new Date(Date.now() + JOIN_DEADLINE_MARGIN_MS + 30).toISOString();
+    const result = await run(
+      join,
+      sessionOf(() => {
+        join.joined(true);
+        return [answer("First.")];
+      }, []),
+      deadlineAt,
+    );
+    expect(result.summary).toBe("First.");
+    expect(join.stopped).toBe(true);
+  });
+
+  describe("workflow runs (#657)", () => {
+    const script = { path: ".claude/workflows/fix-bug.js", content: "export const meta = { name: 'fix-bug' }\n" };
+    const workflowInput: CodingTaskInput = {
+      ...input,
+      claudeBareMode: false,
+      claudeContext: { files: [script] },
+      workflow: { name: "fix-bug", args: { ticket: "X-1" } },
+      deadlineAt: "2999-01-01T00:00:00.000Z",
+    };
+    const started = (id: string) => ({
+      type: "system",
+      subtype: "task_started",
+      task_type: "local_workflow",
+      task_id: id,
+    });
+    const ended = (id: string, status: string) => ({
+      type: "system",
+      subtype: "task_notification",
+      task_id: id,
+      status,
+    });
+    const progress = (id: string) => ({
+      type: "system",
+      subtype: "task_progress",
+      task_id: id,
+      workflow_progress: [
+        { type: "workflow_phase", index: 1, title: "Draft" },
+        { type: "workflow_phase", index: 2, title: "Review" },
+        { type: "workflow_agent", agentId: "a1", label: "draft", phaseIndex: 1, state: "completed" },
+        { type: "workflow_agent", agentId: "a2", label: "review", phaseIndex: 2, state: "running" },
+      ],
+    });
+    const placeholder = answer("Workflow running");
+
+    const runWorkflow = async (join: JoinSource, createQuery: ClaudeQueryFactory) => {
+      const root = await mkdtemp(join_(tmpdir(), "wardby-join-wf-"));
+      try {
+        return await runClaudeCodingWorker({
+          input: workflowInput,
+          proxyBaseUrl: "http://wardby-proxy:8787/",
+          capability: "rrp_worker_capability",
+          signal: new AbortController().signal,
+          contextRoot: join_(root, "ctx"),
+          createQuery,
+          join,
+        });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    };
+
+    it("streams a workflow run's input, keeps it open while the workflow runs, and ends after the lead's answer", async () => {
+      const join = new FakeJoin();
+      let captured: ClaudeQueryOptions | undefined;
+      let inputDone = false;
+      const result = await runWorkflow(join, (options) => {
+        captured = options;
+        return (async function* () {
+          const iterator = (options.input as AsyncIterable<ClaudeUserMessage>)[Symbol.asyncIterator]();
+          await iterator.next();
+          yield started("w1");
+          yield placeholder;
+          // Nobody joined, but the workflow runs: the input must still be open.
+          const pending = iterator.next().then((next) => (inputDone = next.done === true));
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          expect(inputDone).toBe(false);
+          yield ended("w1", "completed");
+          yield answer("Done.", "changes_ready");
+          await pending;
+        })();
+      });
+      expect(captured?.input).toBeDefined();
+      expect(captured?.prompt).toContain("TaskStop");
+      expect(result).toMatchObject({ outcome: "changes_ready", summary: "Done." });
+      expect(inputDone).toBe(true);
+      expect(join.stopped).toBe(true);
+    });
+
+    it("adds the workflow's status to a joined message, stops and restarts it, and keeps the last launch's answer", async () => {
+      const join = new FakeJoin();
+      const seen: ClaudeUserMessage[] = [];
+      let control: ClaudeQueryOptions["workflow"] | undefined;
+      const result = await runWorkflow(join, (options) => {
+        control = options.workflow;
+        return sessionOf((_message, index) => {
+          if (index === 0) {
+            join.joined(true);
+            later(() => join.send("How is it going?"));
+            return [started("w1"), progress("w1"), placeholder];
+          }
+          if (index === 1) {
+            later(() => join.send("Stop it and start it again."));
+            return [placeholder];
+          }
+          // The lead stops w1 and launches w2; a sub-agent's own command task ends first (ignored).
+          later(() => join.joined(false));
+          return [
+            ended("w1", "stopped"),
+            started("w2"),
+            placeholder,
+            ended("b7", "completed"),
+            ended("w2", "completed"),
+            answer("Second launch done.", "changes_ready"),
+          ];
+        }, seen)(options);
+      });
+      expect(seen[1].message.content[0].text).toBe(
+        `${joinedMessageText("How is it going?")}\n\nWorkflow status: running (task id w1); phase 2 of 2 (Review); agents: 1 completed, 1 running.`,
+      );
+      expect(seen[2].message.content[0].text).toContain("Workflow status: running (task id w1)");
+      expect(result).toMatchObject({ outcome: "changes_ready", summary: "Second launch done." });
+      // TaskStop may name either launch's task, and only those; no launch runs any more.
+      expect(control?.control?.ownsTask("w1")).toBe(true);
+      expect(control?.control?.ownsTask("w2")).toBe(true);
+      expect(control?.control?.ownsTask("b7")).toBe(false);
+      expect(control?.control?.running()).toBe(false);
+    });
+
+    it("reports coding_workflow_stopped when the lead stopped the workflow for a joined person and did not restart it", async () => {
+      const join = new FakeJoin();
+      await expect(
+        runWorkflow(join, (options) =>
+          (async function* () {
+            const iterator = (options.input as AsyncIterable<ClaudeUserMessage>)[Symbol.asyncIterator]();
+            await iterator.next();
+            yield started("w1");
+            yield placeholder;
+            // The TaskStop guard allowed the lead's stop of w1.
+            options.workflow?.control?.stopping?.("w1");
+            yield ended("w1", "stopped");
+            yield answer("Stopped as asked.");
+          })(),
+        ),
+      ).rejects.toThrow("coding_workflow_stopped");
+    });
+
+    it("names the joined message that asked for the stop, by its seq", async () => {
+      const join = new FakeJoin();
+      const error = await runWorkflow(join, (options) =>
+        sessionOf((_message, index) => {
+          if (index === 0) {
+            join.joined(true);
+            later(() => join.send("Please stop the workflow.", false, 7));
+            return [started("w1"), placeholder];
+          }
+          // The lead stops w1 for that message and does not start it again.
+          options.workflow?.control?.stopping?.("w1");
+          later(() => join.joined(false));
+          return [ended("w1", "stopped"), answer("Stopped as asked.")];
+        }, [])(options),
+      ).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(WorkflowStoppedError);
+      expect((error as WorkflowStoppedError).joinSeq).toBe(7);
+    });
+
+    it("never takes a joined turn that was in flight when the workflow ended for the run's answer", async () => {
+      const join = new FakeJoin();
+      const result = await runWorkflow(join, (options) =>
+        sessionOf((_message, index) => {
+          if (index === 0) {
+            join.joined(true);
+            later(() => join.send("How is it going?"));
+            return [started("w1"), placeholder];
+          }
+          later(() => join.joined(false));
+          // The workflow ends while the question's turn runs: that turn's answer comes first, then the
+          // lead's turn with the end notice.
+          return [ended("w1", "completed"), answer("Still running, phase 2."), answer("All done.", "changes_ready")];
+        }, [])(options),
+      );
+      expect(result).toMatchObject({ outcome: "changes_ready", summary: "All done." });
+    });
+
+    it("never takes a sub-agent's notice for the workflow's end, and fails a run whose last launch was stopped", async () => {
+      const join = new FakeJoin();
+      await expect(
+        runWorkflow(join, (options) =>
+          (async function* () {
+            const iterator = (options.input as AsyncIterable<ClaudeUserMessage>)[Symbol.asyncIterator]();
+            await iterator.next();
+            yield started("w1");
+            yield placeholder;
+            yield ended("b1", "completed");
+            // Still running: a result now is not the run's answer.
+            expect(options.workflow?.control?.running()).toBe(true);
+            yield ended("w1", "stopped");
+            yield answer("Stopped.");
+          })(),
+        ),
+      ).rejects.toThrow("coding_workflow_failed");
     });
   });
 });

@@ -19,6 +19,8 @@ import { canonicalUrl, HTTP_LIMITS, HttpBoundaryError, parseBody, readBody } fro
 import { browserHandler } from "../auth/self-hosted/browser.js";
 import { handleSecretElicitationForm, SECRET_ELICITATION_PATH } from "../tools/secret-elicitation-form.js";
 import { handleRunTranscriptDownload, RUN_TRANSCRIPT_DOWNLOAD_PATH } from "../tools/run-transcript-download.js";
+import { handleJoinApi, joinApiAction } from "../tools/join-api.js";
+import { JOIN_API_BODY_LIMIT } from "../tools/join-link.js";
 import type { BlobStore } from "../../providers/storage/types.js";
 import { bearerToken, OAUTH_LOOPBACK_COMPLETE_PATH, OAUTH_LOOPBACK_START_PATH } from "../tools/oauth-loopback-link.js";
 import {
@@ -29,6 +31,7 @@ import {
 } from "../tools/oauth-loopback-routes.js";
 import { logger } from "../../core/logger.js";
 import { VIEWER_API_PREFIX, type ViewerApi } from "../../viewer/http.js";
+import type { LiveServer } from "../../web/live/server.js";
 import { handleWebRequest, type WebDeps } from "../../web/routes.js";
 
 const httpLog = logger.child({ module: "streamable-http" });
@@ -70,6 +73,8 @@ export interface StartHttpServerOptions {
   blobs?: BlobStore;
   /** The document pages, share links, browser sign-in and document JSON API; absent = /d/, /s/ and /web/ answer 404. */
   web?: WebDeps;
+  /** Live co-editing (WebSocket upgrades on /d/live/<id>); absent = upgrades are refused. */
+  live?: LiveServer;
   /** How long close() lets open requests finish before cutting them (default CLOSE_GRACE_MS). */
   closeGraceMs?: number;
 }
@@ -141,6 +146,15 @@ export async function startHttpServer(opts: StartHttpServerOptions): Promise<Htt
       }
     });
   });
+  // WebSocket upgrades (live co-editing), with the same host and origin checks as any request.
+  server.on("upgrade", (req, socket, head) => {
+    const hostCount = req.rawHeaders.filter((_, i) => i % 2 === 0 && req.rawHeaders[i].toLowerCase() === "host").length;
+    const hostOk = hostCount === 1 && req.headers.host?.toLowerCase() === canonical.host;
+    const originOk = !req.headers.origin || origins.has(req.headers.origin);
+    if (!hostOk || !originOk || !opts.live?.handleUpgrade(req, socket, head)) {
+      socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+    }
+  });
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const hostCount = req.rawHeaders.filter((_, i) => i % 2 === 0 && req.rawHeaders[i].toLowerCase() === "host").length;
     if (hostCount !== 1 || req.headers.host?.toLowerCase() !== canonical.host || !validateHost(req, res)) {
@@ -171,7 +185,9 @@ export async function startHttpServer(opts: StartHttpServerOptions): Promise<Htt
             ? HTTP_LIMITS.json
             : url.pathname === OAUTH_LOOPBACK_START_PATH || url.pathname === OAUTH_LOOPBACK_COMPLETE_PATH
               ? OAUTH_LOOPBACK_BODY_LIMIT
-              : HTTP_LIMITS.auth;
+              : joinApiAction(url.pathname)
+                ? JOIN_API_BODY_LIMIT
+                : HTTP_LIMITS.auth;
         const raw = await readBody(req, limit, controller.signal);
         rawBody = raw;
         body = parseBody(raw, req.headers["content-type"]);
@@ -186,6 +202,12 @@ export async function startHttpServer(opts: StartHttpServerOptions): Promise<Htt
         url.pathname ===
           "/.well-known/oauth-protected-resource" + (canonical.pathname === "/" ? "" : canonical.pathname))
     ) {
+      // The readiness probe reads this: with Redis configured for live editing but not connected, the replica
+      // is not ready (never a silent switch to serving documents another way).
+      if (opts.live && !opts.live.ready()) {
+        sendJson(res, 503, { error: "live_unavailable" });
+        return;
+      }
       const authorizationServers =
         opts.config.authProviderKind === "self-hosted"
           ? [canonical.href]
@@ -232,6 +254,26 @@ export async function startHttpServer(opts: StartHttpServerOptions): Promise<Htt
         verify: (token) => opts.mcp.verifyRequestState(token),
         audience: "http",
       });
+      return;
+    }
+    const joinAction = joinApiAction(url.pathname);
+    if (joinAction) {
+      // `wardby join -` (join_run's terminal link): the link's token is the credential, as
+      // `Authorization: Bearer` only (never the query, never logged: open-request tracking keeps the
+      // path only); the canonical-Host check has run.
+      const writer = opts.auth.providers.runSteps;
+      await handleJoinApi(
+        { method: req.method, action: joinAction, token: bearerToken(req.headers.authorization), body },
+        res,
+        {
+          verify: (token) => opts.mcp.verifyRequestState(token),
+          mint: (payload) => opts.mcp.mintRequestState(payload),
+          audience: "http",
+          db: opts.auth.db,
+          ...(writer?.recordJoin ? { recordJoin: writer.recordJoin.bind(writer) } : {}),
+          executor: opts.auth.providers.executor,
+        },
+      );
       return;
     }
     if (oauth && (await oauth(req, res, url, body))) return;
@@ -355,6 +397,7 @@ export async function startHttpServer(opts: StartHttpServerOptions): Promise<Htt
       new Promise((resolve, reject) => {
         opts.viewer?.closeStreams();
         opts.web?.events?.closeStreams();
+        void opts.live?.close();
         const cut = setTimeout(() => {
           const now = Date.now();
           const requests = [...open.values()].map((r) => ({

@@ -173,6 +173,16 @@ spec:
             - secretRef:
                 name: wardby-slack-env
                 optional: true
+            # Redis for live editing across copies, present only when the operator sets one
+            # (secrets/external-secrets-live-redis.yaml); without it documents are pinned to one copy.
+            - secretRef:
+                name: wardby-live-redis-env
+                optional: true
+            # The Google AI Studio (Gemini) key, present only when the operator
+            # uses Gemini models (secrets/external-secrets-gemini.yaml).
+            - secretRef:
+                name: wardby-gemini-env
+                optional: true
           env:
             # Password-less: the Auth Proxy sidecar logs in as this pod's Google
             # identity. This is the only source of DATABASE_URL -- the Secret
@@ -188,6 +198,10 @@ spec:
             # The placeholder is neither, so an unsubstituted render fails to boot.
             - name: WARDBY_MOBILE_ENABLED
               value: wardby_mobile_enabled
+            # Set by up.sh: the project id when vertex_ai_enabled in terraform.tfvars, else
+            # empty (Vertex AI Gemini models off).
+            - name: VERTEX_PROJECT
+              value: wardby-vertex-project
             # `serve` refuses any transport but http (src/serve.ts): in stdio
             # mode stdout is the JSON-RPC wire. The endpoint is ClusterIP-only —
             # nothing outside the cluster can reach it. An operator's MCP client
@@ -200,6 +214,14 @@ spec:
               value: http
             - name: MCP_HTTP_BIND
               value: 0.0.0.0:8080
+            # Live co-editing: the address other replicas forward a document's connections to (this pod's
+            # IP and the port above). Every replica writes it into the leases it holds.
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: WARDBY_LIVE_ADVERTISE_ADDRESS
+              value: $(POD_IP):8080
             # Run steps from the coding proxy (run-steps.yaml): POST /internal/run-steps only.
             - name: WARDBY_RUN_STEPS_LISTEN
               value: 0.0.0.0:8792

@@ -20,25 +20,25 @@ datasource db {
 }
 
 model Agent {
-  id                    String              @id @default(cuid())
-  name                  String              @unique
+  id                    String               @id @default(cuid())
+  name                  String               @unique
   systemPrompt          String
   model                 String
-  budgetUsd             Decimal             @db.Decimal(10, 4)
+  budgetUsd             Decimal              @db.Decimal(10, 4)
   /// Percent above budgetUsd a run may spend: each coding run's limit, or (on a lead agent) its run tree's ceiling for coding sub-agents; native model calls are unaffected; group caps still apply.
-  allowedOverrunPercent Int                 @default(0)
-  createdAt             DateTime            @default(now())
-  updatedAt             DateTime            @updatedAt
+  allowedOverrunPercent Int                  @default(0)
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
   runs                  Run[]
-  kind                  AgentKind           @default(native)
+  kind                  AgentKind            @default(native)
   codingProfile         CodingAgentProfile?
-  planSets              PlanSet[]           @relation("PlanSetPlanner")
-  accessPlanSets        PlanSet[]           @relation("PlanSetAccess")
+  planSets              PlanSet[]            @relation("PlanSetPlanner")
+  accessPlanSets        PlanSet[]            @relation("PlanSetAccess")
   promptVersions        AgentPromptVersion[]
   /// Built-in doc_* tools for native agents (#625): { access, reviewers, finalApproverId, maxNewPerRun, plans }.
   /// Null = off. Validated at save (src/core/documents/tools-setting.ts).
   documentTools         Json?
-  documentGrants        ResourceGrant[]     @relation("AgentResourceGrants")
+  documentGrants        ResourceGrant[]      @relation("AgentResourceGrants")
 
   // Phase 2: scheduling. `schedule` is a cron expression; null = manual-only.
   schedule        String?
@@ -54,6 +54,9 @@ model Agent {
   maxDelegationsPerRun Int         @default(1)
   /// Native leads: the delegate_to_* calls of one model turn run at the same time. False = one after another.
   parallelDelegations  Boolean     @default(false)
+  /// Native agents: a run's time limit in seconds, from when it starts (60-3600). Coding agents use
+  /// CodingAgentProfile.timeoutSec instead.
+  timeoutSec           Int         @default(1800)
 
   // Phase 4: ownership. Null = owner-less, a transition state only: access
   // then comes from ResourceGrant rows alone (the migration gives everyone
@@ -444,6 +447,9 @@ model Run {
   /// The run steps level this run records, fixed at dispatch: min(WARDBY_RUN_STEPS, Agent.runSteps
   /// or summary). Null on runs from before the field (they record at most summary).
   runStepsLevel        RunStepsLevel?
+  /// Native runs: the agent's timeoutSec when the run was created; the run's deadline is startedAt
+  /// plus this. Null on coding runs (CodingRun.timeoutSec) and on runs from before the field.
+  timeoutSec           Int?
   steps                RunStep[]
 
   /// Un-phased: sub-agent dispatch (see AgentSubAgent). Null for a
@@ -784,28 +790,32 @@ model RunTranscript {
 /// RunStepWriter, after exact-value redaction against the run's secret values
 /// (docs/debugging-agent-runs.md#run-steps). Never tool output at the summary level.
 model RunStep {
-  id        String   @id @default(cuid())
-  runId     String
-  run       Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  id              String    @id @default(cuid())
+  runId           String
+  run             Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
   /// Order within the run, from 1.
-  seq       Int
-  at        DateTime @default(now())
-  /// "tool" | "said"
-  kind      String
+  seq             Int
+  at              DateTime  @default(now())
+  /// "tool" | "said", or join's "join" | "leave" | "message" | "interrupt" (a person joined to the run)
+  kind            String
   /// The tool's display name (Bash for every agent's shell tool, mcp:<name>, Edit, ...); null for "said".
-  tool      String?
+  tool            String?
   /// The provider's call id (to attach the result), or a said:<key> id; never returned by MCP.
-  callId    String?
+  callId          String?
   /// Redacted, at most 300 characters.
-  summary   String
+  summary         String
   /// ok | error | exit N, set when the result arrives.
-  status    String?
+  status          String?
   /// The detail level's text: redacted tool input (~4 KB), then the last ~2 KB of its output once
   /// the result is back, or the model's text (~8 KB). At most 16,384 characters. Null below detail.
-  detail    String?
+  detail          String?
   /// A workflow run's sub-agent that produced the step (#582): an id in CodingRun.workflowProgress.agents; null = the main session.
-  agentRef  String?
-  expiresAt DateTime
+  agentRef        String?
+  /// Join steps only: the principal who joined, left, or sent the message. Null on every other step.
+  fromPrincipalId String?
+  /// Join message/interrupt steps only: when the run's worker first received it. Null until then.
+  deliveredAt     DateTime?
+  expiresAt       DateTime
 
   @@unique([runId, seq])
   @@index([runId, callId])
@@ -2664,40 +2674,44 @@ model TeamAudit {
 }
 
 model Document {
-  id                       String                @id @default(cuid())
+  id                       String                     @id @default(cuid())
   /// "document" | "design"
-  kind                     String                @default("document")
+  kind                     String                     @default("document")
   title                    String
   ownerId                  String
-  owner                    Principal             @relation("DocumentOwner", fields: [ownerId], references: [id])
+  owner                    Principal                  @relation("DocumentOwner", fields: [ownerId], references: [id])
   agentId                  String?
-  agent                    Agent?                @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  agent                    Agent?                     @relation(fields: [agentId], references: [id], onDelete: SetNull)
   /// e.g. "owner/repo" or "local:/abs/path"; with path, enables send-to-agent
   repository               String?
   /// repo-relative Markdown file (documents) or design directory (designs)
   path                     String?
   baseRef                  String?
   /// draft | in_review | changes_requested | approved | archived (src/core/documents/review-state.ts)
-  reviewState              String                @default("draft")
+  reviewState              String                     @default("draft")
   /// the state when it was archived; unarchive returns to it
   reviewStateBeforeArchive String?
   /// a principal id (plain text, like DocumentVersion.createdById): may force approve
   finalApproverId          String?
-  currentVersionId         String?               @unique
-  createdAt                DateTime              @default(now())
-  updatedAt                DateTime              @updatedAt
-  versions                 DocumentVersion[]     @relation("DocumentVersions")
-  currentVersion           DocumentVersion?      @relation("CurrentVersion", fields: [currentVersionId], references: [id])
+  currentVersionId         String?                    @unique
+  createdAt                DateTime                   @default(now())
+  updatedAt                DateTime                   @updatedAt
+  versions                 DocumentVersion[]          @relation("DocumentVersions")
+  currentVersion           DocumentVersion?           @relation("CurrentVersion", fields: [currentVersionId], references: [id])
   threads                  CommentThread[]
   shareLinks               DocumentShareLink[]
   contents                 DocumentContent[]
   exports                  DocumentExport[]
   reviewers                DocumentReviewer[]
   reviewEvents             DocumentReviewEvent[]
+  liveState                DocumentLiveState?
+  liveVersionStates        DocumentLiveVersionState[]
+  liveLease                DocumentLiveLease?
+  liveTickets              DocumentLiveTicket[]
   planSetId                String?
-  planSet                  PlanSet?              @relation(fields: [planSetId], references: [id], onDelete: SetNull)
+  planSet                  PlanSet?                   @relation(fields: [planSetId], references: [id], onDelete: SetNull)
   planPath                 String?
-  removedFromPlan          Boolean               @default(false)
+  removedFromPlan          Boolean                    @default(false)
 
   /// One document per plan path in a set. Postgres treats NULLs as distinct, so documents outside a set are unaffected.
   @@unique([planSetId, planPath])
@@ -2781,12 +2795,62 @@ model DocumentVersion {
   createdById String?
   runId       String?
   summary     String?
+  /// The version the writer read (its expectedNumber); null for version 1 and writes without one.
+  /// Live editing merges a publish into the live document from this version's state.
+  baseNumber  Int?
   createdAt   DateTime       @default(now())
   currentOf   Document?      @relation("CurrentVersion")
 
   @@unique([documentId, number])
   /// doc_create counts a run's new documents by runId (#625).
   @@index([runId])
+}
+
+/// A document's live (co-editing) state: the Yjs document people edit together. Created from the latest
+/// version on first open and always loaded from here after that, never rebuilt from Markdown while it exists.
+model DocumentLiveState {
+  documentId    String   @id
+  document      Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  /// The history's id: a browser holding another epoch's state is refused (live_state_stale) and reloads.
+  epoch         String
+  /// The whole Yjs state (an update encoding everything), rewritten on each save.
+  state         Bytes
+  /// The newest version merged into (or saved from) this state: versions after it are merged in on load.
+  versionNumber Int      @default(0)
+  updatedAt     DateTime @updatedAt
+}
+
+/// The live state that is exactly a version, so a publish based on that version can be merged in.
+model DocumentLiveVersionState {
+  documentId    String
+  document      Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  versionNumber Int
+  state         Bytes
+  createdAt     DateTime @default(now())
+
+  @@id([documentId, versionNumber])
+}
+
+/// Which control-plane replica leads a live document (creates its state, merges publishes, saves versions).
+model DocumentLiveLease {
+  documentId String   @id
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  /// The leader's advertise address (host:port).
+  owner      String
+  expiresAt  DateTime
+}
+
+/// A single-use, 60-second ticket that lets a member join a live document with the access a share link gives
+/// them (a browser cannot send the share header on a WebSocket). Only its hash is stored.
+model DocumentLiveTicket {
+  tokenHash   String   @id
+  documentId  String
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  principalId String
+  readOnly    Boolean
+  expiresAt   DateTime
+
+  @@index([documentId])
 }
 
 /// A design file's text, stored once per document and content hash.

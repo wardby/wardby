@@ -13,7 +13,7 @@
 
 import { z } from "zod";
 import { causeCodeOf, GATEWAY_CAUSE_CODES } from "../core/error-code.js";
-import { LLM_EFFORT_LEVELS } from "../providers/llm/types.js";
+import { LLM_EFFORT_LEVELS, MAX_PROVIDER_DATA_CHARS } from "../providers/llm/types.js";
 import { overlapsSecretValue } from "../sandbox/host-functions.js";
 
 // The allow-list and its checked helper live in core/error-code.ts (shared with the runner); re-exported here.
@@ -119,13 +119,17 @@ export function toGatewayError(err: unknown): GatewayError {
 const runId = z.string().min(1).max(64);
 const callId = z.string().min(1).max(128);
 
+const providerData = z.string().max(MAX_PROVIDER_DATA_CHARS).optional();
+
 const LlmMessageSchema = z
   .object({
     role: z.enum(["system", "user", "assistant", "tool"]),
     content: z.string(),
     toolCallId: z.string().optional(),
     name: z.string().optional(),
-    toolCalls: z.array(z.object({ id: z.string(), name: z.string(), argsJson: z.string() }).strict()).optional(),
+    toolCalls: z
+      .array(z.object({ id: z.string(), name: z.string(), argsJson: z.string(), providerData }).strict())
+      .optional(),
   })
   .strict();
 
@@ -147,7 +151,9 @@ export const LlmRequestSchema = z
 
 export const LlmStreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), delta: z.string() }).strict(),
-  z.object({ type: z.literal("tool_call"), id: z.string(), name: z.string(), argsJson: z.string() }).strict(),
+  z
+    .object({ type: z.literal("tool_call"), id: z.string(), name: z.string(), argsJson: z.string(), providerData })
+    .strict(),
   z
     .object({
       type: z.literal("done"),
@@ -213,6 +219,10 @@ export const WorkerInputSchema = z
     runsConcurrently: z.array(z.string()),
     /** The run's pinned catalog entry, so the engine's local budget checks price without a network call. */
     pricing: PricingSchema,
+    /** The run's deadline (epoch ms): the engine stops waiting for joined messages a minute before it. */
+    deadlineAt: z.number().int().positive().optional(),
+    /** Whether people can join this run: the engine then asks the gateway for joined messages (join.poll, join.peek). */
+    join: z.boolean().optional(),
     /**
      * Where and how to reach the HTTP gateway. Absent: the gateway is on this process's stdio.
      * The capability is given once, here, on the worker's stdin; it is never in its environment,
@@ -328,6 +338,13 @@ export const GatewayParamsSchemas = {
     })
     .strict(),
   progress: z.object({ turns: z.number().int().nonnegative(), usage: UsageTotalsSchema }).strict(),
+  /**
+   * Join: delivers the joined messages after `after` (held up to the poll window while someone is
+   * joined, with `wait`). Answers { joined, messages: [{ seq, text, interrupt }], now }.
+   */
+  "join.poll": z.object({ after: z.number().int().nonnegative(), joined: z.boolean(), wait: z.boolean() }).strict(),
+  /** Join: whether an interrupt after `after` waits to be delivered. Answers a boolean; delivers nothing. */
+  "join.peek": z.object({ after: z.number().int().nonnegative() }).strict(),
   text: z.object({ seq: z.number().int().nonnegative(), delta: z.string() }).strict(),
   finish: z
     .object({
@@ -351,6 +368,17 @@ export const GatewayRequestSchema = z
   })
   .strict();
 export type GatewayRequest = z.infer<typeof GatewayRequestSchema>;
+
+/** The join.poll answer (validated by the worker: it comes over the network). */
+export const JoinPollResultSchema = z
+  .object({
+    joined: z.boolean(),
+    messages: z.array(
+      z.object({ seq: z.number().int().nonnegative(), text: z.string(), interrupt: z.boolean() }).strict(),
+    ),
+    now: z.number(),
+  })
+  .strict();
 
 /** Rejects before parsing a message too large to accept. */
 export function assertMessageSize(text: string): void {

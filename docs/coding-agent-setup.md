@@ -1447,8 +1447,8 @@ already gone is recorded as `not_captured` without retries (see
 [Availability](availability.md#failures-and-recovery)).
 
 **Who can read it.** Transcripts are stored from the first run
-with `sessionResume` on. Anyone who can read a run (its triggerer and the
-agent's owner, as for `get_run`) can download its transcript, and so everything the agent saw and wrote, including file
+with `sessionResume` on. Anyone who can read a run (its triggerer and
+anyone with execute access to the agent, as for `get_run`) can download its transcript, and so everything the agent saw and wrote, including file
 contents and command output from the repository. Redaction covers secret
 values, not other sensitive text. Enable `sessionResume` only for agents whose
 runs you are comfortable sharing with everyone who can read them.
@@ -1539,7 +1539,7 @@ input (`worker_input_failed`). `update_agent` warns about this when you turn
 ### Continue a run on your machine
 
 Ask your MCP client to call `get_run_transcript` with the run's id. It takes
-the same access as `get_run` (the run's triggerer or the agent's owner) and
+the same access as `get_run` (the run's triggerer, or execute access to the agent) and
 returns:
 
 - `status`: `stored` when the transcript can be resumed. Otherwise the status
@@ -1666,6 +1666,54 @@ safely, [Run steps in Security deployment](security-deployment.md#run-steps).
 For a coding agent whose owner sets `runSteps` to `detail`, also set
 `WARDBY_RUN_STEPS=detail` on the proxy, or no tool output is sent; see
 [Run steps](debugging-agent-runs.md#run-steps).
+
+## Join a running run
+
+People with execute access to a Claude Code agent can join one of its running
+runs and talk to the agent while it works: `join_run`, then `send_to_run` with a
+message (the agent reads it as soon as it finishes its current answer, which in
+a coding run can be near the end of the task) or `interrupt: true` (stops the
+current turn first and handles the message at once), and `leave_run`. Follow the agent's replies with
+`get_run_steps`. Native agent runs can be joined the same way (from 0.11.3;
+see [Join a running run](../help/join-runs.md)). On a workflow run (from 0.11.4),
+messages reach the lead session that runs the workflow, with a short status line
+of its progress; it can stop the workflow and launch it again with the run's own
+arguments, at most five launches in all. Codex runs cannot be joined yet.
+
+From a terminal (0.11.1 or later): `join_run`'s answer also carries
+`terminal.command` (from 0.11.2, `npx @wardby/cli@latest join '<link>'`, ready
+to copy), `terminal.pasteCommand` (`npx @wardby/cli@latest join -`, which asks
+for the link so it stays out of shell history and the process list) and
+`terminal.link`. Either command opens a terminal chat with the run (a line
+sends a message, `/interrupt text` (or `/i text`) interrupts, `/agent` shows the agent (model, tools, MCP servers, subagents, datastores, secret
+names, repositories, repository skills on or off) and the run's budget, turns and time left, `/prompt` shows the system prompt, `/leave` leaves, `/quit` stops the agent
+after a confirmation, Ctrl-C leaves). The link is `<server origin>/join#<token>`;
+the CLI sends the token only as `Authorization: Bearer` to the server's
+`/join/api/*` routes, which check the person's access on every call, and each
+answer renews the token until the run's timeout plus a short grace. The HTTP
+server serves these routes on its canonical origin; on the stdio server they
+are served by its loopback link host, so a stdio link works only on the same
+machine.
+
+- **The run stays open while anyone is joined.** After the agent finishes its
+  task it waits for more messages, until the last person leaves or the run's
+  `codingProfile.timeoutSec` is reached; then it wraps up and opens or updates
+  its pull request as usual. Raise `timeoutSec` for longer sessions.
+- **Limits.** The run's budget caps everything; joining never raises it. The
+  turn limit (`maxTurns`) applies to each message on its own, so replies to
+  people do not use up the task's turns.
+- **Who sees what.** Join, leave and message steps are run steps, visible to
+  everyone who can see the run. Execute access to an agent lets a person see
+  all of its runs and their step detail, whoever started them. Secret values in
+  a message are masked before it is stored or reaches the agent.
+- **Requirements.** Joining needs the run-steps listener above
+  (`WARDBY_RUN_STEPS_LISTEN` on `wardby serve`, `WARDBY_RUN_STEPS_URL` on the
+  coding proxy) and run steps not `off`. The worker asks for messages through
+  the coding proxy, which forwards to the listener; while someone is joined that
+  request is held for up to 20 seconds, so a load balancer or proxy in front of
+  the listener must allow idle requests of at least 30 seconds.
+
+See [Join a running coding run](../help/join-runs.md) for the errors.
 
 ## Stop the setup
 

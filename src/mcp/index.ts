@@ -30,6 +30,9 @@ import {
   loadWebOidcConfig,
 } from "../config/providers.js";
 import { createDocumentStreams } from "../web/events.js";
+import { liveAdvertiseAddress } from "../web/live/address.js";
+import { loadLiveConfig } from "../web/live/config.js";
+import { createLiveServer } from "../web/live/server.js";
 import { createOidcLogin } from "../web/oidc-login.js";
 import { sendThreadsToAgent } from "../core/documents/agent-loop.js";
 import { createDocumentEventBus } from "../core/documents/events.js";
@@ -115,6 +118,8 @@ import { oauthLoopbackStdioRoutes } from "./tools/oauth-loopback-routes.js";
 import { loadRunStepRetentionDays, loadRunStepsLevel } from "../core/run-steps/config.js";
 import { buildRunStepWriter } from "../core/run-steps/writer.js";
 import { registerRunStepsTool } from "./tools/run-steps.js";
+import { registerJoinRunTools, type JoinRunToolOptions } from "./tools/join-run.js";
+import { joinApiStdioRoutes } from "./tools/join-api.js";
 import { registerRunTranscriptTool } from "./tools/run-transcript.js";
 import { handleRunTranscriptDownload, RUN_TRANSCRIPT_DOWNLOAD_PATH } from "./tools/run-transcript-download.js";
 import { createBlobStore } from "../providers/storage/index.js";
@@ -185,6 +190,8 @@ export function registerAllTools(
     refreshModelCatalog?: () => Promise<void>;
     /** Where create_secret's loopback sign-in links point, and which host accepts them; absent = not offered. */
     oauthLoopback: SecretsToolsOptions["oauthLoopback"];
+    /** Where join_run's terminal links (`wardby join -`) point, and which host accepts them; absent = not offered. */
+    joinLink?: JoinRunToolOptions["link"];
   },
 ): void {
   registerAgentTools(mcp);
@@ -209,6 +216,7 @@ export function registerAllTools(
   });
   registerRunStepsTool(mcp, { level: loadRunStepsLevel(), retentionDays: loadRunStepRetentionDays() });
   registerStopRunTool(mcp);
+  registerJoinRunTools(mcp, opts.joinLink ? { link: opts.joinLink } : {});
   registerCostReportTools(mcp);
   registerDatastoreTools(mcp);
   registerSubAgentTools(mcp);
@@ -244,7 +252,7 @@ export function buildMcpProviders(): McpProviderComposition {
   const llmResult = resolveLlmRegistrations();
   if (llmResult.kind !== "registrations") {
     throw new Error(
-      "No LLM credentials present. Set OPENAI_API_KEY, ANTHROPIC_API_KEY, and/or BEDROCK_REGION (or AWS_REGION).",
+      "No LLM credentials present. Set OPENAI_API_KEY, ANTHROPIC_API_KEY, BEDROCK_REGION (or AWS_REGION), GEMINI_API_KEY, and/or VERTEX_PROJECT (or GOOGLE_CLOUD_PROJECT).",
     );
   }
   const llm = new RoutingLlmProvider(llmResult.registrations);
@@ -442,6 +450,17 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
           db: prisma,
           blobs,
         }),
+      // `wardby join` (join_run's terminal links): Bearer routes on this same host.
+      ...joinApiStdioRoutes({
+        verify: (t) => mcp.verifyRequestState(t),
+        mint: (payload) => mcp.mintRequestState(payload),
+        audience: "stdio",
+        db: prisma,
+        ...(providers.runSteps?.recordJoin
+          ? { recordJoin: providers.runSteps.recordJoin.bind(providers.runSteps) }
+          : {}),
+        executor: providers.executor,
+      }),
       // `wardby secret connect` (create_secret's loopback links): Bearer routes on this same host.
       ...oauthLoopbackStdioRoutes({
         verify: (t) => mcp.verifyRequestState(t),
@@ -458,6 +477,7 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
       runTranscriptAudience: "stdio",
       // Loopback sign-in links name this process's loopback link host, as transcript links do.
       oauthLoopback: { origin: () => linkHost.origin(), audience: "stdio" },
+      joinLink: { origin: () => linkHost.origin(), audience: "stdio" },
       blobStoreConfigured: blobs !== undefined,
       secretElicitationProtocol: mcpConfig.secretElicitationProtocol,
       refreshModelCatalog: () => modelCatalog.refreshNow(),
@@ -511,6 +531,7 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
     runTranscriptUrl: (token) =>
       Promise.resolve(`${httpOrigin}${RUN_TRANSCRIPT_DOWNLOAD_PATH}?t=${encodeURIComponent(token)}`),
     oauthLoopback: { origin: () => Promise.resolve(httpOrigin), audience: "http" },
+    joinLink: { origin: () => Promise.resolve(httpOrigin), audience: "http" },
     blobStoreConfigured: blobs !== undefined,
     secretElicitationProtocol: mcpConfig.secretElicitationProtocol,
     refreshModelCatalog: () => modelCatalog.refreshNow(),
@@ -664,6 +685,15 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
         }
       : {}),
   };
+  // Live co-editing on the same port; it needs the documents bus (review events) and so a database.
+  const live = documentsBus
+    ? createLiveServer({
+        ...web,
+        bus: documentsBus,
+        replica: liveAdvertiseAddress(mcpConfig.httpBind),
+        ...loadLiveConfig(),
+      })
+    : undefined;
   const http = await startHttpServer({
     mcp,
     config: {
@@ -686,6 +716,7 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
     viewer,
     blobs,
     web,
+    live,
   });
   const cleanupTimer = selfHosted
     ? setInterval(() => {

@@ -141,29 +141,33 @@ export function ownedByWhere(acting: Acting): { ownerId: string } | { ownerId: {
   return ids.length === 1 ? { ownerId: ids[0] } : { ownerId: { in: ids } };
 }
 
-function granteeKeys(acting: Acting): string[] {
-  return [...actingIds(acting).map(principalGranteeKey), EVERYONE_KEY];
+function granteeKeys(acting: Acting, everyone = true): string[] {
+  const own = actingIds(acting).map(principalGranteeKey);
+  return everyone ? [...own, EVERYONE_KEY] : own;
 }
 
 /**
  * max(owner, principal grant, everyone grant). The caller owns the resource when
  * its owner is any principal it acts for, and holds a grant made to any of them.
  * `principal` null (e.g. a legacy webhook with no recorded creator) gets
- * everyone grants only.
+ * everyone grants only (none at all with `excludeEveryone`).
  * `operator` is the stdio local operator (McpRequestContext.operator) or an owner-all caller (isOwnerAll),
- * owner of everything for access checks — never for binding rules.
+ * owner of everything for access checks — never for binding rules. `excludeEveryone` counts only the
+ * principal's own grants (run visibility: an everyone grant never shows one person's runs to all).
  */
 export async function accessFor<T extends ResourceType>(
   db: GrantDb,
   type: T,
   resource: { id: string; ownerId: string | null },
   principal: Acting,
-  opts?: { operator?: boolean },
+  opts?: { operator?: boolean; excludeEveryone?: boolean },
 ): Promise<Access<T>> {
   if (opts?.operator) return "owner";
   if (actsForOwner(principal, resource.ownerId)) return "owner";
+  const keys = granteeKeys(principal, opts?.excludeEveryone !== true);
+  if (keys.length === 0) return "none";
   const rows = await db.resourceGrant.findMany({
-    where: { resourceType: type, resourceId: resource.id, granteeKey: { in: granteeKeys(principal) } },
+    where: { resourceType: type, resourceId: resource.id, granteeKey: { in: keys } },
     select: { granteeKey: true, level: true },
   });
   let access = "none";
@@ -180,9 +184,12 @@ export async function grantedAccessMap<T extends ResourceType>(
   db: GrantDb,
   type: T,
   principal: Acting,
+  opts?: { excludeEveryone?: boolean },
 ): Promise<Map<string, Level<T>>> {
+  const keys = granteeKeys(principal, opts?.excludeEveryone !== true);
+  if (keys.length === 0) return new Map();
   const rows = await db.resourceGrant.findMany({
-    where: { resourceType: type, granteeKey: { in: granteeKeys(principal) } },
+    where: { resourceType: type, granteeKey: { in: keys } },
     select: { resourceId: true, granteeKey: true, level: true },
   });
   const map = new Map<string, string>();
