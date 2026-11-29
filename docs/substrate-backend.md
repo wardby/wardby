@@ -245,6 +245,13 @@ launcher's setup, so they match the other launchers. Gemini CLI runs have no
 warm rounds, and, as for every provider, no CONNECT tunnel on this launcher
 yet. See [Gemini CLI agents](coding-agent-setup.md#gemini-cli-agents).
 
+The actor uploads the session transcript (what lets a run be resumed) to the
+run's storage with the same limit and the same cleanup as a Claude Code run's:
+it is deleted with the rest of the run's files when the run is removed. The
+actor redacts only the run's own tokens, so the uploaded file is not yet the
+stored one: the control plane redacts every secret value attached to the run
+before it stores the transcript, and the stored copy is that redacted one.
+
 ### MCP tools
 
 A coding agent's attached [remote MCP server](mcp-servers.md#coding-agents)

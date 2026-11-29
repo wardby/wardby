@@ -634,6 +634,22 @@ describe("substrate routes", () => {
       expect(await allFiles()).toEqual([]);
     });
 
+    it("refuses a tail with a tunnel token shape, and logs no tail", async () => {
+      await start();
+      const tunnelShaped = "rtn_" + "A".repeat(43);
+      const answer = await fetch(`${base}/diagnostics`, agent(text(`tunnel ${tunnelShaped}\n`)));
+      expect(answer.status).toBe(400);
+      expect(await answer.json()).toEqual({ error: { type: "bad_request" } });
+      expect(warnCalls).toEqual([
+        [
+          { event: "substrate.diagnostics_rejected", runToken: TOKEN, side: "agent" },
+          "substrate actor diagnostics rejected",
+        ],
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(JSON.stringify([logCalls, warnCalls])).not.toContain(tunnelShaped);
+    });
+
     it("refuses a tail with an MCP token shape or the unredacted MCP placeholder, and logs no tail", async () => {
       await start();
       const mcpShaped = "rmt_" + "A".repeat(43);

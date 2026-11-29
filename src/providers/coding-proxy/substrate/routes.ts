@@ -121,11 +121,11 @@ const MAX_IMAGE_REPORT_BYTES = 64;
 export const MAX_DIAGNOSTICS_BYTES = 8 * 1024;
 const DEFAULT_POLL_WAIT_MS = 20_000;
 /**
- * A run capability (`rrp_…`), registry-only token (`rrg_…`) or MCP token (`rmt_…`) shape. A tail with
+ * A run capability (`rrp_…`), registry-only token (`rrg_…`), MCP token (`rmt_…`) or tunnel token (`rtn_…`) shape. A tail with
  * any of them left in it after exact-value redaction (a value the proxy could not know, or the MCP
  * placeholder a bridge failed to redact) is refused, not logged.
  */
-const TOKEN_SHAPE = /(?:rr[pg]|rmt)_[A-Za-z0-9_-]/;
+const TOKEN_SHAPE = /(?:rr[pg]|rmt|rtn)_[A-Za-z0-9_-]/;
 
 /** Set to "1" on a 200 `input` answer exactly when the run's session has MCP tools (the bridges read it). */
 export const MCP_TOOLS_INPUT_HEADER = "x-wardby-mcp-tools";

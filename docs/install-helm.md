@@ -55,6 +55,7 @@ The chart runs on infrastructure you provide. Before installing, have:
   ```
 
   Without them a Gemini coding run is refused as having no worker image.
+
 - **Secrets** in the release namespace. By default each workload loads one
   Secret with `envFrom`:
 
