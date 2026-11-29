@@ -29,6 +29,7 @@ import {
 } from "./docker.js";
 import {
   buildDockerIsolationPlan,
+  claudeToolLimits,
   NETWORK_KEEPER_SCRIPT,
   specToolchain,
   TOOLCHAIN_AGENT_PATH,
@@ -393,13 +394,13 @@ class FakeDocker implements DockerCommandRunner {
             [WORKER_PATHS.input, false, "input"],
             [WORKER_PATHS.output, true, "output"],
           ];
-    const toolMemoryMb = Math.min(512, Math.max(128, Math.floor(this.job.limits.memoryMb / 3)));
+    const tool = claudeToolLimits(this.job);
     const agentLimits =
       this.job.provider === "claude-code"
         ? {
-            cpus: this.job.limits.cpus - 0.25,
-            memoryMb: this.job.limits.memoryMb - toolMemoryMb,
-            pids: this.job.limits.pids - 64,
+            cpus: Math.round((this.job.limits.cpus - tool.cpus) * 100) / 100,
+            memoryMb: this.job.limits.memoryMb - tool.memoryMb,
+            pids: this.job.limits.pids - tool.pids,
           }
         : this.job.limits;
     return {
@@ -474,7 +475,7 @@ class FakeDocker implements DockerCommandRunner {
       [WORKER_PATHS.tool, true, "tool"],
       ...(specToolchain(this.job) ? [[TOOLCHAIN_AGENT_PATH, false, "cmd"]] : []),
     ];
-    const memoryMb = Math.min(512, Math.max(128, Math.floor(this.job.limits.memoryMb / 3)));
+    const { cpus, memoryMb, pids } = claudeToolLimits(this.job);
     return {
       Config: {
         User: "10001:10001",
@@ -494,8 +495,8 @@ class FakeDocker implements DockerCommandRunner {
         Memory: memoryMb * 1024 * 1024,
         MemorySwap: memoryMb * 1024 * 1024,
         MemorySwappiness: 0,
-        PidsLimit: 64,
-        NanoCpus: 250_000_000,
+        PidsLimit: pids,
+        NanoCpus: Math.round(cpus * 1_000_000_000),
         ShmSize: 16 * 1024 * 1024,
         NetworkMode: this.plan.names.network,
         PidMode: "",

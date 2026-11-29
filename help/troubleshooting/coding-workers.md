@@ -94,7 +94,9 @@ A run that fails with `coding_failure_executor` while it runs a linter, a type
 check or a test suite has often run out of memory. Each coding pod gets
 `CODING_MEMORY_MB` (2048 MiB by default) and `CODING_CPUS` (1 by default). In a
 Codex run the agent and its commands share that pod. In a Claude Code run the
-commands run in a tool-runner container limited to at most 512 MiB and 0.25 CPU.
+commands run in a tool-runner container that gets all of the run's CPU and
+memory except the agent's share (at most 0.5 CPU and 1024 MiB), so raising
+`CODING_MEMORY_MB` and `CODING_CPUS` gives the commands the room.
 
 1. Turn on a debug trace (below) and run it again. A Node.js crash shows as
    `Aborted` with exit code 134 in a command's output.

@@ -383,12 +383,12 @@ describe("Docker isolation policy", () => {
         Init: true,
         IpcMode: "none",
         LogConfig: { Type: "local", Config: { "max-size": "1m", "max-file": "2" } },
-        Memory: Math.floor(claude.limits.memoryMb / 3) * 1024 * 1024,
-        MemorySwap: Math.floor(claude.limits.memoryMb / 3) * 1024 * 1024,
+        Memory: claudeToolLimits(claude).memoryMb * 1024 * 1024,
+        MemorySwap: claudeToolLimits(claude).memoryMb * 1024 * 1024,
         MemorySwappiness: null,
         NetworkMode: names.network,
-        NanoCpus: 250_000_000,
-        PidsLimit: 64,
+        NanoCpus: Math.round(claudeToolLimits(claude).cpus * 1_000_000_000),
+        PidsLimit: claudeToolLimits(claude).pids,
         PidMode: "",
         PortBindings: {},
         Privileged: false,
@@ -829,6 +829,33 @@ describe("Docker isolation parity for runs without services", () => {
   ])("keeps every %s argument list unchanged", (_label, job) => {
     const { names: _names, ...plan } = buildDockerIsolationPlan(job, "trusted-proxy");
     expect(plan).toMatchSnapshot();
+  });
+});
+
+describe("claudeToolLimits", () => {
+  const sized = (cpus: number, memoryMb: number, pids: number): JobSpec => ({
+    ...claudeWithoutServices,
+    limits: { ...spec.limits, cpus, memoryMb, pids },
+  });
+
+  it("keeps the small-run split", () => {
+    expect(claudeToolLimits(sized(0.35, 256, 96))).toEqual({ cpus: 0.25, memoryMb: 128, pids: 64 });
+    expect(claudeToolLimits(sized(0.5, 1024, 128))).toEqual({ cpus: 0.25, memoryMb: 341, pids: 64 });
+  });
+
+  it("gives a large run's room to the tool runner, the agent keeping 0.5 CPU, 1 GiB and 64 PIDs", () => {
+    expect(claudeToolLimits(sized(4, 8192, 512))).toEqual({ cpus: 3.5, memoryMb: 7168, pids: 448 });
+    expect(claudeToolLimits(sized(1.1, 1600, 100))).toEqual({ cpus: 0.6, memoryMb: 576, pids: 64 });
+  });
+
+  it("sizes both containers to the run's total", () => {
+    const run = sized(2.3, 6144, 256);
+    const tool = claudeToolLimits(run);
+    const agent = buildClaudeAgentCreateArgs(run);
+    expect(agent[agent.indexOf("--cpus") + 1]).toBe("0.5");
+    expect(agent[agent.indexOf("--memory") + 1]).toBe("1024m");
+    expect(tool.cpus + 0.5).toBeCloseTo(2.3);
+    expect(tool.memoryMb + 1024).toBe(6144);
   });
 });
 

@@ -616,18 +616,35 @@ const CLAUDE_TOOL_PIDS = 64;
 /** A Claude run must leave its agent at least 32 PIDs after the tool runner's share. */
 const CLAUDE_MIN_PIDS = CLAUDE_TOOL_PIDS + 32;
 
+/** The most the Claude agent keeps: it only relays requests, so everything above this goes to the
+ *  tool runner, where every command (installs, builds, tests) runs. */
+const CLAUDE_AGENT_MAX = { cpus: 0.5, memoryMb: 1024, pids: 64 } as const;
+
+/**
+ * The tool runner's share of a Claude Code run's limits: everything the agent does not keep, and
+ * never less than its small-run floor (0.25 CPU, a third of the memory between 128 and 512 MiB, 64
+ * PIDs), so a small run splits as it always has and a large one gives its commands the room.
+ */
 export function claudeToolLimits(spec: JobSpec): { cpus: number; memoryMb: number; pids: number } {
-  return {
+  const { cpus, memoryMb, pids } = spec.limits;
+  const floor = {
     cpus: 0.25,
-    memoryMb: Math.min(512, Math.max(128, Math.floor(spec.limits.memoryMb / 3))),
+    memoryMb: Math.min(512, Math.max(128, Math.floor(memoryMb / 3))),
     pids: CLAUDE_TOOL_PIDS,
+  };
+  // Hundredths of a CPU, so the agent's share (the total minus this) stays exact.
+  const cents = (value: number) => Math.round(value * 100) / 100;
+  return {
+    cpus: cents(Math.max(floor.cpus, cpus - CLAUDE_AGENT_MAX.cpus)),
+    memoryMb: Math.max(floor.memoryMb, memoryMb - CLAUDE_AGENT_MAX.memoryMb),
+    pids: Math.max(floor.pids, pids - CLAUDE_AGENT_MAX.pids),
   };
 }
 
 function claudeAgentLimits(spec: JobSpec): { cpus: number; memoryMb: number; pids: number } {
   const tools = claudeToolLimits(spec);
   return {
-    cpus: spec.limits.cpus - tools.cpus,
+    cpus: Math.round((spec.limits.cpus - tools.cpus) * 100) / 100,
     memoryMb: spec.limits.memoryMb - tools.memoryMb,
     pids: spec.limits.pids - tools.pids,
   };

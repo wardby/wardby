@@ -1156,7 +1156,7 @@ describe("SubstrateJobLauncher with warm rounds", () => {
     h.setNow(1_000_100);
     expect(await h.launcher.retain(handleB, RETAIN)).toBe(true);
     // Workers too small for any run: removing parks frees nothing, so one removal shows it.
-    h.api.options.workerSize = { cpuMillicores: 500, memoryBytes: 2 ** 30 };
+    h.api.options.workerSize = { cpuMillicores: 100, memoryBytes: 2 ** 28 };
     expect(await h.launcher.hasCapacityFor(await otherRun(h, "run-c"))).toBe(false);
     expect(h.warmEvents.filter((e) => e.event === "substrate_warm_evicted").map((e) => e.runId)).toEqual(["run-1"]);
     expect((await h.runs.get("run-b"))!.phase).toBe("parked");
