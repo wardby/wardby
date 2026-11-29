@@ -307,6 +307,7 @@ describe("CodingProxy run steps", () => {
     })}\r\n\r\n`;
     const h = await harness("gemini-generate-content", sse(reply), {
       runStepsLevel: "detail",
+      subAgents: true,
       runStepsCeiling: "detail",
     });
     const decl = (...names: string[]) => [{ functionDeclarations: names.map((name) => ({ name })) }];

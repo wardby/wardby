@@ -1493,6 +1493,7 @@ export class CodingProxy {
             allowedModels: session.allowedModels,
             efforts: geminiEntry.efforts,
             webTools: session.webTools ?? "off",
+            subAgents: session.subAgents === true,
             maxBodyBytes: PROXY_MAX_BODY_BYTES,
             maxOutputTokens: PROXY_MAX_OUTPUT_TOKENS,
           }

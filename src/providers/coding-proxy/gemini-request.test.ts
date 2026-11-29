@@ -13,6 +13,7 @@ const ctx = (change: Partial<GeminiParseContext> = {}): GeminiParseContext => ({
   allowedModels: ["google-ai-studio.gemini-4-neon"],
   efforts: ["low", "medium", "high", "xhigh"],
   webTools: "off",
+  subAgents: false,
   maxBodyBytes: 8 * 1024 * 1024,
   maxOutputTokens: 1_000_000,
   ...change,
@@ -82,6 +83,14 @@ describe("parseGeminiRequest", () => {
     refused(body(), "gemini_backend_mismatch", {
       route: { surface: "vertex-express", model: "gemini-4-neon", method: "generateContent" },
     });
+  });
+
+  it("refuses an invoke_agent declaration unless the session has sub-agents on", () => {
+    const invoke = body({
+      tools: [{ functionDeclarations: [{ name: "run_shell_command" }, { name: "invoke_agent" }] }],
+    });
+    refused(invoke, "tools_not_allowed");
+    expect(parse(invoke, { subAgents: true }).model).toBeDefined();
   });
 
   it("applies the web-tool policy to googleSearch and urlContext", () => {
@@ -164,13 +173,15 @@ describe("parseGeminiRequest", () => {
       const allowedModels = [r.surface === "ai-studio" ? "google-ai-studio.gemini-4-neon" : "gemini-4-neon"];
       const on = parseGeminiRequest(
         JSON.stringify(r.body),
-        ctx({ route, backend, allowedModels, webTools: "search-and-fetch" }),
+        ctx({ route, backend, allowedModels, webTools: "search-and-fetch", subAgents: true }),
       );
       expect(JSON.parse(on.encoded), r.scenario).toEqual(r.body);
       const web = (r.body.tools as Record<string, unknown>[] | undefined)?.some(
         (t) => "googleSearch" in t || "urlContext" in t,
       );
-      const off = codeOf(() => parseGeminiRequest(JSON.stringify(r.body), ctx({ route, backend, allowedModels })));
+      const off = codeOf(() =>
+        parseGeminiRequest(JSON.stringify(r.body), ctx({ route, backend, allowedModels, subAgents: true })),
+      );
       expect(off, r.scenario).toBe(web ? "web_tools_not_allowed" : undefined);
     }
   });

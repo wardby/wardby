@@ -3445,8 +3445,8 @@ describe("workflow sessions (#582)", () => {
     });
 
     it("accepts subAgents on any protocol's session; only the Anthropic allowlist reads it", async () => {
-      // Gemini CLI sessions carry it too (Substrate bridges read it, Task 12); Gemini's invoke_agent is a
-      // function declaration, which the Gemini parser shape-checks like any other.
+      // Gemini CLI sessions carry it too (Substrate bridges read it); the Gemini parser reads it for the
+      // invoke_agent declaration (gemini-request.test.ts), the OpenAI one does not need it.
       const h = await harness({ protocol: "openai-responses", subAgents: true });
       expect((await h.ledger.findSessionByCapabilityHash(capabilityHash(h.session.capability)))?.subAgents).toBe(true);
       const plain = await harness({ protocol: "openai-responses" });

@@ -31,6 +31,7 @@ describe("the driver-configured Gemini CLI's requests", () => {
         allowedModels: [runModel],
         efforts: entry.efforts ?? [],
         webTools: "off",
+        subAgents: true,
         maxBodyBytes: PROXY_MAX_BODY_BYTES,
         maxOutputTokens: PROXY_MAX_OUTPUT_TOKENS,
       });

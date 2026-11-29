@@ -55,6 +55,9 @@ export class GeminiRequestRefused extends Error {
   }
 }
 
+/** Gemini CLI's sub-agent tool: allowed only for a session whose run has sub-agents on. */
+export const GEMINI_INVOKE_AGENT_TOOL = "invoke_agent";
+
 export interface GeminiParseContext {
   route: GeminiRoute;
   backend: GeminiBackend;
@@ -62,6 +65,8 @@ export interface GeminiParseContext {
   /** The run's catalog entry's efforts: the thinkingLevel values it takes. */
   efforts: readonly string[];
   webTools: WebTools;
+  /** codingProfile.subAgents: Gemini CLI's invoke_agent tool (the Claude Agent tool's counterpart). */
+  subAgents: boolean;
   maxBodyBytes: number;
   maxOutputTokens: number;
 }
@@ -140,7 +145,7 @@ function validateContent(value: unknown, system = false): void {
   for (const part of content.parts as unknown[]) validatePart(part);
 }
 
-function validateTools(value: unknown, policy: WebTools): void {
+function validateTools(value: unknown, policy: WebTools, subAgents: boolean): void {
   if (!Array.isArray(value) || value.length > MAX_TOOLS) refuse("invalid_gemini_tool");
   let declarations = 0;
   for (const candidate of value as unknown[]) {
@@ -160,6 +165,8 @@ function validateTools(value: unknown, policy: WebTools): void {
         );
         if (typeof declaration.name !== "string" || !DECLARATION_NAME.test(declaration.name))
           refuse("invalid_gemini_tool");
+        // The sub-agent tool is allowed only for a session whose run has sub-agents on, as for Claude's Agent.
+        if (declaration.name === GEMINI_INVOKE_AGENT_TOOL && !subAgents) refuse("tools_not_allowed");
         if (declaration.description !== undefined)
           str(declaration.description, MAX_TOOL_TEXT_BYTES, "invalid_gemini_tool");
         for (const key of ["parameters", "parametersJsonSchema", "response", "responseJsonSchema"]) {
@@ -277,7 +284,7 @@ export function parseGeminiRequest(
   }
   for (const content of body.contents as unknown[]) validateContent(content);
   if (body.systemInstruction !== undefined) validateContent(body.systemInstruction, true);
-  if (body.tools !== undefined) validateTools(body.tools, ctx.webTools);
+  if (body.tools !== undefined) validateTools(body.tools, ctx.webTools, ctx.subAgents);
   if (body.toolConfig !== undefined) validateToolConfig(body.toolConfig);
   if (body.safetySettings !== undefined) validateSafetySettings(body.safetySettings);
   const maxOutputTokens = validateGenerationConfig(body.generationConfig, ctx);
