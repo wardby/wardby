@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { shippedCatalog } from "../providers/llm/catalog.js";
+import { geminiMcpToolName } from "../coding/gemini-mcp-names.js";
 import { entryOf } from "../providers/llm/catalog-types.js";
 import { GEMINI_CLI_ENTRY, GEMINI_CLI_VERSION, GEMINI_HELPER_ALIASES } from "./cli.js";
 import {
@@ -390,12 +391,16 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker image against the cod
     expect(declared(main)).not.toContain("invoke_agent");
   }, 300_000);
 
-  it("MCP: the wardby_mcp server gets the run's token by reference; its tools are declared", async () => {
-    const stack = await startStack({ model: STUDIO, mcp: true, fakeModel: happy("run_compat") });
+  it("MCP: the wardby_mcp server gets the run's token by reference; its tools are declared under wardby's name function", async () => {
+    const long = "github__list_pull_request_review_comments_for_repository_and_branch";
+    const stack = await startStack({ model: STUDIO, mcp: true, mcpTools: [long], fakeModel: happy("run_compat") });
     stacks.push(stack);
     await runWorker({ input: taskInput(STUDIO), workspace: await workspace(), env: workerEnv(stack) });
     expect(stack.mcpObserved.some((o) => o.method === "tools/list" && o.authorizationIsPlaceholderBearer)).toBe(true);
-    expect(declared(stack.requests.find((r) => r.kind === "main")!)).toContain("mcp_wardby_mcp_echo");
+    const names = declared(stack.requests.find((r) => r.kind === "main")!);
+    expect(names).toContain(geminiMcpToolName("wardby_mcp", "echo"));
+    expect(names).toContain(geminiMcpToolName("wardby_mcp", long));
+    expect(geminiMcpToolName("wardby_mcp", long)).toHaveLength(63);
   }, 300_000);
 
   it("with the tunnel on, model calls never go through it, and the planted remote agent connects nowhere", async () => {

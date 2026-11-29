@@ -122,6 +122,8 @@ export async function startStack(options: {
   /** The session's sub-agents setting; true matches the worker's default with WARDBY_SUB_AGENTS unset. */
   subAgents?: boolean;
   mcp?: boolean;
+  /** Extra read-only tool names the MCP stub lists besides echo. */
+  mcpTools?: string[];
   tunnel?: boolean;
   direct?: boolean;
 }): Promise<Stack> {
@@ -166,7 +168,22 @@ export async function startStack(options: {
     },
   });
   const mcpToken = options.mcp ? "rmt_FAKEmcpTOKEN0123456789abcdefABCD" : undefined;
-  const mcp = mcpToken ? await startRecordingMcpServer(mcpToken) : undefined;
+  const mcp = mcpToken
+    ? await startRecordingMcpServer(mcpToken, [
+        {
+          name: "echo",
+          description: "Echo the text back.",
+          inputSchema: { type: "object" },
+          annotations: { readOnlyHint: true },
+        },
+        ...(options.mcpTools ?? []).map((name) => ({
+          name,
+          description: `Tool ${name}.`,
+          inputSchema: { type: "object" },
+          annotations: { readOnlyHint: true },
+        })),
+      ])
+    : undefined;
   const headerNames: string[][] = [];
   const paths: string[] = [];
   const front = createServer((req: IncomingMessage, res: ServerResponse) => {

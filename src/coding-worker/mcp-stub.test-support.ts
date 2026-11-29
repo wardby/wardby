@@ -14,16 +14,24 @@ export interface McpStubObservation {
   tokenHeaderIsPlaceholder: boolean;
 }
 
-const ECHO_TOOL = {
+export interface McpStubTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations?: Record<string, unknown>;
+}
+
+const ECHO_TOOL: McpStubTool = {
   name: "echo",
   description: "Echo the text back.",
   inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
   annotations: { readOnlyHint: true },
 };
 
-/** A streamable-HTTP MCP server on 127.0.0.1:0 that answers every POST (any auth) with one read-only `echo` tool. */
+/** A streamable-HTTP MCP server on 127.0.0.1:0 that answers every POST (any auth) with `tools` (default: one read-only `echo`). */
 export async function startRecordingMcpServer(
   placeholder: string,
+  tools: readonly McpStubTool[] = [ECHO_TOOL],
 ): Promise<{ url: string; observed: McpStubObservation[]; close(): Promise<void> }> {
   const observed: McpStubObservation[] = [];
   const record = (request: IncomingMessage, method: string): void => {
@@ -61,7 +69,7 @@ export async function startRecordingMcpServer(
       message.method === "initialize"
         ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "stub", version: "1" } }
         : message.method === "tools/list"
-          ? { tools: [ECHO_TOOL] }
+          ? { tools }
           : message.method === "tools/call"
             ? { content: [{ type: "text", text: `ECHO:${message.params?.arguments?.text ?? ""}` }] }
             : undefined;
