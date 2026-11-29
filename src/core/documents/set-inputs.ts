@@ -2,7 +2,7 @@
  * A set's inputs: the Wardby documents its documents link to by page path (/d/<id>, LINK_NOTE), worked out from
  * their current versions each time they are asked for, so they are never a stored relationship and never stale.
  * Markdown links outside code, and a design's board hrefs, both count; a full address of a Wardby page counts by its
- * path. Inputs are never members: they count toward no approval. Who may see one is the caller's check
+ * path. Inputs are never documents of the set, open or out of it (rejected): they count toward no approval. Who may see one is the caller's check
  * (documentAccess for a viewer, the set owner's reach for the router), never this file's.
  */
 import type { PrismaClient } from "#prisma";
@@ -41,7 +41,12 @@ export async function setInputIds(
 ): Promise<string[]> {
   const members = await db.document.findMany({
     where: { id: { in: [...memberIds] } },
-    select: { id: true, currentVersion: { select: { id: true, format: true, markdown: true } } },
+    select: {
+      id: true,
+      setId: true,
+      planSetId: true,
+      currentVersion: { select: { id: true, format: true, markdown: true } },
+    },
   });
   const byId = new Map(members.map((m) => [m.id, m]));
   const linked: string[] = [];
@@ -55,8 +60,18 @@ export async function setInputIds(
     }
   }
   if (linked.length === 0) return [];
+  // A document of the same set is never its input, even one out of it now (a rejected alternative): the rail lists
+  // it under Out of the set.
+  const setIds = new Set(members.flatMap((m) => [m.setId, m.planSetId]).filter((s): s is string => s !== null));
   const existing = new Set(
-    (await db.document.findMany({ where: { id: { in: linked } }, select: { id: true } })).map((d) => d.id),
+    (
+      await db.document.findMany({
+        where: { id: { in: linked } },
+        select: { id: true, setId: true, planSetId: true },
+      })
+    )
+      .filter((d) => !(d.setId && setIds.has(d.setId)) && !(d.planSetId && setIds.has(d.planSetId)))
+      .map((d) => d.id),
   );
   return linked.filter((id) => existing.has(id)).slice(0, SET_INPUTS_MAX);
 }

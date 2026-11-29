@@ -296,6 +296,34 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     }
   });
 
+  it("a set's own rejected alternative is never one of its inputs, though its documents still link it", async () => {
+    install();
+    const setId = await nativeSet(`Rejected ${s}`);
+    const brief = await doc({ title: "Brief" });
+    const a = await doc({ setId, option: "concept-a", title: "A" });
+    const b = await doc({ setId, option: "concept-b", title: "B" });
+    const page = (
+      await createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: "Concept page",
+        markdown: `# Concepts\n\n[Brief](/d/${brief}), [A](/d/${a}), [B](/d/${b}).`,
+        agentId: writer,
+        setId,
+      })
+    ).id;
+    await submit(a);
+    await submit(b);
+    await settle();
+    await chooseOption(db, cipher, { documentId: b, viewer: as(ann), versionNumber: 1, reject: [a] });
+    await settle();
+    calls = [];
+    await submit(page);
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].task).toContain(`Inputs (what the work was based on): ${brief} (Brief, draft).`);
+    expect(calls[0].task.split("\n").find((l) => l.startsWith("Inputs"))).not.toContain(a);
+  });
+
   it("a set's revision after requested changes starts a new round: it routes once, however many members come back", async () => {
     install();
     const setId = await nativeSet(`Rounds ${s}`);

@@ -87,7 +87,8 @@ URL, and the version is saved anyway.
 page path (in Markdown, or a design board's `href`) are its inputs: what the
 work was based on. The set's rail lists them under **Inputs** with their review
 state, only those the viewer can read (none for a share-link guest), at most 20.
-They count toward no approval. A review router's task lists them too, and the
+They count toward no approval, and a document of the set is never one, even
+once rejected (it stays under **Out of the set**). A review router's task lists them too, and the
 router and the agents it starts may read them, only when the set's owner can
 read them. Inputs come from each document's current version and are never
 stored; they refresh with the rail. An input opened from the rail, or from a

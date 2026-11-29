@@ -15,6 +15,7 @@ import * as Y from "yjs";
 import { BOARD_ROOT, boardMaps, htmlOf } from "../core/documents/boards/live/model.js";
 import { buildBoard } from "./live/design.test-support.js";
 import { loadVersionFiles } from "../core/documents/files.js";
+import { publishVersion } from "../core/documents/service.js";
 import { attachSecret, createSecret } from "../core/secrets.js";
 import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
 
@@ -148,6 +149,49 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => h1Text(b), { timeout: 10_000 }).not.toContain("ANN-UNDO");
       expect(await para(b).textContent()).toContain("BO-PARA");
       expect([...a.errors, ...b.errors]).toEqual([]);
+    }, 120_000);
+
+    it("opening a design, visiting and playing every board, and taking in a version with no edit saves nothing", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      const versions = () =>
+        server.db.documentVersion.findMany({
+          where: { documentId },
+          orderBy: { number: "asc" },
+          select: { via: true },
+        });
+      const first = (await versions()).map((v) => v.via);
+      const a = await open(cookie, documentId);
+      await expect.poll(() => a.locator(".save .save-text").textContent(), { timeout: 10_000 }).toBe("Live");
+      // Every board is built by this page (the editor prints it in its own form), then played.
+      for (const name of ["Menu", "About", "Visit", "Home"]) {
+        await a.locator(".boards .pick", { hasText: name }).first().click();
+        await expect
+          .poll(() => a.frameLocator(CANVAS).locator("body *").count(), { timeout: 10_000 })
+          .toBeGreaterThan(0);
+        await a.waitForTimeout(400);
+      }
+      await a.locator('button[data-action="play"]').click();
+      for (const id of ["home", "menu", "about", "visit"]) {
+        await a.evaluate((board) => {
+          (globalThis as unknown as { location: { hash: string } }).location.hash = `#board-${board}`;
+        }, id);
+        await a.waitForTimeout(300);
+      }
+      await a.keyboard.press("Escape");
+      // The server's checkpoints run 300 ms after a change here: well past them, still the one version.
+      await a.waitForTimeout(2500);
+      expect((await versions()).map((v) => v.via)).toEqual(first);
+      // An agent's version while the page is open: merged into the page, and the page's echo of it is no edit.
+      const latest = await server.db.documentVersion.findFirstOrThrow({
+        where: { documentId },
+        orderBy: { number: "desc" },
+      });
+      const next = { ...(await loadVersionFiles(server.db, latest.id)) };
+      next["boards/about.html"] = next["boards/about.html"].replace("</h1>", " today</h1>");
+      await publishVersion(server.db, TEST_CIPHER, { documentId, files: next, via: "agent", expectedNumber: 1 });
+      await a.waitForTimeout(2500);
+      expect((await versions()).map((v) => v.via)).toEqual([...first, "agent"]);
+      expect(a.errors).toEqual([]);
     }, 120_000);
 
     it("another board is built by whoever opens it first and read by the others", async () => {

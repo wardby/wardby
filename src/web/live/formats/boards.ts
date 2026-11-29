@@ -14,6 +14,7 @@ import { JSDOM, VirtualConsole, type DomElement } from "jsdom";
 import * as Y from "yjs";
 import { checkCss } from "../../../core/documents/boards/css-check.js";
 import { BOARD_MAX_BYTES, normalizeDesign, parseManifest } from "../../../core/documents/boards/format.js";
+import { sameDesign } from "../../../core/documents/boards/same-design.js";
 import { sanitizeFragment } from "../../../core/documents/boards/sanitize.js";
 import { boardMaps, manifestOf, orderedPairs, R, type BoardMaps } from "../../../core/documents/boards/live/model.js";
 import {
@@ -298,7 +299,10 @@ export function boardsFormat(
       // form too, or every checkpoint would see a difference (<br/> against <br>) and save again with no edit.
       const normal = normalizeDesign(files).files;
       const text = filesText(normal);
-      return text === since ? null : { content: { files: normal }, text };
+      // The editor printing a board in its own form (generated ids, a copy of the base CSS, reordered declarations)
+      // is no edit: opening or playing a design, or taking in a merged version, saves nothing.
+      if (text === since || sameDesign(before, normal)) return null;
+      return { content: { files: normal }, text };
     },
 
     /**
