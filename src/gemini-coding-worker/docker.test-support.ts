@@ -359,7 +359,14 @@ export async function runWorker(options: {
   workspace: string;
   env: Record<string, string>;
   extraArgs?: string[];
-}): Promise<{ exitCode: number; stdout: string; stderr: string; result?: CodingWorkerOutput }> {
+}): Promise<{
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  result?: CodingWorkerOutput;
+  /** The host folder mounted as /run/wardby/output (result.json, session.jsonl). */
+  outputDir: string;
+}> {
   const io = await mkdtemp(join(tmpdir(), "wardby-gemini-io-"));
   await mkdir(join(io, "input"));
   await mkdir(join(io, "output"));
@@ -396,5 +403,11 @@ export async function runWorker(options: {
   );
   const { exitCode, stdout, stderr } = run;
   const raw = await readFile(join(io, "output", "result.json"), "utf8").catch(() => undefined);
-  return { exitCode, stdout, stderr, ...(raw ? { result: parseCodingWorkerOutputJson(raw) } : {}) };
+  return {
+    exitCode,
+    stdout,
+    stderr,
+    outputDir: join(io, "output"),
+    ...(raw ? { result: parseCodingWorkerOutputJson(raw) } : {}),
+  };
 }

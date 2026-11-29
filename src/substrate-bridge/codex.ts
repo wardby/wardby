@@ -143,6 +143,11 @@ export interface CodexOptions {
    */
   capabilityHeader?: "x-api-key" | "x-goog-api-key";
   /**
+   * Where the worker leaves its session transcript (Gemini CLI: /run/wardby/output/session.jsonl). Uploaded
+   * after the worker exits, before the result, as the agent bridge does; absent (Codex) uploads none.
+   */
+  transcriptPath?: string;
+  /**
    * The worker reads run settings (the Gemini CLI's): the setup must carry commandTimeoutMs, and the
    * worker gets runSettingsWorkerEnv from the input answer's flags and that timeout. Without it (Codex)
    * the worker gets no run-settings variable.
@@ -465,14 +470,15 @@ export async function run(options: CodexOptions): Promise<CodexHandle> {
   );
   log("substrate_bridge_worker_started", { runToken: token });
 
-  // 7. Its result once it exited (or the diagnostics tail and the exit report). No transcript: Codex
-  // runs have no session resume.
+  // 7. Its transcript (Gemini CLI, when the worker wrote one; Codex runs have no session resume), then its
+  // result once it exited (or the diagnostics tail and the exit report).
   const supervised = superviseWorker(worker, {
     base,
     round: 1,
     token,
     headers,
     resultPath,
+    ...(options.transcriptPath ? { transcriptPath: options.transcriptPath } : {}),
     planFilesPath,
     tail: diagnostics,
     policy,
@@ -546,7 +552,7 @@ export async function run(options: CodexOptions): Promise<CodexHandle> {
 /** A single-actor bridge's main (Codex here, the Gemini CLI in gemini.ts), with that worker's options. */
 export async function runSingleActorMain(
   env: NodeJS.ProcessEnv,
-  options: Pick<CodexOptions, "workerEntry" | "capabilityHeader" | "runSettings"> = {},
+  options: Pick<CodexOptions, "workerEntry" | "capabilityHeader" | "runSettings" | "transcriptPath"> = {},
 ): Promise<void> {
   let handle: CodexHandle;
   try {

@@ -3,16 +3,19 @@
 // model; no spend), where 0.70.0 keeps a headless session and how a later `gemini` resumes it: the facts
 // session transcripts and `wardby resume` rely on (spec §5). GEMINI_RECORD=1 writes the fixtures the
 // transcript code's unit tests read. Run with npm run test:gemini-docker after npm run gemini:images:local.
-import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parseTranscriptFile } from "../coding/transcript/format.js";
+import { sanitizeGeminiTranscript } from "../coding/transcript/gemini-cli.js";
 import { GEMINI_CLI_ENTRY, GEMINI_CLI_VERSION } from "./cli.js";
 import {
   call,
   finalJson,
   GEMINI_DOCKER_ENABLED,
   runInImage,
+  runWorker,
   sseReply,
   startStack,
   taskInput,
@@ -163,4 +166,22 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI 0.70.0 session store (pinned
       );
     }
   }, 600_000);
+
+  it("a run with session resume leaves a redacted transcript the recorder takes", async () => {
+    const stack = await startStack({ model: STUDIO, fakeModel: fake });
+    stacks.push(stack);
+    const ws = await mkdtemp(join(tmpdir(), "wardby-gemini-ws-"));
+    const run = await runWorker({
+      input: taskInput(STUDIO, { runId: RUN, headRef: `wardby/run-${RUN}`, sessionResume: true }),
+      workspace: ws,
+      env: { WARDBY_PROXY_URL: stack.proxyUrl, WARDBY_RUN_CAPABILITY: stack.capability },
+    });
+    expect(run.result?.outcome, run.stderr).toBe("changes_ready");
+    const text = await readFile(join(run.outputDir, "session.jsonl"), "utf8");
+    expect(text).not.toContain(stack.capability);
+    const file = parseTranscriptFile(text)!;
+    expect(file.header).toMatchObject({ provider: "gemini-cli", status: "ok", agentVersion: GEMINI_CLI_VERSION });
+    expect(file.body).toContain(MARK);
+    expect(sanitizeGeminiTranscript(file.body, file.header.sessionId)).not.toBeNull();
+  }, 300_000);
 });

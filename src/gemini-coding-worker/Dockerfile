@@ -60,6 +60,9 @@ COPY --from=build /build/dist/coding/registry ./coding/registry
 COPY --from=build /build/dist/coding/tunnel-env.js ./coding/tunnel-env.js
 COPY --from=build /build/dist/coding/tunnel-token.js ./coding/tunnel-token.js
 COPY --from=build /build/dist/coding/collect-exclude.js ./coding/collect-exclude.js
+COPY --from=build /build/dist/coding/transcript/format.js ./coding/transcript/format.js
+COPY --from=build /build/dist/coding/transcript/gemini-cli.js ./coding/transcript/gemini-cli.js
+COPY --from=build /build/dist/coding/transcript/redact-json.js ./coding/transcript/redact-json.js
 # The package-manager shims, wardby-packages and the uv shim: the Codex driver image's lines, verbatim.
 COPY src/coding-worker/npm-shim.mjs ./bin/npm-shim.mjs
 RUN chmod 0755 /opt/wardby/bin/npm-shim.mjs \
@@ -95,7 +98,7 @@ RUN chown -R root:root /etc/gemini-cli \
 # Fail the build, not every run: every module the entry point imports loads, the baked settings pass
 # the driver's own check, and the installed CLI is the pinned one.
 # The two lists cover every module main.js reaches (image-policy.test.ts).
-RUN node --input-type=module -e 'await Promise.all(["agent-state", "cli", "context-files", "driver", "environment", "failure", "include-dirs", "leftovers", "output", "process", "settings", "stream", "system-check"].map((name) => import(`/opt/wardby/gemini-coding-worker/${name}.js`))); const m = await import("/opt/wardby/gemini-coding-worker/system-check.js"); await m.verifyGeminiSystemSettings();' \
+RUN node --input-type=module -e 'await Promise.all(["agent-state", "cli", "context-files", "driver", "environment", "failure", "include-dirs", "leftovers", "output", "process", "settings", "stream", "system-check", "transcript"].map((name) => import(`/opt/wardby/gemini-coding-worker/${name}.js`))); const m = await import("/opt/wardby/gemini-coding-worker/system-check.js"); await m.verifyGeminiSystemSettings();' \
     && node --input-type=module -e 'await Promise.all(["artifact", "credentials", "debug-trace", "errors", "mcp-config", "output-schema", "plan-output", "run-frame", "security-instructions", "task-note"].map((name) => import(`/opt/wardby/coding-worker/${name}.js`))); const m = await import("/opt/wardby/coding-worker/run-frame.js"); if (typeof m.prepareWorkerRun !== "function") process.exit(1)' \
     && node --input-type=module -e 'const m = await import("/opt/wardby/coding-worker/dependency-cache.mjs"); if (typeof m.prepareDependencies !== "function") process.exit(1)' \
     && node --input-type=module -e 'const m = await import("/opt/wardby/coding-worker/result-bundle.mjs"); if (typeof m.createResultBundle !== "function" || !(await m.gitAvailable())) process.exit(1)' \

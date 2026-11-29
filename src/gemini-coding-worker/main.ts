@@ -5,10 +5,14 @@ import { readWorkerCredentials } from "../coding-worker/credentials.js";
 import { describeError, workerTracerFor, type DebugTracer } from "../coding-worker/debug-trace.js";
 import { safeOutputIssues, safeWorkerErrorCode } from "../coding-worker/errors.js";
 import { readMcpConfig } from "../coding-worker/mcp-config.js";
+import { WORKER_HOME } from "../coding-worker/run-frame.js";
 import { collectPlanFolder } from "../coding-worker/plan-folder.mjs";
 import { capturePlanFiles, finishRun } from "../coding-worker/plan-output.js";
+import { deriveRegistryToken } from "../coding/registry/token.js";
+import { deriveTunnelToken } from "../coding/tunnel-token.js";
 import { runGeminiCodingWorker } from "./driver.js";
 import { readGeminiRunSettings } from "./settings.js";
+import { TRANSCRIPT_OUTPUT_PATH, writeGeminiTranscript } from "./transcript.js";
 
 const INPUT_PATH = "/run/wardby/input/input.json";
 const OUTPUT_PATH = "/run/wardby/output/result.json";
@@ -29,6 +33,9 @@ let stage: "input" | "execution" | "output" = "input";
 // Only for a run the operator asked to trace; see debug-trace.ts. Pod log only.
 let trace: DebugTracer | undefined;
 let input: CodingTaskInput | undefined;
+// Session resume: the CLI session's id (its init event) and every secret the CLI's shells could have seen.
+let sessionId: string | undefined;
+let runSecrets: string[] = [];
 const writeResult = async (): Promise<void> => {
   try {
     input = await readCodingInput(INPUT_PATH);
@@ -42,6 +49,12 @@ const writeResult = async (): Promise<void> => {
     const mcp = readMcpConfig();
     // WARDBY_SUB_AGENTS, WARDBY_WEB_TOOLS, WARDBY_COMMAND_TIMEOUT_MS (decision 11); invalid fails the run.
     const runSettings = readGeminiRunSettings(process.env);
+    runSecrets = [
+      capability,
+      registryToken ?? deriveRegistryToken(capability),
+      deriveTunnelToken(capability),
+      ...(mcp ? [mcp.token] : []),
+    ];
     trace = workerTracerFor(input, credentials, mcp?.token, (line) => process.stdout.write(line));
     const output = await runGeminiCodingWorker({
       input,
@@ -55,6 +68,9 @@ const writeResult = async (): Promise<void> => {
       ...(registryToken ? { registryToken } : {}),
       ...(capabilityHeader ? { capabilityHeader } : {}),
       signal: controller.signal,
+      onSessionId: (id) => {
+        sessionId = id;
+      },
       onProgress: (event) => process.stdout.write(`${JSON.stringify(event)}\n`),
       trace,
     });
@@ -74,10 +90,29 @@ const writeResult = async (): Promise<void> => {
   }
 };
 
+// Session resume: after the result (or failure) is written, before the plan files, so a capture problem
+// never changes the run's outcome or exit code. Not on cancellation: the container is being stopped.
+// Never logged beyond a fixed warning code; the file is redacted by exact value (transcript.ts).
+const captureTranscript = async (): Promise<void> => {
+  if (!input?.sessionResume || !sessionId || controller.signal.aborted) return;
+  await writeGeminiTranscript({
+    home: WORKER_HOME,
+    workspace: WORKSPACE_PATH,
+    sessionId,
+    outputPath: TRANSCRIPT_OUTPUT_PATH,
+    secrets: runSecrets,
+  }).catch(() => {
+    process.stderr.write(`${JSON.stringify({ warning: "transcript_capture_failed" })}\n`);
+  });
+};
+
 // Plan files: after the result (or failure), so a capture problem never changes the run's outcome.
 // Not on cancellation. Never logged: only a fixed warning code.
 await finishRun({
-  writeResult,
+  writeResult: async () => {
+    await writeResult();
+    await captureTranscript();
+  },
   capture: () =>
     capturePlanFiles({
       input,

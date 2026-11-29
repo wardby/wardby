@@ -108,6 +108,18 @@ const settingsOf = async (o: GeminiRunOptions) =>
   };
 
 describe("runGeminiCodingWorker", () => {
+  it("hands over the session id from the CLI's init event, even when the run then fails", async () => {
+    const ids: string[] = [];
+    const o = await options({ spawnCli: fakeCli("success-tools").spawnCli, onSessionId: (id) => ids.push(id) });
+    await runGeminiCodingWorker(o);
+    expect(ids).toEqual(["b7ad2366-2147-4bbd-a9f4-f960dd406acb"]);
+    const failed: string[] = [];
+    await runGeminiCodingWorker(
+      await options({ spawnCli: fakeCli("e500").spawnCli, onSessionId: (id) => failed.push(id) }),
+    ).catch(() => undefined);
+    expect(failed).toEqual(["db0c4fb9-363c-4aeb-8b01-adbcdab59b82"]);
+  });
+
   it("runs the pinned command line, writes the user settings, and returns the answer", async () => {
     const cli = fakeCli("success-tools");
     const onProgress = vi.fn();

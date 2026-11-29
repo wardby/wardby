@@ -114,4 +114,14 @@ describe("GeminiStreamReader on recorded CLI output", () => {
       "other",
     ]);
   });
+
+  it("keeps the init event's session id (a UUID only) and says it once", () => {
+    const seen: string[] = [];
+    const reader = new GeminiStreamReader("run_s", undefined, undefined, (id) => seen.push(id));
+    reader.line(JSON.stringify({ type: "init", session_id: "not-a-uuid" }));
+    reader.line(JSON.stringify({ type: "init", session_id: "b7ad2366-2147-4bbd-a9f4-f960dd406acb" }));
+    reader.line(JSON.stringify({ type: "init", session_id: "00000000-0000-4000-8000-000000000001" }));
+    expect(reader.sessionId).toBe("b7ad2366-2147-4bbd-a9f4-f960dd406acb");
+    expect(seen).toEqual(["b7ad2366-2147-4bbd-a9f4-f960dd406acb"]);
+  });
 });

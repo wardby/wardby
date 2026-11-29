@@ -15,4 +15,5 @@ await runSingleActorMain(process.env, {
   workerEntry: GEMINI_WORKER_ENTRY,
   capabilityHeader: "x-goog-api-key",
   runSettings: true,
+  transcriptPath: "/run/wardby/output/session.jsonl",
 });

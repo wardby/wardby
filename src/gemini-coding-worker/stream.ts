@@ -32,6 +32,8 @@ export function geminiError(value: unknown): GeminiResult["error"] | undefined {
   };
 }
 
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Reads `--output-format stream-json` (one JSON event per line: init, message, tool_use,
  * tool_result, result). Only fixed progress fields leave the worker; the final answer is the
@@ -43,12 +45,19 @@ export class GeminiStreamReader {
   private speaking = false;
   private readonly kinds = new Map<string, string>();
   private last?: GeminiResult;
+  private session?: string;
 
   constructor(
     private readonly runId: string,
     private readonly onProgress?: (event: WorkerProgressEvent) => void,
     private readonly trace?: Pick<DebugTracer, "record">,
+    private readonly onSessionId?: (id: string) => void,
   ) {}
+
+  /** The CLI session's id from its init event (a UUID only), for the run's transcript. */
+  get sessionId(): string | undefined {
+    return this.session;
+  }
 
   /** The last `result` event, once the CLI wrote one. */
   get result(): GeminiResult | undefined {
@@ -70,6 +79,10 @@ export class GeminiStreamReader {
     this.trace?.record("event", event);
     switch (event.type) {
       case "init":
+        if (this.session === undefined && typeof event.session_id === "string" && SESSION_ID.test(event.session_id)) {
+          this.session = event.session_id;
+          this.onSessionId?.(event.session_id);
+        }
         this.onProgress?.({ schemaVersion: 1, runId: this.runId, type: "turn_started" });
         return;
       case "message":

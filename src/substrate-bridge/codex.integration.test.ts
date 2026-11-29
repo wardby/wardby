@@ -541,6 +541,48 @@ describe("Codex bridge, end to end without Substrate", () => {
     expect(posted("plan-files")[0].body.toString()).toBe('{"schemaVersion":1}');
   });
 
+  it("uploads the worker's session transcript before the result when it is given a transcript path", async () => {
+    await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+    const transcriptPath = join(dir, "out", "session.jsonl");
+    handle = await start(
+      () => ({
+        exited: (async () => {
+          await writeFile(transcriptPath, '{"type":"wardby-transcript"}\n');
+          await writeFile(resultPath(), JSON.stringify({ summary: "done" }));
+          return 0;
+        })(),
+      }),
+      undefined,
+      {},
+      false,
+      { transcriptPath },
+    );
+    expect(await handle.collected).toBe("ok");
+    expect(order()).toEqual([
+      "GET tool-setup",
+      "GET seed",
+      "GET input",
+      "POST transcript",
+      "POST result",
+      "POST workspace",
+    ]);
+    expect(posted("transcript")[0].body.toString()).toBe('{"type":"wardby-transcript"}\n');
+  });
+
+  it("uploads no transcript without a transcript path (Codex), even if a file is there", async () => {
+    await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
+    handle = await start(() => ({
+      exited: (async () => {
+        await mkdir(join(dir, "out"), { recursive: true });
+        await writeFile(join(dir, "out", "session.jsonl"), "{}\n");
+        await writeFile(resultPath(), JSON.stringify({ summary: "done" }));
+        return 0;
+      })(),
+    }));
+    expect(await handle.collected).toBe("ok");
+    expect(order()).not.toContain("POST transcript");
+  });
+
   it("names protocol 1 on every request", async () => {
     await stage(singleActorSetup(spec, FAKE_CAP, { collectResultBundle: false }));
     handle = await start(() => ({

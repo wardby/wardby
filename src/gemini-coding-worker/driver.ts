@@ -51,6 +51,8 @@ export interface GeminiRunOptions extends RunFrameOptions {
    * the gateway replaces on the wire.
    */
   capabilityHeader?: "x-goog-api-key";
+  /** Session resume: told the CLI session's id once its init event arrives (the repair turn resumes the same session). */
+  onSessionId?: (sessionId: string) => void;
   /** Tests only. */
   spawnCli?: GeminiCliSpawner;
   /** Tests only: where the system settings are and who must own them. */
@@ -263,7 +265,7 @@ export async function runGeminiCodingWorker(options: GeminiRunOptions): Promise<
 
   // The agent's turn.
   await prepareTurn();
-  const reader = new GeminiStreamReader(options.input.runId, options.onProgress, options.trace);
+  const reader = new GeminiStreamReader(options.input.runId, options.onProgress, options.trace, options.onSessionId);
   const firstDone = await cli(
     [...geminiBaseArgs(model.googleModel), "-p", prompt, "--output-format", "stream-json"],
     (line) => reader.line(line),
