@@ -76,19 +76,20 @@ export function gatedOsvFetch(
     for (let attempt = 0; ; attempt += 1) {
       const last = attempt >= retryDelaysMs.length;
       await acquire();
-      let response: Response;
-      try {
-        response = await fetch(url, init);
-      } catch (error) {
-        if (last || init.signal?.aborted) throw error;
-        await pause(retryDelaysMs[attempt]!, init.signal ?? undefined);
-        continue;
-      } finally {
-        release();
+      // The slot is held for the request alone, never through a retry's wait.
+      const outcome = await fetch(url, init).then(
+        (response) => ({ response }),
+        (error: unknown) => ({ error }),
+      );
+      release();
+      if ("error" in outcome) {
+        if (last || init.signal?.aborted) throw outcome.error;
+      } else {
+        const { response } = outcome;
+        if (last || (response.status !== 429 && response.status < 500)) return response;
+        await response.body?.cancel().catch(() => undefined);
       }
-      if (last || (response.status !== 429 && response.status < 500)) return response;
-      await response.body?.cancel().catch(() => undefined);
-      await pause(retryDelaysMs[attempt]!, init.signal ?? undefined);
+      await pause(retryDelaysMs[attempt], init.signal ?? undefined);
     }
   };
 }

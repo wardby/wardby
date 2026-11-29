@@ -724,6 +724,22 @@ describe("gatedOsvFetch", () => {
     expect(peak).toBe(3);
   });
 
+  it("frees its slot while a failed request waits to retry", async () => {
+    let calls = 0;
+    const fetch = vi.fn(async (url: string) => {
+      calls += 1;
+      return url.endsWith("slow") && calls === 1 ? new Response("", { status: 503 }) : Response.json({});
+    });
+    const gated = gatedOsvFetch(fetch, { maxConcurrent: 1, retryDelaysMs: [200] });
+    const slow = gated("https://api.osv.dev/slow");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const started = Date.now();
+    await gated("https://api.osv.dev/fast");
+    // The fast request ran during the slow one's 200 ms wait, not after it.
+    expect(Date.now() - started).toBeLessThan(150);
+    await slow;
+  });
+
   it("does not retry once the caller has aborted", async () => {
     const controller = new AbortController();
     const fetch = vi.fn(async () => {
