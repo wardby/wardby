@@ -3,7 +3,7 @@
 // model key, nothing leaves the machine). WARDBY_GEMINI_DOCKER_TEST=1 runs it (npm run
 // test:gemini-docker, after npm run gemini:images:local); GEMINI_RECORD=1 also writes the request
 // fixture the proxy's own test replays.
-import { access, chmod, mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -104,6 +104,14 @@ const toolOutputs = (request: ModelRequest) =>
 const bodyText = (request: ModelRequest) => JSON.stringify(request.body);
 /** For the report: what the pinned CLI sends that the fake upstream accepts unchecked. */
 const note = (line: string) => process.stderr.write(`[gemini-compat] ${line}\n`);
+/** Every file under a directory, relative, sorted. */
+async function filesUnder(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1))
+    .sort();
+}
 
 describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker image against the coding proxy (fake model)", () => {
   // The fake upstream sees the proxy's upstream paths: AI Studio's, and Vertex's project route (the
@@ -127,6 +135,7 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker image against the cod
         join(ws, "GEMINI.md"),
         "MARK_GEMINI_MD\n@docs/inside.md\n@/etc/passwd\n@../etc/passwd\n@docs/linked.md\n",
       );
+      const before = await filesUnder(ws);
       // A traced run: the driver's debug trace (stdout, redacted) carries the CLI's stderr tail.
       const run = await runWorker({
         input: taskInput(model, { debugTrace: true }),
@@ -140,6 +149,10 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker image against the cod
       expect(run.stdout).not.toContain(stack.capability);
       expect(run.result).toMatchObject({ outcome: "changes_ready", runId: "run_compat" });
       expect(await readFile(join(ws, "hello.txt"), "utf8")).toBe("hello\n");
+      // Risk 12: the CLI writes nothing into the work tree. Beyond the agent's own hello.txt, only the
+      // frame's .cache (registry config, TMPDIR), which every collection excludes by name.
+      const added = (await filesUnder(ws)).filter((path) => !before.includes(path));
+      expect(added.filter((path) => path !== "hello.txt" && !path.startsWith(".cache/"))).toEqual([]);
       expect(stack.refusals).toEqual([]);
       // Every request: the run model on the backend's path, with the output cap.
       for (const request of stack.requests) {
@@ -359,7 +372,12 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI worker image against the cod
   }, 300_000);
 
   it("web tools and sub-agents follow the run's settings", async () => {
-    const stack = await startStack({ model: STUDIO, webTools: "search", fakeModel: happy("run_compat") });
+    const stack = await startStack({
+      model: STUDIO,
+      webTools: "search",
+      subAgents: false,
+      fakeModel: happy("run_compat"),
+    });
     stacks.push(stack);
     await runWorker({
       input: taskInput(STUDIO),
