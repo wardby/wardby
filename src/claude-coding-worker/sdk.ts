@@ -99,7 +99,8 @@ export function workflowGuard(workflow: {
 /**
  * The PreToolUse guard on Claude Code's Agent tool, on a run with sub-agents on. It keeps the
  * description, prompt and sub-agent type, and runs the sub-agent in the foreground. It drops `model`
- * (the run's model is the only one the coding proxy allows; CLAUDE_CODE_SUBAGENT_MODEL pins it),
+ * (the run's model is the only one the coding proxy allows; CLAUDE_CODE_SUBAGENT_MODEL with
+ * CLAUDE_CODE_SUBAGENT_MODEL_FORCE pins it, over a built-in agent's own model too),
  * `isolation` (a git worktree changes the run's Git metadata; `remote` leaves the sandbox), and the
  * team/name/mode fields. In-process (an SDK hook), so repository settings can't remove it.
  */
@@ -206,8 +207,11 @@ export function buildClaudeSdkOptions(config: ClaudeQueryOptions): Record<string
     persistSession: config.persistSession,
     // Only on a warm Substrate follow-up round: continue the previous round's conversation.
     ...(config.resumeSessionId ? { resume: config.resumeSessionId } : {}),
-    // Sub-agents use the run's model: the coding proxy allows no other.
-    env: subAgents ? { ...config.environment, CLAUDE_CODE_SUBAGENT_MODEL: config.model } : config.environment,
+    // Sub-agents use the run's model: the coding proxy allows no other. FORCE makes it win over a
+    // built-in agent's own model too (statusline-setup asks for sonnet; Explore inherits, capped at opus).
+    env: subAgents
+      ? { ...config.environment, CLAUDE_CODE_SUBAGENT_MODEL: config.model, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1" }
+      : config.environment,
     // Only on a traced run; otherwise the SDK's default handling is unchanged.
     ...(config.stderr ? { stderr: config.stderr } : {}),
   };

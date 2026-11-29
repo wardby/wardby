@@ -267,6 +267,8 @@ describe("sub-agents (codingProfile.subAgents)", () => {
     expect(options.tools).toContain("Agent");
     expect(options.allowedTools).toContain("Agent");
     expect((options.env as Record<string, string>).CLAUDE_CODE_SUBAGENT_MODEL).toBe(config().model);
+    // FORCE makes the run model win over a built-in agent's own model (statusline-setup, Explore).
+    expect((options.env as Record<string, string>).CLAUDE_CODE_SUBAGENT_MODEL_FORCE).toBe("1");
     // The run's own environment is kept.
     expect((options.env as Record<string, string>).ANTHROPIC_API_KEY).toBe("private-run-capability");
     const hooks = (options.hooks as { PreToolUse: Array<{ matcher: string }> }).PreToolUse;
@@ -278,6 +280,7 @@ describe("sub-agents (codingProfile.subAgents)", () => {
     expect(options.tools).not.toContain("Agent");
     expect(options.allowedTools).not.toContain("Agent");
     expect((options.env as Record<string, string>).CLAUDE_CODE_SUBAGENT_MODEL).toBeUndefined();
+    expect((options.env as Record<string, string>).CLAUDE_CODE_SUBAGENT_MODEL_FORCE).toBeUndefined();
     expect(options.env).toEqual(config().environment);
     expect(options.hooks).toBeUndefined();
   });

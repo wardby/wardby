@@ -221,8 +221,17 @@ async function recordingFront(target: string) {
 /** One harness: the real proxy (fake upstream), the recording front, and the worker's own options. */
 async function harness(
   cleanup: Array<() => Promise<void>>,
-  settings: { sessionSubAgents: boolean; workerSubAgents: boolean; bare: boolean },
+  settings: {
+    sessionSubAgents: boolean;
+    workerSubAgents: boolean;
+    bare: boolean;
+    /** The sub-agent type the scripted model asks for at the top level (default general-purpose). */
+    subagentType?: string;
+    /** The run model (default MODEL). */
+    model?: string;
+  },
 ) {
+  const runModel = settings.model ?? MODEL;
   const forwarded: Array<{ body: Record<string, unknown> }> = [];
   const audit: ProxyAuditEvent[] = [];
   const proxy = new CodingProxy({
@@ -250,7 +259,7 @@ async function harness(
             ? sseToolUse(AGENT_CALL_ID, "Agent", {
                 description: "list tests",
                 prompt: SUBTASK,
-                subagent_type: "general-purpose",
+                subagent_type: settings.subagentType ?? "general-purpose",
                 ...DROPPED,
               })
             : finalAnswer()
@@ -271,7 +280,7 @@ async function harness(
     runId: RUN_ID,
     credentialRef: "anthropic/compatibility",
     protocol: "anthropic-messages",
-    allowedModels: [MODEL],
+    allowedModels: [runModel],
     deadlineAt: new Date(Date.now() + 120_000),
     budgetUsd: 10,
     subAgents: settings.sessionSubAgents,
@@ -302,7 +311,7 @@ async function harness(
   cleanup.push(async () => clearTimeout(timer));
   const options = buildClaudeSdkOptions({
     prompt: "List the tests with a sub-agent.",
-    model: MODEL,
+    model: runModel,
     budgetUsd: 1,
     maxTurns: 6,
     signal: abort.signal,
@@ -465,6 +474,33 @@ describe.skipIf(!loaded)("pinned Claude Code sub-agents through the coding proxy
       expect(toolNames(modelRequests[0].body!)).not.toContain("Agent");
       const final = messages.find((message) => message.type === "result") as { subtype?: string } | undefined;
       expect(final?.subtype).toBe("success");
+    },
+    120_000,
+  );
+
+  // The built-in agents carry their own model (statusline-setup: sonnet; Explore: inherit, capped at
+  // opus). CLAUDE_CODE_SUBAGENT_MODEL_FORCE makes the run model win over those definitions too.
+  // statusline-setup is unavailable in a worker run (its tools are denied), so the call comes back
+  // as a tool error and the main session carries on: no request may name any other model.
+  it.each([["statusline-setup"], ["Explore"]])(
+    "a %s sub-agent call never names a model other than the run model, none refused",
+    async (subagentType) => {
+      const model = "claude-haiku-4-5";
+      const { audit, modelRequests } = await harness(cleanup, {
+        sessionSubAgents: true,
+        workerSubAgents: true,
+        bare: false,
+        subagentType,
+        model,
+      });
+      expect(audit.filter((event) => event.type === "request.rejected")).toEqual([]);
+      expect(modelRequests.length).toBeGreaterThan(1);
+      expect(modelRequests.every((entry) => entry.status === 200)).toBe(true);
+      expect(new Set(modelRequests.map((entry) => entry.body?.model))).toEqual(new Set([model]));
+      if (subagentType === "Explore") {
+        // The sub-agent itself ran (its conversation starts with the guard-approved prompt).
+        expect(modelRequests.filter((entry) => conversation(entry.body!) === "sub").length).toBeGreaterThan(0);
+      }
     },
     120_000,
   );
