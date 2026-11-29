@@ -339,7 +339,11 @@ with npm 7 or later):
   repeated plan doesn't query again). Too new, or a HIGH/CRITICAL or
   malware advisory: `wardby_version_filtered`. If OSV can't be reached, the whole plan fails
   closed with `503 wardby_audit_unavailable` (unless
-  `REGISTRY_AUDIT_FAIL_OPEN` is set).
+  `REGISTRY_AUDIT_FAIL_OPEN` is set). Every OSV request the proxy makes, for
+  a plan or a single package, goes through one gate: at most 16 at once, and
+  a request that fails, times out or gets 429 or 5xx is tried twice more
+  (after about 250 ms, then 1 s) before the audit counts as unavailable, so
+  a large install's burst of lookups is not refused for one busy moment.
 - **Other sources.** An entry installed from git, a URL or a path is refused
   with `wardby_lockfile_entry_unsupported`; a bundled dependency is part of
   its parent's tarball and needs nothing.

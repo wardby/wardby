@@ -31,6 +31,67 @@ const OSV_BATCH_SIZE = 1000;
 const OSV_BATCH_MAX_PAGES = 20;
 /** Advisory details fetched at once. */
 const OSV_VULN_CONCURRENCY = 8;
+/** OSV requests in flight at once from one proxy, whatever asks for them (a large install asks for
+ *  many packages together); the rest wait their turn. */
+const OSV_MAX_CONCURRENT = 16;
+/** The waits before each retry of an OSV request that failed, timed out, or answered 429 or 5xx:
+ *  a burst OSV turned away is retried instead of failing the audit at once. */
+const OSV_RETRY_DELAYS_MS: readonly number[] = [250, 1_000];
+
+/**
+ * OSV requests through one gate: at most `maxConcurrent` at once, and a request that failed, timed
+ * out or got 429 or 5xx is tried again after each of `retryDelaysMs` (with up to 50% jitter, so a
+ * turned-away burst does not come back together). An abort from the caller is never retried.
+ */
+export function gatedOsvFetch(
+  fetch: UpstreamFetch,
+  { maxConcurrent = OSV_MAX_CONCURRENT, retryDelaysMs = OSV_RETRY_DELAYS_MS } = {},
+): UpstreamFetch {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  const acquire = async () => {
+    if (active >= maxConcurrent) await new Promise<void>((resolve) => waiting.push(resolve));
+    else active += 1;
+  };
+  // A released slot passes straight to the next waiter, so `active` only counts what holds one.
+  const release = () => {
+    const next = waiting.shift();
+    if (next) next();
+    else active -= 1;
+  };
+  const pause = (ms: number, signal?: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) return reject(signal.reason as Error);
+      const timer = setTimeout(resolve, ms * (1 + Math.random() * 0.5));
+      signal?.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          reject(signal.reason as Error);
+        },
+        { once: true },
+      );
+    });
+  return async (url, init = {}) => {
+    for (let attempt = 0; ; attempt += 1) {
+      const last = attempt >= retryDelaysMs.length;
+      await acquire();
+      let response: Response;
+      try {
+        response = await fetch(url, init);
+      } catch (error) {
+        if (last || init.signal?.aborted) throw error;
+        await pause(retryDelaysMs[attempt]!, init.signal ?? undefined);
+        continue;
+      } finally {
+        release();
+      }
+      if (last || (response.status !== 429 && response.status < 500)) return response;
+      await response.body?.cancel().catch(() => undefined);
+      await pause(retryDelaysMs[attempt]!, init.signal ?? undefined);
+    }
+  };
+}
 export const DEFAULT_VULN_CACHE_ENTRIES = 10_000;
 /** Exact versions whose querybatch results are cached. */
 export const DEFAULT_BATCH_CACHE_ENTRIES = 20_000;
@@ -321,6 +382,10 @@ export class OsvAudit {
       timeoutMs?: number;
       /** Largest OSV response read (default 64 MiB). */
       maxBytes?: number;
+      /** OSV requests at once (default 16). */
+      maxConcurrent?: number;
+      /** Waits before each retry of a failed OSV request (default 250 ms, then 1 s). */
+      retryDelaysMs?: readonly number[];
     },
   ) {
     this.now = options.now ?? Date.now;
@@ -328,10 +393,17 @@ export class OsvAudit {
     this.maxEntries = options.maxEntries ?? DEFAULT_AUDIT_CACHE_ENTRIES;
     // Every OSV request is bounded in time and size; any failure, including
     // these, makes the audit unavailable (fail closed unless configured open).
-    this.fetch = boundedMetadataFetch(options.fetch, {
-      timeoutMs: options.timeoutMs ?? DEFAULT_METADATA_TIMEOUT_MS,
-      maxBytes: options.maxBytes ?? DEFAULT_MAX_METADATA_BYTES,
-    });
+    // Each attempt is bounded on its own, then gated and retried (gatedOsvFetch).
+    this.fetch = gatedOsvFetch(
+      boundedMetadataFetch(options.fetch, {
+        timeoutMs: options.timeoutMs ?? DEFAULT_METADATA_TIMEOUT_MS,
+        maxBytes: options.maxBytes ?? DEFAULT_MAX_METADATA_BYTES,
+      }),
+      {
+        ...(options.maxConcurrent !== undefined ? { maxConcurrent: options.maxConcurrent } : {}),
+        ...(options.retryDelaysMs !== undefined ? { retryDelaysMs: options.retryDelaysMs } : {}),
+      },
+    );
   }
 
   async audit(adapter: AuditAdapter, name: string): Promise<AdvisoryIndex> {

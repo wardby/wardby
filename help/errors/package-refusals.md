@@ -62,8 +62,10 @@ uv, so every refusal shows in one run.
 - `wardby_graph_incomplete`, `wardby_upstream_error`,
   `wardby_upstream_unavailable`, `wardby_audit_unavailable`, and
   `wardby_download_idle`: the registry could not finish checking the package,
-  usually because an upstream was slow or failing. Mention `@wardby` again to
-  retry.
+  usually because an upstream was slow or failing. The proxy already retries
+  each OSV lookup twice and keeps at most 16 in flight, so
+  `wardby_audit_unavailable` means OSV stayed unreachable for a few seconds.
+  Mention `@wardby` again to retry.
 - `wardby_version_filtered`: no version passed the release-age, advisory, or
   malware checks. For release age, wait or adjust
   `codingProfile.packagePolicy.minReleaseAgeDays`. For an advisory, upgrade
