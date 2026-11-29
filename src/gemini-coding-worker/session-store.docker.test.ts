@@ -235,6 +235,9 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI 0.70.0 session store (pinned
 export GEMINI_API_KEY="$WARDBY_RUN_CAPABILITY" GOOGLE_GEMINI_BASE_URL="$WARDBY_PROXY_URL" GOOGLE_GENAI_USE_VERTEXAI=false WARDBY_GEMINI_AUTH_TYPE=gemini-api-key HOME=/home/wardby
 mkdir -p /tmp/elsewhere/your-repo && cd /tmp/elsewhere/your-repo
 node ${GEMINI_CLI_ENTRY} -m gemini-4-neon --approval-mode yolo --skip-trust --output-format json ${geminiArgs(id).join(" ")} -p PROBE_WARDBY_RESUME > /tmp/r.json 2> /tmp/r.err; echo "RESUMED=$?"
+# The same folder reached through a link: the CLI keys the project by the real path (wardby resume does the same).
+ln -s /tmp/elsewhere/your-repo /tmp/linked-repo && cd /tmp/linked-repo
+node ${GEMINI_CLI_ENTRY} -m gemini-4-neon --approval-mode yolo --skip-trust --output-format json ${geminiArgs(id).join(" ")} -p PROBE_WARDBY_RESUME_LINK > /tmp/r2.json 2> /tmp/r2.err; echo "RESUMED_LINK=$?"
 [ -s /tmp/r.err ] && { echo "=== stderr"; tail -c 2000 /tmp/r.err; }; true`;
     const resumed = await runInImage(["sh", "-c", script], {
       plain: true,
@@ -248,5 +251,10 @@ node ${GEMINI_CLI_ENTRY} -m gemini-4-neon --approval-mode yolo --skip-trust --ou
     expect(first, resumed.stdout).toBeDefined();
     expect(bodyText(first!)).toContain(MARK);
     expect(first!.turn).toBeGreaterThan(0);
+    // Started from a link to the checkout, the CLI still finds the restored project: it keys by the real path.
+    expect(exitOf(resumed.stdout, "RESUMED_LINK"), `${resumed.stdout}\n${resumed.stderr}`).toBe(0);
+    const viaLink = stack.requests.find((r) => r.kind === "main" && bodyText(r).includes("PROBE_WARDBY_RESUME_LINK"));
+    expect(viaLink, resumed.stdout).toBeDefined();
+    expect(bodyText(viaLink!)).toContain(MARK);
   }, 600_000);
 });

@@ -292,8 +292,14 @@ describe("wardby resume", () => {
     const other = await run("0.71.0");
     expect(other.output).toContain("this session was recorded with Gemini CLI 0.70.0");
     expect(other.launches).toHaveLength(1);
+    // Equal as versions, not as text: 10.70.0 and 0.70.01 contain "0.70.0" but are not 0.70.0.
+    for (const version of ["10.70.0", "0.70.01"]) {
+      expect((await run(version)).output).toContain("this session was recorded with Gemini CLI 0.70.0");
+    }
     const same = await run("0.70.0");
     expect(same.output).not.toContain("this session was recorded with");
+    // gemini --version may print more than the number.
+    expect((await run("gemini 0.70.0 (build 5)")).output).not.toContain("this session was recorded with");
   });
 
   it("writes nothing to ~/.gemini when a Gemini CLI run's checkout is refused", async () => {

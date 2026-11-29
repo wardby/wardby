@@ -82,6 +82,37 @@ describe("restoreGeminiSession", () => {
     expect(await readFile(join(home, ".gemini", "tmp", "other", "chats", "session-x.jsonl"), "utf8")).toBe("theirs\n");
   });
 
+  it("writes its entry again when the user's gemini rewrote projects.json without it, once", async () => {
+    const home = await mkdtemp(join(tmpdir(), "wardby-gemini-home-"));
+    const projectsPath = join(home, ".gemini", "projects.json");
+    let rewrites = 0;
+    const restored = await restoreGeminiSession(transcript(), {
+      home,
+      checkout,
+      afterRegistryWrite: async () => {
+        // The first write is overwritten by a gemini that held the old copy plus one of its own projects.
+        if (rewrites++ === 0) await writeFile(projectsPath, JSON.stringify({ projects: { "/theirs": "theirs" } }));
+      },
+    });
+    expect(restored.slug).toBe(`wardby-run-${RUN_ID}`);
+    expect(rewrites).toBe(2);
+    expect(JSON.parse(await readFile(projectsPath, "utf8"))).toEqual({
+      projects: { "/theirs": "theirs", [checkout]: `wardby-run-${RUN_ID}` },
+    });
+  });
+
+  it("stops with a message when projects.json keeps losing its entry", async () => {
+    const home = await mkdtemp(join(tmpdir(), "wardby-gemini-home-"));
+    const projectsPath = join(home, ".gemini", "projects.json");
+    await expect(
+      restoreGeminiSession(transcript(), {
+        home,
+        checkout,
+        afterRegistryWrite: () => writeFile(projectsPath, JSON.stringify({ projects: {} })),
+      }),
+    ).rejects.toThrow(/lost the entry for this checkout twice/);
+  });
+
   it("is idempotent, keeps a local continuation, and replaces a different session only with force", async () => {
     const home = await mkdtemp(join(tmpdir(), "wardby-gemini-home-"));
     await restoreGeminiSession(transcript(), { home, checkout });

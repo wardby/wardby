@@ -155,14 +155,17 @@ export function printableCommand(cwd: string, args: string[], binary: "claude" |
   return `cd ${shellQuote(cwd)} && ${binary} ${args.map(shellQuote).join(" ")}`;
 }
 
-/** Runs claude in the checkout with this terminal; resolves with its exit code. */
-export function launchClaude(cwd: string, args: string[]): Promise<number> {
+/** Runs a CLI in the checkout with this terminal; resolves with its exit code. */
+function launchCli(binary: "claude" | "gemini", cwd: string, args: string[]): Promise<number> {
   return new Promise((resolve, reject) => {
-    const child = spawn("claude", args, { cwd, stdio: "inherit" });
+    const child = spawn(binary, args, { cwd, stdio: "inherit" });
     child.once("error", reject);
     child.once("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0)));
   });
 }
+
+/** Runs claude in the checkout with this terminal; resolves with its exit code. */
+export const launchClaude = (cwd: string, args: string[]): Promise<number> => launchCli("claude", cwd, args);
 
 /** `gemini <resume flag> <session id>`: the CLI finds the restored session for the checkout (gemini-session.ts). */
 export function geminiArgs(sessionId: string): string[] {
@@ -180,10 +183,11 @@ export async function geminiVersion(): Promise<string | undefined> {
 }
 
 /** Runs gemini in the checkout with this terminal; resolves with its exit code. */
-export function launchGemini(cwd: string, args: string[]): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const child = spawn("gemini", args, { cwd, stdio: "inherit" });
-    child.once("error", reject);
-    child.once("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0)));
-  });
+export const launchGemini = (cwd: string, args: string[]): Promise<number> => launchCli("gemini", cwd, args);
+
+/** Whether two version texts hold the same x.y.z (a CLI's `--version` may print more than the number). */
+export function sameVersion(a: string, b: string): boolean {
+  const first = parseClaudeVersion(a);
+  const second = parseClaudeVersion(b);
+  return first !== undefined && second !== undefined && first.every((part, i) => part === second[i]);
 }

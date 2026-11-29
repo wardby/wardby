@@ -47,6 +47,10 @@ function isHeader(record: JsonRecord): boolean {
 /**
  * Text of the session context anywhere in a value. The CLI starts the text with the marker, so only a
  * string that begins with it (after leading whitespace) counts: a tool result that quotes it is kept.
+ * Known and accepted: a tool result whose own text BEGINS with the marker (a file the agent read that starts
+ * with it) is dropped as well. Telling it from the CLI's own context line would need the CLI's record
+ * shape beyond what the pinned version's recording shows, and dropping loses one tool result from a resumed
+ * history, never a secret.
  */
 function carriesContext(value: unknown): boolean {
   if (typeof value === "string") return value.trimStart().startsWith(CONTEXT_MARKER);

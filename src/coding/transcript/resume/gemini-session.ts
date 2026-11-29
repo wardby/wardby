@@ -122,9 +122,44 @@ function parseRegistry(raw: string, path: string): { projects: Record<string, st
   return parsed as { projects: Record<string, string> };
 }
 
+/**
+ * Adds the checkout's entry to projects.json, then reads the file back: the user's own gemini may rewrite it
+ * from its own copy between our read and our write (it is not locked), which would drop the entry. When the
+ * entry is gone the file is read again and written once more; if it is gone after that, the import stops
+ * with a message rather than leave a session the CLI cannot find.
+ */
+async function registerProject(
+  projectsPath: string,
+  checkout: string,
+  slug: string,
+  first: { projects: Record<string, string> },
+  afterWrite?: () => Promise<void>,
+): Promise<void> {
+  let registry = first;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await writeAtomic(
+      projectsPath,
+      `${JSON.stringify({ ...registry, projects: { ...registry.projects, [checkout]: slug } }, null, 2)}\n`,
+    );
+    await afterWrite?.();
+    const raw = await readText(projectsPath, MAX_PROJECTS_BYTES);
+    registry = raw === undefined ? { projects: {} } : parseRegistry(raw, projectsPath);
+    if (registry.projects[checkout] === slug) return;
+  }
+  throw new ResumeError(
+    `${projectsPath} lost the entry for this checkout twice, which usually means gemini is writing it right now. Close gemini and run wardby resume again.`,
+  );
+}
+
 export async function restoreGeminiSession(
   transcript: DownloadedTranscript,
-  opts: { home?: string; checkout: string; force?: boolean },
+  opts: {
+    home?: string;
+    checkout: string;
+    force?: boolean;
+    /** Test seam: runs right after each write of projects.json, to simulate the user's own gemini rewriting it. */
+    afterRegistryWrite?: () => Promise<void>;
+  },
 ): Promise<GeminiSessionRestore> {
   const { meta } = transcript;
   // Re-checked here: these name a path.
@@ -178,15 +213,12 @@ export async function restoreGeminiSession(
     throw new ResumeError(`${rootPath} names another folder; nothing was changed.`);
   }
 
+  // The folders above were checked for links one by one just before this; between a check and its use a
+  // process running as the same user could swap one, which only a user who can already write ~/.gemini can do.
   await mkdir(chats, { recursive: true, mode: 0o700 });
   // The session first: a different session already there refuses before the project is registered.
   const written = await writeSessionBody(chats, name, Buffer.from(file.body, "utf8"), opts.force);
   if (root === undefined) await writeAtomic(rootPath, opts.checkout);
-  if (!known) {
-    await writeAtomic(
-      projectsPath,
-      `${JSON.stringify({ ...registry, projects: { ...registry.projects, [opts.checkout]: slug } }, null, 2)}\n`,
-    );
-  }
+  if (!known) await registerProject(projectsPath, opts.checkout, slug, registry, opts.afterRegistryWrite);
   return { ...written, slug, ...(file.header.agentVersion ? { agentVersion: file.header.agentVersion } : {}) };
 }

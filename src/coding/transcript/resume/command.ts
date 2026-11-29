@@ -30,6 +30,7 @@ import {
   moveNote,
   parseClaudeVersion,
   printableCommand,
+  sameVersion,
   UNKNOWN_VERSION_NOTE,
   writeMcpConfig,
 } from "./launch.js";
@@ -167,7 +168,7 @@ export async function resumeCommand(argv: string[], deps: ResumeDeps = {}): Prom
       out(checkoutLine);
       for (const warning of checkout.warnings) out(`Warning: ${warning}`);
       const recorded = session.agentVersion;
-      if (recorded && versionText && !versionText.includes(recorded)) {
+      if (recorded && versionText && !sameVersion(recorded, versionText)) {
         out(
           `Note: this session was recorded with Gemini CLI ${recorded}; your gemini is ${versionText}, which may not load it.`,
         );
