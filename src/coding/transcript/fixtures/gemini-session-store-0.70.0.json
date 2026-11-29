@@ -1,0 +1,26 @@
+{
+  "cli": "0.70.0",
+  "sessionId": "c9d47a04-4154-46ef-b668-3269d83d18de",
+  "projects": {
+    "projects": {
+      "/workspace": "workspace"
+    }
+  },
+  "projectRoot": "/workspace",
+  "sessionFile": "session-2026-11-29T07-26-c9d47a04.jsonl",
+  "help": [
+    "  -i, --prompt-interactive        Execute the provided prompt and continue in interactive mode  [string]",
+    "  -r, --resume                    Resume a previous session. Use \"latest\" for most recent or index number (e.g. --resume 5)  [string]",
+    "      --session-file              Load a session from a JSON file  [string]",
+    "      --session-id                Start a new session with a manually provided UUID.  [string]",
+    "      --list-sessions             List available sessions for the current project and exit.  [boolean]",
+    "      --delete-session            Delete a session by index number (use --list-sessions to see available sessions).  [string]"
+  ],
+  "resumeFlag": "--resume",
+  "exits": {
+    "RESUME_BY_ID": 0,
+    "SESSION_ID_FLAG": 0,
+    "MOVED_RESUME": 0,
+    "MOVED_SESSION_ID": 0
+  }
+}
