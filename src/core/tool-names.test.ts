@@ -156,8 +156,8 @@ describe("codingAgentAttachProblem (every attach path: attach_tool, wardby tool 
     expect(await codingAgentAttachProblem(fakeDb(null), "a1", tool)).toBeUndefined();
   });
 
-  it("refuses a Codex coding agent, and a coding agent with no profile", async () => {
-    for (const codingProfile of [{ provider: "codex" }, null]) {
+  it("refuses a Codex or Gemini CLI coding agent, and a coding agent with no profile", async () => {
+    for (const codingProfile of [{ provider: "codex" }, { provider: "gemini-cli" }, null]) {
       expect(await codingAgentAttachProblem(fakeDb({ kind: "coding", codingProfile }), "a1", tool)).toBe(
         IN_CONTAINER_NATIVE_TOOLS_MESSAGE,
       );

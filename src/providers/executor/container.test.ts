@@ -4456,7 +4456,10 @@ describe("ContainerExecutor", () => {
      * Starts one run (the overrides are its CodingRun snapshot) against the fake proxy and launcher,
      * with all three providers configured; returns the session input, the job spec and the events.
      */
-    const launchRun = async (overrides: Partial<ContainerRunSnapshot>) => {
+    const launchRun = async (
+      overrides: Partial<ContainerRunSnapshot>,
+      extra: Partial<ContainerExecutorOptions> = {},
+    ) => {
       const workerImage =
         overrides.provider === "gemini-cli" ? GEMINI_IMAGE : overrides.provider === "claude-code" ? CLAUDE_IMAGE : null;
       const created = await harness(
@@ -4464,7 +4467,7 @@ describe("ContainerExecutor", () => {
         IMAGE,
         new InMemoryCodingRunObserver(),
         { workerImage: CLAUDE_IMAGE, toolImage: CLAUDE_TOOL_IMAGE },
-        { geminiWorkerImage: GEMINI_IMAGE, geminiCredentialRef: "env:GEMINI_API_KEY" },
+        { geminiWorkerImage: GEMINI_IMAGE, geminiCredentialRef: "env:GEMINI_API_KEY", ...extra },
       );
       await created.executor.start("run-1");
       return { created: created.sessions.lastInput!, spec: created.jobs.lastSpec!, events: created.observer.events };
@@ -4511,6 +4514,17 @@ describe("ContainerExecutor", () => {
       // A snapshot from before the columns: both off.
       const older = await launchRun({ provider: "gemini-cli", model: "google-ai-studio.gemini-4-neon" });
       expect(older.spec).toMatchObject({ subAgents: false, webTools: "off" });
+    });
+
+    it("never asks for native pins for a Gemini CLI run (its shells share the agent's container)", async () => {
+      const nativeToolPins = vi.fn(async () => []);
+      const { created, spec } = await launchRun(
+        { provider: "gemini-cli", model: "google-ai-studio.gemini-4-neon" },
+        { nativeToolPins },
+      );
+      expect(nativeToolPins).not.toHaveBeenCalled();
+      expect(created).not.toHaveProperty("mcpTools");
+      expect(spec).not.toHaveProperty("mcpTools");
     });
 
     it("uses the proxy's Application Default Credentials for a Vertex model", async () => {
