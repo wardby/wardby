@@ -259,9 +259,27 @@ export function runCommandDescription(limits) {
   const base =
     "Run one bounded shell command in the isolated repository workspace: the repository is checked out at " +
     "/workspace, where every command starts (other repositories of the run are under /repos/<name>). " +
-    "The session's own working folder holds only instruction files and is not visible here.";
+    "The session's own working folder holds only instruction files and is not visible here. " +
+    `A command may be at most ${MAX_COMMAND_BYTES / 1024} KiB: write a larger file in parts.`;
   if (limits.maxMs <= limits.defaultMs) return `${base} A command is stopped after ${seconds(limits.defaultMs)}.`;
   return `${base} A command is stopped after ${seconds(limits.defaultMs)} unless timeout_ms asks for more, up to ${seconds(limits.maxMs)}.`;
+}
+
+/** The answer to a command over MAX_COMMAND_BYTES: nothing ran, and how to do it instead. */
+export function commandTooLarge(bytes) {
+  const limit = MAX_COMMAND_BYTES / 1024;
+  return {
+    content: [
+      {
+        type: "text",
+        text:
+          `command_too_large: this command is ${bytes} bytes and was not run; one command may be at most ${limit} KiB. ` +
+          `Write a large file in parts, each command appending under ${limit} KiB (for example cat >> file <<'EOF'), ` +
+          "or generate it with a short script.",
+      },
+    ],
+    isError: true,
+  };
 }
 
 /** The git tools' handlers; any failure is a fixed code, never git's output or an error's text. */
@@ -305,11 +323,14 @@ function toolServer(setup, gate, workspacePath, git, plan) {
     {
       description: runCommandDescription(limits),
       inputSchema: {
-        command: z.string().min(1).max(MAX_COMMAND_BYTES),
+        // Over the limit is answered below, as a tool error the model can act on.
+        command: z.string().min(1),
         timeout_ms: z.number().int().min(MIN_COMMAND_TIMEOUT_MS).max(limits.maxMs).optional(),
       },
     },
     async ({ command, timeout_ms }) => {
+      const bytes = Buffer.byteLength(command);
+      if (bytes > MAX_COMMAND_BYTES) return commandTooLarge(bytes);
       await gate.beforeCommand();
       const result = await runCommand(command, timeout_ms ?? limits.defaultMs, workspacePath, gate.setup());
       return {

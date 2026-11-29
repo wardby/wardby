@@ -1248,22 +1248,47 @@ describe("CodingProxy Anthropic Messages", () => {
     });
   });
 
+  it("forwards a command over the tool runner's 16 KiB in the history, which the tool runner refused", async () => {
+    const h = await harness({
+      protocol: "anthropic-messages",
+      fetch: async () => Response.json(JSON.parse(await fixture("anthropic-message-response.json"))),
+    });
+    const body = JSON.parse(await fixture("anthropic-sdk-request.json"));
+    body.stream = false;
+    body.messages.push(
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            id: "toolu_oversized",
+            name: "mcp__wardby_tools__run_command",
+            input: { command: "x".repeat(16 * 1024 + 1) },
+          },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "toolu_oversized", content: "command_too_large", is_error: true },
+        ],
+      },
+    );
+    await execute(h, "command-oversized-history", new TestSink(), JSON.stringify(body));
+    expect(h.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ["non-empty tools", { tools: [{ name: "shell" }] }, "tools_not_allowed"],
     ["server-side MCP", { mcp_servers: [] }, "unsupported_anthropic_feature"],
     [
-      "oversized command input",
+      "an empty command input",
       {
         messages: [
           {
             role: "assistant",
             content: [
-              {
-                type: "tool_use",
-                id: "toolu_oversized",
-                name: "mcp__wardby_tools__run_command",
-                input: { command: "x".repeat(16 * 1024 + 1) },
-              },
+              { type: "tool_use", id: "toolu_empty", name: "mcp__wardby_tools__run_command", input: { command: "" } },
             ],
           },
         ],
