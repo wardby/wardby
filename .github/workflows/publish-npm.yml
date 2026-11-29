@@ -33,8 +33,6 @@ jobs:
       substrate-codex-node-python: ${{ steps.substrate-codex-node-python.outputs.digest }}
       gemini-worker: ${{ steps.gemini-worker.outputs.digest }}
       gemini-worker-node-python: ${{ steps.gemini-worker-node-python.outputs.digest }}
-      gemini-worker-node-python-3-13: ${{ steps.gemini-worker-node-python-3-13.outputs.digest }}
-      gemini-worker-node-python-3-14: ${{ steps.gemini-worker-node-python-3-14.outputs.digest }}
       substrate-gemini: ${{ steps.substrate-gemini.outputs.digest }}
       substrate-gemini-node-python: ${{ steps.substrate-gemini-node-python.outputs.digest }}
     steps:
@@ -137,25 +135,6 @@ jobs:
           target: node-python
           push: true
           tags: ${{ env.IMAGE_PREFIX }}/wardby-gemini-coding-worker-node-python:${{ github.event.release.tag_name }}
-      # `python` in a node-python image is the version it is built for, so each toolchainVersion has its own image.
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        id: gemini-worker-node-python-3-13
-        with:
-          context: .
-          file: src/gemini-coding-worker/Dockerfile
-          target: node-python
-          build-args: PYTHON_DEFAULT_VERSION=3.13
-          push: true
-          tags: ${{ env.IMAGE_PREFIX }}/wardby-gemini-coding-worker-node-python-3-13:${{ github.event.release.tag_name }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        id: gemini-worker-node-python-3-14
-        with:
-          context: .
-          file: src/gemini-coding-worker/Dockerfile
-          target: node-python
-          build-args: PYTHON_DEFAULT_VERSION=3.14
-          push: true
-          tags: ${{ env.IMAGE_PREFIX }}/wardby-gemini-coding-worker-node-python-3-14:${{ github.event.release.tag_name }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: native-worker
         with:
