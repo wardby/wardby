@@ -795,7 +795,9 @@ nothing starts. Documents in a set route through the set and take no router of
 their own (`link_document` refuses `routerAgentId` for them).
 
 **Which actions.** Every review action: submitted, revised (the first version
-published after changes were requested), approved (and force approved), option
+published after changes were requested), updated (an agent publishing a new
+version of a document that is still in review, as a fix round does; a person's
+edits in review record nothing), approved (and force approved), option
 chosen, changes requested, rejected, reopened, archived, unarchived and
 reviewers changed. A plan routes as one piece of work: it enters review once
 per round (its first submit or revision routes, a later document's in the same

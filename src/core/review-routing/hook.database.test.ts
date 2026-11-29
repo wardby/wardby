@@ -373,7 +373,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls).toHaveLength(1);
   });
 
-  it("a single document's revision after requested changes routes as revised, once", async () => {
+  it("a revision after requested changes routes as revised; an agent's next version in review as updated", async () => {
     install();
     const id = await doc({ title: "Pricing" });
     await routed(id);
@@ -383,12 +383,23 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     calls = [];
     const child = await db.run.create({ data: { agentId: writer } });
     await publishVersion(db, cipher, { documentId: id, markdown: "# Spec\n\nv2", via: "agent", runId: child.id });
-    await publishVersion(db, cipher, { documentId: id, markdown: "# Spec\n\nv3", via: "agent", runId: child.id });
     await settle();
     expect(calls).toHaveLength(1);
     expect(calls[0].task).toContain("Review action: revised on Pricing (version 2).");
     const revised = (await eventsOf(id)).find((e) => e.kind === "revised")!;
     expect(revised).toMatchObject({ actorRunId: child.id, actorPrincipalId: null, fromState: "changes_requested" });
+    // A fix round's next version, still in review: the next step routes.
+    calls = [];
+    await publishVersion(db, cipher, { documentId: id, markdown: "# Spec\n\nv3", via: "agent", runId: child.id });
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].task).toContain("Review action: updated on Pricing (version 3).");
+    // A person's edit in review (the editor saves often) records and routes nothing.
+    calls = [];
+    await publishVersion(db, cipher, { documentId: id, markdown: "# Spec\n\nv4", via: "editor", createdById: ann.id });
+    await settle();
+    expect(calls).toHaveLength(0);
+    expect((await eventsOf(id)).filter((e) => e.kind === "updated")).toHaveLength(1);
   });
 
   it("chooseOption routes once: the chosen option, the rejected ones, and the person's note", async () => {

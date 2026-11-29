@@ -882,8 +882,10 @@ export async function assertNotLocked(tx: Tx, documentId: string): Promise<void>
 /**
  * In publishVersion's transaction, after the new version is current: while in review, the state is
  * recomputed (older verdicts stop counting). A publish onto a document with changes requested answers them: it is
- * the review action "revised" (#646), recorded once per round of requested changes, and its event id is returned
- * for the caller's review hooks. Any other publish records no event.
+ * the review action "revised" (#646), recorded once per round of requested changes. An agent's publish onto a
+ * document still in review is the review action "updated", so a fix round routes the next step; a person's edit
+ * in review (the editor checkpoints often) records nothing. The event id is returned for the caller's review
+ * hooks; any other publish records no event.
  */
 export async function recomputeAfterPublish(
   tx: Tx,
@@ -893,15 +895,24 @@ export async function recomputeAfterPublish(
   const { doc, rule, lastEventAt } = await readReview(tx, documentId);
   if (doc.reviewState !== "in_review" && doc.reviewState !== "changes_requested") return null;
   const to = computeReviewState(rule);
-  if (doc.reviewState === "in_review") {
-    if (to !== doc.reviewState) await tx.document.update({ where: { id: documentId }, data: { reviewState: to } });
-    return null;
-  }
   const viewer: Viewer | null = author.runId
     ? { kind: "agent", agentId: author.agentId ?? doc.agentId ?? "", runId: author.runId }
     : author.principalId
       ? { kind: "principal", principalId: author.principalId }
       : null;
+  if (doc.reviewState === "in_review") {
+    if (to !== doc.reviewState) await tx.document.update({ where: { id: documentId }, data: { reviewState: to } });
+    if (!author.runId) return null;
+    return record(tx, {
+      documentId,
+      viewer,
+      kind: "updated",
+      from: doc.reviewState,
+      to,
+      versionNumber: rule.currentVersion,
+      at: await actionTime(tx, lastEventAt),
+    });
+  }
   return record(tx, {
     documentId,
     viewer,

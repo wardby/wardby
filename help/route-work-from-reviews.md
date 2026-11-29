@@ -11,6 +11,7 @@ tags:
     request_work,
     review actions,
     revised,
+    updated,
     onApproved,
     choose option agent,
     which agent,
@@ -50,7 +51,7 @@ The router is checked again when each action happens: it must still be `router: 
 
 ## Which actions route
 
-Every review action: submitted, revised (the first version published after changes were requested, by a writer, a person or a republished plan), approved (and force approved), option chosen, changes requested, rejected, reopened, archived, unarchived and reviewers changed. The router decides when nothing is needed.
+Every review action: submitted, revised (the first version published after changes were requested, by a writer, a person or a republished plan), updated (an agent publishing a new version of a document that is still in review, as a fix round does; a person's edits in review record nothing), approved (and force approved), option chosen, changes requested, rejected, reopened, archived, unarchived and reviewers changed. The router decides when nothing is needed.
 
 A plan routes as one piece of work: the plan entering review once per round (its first submit or revision; a later document's in the same round routes nothing, and a published plan's documents enter review together; a round ends when a document gets changes requested, is rejected, reopened, archived or unarchived, not on an approval), the approval that completes the plan, a choice (once, not once per document), and each other action once. A plan approval routes only for the action that completed it.
 

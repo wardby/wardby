@@ -16,6 +16,7 @@ export const EVENT_LABEL: Record<string, string> = {
   submitted: "submitted for review",
   reviewers_changed: "changed the reviewers",
   revised: "published a revision",
+  updated: "published a new version in review",
   approved: "approved",
   changes_requested: "requested changes",
   force_approved: "force approved",
