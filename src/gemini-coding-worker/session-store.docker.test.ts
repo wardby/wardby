@@ -3,12 +3,17 @@
 // model; no spend), where 0.70.0 keeps a headless session and how a later `gemini` resumes it: the facts
 // session transcripts and `wardby resume` rely on (spec §5). GEMINI_RECORD=1 writes the fixtures the
 // transcript code's unit tests read. Run with npm run test:gemini-docker after npm run gemini:images:local.
+import { execFile } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
+import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseTranscriptFile } from "../coding/transcript/format.js";
 import { sanitizeGeminiTranscript } from "../coding/transcript/gemini-cli.js";
+import { restoreGeminiSession } from "../coding/transcript/resume/gemini-session.js";
+import { geminiArgs } from "../coding/transcript/resume/launch.js";
 import { GEMINI_CLI_ENTRY, GEMINI_CLI_VERSION } from "./cli.js";
 import {
   call,
@@ -184,4 +189,61 @@ describe.skipIf(!GEMINI_DOCKER_ENABLED)("Gemini CLI 0.70.0 session store (pinned
     expect(file.body).toContain(MARK);
     expect(sanitizeGeminiTranscript(file.body, file.header.sessionId)).not.toBeNull();
   }, 300_000);
+
+  it("wardby resume's restore of the stored transcript resumes in the pinned CLI with the full history", async () => {
+    const stack = await startStack({ model: STUDIO, fakeModel: fake });
+    stacks.push(stack);
+    const ws = await mkdtemp(join(tmpdir(), "wardby-gemini-ws-"));
+    const env = { WARDBY_PROXY_URL: stack.proxyUrl, WARDBY_RUN_CAPABILITY: stack.capability };
+    const run = await runWorker({
+      input: taskInput(STUDIO, { runId: RUN, headRef: `wardby/run-${RUN}`, sessionResume: true }),
+      workspace: ws,
+      env,
+    });
+    expect(run.result?.outcome, run.stderr).toBe("changes_ready");
+    // The sanitised, redacted transcript the recorder stores and the download route serves.
+    const text = await readFile(join(run.outputDir, "session.jsonl"), "utf8");
+    const header = parseTranscriptFile(text)!.header;
+    const downloaded = {
+      meta: {
+        runId: "runstore0001",
+        sessionId: header.sessionId,
+        provider: "gemini-cli" as const,
+        repository: "your-org/your-repo",
+        headRef: `wardby/run-${RUN}`,
+        resultBranch: null,
+        baseSha: null,
+        sha256: "",
+      },
+      gzip: gzipSync(Buffer.from(text)),
+    };
+    const hostHome = await mkdtemp(join(tmpdir(), "wardby-gemini-host-home-"));
+    const restored = await restoreGeminiSession(downloaded, { home: hostHome, checkout: "/tmp/elsewhere/your-repo" });
+    expect(restored.outcome).toBe("written");
+    // The user's own sign-in, which a real ~/.gemini already has (the worker writes the same setting per run).
+    await writeFile(
+      join(hostHome, ".gemini", "settings.json"),
+      JSON.stringify({ security: { auth: { selectedType: "gemini-api-key" } } }),
+    );
+    // Test only: the image runs as uid 10001.
+    await promisify(execFile)("chmod", ["-R", "a+rwX", hostHome]);
+    const id = header.sessionId;
+    const script = String.raw`set -u
+export GEMINI_API_KEY="$WARDBY_RUN_CAPABILITY" GOOGLE_GEMINI_BASE_URL="$WARDBY_PROXY_URL" GOOGLE_GENAI_USE_VERTEXAI=false WARDBY_GEMINI_AUTH_TYPE=gemini-api-key HOME=/home/wardby
+mkdir -p /tmp/elsewhere/your-repo && cd /tmp/elsewhere/your-repo
+node ${GEMINI_CLI_ENTRY} -m gemini-4-neon --approval-mode yolo --skip-trust --output-format json ${geminiArgs(id).join(" ")} -p PROBE_WARDBY_RESUME > /tmp/r.json 2> /tmp/r.err; echo "RESUMED=$?"
+[ -s /tmp/r.err ] && { echo "=== stderr"; tail -c 2000 /tmp/r.err; }; true`;
+    const resumed = await runInImage(["sh", "-c", script], {
+      plain: true,
+      env,
+      extraArgs: ["-v", `${hostHome}:/home/wardby`, "--add-host", "host.docker.internal:host-gateway"],
+    });
+    expect(exitOf(resumed.stdout, "RESUMED"), `${resumed.stdout}\n${resumed.stderr}`).toBe(0);
+    // The first request carrying the probe already holds the run's first turn: the restored history reached
+    // the model (a fresh session would start at turn 0 without it).
+    const first = stack.requests.find((r) => r.kind === "main" && bodyText(r).includes("PROBE_WARDBY_RESUME"));
+    expect(first, resumed.stdout).toBeDefined();
+    expect(bodyText(first!)).toContain(MARK);
+    expect(first!.turn).toBeGreaterThan(0);
+  }, 600_000);
 });

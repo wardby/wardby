@@ -1,16 +1,19 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resumeCommand, withoutLink } from "./command.js";
+import { GEMINI_RESUME_FLAG } from "./gemini-session.js";
 import {
   claudeArgs,
+  geminiArgs,
   mcpConfig,
   moveNote,
   parseClaudeVersion,
   printableCommand,
   UNKNOWN_VERSION_NOTE,
+  WORKER_WORKSPACE,
 } from "./launch.js";
 import {
   BODY,
@@ -175,6 +178,154 @@ describe("wardby resume", () => {
     expect(() => statSync(join(sessionsRoot, RUN_ID))).toThrow();
   });
 
+  it("restores a Gemini CLI run into ~/.gemini and starts gemini on the session in the checkout, printing the note", async () => {
+    const repo = makeRepo();
+    const gzip = transcriptGzip(
+      `${JSON.stringify({ sessionId: SESSION_ID, type: "user" })}\n`,
+      SESSION_ID,
+      "gemini-cli",
+    );
+    const served = await serveTranscript({
+      gzip,
+      meta: meta(
+        {
+          provider: "gemini-cli",
+          repository: `local:${repo.dir}`,
+          headRef: "main",
+          resultBranch: "wardby/run-x",
+          baseSha: repo.base,
+        },
+        gzip,
+      ),
+    });
+    server = served.server;
+    const lines: string[] = [];
+    const launches: { cwd: string; args: string[] }[] = [];
+    const geminiHome = mkdtempSync(join(tmpdir(), "wardby-gemini-home-"));
+    const sessionsRoot = mkdtempSync(join(tmpdir(), "wardby-sessions-"));
+    const code = await resumeCommand([served.link], {
+      cwd: tmpdir(),
+      geminiHome,
+      sessionsRoot,
+      out: (line) => lines.push(line),
+      geminiVersion: async () => "0.70.0",
+      launchGemini: async (cwd, args) => {
+        launches.push({ cwd, args });
+        return 0;
+      },
+      launch: () => Promise.reject(new Error("claude must not start")),
+    });
+    expect(code, lines.join("\n")).toBe(0);
+    expect(launches).toHaveLength(1);
+    expect(launches[0].args).toEqual(geminiArgs(SESSION_ID));
+    const all = lines.join("\n");
+    expect(all).toContain("Paste this as your first message:");
+    expect(all).toContain(`This conversation was moved from wardby run ${RUN_ID}`);
+    expect(all).not.toContain(FAKE_TOKEN);
+    // The CLI finds the project by the folder it starts in, which the OS reports with links resolved.
+    const projects = JSON.parse(readFileSync(join(geminiHome, ".gemini", "projects.json"), "utf8")) as {
+      projects: Record<string, string>;
+    };
+    expect(projects.projects).toEqual({ [realpathSync(launches[0].cwd)]: `wardby-run-${RUN_ID}` });
+    // The printed note is the one Claude Code's resume uses, with the Gemini tool sentence.
+    const note = lines[lines.indexOf("Paste this as your first message:") + 1];
+    expect(note).toBe(
+      moveNote({
+        runId: RUN_ID,
+        ref: "wardby/run-x",
+        from: WORKER_WORKSPACE,
+        checkout: launches[0].cwd,
+        runChanges: true,
+        provider: "gemini-cli",
+      }),
+    );
+    // Nothing is written under ~/.wardby/sessions for a Gemini run.
+    expect(existsSync(join(sessionsRoot, RUN_ID))).toBe(false);
+  });
+
+  it("prints the gemini command when gemini is not installed, and warns about another CLI version", async () => {
+    const run = async (version: string | undefined) => {
+      const repo = makeRepo();
+      const gzip = transcriptGzip(
+        `${JSON.stringify({ sessionId: SESSION_ID, type: "user" })}\n`,
+        SESSION_ID,
+        "gemini-cli",
+      );
+      const served = await serveTranscript({
+        gzip,
+        meta: meta(
+          {
+            provider: "gemini-cli",
+            repository: `local:${repo.dir}`,
+            headRef: "main",
+            resultBranch: "wardby/run-x",
+            baseSha: repo.base,
+          },
+          gzip,
+        ),
+      });
+      server?.close();
+      server = served.server;
+      const lines: string[] = [];
+      const launches: unknown[] = [];
+      const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      const code = await resumeCommand([served.link], {
+        cwd: tmpdir(),
+        geminiHome: mkdtempSync(join(tmpdir(), "wardby-gemini-home-")),
+        out: (line) => lines.push(line),
+        geminiVersion: async () => version,
+        launchGemini: async (...call) => {
+          launches.push(call);
+          return 0;
+        },
+      });
+      const output = allOutput(lines, stdout);
+      stdout.mockRestore();
+      return { code, output, launches };
+    };
+    const missing = await run(undefined);
+    expect(missing.code).toBe(0);
+    expect(missing.launches).toEqual([]);
+    expect(missing.output).toContain("Gemini CLI (gemini) was not found on PATH");
+    expect(missing.output).toContain(`&& gemini ${GEMINI_RESUME_FLAG} ${SESSION_ID}`);
+    expect(missing.output).not.toContain(FAKE_TOKEN);
+    const other = await run("0.71.0");
+    expect(other.output).toContain("this session was recorded with Gemini CLI 0.70.0");
+    expect(other.launches).toHaveLength(1);
+    const same = await run("0.70.0");
+    expect(same.output).not.toContain("this session was recorded with");
+  });
+
+  it("writes nothing to ~/.gemini when a Gemini CLI run's checkout is refused", async () => {
+    const repo = makeRepo();
+    const gzip = transcriptGzip(
+      `${JSON.stringify({ sessionId: SESSION_ID, type: "user" })}\n`,
+      SESSION_ID,
+      "gemini-cli",
+    );
+    const served = await serveTranscript({
+      gzip,
+      meta: meta(
+        { provider: "gemini-cli", repository: `local:${repo.dir}`, headRef: "main", baseSha: repo.base },
+        gzip,
+      ),
+    });
+    server = served.server;
+    const lines: string[] = [];
+    const geminiHome = mkdtempSync(join(tmpdir(), "wardby-gemini-home-"));
+    const occupied = mkdtempSync(join(tmpdir(), "occupied-"));
+    const code = await resumeCommand([served.link, "--dir", occupied], {
+      cwd: tmpdir(),
+      geminiHome,
+      out: (line) => lines.push(line),
+      geminiVersion: async () => "0.70.0",
+      launchGemini: async () => 0,
+    });
+    expect(code).toBe(1);
+    expect(lines.at(-1)).toMatch(/^wardby resume: .*already exists/);
+    expect(existsSync(join(geminiHome, ".gemini"))).toBe(false);
+  });
+
   it("prints usage for bad arguments", async () => {
     const lines: string[] = [];
     expect(await resumeCommand([], { out: (l) => lines.push(l) })).toBe(2);
@@ -195,6 +346,21 @@ describe("launch arguments", () => {
     // Unknown: included (every current release has it).
     expect(claudeArgs({ ...base, version: parseClaudeVersion("unknown") })).toContain("--system-prompt-snapshot");
     expect(claudeArgs({ ...base, version: [3, 0, 0] })).toContain("--append-system-prompt");
+  });
+
+  it("gives a Gemini CLI run the same move note with its own tool sentence", () => {
+    const opts = { runId: RUN_ID, ref: "wardby/run-x", from: "/workspace", checkout: "/src/app", runChanges: true };
+    const claude = moveNote(opts);
+    const gemini = moveNote({ ...opts, provider: "gemini-cli" });
+    expect(moveNote({ ...opts, provider: "claude-code" })).toBe(claude);
+    const shared = claude.slice(0, claude.indexOf("The run_command tool"));
+    expect(gemini.startsWith(shared)).toBe(true);
+    expect(gemini.slice(shared.length)).toBe(
+      "The run's wardby MCP tools (mcp_wardby_mcp_...) only worked inside the worker and are gone: use your local tools in /src/app.",
+    );
+    expect(printableCommand("/src/my app", geminiArgs(SESSION_ID), "gemini")).toBe(
+      `cd '/src/my app' && gemini ${GEMINI_RESUME_FLAG} ${SESSION_ID}`,
+    );
   });
 
   it("quotes the printed command for a POSIX shell", () => {

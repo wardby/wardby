@@ -38,13 +38,18 @@ export const BODY =
     }),
   ].join("\n") + "\n";
 
-export function transcriptGzip(body = BODY, sessionId = SESSION_ID): Buffer {
+export function transcriptGzip(
+  body = BODY,
+  sessionId = SESSION_ID,
+  provider: "claude-code" | "gemini-cli" = "claude-code",
+): Buffer {
   const header = JSON.stringify({
     type: "wardby-transcript",
     version: 1,
-    provider: "claude-code",
+    provider,
     sessionId,
     status: "ok",
+    ...(provider === "gemini-cli" ? { agentVersion: "0.70.0" } : {}),
   });
   return gzipSync(Buffer.from(`${header}\n${body}`));
 }

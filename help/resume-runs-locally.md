@@ -1,9 +1,9 @@
 ---
 id: resume-runs-locally
 title: Resume runs locally (sessionResume, get_run_transcript, wardby resume)
-summary: Keep each Claude Code or Gemini CLI run's redacted conversation with sessionResume, fetch it with get_run_transcript, and continue a Claude Code run on your machine with npx @wardby/cli@latest resume.
+summary: Keep each Claude Code or Gemini CLI run's redacted conversation with sessionResume, fetch it with get_run_transcript, and continue it on your machine in claude or gemini with npx @wardby/cli@latest resume.
 audience: operator
-tags: [sessionResume, wardby resume, get_run_transcript, transcript, blob-store, WARDBY_SESSION_TRANSCRIPTS]
+tags: [sessionResume, wardby resume, get_run_transcript, transcript, blob-store, WARDBY_SESSION_TRANSCRIPTS, gemini-cli]
 appliesTo: ">=0.7.0"
 ---
 
@@ -11,8 +11,8 @@ appliesTo: ">=0.7.0"
 
 `sessionResume` makes a Claude Code or Gemini CLI agent keep a redacted copy of each run's
 conversation, available through `get_run_transcript`. `npx @wardby/cli@latest resume`
-continues a stored session locally in Claude Code; it does not restore Gemini CLI
-transcripts yet. `sessionResume` is off by default and is not available for Codex agents.
+continues a stored session locally, in Claude Code or Gemini CLI as the run used.
+`sessionResume` is off by default and is not available for Codex agents.
 It needs Claude Code worker images from Wardby 0.7.0 or later.
 
 ## Turn it on
@@ -94,11 +94,33 @@ and a note tells the model `/workspace` is now the worktree.
 
 Options: `--dir <path>` (worktree location), `--here` (no checkout),
 `--force` (replace a different imported session file), `--print` (print the
-`claude` command instead of starting it). The command passes
+`claude` or `gemini` command instead of starting it). The command passes
 `--system-prompt-snapshot off` so the move note applies; remove it for a
 Claude Code older than 2.1.257 when the version could not be read. Under
 `npx`, the MCP config points into the npx cache: run `wardby resume` again if
 the cache was cleaned.
+
+### Gemini CLI runs
+
+For a Gemini CLI run the session goes into your own `~/.gemini` instead: an
+entry for the worktree's path in `projects.json` (named `wardby-run-<run id>`,
+or the name the path already has), the path in
+`tmp/<name>/.project_root`, and the session as
+`tmp/<name>/chats/session-wardby-<run id>.jsonl` (mode 0600). Other projects'
+entries and sessions are left as they are. It then prints the move note and
+starts `gemini --resume <session id>` in the worktree, with your own Gemini CLI
+sign-in. **Paste the note as your first message**: Gemini CLI has no flag for
+adding it. There is no stand-in tool server; the note says the run's wardby
+MCP tools are gone.
+
+It warns when your `gemini --version` differs from the version that recorded
+the session, and stops with nothing changed when `projects.json` is not in
+Gemini CLI's shape, the project's `.project_root` names another folder,
+another folder already uses the name, or a file or folder it writes is a
+symbolic link. To remove the import, delete the session file and the worktree
+(both printed). See
+[Gemini CLI runs](../docs/coding-agent-setup.md#gemini-cli-runs) and
+`gemini-cli-agents` (Wardby 0.11.0 and later).
 
 The link is a credential until it expires: do not share it. Over stdio it
 points at a local port the MCP server opens, so keep your MCP client

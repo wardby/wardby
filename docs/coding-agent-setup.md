@@ -1585,9 +1585,10 @@ Kubernetes and Substrate each image must be a registry digest
   `GEMINI_TELEMETRY_`, or `GOOGLE_CLOUD_LOCATION` on a Vertex model) refuses
   the run with `service_declaration_invalid`; see
   [Services for coding runs](coding-services.md#errors).
-- **Not yet on Gemini CLI:** `wardby resume` for its transcripts. As for
-  every provider, Substrate runs have no CONNECT tunnel yet, and Substrate warm
-  rounds are Claude Code only.
+- **Resume:** `wardby resume` continues a Gemini CLI run in your own
+  `gemini`; see [Gemini CLI runs](#gemini-cli-runs).
+- **Not yet on Gemini CLI:** as for every provider, Substrate runs have no
+  CONNECT tunnel yet, and Substrate warm rounds are Claude Code only.
 
 ### Cost
 
@@ -1769,7 +1770,7 @@ returns:
 The transcript itself never enters your MCP client's conversation, only the
 link. Run the command in a terminal. You can also pass the link as an
 argument (`npx @wardby/cli@latest resume '<link>'`) or pipe it in, but an argument stays
-in your shell history and in the process list while Claude Code runs, so
+in your shell history and in the process list while the CLI runs, so
 pasting it at the prompt is the safer default.
 
 - For a GitHub repository, run it inside a clone of that repository. It
@@ -1792,12 +1793,12 @@ pasting it at the prompt is the safer default.
 npx @wardby/cli@latest resume - [--dir <path> | --here] [--force] [--print]
 ```
 
-| Option         | Effect                                                                             |
-| -------------- | ---------------------------------------------------------------------------------- |
-| `--dir <path>` | Put the worktree at `<path>` instead of the default.                               |
-| `--here`       | Skip the checkout and continue in the current directory as it is.                  |
-| `--force`      | Replace a different session file already imported for this run.                    |
-| `--print`      | Print the `claude` command instead of starting it (also when `claude` is missing). |
+| Option         | Effect                                                                                                    |
+| -------------- | --------------------------------------------------------------------------------------------------------- |
+| `--dir <path>` | Put the worktree at `<path>` instead of the default.                                                      |
+| `--here`       | Skip the checkout and continue in the current directory as it is.                                         |
+| `--force`      | Replace a different session file already imported for this run.                                           |
+| `--print`      | Print the `claude` or `gemini` command instead of starting it (also when that CLI is not on your `PATH`). |
 
 The command downloads the transcript and checks its SHA-256 against the
 server's before writing anything. It writes two files, both readable only by
@@ -1835,8 +1836,50 @@ claude --resume ~/.wardby/sessions/<run id>/<session id>.jsonl \
   is at a different commit from the run's.
 - **Removing an import.** Delete `~/.wardby/sessions/<run id>/` and remove
   the worktree with `git worktree remove <path>`. The command prints both.
-- Only Claude Code runs can be resumed; for other runs the tool returns
-  `unsupported`.
+- Claude Code and Gemini CLI runs can be resumed; for Codex runs the tool
+  returns `unsupported`.
+
+#### Gemini CLI runs
+
+For a Gemini CLI run the command checks the run out the same way, then
+restores the session into your own Gemini CLI store, `~/.gemini`, where
+`gemini` looks for the sessions of the folder it starts in. Nothing is written
+under `~/.wardby/sessions/`.
+
+- `~/.gemini/projects.json` gains an entry for the worktree's path (with
+  symbolic links resolved), named `wardby-run-<run id>`. When the path already
+  has an entry, its name is reused. Other entries are kept as they are, and
+  the file is replaced atomically.
+- `~/.gemini/tmp/<name>/.project_root` holds the worktree's path, and
+  `~/.gemini/tmp/<name>/chats/session-wardby-<run id>.jsonl` the session. Both
+  are readable only by you; no other project's files are touched.
+
+It then prints the move note and starts Gemini CLI in the worktree:
+
+```text
+gemini --resume <session id>
+```
+
+- **Paste the move note as your first message.** Gemini CLI has no flag for
+  adding it, so it is printed instead: the same note Claude Code gets, with a
+  last sentence saying the run's wardby MCP tools (`mcp_wardby_mcp_...`) are
+  gone and to use your local tools in the worktree.
+- **Your own sign-in.** `gemini` runs with your own Gemini CLI settings and
+  authentication; nothing from the worker is restored.
+- **CLI version.** The session was recorded with the worker image's Gemini
+  CLI. When `gemini --version` reports another version, the command warns
+  that it may not load the session.
+- **Refusals.** It stops with nothing changed when `~/.gemini/projects.json`
+  is not in the shape Gemini CLI writes, when the project's `.project_root`
+  names another folder, when another folder already uses the name
+  `wardby-run-<run id>`, or when any of the files or folders it writes under
+  `~/.gemini` is a symbolic link.
+- **Importing again** follows the same rules as for Claude Code: an
+  identical session file is reused, a longer one that starts with it is kept,
+  and any other is replaced only with `--force`.
+- **Removing an import.** Delete the session file and remove the worktree;
+  the command prints both. The `projects.json` entry stays, and is reused if
+  you import the run again.
 
 **The link is a credential.** Anyone who has it can download the transcript
 until it expires, without signing in. Do not paste it into chats, issues or

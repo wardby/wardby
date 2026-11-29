@@ -18,6 +18,9 @@
  * When the version cannot be read, the flag is included (every current
  * release has it) and the output says to remove it for a version before
  * 2.1.257.
+ *
+ * A Gemini CLI run starts the user's own `gemini <resume flag> <session id>` in the checkout instead, on the
+ * session gemini-session.ts restored into ~/.gemini; the move note is printed for the user to paste.
  */
 import { execFile, spawn } from "node:child_process";
 import { constants } from "node:fs";
@@ -26,6 +29,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { promisify } from "node:util";
+import { GEMINI_RESUME_FLAG } from "./gemini-session.js";
 import { STAND_IN_SERVER_NAME } from "./stand-in.js";
 
 const execFileAsync = promisify(execFile);
@@ -51,6 +55,8 @@ export function moveNote(opts: {
   from: string;
   checkout: string;
   runChanges?: boolean;
+  /** Only the last sentence differs: the tools the run had that are gone. Default "claude-code". */
+  provider?: "claude-code" | "gemini-cli";
 }): string {
   const changes =
     opts.runChanges === true
@@ -58,11 +64,15 @@ export function moveNote(opts: {
       : opts.runChanges === false
         ? "This checkout is at the run's base commit: the run's changes are not in it. "
         : "";
+  const tools =
+    opts.provider === "gemini-cli"
+      ? `The run's wardby MCP tools (mcp_wardby_mcp_...) only worked inside the worker and are gone: use your local tools in ${opts.checkout}.`
+      : `The run_command tool only worked inside the worker and is gone: use your local tools (Bash, Read, Edit) in ${opts.checkout}.`;
   return (
     `This conversation was moved from wardby run ${opts.runId} to the user's machine. ` +
     `The worker path ${opts.from} is now ${opts.checkout} (checked out at ${opts.ref}). ` +
     changes +
-    `The run_command tool only worked inside the worker and is gone: use your local tools (Bash, Read, Edit) in ${opts.checkout}.`
+    tools
   );
 }
 
@@ -141,14 +151,38 @@ export function shellQuote(arg: string): string {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
-export function printableCommand(cwd: string, args: string[]): string {
-  return `cd ${shellQuote(cwd)} && claude ${args.map(shellQuote).join(" ")}`;
+export function printableCommand(cwd: string, args: string[], binary: "claude" | "gemini" = "claude"): string {
+  return `cd ${shellQuote(cwd)} && ${binary} ${args.map(shellQuote).join(" ")}`;
 }
 
 /** Runs claude in the checkout with this terminal; resolves with its exit code. */
 export function launchClaude(cwd: string, args: string[]): Promise<number> {
   return new Promise((resolve, reject) => {
     const child = spawn("claude", args, { cwd, stdio: "inherit" });
+    child.once("error", reject);
+    child.once("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0)));
+  });
+}
+
+/** `gemini <resume flag> <session id>`: the CLI finds the restored session for the checkout (gemini-session.ts). */
+export function geminiArgs(sessionId: string): string[] {
+  return [GEMINI_RESUME_FLAG, sessionId];
+}
+
+/** `gemini --version`, or undefined when gemini is not on PATH. */
+export async function geminiVersion(): Promise<string | undefined> {
+  try {
+    const { stdout } = await execFileAsync("gemini", ["--version"], { timeout: 15_000 });
+    return stdout.trim();
+  } catch {
+    return undefined;
+  }
+}
+
+/** Runs gemini in the checkout with this terminal; resolves with its exit code. */
+export function launchGemini(cwd: string, args: string[]): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("gemini", args, { cwd, stdio: "inherit" });
     child.once("error", reject);
     child.once("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0)));
   });

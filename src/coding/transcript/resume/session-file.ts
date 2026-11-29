@@ -49,14 +49,35 @@ export async function writeSessionFile(
     throw new ResumeError("The downloaded transcript could not be decompressed.");
   }
   const file = parseTranscriptFile(text);
-  if (!file || file.header.sessionId !== meta.sessionId || file.header.status !== "ok" || !file.body) {
+  if (
+    !file ||
+    file.header.provider !== "claude-code" ||
+    file.header.sessionId !== meta.sessionId ||
+    file.header.status !== "ok" ||
+    !file.body
+  ) {
     throw new ResumeError("The downloaded transcript is not one wardby resume can load.");
   }
   const body = Buffer.from(file.body, "utf8");
   const dir = join(opts.root ?? defaultSessionsRoot(), meta.runId);
-  const path = join(dir, `${meta.sessionId}.jsonl`);
   await mkdir(dir, { recursive: true, mode: 0o700 });
+  // Claude Code appends the continued conversation to the file it resumed.
+  const written = await writeSessionBody(dir, `${meta.sessionId}.jsonl`, body, opts.force);
+  return { ...written, dir };
+}
 
+/**
+ * Writes `body` as `<dir>/<name>` (mode 0600, temp file + rename) unless an identical file is there ("same")
+ * or a longer one that starts with it, a local continuation ("continued"); a different one is replaced only
+ * with `force`. Shared by the Claude Code and Gemini CLI imports.
+ */
+export async function writeSessionBody(
+  dir: string,
+  name: string,
+  body: Buffer,
+  force: boolean | undefined,
+): Promise<{ path: string; outcome: SessionFile["outcome"] }> {
+  const path = join(dir, name);
   let existing: Buffer | undefined;
   try {
     existing = await readFile(path);
@@ -64,19 +85,17 @@ export async function writeSessionFile(
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   if (existing) {
-    if (existing.equals(body)) return { path, dir, outcome: "same" };
-    // Claude Code appends the continued conversation to the file it resumed.
-    if (!opts.force && existing.byteLength > body.byteLength && existing.subarray(0, body.byteLength).equals(body)) {
-      return { path, dir, outcome: "continued" };
+    if (existing.equals(body)) return { path, outcome: "same" };
+    if (!force && existing.byteLength > body.byteLength && existing.subarray(0, body.byteLength).equals(body)) {
+      return { path, outcome: "continued" };
     }
-    if (!opts.force) {
+    if (!force) {
       throw new ResumeError(
         `A different session file already exists at ${path}. Nothing was changed. Pass --force to replace it with the downloaded transcript.`,
       );
     }
   }
-
-  const temp = join(dir, `.${meta.sessionId}.${randomBytes(6).toString("hex")}.tmp`);
+  const temp = join(dir, `.${name}.${randomBytes(6).toString("hex")}.tmp`);
   const handle = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
   try {
     await handle.writeFile(body);
@@ -88,5 +107,5 @@ export async function writeSessionFile(
   }
   await handle.close();
   await rename(temp, path);
-  return { path, dir, outcome: existing ? "replaced" : "written" };
+  return { path, outcome: existing ? "replaced" : "written" };
 }

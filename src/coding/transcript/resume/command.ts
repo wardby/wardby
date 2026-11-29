@@ -1,9 +1,12 @@
 /**
- * `wardby resume '<link>'`: continue a wardby coding run's Claude Code
- * session on this machine. The link comes from the get_run_transcript MCP
- * tool. Downloads and verifies the transcript, writes it under
- * ~/.wardby/sessions/<runId>/, checks out the run's branch, and starts
- * `claude --resume` there with the stand-in tool server.
+ * `wardby resume '<link>'`: continue a wardby coding run's Claude Code or
+ * Gemini CLI session on this machine. The link comes from the
+ * get_run_transcript MCP tool. Downloads and verifies the transcript and
+ * checks out the run's branch. A Claude Code session is written under
+ * ~/.wardby/sessions/<runId>/ and `claude --resume` starts there with the
+ * stand-in tool server. A Gemini CLI session is restored into ~/.gemini for
+ * the checkout (gemini-session.ts) and `gemini --resume <id>` starts there,
+ * after the move note is printed for the user to paste.
  *
  * Runs without a database or any server configuration. Output never
  * includes the link (it is a credential until it expires).
@@ -11,13 +14,18 @@
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline";
 import { downloadTranscript, isLoopbackLink, parseResumeLink, ResumeError } from "./download.js";
-import { writeSessionFile } from "./session-file.js";
+import { realpath } from "node:fs/promises";
+import { writeSessionFile, type SessionFile } from "./session-file.js";
+import { restoreGeminiSession } from "./gemini-session.js";
 import { prepareCheckout, type Git } from "./checkout.js";
 import {
   WORKER_WORKSPACE,
   claudeArgs,
   claudeVersion,
+  geminiArgs,
+  geminiVersion,
   launchClaude,
+  launchGemini,
   mcpConfig,
   moveNote,
   parseClaudeVersion,
@@ -29,16 +37,18 @@ import {
 export const RESUME_USAGE = `usage: wardby resume - [--dir <path> | --here] [--force] [--print]
        wardby resume '<link>' [options]
 
-Continue a wardby coding run's Claude Code session on this machine. Get the
-link (valid for 10 minutes) from the get_run_transcript MCP tool. With "-",
-paste the link when asked (or pipe it in): this keeps it out of your shell
-history and the process list, where a link given as an argument stays while
-Claude Code runs.
+Continue a wardby coding run's Claude Code or Gemini CLI session on this
+machine. Get the link (valid for 10 minutes) from the get_run_transcript MCP
+tool. With "-", paste the link when asked (or pipe it in): this keeps it out
+of your shell history and the process list, where a link given as an argument
+stays while the CLI runs.
 
   --dir <path>  Check the run out here (default: a sibling <repo>-run-<id>)
   --here        Use the current directory as it is; no checkout
   --force       Replace a different session file already imported for this run
-  --print       Print the claude command instead of starting it`;
+  --print       Print the claude or gemini command instead of starting it`;
+
+type SessionOutcome = SessionFile["outcome"];
 
 /** Largest link read from standard input. */
 const MAX_LINK_BYTES = 8192;
@@ -70,6 +80,10 @@ export interface ResumeDeps {
   git?: Git;
   claudeVersion?: () => Promise<string | undefined>;
   launch?: (cwd: string, args: string[]) => Promise<number>;
+  /** Gemini CLI runs: the home whose ~/.gemini the session is restored into (default: os.homedir()). */
+  geminiHome?: string;
+  geminiVersion?: () => Promise<string | undefined>;
+  launchGemini?: (cwd: string, args: string[]) => Promise<number>;
   out?: (line: string) => void;
   /** Reads the link for "-" (default: standard input). */
   readLink?: () => Promise<string>;
@@ -112,7 +126,7 @@ export async function resumeCommand(argv: string[], deps: ResumeDeps = {}): Prom
     out(`Downloading the transcript from ${link.origin} ...`);
     const transcript = await downloadTranscript(link, deps.fetch);
     const { meta } = transcript;
-    if (meta.provider !== "claude-code") {
+    if (meta.provider !== "claude-code" && meta.provider !== "gemini-cli") {
       throw new ResumeError(`Resuming ${meta.provider} runs locally is not supported yet.`);
     }
     // Check out first, so a refused checkout leaves nothing behind.
@@ -123,6 +137,65 @@ export async function resumeCommand(argv: string[], deps: ResumeDeps = {}): Prom
       git: deps.git,
       linkIsLoopback: isLoopbackLink(link),
     });
+    // prepareCheckout checks out the base commit only when the run's branch is missing.
+    const runChanges = checkout.outcome === "here" ? undefined : checkout.ref !== meta.baseSha;
+    const checkoutLine =
+      `Checkout:     ${checkout.dir} at ${checkout.ref}` +
+      (checkout.outcome === "reused" ? " (existing worktree reused)" : checkout.outcome === "here" ? " (as is)" : "");
+    const sessionLine = (path: string, outcome: SessionOutcome) =>
+      `Session file: ${path}` +
+      (outcome === "same"
+        ? " (already imported)"
+        : outcome === "continued"
+          ? " (kept: it holds your local continuation)"
+          : outcome === "replaced"
+            ? " (replaced)"
+            : "");
+
+    if (meta.provider === "gemini-cli") {
+      // The CLI finds the project by the folder it starts in, as the OS reports it (links resolved).
+      const projectDir = await realpath(checkout.dir);
+      const session = await restoreGeminiSession(transcript, {
+        home: deps.geminiHome,
+        checkout: projectDir,
+        force: values.force,
+      });
+      const versionText = await (deps.geminiVersion ?? geminiVersion)();
+      const args = geminiArgs(meta.sessionId);
+      out(`Run:          ${meta.runId}`);
+      out(sessionLine(session.path, session.outcome));
+      out(checkoutLine);
+      for (const warning of checkout.warnings) out(`Warning: ${warning}`);
+      const recorded = session.agentVersion;
+      if (recorded && versionText && !versionText.includes(recorded)) {
+        out(
+          `Note: this session was recorded with Gemini CLI ${recorded}; your gemini is ${versionText}, which may not load it.`,
+        );
+      }
+      out(
+        `To remove the import later: delete ${session.path}${checkout.outcome === "created" ? ` and run git worktree remove ${checkout.dir}` : ""}.`,
+      );
+      out("Paste this as your first message:");
+      out(
+        moveNote({
+          runId: meta.runId,
+          ref: checkout.ref,
+          from: WORKER_WORKSPACE,
+          checkout: checkout.dir,
+          runChanges,
+          provider: "gemini-cli",
+        }),
+      );
+      const command = printableCommand(checkout.dir, args, "gemini");
+      if (values.print || !versionText) {
+        if (!versionText && !values.print) out("Gemini CLI (gemini) was not found on PATH. Install it, then run:");
+        process.stdout.write(`${command}\n`);
+        return 0;
+      }
+      out("Starting Gemini CLI ...");
+      return await (deps.launchGemini ?? launchGemini)(checkout.dir, args);
+    }
+
     const session = await writeSessionFile(transcript, { root: deps.sessionsRoot, force: values.force });
     const from = WORKER_WORKSPACE;
     const configPath = await writeMcpConfig(session.dir, mcpConfig({ checkout: checkout.dir, from }));
@@ -136,28 +209,15 @@ export async function resumeCommand(argv: string[], deps: ResumeDeps = {}): Prom
         ref: checkout.ref,
         from,
         checkout: checkout.dir,
-        // prepareCheckout checks out the base commit only when the run's branch is missing.
-        runChanges: checkout.outcome === "here" ? undefined : checkout.ref !== meta.baseSha,
+        runChanges,
       }),
       version,
     });
 
     out(`Run:          ${meta.runId}`);
-    out(
-      `Session file: ${session.path}` +
-        (session.outcome === "same"
-          ? " (already imported)"
-          : session.outcome === "continued"
-            ? " (kept: it holds your local continuation)"
-            : session.outcome === "replaced"
-              ? " (replaced)"
-              : ""),
-    );
+    out(sessionLine(session.path, session.outcome));
     out(`MCP config:   ${configPath}`);
-    out(
-      `Checkout:     ${checkout.dir} at ${checkout.ref}` +
-        (checkout.outcome === "reused" ? " (existing worktree reused)" : checkout.outcome === "here" ? " (as is)" : ""),
-    );
+    out(checkoutLine);
     for (const warning of checkout.warnings) out(`Warning: ${warning}`);
     if (!version) out(`Note: ${UNKNOWN_VERSION_NOTE}`);
     out(
