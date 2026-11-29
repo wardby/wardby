@@ -145,6 +145,17 @@ describe("npmAdapter worker config for pnpm, yarn and corepack", () => {
     expect(npmSettings.sort()).toEqual([...NPM_KNOWN].sort());
   });
 
+  it("gives pnpm 11, which reads no npm_config_* setting but the npmrc, the same registry, scripts, store and cache", () => {
+    expect(config.env).toMatchObject({
+      pnpm_config_registry: "http://wardby-proxy:8787/registry/npm/",
+      pnpm_config_ignore_scripts: "true",
+      pnpm_config_store_dir: "/workspace/.cache/npm/pnpm-store",
+      pnpm_config_cache_dir: "/workspace/.cache/npm/pnpm-cache",
+      // pnpm 11 still reads the token from the npmrc npm_config_userconfig names.
+      npm_config_userconfig: "/workspace/.cache/npm/npmrc",
+    });
+  });
+
   it("turns yarn classic's install scripts off with its own switch", () => {
     // yarn classic ignores npm_config_ignore_scripts; YARN_IGNORE_SCRIPTS is its own.
     expect(config.env.YARN_IGNORE_SCRIPTS).toBe("true");

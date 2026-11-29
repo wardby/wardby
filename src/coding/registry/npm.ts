@@ -397,8 +397,8 @@ export function createNpmAdapter(jfrog?: JfrogRegistryConfig): RegistryAdapter {
       const proxy = new URL(registryUrl);
       return {
         env: {
-          // npm, and pnpm (which reads the same npm_config_* settings and
-          // npmrc). Only settings npm knows: npm warns about any other on
+          // npm, and pnpm 10 and earlier (which read the same npm_config_*
+          // settings and npmrc). Only settings npm knows: npm warns about any other on
           // every command, so pnpm's store and cache and yarn classic's cache
           // folder are set by the shim for that tool alone (npm-shim.mjs),
           // under npm_config_cache.
@@ -409,6 +409,14 @@ export function createNpmAdapter(jfrog?: JfrogRegistryConfig): RegistryAdapter {
           npm_config_audit: "false",
           npm_config_fund: "false",
           npm_config_update_notifier: "false",
+          // pnpm 11 and later read none of the npm_config_* settings above (only
+          // npm_config_userconfig, for the token): their own pnpm_config_* names,
+          // which npm ignores. The same registry, no install scripts, and the
+          // store and cache where the shim puts them for an older pnpm.
+          pnpm_config_registry: registryUrl,
+          pnpm_config_ignore_scripts: "true",
+          pnpm_config_store_dir: `${cacheDir}/pnpm-store`,
+          pnpm_config_cache_dir: `${cacheDir}/pnpm-cache`,
           // yarn classic (1.x): the registry and token from the npm settings
           // above, and its own switch for install scripts. Nothing here is a
           // YARN_ setting yarn Berry would reject as unknown.

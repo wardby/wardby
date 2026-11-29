@@ -92,6 +92,11 @@ exact versions, so `pnpm install --frozen-lockfile`, `yarn install
   scripts (such as `fsevents`); allowlist `node-gyp` when the lockfile has it.
 - Install scripts stay off for every client, and lockfiles a run commits
   name only public registry URLs.
+- pnpm 11 and later ignore npm's `npm_config_*` settings, so the worker also
+  sets pnpm's own `pnpm_config_*` names: a plain `pnpm install` uses the
+  registry proxy and keeps its store in the workspace, with no `--registry`
+  or `--store-dir` flags. On an older Wardby, pnpm 11 tried the public
+  registry directly, failed, and stored into the small home folder.
 
 See [pnpm and yarn](../docs/coding-packages.md#pnpm-and-yarn) for each
 client's settings and the plan's rules.
