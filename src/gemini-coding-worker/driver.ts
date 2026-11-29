@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import {
-  DEFAULT_CLAUDE_MAX_OUTPUT_TOKENS,
+  DEFAULT_CODING_MAX_OUTPUT_TOKENS,
   DEFAULT_CLAUDE_MAX_TURNS,
   type CodingWorkerOutput,
 } from "../coding/protocol.js";
@@ -156,7 +156,7 @@ export async function runGeminiCodingWorker(options: GeminiRunOptions): Promise<
   const settingsInput: Omit<GeminiUserSettingsInput, "repoAgentNames" | "repoAgentsUnpinnable"> = {
     backend: model.backend,
     googleModel: model.googleModel,
-    maxOutputTokens: options.input.maxOutputTokens ?? DEFAULT_CLAUDE_MAX_OUTPUT_TOKENS,
+    maxOutputTokens: options.input.maxOutputTokens ?? DEFAULT_CODING_MAX_OUTPUT_TOKENS,
     maxSessionTurns: options.input.maxTurns ?? DEFAULT_CLAUDE_MAX_TURNS,
     commandTimeoutMs: options.runSettings.commandTimeoutMs,
     subAgents: options.runSettings.subAgents,

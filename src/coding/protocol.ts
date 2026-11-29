@@ -577,12 +577,14 @@ export const MAX_CODING_TURNS = 1000;
 /** The Claude Code worker's turn limit when the agent sets none; the run's budget and timeout are the real limits. */
 export const DEFAULT_CLAUDE_MAX_TURNS = 200;
 /**
- * The most output tokens per model reply on a Claude Code run when the agent sets
+ * The most output tokens per model reply on a Claude Code or Gemini CLI run when the agent sets
  * none (CodingAgentProfile.maxOutputTokens); thinking counts toward it. The coding
  * proxy reserves maxOutputTokens x the model's output price per request against
  * the run budget, so higher values need a larger budget.
  */
-export const DEFAULT_CLAUDE_MAX_OUTPUT_TOKENS = 32_000;
+export const DEFAULT_CODING_MAX_OUTPUT_TOKENS = 32_000;
+/** The Claude Code name of DEFAULT_CODING_MAX_OUTPUT_TOKENS (the same default; Gemini CLI uses it too). */
+export const DEFAULT_CLAUDE_MAX_OUTPUT_TOKENS = DEFAULT_CODING_MAX_OUTPUT_TOKENS;
 /** Bounds on CodingAgentProfile.maxOutputTokens (Claude Code runs). */
 export const MIN_CLAUDE_MAX_OUTPUT_TOKENS = 1024;
 export const MAX_CLAUDE_MAX_OUTPUT_TOKENS = 128_000;
