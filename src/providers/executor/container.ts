@@ -15,7 +15,8 @@ import type { RunTranscriptRecorder } from "../../coding/transcript/recorder.js"
 import type { PlanFilesPathList, PlanFilesRecorder } from "../../coding/plan-files/recorder.js";
 import { loadPlanFiles, type PlanFile } from "../../coding/plan-files/store.js";
 import { withBaseCommit, withExtraRepositories, type GitHistoryWording } from "../../coding/base-commit.js";
-import { mcpTokenHash, mintMcpToken } from "../../coding/mcp-token.js";
+import { mcpTokenHash, mintMcpToken, WORKER_MCP_SERVER_KEY } from "../../coding/mcp-token.js";
+import { geminiMcpNameCollisions } from "../../coding/gemini-mcp-names.js";
 import { isWebTools, type WebTools } from "../../coding/google-web-tools.js";
 import { runsCommandsInAgentContainer, type McpToolPin } from "../../core/mcp-tools.js";
 import {
@@ -2474,6 +2475,22 @@ export class ContainerExecutor implements Executor {
           // Two attached native tools with one name fail the run with their own code, as a native run fails.
           if (error instanceof Error && error.message.startsWith(NATIVE_TOOL_DUPLICATE_NAMES_ERROR)) throw error;
           throw new Error(MCP_PINS_UNAVAILABLE_ERROR, { cause: error });
+        }
+        // Gemini CLI shortens a tool name over 63 characters to its two ends: two pinned tools could reach the
+        // model under one name, and a call would go to either. Refused before anything starts, as two native
+        // tools with one name are. The names are the agent's own tool names (no secret, no content).
+        if (run.provider === "gemini-cli") {
+          const clashes = geminiMcpNameCollisions(
+            WORKER_MCP_SERVER_KEY,
+            mcpTools.map((pin) => pin.exposedName),
+          );
+          if (clashes.length > 0) {
+            throw new Error(
+              `${MCP_TOOL_NAMES_COLLIDE_ERROR}: Gemini CLI would show these tools under one name: ${clashes
+                .map((group) => group.map((name) => `"${name}"`).join(" and "))
+                .join("; ")}`,
+            );
+          }
         }
         const mcpToken = mcpTools.length > 0 ? mintMcpToken() : undefined;
         // The same for Claude Code and Codex: both reach the internet only through the tunnel.
@@ -5879,6 +5896,10 @@ export const MCP_PINS_UNAVAILABLE_CATEGORY = "mcp_pins_unavailable";
 /** Two attached native tools share a name (a Claude Code run): the run fails before launch, as a native run does. */
 export const NATIVE_TOOL_DUPLICATE_NAMES_CATEGORY = "native_tool_duplicate_names";
 
+/** Two of a Gemini CLI run's pinned MCP tools would have one name in the CLI (gemini-mcp-names.ts): nothing launched. */
+export const MCP_TOOL_NAMES_COLLIDE_ERROR = "coding_mcp_tool_names_collide";
+export const MCP_TOOL_NAMES_COLLIDE_CATEGORY = "mcp_tool_names_collide";
+
 /** Low-power mode: the native gateway serving a run's MCP tools did not wake; nothing launched. */
 export const MCP_GATEWAY_UNAVAILABLE_CATEGORY = "mcp_gateway_unavailable";
 
@@ -5992,6 +6013,8 @@ export const CATEGORY_BY_PREFIX: ReadonlyArray<readonly [prefix: string, categor
   [MCP_PINS_UNAVAILABLE_ERROR, MCP_PINS_UNAVAILABLE_CATEGORY],
   // Two of a Claude Code agent's attached native tools share a name: nothing was launched.
   [NATIVE_TOOL_DUPLICATE_NAMES_ERROR, NATIVE_TOOL_DUPLICATE_NAMES_CATEGORY],
+  // Two of a Gemini CLI run's pinned MCP tools would have one name in the CLI: nothing was launched.
+  [MCP_TOOL_NAMES_COLLIDE_ERROR, MCP_TOOL_NAMES_COLLIDE_CATEGORY],
   // Low-power mode: the native gateway serving the run's MCP tools did not wake (jobs/kubernetes.ts).
   [CODING_MCP_GATEWAY_UNAVAILABLE, MCP_GATEWAY_UNAVAILABLE_CATEGORY],
   // Local repositories (LocalRepoError codes): the same family as the vcs_ errors.

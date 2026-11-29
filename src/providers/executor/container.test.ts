@@ -4473,6 +4473,50 @@ describe("ContainerExecutor", () => {
       return { created: created.sessions.lastInput!, spec: created.jobs.lastSpec!, events: created.observer.events };
     };
 
+    const collidingPin = (exposedName: string): McpToolPin => ({
+      exposedName,
+      toolName: exposedName.split("__")[1],
+      serverId: "srv-1",
+      serverName: "srv",
+      definition: { description: "d", inputSchema: { type: "object" } },
+    });
+    // Same first 15 and last 30 characters: one name once the CLI cuts them to 63 (gemini-mcp-names.test.ts).
+    const clashA = `srv__aaaaaaaaaa_ONE_${"z".repeat(40)}`;
+    const clashB = `srv__aaaaaaaaaa_TWO_${"z".repeat(40)}`;
+    const clashing = async () => [collidingPin(clashA), collidingPin(clashB)];
+
+    it("refuses a run whose pinned MCP tools the CLI would show under one name, before anything starts", async () => {
+      const created = await harness(
+        { provider: "gemini-cli", model: "google-ai-studio.gemini-4-neon", workerImage: GEMINI_IMAGE },
+        IMAGE,
+        new InMemoryCodingRunObserver(),
+        { workerImage: CLAUDE_IMAGE, toolImage: CLAUDE_TOOL_IMAGE },
+        { geminiWorkerImage: GEMINI_IMAGE, geminiCredentialRef: "env:GEMINI_API_KEY", mcpToolPins: clashing },
+      );
+      await created.executor.start("run-1");
+      expect(created.jobs.launches).toBe(0);
+      expect(created.sessions.lastInput).toBeUndefined();
+      expect(created.store.terminations).toEqual([
+        expect.objectContaining({
+          status: "failed",
+          error: expect.stringMatching(/^coding_failure_mcp_tool_names_collide:coding_diag_[0-9a-f-]+$/),
+        }),
+      ]);
+    });
+
+    it("takes the same two tools on a Claude Code run (its names are mcp__wardby_mcp__<name>, never shortened)", async () => {
+      const created = await harness(
+        { provider: "claude-code", model: "claude-sonnet-5", workerImage: CLAUDE_IMAGE },
+        IMAGE,
+        new InMemoryCodingRunObserver(),
+        { workerImage: CLAUDE_IMAGE, toolImage: CLAUDE_TOOL_IMAGE },
+        { mcpToolPins: clashing },
+      );
+      await created.executor.start("run-1");
+      expect(created.sessions.lastInput?.mcpTools?.map((pin) => pin.exposedName)).toEqual([clashA, clashB]);
+      expect(created.store.run.status).toBe("succeeded");
+    });
+
     it("creates an AI Studio session with the Gemini credential ref, the run's web tools and sub-agents", async () => {
       const { created, spec } = await launchRun({
         provider: "gemini-cli",

@@ -29,6 +29,7 @@ describe("Gemini CLI error articles", () => {
     ["vertex_auth_unavailable", "errors/coding-proxy-refused"],
     ["gemini_session_invalid", "errors/coding-proxy-refused"],
     ["gemini_route_required", "errors/coding-proxy-refused"],
+    ["coding_failure_mcp_tool_names_collide", "errors/coding-mcp-tool-names-collide"],
   ])("finds %s", (code, id) => {
     expect(top3(code)).toContain(id);
   });

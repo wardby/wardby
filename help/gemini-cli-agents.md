@@ -111,7 +111,9 @@ tokens is $0.48 for the output part of one hold alone.
   with neither folder runs with skills off, so the model is not offered the skill tool. The CLI's own
   built-in skills are never offered.
 - MCP tools: named `mcp_wardby_mcp_<server name>__<tool name>`; read-only tools only, as on Codex. No
-  native tools.
+  native tools. The CLI cuts a name longer than 63 characters to its first and last 30 characters (run
+  steps still show the full tool name). Two tools that come out the same refuse the run before it
+  starts ([`coding_failure_mcp_tool_names_collide`](errors/coding-mcp-tool-names-collide.md)).
 - `@` in the task text reaches the model as `\@`.
 - Commands stop after `CODING_BASH_DEFAULT_TIMEOUT_MS` with no output (an inactivity limit).
 - Never applied from the repository: `.gemini/settings.json`, `.env` files, extensions, hooks, a
