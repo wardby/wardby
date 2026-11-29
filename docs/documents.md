@@ -415,8 +415,9 @@ nothing and records no event.
   approved documents, ticking those named like it (`option-b/` beside
   `option-a/`) and leaving the rest (shared screens) unticked. Confirming
   approves the chosen option as the viewer's verdict (a named reviewer; an
-  approved option is left as it is) and rejects each ticked document with the
-  note "Chose option-a/" (plus an optional note), in one transaction: if any
+  approved option is left as it is) and rejects each ticked document, the
+  approval and each reject carrying the note "Chose option-a/" (plus an
+  optional note, which a review router also receives), in one transaction: if any
   part is refused, nothing changes. `choose_plan_option` does the same over MCP.
   The plan rail's **Pick an option** starts the same step from any page of the
   plan: it offers the alternatives (documents of one name family, not shared
@@ -745,9 +746,14 @@ on a rejection that has only a note. Reviewers are named, never identified by id
 or email. Notes are redacted by exact secret value when stored, and reach the
 model as untrusted tool-result text.
 
-**Limits.** `doc_get` refuses a document or design over 60,000 characters
-(`document_too_large_for_agent`), the same cap as send to agent.
-`doc_publish_version` requires `baseNumber`, the version the agent read; a newer
+**Limits.** `doc_get` reads a document of up to 60,000 characters (the same cap
+as send to agent) and a design of up to 200,000 characters (all its files) in
+one call; a larger one is refused with `document_too_large_for_agent`, which for
+a design lists every file and its size. `doc_get` `paths` reads a few files of a
+design at a time, `doc_publish_version` `merge: true` sends only the files that
+changed (every other file is kept from `baseNumber`; a board the manifest no
+longer lists is deleted), and `doc_create` and `doc_publish_version` warn when a
+design is over the read limit. `doc_publish_version` requires `baseNumber`, the version the agent read; a newer
 version means `document_version_conflict`. An approved or archived document is
 locked (`document_locked`). Tool failures are JSON results with an `error` code.
 

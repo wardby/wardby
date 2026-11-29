@@ -668,8 +668,9 @@ export const choiceNote = (chosenPath: string, note: string | null) =>
  * Chooses one option of a set (a plan set, or a native writer's option set): the viewer's approval of
  * `documentId` (as Approve, so only a named reviewer, on `versionNumber`; skipped when it is already approved)
  * and a reject of each document in `reject` (as Reject: the same rights, the same set, never a plan's plan.md),
- * all in ONE transaction, so either every change lands or none does. Each rejected document gets the note
- * "Chose <option>" (its option label, a plan document's path; plus the viewer's note, when given). The plan
+ * all in ONE transaction, so either every change lands or none does. The chosen document's approval and each
+ * rejected document get the note "Chose <option>" (its option label, a plan document's path; plus the viewer's
+ * note, when given), so the note reaches whoever reads the chosen option and the router alike. The plan
  * review hook runs once, after the commit, so a choice that decides the plan's last waiting documents completes
  * its approval the way the last single action would.
  */
@@ -708,7 +709,7 @@ export async function chooseOption(
   const text = choiceNote(chosenRow.option ?? chosenRow.planPath ?? "", userNote);
   // Each rejected document's note is redacted against its own agent's secret values, before the transaction.
   const notes = new Map<string, string | null>();
-  for (const r of rows) if (r.id !== input.documentId) notes.set(r.id, await storedNote(db, cipher, r.agentId, text));
+  for (const r of rows) notes.set(r.id, await storedNote(db, cipher, r.agentId, text));
   const eventIds: string[] = [];
   await inReviewTx(
     db,
@@ -722,7 +723,7 @@ export async function chooseOption(
           viewer,
           verdict: "approved",
           versionNumber: input.versionNumber,
-          note: null,
+          note: notes.get(chosen.id) ?? null,
         });
         if (approved !== null) eventIds.push(approved);
       }

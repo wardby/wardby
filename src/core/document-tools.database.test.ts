@@ -30,7 +30,13 @@ import { anchorForElement, type ElementLike } from "./documents/element-anchors.
 import { chooseOption, reviewDocument, submitForReview } from "./documents/review.js";
 import { MAX_SEND_MARKDOWN_CHARS } from "./documents/agent-formats.js";
 import { createDocument } from "./documents/service.js";
-import { DOCUMENT_TOOL_NAMES, documentToolDefsFor, handleDocumentTool } from "./document-tools.js";
+import {
+  DOCUMENT_TOOL_NAMES,
+  MAX_AGENT_DESIGN_READ_CHARS,
+  documentToolDefsFor,
+  handleDocumentTool,
+  mergeDesignFiles,
+} from "./document-tools.js";
 
 const read = (p: string) => readFileSync(new URL(`./documents/boards/fixtures/coffee/${p}`, import.meta.url), "utf8");
 const coffee = (): Record<string, string> => ({
@@ -201,12 +207,12 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* read tools (database)", () => 
     expect((await call("doc_get", { documentId: fits })).markdown).toHaveLength(MAX_SEND_MARKDOWN_CHARS);
   });
 
-  it("doc_get refuses a design whose files total over the agent size cap", async () => {
+  it("doc_get refuses a design whose files total over the agent's design read cap", async () => {
     const files = coffee();
     const total = Object.values(files).reduce((n, f) => n + f.length, 0);
     files["boards/about.html"] = files["boards/about.html"].replace(
       "</body>",
-      `<p>${"z".repeat(MAX_SEND_MARKDOWN_CHARS - total + 100)}</p></body>`,
+      `<p>${"z".repeat(MAX_AGENT_DESIGN_READ_CHARS - total + 100)}</p></body>`,
     );
     const big = (await createDocument(db, cipher, { kind: "design", ownerId: o.id, title: "Big", files, agentId: A }))
       .id;
@@ -591,6 +597,54 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     // Every board sent whole: published.
     const ok = await call("doc_publish_version", { documentId: made.id, baseNumber: 1, files: coffee() });
     expect(ok.error).toBeUndefined();
+  });
+
+  it("a design over the read limit: a warning, read with paths, revised with merge", async () => {
+    const big = coffee();
+    const filler = "Lorem ".repeat(35_000); // ~210,000 characters on one board
+    big["boards/menu.html"] = big["boards/menu.html"].replace("</h1>", `</h1><p>${filler}</p>`);
+    const made = await call("doc_create", { kind: "design", title: "Big", files: big }, "run-big");
+    expect(made.warnings.join(" ")).toMatch(/doc_get paths/);
+    // Whole: refused, with each file and its size, so the agent knows what to ask for.
+    const whole = await call("doc_get", { documentId: made.id });
+    expect(whole).toMatchObject({ error: "document_too_large_for_agent", limit: MAX_AGENT_DESIGN_READ_CHARS });
+    expect(whole.files).toEqual(expect.arrayContaining([{ path: "boards/home.html", chars: expect.any(Number) }]));
+    // A few files: read, with every path listed.
+    const part = await call("doc_get", { documentId: made.id, paths: ["manifest.json", "boards/home.html"] });
+    expect(Object.keys(part.files)).toEqual(["manifest.json", "boards/home.html"]);
+    expect(part.allFiles).toHaveLength(Object.keys(big).length);
+    expect(await call("doc_get", { documentId: made.id, paths: ["boards/nope.html"] })).toMatchObject({
+      error: "document_file_not_found",
+    });
+    // Revised by sending only the changed board: every other file kept.
+    const home = part.files["boards/home.html"].replace("</h1>", " Fresh</h1>");
+    const pub = await call("doc_publish_version", {
+      documentId: made.id,
+      baseNumber: 1,
+      files: { "boards/home.html": home },
+      merge: true,
+    });
+    expect(pub).toMatchObject({ number: 2 });
+    const v2 = await call("doc_get", { documentId: made.id, paths: ["boards/home.html", "boards/menu.html"] }).catch(
+      () => null,
+    );
+    expect(v2.error).toBe("document_too_large_for_agent"); // menu still carries the filler: it was kept
+    const homeOnly = await call("doc_get", { documentId: made.id, paths: ["boards/home.html"] });
+    expect(homeOnly.files["boards/home.html"]).toContain("Fresh");
+  });
+
+  it("mergeDesignFiles keeps the base, overlays the changes and drops a board the manifest no longer lists", () => {
+    const base = {
+      "manifest.json": JSON.stringify({ boards: [{ file: "boards/a.html" }, { file: "boards/b.html" }] }),
+      "boards/a.html": "A",
+      "boards/b.html": "B",
+      "brand.md": "x",
+    };
+    expect(mergeDesignFiles(base, { "boards/a.html": "A2" })).toEqual({ ...base, "boards/a.html": "A2" });
+    const dropped = mergeDesignFiles(base, {
+      "manifest.json": JSON.stringify({ boards: [{ file: "boards/a.html" }] }),
+    });
+    expect(Object.keys(dropped).sort()).toEqual(["boards/a.html", "brand.md", "manifest.json"]);
   });
 
   it("limits new documents per run, including a resumed attempt of the same run", async () => {

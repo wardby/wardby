@@ -72,11 +72,11 @@ it, and detach the old one.
 | Tool                    | Needs   | What it does                                                                                                                                                                                                                    |
 | ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `doc_list`              | read    | The documents and designs the agent can reach (for a router, also those the agents it started made), with access, review state, latest version, set and option label (`limit` 1-100; `set`, a set's name or id, keeps one set). |
-| `doc_get`               | read    | One document or design: content (Markdown, or files by path), review state, reviewers' verdicts and notes.                                                                                                                      |
+| `doc_get`               | read    | One document or design: content (Markdown, or files by path; `paths` for a few files of a design), review state, reviewers' verdicts and notes.                                                                                 |
 | `doc_list_threads`      | read    | A document's comment threads (`open`, `resolved` or `all`).                                                                                                                                                                     |
 | `doc_get_thread`        | read    | One thread with all its comments.                                                                                                                                                                                               |
 | `doc_create`            | write   | A new document or design linked to the agent, first version, in draft.                                                                                                                                                          |
-| `doc_publish_version`   | write   | A new version of a document the agent can write. Needs `baseNumber`.                                                                                                                                                            |
+| `doc_publish_version`   | write   | A new version of a document the agent can write. Needs `baseNumber`; `merge` sends only a design's changed files.                                                                                                               |
 | `doc_reply_to_thread`   | comment | A reply to a thread on a document the agent can comment on.                                                                                                                                                                     |
 | `doc_resolve_thread`    | write   | Marks a thread resolved.                                                                                                                                                                                                        |
 | `doc_submit_for_review` | write   | Submits a document the agent can write to the setting's reviewers.                                                                                                                                                              |
@@ -166,9 +166,19 @@ id or email.
 
 ## Limits and errors
 
-- `doc_get` refuses a document or design over 60,000 characters with
-  [`document_too_large_for_agent`](errors/document-too-large-for-agent.md), the
-  same cap as send to agent. Read it in smaller pieces by splitting the document.
+- `doc_get` reads a document of up to 60,000 characters (the same cap as send
+  to agent) and a design of up to 200,000 characters (all its files together)
+  in one call. Over that it refuses with
+  [`document_too_large_for_agent`](errors/document-too-large-for-agent.md); for a
+  design the error lists every file and its size, and `doc_get` `paths`
+  (`["manifest.json", "boards/flow-3.html"]`) reads a few files at a time. A
+  document that large is split into smaller documents.
+- `doc_create` and `doc_publish_version` warn when a design is over 200,000
+  characters, so the writer knows readers will need `paths`.
+- `doc_publish_version` `merge: true` (designs) takes only the files that
+  changed, `manifest.json` too when boards are added or removed; every other
+  file is kept from `baseNumber`, and a board the manifest no longer lists is
+  deleted. Use it to revise a design too large to read or send whole.
 - `doc_create` stops after `maxNewPerRun` documents in a run with
   [`document_run_limit`](errors/document-run-limit.md). The count survives a
   resumed run. The usual size limits of [documents](documents.md) apply.

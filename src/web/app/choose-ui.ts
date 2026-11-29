@@ -87,7 +87,7 @@ export function chooseStep(input: ChooseStepInput): HTMLElement {
   }
   const note = h("input", {
     type: "text",
-    attrs: { placeholder: "Note (optional), added to each reject" },
+    attrs: { placeholder: "Note (optional), kept with the choice" },
     aria: { label: "Choice note" },
     onInput: () => {
       state.note = note.value;

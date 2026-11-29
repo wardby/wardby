@@ -241,10 +241,13 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
           .filter((o): o is string => !!o)
           .sort()
       : [];
-    // Only stored (redacted) notes: a choice's note is stored on each rejected document as "Chose <option>: <note>".
-    const note = chose
-      ? choiceWords(rejectedEvents.find((e) => e.note)?.note ?? null, chosenOption ?? "")
-      : (events.find((e) => e.note)?.note ?? null);
+    // Only stored (redacted) notes: a choice's note is stored on the chosen document's approval and on each rejected
+    // document as "Chose <option>: <note>" (the approval first; it is absent when the option was already approved).
+    const chosenNote =
+      events.find((e) => e.kind === "approved" && e.documentId === doc.id && e.note)?.note ??
+      rejectedEvents.find((e) => e.note)?.note ??
+      null;
+    const note = chose ? choiceWords(chosenNote, chosenOption ?? "") : (events.find((e) => e.note)?.note ?? null);
     const task = routerTask({
       action: chose ? "option_chosen" : events[events.length - 1].kind,
       // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their

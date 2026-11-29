@@ -52,7 +52,9 @@ const MESSAGES: Record<string, string> = {
   document_version_not_found: "The document has no such version.",
   document_format_mismatch:
     "That content does not match the document's kind (Markdown for a document, files for a design).",
-  document_too_large_for_agent: "The document is too large for an agent to read in one call.",
+  document_too_large_for_agent:
+    "The document is too large for an agent to read in one call. For a design, read a few files at a time with doc_get paths (files lists each file and its size).",
+  document_file_not_found: "The design has no file at one of those paths; files lists the paths it has.",
   document_too_large:
     "The content is too large to save (1 MiB for a document, 2 MiB for all of a design's files); make it smaller.",
   board_too_large: "A board is too large to save (512 KB at most); split it into smaller boards.",
@@ -87,7 +89,13 @@ const Id = z.string().min(1).max(128);
 const ListArgs = z
   .object({ limit: z.number().int().min(1).max(100).optional(), set: z.string().min(1).max(100).optional() })
   .strict();
-const GetArgs = z.object({ documentId: Id, version: z.number().int().min(1).optional() }).strict();
+const GetArgs = z
+  .object({
+    documentId: Id,
+    version: z.number().int().min(1).optional(),
+    paths: z.array(z.string().min(1).max(300)).min(1).max(50).optional(),
+  })
+  .strict();
 const ListThreadsArgs = z.object({ documentId: Id, filter: z.enum(["open", "resolved", "all"]).optional() }).strict();
 const GetThreadArgs = z.object({ threadId: Id }).strict();
 const Files = z.record(z.string().max(300), z.string());
@@ -109,6 +117,7 @@ const PublishArgs = z
     baseNumber: z.number().int().min(1),
     markdown: z.string().optional(),
     files: Files.optional(),
+    merge: z.boolean().optional(),
     summary: z.string().max(500).optional(),
   })
   .strict();
@@ -158,7 +167,46 @@ async function setOf(
 
 /** A document's page on this Wardby, as a path: it works as a Markdown link on any host. */
 const pagePath = (id: string) => `/d/${id}`;
-const DESIGN_RULES = `A design's files must follow these rules:\n${boardFormatRulesText()}`;
+/**
+ * What one doc_get returns of a design (characters, all files together). Higher than a document's
+ * (MAX_SEND_MARKDOWN_CHARS): a 5–10 board design is read in one call; a larger one with paths.
+ */
+export const MAX_AGENT_DESIGN_READ_CHARS = 200_000;
+const designLimit = MAX_AGENT_DESIGN_READ_CHARS.toLocaleString("en-US");
+const DESIGN_RULES = `A design's files must follow these rules:\n${boardFormatRulesText()}\nAn agent reads at most ${designLimit} characters of a design in one doc_get; a larger design is read with doc_get paths and revised with doc_publish_version merge.`;
+
+/** A design over what one doc_get returns: readers will need paths, so the writer is told at once. */
+function readLimitWarning(files: Record<string, string> | undefined): string[] {
+  if (!files) return [];
+  const chars = Object.values(files).reduce((n, f) => n + f.length, 0);
+  return chars > MAX_AGENT_DESIGN_READ_CHARS
+    ? [
+        `This design is ${chars.toLocaleString("en-US")} characters, over the ${designLimit} an agent reads in one doc_get: agents read it with doc_get paths (a few boards at a time) and revise it with doc_publish_version merge.`,
+      ]
+    : [];
+}
+
+/**
+ * A merge publish's files: the base version's files with the given ones over them; when manifest.json lists boards,
+ * a board file it no longer lists is dropped (a board removed), and brand.md and listed boards are kept.
+ */
+export function mergeDesignFiles(
+  base: Record<string, string>,
+  changed: Record<string, string>,
+): Record<string, string> {
+  const merged = { ...base, ...changed };
+  let listed: Set<string> | null = null;
+  try {
+    const manifest = JSON.parse(merged["manifest.json"] ?? "") as { boards?: { file?: unknown }[] };
+    if (Array.isArray(manifest.boards)) {
+      listed = new Set(manifest.boards.map((b) => b.file).filter((f): f is string => typeof f === "string"));
+    }
+  } catch {
+    // An unreadable manifest is the board check's to refuse; nothing is dropped here.
+  }
+  if (!listed) return merged;
+  return Object.fromEntries(Object.entries(merged).filter(([p]) => !p.startsWith("boards/") || listed.has(p)));
+}
 
 export const DOCUMENT_READ_TOOL_DEFS: LoadedTool[] = [
   {
@@ -187,6 +235,13 @@ export const DOCUMENT_READ_TOOL_DEFS: LoadedTool[] = [
       properties: {
         documentId: idProp("The document id from doc_list."),
         version: { type: "integer", minimum: 1, description: "A version number; default the latest." },
+        paths: {
+          type: "array",
+          items: { type: "string", minLength: 1, maxLength: 300 },
+          minItems: 1,
+          maxItems: 50,
+          description: `A design only: read just these files ("manifest.json", "boards/<id>.html"). An agent reads at most ${MAX_AGENT_DESIGN_READ_CHARS.toLocaleString("en-US")} characters of a design in one call; a larger design is read a few boards at a time.`,
+        },
       },
       required: ["documentId"],
       additionalProperties: false,
@@ -257,6 +312,11 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
         baseNumber: { type: "integer", minimum: 1, description: "The latest version number you read." },
         markdown: { type: "string" },
         files: filesProp,
+        merge: {
+          type: "boolean",
+          description:
+            "A design only: files holds just the files you changed (manifest.json too when boards are added or removed); every other file is kept from baseNumber, and a board manifest.json no longer lists is deleted. Use it for a design too large to read whole.",
+        },
         summary: { type: "string", maxLength: 500, description: "A short note on what changed." },
       },
       required: ["documentId", "baseNumber"],
@@ -372,13 +432,31 @@ export async function handleDocumentTool(name: string, argsJson: string, ctx: Do
             ? await getDocument(db, doc.id).then((r) => ({ number: r.version.number, content: r.content }))
             : await getVersion(db, { documentId: doc.id, viewer, number: a.version });
         const review = await getReviewView(db, doc.id, viewer);
-        const size =
-          read.content.format === "markdown"
-            ? read.content.markdown.length
-            : Object.values(read.content.files).reduce((n, f) => n + f.length, 0);
-        if (size > MAX_SEND_MARKDOWN_CHARS) return errorResult("document_too_large_for_agent");
+        if (a.paths && read.content.format === "markdown")
+          return errorResult("invalid_arguments", { fields: ["paths"] });
+        const all = read.content.format === "markdown" ? null : read.content.files;
+        const fileList = () => Object.entries(all ?? {}).map(([path, text]) => ({ path, chars: text.length }));
+        let files = all;
+        if (all && a.paths) {
+          if (a.paths.some((p) => !Object.hasOwn(all, p)))
+            return errorResult("document_file_not_found", { files: fileList() });
+          files = Object.fromEntries(a.paths.map((p) => [p, all[p]]));
+        }
+        const size = files
+          ? Object.values(files).reduce((n, f) => n + f.length, 0)
+          : (read.content as { markdown: string }).markdown.length;
+        const limit = all ? MAX_AGENT_DESIGN_READ_CHARS : MAX_SEND_MARKDOWN_CHARS;
+        if (size > limit) {
+          return errorResult("document_too_large_for_agent", {
+            limit,
+            chars: size,
+            ...(all ? { files: fileList() } : {}),
+          });
+        }
         const body =
-          read.content.format === "markdown" ? { markdown: read.content.markdown } : { files: read.content.files };
+          read.content.format === "markdown"
+            ? { markdown: read.content.markdown }
+            : { files, ...(a.paths ? { allFiles: fileList() } : {}) };
         return JSON.stringify({
           id: doc.id,
           title: doc.title,
@@ -494,7 +572,7 @@ async function handleWrite(
         id: out.id,
         pagePath: pagePath(out.id),
         number: 1,
-        warnings: out.warnings,
+        warnings: [...out.warnings, ...readLimitWarning(a.files)],
         // The set the document is in, as it is: never only the one asked for.
         ...(set ? { setId: set.id, set: { id: set.id, name: set.name } } : {}),
       });
@@ -503,10 +581,17 @@ async function handleWrite(
       const a = parse(PublishArgs);
       if (typeof a === "string") return a;
       await requireDocumentAccess(db, a.documentId, viewer, "write");
+      let files = a.files;
+      if (a.merge) {
+        if (!a.files || a.markdown !== undefined) return errorResult("invalid_arguments", { fields: ["merge"] });
+        const base = await getVersion(db, { documentId: a.documentId, viewer, number: a.baseNumber });
+        if (base.content.format === "markdown") return errorResult("invalid_arguments", { fields: ["merge"] });
+        files = mergeDesignFiles(base.content.files, a.files);
+      }
       const out = await publishVersion(db, cipher, {
         documentId: a.documentId,
         markdown: a.markdown,
-        files: a.files,
+        files,
         summary: a.summary,
         via: "agent",
         createdById: ownerId,
@@ -517,7 +602,7 @@ async function handleWrite(
         id: a.documentId,
         number: out.number,
         reanchored: out.reanchored,
-        warnings: out.warnings,
+        warnings: [...out.warnings, ...readLimitWarning(files)],
       });
     }
     case "doc_reply_to_thread": {

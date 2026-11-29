@@ -413,6 +413,9 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls[0].task).toContain('Option "b" was chosen; a were rejected.');
     expect(calls[0].task).toContain('Note from Ann Lead: "Start with subscriptions."');
     expect(calls[0].documentIds.sort()).toEqual([a, b].sort());
+    // The note is kept with the chosen option too, where the next agents read it.
+    const approved = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: b, kind: "approved" } });
+    expect(approved.note).toBe("Chose b: Start with subscriptions.");
   });
 
   it("an agent's own action under a router run continues that job (rootJobId)", async () => {
