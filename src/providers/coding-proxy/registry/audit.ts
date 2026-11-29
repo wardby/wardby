@@ -104,10 +104,15 @@ export interface AdvisoryIndex {
    *  `accepted`, or with an empty set, every blocking advisory. With
    *  `auditAll` (package audit mode `full`), only those that can never be
    *  served past: malware. */
-  withheld(version: string, accepted?: ReadonlySet<string>, auditAll?: boolean): readonly string[];
+  withheld(
+    version: string,
+    accepted?: ReadonlySet<string>,
+    auditAll?: boolean,
+    placeholder?: boolean,
+  ): readonly string[];
   /** Ids of the blocking advisories affecting `version` that `accepted`
    *  waives: exactly those `withheld` subtracts. For reporting. */
-  waived(version: string, accepted: ReadonlySet<string>): readonly string[];
+  waived(version: string, accepted: ReadonlySet<string>, placeholder?: boolean): readonly string[];
   /** Advisory ids of any other severity that affect `version`. */
   reported(version: string): readonly string[];
   /** Blocking, non-malware, non-accepted advisories that `auditAll` lets
@@ -128,13 +133,16 @@ export interface WithheldAdvisory {
   summary?: string;
 }
 
-/** Whether `accepted` waives a blocking advisory: it is not malware, and
- *  its id or one of its aliases is accepted. Malware is never waived,
+/** Whether `accepted` waives a blocking advisory: its id or one of its
+ *  aliases is accepted, and it is not malware. A malware advisory is waived
+ *  only on a version the registry adapter verified as the registry's own
+ *  empty security placeholder (`placeholder`, VersionInfo.securityPlaceholder):
+ *  there is no code in it to run. Every other malware match is never waived,
  *  whatever the accepted set lists. */
-export function isWaived(advisory: WithheldAdvisory, accepted?: ReadonlySet<string>): boolean {
-  if (advisory.malware || !accepted || accepted.size === 0) return false;
-  // Belt and braces for entries not built from an OSV record here.
-  if ([advisory.id, ...advisory.aliases].some((id) => id.startsWith("MAL-"))) return false;
+export function isWaived(advisory: WithheldAdvisory, accepted?: ReadonlySet<string>, placeholder = false): boolean {
+  if (!accepted || accepted.size === 0) return false;
+  // isMalwareAdvisory checks the ids too: belt and braces for entries not built from an OSV record here.
+  if (isMalwareAdvisory(advisory) && !placeholder) return false;
   return accepted.has(advisory.id) || advisory.aliases.some((alias) => accepted.has(alias));
 }
 
@@ -145,18 +153,19 @@ function isMalwareAdvisory(advisory: WithheldAdvisory): boolean {
 
 /** Splits the blocking advisories affecting one version into those still
  *  withholding it, those `accepted` waives, and (package audit mode `full`,
- *  `auditAll`) those served past and recorded. Malware is always withheld.
+ *  `auditAll`) those served past and recorded. Malware is always withheld,
+ *  except an accepted id on a verified `placeholder` (see isWaived).
  *  The version is withheld while `withheld` is non-empty. */
 export function splitWaived<T extends WithheldAdvisory>(
   advisories: readonly T[],
   accepted?: ReadonlySet<string>,
-  options: { auditAll?: boolean } = {},
+  options: { auditAll?: boolean; placeholder?: boolean } = {},
 ): { withheld: T[]; waived: T[]; audited: T[] } {
   const withheld: T[] = [];
   const waived: T[] = [];
   const audited: T[] = [];
   for (const advisory of advisories) {
-    if (isWaived(advisory, accepted)) waived.push(advisory);
+    if (isWaived(advisory, accepted, options.placeholder)) waived.push(advisory);
     else if (options.auditAll && !isMalwareAdvisory(advisory)) audited.push(advisory);
     else withheld.push(advisory);
   }
@@ -241,9 +250,10 @@ function indexOf(advisories: readonly Advisory[], adapter: AuditAdapter): Adviso
       .filter((advisory) => advisory.affected.some((affected) => affects(version, affected, compare)));
   const ids = (list: readonly Advisory[]) => list.map((advisory) => advisory.id);
   return {
-    withheld: (version, accepted, auditAll) =>
-      ids(splitWaived(matching(version, true), accepted, { auditAll }).withheld),
-    waived: (version, accepted) => ids(splitWaived(matching(version, true), accepted).waived),
+    withheld: (version, accepted, auditAll, placeholder) =>
+      ids(splitWaived(matching(version, true), accepted, { auditAll, placeholder }).withheld),
+    waived: (version, accepted, placeholder) =>
+      ids(splitWaived(matching(version, true), accepted, { placeholder }).waived),
     reported: (version) => ids(matching(version, false)),
     audited: (version, accepted) =>
       splitWaived(matching(version, true), accepted, { auditAll: true }).audited.map(auditAdvisoryOf),

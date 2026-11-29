@@ -55,7 +55,10 @@ uv, so every refusal shows in one run.
 
 - `wardby_package_not_allowed`, `wardby_package_not_allowed_pending`, and
   `wardby_graph_limit`: add the needed package to the coding agent's
-  `codingProfile.packageAllowlist` with `update_agent`.
+  `codingProfile.packageAllowlist` with `update_agent`. Except when the
+  refusal says `unreachable: its parent <name>@<version> was refused (…)`:
+  the package is refused only because the package that pulls it in was, so
+  resolve that refusal instead; allowlisting this one does not help.
 - `wardby_graph_incomplete`, `wardby_upstream_error`,
   `wardby_upstream_unavailable`, `wardby_audit_unavailable`, and
   `wardby_download_idle`: the registry could not finish checking the package,
@@ -65,9 +68,13 @@ uv, so every refusal shows in one run.
   malware checks. For release age, wait or adjust
   `codingProfile.packagePolicy.minReleaseAgeDays`. For an advisory, upgrade
   to a safe version or accept the advisory after reviewing exposure using
-  `codingProfile.packagePolicy.acceptedAdvisories`. Malware is never waivable:
-  use a safe alternative, never bypass the malware check. The code alone
-  does not distinguish which check blocked the version.
+  `codingProfile.packagePolicy.acceptedAdvisories`. Malware is never waivable,
+  except on npm's empty security placeholder (`0.0.1-security`, see
+  [npm security placeholders](../../docs/coding-packages.md#npm-security-placeholders)):
+  use a safe alternative, never bypass the malware check. For a version a
+  lockfile plan refused, the reason says which check blocked it
+  (`withheld by advisory GHSA-…`, `published …, newer than the release-age
+limit`); `wardby-packages` and `get_run` (`packageRefusals[].details`) show it.
 - `wardby_lockfile_entry_unsupported`: the lock file installs the package
   from git or a URL, which the registry cannot verify. Depend on a registry
   version instead.

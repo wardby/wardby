@@ -469,6 +469,22 @@ describe("accepted advisories", () => {
     for (const id of everything) expect(index.withheld("1.0.0", new Set([id]))).toEqual(malwareIds);
   });
 
+  it("waives accepted malware only on a verified placeholder version", async () => {
+    const index = await new OsvAudit({ fetch: malwareFetch(), failOpen: false }).audit(npmAdapter, "evil");
+    expect(index.withheld("1.0.0", everything, false, true)).toEqual([]);
+    expect(index.waived("1.0.0", everything, true)).toEqual(malwareIds);
+    expect(index.withheld("1.0.0", new Set(), false, true)).toEqual(malwareIds);
+    expect(index.withheld("1.0.0", everything, true, false)).toEqual(malwareIds);
+  });
+
+  it("isWaived waives an accepted MAL- id on a placeholder, and nothing unaccepted", () => {
+    const accepted = new Set(["MAL-2026-9"]);
+    expect(isWaived({ id: "MAL-2026-9", malware: true, aliases: [] }, accepted, true)).toBe(true);
+    expect(isWaived({ id: "GHSA-x-mal", malware: false, aliases: ["MAL-2026-9"] }, accepted, true)).toBe(true);
+    expect(isWaived({ id: "MAL-2026-8", malware: true, aliases: [] }, accepted, true)).toBe(false);
+    expect(isWaived({ id: "MAL-2026-9", malware: true, aliases: [] }, undefined, true)).toBe(false);
+  });
+
   it("isWaived refuses a MAL- id or alias even on an entry not flagged as malware", () => {
     const accepted = new Set(["MAL-2026-9", "GHSA-x-mal", "CVE-2026-0009"]);
     expect(isWaived({ id: "MAL-2026-9", malware: false, aliases: [] }, accepted)).toBe(false);

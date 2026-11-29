@@ -91,8 +91,13 @@ const fakeAdapter: RegistryAdapter = {
 };
 
 type AdvisoryIndex = {
-  withheld: (version: string, accepted?: ReadonlySet<string>, auditAll?: boolean) => readonly string[];
-  waived: (version: string, accepted: ReadonlySet<string>) => readonly string[];
+  withheld: (
+    version: string,
+    accepted?: ReadonlySet<string>,
+    auditAll?: boolean,
+    placeholder?: boolean,
+  ) => readonly string[];
+  waived: (version: string, accepted: ReadonlySet<string>, placeholder?: boolean) => readonly string[];
   reported: (version: string) => readonly string[];
   audited?: (
     version: string,
@@ -578,8 +583,10 @@ describe("RegistryService accepted advisories (packagePolicy.acceptedAdvisories)
     async (_adapter: unknown, name: string): Promise<AdvisoryIndex> => {
       const of = (version: string) => byVersion[`${name}@${version}`] ?? [];
       return {
-        withheld: (version, accepted) => splitWaived(of(version), accepted).withheld.map(({ id }) => id),
-        waived: (version, accepted) => splitWaived(of(version), accepted).waived.map(({ id }) => id),
+        withheld: (version, accepted, _auditAll, placeholder) =>
+          splitWaived(of(version), accepted, { placeholder }).withheld.map(({ id }) => id),
+        waived: (version, accepted, placeholder) =>
+          splitWaived(of(version), accepted, { placeholder }).waived.map(({ id }) => id),
         reported: () => [],
       };
     };
@@ -642,6 +649,35 @@ describe("RegistryService accepted advisories (packagePolicy.acceptedAdvisories)
     expect(download).toMatchObject({ status: 404 });
     expect("body" in download && download.body).toContain("wardby_version_filtered");
     expect(store.fetches.some((fetch) => fetch.outcome === "served")).toBe(false);
+  });
+
+  it("serves an accepted malware id only on a version the adapter marked as the registry's placeholder", async () => {
+    const malware: WithheldAdvisory = { id: "MAL-2025-21003", malware: true, aliases: [] };
+    const base = meta("fs", { "0.0.1-security": { ageDays: 10 }, "1.0.0": { ageDays: 10 } });
+    const marked: PackageMetadata = {
+      ...base,
+      versions: new Map(
+        [...base.versions].map(([version, info]) => [
+          version,
+          version === "0.0.1-security" ? { ...info, securityPlaceholder: true as const } : info,
+        ]),
+      ),
+    };
+    const adapter: RegistryAdapter = { ...fakeAdapter, fetchMetadata: async () => marked };
+    const { registry, store } = service({
+      adapter,
+      allowlist: { fake: ["fs"] },
+      audit: advisoryIndex({ "fs@0.0.1-security": [malware], "fs@1.0.0": [malware] }),
+      policy: accepting("MAL-2025-21003"),
+    });
+    const listing = await registry.handle(request("fs"));
+    expect(listing).toMatchObject({ status: 200 });
+    expect("body" in listing && JSON.parse(listing.body)).toEqual(["0.0.1-security"]);
+    const download = await registry.handle(request("dl/fs/0.0.1-security"));
+    expect(download.status).toBe(200);
+    await drain(download);
+    expect(store.fetches.at(-1)).toMatchObject({ outcome: "served", reason: "accepted advisories: MAL-2025-21003" });
+    await expect(registry.handle(request("dl/fs/1.0.0"))).resolves.toMatchObject({ status: 404 });
   });
 
   it("still refuses a version with two advisories when only one is accepted", async () => {

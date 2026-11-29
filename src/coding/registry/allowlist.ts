@@ -9,7 +9,9 @@ import type { AllowlistEntry, RegistryAdapter } from "./types.js";
 export type PackageAllowlist = Readonly<Record<string, readonly string[]>>;
 export interface PackagePolicy {
   minReleaseAgeDays: number;
-  /** Advisory ids (GHSA-…, CVE-…) whose installs this agent may proceed with; malware (MAL-…) is never acceptable. */
+  /** Advisory ids (GHSA-…, CVE-…, MAL-…) whose installs this agent may proceed with. A malware id (MAL-…) waives
+   *  only the public registry's own empty security placeholder (npm's `0.0.1-security`); every other malware match
+   *  stays withheld (audit.ts isWaived). */
   acceptedAdvisories: readonly string[];
 }
 export const DEFAULT_MIN_RELEASE_AGE_DAYS = 3;
@@ -18,12 +20,7 @@ export const MAX_ACCEPTED_ADVISORIES = 32;
 
 /** The one definition of the acceptedAdvisories field, shared by the policy and the coding profile. */
 export const acceptedAdvisoriesSchema = z
-  .array(
-    z
-      .string()
-      .refine((id) => !id.startsWith("MAL-"), "acceptedAdvisories: malware advisories (MAL-…) can never be accepted.")
-      .pipe(z.string().regex(ACCEPTED_ADVISORY_ID, "must look like GHSA-xxxx-xxxx-xxxx or CVE-2026-12345")),
-  )
+  .array(z.string().regex(ACCEPTED_ADVISORY_ID, "must look like GHSA-xxxx-xxxx-xxxx, CVE-2026-12345 or MAL-2026-123"))
   .max(MAX_ACCEPTED_ADVISORIES)
   .refine((ids) => new Set(ids).size === ids.length, "must not contain duplicates");
 

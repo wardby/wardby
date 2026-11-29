@@ -97,6 +97,8 @@ export interface PlanRefusedVersion {
   reason: string;
   /** Set for a too-new refusal: it lapses once the version is old enough. */
   publishedAt?: Date | null;
+  /** False for a lockfile-dependent refusal, kept only to explain it: it never answers a download. Default true. */
+  answers?: boolean;
 }
 
 /**
@@ -166,14 +168,18 @@ export interface RegistryStore {
     name: string,
     version: string,
   ): Promise<ApprovedDownload | null>;
-  /** Stores the run's plan refusals (an existing one is kept). */
+  /** Stores the run's plan refusals (an existing one is kept). An explaining-only row kept over a later verdict
+   *  about the version costs nothing: that version's downloads take the usual path, which applies the same
+   *  advisory and release-age checks. (Insert only: the proxy's database role has no UPDATE here.) */
   refusePlanVersions(runId: string, ecosystem: string, versions: readonly PlanRefusedVersion[]): Promise<void>;
-  /** The run's plan refusal of this exact version, or null. */
+  /** The run's plan refusal of this exact version that answers downloads, or null. With `explaining`, any stored
+   *  refusal, answering or not: only to say why, never to decide a download. */
   findPlanRefusal(
     runId: string,
     ecosystem: string,
     name: string,
     version: string,
+    options?: { explaining?: boolean },
   ): Promise<{ code: string; reason: string; publishedAt: Date | null } | null>;
   /** Adds a lockfile hash to the run's session, atomically and only while
    *  the session is unsealed, does not already hold it, and holds fewer
@@ -382,9 +388,11 @@ export class MemoryRegistryStore implements RegistryStore {
     ecosystem: string,
     name: string,
     version: string,
+    options: { explaining?: boolean } = {},
   ): Promise<{ code: string; reason: string; publishedAt: Date | null } | null> {
     const refusal = this.planRefusals.get(`${runId}\0${ecosystem}\0${name}\0${version}`);
-    return refusal ? { code: refusal.code, reason: refusal.reason, publishedAt: refusal.publishedAt ?? null } : null;
+    if (!refusal || (refusal.answers === false && !options.explaining)) return null;
+    return { code: refusal.code, reason: refusal.reason, publishedAt: refusal.publishedAt ?? null };
   }
 
   async recordDependencyCacheLockHash(runId: string, lockHash: string, max: number): Promise<void> {

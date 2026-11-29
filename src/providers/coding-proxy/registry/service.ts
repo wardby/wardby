@@ -49,7 +49,13 @@ import type { OsvAudit } from "./audit.js";
 import { DEPENDENCY_CACHE_ECOSYSTEM, MAX_DEPENDENCY_CACHE_LOCK_HASHES, sha256Hex } from "../dependency-cache/key.js";
 import { boundedMetadataFetch, DEFAULT_MAX_METADATA_BYTES, DEFAULT_METADATA_TIMEOUT_MS } from "./bounded-fetch.js";
 import { parseLockfileOffThread } from "./lockfile-parse.js";
-import { DEFAULT_PLAN_MAX_ENTRIES, DEFAULT_PLAN_TIMEOUT_MS, verifyLockfilePlan, type PlanRefusal } from "./plan.js";
+import {
+  DEFAULT_PLAN_MAX_ENTRIES,
+  DEFAULT_PLAN_TIMEOUT_MS,
+  PARENT_REFUSED_PREFIX,
+  verifyLockfilePlan,
+  type PlanRefusal,
+} from "./plan.js";
 import { AUDITED_VIA_UNKNOWN, type RegistryRunContext, type RegistryStore } from "./store.js";
 
 const registryLog = logger.child({ module: "coding-registry" });
@@ -420,6 +426,22 @@ export interface RegistryRefusalsRequest {
   since?: Date;
 }
 
+/** The longest hint `GET /registry/-/refusals` sends: the sandbox's reader drops a longer field (registry-refusals.mjs). */
+const MAX_REFUSAL_HINT_CHARS = 400;
+
+/** A refusal's hint led by its own reason (a plan's verdict), bounded and on one line. */
+export function refusalHintWithDetail(detail: string | undefined, hint: string | undefined): string | undefined {
+  // eslint-disable-next-line no-control-regex -- the reason names packages and advisory ids from upstream data.
+  const reason = detail?.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
+  if (!reason) return hint;
+  // Unreachable through a refused parent: allowlisting this package would not help, so the generic hint is dropped.
+  const advice = reason.startsWith(PARENT_REFUSED_PREFIX)
+    ? "Allowlisting this package will not help: the parent's refusal is what to resolve."
+    : hint;
+  const text = advice ? `${reason[0].toUpperCase()}${reason.slice(1)}. ${advice}` : reason;
+  return text.length <= MAX_REFUSAL_HINT_CHARS ? text : `${text.slice(0, MAX_REFUSAL_HINT_CHARS - 1)}…`;
+}
+
 /** The most refusals `GET /registry/-/refusals` returns (distinct, newest first). */
 export const MAX_LISTED_REFUSALS = 20;
 const DEFAULT_REFUSALS_WINDOW_MS = 15 * 60_000;
@@ -711,7 +733,13 @@ export class RegistryService {
         const key = `${row.ecosystem}\0${row.name}\0${row.version ?? ""}\0${code}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const hint = refusalHint(code);
+        // A lockfile plan's verdict on this exact version says why (the advisory ids, the refused parent).
+        const planned = row.version
+          ? await this.options.store.findPlanRefusal(context.runId, row.ecosystem, row.name, row.version, {
+              explaining: true,
+            })
+          : null;
+        const hint = refusalHintWithDetail(planned?.code === code ? planned.reason : undefined, refusalHint(code));
         refusals.push({
           ecosystem: row.ecosystem,
           name: row.name,
@@ -966,6 +994,14 @@ export class RegistryService {
         streamUpstream: this.options.upstream,
         audit: (versions, auditSignal) => auditVersions(adapter, versions, auditSignal),
         accepted: new Set(acceptedAdvisories),
+        // Read from the registry's own packument (cached), never the lockfile; any failure waives nothing.
+        placeholder: async (name, version) => {
+          try {
+            return (await this.metadata(adapter, name, false)).versions.get(version)?.securityPlaceholder === true;
+          } catch {
+            return false;
+          }
+        },
         auditMode: context.packageAudit,
         hostAllowed: (url, name) => this.hostAllowed(adapter, url, name),
         signal,
@@ -1008,12 +1044,18 @@ export class RegistryService {
     // downloads; a lockfile-dependent one (unreachable, an integrity or
     // source the lockfile claims) must not block the same version reached
     // another way, so those downloads take the usual path.
+    // The others are kept only to explain the refusal (answers: false).
     await store.refusePlanVersions(
       context.runId,
       adapter.id,
-      result.refused
-        .filter((refusal) => refusal.intrinsic)
-        .map(({ name, version, code, reason, publishedAt }) => ({ name, version, code, reason, publishedAt })),
+      result.refused.map(({ name, version, code, reason, publishedAt, intrinsic }) => ({
+        name,
+        version,
+        code,
+        reason,
+        publishedAt,
+        answers: intrinsic === true,
+      })),
     );
     await this.recordPlanRefusals(context, adapter, result.refused);
     // Only a lockfile approved whole may be restored from the dependency
@@ -1810,7 +1852,7 @@ export class RegistryService {
     const auditAll = context.packageAudit === "full";
     const cutoff = this.now().getTime() - minReleaseAgeDays * DAY_MS;
     // The run's accepted advisories waive the blocking ones they name
-    // (never malware); fixed for the run (snapshotted at dispatch).
+    // (malware only on a verified placeholder); fixed for the run (snapshotted at dispatch).
     const accepted = new Set(acceptedAdvisories);
     const advisories = await this.options.audit.audit(adapter, meta.name);
     const keep = new Set<string>();
@@ -1825,7 +1867,9 @@ export class RegistryService {
       // files does.
       const oldEnough = info.files.filter((file) => file.publishedAt && file.publishedAt.getTime() <= cutoff);
       if (oldEnough.length === 0) continue;
-      if (advisories.withheld(info.version, accepted, auditAll).length > 0) continue;
+      // An accepted malware id waives only a version the adapter verified as the registry's empty placeholder.
+      const placeholder = info.securityPlaceholder === true;
+      if (advisories.withheld(info.version, accepted, auditAll, placeholder).length > 0) continue;
       keep.add(info.version);
       if (auditAll) {
         const audited = advisories.audited?.(info.version, accepted) ?? [];
@@ -1833,7 +1877,7 @@ export class RegistryService {
       }
       for (const file of oldEnough) keptFiles.add(file.filename);
       if (accepted.size > 0) {
-        const waived = advisories.waived(info.version, accepted);
+        const waived = advisories.waived(info.version, accepted, placeholder);
         if (waived.length > 0) waivers.set(info.version, waived);
       }
     }

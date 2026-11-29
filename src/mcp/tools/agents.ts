@@ -682,7 +682,7 @@ export const profileJsonSchema = {
     packagePolicy: {
       type: "object",
       description:
-        "minReleaseAgeDays: days a release must have been public before it can be installed (0-30, default 3). acceptedAdvisories: advisory ids (GHSA-…, CVE-…) this agent's runs may install despite; malware never; every waiver is reported in the PR. Needs packages:approve or agents:admin.",
+        "minReleaseAgeDays: days a release must have been public before it can be installed (0-30, default 3). acceptedAdvisories: advisory ids (GHSA-…, CVE-…) this agent's runs may install despite; a malware id (MAL-…) waives only npm's empty 0.0.1-security placeholder, never other malware; every waiver is reported in the PR. Needs packages:approve or agents:admin.",
       properties: {
         minReleaseAgeDays: { type: "integer", minimum: 0, maximum: 30 },
         acceptedAdvisories: {

@@ -1377,6 +1377,10 @@ model RegistryPlanRefusal {
   /// Set for a too-new refusal: the answer re-checks the version's age
   /// against the run's cutoff at answer time, so the refusal lapses.
   publishedAt DateTime?
+  /// True for a verdict about the registry's name@version itself (too new, an advisory, …): it answers later
+  /// downloads of that version. False for a lockfile-dependent one (unreachable, a refused parent), kept only
+  /// to explain the refusal (GET /registry/-/refusals, get_run).
+  answers     Boolean   @default(true)
   createdAt   DateTime  @default(now())
   run         CodingRun @relation(fields: [runId], references: [runId], onDelete: Cascade)
 

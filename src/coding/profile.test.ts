@@ -73,9 +73,10 @@ describe("CodingProfileSchema", () => {
       CodingProfileSchema.parse({ ...base, packagePolicy: { acceptedAdvisories: ["GHSA-86w9-cpqp-85rv"] } })
         .packagePolicy,
     ).toEqual({ acceptedAdvisories: ["GHSA-86w9-cpqp-85rv"] });
-    expect(() => CodingProfileSchema.parse({ ...base, packagePolicy: { acceptedAdvisories: ["MAL-2026-1"] } })).toThrow(
-      /malware advisories/,
-    );
+    // A malware id is accepted: it waives only a verified registry placeholder (audit.ts isWaived).
+    expect(
+      CodingProfileSchema.parse({ ...base, packagePolicy: { acceptedAdvisories: ["MAL-2026-1"] } }).packagePolicy,
+    ).toEqual({ acceptedAdvisories: ["MAL-2026-1"] });
     expect(() => CodingProfileSchema.parse({ ...base, packagePolicy: { acceptedAdvisories: ["nope"] } })).toThrow();
   });
 

@@ -110,8 +110,13 @@ export interface PlanInput {
   audit(versions: readonly AuditedVersion[], signal: AbortSignal): Promise<WithheldVersions>;
   /** The run's accepted advisory ids (packagePolicy.acceptedAdvisories):
    *  blocking advisories they waive do not refuse a version (see
-   *  `isWaived`; malware is never waived). Absent or empty waives nothing. */
+   *  `isWaived`; malware only on a verified placeholder). Absent or empty waives nothing. */
   accepted?: ReadonlySet<string>;
+  /** Whether `name@version` is the public registry's own empty security
+   *  placeholder (VersionInfo.securityPlaceholder), read from the registry
+   *  itself. Asked only for a version an accepted malware advisory would
+   *  otherwise withhold; absent, or false on any failure, waives no malware. */
+  placeholder?(name: string, version: string, signal: AbortSignal): Promise<boolean>;
   /** The run's package audit mode (CodingRun.packageAuditMode); absent or null = normal enforcement. */
   auditMode?: PackageAuditMode | null;
   /** Whether `url` is a host the package `name` may be downloaded from. */
@@ -283,7 +288,18 @@ export async function verifyLockfilePlan(input: PlanInput): Promise<PlanResult> 
   const auditAdvisories = new Map<string, AuditAdvisory[]>();
   for (const entry of candidates) {
     const key = versionKey(entry.name, entry.version);
-    const split = splitWaived(withheld.get(key) ?? [], input.accepted, { auditAll: input.auditMode === "full" });
+    const advisories = withheld.get(key) ?? [];
+    const auditAll = input.auditMode === "full";
+    let split = splitWaived(advisories, input.accepted, { auditAll });
+    // Withheld only by accepted malware ids: served if the registry confirms the version is its empty placeholder.
+    if (
+      split.withheld.length > 0 &&
+      input.placeholder &&
+      splitWaived(advisories, input.accepted, { auditAll, placeholder: true }).withheld.length === 0 &&
+      (await input.placeholder(entry.name, entry.version, signal))
+    ) {
+      split = splitWaived(advisories, input.accepted, { auditAll, placeholder: true });
+    }
     if (split.audited.length > 0) auditAdvisories.set(key, split.audited.map(auditAdvisoryOf));
     if (split.withheld.length > 0) {
       candidates.delete(entry);
@@ -364,15 +380,21 @@ export async function verifyLockfilePlan(input: PlanInput): Promise<PlanResult> 
         refusals.set(entry, outcome.refusal);
     }
   }
+  // Who pulls each entry in, over verified edges: to name the refused package an entry is unreachable through.
+  const parentsOf = new Map<LockfileEntry, LockfileEntry[]>();
+  for (const [parent, children] of edges) {
+    for (const child of children) {
+      const parents = parentsOf.get(child);
+      if (parents) parents.push(parent);
+      else parentsOf.set(child, [parent]);
+    }
+  }
   const refused = new Map<string, PlanRefusal>();
   for (const entry of lockfile.entries) {
     if (entry.kind === "bundled") continue;
     const key = versionKey(entry.name, entry.version);
     if (approved.has(key) || refused.has(key)) continue;
-    const refusal = refusals.get(entry) ?? {
-      code: "wardby_package_not_allowed",
-      reason: "not reachable from this agent's allowlist through dependencies the registry confirms",
-    };
+    const refusal = refusals.get(entry) ?? unreachableRefusal(entry, parentsOf, refusals);
     refused.set(key, { name: entry.name, version: entry.version, ...refusal });
   }
   // An entry refused at one place in the tree but approved at another (the
@@ -383,6 +405,41 @@ export async function verifyLockfilePlan(input: PlanInput): Promise<PlanResult> 
     refused: [...refused.values()],
     audited: approvals.filter((approval) => approval.audit).length,
   };
+}
+
+/** How a refusal reason starts when the entry is unreachable only through a refused package. */
+export const PARENT_REFUSED_PREFIX = "unreachable: its parent ";
+const NOT_REACHABLE = "not reachable from this agent's allowlist through dependencies the registry confirms";
+
+/**
+ * The refusal of an entry no start reaches through approved entries. When it is unreachable because a package that
+ * pulls it in was refused (nearest first, breadth first over verified edges), the reason names that package and why,
+ * so the refusal does not read as a missing allowlist entry. Otherwise, the plain "not reachable" reason.
+ */
+function unreachableRefusal(
+  entry: LockfileEntry,
+  parentsOf: ReadonlyMap<LockfileEntry, readonly LockfileEntry[]>,
+  refusals: ReadonlyMap<LockfileEntry, Omit<PlanRefusal, "name" | "version">>,
+): Omit<PlanRefusal, "name" | "version"> {
+  const seen = new Set<LockfileEntry>([entry]);
+  let layer = [...(parentsOf.get(entry) ?? [])];
+  while (layer.length > 0) {
+    const next: LockfileEntry[] = [];
+    for (const parent of layer) {
+      if (seen.has(parent)) continue;
+      seen.add(parent);
+      const own = refusals.get(parent);
+      if (own) {
+        return {
+          code: "wardby_package_not_allowed",
+          reason: `${PARENT_REFUSED_PREFIX}${parent.name}@${parent.version} was refused (${own.reason})`,
+        };
+      }
+      next.push(...(parentsOf.get(parent) ?? []));
+    }
+    layer = next;
+  }
+  return { code: "wardby_package_not_allowed", reason: NOT_REACHABLE };
 }
 
 /** Whether `name@version` is an allowlisted name at a version its entry's range excludes. */
