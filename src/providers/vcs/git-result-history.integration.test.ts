@@ -227,6 +227,23 @@ describe("finalizing a history run from its result bundle (real git, #536)", { t
     expect(await git(f.fork, ["rev-list", "--count", `${prepared.baseCommit}..wardby/run-r1`])).toBe("2");
   });
 
+  it.each([
+    ["without remotes", false],
+    ["with an upstream remote", true],
+  ])("imports ten commits into a depth-1 history of a local repository (%s)", async (_label, withRemote) => {
+    const f = await fixture();
+    for (let n = 1; n <= 5; n += 1) await commit(f.fork, { "fork.txt": `${n}\n` }, `fork ${n}`);
+    const prepared = await f.provider.prepareWorkspace(
+      input(f, { gitHistory: { depth: 1 }, ...(withRemote ? {} : { remotes: [] }) }),
+    );
+    expect(await controlGit(prepared, ["rev-parse", "--is-shallow-repository"])).toBe("true");
+    for (let n = 1; n <= 10; n += 1) await agentCommit(prepared, { [`f${n}.txt`]: `${n}\n` }, `add f${n}`);
+    const resultBundle = await collect(f, prepared);
+    const finalized = await f.provider.finalizeChanges(prepared, { resultBundle });
+    expect(finalized.outcome).toBe("branch_pushed");
+    expect(await git(f.fork, ["rev-list", "--count", `${prepared.baseCommit}..wardby/run-r1`])).toBe("10");
+  });
+
   it("pushes the rewritten tip itself when nothing is left uncommitted", async () => {
     const f = await fixture();
     const prepared = await f.provider.prepareWorkspace(input(f));
