@@ -1,6 +1,7 @@
 import type { PrismaClient, Document } from "#prisma";
 import { AGENT_DOCUMENT_GRANT_MAX, accessRank, agentGranteeKey, atLeast, effectiveAccess, isLevel } from "../grants.js";
 import { parseStoredDocumentTools } from "./tools-setting.js";
+import { routerForRun } from "../review-routing/lineage.js";
 
 /**
  * Who is asking. A principal who opened the document through a share link
@@ -74,7 +75,8 @@ async function planAccess(db: DocumentDb, doc: AccessDoc, principalId: string): 
 /**
  * What a native agent may do with a document (#625). Never derived from its owner's reach: only the document
  * it is linked to (write; comment inside a plan set), agent grants (capped at comment), and the planners named
- * in its documentTools.plans (comment), and the other documents of a native set it writes in (read). All are live:
+ * in its documentTools.plans (comment), the other documents of a native set it writes in (read), and, for a router,
+ * the documents its own work made: the runs it started and theirs (read; #646). All are live:
  * the link counts only while the document's owner may execute the agent, and a planner only while the agent's owner
  * may execute it. No setting, or a non-native agent, means none; access "read" caps at read.
  */
@@ -92,7 +94,7 @@ export async function agentDocumentAccess(
   if (!agent || !setting) return "none";
   const full = await db.document.findUnique({
     where: { id: doc.id },
-    select: { agentId: true, ownerId: true, setId: true, planSet: { select: { agentId: true } } },
+    select: { agentId: true, ownerId: true, setId: true, routerAgentId: true, planSet: { select: { agentId: true } } },
   });
   if (!full) return "none";
   let best: DocumentAccess = "none";
@@ -133,6 +135,16 @@ export async function agentDocumentAccess(
       select: { id: true, ownerId: true },
     });
     if (planner && (await canExecute(db, planner, agent.ownerId))) best = higher(best, "comment");
+  }
+  // A router (#646) reads what its work made: the document records it as its router and was created in a run tree
+  // the router is at the top of (not only linked to it by its owner, link_document), while it is still a router.
+  if (best === "none" && full.routerAgentId === agentId) {
+    const first = await db.document.findUnique({
+      where: { id: doc.id },
+      select: { versions: { orderBy: { number: "asc" }, take: 1, select: { runId: true } } },
+    });
+    const runId = first?.versions[0]?.runId;
+    if (runId && (await routerForRun(db, runId)) === agentId) best = "read";
   }
   // A routed run (#646) reads the documents its review action covers, via a grant on its run or an ancestor.
   if (runId && (await runTreeGrant(db, runId, doc.id))) best = higher(best, "read");

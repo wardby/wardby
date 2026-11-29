@@ -84,7 +84,9 @@ function toolError(name: string, err: unknown): string {
 }
 
 const Id = z.string().min(1).max(128);
-const ListArgs = z.object({ limit: z.number().int().min(1).max(100).optional() }).strict();
+const ListArgs = z
+  .object({ limit: z.number().int().min(1).max(100).optional(), set: z.string().min(1).max(100).optional() })
+  .strict();
 const GetArgs = z.object({ documentId: Id, version: z.number().int().min(1).optional() }).strict();
 const ListThreadsArgs = z.object({ documentId: Id, filter: z.enum(["open", "resolved", "all"]).optional() }).strict();
 const GetThreadArgs = z.object({ threadId: Id }).strict();
@@ -161,10 +163,19 @@ const DESIGN_RULES = `A design's files must follow these rules:\n${boardFormatRu
 export const DOCUMENT_READ_TOOL_DEFS: LoadedTool[] = [
   {
     name: "doc_list",
-    description: `Lists the documents and designs this agent can reach: those linked to it, shared with it, or in its plan sets. Each row has id, title, kind, pagePath, access (read, comment or write), reviewState, latestVersion and updatedAt. ${DATA_NOTE}`,
+    description: `Lists the documents and designs this agent can reach: those linked to it, shared with it, or in its plan sets, and for a router the documents made by the agents it started (and the agents they started). Each row has id, title, kind, pagePath, access (read, comment or write), reviewState, latestVersion, updatedAt, and the set it is in (id and name; null outside a set) with its option label (null when none). ${DATA_NOTE}`,
     jsonSchema: {
       type: "object",
-      properties: { limit: { type: "integer", minimum: 1, maximum: 100, description: "Default 50." } },
+      properties: {
+        limit: { type: "integer", minimum: 1, maximum: 100, description: "Default 50." },
+        set: {
+          type: "string",
+          minLength: 1,
+          maxLength: 100,
+          description:
+            "Only the documents of a set with this name or id, e.g. to check whether a stage already has work before starting it.",
+        },
+      },
       additionalProperties: false,
     },
   },
@@ -331,7 +342,10 @@ export async function handleDocumentTool(name: string, argsJson: string, ctx: Do
       case "doc_list": {
         const a = parse(ListArgs);
         if (typeof a === "string") return a;
-        const { rows, truncated } = await listDocumentsForAgent(db, ctx.agentId, { limit: a.limit ?? 50 });
+        const { rows, truncated } = await listDocumentsForAgent(db, ctx.agentId, {
+          limit: a.limit ?? 50,
+          ...(a.set !== undefined ? { set: a.set } : {}),
+        });
         return JSON.stringify({
           documents: rows.map((d) => ({
             id: d.id,
@@ -342,6 +356,8 @@ export async function handleDocumentTool(name: string, argsJson: string, ctx: Do
             reviewState: d.reviewState,
             latestVersion: d.latestVersion,
             updatedAt: d.updatedAt,
+            set: d.set,
+            option: d.option,
           })),
           truncated,
         });

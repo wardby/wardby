@@ -841,8 +841,13 @@ note.
 by id (with option labels, titles and review states), the set a document is
 in, who acted, the note, and "The builder for this plan was already started." when the plan's `onApproved` is `build`. It carries no
 document content. The router and the agents it starts read those documents by id
-with `doc_get` for the length of their run; the documents do not appear in
-`doc_list`. A native agent it starts needs `documentTools` when the router was
+with `doc_get` for the length of their run. A router with `documentTools` also
+lists in `doc_list` the documents made by the agents it started and the agents
+those started (read access; a document its owner only linked to it with
+`link_document` is not included), each row with its set (`set.id`, `set.name`)
+and option label; `doc_list` `set` (a name or id) keeps one set's documents, so
+a router can check whether a stage already has work before it starts an agent.
+A native agent it starts needs `documentTools` when the router was
 given documents, else the start is refused with
 `review_route_target_no_documents` (a `request_work` run has none, so any
 attached agent may take it). A coding agent gets the documents as files in

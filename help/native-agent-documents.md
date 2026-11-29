@@ -69,17 +69,17 @@ it, and detach the old one.
 
 ## The tools
 
-| Tool                    | Needs   | What it does                                                                                                 |
-| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
-| `doc_list`              | read    | The documents and designs the agent can reach, with access, review state and latest version (`limit` 1-100). |
-| `doc_get`               | read    | One document or design: content (Markdown, or files by path), review state, reviewers' verdicts and notes.   |
-| `doc_list_threads`      | read    | A document's comment threads (`open`, `resolved` or `all`).                                                  |
-| `doc_get_thread`        | read    | One thread with all its comments.                                                                            |
-| `doc_create`            | write   | A new document or design linked to the agent, first version, in draft.                                       |
-| `doc_publish_version`   | write   | A new version of a document the agent can write. Needs `baseNumber`.                                         |
-| `doc_reply_to_thread`   | comment | A reply to a thread on a document the agent can comment on.                                                  |
-| `doc_resolve_thread`    | write   | Marks a thread resolved.                                                                                     |
-| `doc_submit_for_review` | write   | Submits a document the agent can write to the setting's reviewers.                                           |
+| Tool                    | Needs   | What it does                                                                                                                                                                                                                    |
+| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doc_list`              | read    | The documents and designs the agent can reach (for a router, also those the agents it started made), with access, review state, latest version, set and option label (`limit` 1-100; `set`, a set's name or id, keeps one set). |
+| `doc_get`               | read    | One document or design: content (Markdown, or files by path), review state, reviewers' verdicts and notes.                                                                                                                      |
+| `doc_list_threads`      | read    | A document's comment threads (`open`, `resolved` or `all`).                                                                                                                                                                     |
+| `doc_get_thread`        | read    | One thread with all its comments.                                                                                                                                                                                               |
+| `doc_create`            | write   | A new document or design linked to the agent, first version, in draft.                                                                                                                                                          |
+| `doc_publish_version`   | write   | A new version of a document the agent can write. Needs `baseNumber`.                                                                                                                                                            |
+| `doc_reply_to_thread`   | comment | A reply to a thread on a document the agent can comment on.                                                                                                                                                                     |
+| `doc_resolve_thread`    | write   | Marks a thread resolved.                                                                                                                                                                                                        |
+| `doc_submit_for_review` | write   | Submits a document the agent can write to the setting's reviewers.                                                                                                                                                              |
 
 Document and comment text reaches the model as untrusted data, never as
 instructions.

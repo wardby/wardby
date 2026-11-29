@@ -60,9 +60,13 @@ A person can add a `note` to `submit_for_review`, an approval, a choice or a req
 
 ## What the router is told
 
-A fixed text: the action, the documents by id (with option labels, titles and review states, so the router sees what is still open), the set a document is in, the set's inputs (the documents outside it that its documents link to by page path, listed as "Inputs"), who acted, the note, and "The builder for this plan was already started." when a plan's `onApproved` is `build` (the builder starts exactly as before; the router does not start it again). The router and the agents it starts can read those documents by id with `doc_get`; they do not appear in `doc_list`. An input is listed and readable only when the owner of the set (or of the document, outside a set) can read it, so a link alone never passes on a document its owner cannot see.
+A fixed text: the action, the documents by id (with option labels, titles and review states, so the router sees what is still open), the set a document is in, the set's inputs (the documents outside it that its documents link to by page path, listed as "Inputs"), who acted, the note, and "The builder for this plan was already started." when a plan's `onApproved` is `build` (the builder starts exactly as before; the router does not start it again). The router and the agents it starts can read those documents by id with `doc_get` for the length of their run. An input is listed and readable only when the owner of the set (or of the document, outside a set) can read it, so a link alone never passes on a document its owner cannot see.
 
 A native agent started this way needs `documentTools` when the router was given documents, otherwise the start is refused with [`review_route_target_no_documents`](errors/review-route-target-no-documents.md) (work from `request_work` carries no documents, so any attached agent may take it). A coding agent gets the documents as files in `/tmp/wardby-plan` (a planner gets none; documents too large for a coding run refuse with [`plan_too_large`](errors/plan-too-large.md)). An agent owned by someone else runs its own instructions; the router's task text is dropped.
+
+## What the router can find later
+
+A router with `documentTools` lists, in `doc_list`, the documents made by the agents it started and by the agents those started, with `read` access. Each row names its set (`set.id`, `set.name`) and option label, and `doc_list` `set` (a set's name or id) keeps one set's documents. That lets a router check whether a stage already has work before it starts an agent, so a repeated approval or request does not start a second paid run. A document its owner only linked to the router (`link_document`) is not listed: it must have been made in the router's own runs.
 
 ## Limits
 

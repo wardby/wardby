@@ -798,3 +798,70 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     }
   });
 });
+
+describe.skipIf(!process.env.DATABASE_URL)("doc_list for a router (database)", () => {
+  const db = createPrismaClient();
+  const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
+  const s = randomUUID();
+  const [R, W, U] = [`dl-router-${s}`, `dl-writer-${s}`, `dl-other-${s}`];
+  let o: Principal;
+  const call = async (agentId: string, runId: string, name: string, args: unknown) =>
+    JSON.parse(await handleDocumentTool(name, JSON.stringify(args), { db, cipher, agentId, runId }));
+
+  beforeAll(async () => {
+    o = await db.principal.create({ data: { subject: `dl-o-${s}` } });
+    const agent = (id: string, extra: object) =>
+      db.agent.create({
+        data: { id, name: id, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: o.id, ...extra },
+      });
+    await agent(R, { router: true, description: "routes", documentTools: setting("read") });
+    await agent(W, { documentTools: setting("write") });
+    await agent(U, { documentTools: setting("write") });
+  });
+  afterAll(async () => {
+    await db.document.deleteMany({ where: { ownerId: o.id } });
+    await db.documentSet.deleteMany({ where: { agentId: { in: [W, U] } } });
+    await db.run.deleteMany({ where: { agentId: { in: [W, U] } } });
+    await db.run.deleteMany({ where: { agentId: R } });
+    await db.agent.deleteMany({ where: { id: { in: [R, W, U] } } });
+    await db.principal.deleteMany({ where: { id: o.id } });
+    await db.$disconnect();
+  });
+
+  it("lists what the agents it started made, with set and option; nothing else, and a set filter", async () => {
+    const routed = await db.run.create({ data: { agentId: R } });
+    const started = await db.run.create({ data: { agentId: W, parentRunId: routed.id } });
+    const below = await db.run.create({ data: { agentId: W, parentRunId: started.id } });
+    const D = await call(W, started.id, "doc_create", { title: "Epic", markdown: "# E", set: "x-epic", option: "a" });
+    const deeper = await call(W, below.id, "doc_create", { title: "Story", markdown: "# S", set: "x-stories" });
+    // An unrelated agent's document, even one its owner linked to the router, is not the router's work.
+    const unrelated = await db.run.create({ data: { agentId: U } });
+    const E = await call(U, unrelated.id, "doc_create", { title: "Other", markdown: "# O", set: "x-epic" });
+    await db.document.update({ where: { id: E.id }, data: { routerAgentId: R } });
+
+    const next = await db.run.create({ data: { agentId: R } });
+    const out = await call(R, next.id, "doc_list", {});
+    const ids = out.documents.map((d: { id: string }) => d.id);
+    expect(ids).toEqual(expect.arrayContaining([D.id, deeper.id]));
+    expect(ids).not.toContain(E.id);
+    expect(out.documents.find((d: { id: string }) => d.id === D.id)).toMatchObject({
+      access: "read",
+      set: { id: D.setId, name: "x-epic" },
+      option: "a",
+    });
+    expect(out.documents.find((d: { id: string }) => d.id === deeper.id)).toMatchObject({
+      set: { name: "x-stories" },
+      option: null,
+    });
+    expect((await call(R, next.id, "doc_get", { documentId: D.id })).title).toBe("Epic");
+    expect((await call(R, next.id, "doc_get", { documentId: E.id })).error).toBe("document_not_found");
+
+    const epic = await call(R, next.id, "doc_list", { set: "x-epic" });
+    expect(epic.documents.map((d: { id: string }) => d.id)).toEqual([D.id]);
+    expect((await call(R, next.id, "doc_list", { set: D.setId })).documents).toHaveLength(1);
+    expect((await call(R, next.id, "doc_list", { set: "x-none" })).documents).toEqual([]);
+    // The writer's rows carry the set too.
+    const mine = await call(W, started.id, "doc_list", { set: "x-epic" });
+    expect(mine.documents).toEqual([expect.objectContaining({ id: D.id, access: "write", option: "a" })]);
+  });
+});
