@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BlobStoreError, type BlobStore } from "../../providers/storage/types.js";
 import { LocalBlobStore } from "../../providers/storage/local.js";
 import { deriveRegistryToken } from "../registry/token.js";
+import { deriveTunnelToken } from "../tunnel-token.js";
 import { sanitizeClaudeTranscript } from "./claude-code.js";
 import { formatTranscriptFile, type TranscriptHeader } from "./format.js";
 import {
@@ -331,6 +332,57 @@ describe("RunTranscriptRecorder", () => {
   it("does not support codex", async () => {
     expect(await recorder().record(input({ provider: "codex" }))).toBe("not_captured");
     expect(row()).toMatchObject({ reason: "provider_unsupported", provider: "codex" });
+  });
+
+  describe("Gemini CLI transcripts", () => {
+    const GEMINI = readFileSync(new URL("./fixtures/gemini-session-0.70.0.jsonl", import.meta.url), "utf8");
+    const STORE_ID = (
+      JSON.parse(readFileSync(new URL("./fixtures/gemini-session-store-0.70.0.json", import.meta.url), "utf8")) as {
+        sessionId: string;
+      }
+    ).sessionId;
+    const geminiHeader = (): TranscriptHeader => ({
+      type: "wardby-transcript",
+      version: 1,
+      provider: "gemini-cli",
+      sessionId: STORE_ID,
+      status: "ok",
+      agentVersion: "0.70.0",
+    });
+    /** The recorded session with secrets planted in a new record, as a worker would hand it over. */
+    const geminiFile = (planted: string) =>
+      formatTranscriptFile(geminiHeader(), [
+        ...GEMINI.split("\n").filter((line) => line.trim()),
+        JSON.stringify({ id: "planted", type: "gemini", planted, [`key ${SECRET}`]: [`nested ${RAW2}`] }),
+      ]);
+
+    it("stores the recorded session redacted, header provider and CLI version kept", async () => {
+      const tunnel = deriveTunnelToken(CAPABILITY);
+      const mcp = `rmt_${"F".repeat(24)}`;
+      const status = await recorder().record(
+        input({
+          provider: "gemini-cli",
+          read: async () => geminiFile(`a ${SECRET} b ${CAPABILITY} c ${tunnel} d ${mcp}`),
+        }),
+      );
+      expect(status).toBe("stored");
+      const text = gunzipSync(await blobs.get(transcriptBlobKey("run1"))).toString("utf8");
+      for (const value of [SECRET, CAPABILITY, tunnel, RAW2, JSON.stringify(RAW2).slice(1, -1), mcp]) {
+        expect(text).not.toContain(value);
+      }
+      expect(text).not.toContain("session_context");
+      expect(JSON.parse(text.split("\n")[0])).toMatchObject({
+        provider: "gemini-cli",
+        sessionId: STORE_ID,
+        agentVersion: "0.70.0",
+      });
+      expect(row()).toMatchObject({ status: "stored", provider: "gemini-cli", sessionId: STORE_ID });
+    });
+
+    it("refuses a file whose header names another provider than the run's", async () => {
+      expect(await recorder().record(input({ provider: "gemini-cli", read: async () => workerFile() }))).toBe("failed");
+      expect(row()).toMatchObject({ reason: "invalid_file" });
+    });
   });
 
   it("records store_failed and still writes the row", async () => {

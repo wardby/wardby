@@ -8,6 +8,8 @@ const EXTRA_TOKEN_PATTERNS = [
   /rrp_[A-Za-z0-9_-]{8,}/g,
   /rrg_[A-Za-z0-9_-]{8,}/g,
   /rmt_[A-Za-z0-9_-]{20,}/g,
+  // The run's tunnel-only token (coding/tunnel-token.ts), which agent shells see in HTTPS_PROXY.
+  /rtn_[A-Za-z0-9_-]{20,}/g,
   /\bBearer\s+[^\s"',;]+/gi,
 ];
 

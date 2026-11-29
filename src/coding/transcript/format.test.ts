@@ -25,4 +25,17 @@ describe("transcript file format", () => {
     expect(parseTranscriptFile(JSON.stringify({ ...header, type: "other" }) + "\n")).toBeNull();
     expect(parseTranscriptFile(JSON.stringify({ ...header, version: 2 }) + "\n")).toBeNull();
   });
+  it("reads a Gemini CLI header with its CLI version, and refuses another provider or a bad version", () => {
+    const geminiHeader = {
+      type: "wardby-transcript",
+      version: 1,
+      provider: "gemini-cli",
+      sessionId: "s",
+      status: "ok",
+      agentVersion: "0.70.0",
+    };
+    expect(parseTranscriptFile(`${JSON.stringify(geminiHeader)}\n{}\n`)?.header).toEqual(geminiHeader);
+    expect(parseTranscriptFile(`${JSON.stringify({ ...geminiHeader, provider: "codex" })}\n`)).toBeNull();
+    expect(parseTranscriptFile(`${JSON.stringify({ ...geminiHeader, agentVersion: "x y" })}\n`)).toBeNull();
+  });
 });

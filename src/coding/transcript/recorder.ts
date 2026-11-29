@@ -6,14 +6,17 @@ import { BlobStoreError, type BlobStore } from "../../providers/storage/types.js
 import { loadRetentionDays } from "../../core/retention-days.js";
 import { withEscapedForms } from "../../core/secret-spans.js";
 import { sameSecretVersions, type SecretVersion } from "../../core/secret-versions.js";
-import { REDACTED, redactSecrets } from "../redact.js";
 import { sanitizeClaudeTranscript } from "./claude-code.js";
 import {
   DEFAULT_TRANSCRIPT_MAX_BYTES,
   formatTranscriptFile,
+  isTranscriptProvider,
   MAX_TRANSCRIPT_BYTES,
   parseTranscriptFile,
+  type TranscriptProvider,
 } from "./format.js";
+import { sanitizeGeminiTranscript } from "./gemini-cli.js";
+import { redactJsonLine } from "./redact-json.js";
 
 export type TranscriptStatus = "stored" | "too_large" | "not_captured" | "failed";
 /** What `record` reports to its caller: the row's status, or that the row itself was lost. */
@@ -84,10 +87,10 @@ export interface RecordTranscriptInput {
 }
 
 /**
- * Stores a coding run's session transcript for local resume. The worker's file is not trusted: it is
+ * Stores a coding run's session transcript (Claude Code or Gemini CLI format) for local resume. The worker's file is not trusted: it is
  * sanitised again here, then every string in each record (values and object keys) is redacted by exact
  * value against the agent's attached secret values (and their JSON-escaped forms); the run capability
- * (rrp_), the registry token (rrg_) and the MCP token (rmt_) are removed by their fixed token shape. Only that copy is stored.
+ * (rrp_), the registry token (rrg_), the MCP token (rmt_) and the tunnel token (rtn_) are removed by their fixed token shape. Only that copy is stored.
  * Nothing is stored (not_captured / secrets_changed) when any delivered secret changed since the run
  * launched (compared by identity and version only, after the values are loaded): the session may
  * hold an old value, or a warm round's resumed session the previous round's, that the current values
@@ -113,7 +116,8 @@ export class RunTranscriptRecorder {
   private async capture(input: RecordTranscriptInput): Promise<Outcome> {
     const { blobs } = this.deps;
     if (!blobs) return { status: "not_captured", reason: "no_blob_store" };
-    if (input.provider !== "claude-code") return { status: "not_captured", reason: "provider_unsupported" };
+    if (!isTranscriptProvider(input.provider)) return { status: "not_captured", reason: "provider_unsupported" };
+    const provider: TranscriptProvider = input.provider;
     let text: string | undefined;
     try {
       text = await input.read(this.deps.maxBytes);
@@ -125,11 +129,16 @@ export class RunTranscriptRecorder {
     const file = parseTranscriptFile(text);
     if (!file) return { status: "failed", reason: "invalid_file" };
     if (!SESSION_ID.test(file.header.sessionId)) return { status: "failed", reason: "invalid_file" };
+    // The worker writes its own provider: a file for another one is not this run's.
+    if (file.header.provider !== provider) return { status: "failed", reason: "invalid_file" };
     if (file.header.status === "too_large") return { status: "too_large", sessionId: file.header.sessionId };
     if (file.header.status === "no_complete_turn") {
       return { status: "not_captured", reason: "no_complete_turn", sessionId: file.header.sessionId };
     }
-    const sanitized = sanitizeClaudeTranscript(file.body);
+    const sanitized =
+      provider === "gemini-cli"
+        ? sanitizeGeminiTranscript(file.body, file.header.sessionId)
+        : sanitizeClaudeTranscript(file.body);
     if (!sanitized) return { status: "not_captured", reason: "no_complete_turn", sessionId: file.header.sessionId };
     if (!SESSION_ID.test(sanitized.sessionId)) return { status: "failed", reason: "invalid_file" };
     let secrets: string[];
@@ -171,9 +180,10 @@ export class RunTranscriptRecorder {
         {
           type: "wardby-transcript",
           version: 1,
-          provider: "claude-code",
+          provider,
           sessionId: sanitized.sessionId,
           status: "ok",
+          ...(file.header.agentVersion ? { agentVersion: file.header.agentVersion } : {}),
         },
         lines,
       ),
@@ -237,46 +247,6 @@ export class RunTranscriptRecorder {
     const { count } = await this.deps.db.runTranscript.deleteMany({ where: { runId: { in: deletable } } });
     return count;
   }
-}
-
-/**
- * Redacts every string leaf of one JSON record, then re-serialises it. Redacting the serialised line
- * instead lets token patterns consume JSON escapes (the Bearer pattern eats the backslash of `\"`).
- */
-function redactJsonLine(line: string, secrets: readonly string[]): string {
-  return JSON.stringify(redactJsonValue(parseNumbersAsSource(line, secrets), secrets));
-}
-
-type SourceReviver = (key: string, value: unknown, context: { source?: string }) => unknown;
-
-const NUMERIC = /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/;
-
-/**
- * Parses one record, replacing any number that holds a secret (a digits-only value written as a
- * JSON number) with the marker. Checks the source text and the numeric value: the sanitiser has
- * already re-serialised the record, so a number too long for a double arrives rounded.
- */
-function parseNumbersAsSource(line: string, secrets: readonly string[]): unknown {
-  const numericSecrets = secrets.filter((secret) => NUMERIC.test(secret)).map(Number);
-  const reviver: SourceReviver = (_key, value, context) => {
-    if (typeof value !== "number") return value;
-    const source = context.source ?? String(value);
-    if (redactSecrets(source, secrets) !== source || numericSecrets.includes(value)) return REDACTED;
-    return value;
-  };
-  return JSON.parse(line, reviver as Parameters<typeof JSON.parse>[1]) as unknown;
-}
-
-function redactJsonValue(value: unknown, secrets: readonly string[]): unknown {
-  if (typeof value === "string") return redactSecrets(value, secrets);
-  if (Array.isArray(value)) return value.map((item) => redactJsonValue(item, secrets));
-  if (value !== null && typeof value === "object") {
-    // A null-prototype object keeps a "__proto__" key as data.
-    const out = Object.create(null) as Record<string, unknown>;
-    for (const [key, item] of Object.entries(value)) out[redactSecrets(key, secrets)] = redactJsonValue(item, secrets);
-    return out;
-  }
-  return value;
 }
 
 interface Outcome {
