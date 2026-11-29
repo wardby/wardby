@@ -1,4 +1,5 @@
-import { readdir, rename, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readBoundedRegularFile } from "../coding-worker/artifact.js";
 import {
@@ -22,13 +23,46 @@ const MAX_PROJECTS = 64;
 const MAX_SESSION_FILES = 64;
 const MAX_PROJECT_ROOT_BYTES = 4096;
 
+/** The session header is one short JSON line; a candidate is judged by it alone and never read further. */
+const MAX_HEADER_BYTES = 64 * 1024;
+
+/** `path` as a real directory (never a link); false when it is missing or anything else. */
+const isRealDirectory = async (path: string): Promise<boolean> =>
+  (await lstat(path).catch(() => undefined))?.isDirectory() === true;
+
 const realDirs = async (path: string) =>
   (await readdir(path, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory());
 
 /**
+ * The header line of a session file and its mtime, from one handle: never a link (O_NOFOLLOW), a regular
+ * file, and no more than MAX_HEADER_BYTES read whatever its size. Undefined for anything else, never throws.
+ */
+async function readSessionHeader(path: string): Promise<{ sessionId: unknown; mtime: number } | undefined> {
+  let handle;
+  try {
+    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0), 0o600);
+    const info = await handle.stat();
+    if (!info.isFile()) return undefined;
+    const buffer = Buffer.alloc(Math.min(MAX_HEADER_BYTES, info.size));
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    const text = buffer.subarray(0, bytesRead).toString("utf8");
+    const end = text.indexOf("\n");
+    if (end === -1 && bytesRead >= MAX_HEADER_BYTES) return undefined;
+    const header = JSON.parse(end === -1 ? text : text.slice(0, end)) as unknown;
+    if (header === null || typeof header !== "object") return undefined;
+    return { sessionId: (header as { sessionId?: unknown }).sessionId, mtime: info.mtimeMs };
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
+/**
  * The CLI's file for this session (0.70.0, session-store.docker.test.ts): under ~/.gemini/tmp/<project>,
- * the project whose .project_root is the workspace, a chats/session-*.jsonl regular file (never a link)
- * that names the session; the newest when several do. Bounded; never throws.
+ * the project whose .project_root is the workspace, a chats/session-*.jsonl regular file (never a link,
+ * and never through a linked tmp or chats folder) whose header line names the session; the newest when
+ * several do. Candidates are judged by their header line alone (bounded read, whatever their size). Never throws.
  */
 export async function findGeminiSessionFile(
   home: string,
@@ -37,6 +71,7 @@ export async function findGeminiSessionFile(
 ): Promise<string | undefined> {
   if (!SESSION_ID.test(sessionId)) return undefined;
   const tmp = join(home, ".gemini", "tmp");
+  if (!(await isRealDirectory(tmp))) return undefined;
   let best: { path: string; mtime: number } | undefined;
   for (const project of (await realDirs(tmp)).slice(0, MAX_PROJECTS)) {
     const root = await readBoundedRegularFile(
@@ -46,17 +81,15 @@ export async function findGeminiSessionFile(
     ).catch(() => undefined);
     if (root?.trim() !== workspace) continue;
     const chats = join(tmp, project.name, "chats");
+    if (!(await isRealDirectory(chats))) continue;
     const files = (await readdir(chats, { withFileTypes: true }).catch(() => []))
       .filter((entry) => entry.isFile() && SESSION_FILE.test(entry.name))
       .slice(0, MAX_SESSION_FILES);
     for (const file of files) {
       const path = join(chats, file.name);
-      const text = await readBoundedRegularFile(path, MAX_RAW_TRANSCRIPT_BYTES, "gemini_session_file_invalid").catch(
-        () => undefined,
-      );
-      if (!text?.includes(sessionId)) continue;
-      const mtime = (await stat(path)).mtimeMs;
-      if (!best || mtime > best.mtime) best = { path, mtime };
+      const header = await readSessionHeader(path);
+      if (header?.sessionId !== sessionId) continue;
+      if (!best || header.mtime > best.mtime) best = { path, mtime: header.mtime };
     }
   }
   return best?.path;
@@ -75,6 +108,8 @@ export async function writeGeminiTranscript(options: {
   outputPath: string;
   secrets: readonly string[];
   maxBytes?: number;
+  /** Tests only: the raw session file limit (default MAX_RAW_TRANSCRIPT_BYTES). */
+  maxRawBytes?: number;
 }): Promise<void> {
   const source = await findGeminiSessionFile(options.home, options.workspace, options.sessionId);
   if (!source) return;
@@ -88,7 +123,11 @@ export async function writeGeminiTranscript(options: {
   });
   let file: string;
   try {
-    const raw = await readBoundedRegularFile(source, MAX_RAW_TRANSCRIPT_BYTES, "transcript_too_large");
+    const raw = await readBoundedRegularFile(
+      source,
+      options.maxRawBytes ?? MAX_RAW_TRANSCRIPT_BYTES,
+      "transcript_too_large",
+    );
     const sanitized = sanitizeGeminiTranscript(raw, options.sessionId);
     const secrets = withEscapedForms(options.secrets.filter((value) => value.length > 0));
     file = sanitized

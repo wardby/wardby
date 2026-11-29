@@ -52,12 +52,91 @@ describe("findGeminiSessionFile", () => {
   });
 });
 
+describe("findGeminiSessionFile selection", () => {
+  const other = "11111111-2222-4333-8444-555555555555";
+  const header = (id: string) => `${JSON.stringify({ sessionId: id, projectHash: "h", kind: "main" })}\n`;
+
+  it("picks the file whose header is the run's session, not a newer file that only names it", async () => {
+    const h = await home({ body: header(ID), name: "session-a-right.jsonl" });
+    const chats = join(h, ".gemini", "tmp", "workspace", "chats");
+    await writeFile(join(chats, "session-b-newer.jsonl"), `${header(other)}{"text":"echoed ${ID}"}\n`);
+    expect(await findGeminiSessionFile(h, "/workspace", ID)).toBe(join(chats, "session-a-right.jsonl"));
+  });
+
+  it("breaks a tie between two matching files by the newest", async () => {
+    const h = await home({ body: header(ID), name: "session-a.jsonl" });
+    const chats = join(h, ".gemini", "tmp", "workspace", "chats");
+    await writeFile(join(chats, "session-b.jsonl"), header(ID));
+    const { utimes } = await import("node:fs/promises");
+    await utimes(join(chats, "session-a.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
+    await utimes(join(chats, "session-b.jsonl"), new Date(2026, 5, 1), new Date(2026, 5, 1));
+    expect(await findGeminiSessionFile(h, "/workspace", ID)).toBe(join(chats, "session-b.jsonl"));
+  });
+
+  it("never reads a non-matching candidate beyond its header line", async () => {
+    const h = await home({ body: header(ID), name: "session-a-right.jsonl" });
+    const chats = join(h, ".gemini", "tmp", "workspace", "chats");
+    // 3 GiB sparse: a whole-file read would allocate and read all of it.
+    const { open } = await import("node:fs/promises");
+    const big = await open(join(chats, "session-big.jsonl"), "w");
+    await big.write(header(other));
+    await big.truncate(3 * 1024 ** 3);
+    await big.close();
+    const started = Date.now();
+    expect(await findGeminiSessionFile(h, "/workspace", ID)).toBe(join(chats, "session-a-right.jsonl"));
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it("refuses a linked tmp or chats folder, and never throws", async () => {
+    const real = await home();
+    const target = join(real, ".gemini", "tmp", "workspace", "chats");
+    const h = await mkdtemp(join(tmpdir(), "wardby-gemini-home-"));
+    const project = join(h, ".gemini", "tmp", "workspace");
+    await mkdir(project, { recursive: true });
+    await writeFile(join(project, ".project_root"), "/workspace");
+    await symlink(target, join(project, "chats"));
+    expect(await findGeminiSessionFile(h, "/workspace", ID)).toBeUndefined();
+    const h2 = await mkdtemp(join(tmpdir(), "wardby-gemini-home-"));
+    await mkdir(join(h2, ".gemini"), { recursive: true });
+    await symlink(join(real, ".gemini", "tmp"), join(h2, ".gemini", "tmp"));
+    expect(await findGeminiSessionFile(h2, "/workspace", ID)).toBeUndefined();
+  });
+
+  it("returns undefined when a candidate vanishes mid-search", async () => {
+    const h = await home();
+    const chats = join(h, ".gemini", "tmp", "workspace", "chats");
+    await symlink(join(chats, "nowhere"), join(chats, "session-dangling.jsonl"));
+    expect(await findGeminiSessionFile(h, "/workspace", ID)).toBe(
+      join(chats, "session-2026-11-29T10-00-abcd1234.jsonl"),
+    );
+  });
+});
+
 describe("writeGeminiTranscript", () => {
-  it("writes the wardby transcript file, every run secret removed by exact value, escaped forms included", async () => {
-    const planted = JSON.stringify({
-      text: `env says ${CAPABILITY} and ${TUNNEL} and ${MCP} and ${REGISTRY} and "${CAPABILITY}"`,
-      [CAPABILITY]: 1,
-    });
+  it("redacts every run secret by exact value inside the records the sanitiser keeps", async () => {
+    const all = `${CAPABILITY} ${TUNNEL} ${MCP} ${REGISTRY}`;
+    const escaped = JSON.stringify(`"${CAPABILITY}"`);
+    const planted = [
+      { id: "p1", type: "user", content: [{ text: `user says ${all} ${escaped}` }] },
+      { id: "p2", type: "gemini", content: `reply ${all}`, [CAPABILITY]: "key" },
+      {
+        id: "p3",
+        type: "gemini",
+        content: "",
+        toolCalls: [
+          {
+            id: "t1",
+            name: "run_shell_command",
+            args: { command: `echo ${MCP}`, [TUNNEL]: 1 },
+            result: [{ out: all }],
+          },
+        ],
+      },
+      { $set: { note: `set ${REGISTRY}` } },
+      { $patch: { updates: [{ id: "p3", changes: { content: `patched ${CAPABILITY}` } }] } },
+    ]
+      .map((record) => JSON.stringify(record))
+      .join("\n");
     const h = await home({ body: `${BODY.trimEnd()}\n${planted}\n` });
     const out = join(await mkdtemp(join(tmpdir(), "wardby-gemini-out-")), "session.jsonl");
     await writeGeminiTranscript({
@@ -68,7 +147,16 @@ describe("writeGeminiTranscript", () => {
       secrets: [CAPABILITY, TUNNEL, MCP, REGISTRY],
     });
     const text = await readFile(out, "utf8");
-    for (const secret of [CAPABILITY, TUNNEL, MCP, REGISTRY]) expect(text).not.toContain(secret);
+    // The planted records survive (so the redactor, not the sanitiser, removed the values) ...
+    for (const id of ["p1", "p2", "p3"]) expect(text).toContain(`"id":"${id}"`);
+    expect(text).toContain("set [REDACTED]");
+    expect(text).toContain("patched [REDACTED]");
+    // ... and no value, nor its JSON-escaped form, is left.
+    for (const secret of [CAPABILITY, TUNNEL, MCP, REGISTRY]) {
+      expect(text).not.toContain(secret);
+      expect(text).not.toContain(JSON.stringify(secret).slice(1, -1));
+    }
+    expect(text).not.toContain('\\"rrp_');
     const file = parseTranscriptFile(text)!;
     expect(file.header).toEqual({
       type: "wardby-transcript",
@@ -78,6 +166,19 @@ describe("writeGeminiTranscript", () => {
       status: "ok",
       agentVersion: "0.70.0",
     });
+  });
+
+  it("reports a session file over the raw limit as too_large, not as missing", async () => {
+    const out = join(await mkdtemp(join(tmpdir(), "wardby-gemini-out-")), "session.jsonl");
+    await writeGeminiTranscript({
+      home: await home(),
+      workspace: "/workspace",
+      sessionId: ID,
+      outputPath: out,
+      secrets: [],
+      maxRawBytes: 4096,
+    });
+    expect(parseTranscriptFile(await readFile(out, "utf8"))?.header.status).toBe("too_large");
   });
 
   it("writes nothing when the CLI left no session, and too_large past the limit", async () => {
