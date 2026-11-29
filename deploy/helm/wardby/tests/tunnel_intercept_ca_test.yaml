@@ -68,7 +68,7 @@ tests:
           value:
             critical: true
             permitted:
-              dnsDomains: [ghcr.io, registry.example.com]
+              dnsDomains: [ghcr.io, registry.example.com, wardby-proxy]
   - it: keeps one Secret and ends the common name in a hash of the rest of the spec
     template: tunnel_intercept_ca.yaml
     documentIndex: 1
@@ -78,7 +78,7 @@ tests:
           value: wardby-coding-proxy-intercept-ca
       - equal:
           path: spec.commonName
-          value: wardby coding proxy intercept CA 4561df4edf
+          value: wardby coding proxy intercept CA ecf29f0d58
   - it: changes the common name when a rule host is added, so cert-manager reissues a CA that permits it
     set:
       codingProxy.tunnel.intercept.rules:
@@ -92,7 +92,7 @@ tests:
           value: wardby-coding-proxy-intercept-ca
       - equal:
           path: spec.commonName
-          value: wardby coding proxy intercept CA 09e1fa3644
+          value: wardby coding proxy intercept CA 503601604c
   - it: mounts the issued CA on the proxy, certificate and key
     template: coding_proxy.yaml
     documentIndex: 1

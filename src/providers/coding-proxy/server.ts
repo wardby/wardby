@@ -16,6 +16,7 @@ import {
 import type { DependencyCacheService } from "./dependency-cache/service.js";
 import type { ProxyProtocol } from "./types.js";
 import { MCP_ROUTE_PATH } from "./mcp-route.js";
+import { serveWorkerTls, type WorkerPortTls } from "./worker-tls.js";
 
 /** The worker's workflow-progress route (#582) and its body bound. */
 export const WORKFLOW_PROGRESS_PATH = "/wardby/workflow-progress";
@@ -57,6 +58,8 @@ export interface CodingProxyServerConfig {
   /** Time an authenticated Substrate upload has to arrive (default SUBSTRATE_UPLOAD_MS). */
   substrateUploadMs?: number;
   onRequest?: (event: { protocol: ProxyProtocol | "other"; status: number; durationMs: number }) => void;
+  /** TLS on this port as well as plain HTTP, for the proxy's own names (worker-tls.ts); absent, plain HTTP only. */
+  tls?: WorkerPortTls;
 }
 
 export interface CodingProxyServerHandle {
@@ -249,6 +252,9 @@ export async function startCodingProxyServer(
       // above matched exactly is ever passed (never X-Forwarded-*); with no
       // guard configured the registry keeps its own fixed base.
       const validatedHost = config.expectedHosts ? request.headers.host : undefined;
+      // Rewritten registry URLs keep the scheme the request came in on: a client that reached the proxy
+      // over TLS is never sent back to plain HTTP for a tarball (which would drop its token).
+      const secure = (request.socket as { encrypted?: boolean }).encrypted === true;
       if (request.url?.startsWith("/cache/")) {
         if (!config.dependencyCache) {
           closeIfBodyUnread(request, response);
@@ -288,6 +294,7 @@ export async function startCodingProxyServer(
             ecosystem: plan[1],
             token: registryToken(request.headers.authorization),
             ...(validatedHost ? { host: validatedHost } : {}),
+            ...(secure ? { secure: true as const } : {}),
             readBody: () => {
               bodyRead = true;
               return readPlanBody(request, AbortSignal.any([controller.signal, AbortSignal.timeout(PLAN_UPLOAD_MS)]));
@@ -365,6 +372,7 @@ export async function startCodingProxyServer(
           token: registryToken(request.headers.authorization),
           signal: controller.signal,
           ...(validatedHost ? { host: validatedHost } : {}),
+          ...(secure ? { secure: true as const } : {}),
         });
         response.statusCode = result.status;
         response.setHeader("content-type", result.contentType);
@@ -520,6 +528,7 @@ export async function startCodingProxyServer(
       sendError(response, 500, "internal_error");
     });
   });
+  if (config.tls) serveWorkerTls(server, config.tls, HTTP_LIMITS.headersMs);
   server.requestTimeout = extendedRequests ? requestMs + uploadWindowMs : requestMs;
   server.headersTimeout = HTTP_LIMITS.headersMs;
   server.keepAliveTimeout = 5_000;

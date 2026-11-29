@@ -74,6 +74,15 @@ function apiRoundTrip<T>(value: T, type: string): T {
   return ObjectSerializer.deserialize(JSON.parse(JSON.stringify(serialized)), type) as T;
 }
 
+describe("buildRunPod with registryTls", () => {
+  it("gives a Codex worker WARDBY_REGISTRY_URL over https, and a run without it nothing new", () => {
+    const caCert = "-----BEGIN CERTIFICATE-----\nZmFrZQ==\n-----END CERTIFICATE-----\n";
+    const tls = buildRunPod({ ...spec, tunnelPort: 8789, tunnelCaCert: caCert, registryTls: true }, options);
+    expect(worker(tls).env).toContainEqual({ name: "WARDBY_REGISTRY_URL", value: "https://wardby-proxy:8787" });
+    expect(worker(pod()).env?.map((entry) => entry.name)).not.toContain("WARDBY_REGISTRY_URL");
+  });
+});
+
 describe("kubernetes run names and labels", () => {
   it("derives stable DNS-1123 names from the run ID hash", () => {
     const names = kubernetesRunNames(spec.runId);

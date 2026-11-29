@@ -995,27 +995,46 @@ describe("configured coding proxy runtime: run steps", () => {
         expect([...(interceptor?.hosts ?? [])]).toEqual(["registry.example.com"]);
       });
 
-      it("stops start-up, closing what it started, when a credential is unset, naming only the variable", async () => {
-        const closed: string[] = [];
+      it("serves the worker port over TLS too only when the intercept CA permits the proxy's name", async () => {
+        const started = async () => {
+          const startServer = vi.fn(async () => ({ port: CODING_PROXY_PORT, close: async () => {} }));
+          const handle = await startConfiguredCodingProxy({
+            db: {} as PrismaClient,
+            env: { ...interceptEnv, FAKE_REGISTRY_CREDENTIAL: "fake-credential-value" },
+            startServer,
+            startDenyPort,
+            tunnelAuthenticator: authenticator,
+            startTunnel: vi.fn(async () => ({ port: 8789, close: async () => {} })),
+          });
+          await handle.close();
+          return (startServer.mock.calls[0] as unknown as [unknown, { tls?: { proxyHosts: readonly string[] } }])[1];
+        };
+        // A CA constrained to the intercept host alone: plain HTTP only.
+        expect((await started()).tls).toBeUndefined();
+        const naming = await generateInterceptCa({ hosts: ["registry.example.com", CODING_PROXY_ALIAS] });
+        await writeFile(join(directory, "ca.crt"), naming.certificatePem);
+        await writeFile(join(directory, "ca.key"), naming.privateKeyPem);
+        expect((await started()).tls?.proxyHosts).toEqual([CODING_PROXY_ALIAS]);
+      });
+
+      it("stops start-up before anything listens when a credential is unset, naming only the variable", async () => {
+        // The intercept CA (which may also sign the worker port's TLS) is loaded before the server starts.
+        const startServer = vi.fn();
+        const startDenyPort = vi.fn();
         const startTunnel = vi.fn();
         await expect(
           startConfiguredCodingProxy({
             db: {} as PrismaClient,
             env: interceptEnv,
-            startServer: vi.fn(async () => ({
-              port: CODING_PROXY_PORT,
-              close: async () => void closed.push("server"),
-            })),
-            startDenyPort: vi.fn(async () => ({
-              port: CODING_PROXY_DENY_PORT,
-              close: async () => void closed.push("deny"),
-            })),
+            startServer,
+            startDenyPort,
             tunnelAuthenticator: authenticator,
             startTunnel,
           }),
         ).rejects.toThrow("FAKE_REGISTRY_CREDENTIAL, which is not set");
+        expect(startServer).not.toHaveBeenCalled();
+        expect(startDenyPort).not.toHaveBeenCalled();
         expect(startTunnel).not.toHaveBeenCalled();
-        expect(closed).toEqual(["deny", "server"]);
       });
     });
   });

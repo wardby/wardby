@@ -585,6 +585,8 @@ export function buildConfiguredExecutor(options: ConfiguredExecutorOptions): Exe
   const coding = new ContainerExecutor({
     ...(tunnel ? { tunnelPort: tunnel.port } : {}),
     ...(tunnelCaCert ? { tunnelCaCert } : {}),
+    // The proxy serves registry TLS only with intercept rules (it loads no CA without them).
+    ...(tunnel?.intercept ? { tunnelIntercept: true } : {}),
     transcripts,
     planFiles,
     planSummary: async (runId) => {

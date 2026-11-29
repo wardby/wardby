@@ -419,6 +419,8 @@ export interface RegistryRequest {
    *  matched it exactly against its fixed list: rewritten URLs point back at
    *  the host the client reached. Absent means the configured `proxyBase`. */
   host?: string;
+  /** The request came over TLS: rewritten URLs on `host` are https. */
+  secure?: true;
 }
 export interface RegistryRefusalsRequest {
   token: string;
@@ -457,6 +459,8 @@ export interface RegistryPlanRequest {
   signal: AbortSignal;
   /** As RegistryRequest.host: a guard-validated `Host`, or absent. */
   host?: string;
+  /** As RegistryRequest.secure. */
+  secure?: true;
 }
 
 export interface RegistryOriginsRequest {
@@ -945,7 +949,7 @@ export class RegistryService {
         const lockHash = context.dependencyCache && adapter.id === DEPENDENCY_CACHE_ECOSYSTEM ? sha256Hex(body) : null;
         const parseOptions = {
           maxEntries: this.options.planMaxEntries ?? DEFAULT_PLAN_MAX_ENTRIES,
-          proxyRegistryUrl: `${this.proxyBase(request.host)}${adapter.id}/`,
+          proxyRegistryUrl: `${this.proxyBase(request.host, request.secure)}${adapter.id}/`,
           ...(support.privateRegistry ? { privateRegistry: support.privateRegistry } : {}),
         };
         // A YAML or yarn lockfile is read in a worker thread with a time
@@ -1098,8 +1102,8 @@ export class RegistryService {
   /** The base of the registry URLs written into documents and matched in
    *  lockfiles: on `host` when the server passed one (it has already matched
    *  the request's Host exactly against its fixed list), else `proxyBase`. */
-  private proxyBase(host: string | undefined): string {
-    return host ? `http://${host}/registry/` : this.options.proxyBase;
+  private proxyBase(host: string | undefined, secure?: true): string {
+    return host ? `${secure ? "https" : "http"}://${host}/registry/` : this.options.proxyBase;
   }
 
   async handle(request: RegistryRequest): Promise<RegistryResponse> {
@@ -1225,8 +1229,12 @@ export class RegistryService {
       // One version's document: the same checks as the whole package's,
       // narrowed to that version.
       const document = keep.has(route.version)
-        ? (adapter.renderVersion?.(meta, route.version, keptFiles, `${this.proxyBase(request.host)}${adapter.id}/`) ??
-          null)
+        ? (adapter.renderVersion?.(
+            meta,
+            route.version,
+            keptFiles,
+            `${this.proxyBase(request.host, request.secure)}${adapter.id}/`,
+          ) ?? null)
         : null;
       if (!document) {
         await this.refuse(context, adapter, name, "wardby_version_filtered", {
@@ -1260,7 +1268,12 @@ export class RegistryService {
       // LISTING_REFUSAL_FILENAME for how it counts).
       const unservable = unservableReason(meta, keep, keptFiles);
       if (unservable) await this.refuse(context, adapter, name, unservable, { filename: LISTING_REFUSAL_FILENAME });
-      const document = adapter.renderMetadata(meta, keep, keptFiles, `${this.proxyBase(request.host)}${adapter.id}/`);
+      const document = adapter.renderMetadata(
+        meta,
+        keep,
+        keptFiles,
+        `${this.proxyBase(request.host, request.secure)}${adapter.id}/`,
+      );
       return { status: 200, contentType: document.contentType, body: document.body };
     }
 

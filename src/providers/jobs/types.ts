@@ -93,6 +93,12 @@ export interface JobSpec {
    */
   tunnelCaCert?: string;
   /**
+   * With tunnelCaCert only: the proxy also serves its worker port over TLS for CODING_PROXY_ALIAS (the
+   * tunnel's intercept CA permits that name, and so does tunnelCaCert), so the worker's npm clients get an
+   * https registry URL (registryWorkerSetup's tlsProxyBaseUrl). Absent: plain HTTP, as before.
+   */
+  registryTls?: true;
+  /**
    * Claude Code only: run_command's default and longest per-command time limit, in ms, delivered to
    * the tool runner in its setup (claude-tool-setup.ts). Already capped at timeoutSec (claudeCommandTimeouts).
    */

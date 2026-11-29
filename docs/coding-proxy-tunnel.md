@@ -250,7 +250,10 @@ host has a rule of its own.
    ```
 
    This writes `ca.crt` (public) and `ca.key` (private) and never overwrites an
-   existing file. Keep the key in a Secret that only the proxy can read.
+   existing file. Keep the key in a Secret that only the proxy can read. The CA
+   also names `wardby-proxy`, the proxy's worker-facing name, so the proxy serves
+   its package registry over TLS with it (see
+   [The package registry over TLS](#the-package-registry-over-tls)).
 
    To serve every host that has a rule with one CA, so adding a host needs no new CA,
    pass `--unconstrained` instead of `--host` (the two cannot be combined). That CA has
@@ -348,6 +351,38 @@ because that run trusts only the old certificate. With `rotationPolicy: Never`, 
 renewed certificate keeps the same key and subject, and the leaves it signs still
 verify against the old certificate. Running runs are then unaffected, but the key
 itself never rotates.
+
+### The package registry over TLS
+
+Some package managers send the registry token only over HTTPS or to a loopback
+address: pnpm 11.29 and later refuse to send it with a tarball download over plain
+HTTP, so every download fails with `ERR_PNPM_FETCH_401`. The proxy's package registry
+is plain HTTP on its worker port, unless the interception CA can sign for the proxy:
+
+- **When it applies.** The tunnel has intercept rules, and the CA the proxy loads,
+  and the certificate the control plane hands to runs
+  (`CODING_TUNNEL_TRUST_CA_CERT` or its `_FILE` form), both permit `wardby-proxy`.
+  A CA with no name constraint permits it. A CA from `wardby coding intercept-ca`,
+  or from the Helm chart's `certManager` option, names it. A CA constrained to
+  your registry hosts alone does not.
+- **What changes.** The proxy answers TLS on the same worker port as plain HTTP,
+  with a leaf for `wardby-proxy` signed by the CA, so no port, Service or network
+  policy changes. npm's clients in each run get `https://wardby-proxy:8787/registry/npm/`
+  (npm, pnpm, yarn, corepack and the shim's lockfile plan), and trust the CA through
+  `NODE_EXTRA_CA_CERTS`, which the run already gets. Tarball URLs in the metadata
+  follow the scheme the client used. PyPI and model requests stay on plain HTTP.
+- **When it does not apply.** The proxy logs `intercept.registry_tls_off` at
+  start-up, runs keep the plain HTTP registry, and pnpm 11.29 or later can't
+  download. Make a CA that names the proxy: run `wardby coding intercept-ca` again
+  with the same `--host` values into a new folder, replace the Secret (proxy:
+  certificate and key; control plane: the certificate), and restart or let the
+  mounted files reload. A run already going trusts only the old CA, so its
+  intercepted connections fail; start those runs again.
+- **Where.** Docker and Kubernetes launchers. Substrate runs have no tunnel and
+  stay on plain HTTP.
+- **Codex** runs need a worker image from this release or later, which reads
+  `WARDBY_REGISTRY_URL`. An older Codex image ignores it and stays on plain HTTP.
+  Claude Code runs need nothing new in their images.
 
 ## A Google service account's token
 
@@ -502,7 +537,7 @@ each rule's credential variable through
 To have the chart issue the CA, set `codingProxy.tunnel.intercept.certManager.enabled`
 instead of `caSecret` (cert-manager must be installed). The chart renders a self-signed
 `Issuer` and a `Certificate` named `wardby-coding-proxy-intercept-ca`, with a critical
-name constraint that permits exactly the rule hosts, and mounts its Secret (of the same
+name constraint that permits exactly the rule hosts and `wardby-proxy`, and mounts its Secret (of the same
 name) as it would `caSecret`. cert-manager reissues a Certificate when its common name
 changes, but not when only its name constraint does, so the chart ends the common name
 in a hash of the rest of the spec. Adding or removing a rule host therefore changes the
@@ -526,6 +561,15 @@ Runs that started before the tunnel was enabled were launched without the proxy
 variables, and do not use it.
 
 TLS interception adds no migration and is off unless its settings are set.
+
+The release that serves the package registry over TLS adds no migration. Upgrade
+the coding proxy together with the control plane, or before it: a control plane on
+this release points runs at `https://` as soon as its trust certificate permits
+`wardby-proxy`, and an older proxy answers that with plain HTTP, which fails every
+npm install. With the Helm chart's `certManager` option, the CA's name constraint
+now also names `wardby-proxy`, which changes the Certificate's common name, so
+cert-manager issues a new CA into the same Secret on upgrade. A run already going
+then loses its intercepted connections, as on any rotation.
 
 Per-agent tunnel hosts add three columns to the coding agent profile
 (`tunnelHosts`, empty by default, and the approval of `*`) and one to the proxy's

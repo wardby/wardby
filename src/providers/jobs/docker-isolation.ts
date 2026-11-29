@@ -267,6 +267,9 @@ function validateSpec(spec: JobSpec): void {
     throw isolationError();
   }
   if (spec.mcpTools !== undefined && spec.mcpTools !== true) throw isolationError();
+  // registryTls only with the CA the run trusts it by.
+  if (spec.registryTls !== undefined && (spec.registryTls !== true || spec.tunnelCaCert === undefined))
+    throw isolationError();
   if (spec.services !== undefined) {
     // docker-services.ts re-validates every entry against the catalog schema. Both providers' shells
     // share the network keeper's namespace: Codex's worker, and Claude Code's tool runner.
@@ -520,6 +523,17 @@ function mcpTokenEnvArgs(spec: JobSpec): string[] {
 }
 
 /**
+ * The Codex worker's registry base over TLS (registryTls): its npm clients use it, older drivers ignore
+ * it. Claude Code's tool runner gets its registry settings in its setup instead (claude-tool-setup.ts).
+ */
+export const REGISTRY_URL_ENV = "WARDBY_REGISTRY_URL";
+export function codexRegistryUrlEnv(spec: JobSpec): string[] {
+  return spec.registryTls && spec.provider !== "claude-code"
+    ? [`${REGISTRY_URL_ENV}=https://${CODING_PROXY_ALIAS}:${CODING_PROXY_PORT}`]
+    : [];
+}
+
+/**
  * The agent container's exact WARDBY_ environment: the proxy URL, the capability, and for a run with
  * MCP tools its MCP token. Anything missing, changed or extra fails the attestation.
  */
@@ -534,6 +548,7 @@ function agentEnvironmentMatches(
     `WARDBY_PROXY_URL=http://${CODING_PROXY_ALIAS}:${CODING_PROXY_PORT}`,
     `WARDBY_RUN_CAPABILITY=${expectedCapability}`,
     ...(spec.mcpTools ? [`${MCP_TOKEN_ENV}=${expectedMcpToken}`] : []),
+    ...codexRegistryUrlEnv(spec),
   ];
   return environment.length === expected.length && expected.every((value) => environment.includes(value));
 }
@@ -594,6 +609,7 @@ export function buildWorkerCreateArgs(spec: JobSpec, proxyPort = CODING_PROXY_PO
     "--env",
     "WARDBY_RUN_CAPABILITY",
     ...mcpTokenEnvArgs(spec),
+    ...codexRegistryUrlEnv(spec).flatMap((value) => ["--env", value]),
     "--restart",
     "no",
     "--stop-signal",

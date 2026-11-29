@@ -423,6 +423,7 @@ export async function runCodingWorker(options: WorkerRunOptions): Promise<Coding
   }
   const registry = registryWorkerSetup({
     proxyBaseUrl: options.proxyBaseUrl,
+    ...(options.tlsProxyBaseUrl ? { tlsProxyBaseUrl: options.tlsProxyBaseUrl } : {}),
     token: runRegistryToken(options),
     cacheRoot: workspaceCacheRoot(options.workspace),
   });

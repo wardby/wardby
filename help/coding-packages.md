@@ -3,7 +3,7 @@ id: coding-packages
 title: Approve packages for coding agents
 summary: Let coding workers install vetted npm (also with pnpm or yarn) and PyPI dependencies through Wardby's registry proxy.
 audience: operator
-tags: [coding-agents, packages, npm, pnpm, yarn, pypi, uv, poetry, supply-chain, refusals, lockfile, extras, pip-extras, malware, security placeholder, 0.0.1-security, acceptedAdvisories]
+tags: [coding-agents, packages, npm, pnpm, yarn, ERR_PNPM_FETCH_401, pypi, uv, poetry, supply-chain, refusals, lockfile, extras, pip-extras, malware, security placeholder, 0.0.1-security, acceptedAdvisories]
 appliesTo: >=0.2.1
 ---
 
@@ -97,6 +97,12 @@ exact versions, so `pnpm install --frozen-lockfile`, `yarn install
   registry proxy and keeps its store in the workspace, with no `--registry`
   or `--store-dir` flags. On an older Wardby, pnpm 11 tried the public
   registry directly, failed, and stored into the small home folder.
+- pnpm 11.29 and later send the registry token with a tarball download only
+  over HTTPS. Over the proxy's plain HTTP registry every download fails with
+  `ERR_PNPM_FETCH_401` ("no authorization header was set"), while metadata
+  and `--lockfile-only` installs still work. The proxy serves the registry over
+  TLS when the tunnel's interception CA names `wardby-proxy`; see
+  [The package registry over TLS](../docs/coding-proxy-tunnel.md#the-package-registry-over-tls).
 
 See [pnpm and yarn](../docs/coding-packages.md#pnpm-and-yarn) for each
 client's settings and the plan's rules.

@@ -1208,8 +1208,13 @@ describe("RegistryService with the npm adapter: names are case-exact", () => {
       now: () => NOW,
     });
     const get = (subpath: string) => registry.handle({ ...request(subpath), ecosystem: "npm" });
-    const handleWith = (subpath: string, host?: string) =>
-      registry.handle({ ...request(subpath), ecosystem: "npm", ...(host ? { host } : {}) });
+    const handleWith = (subpath: string, host?: string, secure?: true) =>
+      registry.handle({
+        ...request(subpath),
+        ecosystem: "npm",
+        ...(host ? { host } : {}),
+        ...(secure ? { secure } : {}),
+      });
     return { get, urls, store, handleWith };
   }
 
@@ -1259,6 +1264,24 @@ describe("RegistryService with the npm adapter: names are case-exact", () => {
       "http://wardby-proxy:8787/registry/npm/app/-/app-1.0.0.tgz",
     );
     expect(await tarballs("app", "wardby-proxy:8787")).toBe(alias);
+  });
+
+  it("builds https tarball URLs for a request that came over TLS, so a client keeps its token", async () => {
+    const { handleWith } = npmService(["app"]);
+    const response = await handleWith("app", "wardby-proxy:8787", true);
+    if (!("body" in response)) throw new Error("expected a body");
+    expect(JSON.parse(response.body).versions["1.0.0"].dist.tarball).toBe(
+      "https://wardby-proxy:8787/registry/npm/app/-/app-1.0.0.tgz",
+    );
+    const version = await handleWith("app/1.0.0", "wardby-proxy:8787", true);
+    if (!("body" in version)) throw new Error("expected a body");
+    expect(JSON.parse(version.body).dist.tarball).toBe("https://wardby-proxy:8787/registry/npm/app/-/app-1.0.0.tgz");
+    // Nothing cached crosses schemes: a plain client after it still gets http.
+    const plain = await handleWith("app", "wardby-proxy:8787");
+    if (!("body" in plain)) throw new Error("expected a body");
+    expect(JSON.parse(plain.body).versions["1.0.0"].dist.tarball).toBe(
+      "http://wardby-proxy:8787/registry/npm/app/-/app-1.0.0.tgz",
+    );
   });
 });
 

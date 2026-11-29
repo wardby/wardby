@@ -99,7 +99,7 @@ export interface TunnelListenerOptions {
   config: CodingTunnelConfig;
   authenticator: TunnelAuthenticator;
   /** Hosts with an intercept rule are decrypted and given a credential; absent, every tunnel is blind. */
-  interceptor?: Interceptor;
+  interceptor?: Pick<Interceptor, "hosts" | "attach">;
   audit?: TunnelAuditSink;
   /** The metrics hook shared with the request handler: protocol "tunnel", the status answered, and the time taken. */
   onRequest?: (event: { protocol: "tunnel"; status: number; durationMs: number }) => void;

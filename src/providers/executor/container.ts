@@ -135,6 +135,7 @@ import {
 import { parseStoredEntry } from "../llm/catalog-types.js";
 import { resolveCodingEntry } from "../../core/run-pricing.js";
 import { CODING_PROXY_ALIAS, CODING_PROXY_PORT, isImmutableDockerImage } from "../jobs/docker-isolation.js";
+import { caPermitsHost } from "../coding-proxy/tunnel-ca.js";
 import { configuredRegistryAdapters } from "../../coding/registry/adapters.js";
 import { normalizeRegistryLockfiles } from "../../coding/registry/lockfiles.js";
 import { warningRefusals } from "../../coding/registry/report.js";
@@ -2020,6 +2021,12 @@ export interface ContainerExecutorOptions {
    * A function is called at each launch, so a rotated certificate reaches the next run.
    */
   tunnelCaCert?: string | (() => string);
+  /**
+   * The tunnel has intercept rules, so the proxy loads its intercept CA and, where that CA permits
+   * CODING_PROXY_ALIAS, serves its worker port over TLS too (worker-tls.ts). With a tunnelCaCert that permits
+   * the alias as well, each run's spec gets registryTls. Ignored without tunnelPort and tunnelCaCert.
+   */
+  tunnelIntercept?: boolean;
   pollMinMs?: number;
   pollMaxMs?: number;
   /** How often to beat the heartbeat during a long launch; defaults to a third of the reconciler's timeout. */
@@ -5095,6 +5102,12 @@ export class ContainerExecutor implements Executor {
       throw new Error("coding_workspace_disk_exceeds_limit");
     }
     const services = parseStoredServices(run.services);
+    const tunnelCaCert = this.options.tunnelPort && this.options.tunnelCaCert ? this.tunnelCaCert() : undefined;
+    // The same test the proxy makes of its intercept CA (tunnel-intercept.ts), here of the certificate runs trust.
+    const registryTls =
+      tunnelCaCert !== undefined &&
+      this.options.tunnelIntercept === true &&
+      caPermitsHost(tunnelCaCert, CODING_PROXY_ALIAS);
     // Dispatch refuses services this deployment can't start (service_launcher_unsupported, or
     // service_kind_unsupported for a kind the launcher doesn't start); this is the backstop for both.
     if (
@@ -5121,7 +5134,8 @@ export class ContainerExecutor implements Executor {
       ...(options.mcpTools ? { mcpTools: true as const } : {}),
       // Only when the tunnel is on: every other run's spec stays exactly what it was.
       ...(this.options.tunnelPort ? { tunnelPort: this.options.tunnelPort } : {}),
-      ...(this.options.tunnelPort && this.options.tunnelCaCert ? { tunnelCaCert: this.tunnelCaCert()! } : {}),
+      ...(tunnelCaCert !== undefined ? { tunnelCaCert } : {}),
+      ...(registryTls ? { registryTls: true as const } : {}),
       // Claude Code only: the tool runner's per-command limits, capped so no command outlives the run.
       ...(provider === "claude-code"
         ? {

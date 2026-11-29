@@ -178,6 +178,38 @@ describe("Docker MCP token delivery", () => {
     ).toThrow("docker_isolation_unsupported");
   });
 
+  it("gives a registryTls Codex worker WARDBY_REGISTRY_URL over https and attests it, never Claude's agent", () => {
+    const caCert = "-----BEGIN CERTIFICATE-----\nZmFrZQ==\n-----END CERTIFICATE-----\n";
+    const tls = { ...spec, tunnelPort: 8789, tunnelCaCert: caCert, registryTls: true as const };
+    expect(envNames(buildWorkerCreateArgs(tls))).toEqual([
+      "WARDBY_PROXY_URL=http://wardby-proxy:8787",
+      "WARDBY_RUN_CAPABILITY",
+      "WARDBY_REGISTRY_URL=https://wardby-proxy:8787",
+    ]);
+    expect(envNames(buildClaudeAgentCreateArgs({ ...claude, tunnelCaCert: caCert, registryTls: true }))).not.toContain(
+      "WARDBY_REGISTRY_URL=https://wardby-proxy:8787",
+    );
+    expect(() =>
+      assertWorkerContainerInspection(
+        withEnv(["WARDBY_REGISTRY_URL=https://wardby-proxy:8787"]),
+        tls,
+        "test-capability",
+      ),
+    ).not.toThrow();
+    expect(() => assertWorkerContainerInspection(validWorkerInspection(), tls, "test-capability")).toThrow(
+      "docker_isolation_unsupported",
+    );
+    expect(() =>
+      assertWorkerContainerInspection(
+        withEnv(["WARDBY_REGISTRY_URL=https://wardby-proxy:8787"]),
+        spec,
+        "test-capability",
+      ),
+    ).toThrow("docker_isolation_unsupported");
+    // Only with the CA the run trusts.
+    expect(() => buildWorkerCreateArgs({ ...spec, registryTls: true })).toThrow("docker_isolation_unsupported");
+  });
+
   it("refuses an mcpTools flag that is not true", () => {
     expect(() => buildWorkerCreateArgs({ ...spec, mcpTools: false as unknown as true })).toThrow(
       "docker_isolation_unsupported",

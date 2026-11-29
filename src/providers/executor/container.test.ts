@@ -105,6 +105,7 @@ import {
 import { sanitizeClaudeTranscript } from "../../coding/transcript/claude-code.js";
 import { formatTranscriptFile } from "../../coding/transcript/format.js";
 import { LocalBlobStore } from "../storage/local.js";
+import { generateInterceptCa } from "../coding-proxy/tunnel-ca.js";
 
 /**
  * The executor's operator log, captured. The persisted run error is a bare
@@ -2433,6 +2434,27 @@ describe("ContainerExecutor", () => {
     const orphan = await launched({ tunnelCaCert: caCert });
     expect(orphan.spec).not.toHaveProperty("tunnelCaCert");
     expect(orphan.input).not.toHaveProperty("tunnel");
+  });
+
+  it("marks a run registryTls only with intercept rules and a trusted CA that permits the proxy's name", async () => {
+    const naming = (await generateInterceptCa({ hosts: ["registry.example.com", "wardby-proxy"] })).certificatePem;
+    const other = (await generateInterceptCa({ hosts: ["registry.example.com"] })).certificatePem;
+    const unconstrained = (await generateInterceptCa({ hosts: [], unconstrained: true })).certificatePem;
+    const spec = async (extra: Partial<ContainerExecutorOptions>) => {
+      const created = await harness({}, IMAGE, new InMemoryCodingRunObserver(), undefined, extra);
+      await created.executor.start("run-1");
+      return created.jobs.lastSpec!;
+    };
+    expect((await spec({ tunnelPort: 8789, tunnelCaCert: naming, tunnelIntercept: true })).registryTls).toBe(true);
+    expect((await spec({ tunnelPort: 8789, tunnelCaCert: unconstrained, tunnelIntercept: true })).registryTls).toBe(
+      true,
+    );
+    // A CA constrained to other hosts, no intercept rules (the proxy loads no CA), or no certificate: plain HTTP.
+    expect(await spec({ tunnelPort: 8789, tunnelCaCert: other, tunnelIntercept: true })).not.toHaveProperty(
+      "registryTls",
+    );
+    expect(await spec({ tunnelPort: 8789, tunnelCaCert: naming })).not.toHaveProperty("registryTls");
+    expect(await spec({ tunnelPort: 8789, tunnelIntercept: true })).not.toHaveProperty("registryTls");
   });
 
   it("reads a function-sourced tunnel CA certificate at each launch, so a rotated one reaches the next run", async () => {
