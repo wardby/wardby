@@ -70,6 +70,24 @@ describe("sanitizeGeminiTranscript (recorded from gemini-cli 0.70.0)", () => {
     expect(sanitized.lines.join("\n")).toContain('"id":"kept"');
   });
 
+  it("keeps a tool result that only quotes the marker mid-string, in a message and in a patch", () => {
+    const message = JSON.stringify({
+      id: "fr",
+      type: "user",
+      content: [
+        { functionResponse: { id: "c1", name: "read", response: { output: "see <session_context> in docs" } } },
+      ],
+    });
+    const patch = JSON.stringify({
+      $patch: {
+        updates: [{ id: "tc", content: [{ functionResponse: { response: { output: "a <session_context> b" } } }] }],
+      },
+    });
+    const out = sanitizeGeminiTranscript(`${FIXTURE}\n${message}\n${patch}\n`, STORE.sessionId)!.lines.join("\n");
+    expect(out).toContain('"id":"fr"');
+    expect(out).toContain('"id":"tc"');
+  });
+
   it("keeps only the keys the CLI's format uses on header and update records", () => {
     const records = [
       JSON.stringify({ sessionId: STORE.sessionId, projectHash: "h", kind: "main", extra: "EXTRA_HEADER" }),

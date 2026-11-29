@@ -44,9 +44,15 @@ function isHeader(record: JsonRecord): boolean {
   );
 }
 
-/** Any text of the session context, wherever the CLI wrote it (a message, or a patch or set to one). */
+/**
+ * Text of the session context anywhere in a value. The CLI starts the text with the marker, so only a
+ * string that begins with it (after leading whitespace) counts: a tool result that quotes it is kept.
+ */
 function carriesContext(value: unknown): boolean {
-  return JSON.stringify(value).includes(CONTEXT_MARKER);
+  if (typeof value === "string") return value.trimStart().startsWith(CONTEXT_MARKER);
+  if (Array.isArray(value)) return value.some(carriesContext);
+  if (isObject(value)) return Object.values(value).some(carriesContext);
+  return false;
 }
 
 export function sanitizeGeminiTranscript(jsonl: string, sessionId: string): SanitizedGeminiTranscript | null {
