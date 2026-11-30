@@ -120,6 +120,42 @@ export async function workingOnSets(db: PrismaClient, setIds: string[]): Promise
   return out;
 }
 
+/**
+ * The sets a run is a candidate for in workingOnSets, worked out from the run's side: the sets of the documents a
+ * version of which this run or a run above it wrote, and of the review jobs this run or a run above it routes.
+ * The work index's live stream asks this per run event (work-events.ts), so it reads one row per ancestor and two
+ * indexed queries. Ids only.
+ */
+export async function setsWorkedOnByRun(db: PrismaClient, runId: string): Promise<string[]> {
+  const chain: string[] = [];
+  let at: string | null = runId;
+  for (let depth = 0; depth <= MAX_DEPTH && at && !chain.includes(at); depth++) {
+    chain.push(at);
+    const row: { parentRunId: string | null } | null = await db.run.findUnique({
+      where: { id: at },
+      select: { parentRunId: true },
+    });
+    at = row?.parentRunId ?? null;
+  }
+  const [versions, jobs] = await Promise.all([
+    db.documentVersion.findMany({
+      where: { runId: { in: chain } },
+      distinct: ["documentId"],
+      select: { document: { select: { setId: true } } },
+    }),
+    db.reviewJob.findMany({ where: { routerRunId: { in: chain } }, select: { setId: true, documentId: true } }),
+  ]);
+  const out = new Set<string>();
+  for (const v of versions) if (v.document.setId) out.add(v.document.setId);
+  for (const j of jobs) if (j.setId) out.add(j.setId);
+  const jobDocs = jobs.flatMap((j) => (j.documentId ? [j.documentId] : []));
+  if (jobDocs.length) {
+    const docs = await db.document.findMany({ where: { id: { in: jobDocs } }, select: { setId: true } });
+    for (const d of docs) if (d.setId) out.add(d.setId);
+  }
+  return [...out];
+}
+
 /** Which agent is working on each ticket: the newest live run attributed to it (any attribution source). */
 export async function workingOnItems(db: PrismaClient, workItemIds: string[]): Promise<Map<string, WorkingMark>> {
   const out = new Map<string, WorkingMark>();

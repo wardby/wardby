@@ -176,9 +176,12 @@ async function codeOf(p: Promise<unknown>): Promise<string> {
 }
 
 describe("isSafeReturnTo", () => {
-  it.each(["/d/doc-1", "/s/abc_DEF-123", "/d/doc-1?thread=t1", "/d/doc-1#c"])("accepts %s", (p) => {
-    expect(isSafeReturnTo(p)).toBe(true);
-  });
+  it.each(["/d/doc-1", "/s/abc_DEF-123", "/d/doc-1?thread=t1", "/d/doc-1#c", "/d/", "/d/?issue=jira:PROJ-1"])(
+    "accepts %s",
+    (p) => {
+      expect(isSafeReturnTo(p)).toBe(true);
+    },
+  );
   it.each([
     "https://evil.example/d/x",
     "//evil.example/d/x",

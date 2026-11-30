@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { createDocument } from "../documents/service.js";
-import { workingOnItems, workingOnSets } from "./working.js";
+import { setsWorkedOnByRun, workingOnItems, workingOnSets } from "./working.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -142,6 +142,32 @@ describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout:
     await doc(await run(writer, "running", { startedAt: new Date(Date.now() - 600_000) }), setId);
     await doc(await run(router, "pending"), setId);
     expect((await workingOnSets(db, [setId])).get(setId)?.agentName).toBe(router);
+  });
+
+  it("setsWorkedOnByRun finds the sets a run counts toward in workingOnSets: writer, router job, runs below", async () => {
+    const written = await newSet();
+    const writerRun = await run(writer, "running");
+    await doc(writerRun, written);
+    const routed = await newSet();
+    const viaDoc = await newSet();
+    const d = await doc(await run(writer, "succeeded", { finishedAt: new Date() }), viaDoc);
+    const routerRun = await run(router, "running");
+    await db.reviewJob.createMany({
+      data: [
+        { reviewEventId: `ev-${randomUUID()}`, setId: routed, routerAgentId: router, routerRunId: routerRun },
+        { reviewEventId: `ev-${randomUUID()}`, documentId: d, routerAgentId: router, routerRunId: routerRun },
+      ],
+    });
+    const below = await run(writer, "running", {
+      parentRunId: await run(router, "running", { parentRunId: routerRun }),
+    });
+    expect((await setsWorkedOnByRun(db, writerRun)).sort()).toEqual([written]);
+    expect((await setsWorkedOnByRun(db, routerRun)).sort()).toEqual([routed, viaDoc].sort());
+    expect((await setsWorkedOnByRun(db, below)).sort()).toEqual([routed, viaDoc].sort());
+    // The same sets see those runs as working.
+    for (const setId of [written, routed, viaDoc]) expect((await workingOnSets(db, [setId])).has(setId)).toBe(true);
+    expect(await setsWorkedOnByRun(db, await run(writer, "running"))).toEqual([]);
+    expect(await setsWorkedOnByRun(db, "no-such-run")).toEqual([]);
   });
 
   it("an item's attributed running run marks it, including a created_ticket attribution", async () => {

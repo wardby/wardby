@@ -8,9 +8,11 @@ import type { ExportDeps } from "../core/documents/exports.js";
 import { resolveShareToken, validateSessionLink } from "../core/documents/share-links.js";
 import { logger } from "../core/logger.js";
 import { RateLimitError, type RateLimiter } from "../mcp/auth/self-hosted/rate-limit.js";
+import type { IssueTrackerRegistry } from "../providers/issue-tracker/types.js";
 import type { DocumentStreams } from "./events.js";
 import type { OidcLogin } from "./oidc-login.js";
 import type { GuestRateLimits } from "./rate-limits.js";
+import type { WorkStreams } from "./work-events.js";
 import {
   readWebSession,
   webCookieOptions,
@@ -50,6 +52,10 @@ export interface WebDeps {
   exports?: ExportDeps;
   /** Live document events (GET /d/api/<id>/events); absent = that path answers 404. */
   events?: DocumentStreams;
+  /** The work index's live stream (GET /web/api/work/events); absent = that path answers 404. */
+  workEvents?: WorkStreams;
+  /** Issue trackers, for attaching work to an issue (POST /web/api/work/attach). */
+  trackers?: IssueTrackerRegistry;
   /** Counts guest registrations and comments; default: the Postgres limiter (rate-limits.ts). */
   rateLimiter?: RateLimiter;
   /** Tests only: lower or raise individual guest limits; operators always get GUEST_RATE_LIMITS. */
@@ -166,6 +172,11 @@ export function sendWebJson(res: ServerResponse, status: number, body: unknown):
     .end(JSON.stringify(body));
 }
 
+/** A 302 to a same-origin path, never cached and never sending a referrer. */
+export function sendRedirect(res: ServerResponse, location: string): void {
+  res.writeHead(302, { location, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
+}
+
 /** Request-shape problems a handler reports with a fixed code. */
 export class WebError extends Error {}
 
@@ -175,6 +186,7 @@ export class WebError extends Error {}
  */
 const STATUS = {
   invalid_request: 400,
+  issue_not_tracked: 400,
   board_format_invalid: 400,
   document_format_mismatch: 400,
   comment_anchor_invalid: 400,
@@ -199,6 +211,7 @@ const STATUS = {
   document_version_not_found: 404,
   comment_not_found: 404,
   share_link_invalid: 404,
+  work_not_found: 404,
   document_version_conflict: 409,
   document_base_unavailable: 409,
   document_version_is_latest: 409,

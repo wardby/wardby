@@ -52,6 +52,8 @@ import { isLocked } from "../core/documents/review-state.js";
 import type { VersionWarning } from "../core/documents/warnings.js";
 import { getVersion, listVersions, MAX_VERSIONS_PAGE, restoreVersion } from "../core/documents/versions.js";
 import { resolvePlanLinks } from "../core/plans/links.js";
+import { crumbsFor } from "../core/work/crumbs.js";
+import { workingOnSets } from "../core/work/working.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payload.js";
 import {
   readableOptionSet,
@@ -159,6 +161,11 @@ export async function documentPayload(
       : contextSetId
         ? await inputContext(deps, contextSetId, documentId, viewer)
         : null;
+  // The breadcrumb trail (crumbsFor gives a guest the plain title), and the agent working on the document's set:
+  // members only, as the lock banner withholds agent names from guests.
+  const crumbs = await crumbsFor(deps.db, documentId, viewer, contextSetId);
+  const working =
+    member && document.setId ? ((await workingOnSets(deps.db, [document.setId])).get(document.setId) ?? null) : null;
   return {
     document: {
       id: document.id,
@@ -183,6 +190,8 @@ export async function documentPayload(
     threads,
     mentionedGuests,
     review: reviewJson(review),
+    crumbs,
+    working,
     ...(plan ? plan : {}),
   };
 }

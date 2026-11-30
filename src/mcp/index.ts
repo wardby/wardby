@@ -30,6 +30,7 @@ import {
   loadWebOidcConfig,
 } from "../config/providers.js";
 import { createDocumentStreams } from "../web/events.js";
+import { createWorkStreams } from "../web/work-events.js";
 import { liveAdvertiseAddress } from "../web/live/address.js";
 import { loadLiveConfig } from "../web/live/config.js";
 import { createLiveServer } from "../web/live/server.js";
@@ -651,13 +652,22 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
   // The document pages (/d/, /s/, /web/). Delegating mode signs browsers in
   // with OIDC against AUTH_ISSUER; self-hosted mode bridges its own login.
   const webOidc = loadWebOidcConfig();
+  // The work index's stream shares the document streams' bus, per-session count and shutdown, and hears runs
+  // on the Viewer bus.
+  const documentStreams = documentsBus ? createDocumentStreams({ bus: documentsBus }) : undefined;
   const web: WebDeps = {
     db: prisma,
     cipher: providers.secrets,
     canonicalUri: canonicalHref,
     authMode: authProviderKind,
     ...(selfHosted ? { selfHosted } : {}),
-    ...(documentsBus ? { events: createDocumentStreams({ bus: documentsBus }) } : {}),
+    ...(documentStreams
+      ? {
+          events: documentStreams,
+          workEvents: createWorkStreams({ documents: documentStreams, ...(viewerBus ? { runs: viewerBus } : {}) }),
+        }
+      : {}),
+    ...(providers.issueTrackers ? { trackers: providers.issueTrackers } : {}),
     ...(providers.exports ? { exports: providers.exports } : {}),
     // The callers have required write on the document; sendThreadsToAgent checks it again.
     sendThreads: (input) =>
