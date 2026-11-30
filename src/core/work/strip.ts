@@ -33,6 +33,8 @@ export interface StripInputStage {
   state: SetState;
   createdAt: Date;
   inputs: string[];
+  /** Supplied by the caller (this function builds no URLs); ignored for an unreadable stage. */
+  href: string | null;
 }
 
 /** The `here` value for the Children stage, which has no set. */
@@ -58,8 +60,8 @@ function orderStages(stages: StripInputStage[]): StripInputStage[] {
 
 function stageMark(state: SetState): StageMark {
   if (state.done) return "done";
-  if (state.tone === "review" || state.tone === "changes" || state.tone === "choose") return "progress";
   if (state.progress.approved > 0) return "partial";
+  if (state.tone === "review" || state.tone === "changes" || state.tone === "choose") return "progress";
   return "todo";
 }
 
@@ -70,6 +72,7 @@ function childrenMark(children: StripChild[]): StageMark {
   return children.some((c) => c.coarse !== "story") ? "progress" : "todo";
 }
 
+/** Callers pass only non-archived sets (spec 2a: archiving every set of a project removes it). */
 export function buildStrip(input: { stages: StripInputStage[]; children: StripChild[] }): {
   stages: StripStage[];
   children: StripChild[];
@@ -81,7 +84,7 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
     mark: stageMark(s.state),
     sub: s.readable ? s.state.summary : "",
     here: false,
-    href: s.readable ? `/d/?work=${encodeURIComponent(s.setId)}` : null,
+    href: s.readable ? s.href : null,
     setId: s.setId,
     working: null,
   }));

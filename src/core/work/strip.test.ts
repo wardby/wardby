@@ -54,6 +54,7 @@ const stage = (
   state,
   createdAt: new Date(createdAt),
   inputs,
+  href: `/h/${setId}`,
 });
 const child = (key: string, coarse: StripChild["coarse"]): StripChild => ({
   key,
@@ -96,6 +97,23 @@ describe("buildStrip", () => {
   it("a partly approved set is partial", () => {
     const r = buildStrip({ stages: [stage("a", "A", st("partial"), 1)], children: [] });
     expect(r.stages[0].mark).toBe("partial");
+  });
+  it("one approved plus one in review is partial", () => {
+    const mixed: SetState = {
+      summary: "In review 1 of 2",
+      tone: "review",
+      done: false,
+      archived: false,
+      progress: { approved: 1, total: 2 },
+    };
+    expect(buildStrip({ stages: [stage("a", "A", mixed, 1)], children: [] }).stages[0].mark).toBe("partial");
+  });
+  it("uses the caller's href, null when unreadable", () => {
+    const r = buildStrip({
+      stages: [stage("a", "A", st("draft"), 1), stage("b", "B", st("draft"), 2, [], false)],
+      children: [],
+    });
+    expect(r.stages.map((s) => s.href)).toEqual(["/h/a", null]);
   });
   it("alternatives chosen counts done", () => {
     const chosen: SetState = {

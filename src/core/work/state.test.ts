@@ -54,6 +54,12 @@ describe("setState", () => {
     expect(s).toMatchObject({ summary: "Approved · chose A", done: true });
     expect(s.progress).toEqual({ approved: 2, total: 2 });
   });
+  it("a group with every alternative rejected is a dead end", () => {
+    const dead = [doc("rejected", "wireframes-a"), doc("rejected", "wireframes-b")];
+    expect(setState(dead, optionGroup)).toMatchObject({ summary: "Rejected", tone: "changes", done: false });
+    const s = setState([doc("approved"), ...dead], optionGroup);
+    expect(s).toMatchObject({ done: true, progress: { approved: 1, total: 1 } });
+  });
   it("all approved", () => {
     expect(setState([doc("approved")], optionGroup)).toMatchObject({ summary: "Approved", done: true });
   });
@@ -77,7 +83,8 @@ describe("coarseChild", () => {
     expect(coarseChild({ ...base, storyDone: false })).toBe("story");
     expect(coarseChild({ ...base, plan: "none" })).toBe("plan");
     expect(coarseChild({ ...base, plan: "review" })).toBe("plan");
-    expect(coarseChild({ ...base, plan: "approved" })).toBe("building");
+    expect(coarseChild({ ...base, plan: "approved" })).toBe("plan");
+    expect(coarseChild({ ...base, building: true })).toBe("building");
     expect(coarseChild({ ...base, plan: "approved", building: true })).toBe("building");
     expect(coarseChild({ ...base, plan: "approved", building: true, pr: "open" })).toBe("pr_open");
     expect(coarseChild({ ...base, plan: "approved", pr: "merged" })).toBe("merged");

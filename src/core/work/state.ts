@@ -58,15 +58,22 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
   const choosing: string[] = [];
   const chose: string[] = [];
 
+  let deadEnd = false;
   for (const d of plain) {
+    // A rejected plain (non-option) document still counts, so it keeps the set from being done.
     total += 1;
     if (d.state === "approved") approved += 1;
     if (d.state === "in_review") inReview = true;
     if (d.state === "changes_requested") changes = true;
   }
   for (const [group, members] of groups) {
-    total += 1;
     const winner = members.find((d) => d.state === "approved");
+    if (!winner && members.every((d) => d.state === "rejected")) {
+      // Every alternative rejected: a dead end that does not count toward progress.
+      deadEnd = true;
+      continue;
+    }
+    total += 1;
     if (winner) {
       approved += 1;
       chose.push(optionSuffix(winner.option as string, group));
@@ -85,6 +92,7 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
   const done = total > 0 && approved === total;
   const base = { done, archived, progress };
 
+  if (total === 0 && deadEnd) return { ...base, summary: "Rejected", tone: "changes" };
   if (changes) return { ...base, summary: "Changes requested", tone: "changes" };
   if (choosing.length > 0) return { ...base, summary: `Choosing ${choosing.join(" · ")}`, tone: "choose" };
   if (done) {
@@ -98,7 +106,7 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
 
 export type CoarseChild = "story" | "plan" | "building" | "pr_open" | "merged";
 
-/** Story, plan, building, PR open, merged: the furthest signal wins. A plan approved but not yet started reads as "building" (next up). */
+/** Story, plan, building, PR open, merged: the furthest signal wins; "building" only when the input says a build is running. */
 export function coarseChild(input: {
   storyDone: boolean;
   plan: "none" | "review" | "approved";
@@ -107,7 +115,7 @@ export function coarseChild(input: {
 }): CoarseChild {
   if (input.pr === "merged") return "merged";
   if (input.pr === "open") return "pr_open";
-  if (input.building || input.plan === "approved") return "building";
+  if (input.building) return "building";
   if (input.storyDone) return "plan";
   return "story";
 }
