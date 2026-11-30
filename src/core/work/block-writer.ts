@@ -542,16 +542,29 @@ async function recordFailure(db: PrismaClient, claim: Claim, row: Claimed, err: 
   const attempts = row.attempts + 1;
   // Nothing a retry fixes, or failing for too long: parked (the next change asks again, from attempt 0).
   const park = err instanceof BlockStop || attempts >= BLOCK_MAX_ATTEMPTS;
+  if (park) {
+    // Only when no newer request arrived during the write (it moved pendingSince on): that one is kept, scheduled
+    // as queueBlock left it, and starts again from attempt 0.
+    const parked = await db.issueDocumentsBlock.updateMany({
+      where: { ...mine, pendingSince: row.pendingSince },
+      data: { attempts, lastError: code, pendingSince: null, nextAttemptAt: null, claimedUntil: null },
+    });
+    if (parked.count === 0) {
+      await db.issueDocumentsBlock.updateMany({
+        where: mine,
+        data: { attempts: 0, lastError: code, claimedUntil: null },
+      });
+    }
+    return;
+  }
   await db.issueDocumentsBlock.updateMany({
     where: mine,
-    data: park
-      ? { attempts, lastError: code, pendingSince: null, nextAttemptAt: null, claimedUntil: null }
-      : {
-          attempts,
-          lastError: code,
-          nextAttemptAt: new Date(now.getTime() + blockBackoffMs(attempts)),
-          claimedUntil: null,
-        },
+    data: {
+      attempts,
+      lastError: code,
+      nextAttemptAt: new Date(now.getTime() + blockBackoffMs(attempts)),
+      claimedUntil: null,
+    },
   });
 }
 

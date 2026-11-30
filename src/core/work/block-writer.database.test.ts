@@ -588,6 +588,30 @@ describe.skipIf(!process.env.DATABASE_URL)("issue documents block writer (databa
     expect((await block(it1.id))?.pendingSince).toBeNull();
   });
 
+  it("a row parking on its 20th failure keeps a request made during that write, from attempt 0", async () => {
+    const it1 = await issue();
+    await setWithDoc(it1.id);
+    await requestBlockWrite(db, it1.id);
+    await db.issueDocumentsBlock.update({ where: { workItemId: it1.id }, data: { attempts: 19 } });
+    const at = later(BLOCK_COMBINE_MS + 1000);
+    const requestedAt = new Date(at.getTime() + 1000);
+    jira.beforeSet = async () => {
+      jira.beforeSet = undefined;
+      await requestBlockWrite(db, it1.id, requestedAt);
+    };
+    jira.failSet.push(new IssueTrackerError("tracker_api_error", "tracker_api_error", 500));
+    await drain(at);
+    expect(await block(it1.id)).toMatchObject({
+      attempts: 0,
+      lastError: "tracker_api_error 500",
+      pendingSince: requestedAt,
+      nextAttemptAt: new Date(requestedAt.getTime() + BLOCK_COMBINE_MS),
+      claimedUntil: null,
+    });
+    await drain(new Date(requestedAt.getTime() + BLOCK_COMBINE_MS));
+    expect(jira.writes).toHaveLength(1);
+  });
+
   it("a drain stops taking rows after its budget; a slow comment post is not posted twice", async () => {
     const a = await issue();
     await setWithDoc(a.id);
