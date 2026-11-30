@@ -2,8 +2,10 @@
  * Join (phase 1, Claude Code runs): people with execute access to the agent join a running run and
  * send it messages. The control plane keeps them as the run's steps; this worker long-polls the
  * coding proxy for them (`wardby/join/poll`, relayed to the control plane's run-steps listener) and
- * feeds them into the Claude Code session as streamed user messages: a message with priority "next"
- * (picked up at the agent's next step), an interrupt with "now" (the current turn stops at once).
+ * feeds them into the Claude Code session as streamed user messages: a message with priority "later"
+ * (a user turn of its own once the agent finishes its current answer), an interrupt with "now" (the
+ * current turn stops at once). Not "next": the SDK delivers that inside the result of the tool call
+ * that is running, where the agent rightly distrusts it as possible prompt injection.
  *
  * While anyone is joined the session stays open after the agent's answer, waiting for the next
  * message; it closes when the last person leaves (once the agent is idle), or at the run's
@@ -16,8 +18,9 @@
 
 /** The proxy route (src/providers/coding-proxy/server.ts JOIN_POLL_PATH). */
 export const JOIN_POLL_ROUTE = "wardby/join/poll";
-/** How a joined message is introduced to the model (the security instructions name this prefix). */
-export const JOINED_MESSAGE_PREFIX = "Message from a person who joined this run:";
+import { JOINED_MESSAGE_PREFIX, joinedMessageText } from "../core/join-wording.js";
+
+export { JOINED_MESSAGE_PREFIX, joinedMessageText };
 /** While someone is joined the proxy holds a poll up to ~25 s; this bounds one request. */
 const POLL_TIMEOUT_MS = 35_000;
 /** The wait between polls while nobody is joined (the control plane answers those at once). */
@@ -32,6 +35,8 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 export interface JoinedMessage {
   text: string;
   interrupt: boolean;
+  /** The message's run step seq, when the source knows it (the proxy poll does). */
+  seq?: number;
 }
 
 export interface JoinEvents {
@@ -154,7 +159,7 @@ export class ProxyJoinChannel implements JoinSource {
       for (const message of answer.messages) {
         if (message.seq <= this.after) continue;
         this.after = message.seq;
-        events.message({ text: message.text, interrupt: message.interrupt });
+        events.message({ text: message.text, interrupt: message.interrupt, seq: message.seq });
       }
       if (answer.joined !== this.joined) {
         this.joined = answer.joined;
@@ -182,18 +187,15 @@ export interface ClaudeUserMessage {
   type: "user";
   message: { role: "user"; content: { type: "text"; text: string }[] };
   parent_tool_use_id: null;
-  priority?: "now" | "next";
+  priority?: "now" | "later";
 }
 
-const userMessage = (text: string, priority?: "now" | "next"): ClaudeUserMessage => ({
+const userMessage = (text: string, priority?: "now" | "later"): ClaudeUserMessage => ({
   type: "user",
   message: { role: "user", content: [{ type: "text", text }] },
   parent_tool_use_id: null,
   ...(priority ? { priority } : {}),
 });
-
-/** The text the model sees for one joined message. */
-export const joinedMessageText = (text: string): string => `${JOINED_MESSAGE_PREFIX}\n\n${text}`;
 
 export interface JoinedInputOptions {
   /** The run's deadline; the input closes JOIN_DEADLINE_MARGIN_MS before it. */
@@ -201,6 +203,10 @@ export interface JoinedInputOptions {
   now?: () => number;
   /** Called with a fixed event name (never message text), for the run's debug trace. */
   trace?: (event: string, data?: Record<string, unknown>) => void;
+  /** A line added after each joined message when it is handed to the session (a workflow run's status, #657). */
+  annotate?: () => string | undefined;
+  /** While true the input stays open even with nobody joined (a workflow run's launch is running, #657). */
+  holdOpen?: () => boolean;
 }
 
 /**
@@ -209,7 +215,8 @@ export interface JoinedInputOptions {
  * deadline margin, or when the run ends.
  */
 export class JoinedInput {
-  private readonly queue: ClaudeUserMessage[] = [];
+  private readonly queue: { text: string; interrupt: boolean; seq?: number }[] = [];
+  private lastSeq: number | undefined;
   private joined = false;
   /** A message has been handed to the session and no result has followed it yet. */
   private busy = true;
@@ -236,7 +243,11 @@ export class JoinedInput {
     source.start({
       message: (message) => {
         if (this.closed) return;
-        this.queue.push(userMessage(joinedMessageText(message.text), message.interrupt ? "now" : "next"));
+        this.queue.push({
+          text: message.text,
+          interrupt: message.interrupt,
+          ...(message.seq !== undefined ? { seq: message.seq } : {}),
+        });
         this.signal();
       },
       joinedChanged: (joined) => {
@@ -252,9 +263,24 @@ export class JoinedInput {
     return this.delivered;
   }
 
+  /** The run step seq of the joined message handed to the session last, when known. */
+  get lastDeliveredSeq(): number | undefined {
+    return this.lastSeq;
+  }
+
+  /** A message (the task, or a joined one) has been handed to the session and its turn has not ended. */
+  get inFlight(): boolean {
+    return this.busy;
+  }
+
   /** The session's answer for the work so far arrived: the agent is idle until the next message. */
   onResult(): void {
     if (this.queue.length === 0) this.busy = false;
+    this.maybeClose();
+  }
+
+  /** Something holdOpen depends on changed (a workflow launch ended): close if nothing keeps the input open. */
+  recheck(): void {
     this.maybeClose();
   }
 
@@ -271,10 +297,14 @@ export class JoinedInput {
     yield userMessage(this.prompt);
     while (true) {
       while (this.queue.length > 0 && !this.closed) {
-        const next = this.queue.shift() as ClaudeUserMessage;
+        const queued = this.queue.shift() as { text: string; interrupt: boolean; seq?: number };
+        const note = this.options.annotate?.();
+        const text = joinedMessageText(queued.text);
+        const next = userMessage(note ? `${text}\n\n${note}` : text, queued.interrupt ? "now" : "later");
         this.busy = true;
         this.delivered += 1;
-        this.options.trace?.("join_message_delivered", { interrupt: next.priority === "now" });
+        this.lastSeq = queued.seq;
+        this.options.trace?.("join_message_delivered", { interrupt: queued.interrupt });
         yield next;
       }
       if (this.closed) return;
@@ -283,7 +313,7 @@ export class JoinedInput {
   }
 
   private maybeClose(): void {
-    if (!this.busy && !this.joined && this.queue.length === 0) this.close();
+    if (!this.busy && !this.joined && this.queue.length === 0 && !this.options.holdOpen?.()) this.close();
   }
 
   private signal(): void {
