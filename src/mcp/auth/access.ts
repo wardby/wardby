@@ -18,22 +18,41 @@
  */
 import type { Prisma, PrismaClient } from "#prisma";
 import {
+  actsForOwner,
   atLeast,
-  effectiveAccess,
+  accessFor,
   grantedAccessMap,
   grantedIds,
   isPublicWritable,
+  ownedByWhere,
   type Access,
   type Level,
 } from "../../core/grants.js";
+import { check } from "../../authz/index.js";
 import type { McpRequestContext } from "../context.js";
 import { McpError } from "../errors.js";
-import { isOwnerAll, scopeAllowed } from "./resource-server.js";
+import { isOwnerAll } from "./resource-server.js";
+import { LIVE_AGENT, liveAgentWhere } from "../../core/live-agent.js";
 
 export type AgentLevel = Level<"agent">;
 export type AgentAccess = Access<"agent">;
-type AgentRef = { id: string; ownerId: string | null };
+type AgentRef = { id: string; ownerId: string | null; deletedAt?: Date | null };
 type GrantDb = Pick<PrismaClient, "resourceGrant">;
+
+/** The principal ids the caller acts for: its own, then its Teams' (McpRequestContext.actsFor). */
+export function actsForOf(ctx: Pick<McpRequestContext, "principal" | "actsFor">): readonly string[] {
+  return ctx.actsFor ?? [ctx.principal.id];
+}
+
+/** True when the caller owns a resource: its owner is the caller or a Team the caller belongs to. */
+export function ownsResource(ctx: Pick<McpRequestContext, "principal" | "actsFor">, ownerId: string | null): boolean {
+  return actsForOwner(actsForOf(ctx), ownerId);
+}
+
+/** True when the caller owns an agent: its owner is the caller or a Team the caller belongs to. */
+export function ownsAgent(ctx: Pick<McpRequestContext, "principal" | "actsFor">, agent: AgentRef): boolean {
+  return actsForOwner(actsForOf(ctx), agent.ownerId);
+}
 
 export function agentNotFound(id: string): McpError {
   return new McpError(404, `Agent "${id}" not found.`);
@@ -62,7 +81,7 @@ export function insufficientAgentAccess(id: string, required: AgentLevel | "owne
 
 /** The caller's access to an agent row already read. */
 export function agentAccess(ctx: McpRequestContext, agent: AgentRef, db: GrantDb = ctx.db): Promise<AgentAccess> {
-  return effectiveAccess(db, "agent", agent, ctx.principal.id, { operator: ctx.operator === true || isOwnerAll(ctx) });
+  return accessFor(db, "agent", agent, actsForOf(ctx), { operator: ctx.operator === true || isOwnerAll(ctx) });
 }
 
 /** For a row already read (inside a transaction, or with includes): 404 below read, 403 below `required`. */
@@ -73,12 +92,13 @@ export async function assertAgentAccess<A extends AgentRef>(
   required: AgentLevel | "owner",
   db: GrantDb = ctx.db,
 ): Promise<{ agent: A; access: AgentAccess }> {
-  if (!agent) throw agentNotFound(id);
+  // A soft-deleted agent does not exist for any caller, admin:view included (it is in no listing).
+  if (!agent || agent.deletedAt != null) throw agentNotFound(id);
   const access = await agentAccess(ctx, agent, db);
   if (!atLeast("agent", access, "read")) {
     // An admin:view caller already sees every agent in list_agents { all: true }, so saying it exists
     // leaks nothing; "not found" would contradict that listing.
-    if (scopeAllowed(ctx, "admin:view")) throw noAgentAccess(id);
+    if (check(ctx, ["admin:view"]) === null) throw noAgentAccess(id);
     throw agentNotFound(id);
   }
   if (!atLeast("agent", access, required)) throw insufficientAgentAccess(id, required, access);
@@ -92,7 +112,7 @@ export async function requireAgentAccess(
   required: AgentLevel | "owner",
   db: Pick<PrismaClient, "agent" | "resourceGrant"> = ctx.db,
 ) {
-  const agent = await db.agent.findUnique({ where: { id } });
+  const agent = await db.agent.findUnique({ where: liveAgentWhere({ id }) });
   return assertAgentAccess(ctx, agent, id, required, db);
 }
 
@@ -111,7 +131,7 @@ export function requireBindingOwner(ctx: McpRequestContext, agent: AgentRef): vo
       `Agent "${agent.id}" has no owner, so nothing can be bound to it; an admin can assign one with make_owner.`,
     );
   }
-  if (agent.ownerId !== ctx.principal.id) {
+  if (!ownsAgent(ctx, agent)) {
     throw new McpError(403, `Only the owner of agent "${agent.id}" can change its bindings.`);
   }
 }
@@ -140,9 +160,10 @@ export async function readableAgentsWhere(
   ctx: McpRequestContext,
   db: GrantDb = ctx.db,
 ): Promise<Prisma.AgentWhereInput> {
-  if (ctx.operator || isOwnerAll(ctx)) return {};
-  const ids = await grantedIds(db, "agent", ctx.principal.id, "read");
-  return { OR: [{ ownerId: ctx.principal.id }, { id: { in: ids } }] };
+  if (ctx.operator || isOwnerAll(ctx)) return { ...LIVE_AGENT };
+  const acting = actsForOf(ctx);
+  const ids = await grantedIds(db, "agent", acting, "read");
+  return { ...LIVE_AGENT, OR: [ownedByWhere(acting), { id: { in: ids } }] };
 }
 
 /** One grant lookup for a whole listing: returns agent -> the caller's access. */
@@ -151,8 +172,8 @@ export async function agentAccessResolver(
   db: GrantDb = ctx.db,
   opts?: { excludeEveryone?: boolean },
 ): Promise<(agent: AgentRef) => AgentAccess> {
-  if (ctx.operator || isOwnerAll(ctx)) return () => "owner";
-  const granted = await grantedAccessMap(db, "agent", ctx.principal.id, opts);
+  if (ctx.operator || isOwnerAll(ctx)) return (agent) => (agent.deletedAt != null ? "none" : "owner");
+  const granted = await grantedAccessMap(db, "agent", actsForOf(ctx), opts);
   return (agent) =>
-    agent.ownerId !== null && agent.ownerId === ctx.principal.id ? "owner" : (granted.get(agent.id) ?? "none");
+    agent.deletedAt != null ? "none" : ownsAgent(ctx, agent) ? "owner" : (granted.get(agent.id) ?? "none");
 }

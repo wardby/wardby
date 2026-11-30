@@ -1,4 +1,5 @@
 import type { PrismaClient } from "#prisma";
+import { LIVE_AGENT } from "../live-agent.js";
 
 /** The marker for an agent working on (or failed on) a set or a child ticket; derived below (workingOnSets, workingOnItems). */
 export interface WorkingMark {
@@ -31,7 +32,8 @@ const liveMark = (r: RunRow): WorkingMark => ({
  * Which agent is working on each set (work index spec §2c). A set's candidate runs are the runs that wrote its
  * documents, the router runs of its review jobs, and every run below those. The newest live run wins; with none
  * live, a newest run that failed after the set's last document change shows as "failed". Sets with neither are
- * absent. Only the agent's name, the start time and the status leave here.
+ * absent. A soft-deleted agent's runs count for nothing. Only the agent's name, the start time and the status leave
+ * here.
  */
 export async function workingOnSets(db: PrismaClient, setIds: string[]): Promise<Map<string, WorkingMark>> {
   const out = new Map<string, WorkingMark>();
@@ -97,8 +99,9 @@ export async function workingOnSets(db: PrismaClient, setIds: string[]): Promise
   }
   if (setsOfRun.size === 0) return out;
 
+  // A soft-deleted agent's runs give no mark (live-agent.ts: it does not exist for any caller).
   const runs = await db.run.findMany({
-    where: { id: { in: [...setsOfRun.keys()] } },
+    where: { id: { in: [...setsOfRun.keys()] }, agent: LIVE_AGENT },
     select: { id: true, status: true, startedAt: true, finishedAt: true, agent: { select: { name: true } } },
   });
   const bySet = new Map<string, RunRow[]>();
@@ -156,12 +159,15 @@ export async function setsWorkedOnByRun(db: PrismaClient, runId: string): Promis
   return [...out];
 }
 
-/** Which agent is working on each ticket: the newest live run attributed to it (any attribution source). */
+/**
+ * Which agent is working on each ticket: the newest live run attributed to it (any attribution source), of a live
+ * agent.
+ */
 export async function workingOnItems(db: PrismaClient, workItemIds: string[]): Promise<Map<string, WorkingMark>> {
   const out = new Map<string, WorkingMark>();
   if (workItemIds.length === 0) return out;
   const rows = await db.runAttribution.findMany({
-    where: { workItemId: { in: workItemIds }, run: { status: { in: ["pending", "running"] } } },
+    where: { workItemId: { in: workItemIds }, run: { status: { in: ["pending", "running"] }, agent: LIVE_AGENT } },
     select: {
       workItemId: true,
       run: { select: { id: true, status: true, startedAt: true, finishedAt: true, agent: { select: { name: true } } } },

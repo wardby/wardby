@@ -16,13 +16,14 @@ import { redactExactSecretValues } from "../secret-spans.js";
 import { submitForReview } from "../documents/review.js";
 import { runReviewActionHook } from "../documents/review-hooks.js";
 import { createDocument, publishVersion } from "../documents/service.js";
-import { atLeast, effectiveAccess } from "../grants.js";
+import { atLeast, accessFor } from "../grants.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { createPlanDocumentSet } from "../documents/sets.js";
 import { joinInputsOfDocument, linkPlanSet } from "../work/issue-links.js";
 import { planSetChanged } from "./approval.js";
 import { parsePlanLayout, type PlanLayoutDocument } from "./layout.js";
+import { liveAgentWhere } from "../live-agent.js";
 
 export type SecretCipher = Parameters<typeof loadAgentSecretValues>[1];
 
@@ -242,7 +243,7 @@ export async function reviewersWithAccess(
   const reviewers: string[] = [];
   const skippedReviewers: string[] = [];
   for (const id of new Set(ids)) {
-    const access = await effectiveAccess(db, "agent", agent, id);
+    const access = await accessFor(db, "agent", agent, id);
     (atLeast("agent", access, "read") ? reviewers : skippedReviewers).push(id);
   }
   return { reviewers, skippedReviewers };
@@ -252,10 +253,10 @@ export async function reviewersWithAccess(
 async function approverHasAccess(db: PrismaClient, agentId: string, principalId: string): Promise<boolean> {
   const [principal, agent] = await Promise.all([
     db.principal.findUnique({ where: { id: principalId }, select: { id: true } }),
-    db.agent.findUnique({ where: { id: agentId }, select: { id: true, ownerId: true } }),
+    db.agent.findUnique({ where: liveAgentWhere({ id: agentId }), select: { id: true, ownerId: true } }),
   ]);
   if (!principal || !agent) return false;
-  return atLeast("agent", await effectiveAccess(db, "agent", agent, principalId), "read");
+  return atLeast("agent", await accessFor(db, "agent", agent, principalId), "read");
 }
 
 /**

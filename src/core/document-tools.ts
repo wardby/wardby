@@ -28,6 +28,7 @@ import { readableOptionSet } from "./plans/set-view.js";
 import { redactExactSecretValues } from "./secret-spans.js";
 import { parseStoredDocumentTools, type DocumentToolsSetting } from "./documents/tools-setting.js";
 import { getVersion } from "./documents/versions.js";
+import { liveAgentWhere } from "./live-agent.js";
 import { BoardFormatError } from "./documents/boards/errors.js";
 import { boardFormatRulesText } from "./documents/boards/rules.js";
 import { LINK_NOTE } from "./documents/link-check.js";
@@ -387,7 +388,7 @@ export async function handleDocumentTool(name: string, argsJson: string, ctx: Do
     const { db } = ctx;
     const viewer: Viewer = { kind: "agent", agentId: ctx.agentId, runId: ctx.runId };
     const agent = await db.agent.findUnique({
-      where: { id: ctx.agentId },
+      where: liveAgentWhere({ id: ctx.agentId }),
       select: { kind: true, documentTools: true, ownerId: true },
     });
     const setting = agent?.kind === "native" ? parseStoredDocumentTools(agent.documentTools) : null;

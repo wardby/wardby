@@ -28,6 +28,7 @@ import {
   type McpServerRow,
 } from "./mcp-servers.js";
 import { storedSecretRedactionValues } from "./oauth-secrets.js";
+import { findSecretForOwner } from "./secrets.js";
 import { parseSecretBrokerConfig } from "./secret-broker-config.js";
 import { withEscapedForms } from "./secret-spans.js";
 import type { Logger } from "./logger.js";
@@ -35,6 +36,7 @@ import type { LoadedTool } from "../providers/engine/types.js";
 import type { SecretCipher } from "../providers/secrets/types.js";
 import type { safeFetch } from "../sandbox/safe-fetch.js";
 import { consoleRedactionValues, encodedForms } from "../sandbox/secret-broker.js";
+import { LIVE_AGENT } from "./live-agent.js";
 
 /** One MCP tool as the load step pins it. */
 export interface McpToolPin {
@@ -103,7 +105,7 @@ export async function loadMcpToolPins(
 ): Promise<McpToolPin[]> {
   if (loadMcpServersMode() === "off") return [];
   const rows = await db.agentMcpServer.findMany({
-    where: { agentId },
+    where: { agentId, agent: LIVE_AGENT },
     include: { server: true, agent: { select: { ownerId: true } } },
     orderBy: [{ createdAt: "asc" }, { serverId: "asc" }],
   });
@@ -232,7 +234,7 @@ export async function handleMcpTool(pin: McpToolPin, argsJson: string, ctx: McpT
   try {
     if (loadMcpServersMode() === "off") return fail("mcp_servers_off", MCP_SERVERS_OFF_MESSAGE);
     const row = await ctx.db.agentMcpServer.findUnique({
-      where: { agentId_serverId: { agentId: ctx.agentId, serverId: pin.serverId } },
+      where: { agentId_serverId: { agentId: ctx.agentId, serverId: pin.serverId }, agent: LIVE_AGENT },
       include: { server: true, agent: { select: { ownerId: true } } },
     });
     if (!row || !row.allowedTools.includes(pin.toolName)) {
@@ -379,10 +381,7 @@ export async function mcpNamedSecretValues(
   const named: NamedMcpSecretValues[] = [];
   for (const { server } of rows) {
     for (const secretName of server.secretNames) {
-      const stored = await db.secret.findUnique({
-        where: { ownerId_name: { ownerId: server.ownerId, name: secretName } },
-        select: { ciphertext: true, broker: true, oauth: true },
-      });
+      const stored = await findSecretForOwner(db, server.ownerId, secretName);
       if (!stored) continue;
       const plaintext = await cipher.decrypt(stored.ciphertext);
       // Read as stored, never refreshed: an OAuth secret contributes its tokens, not its payload JSON.

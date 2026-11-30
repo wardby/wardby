@@ -5,6 +5,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { documentAccess } from "../documents/access.js";
+import { accessViewer, workViewer, type WorkWho } from "./loader.js";
 
 /** A visit newer than this is not written again. */
 export const VISIT_THROTTLE_MS = 60_000;
@@ -40,16 +41,20 @@ export async function recordVisit(
   }
 }
 
-/** The newest RECENT_SHOWN documents the person opened and can still read, with their set and issue key. */
+/**
+ * The newest RECENT_SHOWN documents the person opened (their own visits: DocumentVisit is per person) and can still
+ * read (through any principal they act for, as the document page reads), with their set and issue key.
+ */
 export async function recentFor(
   db: PrismaClient,
-  principalId: string,
+  who: WorkWho,
 ): Promise<
   { documentId: string; setId: string | null; title: string; kind: string; issueKey: string | null; visitedAt: Date }[]
 > {
-  const viewer = { kind: "principal" as const, principalId };
+  const person = workViewer(who);
+  const viewer = accessViewer(person);
   const visits = await db.documentVisit.findMany({
-    where: { principalId },
+    where: { principalId: person.principalId },
     orderBy: [{ visitedAt: "desc" }, { documentId: "asc" }],
     take: VISITS_KEPT,
     select: {

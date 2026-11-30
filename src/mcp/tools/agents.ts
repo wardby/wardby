@@ -5,6 +5,8 @@
  * the agents:admin escape hatch. See
  * docs/private/2026-09-26-resource-sharing-grants-spec-and-plan.md.
  */
+import { AgentRunInProgressError, deleteAgentInTx, type AgentDeleteResult } from "../../core/agent-delete.js";
+import { LIVE_AGENT, liveAgentWhere } from "../../core/live-agent.js";
 import { Prisma, type CodingAgentProfile, type NativeExecutionMode } from "#prisma";
 import { codingProfileColumns } from "../../coding/profile-columns.js";
 import { z } from "zod";
@@ -53,14 +55,17 @@ import { scheduleStartFields } from "../../core/schedule-start.js";
 import { preferIndexScans, withSerializableRetry } from "../../core/serializable-retry.js";
 import { modelSupportedEfforts } from "../../providers/llm/routing.js";
 import { agentMcpServerViews, codexUnavailableMcpTools, codexWriteToolsWarning } from "./mcp-servers.js";
+import { agentSkillViews } from "./skills.js";
 import { claudeCodeUnofferedToolsWarning, codexNativeToolsWarning, codexUnavailableNativeTools } from "./tools.js";
 import { claudeCodeUnofferedTools } from "../../core/tool-names.js";
 import { isCodexCoding } from "../../core/mcp-tools.js";
 import { PROJECT_KEY } from "../../providers/issue-tracker/types.js";
 import { LLM_EFFORT_LEVELS, isLlmEffort } from "../../providers/llm/types.js";
-import { requireReadableBudgetGroup } from "../auth/ownership.js";
+import { requireBudgetGroupUsableBy } from "../auth/ownership.js";
 import {
+  actsForOf,
   agentAccessResolver,
+  ownsAgent,
   agentNotFound,
   assertAgentAccess,
   readableAgentsWhere,
@@ -71,13 +76,13 @@ import {
   atLeast,
   canDelegate,
   deleteGrantsFor,
-  effectiveAccess,
+  accessFor,
   isPublicWritable,
   filterUnusableMcpServers,
 } from "../../core/grants.js";
 import { projectTool, TOOL_GRANTS_INCLUDE } from "./tools.js";
 import { withZod3ToolWarnings } from "../../core/zod3-window.js";
-import { isOwnerAll, requireAnyScope, requireScope } from "../auth/resource-server.js";
+import { isOwnerAll, authorizeAny, authorize } from "../auth/resource-server.js";
 import { logger } from "../../core/logger.js";
 import { recordPromptVersion } from "../../core/agent-prompt-versions.js";
 import { removeRetainedRounds } from "./retained-rounds.js";
@@ -122,14 +127,14 @@ function validateWorkspaceDiskMb(workspaceDiskMb: number | null | undefined): vo
 // changing it requires a step-up beyond agents:write, the same pattern make_owner below uses
 // for its own sensitive, ownership-bypassing mutation.
 function requireWorkerImageRefScope(ctx: McpRequestContext): void {
-  requireScope(ctx, ctx.canonicalUri, "agents:admin");
+  authorize(ctx, "agents:admin");
 }
 
 // A debug trace makes the worker log prompts and repository content to its
 // pod log, so turning it on (or off) is an admin action, gated like
 // workerImageRef and audited.
 function requireDebugTraceScope(ctx: McpRequestContext): void {
-  requireScope(ctx, ctx.canonicalUri, "agents:admin");
+  authorize(ctx, "agents:admin");
 }
 
 const agentsLog = logger.child({ module: "mcp-agents" });
@@ -173,7 +178,7 @@ const MAX_DEBUG_TRACE_MINUTES = 24 * 60;
 
 /** Package allowlists widen what a run may download, so they need their own approval. */
 function requirePackageApproval(ctx: McpRequestContext): void {
-  requireAnyScope(ctx, ctx.canonicalUri, "packages:approve", "agents:admin");
+  authorizeAny(ctx, "packages:approve", "agents:admin");
 }
 
 const MAX_AGENT_NAME_CHARS = 200;
@@ -545,7 +550,7 @@ function tunnelHostsStamp(
   if (!next.includes("*")) return { tunnelAnyHostAuthorizedById: null, tunnelAnyHostAuthorizedAt: null };
   if (before.includes("*") && previous?.tunnelAnyHostAuthorizedById) return undefined;
   // Role-gated: the scope alone never suffices (resource-server.ts), as for repositoryAdminOverride.
-  if (!isOwnerAll(ctx)) requireScope(ctx, ctx.canonicalUri, "agents:admin");
+  if (!isOwnerAll(ctx)) authorize(ctx, "agents:admin");
   return { tunnelAnyHostAuthorizedById: ctx.principal.id, tunnelAnyHostAuthorizedAt: new Date() };
 }
 
@@ -945,7 +950,7 @@ async function requireCatalogServiceNames(
 export function registerAgentTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "create_agent",
-    scope: "agents:write",
+    permission: "agents:write",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -1057,7 +1062,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       validateWorkspaceDiskMb(args.codingProfile?.workspaceDiskMb);
       if (args.codingProfile) await requireCatalogServiceNames(ctx.db, args.codingProfile.services);
       if (args.budgetGroupId) {
-        await requireReadableBudgetGroup(ctx.db, args.budgetGroupId, ctx.principal.id, isOwnerAll(ctx));
+        await requireBudgetGroupUsableBy(ctx, args.budgetGroupId, ctx.principal.id);
       }
       const {
         codingProfile,
@@ -1157,7 +1162,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
 
   mcp.registerTool({
     name: "update_agent",
-    scope: "agents:write",
+    permission: "agents:write",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -1322,7 +1327,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       // serializable transaction, on a pre-read; the transaction then verifies
       // the pre-read still holds. Only a changed repository (or becoming a
       // coding agent) is re-authorized; other edits keep the existing stamp.
-      const before = await ctx.db.agent.findUnique({ where: { id: args.id }, include: { codingProfile: true } });
+      const before = await ctx.db.agent.findUnique({
+        where: liveAgentWhere({ id: args.id }),
+        include: { codingProfile: true },
+      });
       if (!before) throw agentNotFound(args.id);
       // Strict: a repository is a binding, so only the agent's owner sets
       // one (or an admin's explicit approval, below). Not a write-grantee,
@@ -1330,12 +1338,12 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       // An owner-all caller (owner:all + wardby_owner) acts as the owner of every agent, so no
       // owner-only field or binding is refused to it; its repository is approved as an admin's.
       const ownerAll = isOwnerAll(ctx);
-      const isOwner = ownerAll || (before.ownerId !== null && before.ownerId === ctx.principal.id);
+      const isOwner = ownerAll || ownsAgent(ctx, before);
       // An admin may approve a repository (repositoryAdminOverride) on an agent
       // they don't own, but change nothing else on it.
       const adminEdit = args.repositoryAdminOverride === true && !isOwner;
       if (adminEdit) {
-        requireScope(ctx, ctx.canonicalUri, "agents:admin");
+        authorize(ctx, "agents:admin");
         const { id: _id, repositoryAdminOverride: _flag, codingProfile, ...others } = args;
         const profileKeys = Object.keys(codingProfile ?? {});
         if (
@@ -1396,9 +1404,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
               provider: codeProviderOf(plannedRepository),
               repository: plannedRepository,
               kind: "coding",
-              adminOverride:
-                args.repositoryAdminOverride === true ||
-                (ownerAll && !(before.ownerId !== null && before.ownerId === ctx.principal.id)),
+              adminOverride: args.repositoryAdminOverride === true || (ownerAll && !ownsAgent(ctx, before)),
             })
           : null;
       if (args.repositoryAdminOverride === true && !authorization) {
@@ -1415,7 +1421,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       let auditSet: { mode: string | null; until: Date | null } | undefined;
       const agent = await ctx.db.$transaction(
         async (tx) => {
-          const existing = await tx.agent.findUnique({ where: { id: args.id }, include: { codingProfile: true } });
+          const existing = await tx.agent.findUnique({
+            where: liveAgentWhere({ id: args.id }),
+            include: { codingProfile: true },
+          });
           if (!existing) throw agentNotFound(args.id);
           if (!adminEdit) {
             await assertAgentAccess(ctx, existing, args.id, "write", tx);
@@ -1431,7 +1440,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             throw new McpError(409, `Agent "${args.id}" changed while it was being updated; try again.`);
           }
           if (args.budgetGroupId) {
-            await requireReadableBudgetGroup(tx, args.budgetGroupId, ctx.principal.id, isOwnerAll(ctx));
+            await requireBudgetGroupUsableBy(ctx, args.budgetGroupId, existing.ownerId, tx);
           }
 
           const nextKind = args.kind ?? existing.kind;
@@ -1709,7 +1718,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
 
   mcp.registerTool({
     name: "list_agents",
-    scope: "agents:read",
+    permission: "agents:read",
     description:
       "Lists the agents you can see. Each row has an `access` field, your level on that agent: owner > write > execute > read. When showing the agents as a table, include `access` as a column. " +
       "summary: true returns only id, name, kind, model, codingProvider, budgetUsd, ownerId, runSteps and access per agent, for listings that don't need the full configuration. " +
@@ -1720,9 +1729,9 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       additionalProperties: false,
     },
     handler: async (args: { summary?: boolean; all?: boolean }, ctx) => {
-      if (args.all === true && !ctx.operator && !isOwnerAll(ctx)) requireScope(ctx, ctx.canonicalUri, "admin:view");
+      if (args.all === true && !ctx.operator && !isOwnerAll(ctx)) authorize(ctx, "admin:view");
       const [where, accessOf] = await Promise.all([
-        args.all === true ? Promise.resolve({}) : readableAgentsWhere(ctx),
+        args.all === true ? Promise.resolve({ ...LIVE_AGENT }) : readableAgentsWhere(ctx),
         agentAccessResolver(ctx),
       ]);
       if (args.summary === true) {
@@ -1758,7 +1767,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
 
   mcp.registerTool({
     name: "get_agent",
-    scope: "agents:read",
+    permission: "agents:read",
     inputSchema: {
       type: "object",
       properties: { id: { type: "string" } },
@@ -1769,7 +1778,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       const { agent, access } = await assertAgentAccess(
         ctx,
         await ctx.db.agent.findUnique({
-          where: { id: args.id },
+          where: liveAgentWhere({ id: args.id }),
           include: {
             tools: { include: { tool: { include: TOOL_GRANTS_INCLUDE } } },
             codingProfile: true,
@@ -1785,11 +1794,12 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         ...withRunStepsWarning(withProfileWarnings(withOperatorMode(withReviewRouter(agent)))),
         access,
         mcpServers: await agentMcpServerViews(ctx.db, agent.id),
+        skills: await agentSkillViews(ctx.db, agent.id),
         // Zod 3 window: the caller's own tools carry their warnings (see core/zod3-window.ts).
         tools: await Promise.all(
           agent.tools.map(async (attachment) => ({
             ...attachment,
-            tool: await withZod3ToolWarnings(projectTool(attachment.tool, ctx.principal.id, isOwnerAll(ctx))),
+            tool: await withZod3ToolWarnings(projectTool(attachment.tool, actsForOf(ctx), isOwnerAll(ctx))),
           })),
         ),
       });
@@ -1798,7 +1808,9 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
 
   mcp.registerTool({
     name: "delete_agent",
-    scope: "agents:write",
+    permission: "agents:write",
+    description:
+      "Owner only: deletes an agent. An agent with run history is kept only as the owner of its runs' cost (softDeleted: true) and is gone from every call; its name is free again. Refused while one of its runs is pending or running (stop it with stop_run first).",
     inputSchema: {
       type: "object",
       properties: { id: { type: "string" } },
@@ -1807,28 +1819,36 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
     },
     handler: async (args: { id: string }, ctx) => {
       await requireAgentAccess(ctx, args.id, "owner");
+      // Runs keep their agent row (Run.agentId is the cost record), so an agent with runs is soft-deleted.
+      let result: AgentDeleteResult;
       try {
-        // Grants have no FK to the resource: removed in the same transaction.
-        await ctx.db.$transaction(async (tx) => {
-          await deleteGrantsFor(tx, "agent", args.id);
-          await tx.agent.delete({ where: { id: args.id } });
-        });
+        result = await withSerializableRetry(() =>
+          ctx.db.$transaction(
+            async (tx) => {
+              await preferIndexScans(tx);
+              // Re-read under the lock: a concurrent delete wins once.
+              const row = await tx.agent.findUnique({
+                where: liveAgentWhere({ id: args.id }),
+                select: { id: true, name: true },
+              });
+              if (!row) throw agentNotFound(args.id);
+              return deleteAgentInTx(tx, row);
+            },
+            { isolationLevel: "Serializable" },
+          ),
+        );
       } catch (err) {
-        // Run.agentId has no onDelete rule, so Postgres refuses to delete an
-        // agent that has ever run. That is deliberate - runs are the cost and
-        // budget history - so say so instead of surfacing the FK violation.
-        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2003") {
+        if (err instanceof AgentRunInProgressError) {
           throw new McpError(
             409,
-            "Agent has run history, which is kept for cost and budget accounting, so it cannot be deleted. " +
-              "Use disable_schedule to stop it running.",
+            `Agent "${args.id}" has a run in progress (${err.runId}); stop it with stop_run, then delete the agent.`,
           );
         }
         throw err;
       }
       // Warm rounds: a deleted agent's retained coding sandboxes go too (best effort; they expire anyway).
       await removeRetainedRounds(ctx, args.id);
-      return textResult({ deleted: args.id });
+      return textResult(result.soft ? { deleted: args.id, softDeleted: true } : { deleted: args.id });
     },
   });
 
@@ -1841,9 +1861,9 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
   // new owner doesn't own (resource-sharing grants spec §3.6, R2-1).
   mcp.registerTool({
     name: "make_owner",
-    scope: "agents:admin",
+    permission: "agents:admin",
     description:
-      "Admins: gives an agent a new owner (an existing principal id). Secret, datastore and MCP server bindings the new owner doesn't own are removed; tool capabilities the new owner never granted are suspended until they re-run attach_tool; sub-agent edges the new owner can't delegate are removed; between two owners every grant on the agent is reset, its document tools (documentTools) are turned off, and document grants shared with the agent are removed except on the new owner's own documents (documentGrantsRemoved; adopting an owner-less agent keeps all of these). Returns what changed.",
+      "Admins: gives an agent a new owner (an existing principal id; for a team, the principalId that create_team and list_teams return, not the team id). Secret, datastore and MCP server bindings the new owner doesn't own are removed; tool capabilities the new owner never granted are suspended until they re-run attach_tool; sub-agent edges the new owner can't delegate are removed; between two owners every grant on the agent is reset, its document tools (documentTools) are turned off, and document grants shared with the agent are removed except on the new owner's own documents (documentGrantsRemoved; adopting an owner-less agent keeps all of these). Returns what changed.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -1873,7 +1893,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         ctx.db.$transaction(
           async (tx) => {
             await preferIndexScans(tx);
-            const agent = await tx.agent.findUnique({ where: { id: args.agentId }, include: { codingProfile: true } });
+            const agent = await tx.agent.findUnique({
+              where: liveAgentWhere({ id: args.agentId }),
+              include: { codingProfile: true },
+            });
             if (!agent) throw agentNotFound(args.agentId);
             // Admin and grandfathered repository approvals were granted to the
             // agent under its current owner. Moving it away from that owner
@@ -1961,9 +1984,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             // Secret/datastore bindings the new owner doesn't own: removed.
             const secrets = await tx.agentSecret.findMany({
               where: { agentId: agent.id },
-              include: { secret: { select: { ownerId: true } } },
+              include: { secret: { select: { ownerId: true, orgWideAt: true } } },
             });
-            const foreignSecrets = secrets.filter((b) => b.secret.ownerId !== newOwner);
+            // An org-wide secret stays bound: any owner's agent may use it.
+            const foreignSecrets = secrets.filter((b) => b.secret.ownerId !== newOwner && b.secret.orgWideAt === null);
             if (foreignSecrets.length > 0) {
               await tx.agentSecret.deleteMany({
                 where: { agentId: agent.id, secretId: { in: foreignSecrets.map((b) => b.secretId) } },
@@ -1992,8 +2016,22 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
                 where: { agentId: agent.id, serverId: { in: foreignMcpServers.map((b) => b.serverId) } },
               });
             }
+            // Registered skills are owner-only and unshared: one the new owner doesn't own is detached,
+            // so the old owner's skill cannot keep shaping the new owner's runs.
+            const skills = await tx.agentSkill.findMany({
+              where: { agentId: agent.id },
+              include: { skill: { select: { name: true, ownerId: true } } },
+              orderBy: { skillId: "asc" },
+            });
+            const foreignSkills = skills.filter((b) => b.skill.ownerId !== newOwner);
+            if (foreignSkills.length > 0) {
+              await tx.agentSkill.deleteMany({
+                where: { agentId: agent.id, skillId: { in: foreignSkills.map((b) => b.skillId) } },
+              });
+            }
             const bindingsRemoved = [
               ...foreignSecrets.map((b) => ({ kind: "secret", boundName: b.boundName, resourceId: b.secretId })),
+              ...foreignSkills.map((b) => ({ kind: "skill", boundName: b.skill.name, resourceId: b.skillId })),
               ...foreignDatastores.map((b) => ({
                 kind: "datastore",
                 boundName: b.boundName,
@@ -2048,7 +2086,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             const webhooksInactive: { id: string; createdBy: string | null }[] = [];
             for (const webhook of webhooks) {
               if (webhook.ownerId === newOwner) continue;
-              const creatorAccess = await effectiveAccess(tx, "agent", updated, webhook.ownerId);
+              const creatorAccess = await accessFor(tx, "agent", updated, webhook.ownerId);
               if (!atLeast("agent", creatorAccess, "execute")) {
                 webhooksInactive.push({ id: webhook.id, createdBy: webhook.ownerId });
               }

@@ -22,6 +22,7 @@ import { parseArgs } from "node:util";
 import { Prisma, type PrismaClient } from "#prisma";
 import { canDelegate, filterUnusableMcpServers } from "../../core/grants.js";
 import { resolvePrincipal } from "./principal.js";
+import { LIVE_AGENT, liveAgentWhere } from "../../core/live-agent.js";
 
 const USAGE =
   "Use grants migration-report [--json] | grants adopt-public --owner <subject> [--dry-run] [--keep-everyone-execute] | grants prune-bindings [--dry-run].";
@@ -396,7 +397,7 @@ export async function adoptPublic(
     throw new Error(`No principal with subject "${opts.ownerSubject}" (they must have signed in at least once).`);
   }
   const candidates = await db.agent.findMany({
-    where: { ownerId: null },
+    where: liveAgentWhere({ ownerId: null }),
     select: { id: true },
     orderBy: { name: "asc" },
   });
@@ -406,13 +407,13 @@ export async function adoptPublic(
     try {
       await db.$transaction(
         async (tx) => {
-          const agent = await tx.agent.findUnique({ where: { id } });
+          const agent = await tx.agent.findUnique({ where: liveAgentWhere({ id }) });
           if (!agent || agent.ownerId !== null) return; // adopted concurrently
           await tx.agent.update({ where: { id }, data: { ownerId: owner.id } });
 
           const secrets = await tx.agentSecret.findMany({
             where: { agentId: id },
-            include: { secret: { select: { ownerId: true } } },
+            include: { secret: { select: { ownerId: true, orgWideAt: true } } },
             orderBy: { boundName: "asc" },
           });
           const datastores = await tx.agentDatastore.findMany({
@@ -425,7 +426,8 @@ export async function adoptPublic(
             include: { server: { select: { id: true, name: true, ownerId: true } } },
             orderBy: { serverId: "asc" },
           });
-          const foreignSecrets = secrets.filter((b) => b.secret.ownerId !== owner.id);
+          // An org-wide secret stays bound: any owner's agent may use it.
+          const foreignSecrets = secrets.filter((b) => b.secret.ownerId !== owner.id && b.secret.orgWideAt === null);
           const foreignDatastores = datastores.filter((b) => b.datastore.ownerId !== owner.id);
           const foreignMcpServers = await filterUnusableMcpServers(tx, () => owner.id, mcpServers);
           for (const b of foreignSecrets) {
@@ -515,7 +517,7 @@ export async function adoptPublic(
             ],
             bindingsKept: [
               ...secrets
-                .filter((b) => b.secret.ownerId === owner.id)
+                .filter((b) => b.secret.ownerId === owner.id || b.secret.orgWideAt !== null)
                 .map((b) => ({ kind: "secret" as const, boundName: b.boundName })),
               ...datastores
                 .filter((b) => b.datastore.ownerId === owner.id)
@@ -596,24 +598,27 @@ export async function pruneBindings(db: PrismaClient, opts: { dryRun: boolean })
   return db.$transaction(
     async (tx) => {
       const secrets = await tx.agentSecret.findMany({
-        where: { agent: { ownerId: { not: null } } },
-        include: { agent: { select: { name: true, ownerId: true } }, secret: { select: { ownerId: true } } },
+        where: { agent: { ownerId: { not: null }, ...LIVE_AGENT } },
+        include: {
+          agent: { select: { name: true, ownerId: true } },
+          secret: { select: { ownerId: true, orgWideAt: true } },
+        },
         orderBy: [{ agentId: "asc" }, { boundName: "asc" }],
       });
       const datastores = await tx.agentDatastore.findMany({
-        where: { agent: { ownerId: { not: null } } },
+        where: { agent: { ownerId: { not: null }, ...LIVE_AGENT } },
         include: { agent: { select: { name: true, ownerId: true } }, datastore: { select: { ownerId: true } } },
         orderBy: [{ agentId: "asc" }, { boundName: "asc" }],
       });
       const mcpServers = await tx.agentMcpServer.findMany({
-        where: { agent: { ownerId: { not: null } } },
+        where: { agent: { ownerId: { not: null }, ...LIVE_AGENT } },
         include: {
           agent: { select: { name: true, ownerId: true } },
           server: { select: { id: true, name: true, ownerId: true } },
         },
         orderBy: [{ agentId: "asc" }, { serverId: "asc" }],
       });
-      const foreignSecrets = secrets.filter((b) => b.secret.ownerId !== b.agent.ownerId);
+      const foreignSecrets = secrets.filter((b) => b.secret.ownerId !== b.agent.ownerId && b.secret.orgWideAt === null);
       const foreignDatastores = datastores.filter((b) => b.datastore.ownerId !== b.agent.ownerId);
       const foreignMcpServers = await filterUnusableMcpServers(tx, (b) => b.agent.ownerId, mcpServers);
       if (!opts.dryRun) {

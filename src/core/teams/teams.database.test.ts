@@ -66,9 +66,11 @@ describe.skipIf(!process.env.DATABASE_URL)("team management (database)", () => {
 
   it("an admin and a team-manager may create teams; a plain member may not, and leaves nothing behind", async () => {
     await created(await manager(), "by-manager");
-    const before = await db.principal.count({ where: { subject: { startsWith: "team:" } } });
     await rejects(createTeam(db, await member(), { name: name("nope") }), "forbidden");
-    expect(await db.principal.count({ where: { subject: { startsWith: "team:" } } })).toBe(before);
+    // A team and its backing principal are created in one transaction, so no team of that name means no
+    // principal was left. (Not a count of every team principal: other test files create and delete them in
+    // the same database while this one runs.)
+    expect(await db.team.count({ where: { name: name("nope") } })).toBe(0);
   });
 
   it("names are trimmed, unique, and non-empty", async () => {
@@ -182,6 +184,21 @@ describe.skipIf(!process.env.DATABASE_URL)("team management (database)", () => {
     expect(await db.team.count({ where: { id: team.id } })).toBe(1);
     expect(await db.teamMember.count({ where: { teamId: team.id } })).toBe(1);
     await db.datastore.delete({ where: { id: store.id } });
+    await deleteTeam(db, a, team.id);
+    expect(await db.team.count({ where: { id: team.id } })).toBe(0);
+  });
+
+  it("a team that owns a solution group cannot be deleted until the group is gone", async () => {
+    const a = await admin();
+    const team = await created(a, "owns-sg");
+    const group = await db.solutionGroup.create({ data: { name: `tm-sg-${suffix}`, ownerId: team.principalId } });
+    const err = await deleteTeam(db, a, team.id).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect((err as TeamError).code).toBe("conflict");
+    expect((err as TeamError).message).toContain("1 solutionGroups");
+    await db.solutionGroup.delete({ where: { id: group.id } });
     await deleteTeam(db, a, team.id);
     expect(await db.team.count({ where: { id: team.id } })).toBe(0);
   });

@@ -369,6 +369,32 @@ describe.skipIf(!process.env.DATABASE_URL)("issue documents block writer (databa
     expect(await block(it1.id)).toBeNull();
   });
 
+  it("a soft-deleted agent's link never decides the block, even when its flagged link is still there", async () => {
+    const ghost = `bw-ghost-${s}`;
+    await db.agent.create({ data: { id: ghost, name: ghost, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId } });
+    try {
+      await db.agentIssueProject.create({
+        data: {
+          agentId: ghost,
+          provider: "jira",
+          projectKey: project,
+          access: "write",
+          issueDocumentsBlock: true,
+          authorizedById: ownerId,
+        },
+      });
+      const it1 = await issue({ by: ghost });
+      await setWithDoc(it1.id);
+      await db.agent.update({ where: { id: ghost }, data: { deletedAt: new Date() } });
+      await requestBlockWrite(db, it1.id);
+      expect(await block(it1.id)).toBeNull();
+    } finally {
+      await db.agentIssueProject.deleteMany({ where: { agentId: ghost } });
+      await db.run.deleteMany({ where: { agentId: ghost } });
+      await db.agent.deleteMany({ where: { id: ghost } });
+    }
+  });
+
   it("a child's change requests the parent's block too, which lists the child", async () => {
     const parent = await issue({ title: "The epic" });
     const child = await issue({ parentKey: parent.key, by: otherAgent, title: "The child" });

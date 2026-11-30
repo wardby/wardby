@@ -25,6 +25,7 @@ import {
 } from "./timing.js";
 import { logger } from "./logger.js";
 import type { SelfDefectSink } from "./self-defects.js";
+import { LIVE_AGENT } from "./live-agent.js";
 
 const schedulerLog = logger.child({ module: "scheduler" });
 
@@ -41,7 +42,7 @@ export { markRunFailedFromExecutorError } from "./dispatch.js";
 /** Cheap, lock-free pass: which enabled+scheduled agents look due right now. */
 export async function findDueCandidates(db: Pick<SchedulerDb, "agent">, now: Date): Promise<Agent[]> {
   const candidates = await db.agent.findMany({
-    where: { scheduleEnabled: true, schedule: { not: null } },
+    where: { ...LIVE_AGENT, scheduleEnabled: true, schedule: { not: null } },
   });
   return candidates.filter(
     (agent) =>

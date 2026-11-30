@@ -9,12 +9,18 @@ import { localOperatorContext } from "../index.js";
 import { buildMcpServer } from "../server.js";
 import { assertAgentAccess, readableAgentsWhere, requireAgentAccess, requireBindingOwner } from "./access.js";
 
-type Row = { id: string; ownerId: string | null };
+type Row = { id: string; ownerId: string | null; deletedAt?: Date | null };
 
 function fakeDb(agents: Row[], grants: FakeGrantSeed[] = []) {
   const byId = new Map(agents.map((a) => [a.id, a]));
   return {
-    agent: { findUnique: async ({ where }: { where: { id: string } }) => byId.get(where.id) ?? null },
+    agent: {
+      findUnique: async ({ where }: { where: { id: string; deletedAt?: null } }) => {
+        const row = byId.get(where.id) ?? null;
+        // Honour the live-agent filter: a missing deletedAt on a seeded row means live.
+        return row && "deletedAt" in where && row.deletedAt != null ? null : row;
+      },
+    },
     resourceGrant: fakeResourceGrants(grants),
   } as unknown as PrismaClient;
 }
@@ -59,12 +65,14 @@ describe("owner-all callers", () => {
     const noScope = ctx(db, "boss", { roles: ["wardby_owner"] });
     const noRole = ctx(db, "boss", { scopes: new Set(["owner:all"]), roles: ["admin"] });
     expect((await failure(requireAgentAccess(noScope, "a1", "read"))).httpStatus).toBe(404);
-    // owner:all with only the admin role holds no admin:view scope, so the agent stays hidden.
-    expect((await failure(requireAgentAccess(noRole, "a1", "read"))).httpStatus).toBe(404);
+    // The admin role reaches admin:view, so it is told it has no access rather than "not found".
+    const adminNoGrant = await failure(requireAgentAccess(noRole, "a1", "read"));
+    expect(adminNoGrant.httpStatus).toBe(403);
+    expect(adminNoGrant.message).toMatch(/access: none/);
   });
 
   it("lists every agent", async () => {
-    expect(await readableAgentsWhere(ownerAll())).toEqual({});
+    expect(await readableAgentsWhere(ownerAll())).toEqual({ deletedAt: null });
   });
 
   it("passes the binding rules, on an owned and an owner-less agent", () => {
@@ -96,7 +104,7 @@ describe("requireAgentAccess", () => {
   });
 
   it("tells an admin:view caller it has no access instead of 404ing an agent it can list", async () => {
-    const viewer = ctx(db, "stranger", { scopes: new Set(["admin:view"]), roles: ["viewer"] });
+    const viewer = ctx(db, "stranger", { scopes: new Set(["wardby:viewer"]), roles: ["viewer"] });
     const err = await failure(requireAgentAccess(viewer, "a1", "read"));
     expect(err.httpStatus).toBe(403);
     expect(err.message).toMatch(/no access to this agent \(access: none\)/);
@@ -104,7 +112,7 @@ describe("requireAgentAccess", () => {
     expect((await failure(requireAgentAccess(viewer, "nope", "read"))).httpStatus).toBe(404);
     // The viewer role without a token that reaches admin:view, or the scope without the role: 404.
     const roleOnly = ctx(db, "stranger", { roles: ["viewer"] });
-    const scopeOnly = ctx(db, "stranger", { scopes: new Set(["admin:view"]) });
+    const scopeOnly = ctx(db, "stranger", { scopes: new Set(["wardby:viewer"]) });
     expect((await failure(requireAgentAccess(roleOnly, "a1", "read"))).httpStatus).toBe(404);
     expect((await failure(requireAgentAccess(scopeOnly, "a1", "read"))).httpStatus).toBe(404);
   });
@@ -165,11 +173,14 @@ describe("readableAgentsWhere", () => {
       ],
     );
     const where = await readableAgentsWhere(ctx(db, "p"));
-    expect(where).toEqual({ OR: [{ ownerId: "p" }, { id: { in: expect.arrayContaining(["g1", "g2"]) as never } }] });
+    expect(where).toEqual({
+      deletedAt: null,
+      OR: [{ ownerId: "p" }, { id: { in: expect.arrayContaining(["g1", "g2"]) as never } }],
+    });
   });
 
   it("is unfiltered for the operator", async () => {
-    expect(await readableAgentsWhere(ctx(fakeDb([]), "local", { operator: true }))).toEqual({});
+    expect(await readableAgentsWhere(ctx(fakeDb([]), "local", { operator: true }))).toEqual({ deletedAt: null });
   });
 });
 
@@ -189,7 +200,7 @@ describe("operator flag", () => {
     );
     mcp.registerTool({
       name: "whoami",
-      scope: "agents:read",
+      permission: "agents:read",
       inputSchema: {},
       handler: async (_args: unknown, c: McpRequestContext) => ({
         content: [
@@ -214,5 +225,24 @@ describe("operator flag", () => {
     const body = JSON.parse((result.content as { text: string }[])[0].text);
     expect(body).toEqual({ subject: "local", operator: false });
     await client.close();
+  });
+});
+
+describe("soft-deleted agents", () => {
+  const db = fakeDb([{ id: "gone", ownerId: "owner", deletedAt: new Date() }]);
+
+  it("requireAgentAccess answers 404 for the owner, the operator and an admin:view caller", async () => {
+    const operator = ctx(db, "local", { operator: true });
+    const viewer = ctx(db, "viewer", { scopes: new Set(["wardby:viewer"]), roles: ["viewer"] });
+    for (const c of [ctx(db, "owner"), operator, viewer]) {
+      const err = await failure(requireAgentAccess(c, "gone", "read"));
+      expect(err.httpStatus).toBe(404);
+      expect(err.message).toBe('Agent "gone" not found.');
+    }
+  });
+
+  it("assertAgentAccess treats a row with deletedAt as missing", async () => {
+    const row = { id: "gone", ownerId: "owner", deletedAt: new Date() };
+    expect((await failure(assertAgentAccess(ctx(db, "owner"), row, "gone", "read"))).httpStatus).toBe(404);
   });
 });

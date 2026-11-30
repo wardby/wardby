@@ -297,7 +297,7 @@ describe.skipIf(!process.env.DATABASE_URL)("issue links (database)", { timeout: 
       target: { setId },
       provider: "jira",
       key: ` ${key(7).toLowerCase()} `,
-      principalId: patId,
+      viewer: patId,
     });
     const row = await db.workItem.findUniqueOrThrow({ where: { id: workItemId } });
     expect([row.provider, row.key]).toEqual(["jira", key(7)]);
@@ -305,13 +305,13 @@ describe.skipIf(!process.env.DATABASE_URL)("issue links (database)", { timeout: 
       [workItemId, "person", patId],
     ]);
     await expect(
-      attachIssue(db, undefined, { target: { setId }, provider: "jira", key: key(8), principalId: outsiderId }),
+      attachIssue(db, undefined, { target: { setId }, provider: "jira", key: key(8), viewer: outsiderId }),
     ).rejects.toThrow("document_access_denied");
     await expect(
-      attachIssue(db, undefined, { target: { setId }, provider: "jira", key: `${untracked}-1`, principalId: patId }),
+      attachIssue(db, undefined, { target: { setId }, provider: "jira", key: `${untracked}-1`, viewer: patId }),
     ).rejects.toThrow("issue_not_tracked");
     await expect(
-      attachIssue(db, undefined, { target: { setId }, provider: "github", key: "nobody/else#3", principalId: patId }),
+      attachIssue(db, undefined, { target: { setId }, provider: "github", key: "nobody/else#3", viewer: patId }),
     ).rejects.toThrow("issue_not_tracked");
     const lone = await doc(null);
     await grantWrite(lone, patId);
@@ -319,7 +319,7 @@ describe.skipIf(!process.env.DATABASE_URL)("issue links (database)", { timeout: 
       target: { documentId: lone },
       provider: "github",
       key: `${repository}#3`,
-      principalId: patId,
+      viewer: patId,
     });
     expect(await issuesOfDocument(db, lone)).toEqual([github.workItemId]);
   });
@@ -329,7 +329,7 @@ describe.skipIf(!process.env.DATABASE_URL)("issue links (database)", { timeout: 
     const runId = await run(workItemId);
     const setId = await ensureNamedSet(db, { agentId: writer, ownerId, runId, name: "detach-me" });
     await doc(setId);
-    await detachIssue(db, { target: { setId }, workItemId, principalId: ownerId });
+    await detachIssue(db, { target: { setId }, workItemId, viewer: ownerId });
     const [row] = await links({ setId });
     expect(row.detachedAt).not.toBeNull();
     expect(row.createdById).toBe(ownerId);
@@ -365,7 +365,7 @@ describe.skipIf(!process.env.DATABASE_URL)("issue links (database)", { timeout: 
       target: { setId: epicSet },
       provider: "jira",
       key: key(9),
-      principalId: ownerId,
+      viewer: ownerId,
     });
     expect((await links({ setId: conceptSet })).map((r) => [r.workItemId, r.source])).toEqual([
       [workItemId, "inputs_chain"],

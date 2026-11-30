@@ -55,6 +55,7 @@ import {
 import { KNOWLEDGE_CONFIG_MAX_BYTES, KNOWLEDGE_CONFIG_PATH, resolveKnowledgeLocation } from "../knowledge/location.js";
 import { driftScope, type DriftScope } from "../knowledge/relevance.js";
 import { spanHash } from "../knowledge/span-hash.js";
+import { LIVE_AGENT } from "./live-agent.js";
 
 export type { HostEvent };
 
@@ -72,6 +73,7 @@ export type HostEventDb = Pick<
   | "runHostCheck"
   | "runHostStatus"
   | "codingRun"
+  | "agentSkill"
   | "codingRunRepository"
   | "registryFetch"
   | "registryAuditRecord"
@@ -1085,7 +1087,7 @@ const isReviewerLink = (l: LinkRow): boolean =>
 
 async function loadLinks(deps: ReviewStartDeps, provider: HostEvent["provider"], repository: string) {
   return (await deps.db.agentRepository.findMany({
-    where: { provider, repository },
+    where: { provider, repository, agent: LIVE_AGENT },
     include: { agent: { select: { ownerId: true } } },
   })) as LinkRow[];
 }

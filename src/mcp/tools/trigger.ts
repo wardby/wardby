@@ -54,7 +54,7 @@ import type { WardbyMcpServer } from "../server.js";
 import { McpError } from "../errors.js";
 import { createTaskResult, getTask, cancelTask } from "../tasks/manager.js";
 import { requireOwnedTask } from "../auth/ownership.js";
-import { agentAccess, assertAgentAccess } from "../auth/access.js";
+import { agentAccess, assertAgentAccess, ownsAgent } from "../auth/access.js";
 import { isOwnerAll } from "../auth/resource-server.js";
 import type { McpRequestContext } from "../context.js";
 import type { PrismaClient } from "#prisma";
@@ -65,6 +65,7 @@ import {
   WorkflowArgsSchema,
 } from "../../coding/workflow-args.js";
 import { codingOverrideAllowed, type CodingOverrideAgent } from "../../core/coding-override.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 const DEFAULT_TASK_TTL_MS = 24 * 60 * 60 * 1000;
 export { MAX_WORKFLOW_ARGS_BYTES } from "../../coding/workflow-args.js";
@@ -242,7 +243,7 @@ async function checkContinuePriorRun(
   priorRunId: string,
   args: { baseRef?: string; repository?: string },
 ): Promise<void> {
-  if (!isOwnerAll(ctx) && (agent.ownerId === null || agent.ownerId !== ctx.principal.id)) {
+  if (!isOwnerAll(ctx) && !ownsAgent(ctx, agent)) {
     throw new McpError(403, `Agent "${agent.id}": ${CONTINUATION_SAME_OWNER_MESSAGE}`);
   }
   if (agent.kind !== "coding") {
@@ -265,7 +266,10 @@ async function checkContinuePriorRun(
   if (!prior) return refuse("unknown_run");
   if (prior.agentId !== agent.id) {
     // Only a caller who can read the other agent learns that the run exists.
-    const other = await ctx.db.agent.findUnique({ where: { id: prior.agentId }, select: { id: true, ownerId: true } });
+    const other = await ctx.db.agent.findUnique({
+      where: liveAgentWhere({ id: prior.agentId }),
+      select: { id: true, ownerId: true },
+    });
     const readable = other !== null && atLeast("agent", await agentAccess(ctx, other), "read");
     return refuse(readable ? "other_agent_run" : "unknown_run");
   }
@@ -285,7 +289,7 @@ async function checkContinuePriorRun(
 export function registerTriggerTool(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "trigger_agent",
-    scope: "runs:trigger",
+    permission: "runs:trigger",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -359,14 +363,17 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
       const args = parseTriggerArgs(rawArgs);
       const agent = await requireTriggerable(
         ctx,
-        await ctx.db.agent.findUnique({ where: { id: args.agentId }, include: { codingProfile: true } }),
+        await ctx.db.agent.findUnique({
+          where: liveAgentWhere({ id: args.agentId }),
+          include: { codingProfile: true },
+        }),
         args.agentId,
         args,
       );
       let review: Awaited<ReturnType<typeof resolveLocalReview>> | undefined;
       if (args.review !== undefined) {
         if (agent.kind !== "native") throw new McpError(400, "review is only valid for native review agents.");
-        if (agent.ownerId === null || agent.ownerId !== ctx.principal.id) {
+        if (!ownsAgent(ctx, agent)) {
           throw new McpError(403, `Agent "${agent.id}": only its owner can start a manual review.`);
         }
         review = await resolveLocalReview(ctx, agent.id, args.review);
@@ -436,7 +443,7 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
       const reviewRouterId = (agent as { reviewRouterId?: string | null }).reviewRouterId ?? null;
       const routerRow = reviewRouterId
         ? await ctx.db.agent.findUnique({
-            where: { id: reviewRouterId },
+            where: liveAgentWhere({ id: reviewRouterId }),
             select: { id: true, name: true, ownerId: true, router: true },
           })
         : null;

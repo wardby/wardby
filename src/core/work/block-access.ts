@@ -5,7 +5,8 @@
  */
 import type { PrismaClient } from "#prisma";
 import { documentAccess } from "../documents/access.js";
-import { atLeast } from "../grants.js";
+import { actsForOwner, atLeast } from "../grants.js";
+import { accessViewer, workViewer, type WorkWho } from "./loader.js";
 
 export type ShowAccess = "allowed" | "no_block" | "denied" | "hidden";
 
@@ -23,23 +24,21 @@ async function issueDocumentIds(db: PrismaClient, workItemId: string): Promise<s
 }
 
 /**
- * "no_block": the issue has no block row. "hidden": the principal reads none of the issue's documents. "denied":
- * reads some but writes none. "allowed" otherwise.
+ * "no_block": the issue has no block row. "hidden": the viewer reads none of the issue's documents. "denied":
+ * reads some but writes none. "allowed" otherwise. The agent's owner counts when the viewer acts for it (a Team's
+ * agent: its members) and the agent is live (a soft-deleted agent has no owner here, live-agent.ts).
  */
-export async function showOnIssueAccess(
-  db: PrismaClient,
-  workItemId: string,
-  principalId: string,
-): Promise<ShowAccess> {
+export async function showOnIssueAccess(db: PrismaClient, workItemId: string, who: WorkWho): Promise<ShowAccess> {
+  const viewer = workViewer(who);
   const block = await db.issueDocumentsBlock.findUnique({
     where: { workItemId },
-    select: { agent: { select: { ownerId: true } } },
+    select: { agent: { select: { ownerId: true, deletedAt: true } } },
   });
   if (!block) return "no_block";
-  if (block.agent.ownerId === principalId) return "allowed";
+  if (block.agent.deletedAt === null && actsForOwner(viewer.actsFor, block.agent.ownerId)) return "allowed";
   let canRead = false;
   for (const id of await issueDocumentIds(db, workItemId)) {
-    const access = await documentAccess(db, id, { kind: "principal", principalId });
+    const access = await documentAccess(db, id, accessViewer(viewer));
     if (access === "none") continue;
     canRead = true;
     if (atLeast("document", access, "write")) return "allowed";

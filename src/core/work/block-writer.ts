@@ -21,6 +21,7 @@ import { ReviewHostError, type CodeReviewHost } from "../../providers/review-hos
 import { documentSecretValues } from "../documents/redact.js";
 import type { Cipher } from "../documents/review.js";
 import { startInterval, type IntervalHandle } from "../interval.js";
+import { LIVE_AGENT, liveAgentWhere } from "../live-agent.js";
 import { logger } from "../logger.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { blockAdf, blockHash, blockMarkdown, replaceAdfTail, stripLine, type BlockModel } from "./block-render.js";
@@ -59,8 +60,8 @@ const ITEM_SELECT = { id: true, provider: true, key: true, parentKey: true } as 
 
 /**
  * The deciding agent: the agent of a run attributed to the item (issue_event, explicit or created_ticket), earliest
- * first, whose write link to the item's Jira project or GitHub repository has issueDocumentsBlock on, and who has an
- * owner (the block shows what that owner can read). Null for none.
+ * first, whose write link to the item's Jira project or GitHub repository has issueDocumentsBlock on, who is live (not
+ * soft-deleted, live-agent.ts) and who has an owner (the block shows what that owner can read). Null for none.
  */
 async function decidingAgent(db: PrismaClient, item: WorkItemRef): Promise<{ id: string; ownerId: string } | null> {
   if (item.provider !== "jira" && item.provider !== "github") return null;
@@ -81,6 +82,7 @@ async function decidingAgent(db: PrismaClient, item: WorkItemRef): Promise<{ id:
             projectKey: project,
             access: "write",
             issueDocumentsBlock: true,
+            agent: LIVE_AGENT,
           },
           select: { agentId: true },
         })
@@ -92,12 +94,13 @@ async function decidingAgent(db: PrismaClient, item: WorkItemRef): Promise<{ id:
             access: "write",
             issueDocumentsBlock: true,
             authorizedVia: { not: null },
+            agent: LIVE_AGENT,
           },
           select: { agentId: true },
         });
   const linked = new Set(links.map((l) => l.agentId));
   const agents = await db.agent.findMany({
-    where: { id: { in: agentIds.filter((id) => linked.has(id)) } },
+    where: liveAgentWhere({ id: { in: agentIds.filter((id) => linked.has(id)) } }),
     select: { id: true, ownerId: true },
   });
   const owners = new Map(agents.map((a) => [a.id, a.ownerId]));
@@ -255,7 +258,10 @@ function originOf(canonicalUri: string): string | null {
   }
 }
 
-/** The block as the deciding agent's owner sees the issue's project (spec §3). */
+/**
+ * The block as the deciding agent's owner sees the issue's project (spec §3): that owner principal alone, never
+ * widened to the Teams a person owner is in (the block is published on the tracker).
+ */
 async function buildModel(db: PrismaClient, ownerId: string, item: WorkItemRef, origin: string): Promise<BlockModel> {
   const parent = item.parentKey
     ? await db.workItem.findUnique({
@@ -439,7 +445,7 @@ async function writeComment(
     }
     // The comment keeps the link's visibility role, as the agent's other comments do.
     const link = await deps.db.agentIssueProject.findFirst({
-      where: { agentId, provider: "jira", projectKey: projectOf(item.key) },
+      where: { agentId, provider: "jira", projectKey: projectOf(item.key), agent: LIVE_AGENT },
       select: { commentVisibilityRole: true },
     });
     await claim.hold(BLOCK_POST_CLAIM_MS);

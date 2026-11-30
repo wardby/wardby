@@ -71,7 +71,7 @@ with no step line.
 - `update_agent` removes them when it changes the agent's kind, provider,
   model, system prompt, repository, toolchain, toolchain version, worker image
   (`workerImageRef`) or workspace disk (`workspaceDiskMb`). `delete_agent`
-  removes them too.
+  removes them too, whether it removes the agent or soft-deletes it.
 - `attach_secret`, `detach_secret`, `create_secret` with a new value (or a
   confirmed OAuth sign-in) and `set_secret_broker` remove the kept rounds of
   every agent the secret reaches, including through an attached MCP server.

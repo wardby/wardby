@@ -15,7 +15,14 @@ import {
 
 describe("reservedToolNameReason", () => {
   it("rejects every name a built-in shadows at dispatch", () => {
-    for (const name of ["memory_get", "memory_set", "subagent_memory_get", "parent_memory_get", "delegate_to_x"]) {
+    for (const name of [
+      "memory_get",
+      "memory_set",
+      "subagent_memory_get",
+      "parent_memory_get",
+      "delegate_to_x",
+      "set_run_badge",
+    ]) {
       expect(reservedToolNameReason(name), name).toMatch(/reserved/);
     }
   });

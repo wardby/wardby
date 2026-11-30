@@ -18,9 +18,12 @@ import {
   loadWork,
   pageByTime,
   setLabel,
+  workViewer,
   type LoadedIssue,
   type LoadedRow,
   type WorkRow,
+  type WorkViewer,
+  type WorkWho,
 } from "./loader.js";
 import { coarseChild, setState, type SetState } from "./state.js";
 import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
@@ -441,7 +444,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
 const IN_REVIEW_STATES = new Set(["in_review", "changes_requested"]);
 
 /** One readable document linked to an issue, as its own row (a lone-document row of that issue's view). */
-function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: LoadedIssue, principalId: string): WorkRow {
+function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: LoadedIssue, viewer: WorkViewer): WorkRow {
   // The row actions the set's row computed for this document (none for a rejected one, which that row leaves out).
   const listed = r.row.documents.find((x) => x.id === d.id);
   const state = setState(
@@ -479,9 +482,12 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
       title: issue.title,
       url: issue.url ?? null,
     },
-    // The document's own agent when it has one (id and name of the same agent), else the row's.
-    agentId: d.agentId ?? r.row.agentId,
-    agentName: d.agentId ? (r.agents.find((a) => a.id === d.agentId)?.name ?? null) : r.row.agentName,
+    // The document's own agent when it has a live one (id and name of the same agent; r.agents holds live agents
+    // only), else the row's.
+    ...(() => {
+      const own = d.agentId ? r.agents.find((a) => a.id === d.agentId) : undefined;
+      return own ? { agentId: own.id, agentName: own.name } : { agentId: r.row.agentId, agentName: r.row.agentName };
+    })(),
     repository: d.repository ?? r.row.repository,
     state,
     waitingOn,
@@ -502,7 +508,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
       },
     ],
     rejectedCount: 0,
-    canArchive: canArchiveAll([d], principalId),
+    canArchive: canArchiveAll([d], viewer.actsFor),
     archiveIds: d.state === "archived" ? [] : [d.id],
     working: null,
     ask: IN_REVIEW_STATES.has(d.state) ? r.row.ask : null,
@@ -520,13 +526,13 @@ async function documentProject(
   db: PrismaClient,
   rows: LoadedRow[],
   issue: LoadedIssue,
-  principalId: string,
+  viewer: WorkViewer,
 ): Promise<ProjectDetail | null> {
   const lone: { row: WorkRow; createdAt: Date }[] = [];
   for (const r of rows) {
     for (const d of r.docs) {
       if (!(r.docIssues.get(d.id) ?? []).some((i) => i.workItemId === issue.workItemId)) continue;
-      lone.push({ row: loneDocumentRow(r, d, issue, principalId), createdAt: d.createdAt });
+      lone.push({ row: loneDocumentRow(r, d, issue, viewer), createdAt: d.createdAt });
     }
   }
   if (lone.length === 0) return null;
@@ -571,21 +577,21 @@ async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<Project
 }
 
 /**
- * The Projects count alone, for the badge on the index's other tabs: the open projects `principalId` can see, never
+ * The Projects count alone, for the badge on the index's other tabs: the open projects the viewer can see, never
  * filtered, counted as listProjects counts its `openCount`.
  */
-export async function countOpenProjects(db: PrismaClient, principalId: string): Promise<number> {
-  const { rows } = await loadWork(db, principalId);
+export async function countOpenProjects(db: PrismaClient, who: WorkWho): Promise<number> {
+  const { rows } = await loadWork(db, who);
   return (await allProjects(db, rows)).filter((p) => !p.strip.done).length;
 }
 
 /** The Projects tab: open projects (or the Done group), newest change first, paged by a cursor on (updatedAt, id). */
 export async function listProjects(
   db: PrismaClient,
-  principalId: string,
+  who: WorkWho,
   opts: { done: boolean; cursor?: string; limit?: number },
 ): Promise<{ rows: ProjectRow[]; next: string | null; openCount: number }> {
-  const { rows } = await loadWork(db, principalId);
+  const { rows } = await loadWork(db, who);
   const all = await allProjects(db, rows);
   const projects = all.filter((p) => p.strip.done === opts.done);
   const { page, next } = pageByTime(
@@ -606,10 +612,11 @@ export async function listProjects(
  */
 export async function getProject(
   db: PrismaClient,
-  principalId: string,
+  who: WorkWho,
   ref: { issue: { provider: string; key: string } } | { work: string },
 ): Promise<ProjectView | null> {
-  const { rows } = await loadWork(db, principalId);
+  const viewer = workViewer(who);
+  const { rows } = await loadWork(db, viewer);
   if ("issue" in ref) {
     const item = await db.workItem.findUnique({
       where: { provider_key: { provider: ref.issue.provider, key: ref.issue.key } },
@@ -618,8 +625,8 @@ export async function getProject(
     if (!item) return null;
     const focus = { workItemId: item.id, ...item };
     const found = await assemble(db, await membership(db, rows, focus), rows);
-    const project = found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus, principalId));
-    return project ? { ...project, block: await blockView(db, item.id, principalId) } : null;
+    const project = found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus, viewer));
+    return project ? { ...project, block: await blockView(db, item.id, viewer) } : null;
   }
   const projects = await allProjects(db, rows);
   const chain =
@@ -629,7 +636,7 @@ export async function getProject(
   return chain ? { ...chain, block: null } : null;
 }
 
-async function blockView(db: PrismaClient, workItemId: string, principalId: string): Promise<BlockView | null> {
+async function blockView(db: PrismaClient, workItemId: string, viewer: WorkViewer): Promise<BlockView | null> {
   const row = await db.issueDocumentsBlock.findUnique({
     where: { workItemId },
     select: {
@@ -658,6 +665,6 @@ async function blockView(db: PrismaClient, workItemId: string, principalId: stri
     state,
     lastWrittenAt: row.lastWrittenAt ? row.lastWrittenAt.toISOString() : null,
     lastError: row.lastError,
-    canShow: (await showOnIssueAccess(db, workItemId, principalId)) === "allowed",
+    canShow: (await showOnIssueAccess(db, workItemId, viewer)) === "allowed",
   };
 }

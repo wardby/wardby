@@ -470,3 +470,34 @@ function workflowProblemOf(reason: ClaudeContextSkip["reason"]): WorkflowScriptP
     ? reason
     : "missing";
 }
+
+/**
+ * Appends an agent's registered skill files to a run's context, after the repository's own, within the
+ * same limits the input schema enforces (unique paths, at most `maxFiles` files, `maxTotalBytes` of
+ * content). The repository wins a path clash. Never throws: what did not go in is named by path in
+ * `shadowed` (the repository has that path), `refused` (not an allowed context path) or `overLimit`.
+ */
+export function appendRegisteredSkills(
+  files: readonly ClaudeContextFile[],
+  registered: readonly ClaudeContextFile[],
+): { files: ClaudeContextFile[]; shadowed: string[]; refused: string[]; overLimit: string[] } {
+  const out = [...files];
+  const taken = new Set(out.map((f) => f.path));
+  let bytes = out.reduce((sum, f) => sum + Buffer.byteLength(f.content), 0);
+  const result = { files: out, shadowed: [] as string[], refused: [] as string[], overLimit: [] as string[] };
+  for (const file of registered) {
+    if (!isAllowedContextPath(file.path)) result.refused.push(file.path);
+    else if (taken.has(file.path)) result.shadowed.push(file.path);
+    else if (
+      out.length >= CLAUDE_CONTEXT_LIMITS.maxFiles ||
+      bytes + Buffer.byteLength(file.content) > CLAUDE_CONTEXT_LIMITS.maxTotalBytes
+    ) {
+      result.overLimit.push(file.path);
+    } else {
+      out.push(file);
+      taken.add(file.path);
+      bytes += Buffer.byteLength(file.content);
+    }
+  }
+  return result;
+}

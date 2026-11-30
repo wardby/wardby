@@ -67,6 +67,7 @@ import { NATIVE_WORKER_PROTOCOL_VERSION, type WorkerInput } from "../native-work
 import type { PrismaGatewayLedger } from "../native-worker/ledger.js";
 import { buildSecretsAccessor, scopeSecretsAccessor, type SecretsAccessor } from "./secrets.js";
 import {
+  createSecretWriteGuard,
   loadAgentSecretValues,
   maskNamedSecrets,
   POSTING_TOOL_NAMES,
@@ -85,6 +86,7 @@ import { withRunHeartbeat } from "./run-heartbeat.js";
 import { ContinuationRefusedError, dispatchRun } from "./dispatch.js";
 import { canDelegate } from "./grants.js";
 import { MEMORY_TOOL_DEFS, MEMORY_TOOL_NAMES, handleMemoryTool } from "./memory-tools.js";
+import { RUN_BADGE_TOOL_DEF, RUN_BADGE_TOOL_NAME, handleRunBadgeTool } from "./run-badge-tool.js";
 import { DELEGATE_TOOL_PREFIX, duplicateToolNames } from "./tool-names.js";
 import {
   handleMcpTool,
@@ -159,6 +161,7 @@ import { MAX_PLAN_NUMBER } from "./plans/number.js";
 import { planSummaryForRun, type PlanSummary } from "./plans/publish.js";
 import { createRepoAccessGate, requiredLevel, type RepoAccessGate } from "./repo-access.js";
 import { loadBudgetEvent, ownerBudgetSentence, type BudgetEventView } from "./budget-events.js";
+import { liveAgentWhere } from "./live-agent.js";
 
 /** The most output tokens a native reply may have: the agent's own value, else its model's; none = the provider's default. */
 function maxOutputTokensOf(agentValue: number | null, modelValue: number | undefined): { maxOutputTokens?: number } {
@@ -435,8 +438,8 @@ export async function authorizeDelegation(
   args: z.infer<typeof DelegateArgs>,
 ): Promise<{ refusal: string } | { childAgent: DelegationChildAgent }> {
   const [parentNow, childAgent] = await Promise.all([
-    db.agent.findUnique({ where: { id: parentAgentId }, select: { ownerId: true } }),
-    db.agent.findUniqueOrThrow({ where: { id: edge.childAgentId }, select: DELEGATION_CHILD_SELECT }),
+    db.agent.findUnique({ where: liveAgentWhere({ id: parentAgentId }), select: { ownerId: true } }),
+    db.agent.findUniqueOrThrow({ where: liveAgentWhere({ id: edge.childAgentId }), select: DELEGATION_CHILD_SELECT }),
   ]);
   const parentOwnerId = parentNow?.ownerId ?? null;
   const childOwnerId = childAgent.ownerId ?? null;
@@ -578,6 +581,7 @@ export function nativeChildResult(
 export type RunnerDb = Pick<
   PrismaClient,
   | "agent"
+  | "agentSkill"
   | "codingRunRepository"
   | "runHook"
   | "run"
@@ -602,10 +606,12 @@ export type RunnerDb = Pick<
   | "runBudgetEvent"
   | "runHostStatus"
   | "hostIdentity"
+  | "team"
   | "agentIssueProject"
   | "issuePullRequest"
   | "runIssueStatus"
   | "issueFingerprint"
+  | "runBadge"
   | "workItem"
   | "deferredReview"
   | "runAttribution"
@@ -1023,7 +1029,7 @@ export async function waitForCodingChild(options: WaitForCodingChildOptions): Pr
 
 /** Persists a new pending Run for the named agent. Throws if the agent is unknown. */
 export async function createRun(db: RunnerDb, agentName: string, trigger: RunTrigger = "manual"): Promise<Run> {
-  const agent = await db.agent.findUnique({ where: { name: agentName } });
+  const agent = await db.agent.findUnique({ where: liveAgentWhere({ name: agentName }) });
   if (!agent) {
     throw new Error(`Unknown agent "${agentName}".`);
   }
@@ -1070,7 +1076,7 @@ export interface LoadNativeRunOptions {
 export async function loadNativeRun(options: LoadNativeRunOptions) {
   const { runId, existingRun, providers, db, step, reviewHosts, issueTrackers } = options;
   return step("load", async () => {
-    const agent = await db.agent.findUnique({ where: { id: existingRun.agentId } });
+    const agent = await db.agent.findUnique({ where: liveAgentWhere({ id: existingRun.agentId }) });
     if (!agent) {
       throw new Error(`Run "${runId}" references missing agent "${existingRun.agentId}".`);
     }
@@ -1238,6 +1244,7 @@ export async function loadNativeRun(options: LoadNativeRunOptions) {
       ...(repositoryLinks.length > 0 ? REVIEW_HOST_TOOL_DEFS : []),
       ...(issueProjectLinks.length > 0 ? ISSUE_TRACKER_TOOL_DEFS : []),
       ...documentToolDefsFor(documentTools),
+      ...(agent.kind === "native" ? [RUN_BADGE_TOOL_DEF] : []),
     ];
     // Remote MCP tools (native agents only), offered after every other tool; one whose name
     // another tool already uses is left out (mcp-tools.ts withoutClashingPins).
@@ -1539,7 +1546,10 @@ export function createNativeRunTools(options: NativeRunToolsOptions) {
     argsJson: string,
   ): Promise<string> => {
     const row = await db.run.findUniqueOrThrow({ where: { id: child.id } });
-    const childAgentRow = await db.agent.findUnique({ where: { id: row.agentId }, select: { kind: true } });
+    const childAgentRow = await db.agent.findUnique({
+      where: liveAgentWhere({ id: row.agentId }),
+      select: { kind: true },
+    });
     const parsedArgs = parseDelegateArgs(argsJson);
     const mergeOrderNote =
       "args" in parsedArgs && parsedArgs.args.mergeOrder !== undefined ? MERGE_ORDER_IGNORED_NOTE : undefined;
@@ -1589,6 +1599,15 @@ export function createNativeRunTools(options: NativeRunToolsOptions) {
       return async (argsJson: string): Promise<string> => {
         return handleMemoryTool(name, argsJson, loaded.agentId, providers.memory);
       };
+    }
+    if (name === RUN_BADGE_TOOL_NAME && loaded.kind === "native") {
+      return async (argsJson: string): Promise<string> =>
+        handleRunBadgeTool(argsJson, {
+          db,
+          runId,
+          agentId: loaded.agentId,
+          guard: createSecretWriteGuard({ load: (id) => loadAgentSecretValues(db, providers.secrets, id) }),
+        });
     }
     if (REVIEW_HOST_TOOL_NAMES.has(name) && loaded.repositoryLinks.length > 0 && reviewHosts && repoAccess) {
       return async (argsJson: string): Promise<string> => {

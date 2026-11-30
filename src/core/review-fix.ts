@@ -39,6 +39,7 @@ import { fixRoundLedger, type FixRoundLedger } from "./review-fix-ledger.js";
 import { capReviewText } from "./review-host-tools.js";
 import { composeTaskOverride, splitTaskOverride } from "./untrusted-content.js";
 import { dedupeKeys, emitWorkflowEvent } from "./workflow-events.js";
+import { LIVE_AGENT } from "./live-agent.js";
 
 const log = logger.child({ module: "review-fix" });
 
@@ -190,7 +191,13 @@ export async function startReviewFixRound(req: ReviewFixRequest, deps: ReviewFix
   if (!host?.pullRequestOrigin || !ledger) return skipped("no_host");
 
   const link = await deps.db.agentRepository.findFirst({
-    where: { provider: req.provider, repository: req.repository, access: "write", triggers: { has: "review_fix" } },
+    where: {
+      provider: req.provider,
+      repository: req.repository,
+      access: "write",
+      triggers: { has: "review_fix" },
+      agent: LIVE_AGENT,
+    },
     include: { agent: { select: { ownerId: true } } },
   });
   if (!link) return skipped("no_link");
@@ -438,7 +445,7 @@ async function reReview(runId: string, deps: ReReviewDeps): Promise<ReReviewResu
   if (run.codingRun.repository.toLowerCase() !== repository.toLowerCase()) return skip("not_fix_round");
   if (!isReviewFixTask(root.taskOverride, repository, prNumber)) return skip("not_fix_round");
   const fixLink = await deps.db.agentRepository.findFirst({
-    where: { provider, repository, access: "write", triggers: { has: "review_fix" } },
+    where: { provider, repository, access: "write", triggers: { has: "review_fix" }, agent: LIVE_AGENT },
   });
   if (!fixLink || fixLink.agentId !== root.agentId) return skip("not_fix_round");
 

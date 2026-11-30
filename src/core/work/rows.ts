@@ -3,7 +3,15 @@
  * and the issue-key redirect, over the rows loader.ts reads. Nothing here logs.
  */
 import type { PrismaClient } from "#prisma";
-import { issueHref, loadWork, pageByTime, type LoadedIssue, type LoadedRow, type WorkRow } from "./loader.js";
+import {
+  issueHref,
+  loadWork,
+  pageByTime,
+  type LoadedIssue,
+  type LoadedRow,
+  type WorkRow,
+  type WorkWho,
+} from "./loader.js";
 import type { WorkingMark } from "./working.js";
 
 export type { WorkRow } from "./loader.js";
@@ -72,7 +80,7 @@ const isLive = (w: WorkingMark | null) => w !== null && w.status !== "failed";
  */
 export async function listWork(
   db: PrismaClient,
-  principalId: string,
+  who: WorkWho,
   opts: {
     tab: Exclude<WorkTab, "projects">;
     issue?: { provider: string; key: string };
@@ -88,7 +96,7 @@ export async function listWork(
     const redirect = issueRedirectFor(opts.q);
     if (redirect) return { redirect };
   }
-  const loaded = await loadWork(db, principalId);
+  const loaded = await loadWork(db, who);
   const q = opts.q?.trim().toLowerCase() ?? "";
   const matches = (l: LoadedRow) => {
     if (opts.issue) {

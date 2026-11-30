@@ -242,6 +242,47 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       expect((await call(`/web/api/work?q=${"x".repeat(201)}`, { jar })).status).toBe(400);
     });
 
+    it("a Team member's index lists the Team's documents as their own (Archive on a Team-owned row); a non-member's does not", async () => {
+      // A Team (main #639): its backing principal owns a set and holds a grant on a document the owner keeps.
+      const backing = (await db.principal.create({ data: { subject: `wi-team-${s}` } })).id;
+      const mate = (await db.principal.create({ data: { subject: `wi-mate-${s}` } })).id;
+      const team = await db.team.create({
+        data: { name: `wi-team-${s}`, principalId: backing, members: { create: [{ principalId: mate }] } },
+      });
+      try {
+        const teamSet = (await db.documentSet.create({ data: { agentId, ownerId: backing, name: "Team stories" } })).id;
+        await createDocument(db, cipher, {
+          ownerId: backing,
+          title: "Team story",
+          markdown: "# T\n",
+          agentId,
+          setId: teamSet,
+        });
+        const shared = (await createDocument(db, cipher, { ownerId: owner, title: "Team shared", markdown: "# S\n" }))
+          .id;
+        await grant(shared, backing, "read");
+        type Rows = { rows: { id: string; canArchive: boolean }[] };
+        const rows = (await (
+          await call("/web/api/work?tab=active", { jar: (await session(mate)).jar })
+        ).json()) as Rows;
+        expect(rows.rows.find((r) => r.id === teamSet)).toMatchObject({ canArchive: true });
+        expect(rows.rows.find((r) => r.id === shared)).toMatchObject({ canArchive: false });
+        const out = (await (
+          await call("/web/api/work?tab=active", { jar: (await session(outsider)).jar })
+        ).json()) as Rows;
+        expect(out.rows.some((r) => r.id === teamSet || r.id === shared)).toBe(false);
+      } finally {
+        await db.webSession.deleteMany({ where: { principalId: mate } });
+        await db.document.deleteMany({
+          where: { OR: [{ ownerId: backing }, { title: "Team shared", ownerId: owner }] },
+        });
+        await db.documentSet.deleteMany({ where: { ownerId: backing } });
+        await db.resourceGrant.deleteMany({ where: { granteePrincipalId: backing } });
+        await db.team.delete({ where: { id: team.id } });
+        await db.principal.deleteMany({ where: { id: { in: [backing, mate] } } });
+      }
+    });
+
     it("redirects a bare issue key search, and lists projects and one project", async () => {
       const { jar } = await session(member);
       expect(await (await call("/web/api/work?q=PROJ-9", { jar })).json()).toEqual({

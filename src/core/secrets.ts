@@ -4,9 +4,12 @@
  * `Secret.name` is unique per owner (`@@unique([ownerId, name])`), so two
  * owners can each have their own "API_KEY" without collision — attach/get
  * always resolve a name within one owner's (or, at get-time, one agent's)
- * scope, never globally.
+ * scope. The one exception is an org-wide secret (`orgWideAt` set by an
+ * owner:all caller): it also resolves for other owners, but an owner's own
+ * secret of the same name always wins (`findSecretForOwner`).
  */
 import { Prisma, type PrismaClient, type Secret } from "#prisma";
+import { deleteGrantsFor } from "./grants.js";
 import type { SecretCipher } from "../providers/secrets/types.js";
 import { boundedString } from "../sandbox/bounded-json.js";
 import type { safeFetch, SafeFetchOptions } from "../sandbox/safe-fetch.js";
@@ -27,10 +30,13 @@ import {
   SECRET_BROKER_CHANGED,
   type SecretBrokerConfig,
 } from "./secret-broker-config.js";
+import { LIVE_AGENT } from "./live-agent.js";
 
 export type BrokerChangeVia = "mcp" | "browser";
 export type SecretMetadata = Pick<Secret, "id" | "name" | "keyId" | "ownerId" | "createdAt" | "updatedAt"> & {
   broker: SecretBrokerConfig | null;
+  /** Any owner's agents may bind it by name (set_secret_org_wide). */
+  orgWide: boolean;
   kind: "value" | "oauth";
   /** An OAuth secret only; never a client id, issuer, endpoint or token. */
   oauth?: {
@@ -249,9 +255,9 @@ export async function setSecretBroker(
 export async function listSecrets(
   ownerId: string,
   db: PrismaClient,
-  opts: { all?: boolean } = {},
+  opts: { all?: boolean; where?: Prisma.SecretWhereInput } = {},
 ): Promise<SecretMetadata[]> {
-  const secrets = await db.secret.findMany({ where: opts.all ? {} : { ownerId } });
+  const secrets = await db.secret.findMany({ where: opts.where ?? (opts.all ? {} : { ownerId }) });
   return secrets.map((s) => ({
     id: s.id,
     name: s.name,
@@ -260,6 +266,7 @@ export async function listSecrets(
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
     broker: brokerOf(s),
+    orgWide: s.orgWideAt !== null,
     ...oauthListing(s.oauth),
   }));
 }
@@ -285,11 +292,20 @@ function oauthListing(oauth: unknown): Pick<SecretMetadata, "kind" | "oauth"> {
   };
 }
 
-async function findOwnedSecretByName(db: PrismaClient, ownerId: string, name: string): Promise<Secret | null> {
-  return db.secret.findUnique({ where: { ownerId_name: { ownerId, name } } });
+/** The secret `name` resolves to for `ownerId`: their own first, else the org-wide one (at most one per name). */
+export async function findSecretForOwner(
+  db: Pick<PrismaClient, "secret">,
+  ownerId: string,
+  name: string,
+): Promise<Secret | null> {
+  // shortcut: no index on Secret.name; the table is small. Add @@index([name]) if org lookups get slow.
+  return (
+    (await db.secret.findUnique({ where: { ownerId_name: { ownerId, name } } })) ??
+    db.secret.findFirst({ where: { name, orgWideAt: { not: null } } })
+  );
 }
 
-/** Attaches one of the owner's own secrets (by canonical name) to an agent,
+/** Attaches one of the owner's own secrets, or an org-wide one (by canonical name), to an agent,
  *  under `boundName` — the point-of-use name the agent's tools resolve
  *  (`secrets.get(boundName)`). Defaults to the secret's own name. A host
  *  provider's webhook secret is kept off every agent, so no tool can read it. */
@@ -300,8 +316,8 @@ export async function attachSecret(
   db: PrismaClient,
   boundName: string = name,
 ): Promise<void> {
-  const secret = await findOwnedSecretByName(db, ownerId, name);
-  if (!secret) throw new Error(`No secret named "${name}" owned by this caller.`);
+  const secret = await findSecretForOwner(db, ownerId, name);
+  if (!secret) throw new Error(`No secret named "${name}" owned by this caller or shared org-wide.`);
   if ((await db.hostProvider.count({ where: { webhookSecretId: secret.id } })) > 0) {
     throw new Error(WEBHOOK_SECRET_ATTACHED);
   }
@@ -342,7 +358,10 @@ export async function deleteSecret(
 ): Promise<void> {
   const row = await db.secret.findUnique({ where: { id: secretId } });
   if (!row || row.oauth == null) {
-    await db.secret.delete({ where: { id: secretId } });
+    await db.$transaction(async (tx) => {
+      await deleteGrantsFor(tx, "secret", secretId);
+      await tx.secret.delete({ where: { id: secretId } });
+    });
     return;
   }
   if (options.cipher) {
@@ -369,6 +388,7 @@ export async function deleteSecret(
         via: "mcp",
       },
     });
+    await deleteGrantsFor(tx, "secret", secretId);
     await tx.secret.delete({ where: { id: secretId } });
   });
 }
@@ -413,10 +433,11 @@ export async function storedEntry(cipher: Pick<SecretCipher, "decrypt">, row: St
  * that was never created, both `undefined`.
  *
  * Owner rule (resource-sharing grants spec §3.4.1): a binding resolves only
- * while the secret's owner is the agent's CURRENT owner, both non-null. A
- * binding written before that rule, left behind by make_owner, or on an
- * owner-less agent behaves exactly like an unattached name, so one owner's
- * secret never reaches another owner's agent (A2/S2-2, R2-1).
+ * while the agent has an owner and the secret is that CURRENT owner's, or is
+ * org-wide. A binding written before that rule, left behind by make_owner, on
+ * an owner-less agent, or to a secret made private again behaves exactly like
+ * an unattached name, so one owner's private secret never reaches another
+ * owner's agent (A2/S2-2, R2-1).
  *
  * A brokered secret's `get` throws `secret_brokered`; only the privileged host's `resolve` sees its value.
  */
@@ -439,7 +460,9 @@ export function buildSecretsAccessor(
         FROM "Secret" s
         JOIN "AgentSecret" a ON a."secretId" = s."id"
         JOIN "Agent" g ON g."id" = a."agentId"
-        WHERE a."agentId" = ${agentId} AND a."boundName" = ${name} AND s."ownerId" = g."ownerId" LIMIT 1`;
+        WHERE a."agentId" = ${agentId} AND a."boundName" = ${name}
+          AND g."deletedAt" IS NULL
+          AND g."ownerId" IS NOT NULL AND (s."ownerId" = g."ownerId" OR s."orgWideAt" IS NOT NULL) LIMIT 1`;
       if (!rows.length) return undefined;
       const row = rows[0];
       if (row.ciphertext === null) throw new Error("secret_value_limit");
@@ -447,12 +470,13 @@ export function buildSecretsAccessor(
     }
     // Lightweight provider doubles use the same post-read bound; production Prisma filters in SQL.
     const attachment = await db.agentSecret.findFirst({
-      where: { agentId, boundName: name },
+      where: { agentId, boundName: name, agent: LIVE_AGENT },
       include: { secret: true, agent: { select: { ownerId: true } } },
     });
     if (!attachment) return undefined;
     const owner = attachment.agent.ownerId;
-    if (owner === null || attachment.secret.ownerId !== owner) return undefined;
+    if (owner === null || (attachment.secret.ownerId !== owner && attachment.secret.orgWideAt == null))
+      return undefined;
     boundedString(attachment.secret.ciphertext, 256 * 1024);
     const { id, name: secretName, ciphertext, broker, oauth } = attachment.secret;
     return { id, name: secretName, ciphertext, broker: broker ?? null, oauth: oauth ?? null };

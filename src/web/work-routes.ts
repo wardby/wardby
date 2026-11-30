@@ -4,7 +4,8 @@
  * - Members only. Without a session the page redirects to sign-in (returnTo the same /d/ address) and the API
  *   answers 401 `web_session_required`; a share-link guest gets 404 (a guest's reach is one document).
  * - Every list comes from src/core/work (rows.ts, projects.ts, visits.ts), which reads only what documentAccess
- *   lets this principal read. A member's session is principal-only: share links never widen the index.
+ *   lets this member read: their own principal and their Teams' (the session viewer's actsFor). A member's session is
+ *   principal-only: share links never widen the index.
  * - Writes (attach, detach, show-on-issue) need Origin = the canonical origin and the session's CSRF value, as on
  *   the document API (routes.ts handleApi).
  * - Responses carry stored titles only (redacted of secret values when written), ids, states and times; errors are
@@ -22,6 +23,7 @@ import { parseIssueRef } from "../core/work/issue-refs.js";
 import { countOpenProjects, getProject, listProjects } from "../core/work/projects.js";
 import { listWork } from "../core/work/rows.js";
 import { recentFor } from "../core/work/visits.js";
+import { workViewerOf, type WorkViewer } from "../core/work/loader.js";
 import { logger } from "../core/logger.js";
 import { isJsonObject, resolveContext, sendRedirect, sendWebJson, type WebContext, type WebDeps } from "./context.js";
 import { sendWorkPage, type WorkBootstrap } from "./page.js";
@@ -40,6 +42,12 @@ const MAX_QUERY = 200;
 const MAX_CURSOR = 200;
 
 type Member = Extract<WebContext, { kind: "member" }>;
+
+/**
+ * The index's viewer for a member: the person and every principal they act for, from the session's viewer (read live
+ * per request, as the document page's), so a Team's documents are listed and owned as on their pages.
+ */
+const viewerOf = (m: Member): WorkViewer => workViewerOf(m.principalId, m.viewer.actsFor);
 
 /** A route the dispatcher (routes.ts) runs under its page or JSON error guard. */
 export interface WorkRoute {
@@ -78,7 +86,7 @@ export function matchWorkRoute(
   const q = url.searchParams;
   if (method === "GET") {
     if (sub === "") return read((m) => workList(deps, m, q));
-    if (sub === "/recent") return read(async (m) => ({ rows: await recentFor(deps.db, m.principalId) }));
+    if (sub === "/recent") return read(async (m) => ({ rows: await recentFor(deps.db, viewerOf(m)) }));
     if (sub === "/projects") return read((m) => projectList(deps, m, q));
     if (sub === "/counts") return read((m) => counts(deps, m, q));
     if (sub === "/project") return read((m) => project(deps, m, q));
@@ -136,7 +144,7 @@ function workList(deps: WebDeps, m: Member, q: URLSearchParams) {
   const repository = optional(q, "repo", MAX_QUERY);
   const search = optional(q, "q", MAX_QUERY);
   const cursor = optional(q, "cursor", MAX_CURSOR);
-  return listWork(deps.db, m.principalId, {
+  return listWork(deps.db, viewerOf(m), {
     tab: tab as "waiting" | "active" | "approved",
     ...(issue ? { issue: parseIssueRef(issue) } : {}),
     ...(agentId ? { agentId } : {}),
@@ -150,7 +158,7 @@ function projectList(deps: WebDeps, m: Member, q: URLSearchParams) {
   const done = q.get("done");
   if (done !== null && done !== "true" && done !== "false") throw new Error("invalid_request");
   const cursor = optional(q, "cursor", MAX_CURSOR);
-  return listProjects(deps.db, m.principalId, { done: done === "true", ...(cursor ? { cursor } : {}) });
+  return listProjects(deps.db, viewerOf(m), { done: done === "true", ...(cursor ? { cursor } : {}) });
 }
 
 /**
@@ -159,7 +167,7 @@ function projectList(deps: WebDeps, m: Member, q: URLSearchParams) {
  */
 async function counts(deps: WebDeps, m: Member, q: URLSearchParams) {
   if (q.get("projects") !== "1") throw new Error("invalid_request");
-  return { projects: await countOpenProjects(deps.db, m.principalId) };
+  return { projects: await countOpenProjects(deps.db, viewerOf(m)) };
 }
 
 /** The project ref of `?issue=` or `?work=` (exactly one), or null when neither is given. */
@@ -178,7 +186,7 @@ function projectRef(q: URLSearchParams): { issue: { provider: string; key: strin
 async function project(deps: WebDeps, m: Member, q: URLSearchParams) {
   const ref = projectRef(q);
   if (!ref) throw new Error("invalid_request");
-  const found = await getProject(deps.db, m.principalId, ref);
+  const found = await getProject(deps.db, viewerOf(m), ref);
   if (!found) throw new Error("work_not_found");
   return found;
 }
@@ -187,14 +195,14 @@ async function attach(deps: WebDeps, m: Member, body: Record<string, unknown>) {
   const target = targetOf(body);
   if (typeof body.issue !== "string" || body.issue.length > MAX_QUERY) throw new Error("invalid_request");
   const { provider, key } = parseIssueRef(body.issue);
-  return attachIssue(deps.db, deps.trackers, { target, provider, key, principalId: m.principalId });
+  return attachIssue(deps.db, deps.trackers, { target, provider, key, viewer: viewerOf(m) });
 }
 
 async function detach(deps: WebDeps, m: Member, body: Record<string, unknown>) {
   const target = targetOf(body);
   const workItemId = optionalId(body.workItemId);
   if (!workItemId) throw new Error("invalid_request");
-  await detachIssue(deps.db, { target, workItemId, principalId: m.principalId });
+  await detachIssue(deps.db, { target, workItemId, viewer: viewerOf(m) });
   return { ok: true };
 }
 
@@ -206,7 +214,7 @@ async function detach(deps: WebDeps, m: Member, body: Record<string, unknown>) {
 async function showOnIssue(deps: WebDeps, m: Member, body: Record<string, unknown>) {
   const workItemId = optionalId(body.workItemId);
   if (!workItemId) throw new Error("invalid_request");
-  const access = await showOnIssueAccess(deps.db, workItemId, m.principalId);
+  const access = await showOnIssueAccess(deps.db, workItemId, viewerOf(m));
   if (access === "no_block" || access === "hidden") throw new Error("work_not_found");
   if (access === "denied") throw new Error("document_access_denied");
   await deps.db.issueDocumentsBlock.update({ where: { workItemId }, data: { blockRemovedAt: null } });
@@ -238,7 +246,7 @@ async function workPage(req: IncomingMessage, res: ServerResponse, url: URL, dep
   // The first frame's data; if building it fails, the page fetches it.
   try {
     bootstrap.initial = ref
-      ? { project: await getProject(deps.db, ctx.principalId, ref) }
+      ? { project: await getProject(deps.db, viewerOf(ctx), ref) }
       : await indexInitial(deps, ctx);
   } catch (err) {
     workLog.warn(
@@ -251,11 +259,9 @@ async function workPage(req: IncomingMessage, res: ServerResponse, url: URL, dep
 
 /** The index's first tab (Waiting for me when it has rows, else Active) and Recently opened. */
 async function indexInitial(deps: WebDeps, m: Member) {
-  const waiting = await listWork(deps.db, m.principalId, { tab: "waiting" });
+  const waiting = await listWork(deps.db, viewerOf(m), { tab: "waiting" });
   const list =
-    "rows" in waiting && waiting.rows.length === 0
-      ? await listWork(deps.db, m.principalId, { tab: "active" })
-      : waiting;
+    "rows" in waiting && waiting.rows.length === 0 ? await listWork(deps.db, viewerOf(m), { tab: "active" }) : waiting;
   const tab = list === waiting ? "waiting" : "active";
-  return { tab, work: list, recent: { rows: await recentFor(deps.db, m.principalId) } };
+  return { tab, work: list, recent: { rows: await recentFor(deps.db, viewerOf(m)) } };
 }

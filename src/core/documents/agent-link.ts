@@ -2,9 +2,10 @@ import { normalizeHostedRepository } from "../../coding/code-host.js";
 import { isSafeFilePath } from "../../coding/file-path.js";
 import { normalizeGitRef } from "../../coding/protocol.js";
 import { codingOverrideAllowed, type CodingOverrideAgent } from "../coding-override.js";
-import { atLeast, effectiveAccess } from "../grants.js";
+import { atLeast, accessFor } from "../grants.js";
 import type { PrismaClient } from "#prisma";
 import { parseStoredDocumentTools } from "./tools-setting.js";
+import { liveAgentWhere } from "../live-agent.js";
 
 /** The longest repository path a document may be linked to. */
 export const MAX_DOCUMENT_PATH_CHARS = 256;
@@ -154,12 +155,12 @@ export async function assertNativeWriter(
   agentId: string,
 ): Promise<void> {
   const agent = await db.agent.findUnique({
-    where: { id: agentId },
+    where: liveAgentWhere({ id: agentId }),
     select: { id: true, ownerId: true, kind: true, documentTools: true },
   });
   const setting = agent?.kind === "native" ? parseStoredDocumentTools(agent.documentTools) : null;
   if (!agent || setting?.access !== "write") throw new Error("document_agent_unavailable");
-  if (!atLeast("agent", await effectiveAccess(db, "agent", agent, linkerId), "execute")) {
+  if (!atLeast("agent", await accessFor(db, "agent", agent, linkerId), "execute")) {
     throw new Error("document_agent_unavailable");
   }
 }

@@ -112,6 +112,30 @@ describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout:
     expect((await workingOnSets(db, [setId])).get(setId)?.agentName).toBe(router);
   });
 
+  it("a soft-deleted agent's runs give no mark: neither its live run nor its failure", async () => {
+    const ghost = `ww-ghost-${s}`;
+    await db.agent.create({ data: { id: ghost, name: ghost, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId } });
+    try {
+      const live = await newSet();
+      await doc(await run(ghost, "running"), live);
+      const failed = await newSet();
+      await doc(await run(ghost, "failed", { finishedAt: new Date(Date.now() + 1000) }), failed);
+      const item = await db.workItem.create({ data: { provider: "jira", key: `${project}-90`, scopeKey: project } });
+      await db.runAttribution.create({
+        data: { runId: await run(ghost, "running"), workItemId: item.id, source: "issue_event" },
+      });
+      expect((await workingOnSets(db, [live, failed])).size).toBe(2);
+      expect((await workingOnItems(db, [item.id])).size).toBe(1);
+
+      await db.agent.update({ where: { id: ghost }, data: { deletedAt: new Date() } });
+      expect((await workingOnSets(db, [live, failed])).size).toBe(0);
+      expect((await workingOnItems(db, [item.id])).size).toBe(0);
+    } finally {
+      await db.run.deleteMany({ where: { agentId: ghost } });
+      await db.agent.deleteMany({ where: { id: ghost } });
+    }
+  });
+
   it("pending is starting", async () => {
     const setId = await newSet();
     await doc(await run(writer, "pending"), setId);

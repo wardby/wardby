@@ -1,7 +1,16 @@
 import { createPrismaClient } from "./db.js";
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { attachSecret, buildSecretsAccessor, createSecret, listSecrets, setSecretBroker } from "./secrets.js";
+import {
+  attachSecret,
+  buildSecretsAccessor,
+  createSecret,
+  findSecretForOwner,
+  listSecrets,
+  setSecretBroker,
+} from "./secrets.js";
+import { mcpNamedSecretValues } from "./mcp-tools.js";
+import { agentSecretVersions } from "./secret-versions.js";
 describe.skipIf(!process.env.DATABASE_URL)("bounded legacy secret reads (database)", () => {
   const db = createPrismaClient();
   const id = "secret-bound-" + randomUUID();
@@ -266,4 +275,85 @@ describe.skipIf(!process.env.DATABASE_URL)("brokered secrets (database)", () => 
       }
     });
   }
+});
+
+describe.skipIf(!process.env.DATABASE_URL)("org-wide secrets (database)", () => {
+  const db = createPrismaClient();
+  const s = randomUUID();
+  const it_ = (n: string) => `org-${n}-${s}`;
+  const [owner, other, third] = [it_("owner"), it_("other"), it_("third")];
+  const [otherAgent, ownerless] = [it_("other-agent"), it_("ownerless")];
+  const name = it_("SHARED");
+  const orgId = it_("org-secret");
+  const cipher = { keyId: () => "test", encrypt: async (v: string) => v, decrypt: async (v: string) => v };
+  const broker = {
+    hosts: ["api.example.com"],
+    placement: { kind: "header" as const, name: "Authorization", format: "Bearer {value}" },
+  };
+  afterAll(async () => {
+    const agents = [otherAgent, ownerless];
+    await db.agentMcpServer.deleteMany({ where: { agentId: { in: agents } } });
+    await db.mcpServer.deleteMany({ where: { ownerId: { in: [owner, other, third] } } });
+    await db.agentSecret.deleteMany({ where: { agentId: { in: agents } } });
+    await db.secret.deleteMany({ where: { ownerId: { in: [owner, other, third] } } });
+    await db.agent.deleteMany({ where: { id: { in: agents } } });
+    await db.principal.deleteMany({ where: { id: { in: [owner, other, third] } } });
+    await db.$disconnect();
+  });
+
+  it("resolves for another owner's agent only while org-wide; the owner's own copy wins", async () => {
+    await db.principal.createMany({
+      data: [owner, other, third].map((id) => ({ id, subject: id })),
+    });
+    await db.agent.create({
+      data: { id: otherAgent, name: otherAgent, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: other },
+    });
+    await db.agent.create({ data: { id: ownerless, name: ownerless, systemPrompt: "t", model: "t", budgetUsd: 1 } });
+    await db.secret.create({
+      data: {
+        id: orgId,
+        name,
+        ciphertext: "fake-org-value-7f3c",
+        keyId: "test",
+        ownerId: owner,
+        orgWideAt: new Date(),
+      },
+    });
+    const privateName = it_("PRIVATE");
+    await db.secret.create({ data: { name: privateName, ciphertext: "p", keyId: "test", ownerId: owner } });
+
+    await attachSecret(otherAgent, name, other, db);
+    await expect(attachSecret(otherAgent, privateName, other, db)).rejects.toThrow(/org-wide/);
+    expect(await buildSecretsAccessor(otherAgent, cipher, db).get(name)).toBe("fake-org-value-7f3c");
+
+    // Bound on an owner-less agent: still nothing.
+    await db.agentSecret.create({ data: { agentId: ownerless, secretId: orgId, boundName: name } });
+    expect(await buildSecretsAccessor(ownerless, cipher, db).get(name)).toBeUndefined();
+
+    // A third owner with their own copy resolves theirs, not the org one.
+    const own = await createSecret(name, "fake-own-value", third, cipher, db);
+    expect((await findSecretForOwner(db, third, name))?.id).toBe(own.id);
+    expect((await findSecretForOwner(db, other, name))?.id).toBe(orgId);
+
+    // Made private again: the leftover binding is inert.
+    await db.secret.update({ where: { id: orgId }, data: { orgWideAt: null } });
+    expect(await buildSecretsAccessor(otherAgent, cipher, db).get(name)).toBeUndefined();
+    expect(await findSecretForOwner(db, other, name)).toBeNull();
+    await db.secret.update({ where: { id: orgId }, data: { orgWideAt: new Date() } });
+  });
+
+  it("another owner's MCP server resolves, versions and redacts a brokered org secret", async () => {
+    const brokered = it_("BROKERED");
+    await createSecret(brokered, "fake-org-brokered-9a1e", owner, cipher, db, { broker });
+    await db.secret.updateMany({ where: { ownerId: owner, name: brokered }, data: { orgWideAt: new Date() } });
+    const server = await db.mcpServer.create({
+      data: { ownerId: other, name: it_("srv"), url: "https://api.example.com/mcp", secretNames: [brokered] },
+    });
+    await db.agentMcpServer.create({
+      data: { agentId: otherAgent, serverId: server.id, allowedTools: [], attachedById: other },
+    });
+    const named = await mcpNamedSecretValues(db, cipher, otherAgent);
+    expect(named.find((n) => n.name.endsWith(`/${brokered}`))?.values).toContain("fake-org-brokered-9a1e");
+    expect((await agentSecretVersions(db, otherAgent)).map((v) => v.name)).toContain(`mcp:${server.name}/${brokered}`);
+  });
 });

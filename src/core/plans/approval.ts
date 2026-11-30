@@ -29,6 +29,7 @@ import type { PostIssueNotice } from "./hooks.js";
 import { planNumberFromIssueKey } from "./number.js";
 import { defuseAutolinks, defuseNotice, shownPlanPath } from "./wording.js";
 import { checkPlanDocumentSetting, type PlanSettingsDb } from "./settings.js";
+import { liveAgentWhere } from "../live-agent.js";
 
 export { defuseNotice } from "./wording.js";
 export {
@@ -758,7 +759,7 @@ export function createPlanChainHook(deps: PlanApprovalDeps): PlanChainHook {
           }
           if (!named?.builderAgentId) continue;
           const builder = await db.agent.findUnique({
-            where: { id: named.builderAgentId },
+            where: liveAgentWhere({ id: named.builderAgentId }),
             select: { ownerId: true },
           });
           // A missing or ownerless builder is the set's to refuse (plan_builder_invalid at the R12 check,

@@ -1,7 +1,7 @@
 import { RunStatus, RunTrigger, type NativeExecutionMode, type Prisma } from "#prisma";
 import type { WardbyMcpServer } from "../server.js";
 import { agentAccessResolver, readableAgentsWhere, requireAgentAccess } from "../auth/access.js";
-import { isOwnerAll, requireScope } from "../auth/resource-server.js";
+import { isOwnerAll, authorize } from "../auth/resource-server.js";
 import { McpError } from "../errors.js";
 import { loadGraphRuns, type IssueSites } from "../../viewer/graph.js";
 import { loadJiraConfig } from "../../config/providers.js";
@@ -31,13 +31,14 @@ import { loadBudgetEvents } from "../../core/budget-events.js";
 import { requestForReader as readRequest } from "../../core/run-request.js";
 import { loadLastSteps } from "../../core/run-steps/last-step.js";
 import type { McpRequestContext } from "../context.js";
+import { LIVE_AGENT } from "../../core/live-agent.js";
 
 /**
  * Run visibility (resource-sharing grants spec §3.5, A6, widened for join): a run's output is the
  * triggerer's and execute-level readers' (the owner included), never every reader's. Anyone with
  * execute on the agent (and the stdio operator) sees every run; a read-only grantee only runs with
  * Run.triggeredById equal to themselves. See run-access.ts canReadRun.
- * TEAMS (#639, team-aware access): when team access lands, resolve this through accessFor/actsFor so a team member's execute counts too.
+ * A Team member's execute counts: access resolves through the caller's actsFor.
  */
 /** A run row with its execution mode in the operator spelling agent tools use; null for coding runs. */
 function withOperatorMode<T extends { nativeExecutionMode?: NativeExecutionMode | null }>(
@@ -208,15 +209,15 @@ async function listRunsAcrossAgents(
   opts: { status?: string; limit?: number; all: boolean; before?: string },
 ) {
   const [where, accessOf] = await Promise.all([
-    opts.all ? Promise.resolve({}) : readableAgentsWhere(ctx),
-    // Run visibility counts the owner and the caller's own grants, never an everyone grant.
+    opts.all ? Promise.resolve({ ...LIVE_AGENT }) : readableAgentsWhere(ctx),
+    // Run visibility counts the owner and the caller's own grants (and its Teams'), never an everyone grant.
     agentAccessResolver(ctx, ctx.db, { excludeEveryone: true }),
   ]);
   const agents = await ctx.db.agent.findMany({
     where,
     select: { id: true, ownerId: true, name: true, budgetUsd: true },
   });
-  // TEAMS (#639): accessOf should reflect team grants once team-aware access lands.
+  // accessOf counts the caller's Teams too (agentAccessResolver uses actsFor).
   const seesAll = (agent: { id: string; ownerId: string | null }) => atLeast("agent", accessOf(agent), "execute");
   const owned = agents.filter((agent) => opts.all || seesAll(agent)).map((agent) => agent.id);
   const others = agents.filter((agent) => !opts.all && !seesAll(agent)).map((agent) => agent.id);
@@ -307,7 +308,7 @@ async function runTextField(
 export function registerRunTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "list_runs",
-    scope: "agents:read",
+    permission: "agents:read",
     description:
       "Lists runs, newest first. With agentId, that agent's runs; without it, runs across every agent you can see " +
       "(those rows add agentName, agentBudgetUsd, triggerInfo, outcomes, serviceReadiness and lastStep, the run's newest " +
@@ -358,7 +359,7 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
       const filters = runFilters(args);
       if (args.all === true) {
         if (args.agentId !== undefined) throw new McpError(400, "all lists every agent's runs; leave out agentId");
-        if (!ctx.operator && !isOwnerAll(ctx)) requireScope(ctx, ctx.canonicalUri, "admin:view");
+        if (!ctx.operator && !isOwnerAll(ctx)) authorize(ctx, "admin:view");
       }
       if (args.agentId === undefined) {
         const runs = await listRunsAcrossAgents(ctx, filters, {
@@ -374,7 +375,7 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
       const runAccess = (await agentAccessResolver(ctx, ctx.db, { excludeEveryone: true }))(agent);
       const readable: Prisma.RunWhereInput = {
         agentId: args.agentId,
-        // Execute (the owner included) sees every run; read only the caller's own. TEAMS (#639): team access.
+        // Execute (the owner included, or through a Team) sees every run; read only the caller's own.
         ...(atLeast("agent", runAccess, "execute") ? {} : { triggeredById: ctx.principal.id }),
       };
       const clauses = [...filters];
@@ -399,7 +400,7 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
 
   mcp.registerTool({
     name: "get_run",
-    scope: "agents:read",
+    permission: "agents:read",
     description:
       "One run in full: status, cost, request, result, errors and budget events, plus triggerInfo (what started it: " +
       "a pull request review or mention, an issue, a schedule or a lead run), outcomes (pull requests opened, comments, " +
@@ -411,7 +412,8 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
       "workspace and session, false when it started fresh (its steps say why). request, " +
       `taskOverride, finalText and error come whole up to ${RUN_TEXT_FIRST_PAGE_CHARS} characters. A longer one comes ` +
       `as its first ${RUN_TEXT_FIRST_PAGE_CHARS} characters, a first page, not a cut: <field>More ({ next, total }) ` +
-      "says so, and get_run_text with that field and offset next returns the rest.",
+      "says so, and get_run_text with that field and offset next returns the rest. badges are short key/value labels the " +
+      "run's own agent set with set_run_badge (for example repository).",
     inputSchema: { type: "object", properties: { runId: { type: "string" } }, required: ["runId"] },
     handler: async (args: { runId: string }, ctx) => {
       // Its triggerer keeps seeing it even after losing access to the agent;
@@ -514,6 +516,12 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
       const budgetEvents = await loadBudgetEvents(ctx.db, run.id);
       // What started the run and what it produced, as the admin viewer shows them.
       const graph = (await runGraphFields(ctx, [run.id])).get(run.id);
+      // Labels the run's agent set (set_run_badge), checked for secret values when written.
+      const badges = await ctx.db.runBadge.findMany({
+        where: { runId: run.id },
+        select: { key: true, value: true },
+        orderBy: [{ createdAt: "asc" }, { key: "asc" }],
+      });
       // The newest step (get_run_steps has them all).
       const lastStep = (await loadLastSteps(ctx.db, [run.id])).get(run.id);
       // What the run was asked to do: the trigger's or lead's task, without the agent's standing instructions.
@@ -529,6 +537,7 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
         ...(request.request !== undefined ? firstPageFields("request", request.request) : request),
         ...(graph ?? {}),
         ...(lastStep ? { lastStep } : {}),
+        ...(badges.length > 0 ? { badges } : {}),
         ...(budgetEvents.length > 0 ? { budgetEvents } : {}),
         ...(codingRun?.budgetReservedUsd != null ? { budgetReservedUsd: Number(codingRun.budgetReservedUsd) } : {}),
         ...(codingRun?.budgetBaseUsd != null ? { budgetBaseUsd: Number(codingRun.budgetBaseUsd) } : {}),
@@ -573,7 +582,7 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
 
   mcp.registerTool({
     name: "get_run_packages",
-    scope: "agents:read",
+    permission: "agents:read",
     description:
       "The packages the package registry served a coding run (each ecosystem, name, version, size and any accepted " +
       "advisories), in a stable order: the order the run first fetched them. get_run gives only packageCount. " +
@@ -605,7 +614,7 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
 
   mcp.registerTool({
     name: "get_run_text",
-    scope: "agents:read",
+    permission: "agents:read",
     description:
       "A piece of one of a run's long text fields: request, taskOverride, finalText or error, exactly as get_run " +
       "returns them. get_run returns a long field's first page with <field>More ({ next, total }); call this with " +

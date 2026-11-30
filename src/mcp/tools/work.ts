@@ -9,11 +9,13 @@
  * lifted too, so a new field fails closed. Nothing here logs.
  */
 import { z } from "zod";
+import type { McpRequestContext } from "../context.js";
 import type { WardbyMcpServer } from "../server.js";
 import { McpError } from "../errors.js";
 import { UNTRUSTED_TOOL_OUTPUT_TAG, wrapUntrusted } from "../../core/untrusted-content.js";
 import { attachIssue, detachIssue, requireWorkWrite, type WorkTarget } from "../../core/work/issue-links.js";
 import { issueRef, parseIssueRef } from "../../core/work/issue-refs.js";
+import { workViewerOf, type WorkViewer } from "../../core/work/loader.js";
 import { getProject, listProjects } from "../../core/work/projects.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
 import { mapped } from "./documents.js";
@@ -156,10 +158,14 @@ export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds">
   };
 }
 
+/** The caller as the index reads them: the person and every principal they act for (as list_documents does). */
+const viewerOf = (ctx: Pick<McpRequestContext, "principal" | "actsFor">): WorkViewer =>
+  workViewerOf(ctx.principal.id, ctx.actsFor);
+
 export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "list_work",
-    scope: "documents:read",
+    permission: "documents:read",
     description:
       "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
       "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (paged). " +
@@ -181,7 +187,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       const input = listWorkArgs.parse(args);
       const issue = input.issue !== undefined ? refOf(input.issue) : undefined;
       const result = await mapped(() =>
-        listWork(ctx.db, ctx.principal.id, {
+        listWork(ctx.db, viewerOf(ctx), {
           tab: input.tab,
           ...(issue ? { issue } : {}),
           ...(input.agentId ? { agentId: input.agentId } : {}),
@@ -207,13 +213,13 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
 
   mcp.registerTool({
     name: "list_projects",
-    scope: "documents:read",
+    permission: "documents:read",
     description: `The work index's Projects: open projects (done: true lists the finished ones), newest change first, each with its issue ref, stage strip and who it waits on, and openCount (how many open projects you can see). Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { done: { type: "boolean" }, cursor: { type: "string" } } },
     handler: async (args: unknown, ctx) => {
       const input = listProjectsArgs.parse(args ?? {});
       const result = await mapped(() =>
-        listProjects(ctx.db, ctx.principal.id, {
+        listProjects(ctx.db, viewerOf(ctx), {
           done: input.done === true,
           ...(input.cursor ? { cursor: input.cursor } : {}),
         }),
@@ -224,7 +230,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
 
   mcp.registerTool({
     name: "get_project",
-    scope: "documents:read",
+    permission: "documents:read",
     description: `One project: its stage strip, its sets (rows as in list_work) and its child tickets. Give issue (a ref) or work (a set id, for issue-less work), not both. work_not_found when you can read none of it. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { issue: ISSUE_PROP, work: { type: "string" } } },
     handler: async (args: unknown, ctx) => {
@@ -232,7 +238,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       if (!!input.issue === !!input.work)
         throw new McpError(400, "invalid_request: give exactly one of issue and work");
       const ref = input.issue ? { issue: refOf(input.issue) } : { work: input.work! };
-      const found = await mapped(() => getProject(ctx.db, ctx.principal.id, ref));
+      const found = await mapped(() => getProject(ctx.db, viewerOf(ctx), ref));
       if (!found) throw new McpError(404, "work_not_found");
       return textResult(present({ ...found, sets: found.sets.map(mcpRow) }));
     },
@@ -240,7 +246,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
 
   mcp.registerTool({
     name: "attach_issue",
-    scope: "documents:write",
+    permission: "documents:write",
     description:
       "Puts a set (setId) or a document outside a set (documentId) on an issue the deployment tracks, as the Attach button does. Needs write access to the documents. issue_not_tracked (400) when no agent links the issue's project or repository. " +
       "A set's issue moves to the new one and passes back along the sets its Inputs name.",
@@ -254,7 +260,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       const target = targetOf(input);
       const { provider, key } = refOf(input.issue);
       const { workItemId } = await mapped(() =>
-        attachIssue(ctx.db, ctx.providers.issueTrackers, { target, provider, key, principalId: ctx.principal.id }),
+        attachIssue(ctx.db, ctx.providers.issueTrackers, { target, provider, key, viewer: viewerOf(ctx) }),
       );
       return textResult({ attached: true, issue: issueRef({ provider, key }), workItemId });
     },
@@ -262,7 +268,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
 
   mcp.registerTool({
     name: "detach_issue",
-    scope: "documents:write",
+    permission: "documents:write",
     description:
       "Takes a set (setId) or document (documentId) off an issue, as the Detach button does; the automatic rules do not add it back. Needs write access to the documents. work_not_found when the issue is not one Wardby has recorded.",
     inputSchema: {
@@ -275,13 +281,13 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       const target = targetOf(input);
       const { provider, key } = refOf(input.issue);
       // Access first: a caller who may not write the target gets the same refusal whether or not the issue is recorded.
-      await mapped(() => requireWorkWrite(ctx.db, target, ctx.principal.id));
+      await mapped(() => requireWorkWrite(ctx.db, target, viewerOf(ctx)));
       const item = await ctx.db.workItem.findUnique({
         where: { provider_key: { provider, key } },
         select: { id: true },
       });
       if (!item) throw new McpError(404, "work_not_found");
-      await mapped(() => detachIssue(ctx.db, { target, workItemId: item.id, principalId: ctx.principal.id }));
+      await mapped(() => detachIssue(ctx.db, { target, workItemId: item.id, viewer: viewerOf(ctx) }));
       return textResult({ detached: true, issue: issueRef({ provider, key }) });
     },
   });

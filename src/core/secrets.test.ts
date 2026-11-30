@@ -139,6 +139,7 @@ function fakeDb(agentOwners: Record<string, string | null> = DEFAULT_AGENT_OWNER
   } as unknown as import("#prisma").PrismaClient;
   // The real client runs a transaction on one connection; the fake has a single store.
   Object.assign(fake, {
+    resourceGrant: { deleteMany: async () => ({ count: 0 }) },
     // $queryRaw exists only on the transaction: its presence on the client selects the SQL accessor path.
     $transaction: async (fn: (tx: unknown) => unknown) => fn({ ...fake, $queryRaw: async () => [] }),
   });
@@ -279,6 +280,18 @@ describe("core/secrets", () => {
     await createSecret("TOKEN", "p2-secret", "p2", cipher, db);
     await attachSecret("agent-1", "TOKEN", "p2", db);
     expect(await buildSecretsAccessor("agent-1", cipher, db).get("TOKEN")).toBeUndefined();
+  });
+
+  it("an org-wide secret resolves on another owner's agent (Prisma fallback)", async () => {
+    const db = fakeDb({ "agent-1": "p1", "agent-2": null });
+    const cipher = fakeCipher();
+    const secret = await createSecret("TOKEN", "fake-org-value-7f3c", "p2", cipher, db);
+    await attachSecret("agent-1", "TOKEN", "p2", db);
+    await attachSecret("agent-2", "TOKEN", "p2", db);
+    secret.orgWideAt = new Date(); // the fake store holds this same row
+    expect(await buildSecretsAccessor("agent-1", cipher, db).get("TOKEN")).toBe("fake-org-value-7f3c");
+    // An owner-less agent still resolves nothing.
+    expect(await buildSecretsAccessor("agent-2", cipher, db).get("TOKEN")).toBeUndefined();
   });
 
   it("an owner-less agent resolves no owned secret (Prisma fallback)", async () => {

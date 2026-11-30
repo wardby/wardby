@@ -7,6 +7,7 @@ import {
   MAX_IMPORTS_PER_FILE,
   MAX_RECORDED_SKIPS,
   MAX_SKILL_ENTRIES,
+  appendRegisteredSkills,
   buildClaudeContext,
   importsOf,
   readWorkflowScript,
@@ -349,5 +350,57 @@ describe("readWorkflowScript (#582)", () => {
     expect(await readWorkflowScript(root, "bin")).toEqual({ problem: "not_utf8" });
     await mkdir(join(root, ".claude/workflows/dir.js"));
     expect(await readWorkflowScript(root, "dir")).toEqual({ problem: "not_file" });
+  });
+});
+
+describe("appendRegisteredSkills", () => {
+  const file = (path: string, content = "x") => ({ path, content });
+  const skill = (name: string, content = "# s") => file(`.claude/skills/${name}/SKILL.md`, content);
+
+  it("appends registered skills after the repository files", () => {
+    const result = appendRegisteredSkills([file("CLAUDE.md")], [skill("okf-okf")]);
+    expect(result.files.map((f) => f.path)).toEqual(["CLAUDE.md", ".claude/skills/okf-okf/SKILL.md"]);
+    expect(result).toMatchObject({ shadowed: [], refused: [], overLimit: [] });
+  });
+
+  it("keeps the repository's file when a registered one has the same path", () => {
+    const result = appendRegisteredSkills([skill("okf-okf", "repo")], [skill("okf-okf", "registered")]);
+    expect(result.files).toEqual([skill("okf-okf", "repo")]);
+    expect(result.shadowed).toEqual([".claude/skills/okf-okf/SKILL.md"]);
+  });
+
+  it("refuses a path outside the context allowlist", () => {
+    const result = appendRegisteredSkills([], [file(".claude/settings.json", "{}"), file("../escape.md")]);
+    expect(result.files).toEqual([]);
+    expect(result.refused).toEqual([".claude/settings.json", "../escape.md"]);
+  });
+
+  it("stops at the total byte limit and reports what did not fit", () => {
+    const big = "a".repeat(CLAUDE_CONTEXT_LIMITS.maxFileBytes);
+    const registered = [0, 1, 2, 3, 4].map((i) => skill(`s${i}`, big));
+    const result = appendRegisteredSkills([], registered);
+    expect(result.files).toHaveLength(CLAUDE_CONTEXT_LIMITS.maxTotalBytes / CLAUDE_CONTEXT_LIMITS.maxFileBytes);
+    expect(result.overLimit).toEqual([".claude/skills/s4/SKILL.md"]);
+  });
+
+  it("counts the files already present against the byte limit", () => {
+    const big = "a".repeat(CLAUDE_CONTEXT_LIMITS.maxFileBytes);
+    const existing = [0, 1, 2, 3].map((i) => file(`docs/${i}.md`, big));
+    const result = appendRegisteredSkills(existing, [skill("a", "tiny")]);
+    expect(result.files).toHaveLength(4);
+    expect(result.overLimit).toEqual([".claude/skills/a/SKILL.md"]);
+  });
+
+  it("stops at the file count limit", () => {
+    const existing = Array.from({ length: CLAUDE_CONTEXT_LIMITS.maxFiles }, (_, i) => file(`docs/${i}.md`, "x"));
+    const result = appendRegisteredSkills(existing, [skill("a")]);
+    expect(result.files).toHaveLength(CLAUDE_CONTEXT_LIMITS.maxFiles);
+    expect(result.overLimit).toEqual([".claude/skills/a/SKILL.md"]);
+  });
+
+  it("does not change the list it was given", () => {
+    const existing = [file("CLAUDE.md")];
+    appendRegisteredSkills(existing, [skill("a")]);
+    expect(existing).toHaveLength(1);
   });
 });

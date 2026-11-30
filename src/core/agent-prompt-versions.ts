@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "#prisma";
 import { loadAgentSecretValues } from "./secret-guard.js";
 import { redactExactSecretValues } from "./secret-spans.js";
+import { liveAgentWhere } from "./live-agent.js";
 
 type Cipher = Parameters<typeof loadAgentSecretValues>[1];
 type Db = Pick<PrismaClient, "agentPromptVersion">;
@@ -98,7 +99,10 @@ export async function restorePromptVersion(
         where: { agentId_number: { agentId: input.agentId, number: input.number } },
       });
       if (!target) throw new Error("agent_prompt_version_not_found");
-      const agent = await tx.agent.findUnique({ where: { id: input.agentId }, select: { systemPrompt: true } });
+      const agent = await tx.agent.findUnique({
+        where: liveAgentWhere({ id: input.agentId }),
+        select: { systemPrompt: true },
+      });
       if (!agent) throw new Error("agent_prompt_version_not_found");
       if (input.number === input.baseNumber || target.systemPrompt === agent.systemPrompt) {
         throw new Error("agent_prompt_version_is_latest");

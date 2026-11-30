@@ -85,6 +85,8 @@ import { describeDenial, requiredLevel } from "./repo-access.js";
 import { CONTENDED_TX_MAX_WAIT_MS } from "./timing.js";
 import { dispatchRunStepsLevel } from "./run-steps/config.js";
 import { fileSelfDefectForRun, type SelfDefectSink } from "./self-defects.js";
+import { registeredSkillFiles } from "./skills.js";
+import { LIVE_AGENT, liveAgentWhere } from "./live-agent.js";
 
 const dispatchLog = logger.child({ module: "dispatch" });
 
@@ -95,6 +97,7 @@ export type DispatchDb = Pick<
   | "run"
   | "runHostCheck"
   | "codingRun"
+  | "agentSkill"
   | "runAttribution"
   | "codingRunRepository"
   | "task"
@@ -128,6 +131,7 @@ export type DispatchTx = Pick<
   | "webhook"
   | "budgetGroup"
   | "resourceGrant"
+  | "teamMember"
   | "workItem"
   | "localPullRequest"
   | "issuePullRequest"
@@ -973,7 +977,7 @@ async function planExtras(
   profile: { baseRef: string; gitHistoryDepth: number | null; gitHistoryFull: boolean },
 ): Promise<PlannedRunRepository[]> {
   const links = await reader.agentRepository.findMany({
-    where: { agentId: options.agentId, ...CODING_SET_LINK_FILTER },
+    where: { agentId: options.agentId, agent: LIVE_AGENT, ...CODING_SET_LINK_FILTER },
     select: {
       id: true,
       name: true,
@@ -1020,7 +1024,7 @@ export async function authorizeRunRepositories(
   if (!executor.authorizeCodingRepository) throw codingRepositoriesUnsupported();
   const linkIds = rows.flatMap((r) => (r.linkId === null ? [] : [r.linkId]));
   const links = await reader.agentRepository.findMany({
-    where: { agentId, id: { in: linkIds } },
+    where: { agentId, agent: LIVE_AGENT, id: { in: linkIds } },
     select: { id: true, access: true, authorizedVia: true },
   });
   for (const row of rows) {
@@ -1154,7 +1158,7 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
   // built from is re-read inside. If the agent changes in between, the
   // Serializable transaction still refuses a conflicting commit.
   const preview = await options.db.agent.findUnique({
-    where: { id: options.agentId },
+    where: liveAgentWhere({ id: options.agentId }),
     select: {
       kind: true,
       ownerId: true,
@@ -1377,13 +1381,13 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
         if (lockGroups) await tx.$executeRawUnsafe(GROUP_DISPATCH_LOCK_SQL);
         if (options.lockAgent) {
           const locked = await tx.$queryRaw<{ id: string }[]>`
-        SELECT "id" FROM "Agent" WHERE "id" = ${options.agentId} FOR UPDATE SKIP LOCKED
+        SELECT "id" FROM "Agent" WHERE "id" = ${options.agentId} AND "deletedAt" IS NULL FOR UPDATE SKIP LOCKED
       `;
           if (locked.length === 0) return null;
         }
 
         const agent = await tx.agent.findUnique({
-          where: { id: options.agentId },
+          where: liveAgentWhere({ id: options.agentId }),
           include: { codingProfile: true },
         });
         if (!agent) throw new Error(`Unknown agent "${options.agentId}".`);
@@ -1587,6 +1591,22 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
             agent.codingProfile.debugTraceUntil != null &&
             now.getTime() < agent.codingProfile.debugTraceUntil.getTime();
           const { packageAuditMode, packageAuditUntil } = agent.codingProfile;
+          // Registered skills are fixed here, like repoSkills: a run keeps the set its dispatch saw.
+          // Claude Code in native mode only (claudeBareMode false, or a workflow run, which is always
+          // native): Codex reads skills from its own roots, and bare mode lists a skill by its path in
+          // the checkout, where a registered skill's file does not exist, so its body would never reach
+          // the model.
+          const registeredSkills =
+            agent.codingProfile.provider === "claude-code" &&
+            (agent.codingProfile.claudeBareMode === false || Boolean(agent.codingProfile.workflowName))
+              ? registeredSkillFiles(
+                  await tx.agentSkill.findMany({
+                    where: { agentId: agent.id },
+                    select: { skillNames: true, skill: { select: { name: true, files: true } } },
+                    orderBy: [{ createdAt: "asc" }, { skillId: "asc" }],
+                  }),
+                )
+              : [];
           await tx.codingRun.create({
             data: {
               runId: run.id,
@@ -1621,6 +1641,7 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
               maxTurns: agent.codingProfile.maxTurns,
               maxOutputTokens: agent.codingProfile.maxOutputTokens,
               repoSkills: agent.codingProfile.repoSkills,
+              registeredSkills,
               claudeBareMode: agent.codingProfile.claudeBareMode,
               dependencyCache: agent.codingProfile.dependencyCache,
               sessionResume: agent.codingProfile.sessionResume,

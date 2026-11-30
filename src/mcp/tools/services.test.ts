@@ -94,7 +94,12 @@ function fakeDb() {
       return row;
     },
   };
-  return { db: { codingService } as unknown as import("#prisma").PrismaClient, rows };
+  const db = {
+    codingService,
+    solutionGroupMember: { deleteMany: async () => ({ count: 0 }) },
+    $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(db),
+  };
+  return { db: db as unknown as import("#prisma").PrismaClient, rows };
 }
 
 async function connect(who: { scopes: string[]; roles: string[] }) {

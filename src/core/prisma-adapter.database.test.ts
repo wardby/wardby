@@ -467,10 +467,14 @@ describe.skipIf(!process.env.DATABASE_URL)("Prisma 7 adapter parity (PostgreSQL)
       expect(err.code).toBe("P2002");
     });
 
-    it("P2003 (foreign key): delete_agent with run history and delete_datastore with attachments or entries map it to 409", async () => {
+    it("P2003 (foreign key): delete_agent soft-deletes an agent with run history; delete_datastore with attachments or entries maps it to 409", async () => {
       const agentId = await createAgent("p2003-agent");
-      await db.run.create({ data: { agentId } });
-      expect((await mcpError(callTool("delete_agent", { id: agentId }))).httpStatus).toBe(409);
+      await db.run.create({ data: { agentId, status: "succeeded" } });
+      expect(await callTool("delete_agent", { id: agentId })).toMatchObject({
+        content: [{ text: JSON.stringify({ deleted: agentId, softDeleted: true }) }],
+      });
+      expect((await mcpError(callTool("get_agent", { id: agentId }))).httpStatus).toBe(404);
+      // The row stays as its runs' FK target: a plain delete still hits Run.agentId.
       expect(await db.agent.count({ where: { id: agentId } })).toBe(1);
       const direct = await knownError(db.agent.delete({ where: { id: agentId } }));
       expect(direct.code).toBe("P2003");

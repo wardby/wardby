@@ -130,7 +130,7 @@ describe.skipIf(!process.env.DATABASE_URL)("create_secret with oauth (PostgreSQL
     const html = await visitCallback(pending.url);
     expect(html).toContain(`Signed in to ${HOST}`);
     expect(html).toContain("<code>create_secret</code>");
-    const code = /([A-Z2-7]{4}-[A-Z2-7]{4})/.exec(html)?.[1] ?? "";
+    const code = /<strong>([A-Z2-7]{4}-[A-Z2-7]{4})<\/strong>/.exec(html)?.[1] ?? "";
     expect(code).not.toBe("");
 
     const done = await call("create_secret", { name: "browserstack", confirmationCode: code });
@@ -163,7 +163,7 @@ describe.skipIf(!process.env.DATABASE_URL)("create_secret with oauth (PostgreSQL
     expect(started.isError).toBe(false);
     const { url } = JSON.parse(started.text) as { url: string };
     const html = await visitCallback(url);
-    const code = /([A-Z2-7]{4}-[A-Z2-7]{4})/.exec(html)?.[1] ?? "";
+    const code = /<strong>([A-Z2-7]{4}-[A-Z2-7]{4})<\/strong>/.exec(html)?.[1] ?? "";
     const done = await call("create_secret", { name: "legacy-mcp", confirmationCode: code });
     expect(done.isError).toBe(false);
     expect(JSON.parse(done.text)).toMatchObject({ name: "legacy-mcp", kind: "oauth", status: "connected" });
@@ -193,7 +193,7 @@ describe.skipIf(!process.env.DATABASE_URL)("create_secret with oauth (PostgreSQL
     const { call, close } = await connect(p);
     const started = await call("create_secret", { name: "revoke-me", oauth: { resource: fake.mcpUrl } });
     const html = await visitCallback((JSON.parse(started.text) as { url: string }).url);
-    const code = /([A-Z2-7]{4}-[A-Z2-7]{4})/.exec(html)?.[1] ?? "";
+    const code = /<strong>([A-Z2-7]{4}-[A-Z2-7]{4})<\/strong>/.exec(html)?.[1] ?? "";
     expect((await call("create_secret", { name: "revoke-me", confirmationCode: code })).isError).toBe(false);
     const row = await db.secret.findUniqueOrThrow({ where: { ownerId_name: { ownerId: p.id, name: "revoke-me" } } });
     const tokens = JSON.parse(await cipher.decrypt(row.ciphertext)) as { accessToken: string; refreshToken: string };

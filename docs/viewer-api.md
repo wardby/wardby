@@ -78,6 +78,10 @@ or running, plus all of their ancestors, so a sub-agent tree is never cut off
 from its root. When more runs match than `limit`, the response sets
 `truncated`.
 
+A deleted agent (one `delete_agent` removed after it had run) and its runs
+never appear in the graph or in run detail routes. Its runs' cost still counts
+in the snapshot's `spend` totals.
+
 Each run carries its agent, status, trigger, turn and token counts, cost and
 budget, outcomes, and coding-run services. `model` is the model the run used
 (a coding run's own model, otherwise the agent's). `codingProvider` names the

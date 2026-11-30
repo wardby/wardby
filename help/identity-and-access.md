@@ -42,7 +42,8 @@ models. Seven sensitive permissions have an additional role requirement:
   owner of every owner's agents, runs, tools, budget groups, MCP servers,
   documents, webhooks, grants, datastores and secret metadata, including
   owner-only fields, bindings (it attaches its own secrets and datastores to any
-  agent) and run tasks. It holds every privileged scope without separate
+  agent) and run tasks. It also makes a secret org-wide or private again
+  (`set_secret_org_wide`, see `org-secrets`); an `admin` cannot. It holds every privileged scope without separate
   consent. Secret values are never returned. Assign it to people, not broad
   teams; see `teams`. If the identity provider cannot issue `owner:all`, an
   operator can set `AUTH_OWNER_ALL_ROLE_ONLY=true` so the role alone is enough;
@@ -53,6 +54,18 @@ models. Seven sensitive permissions have an additional role requirement:
   sleeps the coding proxy and native gateway now (`power_status`,
   `power_sleep`); see
   [Low-power mode](../docs/getting-started-gke.md#low-power-mode).
+
+Wardby also accepts four tier scopes that each cover a group of permissions and
+include the tiers below them: `wardby:read` (`agents:read`, `documents:read`),
+`wardby:write` (the other non-privileged permissions), `wardby:admin` (the
+privileged permissions above except `owner:all`) and `wardby:owner`
+(`owner:all`). `wardby:viewer` covers `admin:view` only. A token carrying one of
+the scopes listed above is treated as carrying its permission's tier, so a token
+with any write scope reaches every write-tier operation its roles and resource
+access allow. A scope never grants a privileged permission on its own: the role
+requirements above still apply, and `owner:all` still needs the `wardby_owner`
+role. The tier scopes are accepted but not yet advertised, so keep defining the
+scopes listed above in the provider.
 
 Map roles only from an IdP claim that users cannot self-assign. Removing a
 role affects the next token the caller receives.

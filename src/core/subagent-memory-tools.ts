@@ -20,6 +20,7 @@ import { z } from "zod";
 import type { PrismaClient } from "#prisma";
 import type { LoadedTool } from "../providers/engine/types.js";
 import type { AgentMemoryStore } from "../providers/memory/types.js";
+import { liveAgentWhere } from "./live-agent.js";
 
 export const SUBAGENT_MEMORY_TOOL_NAMES: ReadonlySet<string> = new Set(["subagent_memory_get", "parent_memory_get"]);
 
@@ -95,8 +96,8 @@ export async function handleSubAgentMemoryGet(
   // an edge to another owner's child carries execute, never its memory.
   // Owners are read live, so a make_owner transfer takes effect at once.
   const [parent, child] = await Promise.all([
-    db.agent.findUnique({ where: { id: callingAgentId }, select: { ownerId: true } }),
-    db.agent.findUnique({ where: { id: edge.childAgentId }, select: { ownerId: true } }),
+    db.agent.findUnique({ where: liveAgentWhere({ id: callingAgentId }), select: { ownerId: true } }),
+    db.agent.findUnique({ where: liveAgentWhere({ id: edge.childAgentId }), select: { ownerId: true } }),
   ]);
   if (!parent || !child || (parent.ownerId ?? null) !== (child.ownerId ?? null)) {
     return JSON.stringify({

@@ -53,3 +53,6 @@ src/generated/
 
 # Substrate API definition downloaded at build time (npm run build:substrate)
 /build/
+
+# Local Claude Code worktrees: never tracked (a tracked one breaks checkout in CI)
+.claude/worktrees/

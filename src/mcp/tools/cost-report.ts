@@ -1,9 +1,11 @@
 import type { WardbyMcpServer } from "../server.js";
 import { McpError } from "../errors.js";
-import { agentAccessResolver, readableAgentsWhere } from "../auth/access.js";
+import { actsForOf, agentAccessResolver, readableAgentsWhere } from "../auth/access.js";
+import { ownedByWhere } from "../../core/grants.js";
 import { costReport, CostReportInputError, parseCostReportQuery, type CostVisibility } from "../../core/cost-report.js";
 import { isOwnerAll } from "../auth/resource-server.js";
 import { textResult } from "./text-result.js";
+import { LIVE_AGENT } from "../../core/live-agent.js";
 
 /**
  * Cost rolled up by issue, parent (epic, as of each run's dispatch), scope
@@ -14,7 +16,7 @@ import { textResult } from "./text-result.js";
 export function registerCostReportTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "cost_report",
-    scope: "agents:read",
+    permission: "agents:read",
     description:
       "Agent spend (USD) and tokens by kind, grouped by issue, parent (epic), scope (project/team), agent, model, or run, " +
       "over a time window (default: last 30 days). Combine filters with groupBy to drill down, e.g. groupBy=issue with parentKey. " +
@@ -51,8 +53,16 @@ export function registerCostReportTools(mcp: WardbyMcpServer): void {
           where: await readableAgentsWhere(ctx),
           select: { id: true, ownerId: true },
         });
+        // Spend exception (agent soft delete): the caller's own soft-deleted agents keep their spend in the report.
+        const deletedOwned = await ctx.db.agent.findMany({
+          where: { NOT: LIVE_AGENT, ...ownedByWhere(actsForOf(ctx)) },
+          select: { id: true },
+        });
         visibility = {
-          ownedAgentIds: agents.filter((a) => resolve(a) === "owner").map((a) => a.id),
+          ownedAgentIds: [
+            ...agents.filter((a) => resolve(a) === "owner").map((a) => a.id),
+            ...deletedOwned.map((a) => a.id),
+          ],
           principalId: ctx.principal.id,
         };
       }

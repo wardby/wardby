@@ -1,6 +1,7 @@
 /** The work index rows (spec §2) against real PostgreSQL: readable rows only, tabs, paging and search. */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { deleteAgentInTx } from "../agent-delete.js";
 import { createPrismaClient } from "../db.js";
 import {
   forceApprove,
@@ -370,6 +371,51 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       title: "Lead-to-cash",
       url: null,
     });
+  });
+
+  it("a soft-deleted agent's rows stay with no agent name, id or filter for it", async () => {
+    const ghost = `wr-ghost-${s}`;
+    await db.agent.create({ data: { id: ghost, name: ghost, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId } });
+    try {
+      const setId = (
+        await db.documentSet.create({ data: { agentId: ghost, ownerId, name: "Ghost set" }, select: { id: true } })
+      ).id;
+      const mk = async (title: string, inSet: boolean) =>
+        (
+          await createDocument(db, cipher, {
+            ownerId,
+            title,
+            markdown: `# ${title}\n`,
+            agentId: ghost,
+            ...(inSet ? { setId } : {}),
+          })
+        ).id;
+      await mk("Ghost doc", true);
+      const lone = await mk("Ghost lone", false);
+      // A run makes the delete soft (main's delete_agent): the agent row stays as its runs' FK target.
+      await db.run.create({ data: { agentId: ghost, status: "succeeded", trigger: "manual" } });
+      const before = await list(ownerId, { tab: "active" });
+      expect(before.rows.find((r) => r.id === setId)).toMatchObject({ agentId: ghost, agentName: ghost });
+      expect(before.filters.agents.some((a) => a.id === ghost)).toBe(true);
+
+      await db.$transaction((tx) => deleteAgentInTx(tx, { id: ghost, name: ghost }));
+      // A stale link (the delete clears Document.agentId): the loader still treats the agent as gone.
+      await db.document.update({ where: { id: lone }, data: { agentId: ghost } });
+      const after = await list(ownerId, { tab: "active" });
+      const setRow = after.rows.find((r) => r.id === setId);
+      const loneRow = after.rows.find((r) => r.id === lone);
+      expect(setRow).toMatchObject({ kind: "set", agentId: null, agentName: null });
+      expect(loneRow).toMatchObject({ kind: "document", agentId: null, agentName: null });
+      expect(setRow?.waitingOn).not.toContain(ghost);
+      expect(after.filters.agents.some((a) => a.id === ghost)).toBe(false);
+      expect(JSON.stringify(after)).not.toContain(ghost);
+      expect((await list(ownerId, { tab: "active", agentId: ghost })).rows).toEqual([]);
+    } finally {
+      await db.document.deleteMany({ where: { OR: [{ agentId: ghost }, { set: { agentId: ghost } }] } });
+      await db.documentSet.deleteMany({ where: { agentId: ghost } });
+      await db.run.deleteMany({ where: { agentId: ghost } });
+      await db.agent.deleteMany({ where: { id: ghost } });
+    }
   });
 
   it("offers agent and repository filters from the viewer's readable rows only", async () => {

@@ -16,8 +16,10 @@ import { RESPONSE_PATH_SNAPSHOT_BUDGET, resolveWorkItem, upsertWorkItemFor } fro
 import { requireDocumentAccess } from "../documents/access.js";
 import { setInputIds } from "../documents/set-inputs.js";
 import { causeCodeOf } from "../error-code.js";
+import { LIVE_AGENT } from "../live-agent.js";
 import { logger } from "../logger.js";
 import { requestBlockWrite } from "./block-writer.js";
+import { accessViewer, workViewer, type WorkWho } from "./loader.js";
 
 const log = logger.child({ module: "work-issue-links" });
 
@@ -362,10 +364,10 @@ const ACCESS_REFUSALS = new Set(["document_not_found", "document_access_denied"]
 
 /**
  * The person needs write on the lone document, or on at least one of the set's documents (document_access_denied
- * when on none).
+ * when on none), as the document page decides it (through any principal they act for).
  */
-export async function requireWorkWrite(db: PrismaClient, target: WorkTarget, principalId: string): Promise<void> {
-  const viewer = { kind: "principal" as const, principalId };
+export async function requireWorkWrite(db: PrismaClient, target: WorkTarget, who: WorkWho): Promise<void> {
+  const viewer = accessViewer(workViewer(who));
   if ("documentId" in target) {
     await requireDocumentAccess(db, target.documentId, viewer, "write");
     return;
@@ -387,15 +389,16 @@ export async function requireWorkWrite(db: PrismaClient, target: WorkTarget, pri
 }
 
 /**
- * The key as stored, when the deployment tracks it: a Jira key in a project some agent links (AgentIssueProject), a
- * GitHub issue in a repository some agent links with an authorized link (AgentRepository). Else issue_not_tracked.
+ * The key as stored, when the deployment tracks it: a Jira key in a project some live agent links (AgentIssueProject),
+ * a GitHub issue in a repository some live agent links with an authorized link (AgentRepository). Else
+ * issue_not_tracked.
  */
 async function trackedKey(db: PrismaClient, provider: string, rawKey: string): Promise<string> {
   if (provider === "jira") {
     const key = rawKey.trim().toUpperCase();
     if (ISSUE_KEY.test(key)) {
       const link = await db.agentIssueProject.findFirst({
-        where: { provider: "jira", projectKey: projectOf(key) },
+        where: { provider: "jira", projectKey: projectOf(key), agent: LIVE_AGENT },
         select: { id: true },
       });
       if (link) return key;
@@ -404,7 +407,7 @@ async function trackedKey(db: PrismaClient, provider: string, rawKey: string): P
     const key = rawKey.trim().toLowerCase();
     if (GITHUB_ISSUE_KEY.test(key)) {
       const link = await db.agentRepository.findFirst({
-        where: { provider: "github", repository: projectOf(key), authorizedVia: { not: null } },
+        where: { provider: "github", repository: projectOf(key), authorizedVia: { not: null }, agent: LIVE_AGENT },
         select: { id: true },
       });
       if (link) return key;
@@ -421,13 +424,15 @@ async function trackedKey(db: PrismaClient, provider: string, rawKey: string): P
 export async function attachIssue(
   db: PrismaClient,
   trackers: IssueTrackerRegistry | undefined,
-  input: { target: WorkTarget; provider: string; key: string; principalId: string },
+  input: { target: WorkTarget; provider: string; key: string; viewer: WorkWho },
 ): Promise<{ workItemId: string }> {
-  await requireWorkWrite(db, input.target, input.principalId);
+  const viewer = workViewer(input.viewer);
+  await requireWorkWrite(db, input.target, viewer);
   const key = await trackedKey(db, input.provider, input.key);
   const item = await resolveWorkItem(db, trackers, input.provider, key, RESPONSE_PATH_SNAPSHOT_BUDGET);
   const workItemId = await db.$transaction((tx) => upsertWorkItemFor(tx, item, new Date()));
-  const result = await linkWork(db, input.target, workItemId, "person", { principalId: input.principalId });
+  // The link records the person who attached it.
+  const result = await linkWork(db, input.target, workItemId, "person", { principalId: viewer.principalId });
   // A set that gets an issue carries it along its Inputs (rule 3), whichever rule gave it.
   if (result === "linked" && "setId" in input.target) await joinInputsChain(db, input.target.setId, workItemId);
   return { workItemId };
@@ -436,12 +441,13 @@ export async function attachIssue(
 /** Rule 5: a person detaches the issue; the tombstone keeps rules 1–4 from adding it back. Same write check. */
 export async function detachIssue(
   db: PrismaClient,
-  input: { target: WorkTarget; workItemId: string; principalId: string },
+  input: { target: WorkTarget; workItemId: string; viewer: WorkWho },
 ): Promise<void> {
-  await requireWorkWrite(db, input.target, input.principalId);
+  const viewer = workViewer(input.viewer);
+  await requireWorkWrite(db, input.target, viewer);
   const { count } = await db.workIssueLink.updateMany({
     where: { ...whereTarget(input.target), workItemId: input.workItemId, detachedAt: null },
-    data: { detachedAt: new Date(), createdById: input.principalId },
+    data: { detachedAt: new Date(), createdById: viewer.principalId },
   });
   // The block drops the work.
   if (count > 0) await requestBlockWrite(db, input.workItemId);

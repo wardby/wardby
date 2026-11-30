@@ -107,7 +107,7 @@ export async function countJobStart(
   const rootId = job.rootJobId ?? job.id;
   const counted = await db.$queryRaw<{ id: string }[]>`
     UPDATE "ReviewJob" j SET "startsUsed" = j."startsUsed" + 1, "updatedAt" = now()
-    FROM "Agent" a WHERE j."id" = ${rootId} AND a."id" = j."routerAgentId" AND j."startsUsed" < a."maxStartsPerDecision"
+    FROM "Agent" a WHERE j."id" = ${rootId} AND a."id" = j."routerAgentId" AND a."deletedAt" IS NULL AND j."startsUsed" < a."maxStartsPerDecision"
     RETURNING j."id"`;
   if (counted.length > 0) return null;
   const startedAny = job.routerRunId !== null && (await db.run.count({ where: { parentRunId: job.routerRunId } })) > 0;

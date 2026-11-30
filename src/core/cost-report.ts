@@ -348,6 +348,7 @@ async function groupTitles(
     };
   }
   if (groupBy === "agent") {
+    // Spend exception: labels include soft-deleted agents (stored as "<name> (deleted <id>)").
     const agents = await db.$queryRaw<{ id: string; name: string }[]>`
       SELECT "id", "name" FROM "Agent" WHERE "id" IN (${Prisma.join(page.map((g) => g.key))})`;
     const byId = new Map(agents.map((a) => [a.id, a.name]));

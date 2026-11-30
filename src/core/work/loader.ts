@@ -5,15 +5,58 @@
  * it. Queries are batched per call; nothing here logs.
  */
 import type { PrismaClient } from "#prisma";
-import { atLeast } from "../grants.js";
+import { actsForOwner, atLeast, type Acting } from "../grants.js";
 import { documentAccess, type DocumentAccess } from "../documents/access.js";
 import { principalNames } from "../documents/comments.js";
 import { listDocumentsFor } from "../documents/list.js";
 import { optionGroup } from "../documents/option-family.js";
 import { rejectablePlacement } from "../documents/review.js";
 import { isReviewState } from "../documents/review-state.js";
+import { liveAgentWhere } from "../live-agent.js";
 import { setState, type DocState, type SetState, type WorkDoc } from "./state.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
+
+/**
+ * Who reads the index, as the document page has them (web/context.ts resolveContext's viewer; MCP `ctx.actsFor`):
+ * `actsFor` is every principal the person acts for (their own and their Teams', teams/standing.ts), which decides what
+ * they read and own (listDocumentsFor, documentAccess); `principalId` is the person, which decides what is theirs
+ * alone (an asked reviewer, a verdict, the final approver, Recently opened), as review.ts reviewView has it.
+ */
+export interface WorkViewer {
+  principalId: string;
+  actsFor: readonly string[];
+}
+
+/** A viewer, or a bare principal id: a person in no Team (and the block writer's agent owner). */
+export type WorkWho = WorkViewer | string;
+
+export function workViewer(who: WorkWho): WorkViewer {
+  return typeof who === "string" ? { principalId: who, actsFor: [who] } : who;
+}
+
+/** The viewer from a person's id and the principals they act for (absent: just them). */
+export function workViewerOf(principalId: string, actsFor: readonly string[] | undefined): WorkViewer {
+  return { principalId, actsFor: actsFor && actsFor.length > 0 ? actsFor : [principalId] };
+}
+
+/** documentAccess's viewer for this person: a member's web session or MCP caller, never a share link or operator. */
+export function accessViewer(v: WorkViewer) {
+  return { kind: "principal" as const, principalId: v.principalId, actsFor: v.actsFor };
+}
+
+/** The names of the live (not soft-deleted, live-agent.ts) agents among `ids`. */
+export async function liveAgentNames(
+  db: Pick<PrismaClient, "agent">,
+  ids: readonly (string | null)[],
+): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
+  if (wanted.length === 0) return new Map();
+  const rows = await db.agent.findMany({
+    where: liveAgentWhere({ id: { in: wanted } }),
+    select: { id: true, name: true },
+  });
+  return new Map(rows.map((a) => [a.id, a.name]));
+}
 
 export interface WorkRow {
   id: string;
@@ -25,7 +68,7 @@ export interface WorkRow {
    * tracker text, not redacted by exact value (a written-down exception: see projects.ts ProjectRow).
    */
   issue: { workItemId: string; provider: string; key: string; title: string | null; url: string | null } | null;
-  /** The owning agent (the set's, else the document's). */
+  /** The owning agent (the set's, else the document's); null when it has none or it was deleted. */
   agentId: string | null;
   agentName: string | null;
   /** The repository the work is for, where known (a plan set's, else the first readable document's). */
@@ -161,22 +204,24 @@ export function documentCan(
 
 /**
  * Archive on a row: the viewer owns every member that is not archived yet (rejected ones too), and there is one (review.ts
- * reviewView's can.archive is owner-only; a member's web session is never an operator).
+ * reviewView's can.archive is owner-only, owner meaning the owner is one of the principals the viewer acts for; a
+ * member's web session is never an operator).
  */
-export function canArchiveAll(docs: readonly Pick<LoadedDoc, "ownerId" | "state">[], principalId: string): boolean {
+export function canArchiveAll(docs: readonly Pick<LoadedDoc, "ownerId" | "state">[], actsFor: Acting): boolean {
   const open = docs.filter((d) => d.state !== "archived");
-  return open.length > 0 && open.every((d) => d.ownerId === principalId);
+  return open.length > 0 && open.every((d) => actsForOwner(actsFor, d.ownerId));
 }
 
-/** Every row `principalId` can read, with its state, issue, working mark and what it asks of the viewer. */
-export async function loadWork(
-  db: PrismaClient,
-  principalId: string,
-): Promise<{ rows: LoadedRow[]; truncated: boolean }> {
-  const listed = await listDocumentsFor(db, principalId, { limit: WORK_DOCUMENT_LIMIT });
+/**
+ * Every row the viewer can read (what any principal they act for owns or was granted, as the document page reads it),
+ * with its state, issue, working mark and what it asks of the person. A soft-deleted agent is no row's agent.
+ */
+export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: LoadedRow[]; truncated: boolean }> {
+  const viewer = workViewer(who);
+  const { principalId } = viewer;
+  const listed = await listDocumentsFor(db, viewer.actsFor, { limit: WORK_DOCUMENT_LIMIT });
   const ids = listed.rows.map((r) => r.id);
   if (ids.length === 0) return { rows: [], truncated: listed.truncated };
-  const agentNameOf = new Map(listed.rows.map((r) => [r.id, r.agentName]));
 
   const docs = await db.document.findMany({
     where: { id: { in: ids } },
@@ -213,7 +258,7 @@ export async function loadWork(
             routerAgentId: true,
             createdAt: true,
             updatedAt: true,
-            agent: { select: { id: true, name: true } },
+            agentId: true,
             planSet: { select: { number: true, repository: true } },
           },
         })
@@ -250,6 +295,10 @@ export async function loadWork(
   ]);
 
   const setById = new Map(sets.map((s) => [s.id, s]));
+  // Agent names only for live agents (as the document page's agentName): a soft-deleted one is no row's agent.
+  const agentNames = await liveAgentNames(db, [...sets.map((s) => s.agentId), ...docs.map((d) => d.agentId)]);
+  const liveAgent = (id: string | null) =>
+    id !== null && agentNames.has(id) ? { id, name: agentNames.get(id)! } : null;
   const toIssue = (w: (typeof links)[number]["workItem"]): LoadedIssue => ({
     workItemId: w.id,
     provider: w.provider,
@@ -326,20 +375,20 @@ export async function loadWork(
   const inOpenChoice = new Set([...openGroups.values()].flat(2).map((d) => d.id));
 
   // What the viewer may do on each document (documentCan). Only the documents they are a reviewer or final approver
-  // of, in a state review or reject takes, need their access asked (once each); an owner's is "owner"; the rest can
-  // do nothing review-wise, so they are never asked.
+  // of, in a state review or reject takes, need their access asked (once each); an owner's (one they act for) is
+  // "owner"; the rest can do nothing review-wise, so they are never asked. Reviewer and final approver are the person.
+  const owned = (d: LoadedDoc) => actsForOwner(viewer.actsFor, d.ownerId);
   const mineOf = (d: LoadedDoc) => (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
   const isListed = (docId: string) => (reviewersOf.get(docId) ?? []).some((r) => r.principalId === principalId);
   const actionable = loadedDocs.filter(
     (d) =>
       (REVIEWABLE.has(d.state) || REJECTABLE.has(d.state)) &&
-      (d.ownerId === principalId || isListed(d.id) || d.finalApproverId === principalId),
+      (owned(d) || isListed(d.id) || d.finalApproverId === principalId),
   );
-  const viewer = { kind: "principal" as const, principalId };
   const accessOf = new Map<string, DocumentAccess>(
     await Promise.all(
       actionable.map(
-        async (d) => [d.id, d.ownerId === principalId ? "owner" : await documentAccess(db, d.id, viewer)] as const,
+        async (d) => [d.id, owned(d) ? "owner" : await documentAccess(db, d.id, accessViewer(viewer))] as const,
       ),
     ),
   );
@@ -445,7 +494,8 @@ export async function loadWork(
         for (const d of members) if (d.state === "in_review") for (const p of pendingOn(d)) who.add(p);
         waitingOn = `review · ${[...who].map(nameOf).join(", ") || "reviewers"}`;
       } else {
-        const writer = set?.agent.name ?? agentNameOf.get(first.id) ?? nameOf(first.ownerId);
+        const writer =
+          (set ? liveAgent(set.agentId)?.name : undefined) ?? liveAgent(first.agentId)?.name ?? nameOf(first.ownerId);
         waitingOn = `${state.tone === "changes" ? "changes" : "draft"} · ${writer}`;
       }
     }
@@ -462,6 +512,7 @@ export async function loadWork(
     }
 
     const visible = members.filter((d) => d.state !== "rejected");
+    const rowAgent = set ? liveAgent(set.agentId) : liveAgent(first.agentId);
     const row: WorkRow = {
       id: setId ?? first.id,
       kind: setId ? "set" : "document",
@@ -475,8 +526,8 @@ export async function loadWork(
             url: issue.url ?? null,
           }
         : null,
-      agentId: set ? set.agent.id : first.agentId,
-      agentName: set ? set.agent.name : (agentNameOf.get(first.id) ?? null),
+      agentId: rowAgent?.id ?? null,
+      agentName: rowAgent?.name ?? null,
       repository: set?.planSet?.repository ?? members.find((d) => d.repository)?.repository ?? null,
       state,
       waitingOn,
@@ -495,7 +546,7 @@ export async function loadWork(
           ...actionsOf(d),
         })),
       rejectedCount: members.length - visible.length,
-      canArchive: canArchiveAll(members, principalId),
+      canArchive: canArchiveAll(members, viewer.actsFor),
       archiveIds: members.filter((d) => d.state !== "archived").map((d) => d.id),
       working: setId ? (working.get(setId) ?? null) : null,
       ask,
@@ -511,16 +562,19 @@ export async function loadWork(
       createdAt: set?.createdAt ?? first.createdAt,
       firstDocCreatedAt: first.createdAt,
       agentIds: [
-        ...new Set([...(set ? [set.agent.id] : []), ...members.flatMap((d) => (d.agentId ? [d.agentId] : []))]),
+        ...new Set(
+          [...(set ? [set.agentId] : []), ...members.map((d) => d.agentId)].flatMap((id) =>
+            liveAgent(id) ? [id!] : [],
+          ),
+        ),
       ],
       agents: [
-        ...new Map([
-          ...(set ? [[set.agent.id, set.agent.name] as const] : []),
-          ...members.flatMap((d) => {
-            const name = d.agentId ? agentNameOf.get(d.id) : null;
-            return d.agentId && name ? [[d.agentId, name] as const] : [];
+        ...new Map(
+          [...(set ? [set.agentId] : []), ...members.map((d) => d.agentId)].flatMap((id) => {
+            const a = liveAgent(id);
+            return a ? [[a.id, a.name] as const] : [];
           }),
-        ]),
+        ),
       ].map(([id, name]) => ({ id, name })),
       repositories: [
         ...new Set([

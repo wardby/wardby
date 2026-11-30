@@ -16,6 +16,7 @@ import { handleDocumentTool } from "../../core/document-tools.js";
 import { attachSecret, createSecret } from "../../core/secrets.js";
 import { registerDocumentTools } from "./documents.js";
 import { registerWorkTools } from "./work.js";
+import { resolveStanding } from "../../core/teams/standing.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { timeout: 120_000 }, () => {
   const db = createPrismaClient();
@@ -39,12 +40,13 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
   let lone: string;
   const principals: string[] = [];
 
-  async function connect(p: Principal, scopes = ["documents:read", "documents:write"]) {
+  async function connect(p: Principal, scopes = ["documents:read", "documents:write"], actsFor?: readonly string[]) {
     const providers = { secrets: cipher, executor: {} } as unknown as McpProviders;
     const canonicalUri = "https://wardby.example/mcp";
     const mcp = buildMcpServer({ providers, db, config: { canonicalUri } });
     const ctx: McpRequestContext = {
       principal: p,
+      ...(actsFor ? { actsFor } : {}),
       scopes: new Set(scopes),
       roles: [],
       canonicalUri,
@@ -255,7 +257,11 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
 
     expect((await asOwner("list_work", { tab: "nope" })).isError).toBe(true);
     expect((await asOwner("list_work", { tab: "active", issue: "bogus" })).text).toContain("invalid_request");
-    expect((await (await connect(owner, ["documents:write"]))("list_work", { tab: "active" })).isError).toBe(true);
+    // Scope tiers nest (write covers read): only a token below the read tier is refused list_work.
+    expect((await (await connect(owner, ["documents:write"]))("list_work", { tab: "active" })).isError).toBe(false);
+    const narrow = await (await connect(owner, ["wardby:viewer"]))("list_work", { tab: "active" });
+    expect(narrow.isError).toBe(true);
+    expect(narrow.text).toContain("documents:read");
   });
 
   it("list_work with an issue key as q returns { issue } instead of rows", async () => {
@@ -297,6 +303,63 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect((await asOwner("get_project", {})).text).toContain("invalid_request");
     expect((await asOwner("get_project", { issue: ref(1), work: setId })).text).toContain("invalid_request");
     expect((await asOwner("get_project", { issue: ref(77) })).text).toContain("work_not_found");
+  });
+
+  it("a Team member reads, attaches and sees the project of the Team's documents as their own; a non-member does not", async () => {
+    // A Team (main #639): its backing principal owns one set and holds a grant on a document the owner keeps.
+    const backing = await db.principal.create({ data: { subject: `wm-team-${s}` } });
+    const mate = await db.principal.create({ data: { subject: `wm-mate-${s}` } });
+    principals.push(backing.id, mate.id);
+    const team = await db.team.create({
+      data: { name: `wm-team-${s}`, principalId: backing.id, members: { create: [{ principalId: mate.id }] } },
+    });
+    try {
+      const teamSet = (
+        await db.documentSet.create({ data: { agentId: writer, ownerId: backing.id, name: "Wm team set" } })
+      ).id;
+      await createDocument(db, cipher, {
+        ownerId: backing.id,
+        title: "Wm team doc",
+        markdown: "# Wm team doc\n",
+        agentId: writer,
+        setId: teamSet,
+      });
+      const shared = (
+        await createDocument(db, cipher, { ownerId: owner.id, title: "Wm team shared", markdown: "# S\n" })
+      ).id;
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: shared,
+          granteeKind: "principal",
+          granteePrincipalId: backing.id,
+          granteeKey: `principal:${backing.id}`,
+          level: "read",
+        },
+      });
+      // As the MCP server resolves the caller (ctx.actsFor from resolveStanding).
+      const asMate = await connect(mate, undefined, (await resolveStanding(db, mate.id)).actsFor);
+      const asStranger = await connect(stranger, undefined, (await resolveStanding(db, stranger.id)).actsFor);
+
+      const ids = (await asMate("list_work", { tab: "active" })).json.rows.map((r: any) => r.id);
+      expect(ids).toEqual(expect.arrayContaining([teamSet, shared]));
+      const theirs = (await asStranger("list_work", { tab: "active" })).json.rows.map((r: any) => r.id);
+      expect(theirs).not.toContain(teamSet);
+      expect(theirs).not.toContain(shared);
+
+      // Write through the Team's ownership: attach as the document page would allow, then the project shows it.
+      expect((await asMate("attach_issue", { setId: teamSet, issue: ref(5) })).isError).toBe(false);
+      const got = await asMate("get_project", { issue: ref(5) });
+      expect(got.isError).toBe(false);
+      expect(got.json.sets.map((r: any) => r.id)).toEqual([teamSet]);
+      expect((await asStranger("get_project", { issue: ref(5) })).text).toContain("work_not_found");
+      expect((await asStranger("attach_issue", { setId: teamSet, issue: ref(6) })).isError).toBe(true);
+    } finally {
+      await db.document.deleteMany({ where: { ownerId: backing.id } });
+      await db.documentSet.deleteMany({ where: { ownerId: backing.id } });
+      await db.resourceGrant.deleteMany({ where: { granteePrincipalId: backing.id } });
+      await db.team.delete({ where: { id: team.id } });
+    }
   });
 
   it("no tool result carries a secret value, and the text people wrote is only in the wrapped block", async () => {

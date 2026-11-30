@@ -34,7 +34,10 @@ export async function agentSecretVersions(
     SELECT s."id", 'mcp:' || m."name" || '/' || s."name" AS "name", s."updatedAt"
       FROM "AgentMcpServer" am
       JOIN "McpServer" m ON m."id" = am."serverId"
-      JOIN "Secret" s ON s."ownerId" = m."ownerId" AND s."name" = ANY(m."secretNames")
+      JOIN "Secret" s ON s."name" = ANY(m."secretNames")
+       AND (s."ownerId" = m."ownerId"
+            OR (s."orgWideAt" IS NOT NULL AND NOT EXISTS (
+                  SELECT 1 FROM "Secret" o WHERE o."ownerId" = m."ownerId" AND o."name" = s."name")))
      WHERE am."agentId" = ${agentId}`;
   return rows
     .map((row) => ({ id: row.id, name: row.name, updatedAt: new Date(row.updatedAt).toISOString() }))

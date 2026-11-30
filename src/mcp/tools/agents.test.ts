@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import type { RepoAccessDecision, RepoAccessGate } from "../../core/repo-access.js";
 import type { HostPermission } from "../../providers/review-host/types.js";
-import { Prisma } from "#prisma";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import { buildMcpServer } from "../server.js";
@@ -61,6 +60,7 @@ const fakeProviders = { repoAccess: gateAt("admin").gate } as unknown as import(
 
 interface FakeAgentRow {
   id: string;
+  deletedAt?: Date | null;
   name: string;
   systemPrompt: string;
   model: string;
@@ -113,8 +113,13 @@ function fakeDb(
   principals: string[] = [],
   links: FakeLink[] = [],
   grants: FakeGrantSeed[] = [],
+  runs: { id: string; agentId: string; status: string }[] = [],
 ) {
   const principalIds = new Set(principals);
+  // The live-agent filter (core/live-agent.ts): a where carrying deletedAt: null skips soft-deleted rows.
+  const live = <R>(row: R | undefined, where: { deletedAt?: null }): R | null =>
+    row && !("deletedAt" in where && (row as { deletedAt?: Date | null }).deletedAt != null) ? row : null;
+  const none = async () => ({ count: 0 });
   const rows = new Map(
     seed.map((r) => [
       r.id,
@@ -141,14 +146,29 @@ function fakeDb(
       findMany: async ({ where }: { where: { name: { in: string[] } } }) =>
         ["postgres", "redis", "mysql"].filter((name) => where.name.in.includes(name)).map((name) => ({ name })),
     },
+    solutionGroupMember: { deleteMany: async () => ({ count: 0 }) },
+    // delete_agent (core/agent-delete.ts): runs decide hard vs soft; the other links are absent here.
+    run: {
+      findFirst: async ({ where }: { where: { agentId: string; status: { in: string[] } } }) =>
+        runs.find((r) => r.agentId === where.agentId && where.status.in.includes(r.status)) ?? null,
+      count: async ({ where }: { where: { agentId: string } }) =>
+        runs.filter((r) => r.agentId === where.agentId).length,
+    },
+    agentIssueProject: { deleteMany: none },
+    deferredReview: { deleteMany: none },
+    runHook: { deleteMany: none },
+    notificationChannel: { deleteMany: none },
+    document: { updateMany: none },
+    planSet: { updateMany: none },
     resourceGrant: fakeResourceGrants(grants),
     // make_owner's binding cleanup; these fixtures hold no such rows.
     agentSecret: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
     agentDatastore: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
     agentSubAgent: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
-    webhook: { findMany: async () => [] },
+    webhook: { findMany: async () => [], deleteMany: none },
     // get_agent's mcpServers and make_owner's cleanup; these fixtures attach none.
     agentMcpServer: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+    agentSkill: { findMany: async () => [], deleteMany: none },
     agent: {
       create: async ({
         data,
@@ -176,10 +196,12 @@ function fakeDb(
         rows.set(row.id, row);
         return row;
       },
-      findUnique: async ({ where }: { where: { id: string } }) => rows.get(where.id) ?? null,
+      findUnique: async ({ where }: { where: { id: string; deletedAt?: null } }) => live(rows.get(where.id), where),
       // Mirrors readableAgentsWhere: own rows, or ids granted to the caller.
-      findMany: async ({ where }: { where?: { OR?: ({ ownerId: string } | { id: { in: string[] } })[] } } = {}) => {
-        const all = [...rows.values()];
+      findMany: async ({
+        where,
+      }: { where?: { deletedAt?: null; OR?: ({ ownerId: string } | { id: { in: string[] } })[] } } = {}) => {
+        const all = [...rows.values()].filter((r) => live(r, where ?? {}));
         if (!where?.OR) return all;
         return all.filter((r) =>
           where.OR!.some((cond) => ("ownerId" in cond ? r.ownerId === cond.ownerId : cond.id.in.includes(r.id))),
@@ -215,6 +237,7 @@ function fakeDb(
       },
     },
     agentTool: {
+      deleteMany: none,
       count: async ({ where }: { where: { agentId: string } }) => rows.get(where.agentId)?.tools.length ?? 0,
       findMany: async ({ where }: { where: { agentId: string } }) =>
         (rows.get(where.agentId)?.tools ?? []) as { capabilitiesGrantedById?: string | null; tool: { id: string } }[],
@@ -227,6 +250,7 @@ function fakeDb(
         principalIds.has(where.id) ? { id: where.id, subject: where.id, createdAt: new Date() } : null,
     },
     agentRepository: {
+      deleteMany: none,
       count: async ({ where }: { where: { agentId: string; access: string; triggers: { isEmpty: boolean } } }) =>
         links.filter(
           (l) =>
@@ -2602,40 +2626,84 @@ describe("agent CRUD tools", () => {
     await client.close();
   });
 
-  it("delete_agent explains, instead of leaking a Prisma error, when the agent has run history", async () => {
-    const db = fakeDb([
-      {
-        id: "a1",
-        name: "has-runs",
-        systemPrompt: "x",
-        model: "m",
-        budgetUsd: 1,
-        maxTurns: 10,
-        schedule: null,
-        timezone: "UTC",
-        ownerId: "p1",
-        tools: [],
-      },
-    ]);
-    // What Postgres raises: Run.agentId references the agent with no onDelete rule.
-    (db.agent as unknown as { delete: () => Promise<never> }).delete = async () => {
-      throw new Prisma.PrismaClientKnownRequestError(
-        "Foreign key constraint violated on the constraint: `Run_agentId_fkey`",
-        { code: "P2003", clientVersion: "test" },
-      );
+  describe("delete_agent with run history (soft delete)", () => {
+    const seed = (extra: Partial<FakeAgentSeed> = {}): FakeAgentSeed => ({
+      id: "a1",
+      name: "has-runs",
+      systemPrompt: "x",
+      model: "m",
+      budgetUsd: 1,
+      maxTurns: 10,
+      schedule: null,
+      timezone: "UTC",
+      ownerId: "p1",
+      tools: [],
+      ...extra,
+    });
+    const text = (result: { content: unknown }) => (result.content as { text: string }[])[0].text;
+    const connect = async (db: ReturnType<typeof fakeDb>) => {
+      const mcp = buildMcpServer({ providers: fakeProviders, db, config: { canonicalUri: CANONICAL_URI } });
+      mcp.setFixedContext(fakeCtx(db, "p1", ["agents:write", "agents:read"]));
+      registerAgentTools(mcp);
+      return connectClient(mcp);
     };
-    const mcp = buildMcpServer({ providers: fakeProviders, db, config: { canonicalUri: CANONICAL_URI } });
-    mcp.setFixedContext(fakeCtx(db, "p1", ["agents:write"]));
-    registerAgentTools(mcp);
-    const client = await connectClient(mcp);
 
-    const result = await client.callTool({ name: "delete_agent", arguments: { id: "a1" } });
-    expect(result.isError).toBe(true);
-    const text = (result.content as { text: string }[])[0].text;
-    expect(text).toMatch(/run history/i);
-    expect(text).toMatch(/disable_schedule/);
-    expect(text).not.toMatch(/prisma|Run_agentId_fkey/i);
-    await client.close();
+    it("soft-deletes it, frees its name, and every later call answers not found", async () => {
+      const db = fakeDb([seed()], [], [], [], [], [{ id: "r1", agentId: "a1", status: "succeeded" }]);
+      const client = await connect(db);
+      const result = await client.callTool({ name: "delete_agent", arguments: { id: "a1" } });
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(text(result))).toEqual({ deleted: "a1", softDeleted: true });
+      const row = await db.agent.findUnique({ where: { id: "a1" } });
+      expect(row?.deletedAt).toBeInstanceOf(Date);
+      expect(row?.scheduleEnabled).toBe(false);
+      expect(row?.name).toBe("has-runs (deleted a1)");
+
+      for (const [name, args] of [
+        ["delete_agent", { id: "a1" }],
+        ["get_agent", { id: "a1" }],
+        ["update_agent", { id: "a1", budgetUsd: 2 }],
+      ] as const) {
+        const again = await client.callTool({ name, arguments: args });
+        expect(again.isError, name).toBe(true);
+        expect(text(again)).toBe('Agent "a1" not found.');
+      }
+      const listed = await client.callTool({ name: "list_agents", arguments: {} });
+      expect(JSON.parse(text(listed))).toEqual([]);
+
+      const created = await client.callTool({
+        name: "create_agent",
+        arguments: { name: "has-runs", systemPrompt: "x", model: "gpt-4o", budgetUsd: 1 },
+      });
+      expect(created.isError, text(created)).toBeFalsy();
+      await client.close();
+    });
+
+    it("refuses while a run is in progress and changes nothing", async () => {
+      const db = fakeDb([seed()], [], [], [], [], [{ id: "r9", agentId: "a1", status: "running" }]);
+      const client = await connect(db);
+      const result = await client.callTool({ name: "delete_agent", arguments: { id: "a1" } });
+      expect(result.isError).toBe(true);
+      expect(text(result)).toMatch(/run in progress \(r9\).*stop_run/);
+      const row = await db.agent.findUnique({ where: { id: "a1" } });
+      expect(row?.deletedAt ?? null).toBeNull();
+      expect(row?.name).toBe("has-runs");
+      await client.close();
+    });
+
+    it("list_agents { all: true } and make_owner do not see a soft-deleted agent", async () => {
+      const db = fakeDb([seed({ deletedAt: new Date() })], [], ["p2"]);
+      const mcp = buildMcpServer({ providers: fakeProviders, db, config: { canonicalUri: CANONICAL_URI } });
+      mcp.setFixedContext(fakeCtx(db, "p1", ["agents:read", "agents:admin", "admin:view"], ["admin"]));
+      registerAgentTools(mcp);
+      const client = await connectClient(mcp);
+      const all = await client.callTool({ name: "list_agents", arguments: { all: true } });
+      expect(JSON.parse(text(all))).toEqual([]);
+      const moved = await client.callTool({ name: "make_owner", arguments: { agentId: "a1", ownerId: "p2" } });
+      expect(moved.isError).toBe(true);
+      expect(text(moved)).toBe('Agent "a1" not found.');
+      await client.close();
+    });
   });
 
   describe("privileged operations by role (the token also carries every privileged scope)", () => {
@@ -3996,8 +4064,9 @@ describe("coding repository authorization (H5-1/C3-2)", () => {
         arguments: { id: "a1", codingProfile: { repository: "openai/other" }, ...extra },
       });
       expect(result.isError).toBe(true);
-      // Hidden without a grant; with the admin override, refused for having no owner.
-      expect(text(result)).toMatch(/without an owner|not found/);
+      // No access without a grant (an admin sees it through admin:view); with the admin override,
+      // refused for having no owner.
+      expect(text(result)).toMatch(/without an owner|no access to this agent/);
     }
     expect(authorizePrincipal).not.toHaveBeenCalled();
     await client.close();

@@ -113,6 +113,9 @@ open nothing.
 `/d/` is the work index: the documents, designs and plan sets the viewer can
 read, as work. It is for signed-in members; a share-link guest gets a
 not-found page. A person who reads none of a set sees none of its rows.
+Documents a team the person belongs to owns or was granted are listed like
+their own, with the same ownership (Archive) as on their pages. A deleted
+agent is not named on rows or offered as a filter; its documents stay.
 
 The tabs are grouped as **Documents** (Waiting for me, Active, Approved) and
 **Projects**; on a phone the groups stack.

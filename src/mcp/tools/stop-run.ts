@@ -6,7 +6,7 @@
  * Access mirrors trigger_agent: stopping a run needs execute on its agent. Runs are visible to anyone
  * with execute on the agent and to the run's triggerer (get_run's rule), so anyone else gets the same
  * 404 as for a missing run; a triggerer whose access to the agent has dropped below execute gets a 403.
- * TEAMS (#639, team-aware access): when team access lands, resolve this through accessFor/actsFor so a team member's execute counts too.
+ * A Team member's execute counts: access resolves through the caller's actsFor.
  */
 import { z } from "zod";
 import { atLeast } from "../../core/grants.js";
@@ -15,6 +15,7 @@ import { agentAccess, agentAccessResolver, insufficientAgentAccess } from "../au
 import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 const StopRunSchema = z
   .object({
@@ -26,7 +27,7 @@ const StopRunSchema = z
 export function registerStopRunTool(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "stop_run",
-    scope: "runs:trigger",
+    permission: "runs:trigger",
     description:
       "Stop a run that is pending, queued, or running, and the sub-agent runs it delegated that are still in " +
       "flight. The run ends as `cancelled`; a coding run's worker is stopped and opens or updates no pull " +
@@ -57,12 +58,15 @@ export function registerStopRunTool(mcp: WardbyMcpServer): void {
         select: { id: true, agentId: true, triggeredById: true },
       });
       if (!run) throw notFound;
-      const agent = await ctx.db.agent.findUnique({ where: { id: run.agentId }, select: { id: true, ownerId: true } });
+      const agent = await ctx.db.agent.findUnique({
+        where: liveAgentWhere({ id: run.agentId }),
+        select: { id: true, ownerId: true },
+      });
       if (!agent) throw notFound;
       const access = await agentAccess(ctx, agent);
       const isTriggerer = run.triggeredById !== null && run.triggeredById === ctx.principal.id;
       // Visible to execute-level readers (own grants, never an everyone grant) and the run's triggerer,
-      // exactly as get_run. TEAMS (#639): team access.
+      // exactly as get_run (a Team member's execute counts).
       const runAccess = (await agentAccessResolver(ctx, ctx.db, { excludeEveryone: true }))(agent);
       if (!atLeast("agent", runAccess, "execute") && !isTriggerer) throw notFound;
       if (!atLeast("agent", access, "execute")) throw insufficientAgentAccess(agent.id, "execute", access);

@@ -92,7 +92,7 @@ async function visitCallback(authorizeUrl: string, authorizers: HostUserAuthoriz
     adapters: new Map([[adapter.purpose, adapter]]),
     redirectUri: () => REDIRECT,
   });
-  return /([A-Z2-7]{4}-[A-Z2-7]{4})/.exec(body)?.[1] ?? "";
+  return /<strong>([A-Z2-7]{4}-[A-Z2-7]{4})<\/strong>/.exec(body)?.[1] ?? "";
 }
 
 describe.skipIf(!process.env.DATABASE_URL)("host account MCP tools (PostgreSQL)", () => {

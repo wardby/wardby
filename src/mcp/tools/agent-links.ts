@@ -6,11 +6,13 @@
  * A sub-agent link to an agent the caller cannot read is counted in `hidden`, never named.
  */
 import { buildAgentFlows, type AgentLinkFacts, type SubAgentFact } from "../../core/agent-flows.js";
+import { AGENT_LINK_FACTS_SELECT, toLinkFacts } from "../../core/agent-link-facts.js";
 import { stripControlSequences } from "../../core/run-steps/control-chars.js";
 import { agentAccessResolver, readableAgentsWhere } from "../auth/access.js";
-import { isOwnerAll, requireScope } from "../auth/resource-server.js";
+import { isOwnerAll, authorize } from "../auth/resource-server.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
+import { LIVE_AGENT } from "../../core/live-agent.js";
 
 const PROMPT_LINE_MAX = 200;
 
@@ -27,7 +29,7 @@ function firstLine(prompt: string): string {
 export function registerAgentLinkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "list_agent_links",
-    scope: "agents:read",
+    permission: "agents:read",
     description:
       "The agents you can read and how they link, grouped into flows: sub-agent delegation, pull request review, " +
       "review fix rounds, document reviews routed to a router agent (routes_reviews), after-merge triggers and ticket status hand-offs (an agent that moves a Jira ticket to a status " +
@@ -39,52 +41,23 @@ export function registerAgentLinkTools(mcp: WardbyMcpServer): void {
       "all: true covers every agent in the deployment (admins only, admin:view).",
     inputSchema: { type: "object", properties: { all: { type: "boolean" } }, additionalProperties: false },
     handler: async (args: { all?: boolean }, ctx) => {
-      if (args.all === true && !ctx.operator && !isOwnerAll(ctx)) requireScope(ctx, ctx.canonicalUri, "admin:view");
+      if (args.all === true && !ctx.operator && !isOwnerAll(ctx)) authorize(ctx, "admin:view");
       const [where, accessOf] = await Promise.all([
-        args.all === true ? Promise.resolve({}) : readableAgentsWhere(ctx),
+        args.all === true ? Promise.resolve({ ...LIVE_AGENT }) : readableAgentsWhere(ctx),
         agentAccessResolver(ctx),
       ]);
       const rows = await ctx.db.agent.findMany({
         where,
         orderBy: { name: "asc" },
         select: {
-          id: true,
-          name: true,
-          kind: true,
+          ...AGENT_LINK_FACTS_SELECT,
+          codingProfile: { select: { provider: true, repository: true, tunnelHosts: true } },
           model: true,
           budgetUsd: true,
           ownerId: true,
           reviewRouterId: true,
           router: true,
           systemPrompt: true,
-          schedule: true,
-          scheduleEnabled: true,
-          budgetGroup: { select: { id: true, name: true } },
-          codingProfile: { select: { provider: true, repository: true, tunnelHosts: true } },
-          repositories: {
-            select: {
-              provider: true,
-              repository: true,
-              access: true,
-              triggers: true,
-              reviewFixMaxRounds: true,
-              waitForCi: true,
-              markReadyWhenPassing: true,
-            },
-            orderBy: { createdAt: "asc" },
-          },
-          issueProjects: {
-            select: {
-              provider: true,
-              projectKey: true,
-              triggers: true,
-              triggerStatuses: true,
-              allowedTransitions: true,
-              onPullRequestOpened: true,
-              onPullRequestMerged: true,
-            },
-          },
-          webhooks: { where: { status: "enabled" }, select: { id: true } },
           mcpServers: { select: { server: { select: { name: true } } } },
           runHooks: { where: { enabled: true }, select: { events: true } },
         },
@@ -114,15 +87,7 @@ export function registerAgentLinkTools(mcp: WardbyMcpServer): void {
           hiddenAgents.add(r.reviewRouterId);
         }
       const facts: AgentLinkFacts[] = rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        kind: r.kind,
-        codingRepository: r.codingProfile?.repository ?? null,
-        budgetGroup: r.budgetGroup,
-        scheduled: r.schedule !== null && r.scheduleEnabled,
-        webhook: r.webhooks.length > 0,
-        repositories: r.repositories.map((l) => ({ ...l, access: l.access === "write" ? "write" : "read" })),
-        issueProjects: r.issueProjects,
+        ...toLinkFacts(r),
         reviewRouterId: r.reviewRouterId,
         router: r.router,
       }));

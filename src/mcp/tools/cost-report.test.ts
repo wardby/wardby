@@ -19,17 +19,29 @@ const fakeProviders = {} as unknown as import("../../providers/index.js").Provid
 interface FakeAgentRow {
   id: string;
   ownerId: string | null;
+  deletedAt?: Date | null;
 }
 
+type FakeWhere = {
+  deletedAt?: null;
+  NOT?: { deletedAt: null };
+  ownerId?: string;
+  OR?: Array<{ ownerId?: string; id?: { in: string[] } }>;
+};
+
 function fakeDb(agents: FakeAgentRow[], grants: FakeGrantSeed[] = []) {
+  const deleted = (a: FakeAgentRow) => a.deletedAt != null;
   return {
     resourceGrant: fakeResourceGrants(grants),
     agent: {
-      findMany: async ({ where }: { where: { OR?: Array<{ ownerId?: string; id?: { in: string[] } }> } }) =>
+      findMany: async ({ where }: { where: FakeWhere }) =>
         agents.filter(
           (a) =>
-            !where.OR ||
-            where.OR.some((c) => (c.ownerId !== undefined && a.ownerId === c.ownerId) || c.id?.in.includes(a.id)),
+            (!("deletedAt" in where) || !deleted(a)) &&
+            (!where.NOT || deleted(a)) &&
+            (where.ownerId === undefined || a.ownerId === where.ownerId) &&
+            (!where.OR ||
+              where.OR.some((c) => (c.ownerId !== undefined && a.ownerId === c.ownerId) || c.id?.in.includes(a.id))),
         ),
     },
   } as unknown as import("#prisma").PrismaClient;
@@ -87,6 +99,16 @@ describe("cost_report tool", () => {
     await callCostReport(fakeCtx(db, "p1"), db, { groupBy: "agent" });
     expect(costReportSpy.mock.calls[0][1]).toMatchObject({ groupBy: "agent" });
     expect(costReportSpy.mock.calls[0][2]).toEqual({ ownedAgentIds: ["a1"], principalId: "p1" });
+  });
+
+  it("keeps the caller's soft-deleted agents in its owned set (spend exception)", async () => {
+    const db = fakeDb([
+      { id: "a1", ownerId: "p1" },
+      { id: "gone", ownerId: "p1", deletedAt: new Date() },
+      { id: "theirs-gone", ownerId: "p2", deletedAt: new Date() },
+    ]);
+    await callCostReport(fakeCtx(db, "p1"), db, {});
+    expect(costReportSpy.mock.calls[0][2]).toEqual({ ownedAgentIds: ["a1", "gone"], principalId: "p1" });
   });
 
   it("returns a tool error for invalid input", async () => {
