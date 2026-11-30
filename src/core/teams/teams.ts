@@ -207,6 +207,7 @@ export async function deleteTeam(db: TeamDb, actor: TeamActor, teamId: string): 
                   datastores: true,
                   webhooks: true,
                   budgetGroups: true,
+                  solutionGroups: true,
                   mcpServers: true,
                 },
               },

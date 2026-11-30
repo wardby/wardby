@@ -83,6 +83,7 @@ import { registerAgentTools } from "./tools/agents.js";
 import { registerAgentPromptVersionTools } from "./tools/agent-prompt-versions.js";
 import { registerServiceTools } from "./tools/services.js";
 import { registerBudgetGroupTools } from "./tools/budget-groups.js";
+import { registerSolutionGroupTools } from "./tools/solution-groups.js";
 import { registerModelCatalogTools } from "./tools/model-catalog.js";
 import { registerTeamTools } from "./tools/teams.js";
 import { registerPowerTools } from "./tools/power.js";
@@ -200,6 +201,7 @@ export function registerAllTools(
   registerAgentPromptVersionTools(mcp);
   registerServiceTools(mcp);
   registerBudgetGroupTools(mcp);
+  registerSolutionGroupTools(mcp);
   registerModelCatalogTools(mcp, { refresh: opts.refreshModelCatalog });
   registerPowerTools(mcp);
   registerTeamTools(mcp);

@@ -42,3 +42,7 @@ _Avoid_: Share, ACL
 **Wardby owner**:
 A User with the `wardby_owner` Role and an owner-tier token, who bypasses per-resource ownership and Grants.
 _Avoid_: Superuser, root, resource owner (that is the Principal a resource belongs to)
+
+**Solution group**:
+A named collection of agents, tools, skills, MCP servers, coding services, models and images, viewed together, owned by a user or a Team like a Budget group. A label only: it grants and limits nothing. An item can be in several groups or none.
+_Avoid_: Group alone (Teams and Roles come from identity-provider groups), Budget group (which caps spend)

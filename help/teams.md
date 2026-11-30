@@ -37,9 +37,10 @@ a team is refused (409) while it owns a resource.
 
 ## Teams and what they own
 
-A team can own agents, budget groups, tools, MCP servers, documents, secrets, datastores and webhooks. Every
+A team can own agents, budget groups, solution groups, tools, MCP servers, documents, secrets, datastores and webhooks. Every
 member acts as an owner of what their team owns: they can read and change it, and
-grant access to it, with no per-person grant. A grant made to a team reaches every member at the granted level. Removing
+grant access to it, with no per-person grant. A grant made to a team reaches every member at the granted level. To give a solution group to a team, pass the team's `principalId` as `ownerId` to `create_solution_group` or
+`update_solution_group`. Removing
 a member takes this away on their next request. A token's scope still caps what a
 member can do, so a member holding only a read scope cannot change a team agent.
 Members bind the team's own secrets and datastores to the team's agents and

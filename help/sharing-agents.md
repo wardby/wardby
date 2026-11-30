@@ -93,7 +93,7 @@ the everyone grant first.
 Runs of a shared agent are charged to its owner. With `write`, anyone signed in
 can change the agent's model, per-run budget, turns and schedule, and create
 webhooks that trigger it. Before granting everyone `write`, put the agent in a
-budget group (`create_budget_group`, then `update_agent` with `budgetGroupId`).
+budget group (`create_budget_group`, then `update_agent` with `budgetGroupId`). To see which agents, tools and skills make up one solution without limiting spend, use a [solution group](solution-groups.md).
 Only the owner can change
 budget-group membership, so the group's limit caps total spend whatever anyone
 else changes.

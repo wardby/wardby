@@ -319,3 +319,25 @@ export async function requireOwnedTask(db: PrismaClient, taskId: string, princip
   }
   return task;
 }
+
+/** 404 if missing or not readable; 403 if a write is asked of a non-owner. Own, public, owner-all and operator. */
+export async function requireSolutionGroupAccess(
+  ctx: McpRequestContext,
+  id: string,
+  need: "read" | "write",
+  db: Pick<PrismaClient, "solutionGroup"> = ctx.db,
+) {
+  const group = await db.solutionGroup.findUnique({ where: { id } });
+  if (!group || !(ctx.operator === true || canReadFor(ctx, group.ownerId))) {
+    throw new McpError(404, `Solution group "${id}" not found.`);
+  }
+  if (need === "write" && !(ctx.operator === true || canMutateFor(ctx, group.ownerId))) {
+    throw new McpError(403, `Solution group "${id}": only its owner can change it.`);
+  }
+  return group;
+}
+
+/** Prisma where for solution group listings. */
+export function readableSolutionGroupsWhere(ctx: McpRequestContext) {
+  return ctx.operator === true ? {} : visibleTo(ctx);
+}

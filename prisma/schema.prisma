@@ -178,6 +178,36 @@ model BudgetGroup {
   @@unique([ownerId, name])
 }
 
+/// A named collection of agents, tools, skills, MCP servers, coding services, models and images, so an
+/// operator can see everything that makes up one solution. Pure metadata: no behaviour hangs off it.
+model SolutionGroup {
+  id          String                @id @default(cuid())
+  name        String
+  description String?
+  ownerId     String?
+  owner       Principal?            @relation(fields: [ownerId], references: [id])
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  members     SolutionGroupMember[]
+
+  @@unique([ownerId, name])
+}
+
+/// memberType: agent | tool | skill | mcp_server | service | model | image. memberKey is the row id, or
+/// `provider:modelId` for a model, or the image reference. No FK to the member (mixed kinds): delete paths
+/// call removeSolutionGroupMemberships in the same transaction, like ResourceGrant.
+model SolutionGroupMember {
+  groupId    String
+  group      SolutionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  memberType String
+  memberKey  String
+  addedById  String
+  createdAt  DateTime      @default(now())
+
+  @@id([groupId, memberType, memberKey])
+  @@index([memberType, memberKey])
+}
+
 enum AgentKind {
   native
   coding
@@ -1465,18 +1495,19 @@ model SchedulerLease {
 /// (delegating mode) or the configured LOCAL_PRINCIPAL (stdio, no token).
 /// Created on first sight (find-or-create by subject).
 model Principal {
-  id           String        @id @default(cuid())
-  subject      String        @unique
-  createdAt    DateTime      @default(now())
-  agents       Agent[]
-  tools        Tool[]
-  secrets      Secret[]
-  datastores   Datastore[]
-  webhooks     Webhook[]
-  authUser     AuthUser?
-  budgetGroups BudgetGroup[]
-  mcpServers   McpServer[]
-  skills       Skill[]
+  id             String          @id @default(cuid())
+  subject        String          @unique
+  createdAt      DateTime        @default(now())
+  agents         Agent[]
+  tools          Tool[]
+  secrets        Secret[]
+  datastores     Datastore[]
+  webhooks       Webhook[]
+  authUser       AuthUser?
+  budgetGroups   BudgetGroup[]
+  solutionGroups SolutionGroup[]
+  mcpServers     McpServer[]
+  skills         Skill[]
 
   ownedDocuments Document[]        @relation("DocumentOwner")
   webSessions    WebSession[]

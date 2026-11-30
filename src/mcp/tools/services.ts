@@ -17,6 +17,7 @@
  * before its agent starts); the zod schema enforces each kind's fields, so a
  * refusal names the field.
  */
+import { removeSolutionGroupMemberships } from "../../core/solution-groups.js";
 import { z } from "zod";
 import {
   CodingServiceDefinitionSchema,
@@ -357,7 +358,11 @@ export function registerServiceTools(mcp: WardbyMcpServer): void {
       const key = parse(KeySchema, "delete_service arguments", rawArgs);
       const row = await findEntry(ctx, key);
       if (row.builtin) throw refuseBuiltin(key);
-      await ctx.db.codingService.delete({ where: { name_version: key } });
+      await ctx.db.$transaction(async (tx) => {
+        const found = await tx.codingService.findUnique({ where: { name_version: key }, select: { id: true } });
+        if (found) await removeSolutionGroupMemberships(tx, "service", found.id);
+        await tx.codingService.delete({ where: { name_version: key } });
+      });
       audit(ctx, "delete", key);
       return textResult({ deleted: key });
     },
