@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildStrip, type StripChild } from "./strip.js";
+import { buildStrip, coarseStrip, type StripChild } from "./strip.js";
 import type { SetState } from "./state.js";
 
 const st = (kind: "done" | "review" | "partial" | "draft" | "choose"): SetState => {
@@ -171,5 +171,22 @@ describe("buildStrip", () => {
       children: [],
     });
     expect(r.stages).toHaveLength(2);
+  });
+});
+
+describe("coarseStrip", () => {
+  it("marks the coarse states before the ticket's done, its own in progress and here, the rest not started", () => {
+    const working = { agentName: "builder", startedAt: new Date(0), status: "working" as const };
+    const plan = coarseStrip("plan", working);
+    expect(plan.map((s) => [s.label, s.mark, s.here])).toEqual([
+      ["Story", "done", false],
+      ["Plan", "progress", true],
+      ["Building", "todo", false],
+      ["PR open", "todo", false],
+      ["Merged", "todo", false],
+    ]);
+    expect(plan.map((s) => s.working)).toEqual([null, working, null, null, null]);
+    const merged = coarseStrip("merged", null);
+    expect(merged.every((s) => s.mark === "done" && !s.here)).toBe(true);
   });
 });

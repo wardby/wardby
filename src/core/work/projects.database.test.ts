@@ -192,6 +192,50 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     expect(((await listWork(db, owner, { tab: "active" })) as WorkList).counts.projects).toBe(1);
   });
 
+  it("a child ticket linked only through a document opens a view of that document, its strip from its coarse state", async () => {
+    const owner = await fresh("doc-child-owner");
+    const reader = await fresh("doc-child-reader");
+    const epic = await item(20, "Doc-only epic");
+    const child = await item(21, "Doc-only story", 20);
+    const stories = await newSet(owner, "Doc stories");
+    const story = await doc(owner, "Story: doc-only", stories);
+    const other = await doc(owner, "Story: other", stories);
+    await linkSet(epic, stories);
+    await linkDoc(child, story);
+    await db.workItem.update({ where: { id: child }, data: { url: "https://jira.example.invalid/browse/X" } });
+
+    const view = await getProject(db, owner, { issue: { provider: "jira", key: key(21) } });
+    expect(view).toMatchObject({
+      id: child,
+      name: "Doc-only story",
+      issue: { provider: "jira", key: key(21), url: "https://jira.example.invalid/browse/X" },
+      href: `/d/?issue=jira:${key(21)}`,
+      children: [],
+    });
+    expect(view?.sets.map((r) => [r.id, r.kind, r.title])).toEqual([[story, "document", "Story: doc-only"]]);
+    expect(view?.sets[0].issue).toMatchObject({ workItemId: child, key: key(21) });
+    expect(view?.sets[0].documents.map((d) => d.pagePath)).toEqual([`/d/${story}`]);
+    expect(JSON.stringify(view)).not.toContain(other);
+    expect(view?.strip.stages.map((st) => [st.label, st.mark, st.here])).toEqual([
+      ["Story", "progress", true],
+      ["Plan", "todo", false],
+      ["Building", "todo", false],
+      ["PR open", "todo", false],
+      ["Merged", "todo", false],
+    ]);
+    // The parent's child row and the child's own view agree on the coarse state.
+    const epicView = await getProject(db, owner, { issue: { provider: "jira", key: key(20) } });
+    expect(epicView?.children.map((c) => [c.key, c.coarse])).toEqual([[key(21), "story"]]);
+
+    // A reader of the other story only: the child's document is not theirs, so no view.
+    await grantRead(other, reader);
+    expect(await getProject(db, reader, { issue: { provider: "jira", key: key(21) } })).toBeNull();
+    // Once they can read it, the view shows that document only.
+    await grantRead(story, reader);
+    const readerView = await getProject(db, reader, { issue: { provider: "jira", key: key(21) } });
+    expect(readerView?.sets.map((r) => r.id)).toEqual([story]);
+  });
+
   it("issue-less work groups by its Inputs chain, named after the first set; it moves under the issue once linked", async () => {
     const owner = await fresh("chain-owner");
     const first = await newSet(owner, "Concepts round", true);

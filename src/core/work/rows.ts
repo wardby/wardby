@@ -16,6 +16,29 @@ export interface WorkList {
   quiet?: WorkRow[];
   next: string | null;
   counts: Record<WorkTab, number>;
+  /** What the agent and repository filters can offer: from the viewer's readable rows only, never filtered. */
+  filters: WorkFilters;
+}
+
+export interface WorkFilters {
+  agents: { id: string; name: string }[];
+  repositories: string[];
+}
+
+/** The owning agents and repositories of these rows, sorted by name. */
+export function filtersOf(rows: readonly WorkRow[]): WorkFilters {
+  const agents = new Map<string, string>();
+  const repositories = new Set<string>();
+  for (const r of rows) {
+    if (r.agentId && r.agentName) agents.set(r.agentId, r.agentName);
+    if (r.repository) repositories.add(r.repository);
+  }
+  return {
+    agents: [...agents]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+    repositories: [...repositories].sort((a, b) => a.localeCompare(b)),
+  };
 }
 
 /** Gone quiet: an open row with no change for this long (spec D7). */
@@ -102,8 +125,9 @@ export async function listWork(
     projects: await countOpenProjects(db, loaded.rows),
     approved: approved.length,
   };
-  if (opts.tab === "waiting") return { rows: waiting, next: null, counts };
-  if (opts.tab === "active") return { rows: active, quiet, next: null, counts };
+  const filters = filtersOf(loaded.rows.map((l) => l.row));
+  if (opts.tab === "waiting") return { rows: waiting, next: null, counts, filters };
+  if (opts.tab === "active") return { rows: active, quiet, next: null, counts, filters };
   const { page, next } = pageByTime(
     approved,
     (r) => r.approvedAt as Date,
@@ -111,5 +135,5 @@ export async function listWork(
     opts.cursor,
     opts.limit ?? APPROVED_PAGE,
   );
-  return { rows: page, next, counts };
+  return { rows: page, next, counts, filters };
 }

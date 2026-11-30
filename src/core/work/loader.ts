@@ -18,9 +18,16 @@ export interface WorkRow {
   id: string;
   kind: "set" | "document";
   title: string;
-  /** The row's set-level (or, for a document row, document-level) issue; `workItemId` is what Detach names. */
-  issue: { workItemId: string; provider: string; key: string; title: string | null } | null;
+  /**
+   * The row's set-level (or, for a document row, document-level) issue; `workItemId` is what Detach names, `url` the
+   * tracker's own page (as the tracker gave it; the page links it only when it is http(s)).
+   */
+  issue: { workItemId: string; provider: string; key: string; title: string | null; url: string | null } | null;
+  /** The owning agent (the set's, else the document's). */
+  agentId: string | null;
   agentName: string | null;
+  /** The repository the work is for, where known (a plan set's, else the first readable document's). */
+  repository: string | null;
   state: SetState;
   waitingOn: string;
   updatedAt: Date;
@@ -68,6 +75,8 @@ export interface LoadedIssue {
   key: string;
   title: string | null;
   parentKey: string | null;
+  /** The tracker's page for the issue; set where the loader reads it (index rows). */
+  url?: string | null;
 }
 
 /** A row with what projects and filters need besides what it shows. */
@@ -187,7 +196,7 @@ export async function loadWork(
       select: {
         setId: true,
         documentId: true,
-        workItem: { select: { id: true, provider: true, key: true, title: true, parentKey: true } },
+        workItem: { select: { id: true, provider: true, key: true, title: true, parentKey: true, url: true } },
       },
     }),
     workingOnSets(db, setIds),
@@ -209,6 +218,7 @@ export async function loadWork(
     key: w.key,
     title: w.title,
     parentKey: w.parentKey,
+    url: w.url,
   });
   const setIssue = new Map<string, LoadedIssue>();
   const docIssues = new Map<string, LoadedIssue[]>();
@@ -374,9 +384,17 @@ export async function loadWork(
       kind: setId ? "set" : "document",
       title: set ? setLabel({ name: set.name, planNumber: set.planSet?.number ?? null }, first.title) : first.title,
       issue: issue
-        ? { workItemId: issue.workItemId, provider: issue.provider, key: issue.key, title: issue.title }
+        ? {
+            workItemId: issue.workItemId,
+            provider: issue.provider,
+            key: issue.key,
+            title: issue.title,
+            url: issue.url ?? null,
+          }
         : null,
+      agentId: set ? set.agent.id : first.agentId,
       agentName: set ? set.agent.name : (agentNameOf.get(first.id) ?? null),
+      repository: set?.planSet?.repository ?? members.find((d) => d.repository)?.repository ?? null,
       state,
       waitingOn,
       updatedAt,

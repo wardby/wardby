@@ -23,7 +23,9 @@ export interface IssueView {
   provider: string;
   key: string;
   title: string | null;
-  /** On index rows: the issue's id, for Detach. */
+  /** The tracker's page, as stored: linked only when it is http(s) (work-rows.ts safeHttpUrl). */
+  url: string | null;
+  /** On rows: the issue's id, for Detach. */
   workItemId?: string;
 }
 
@@ -32,7 +34,9 @@ export interface WorkRowView {
   kind: "set" | "document";
   title: string;
   issue: IssueView | null;
+  agentId: string | null;
   agentName: string | null;
+  repository: string | null;
   state: SetState;
   waitingOn: string;
   updatedAt: string;
@@ -57,6 +61,19 @@ export interface WorkListView {
   quiet?: WorkRowView[];
   next: string | null;
   counts: Record<Tab, number>;
+  filters: WorkFilters;
+}
+
+export interface WorkFilters {
+  agents: { id: string; name: string }[];
+  repositories: string[];
+}
+
+/** The index's narrowing: search, agent (an id) and repository, as in the address. */
+export interface WorkQuery {
+  q: string;
+  agent: string;
+  repo: string;
 }
 
 export interface StageView {
@@ -140,7 +157,11 @@ const CODE = /^[a-z][a-z0-9_]{0,63}$/;
 const API = "/web/api/work";
 
 export class WorkApi {
-  constructor(private readonly boot: Pick<WorkBootstrap, "csrf" | "logoutUrl">) {}
+  constructor(
+    private readonly boot: Pick<WorkBootstrap, "csrf" | "logoutUrl">,
+    /** Called when the server says the session has ended (web_session_required), before the error is thrown. */
+    private readonly onSessionEnded: () => void = () => undefined,
+  ) {}
 
   private async request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
     const headers: Record<string, string> = { accept: "application/json" };
@@ -160,18 +181,22 @@ export class WorkApi {
     }
     if (!res.ok) {
       const data: unknown = await res.json().catch(() => null);
-      const code = (data as { error?: unknown } | null)?.error;
-      throw new ApiError(typeof code === "string" && CODE.test(code) ? code : "internal_error", res.status);
+      const raw = (data as { error?: unknown } | null)?.error;
+      const code = typeof raw === "string" && CODE.test(raw) ? raw : "internal_error";
+      if (code === "web_session_required") this.onSessionEnded();
+      throw new ApiError(code, res.status);
     }
     return (await res.json()) as T;
   }
 
   list(
     tab: Exclude<Tab, "projects">,
-    opts: { q?: string; cursor?: string } = {},
+    opts: Partial<WorkQuery> & { cursor?: string } = {},
   ): Promise<WorkListView | { redirect: string }> {
     const p = new URLSearchParams({ tab });
     if (opts.q) p.set("q", opts.q);
+    if (opts.agent) p.set("agent", opts.agent);
+    if (opts.repo) p.set("repo", opts.repo);
     if (opts.cursor) p.set("cursor", opts.cursor);
     return this.request("GET", `${API}?${p.toString()}`);
   }

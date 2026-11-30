@@ -557,3 +557,44 @@ a.c-link:hover .c-title {
     padding-left: 0;
   }
 }
+
+/* ---- filters and trackers ---- */
+.work-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.8rem;
+  margin: -0.3rem 0 0.8rem;
+}
+.work-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.work-filter select {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.2rem 0.4rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.w-issue-tag {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3rem;
+}
+.w-tracker {
+  font-size: 0.75rem;
+}
+.p-tracker {
+  margin: -0.4rem 0 0.8rem;
+  font-size: 0.85rem;
+}
+.tracker-link {
+  white-space: nowrap;
+}

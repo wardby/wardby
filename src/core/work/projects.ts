@@ -13,13 +13,14 @@ import { isReviewState } from "../documents/review-state.js";
 import { inputsOfSets, rootPaths, walkChains, workHref, type ChainResult, type SetInfo } from "./chains.js";
 import { issueHref, loadWork, pageByTime, setLabel, type LoadedIssue, type LoadedRow, type WorkRow } from "./loader.js";
 import { coarseChild, setState, type SetState } from "./state.js";
-import { buildStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
+import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
 import { workingOnItems, workingOnSets } from "./working.js";
 
 export interface ProjectRow {
   id: string;
   name: string;
-  issue: { provider: string; key: string; title: string | null } | null;
+  /** `url`: the tracker's page for the issue, as stored (the page links it only when it is http(s)). */
+  issue: { provider: string; key: string; title: string | null; url: string | null } | null;
   strip: ReturnType<typeof buildStrip>;
   waitingOn: string;
   updatedAt: Date;
@@ -178,6 +179,13 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
         },
       })
     : [];
+  const issueUrl = new Map(
+    issueIds.length
+      ? (await db.workItem.findMany({ where: { id: { in: issueIds } }, select: { id: true, url: true } })).map(
+          (w) => [w.id, w.url] as const,
+        )
+      : [],
+  );
   const setsOfIssue = new Map<string, string[]>();
   const docsOfIssue = new Map<string, { id: string; state: string }[]>();
   for (const [id, sets] of m.joined) setsOfIssue.set(id, [...sets]);
@@ -378,7 +386,9 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
     out.push({
       id: issue ? issue.workItemId : (e.key as { firstSetId: string }).firstSetId,
       name,
-      issue: issue ? { provider: issue.provider, key: issue.key, title: issue.title } : null,
+      issue: issue
+        ? { provider: issue.provider, key: issue.key, title: issue.title, url: issueUrl.get(issue.workItemId) ?? null }
+        : null,
       strip,
       waitingOn,
       updatedAt: rows.reduce((a, r) => (r.row.updatedAt > a ? r.row.updatedAt : a), rows[0].row.updatedAt),
@@ -388,6 +398,119 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
     });
   }
   return out;
+}
+
+const IN_REVIEW_STATES = new Set(["in_review", "changes_requested"]);
+
+/** One readable document linked to an issue, as its own row (a lone-document row of that issue's view). */
+function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: LoadedIssue): WorkRow {
+  const state = setState(
+    [
+      {
+        id: d.id,
+        title: d.title,
+        kind: d.kind,
+        state: d.state,
+        option: d.option,
+        version: d.version,
+        updatedAt: d.updatedAt,
+        readable: true,
+      },
+    ],
+    optionGroup,
+  );
+  // What this one document waits on: its set's line when the set waits on review too; otherwise its writer.
+  const waitingOn =
+    state.done || state.archived
+      ? ""
+      : state.tone === "review" || state.tone === "choose"
+        ? r.row.state.tone === state.tone
+          ? r.row.waitingOn
+          : `${state.tone === "choose" ? "choice" : "review"} · reviewers`
+        : `${state.tone === "changes" ? "changes" : "draft"} · ${r.row.agentName ?? "its owner"}`;
+  return {
+    id: d.id,
+    kind: "document",
+    title: d.title,
+    issue: {
+      workItemId: issue.workItemId,
+      provider: issue.provider,
+      key: issue.key,
+      title: issue.title,
+      url: issue.url ?? null,
+    },
+    agentId: d.agentId ?? r.row.agentId,
+    agentName: r.row.agentName,
+    repository: d.repository ?? r.row.repository,
+    state,
+    waitingOn,
+    updatedAt: d.updatedAt,
+    approvedAt: state.done ? d.updatedAt : null,
+    documents: [
+      {
+        id: d.id,
+        title: d.title,
+        kind: d.kind,
+        state: d.state,
+        option: d.option,
+        version: d.version,
+        pagePath: `/d/${d.id}`,
+      },
+    ],
+    rejectedCount: 0,
+    working: null,
+    ask: IN_REVIEW_STATES.has(d.state) ? r.row.ask : null,
+    askedAt: IN_REVIEW_STATES.has(d.state) ? r.row.askedAt : null,
+  };
+}
+
+/**
+ * The view of an issue whose only links are document-level (D10: a ticket Wardby created that links one of the
+ * run's documents). Its rows are the linked documents the viewer can read, each its own row; its strip is the
+ * ticket's coarse state (as the parent's child row has it, when the parent is tracked). Null when the viewer reads
+ * none of them.
+ */
+async function documentProject(db: PrismaClient, rows: LoadedRow[], issue: LoadedIssue): Promise<ProjectDetail | null> {
+  const lone: { row: WorkRow; createdAt: Date }[] = [];
+  for (const r of rows) {
+    for (const d of r.docs) {
+      if (!(r.docIssues.get(d.id) ?? []).some((i) => i.workItemId === issue.workItemId)) continue;
+      lone.push({ row: loneDocumentRow(r, d, issue), createdAt: d.createdAt });
+    }
+  }
+  if (lone.length === 0) return null;
+  lone.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.row.id.localeCompare(b.row.id));
+  const sets = lone.map((l) => l.row);
+
+  // The coarse state and working mark the parent's view gives this child.
+  let child: (StripChild & { strip: StripStage[] }) | undefined;
+  if (issue.parentKey) {
+    const parent = await db.workItem.findUnique({
+      where: { provider_key: { provider: issue.provider, key: issue.parentKey } },
+      select: { id: true, provider: true, key: true, title: true, parentKey: true },
+    });
+    if (parent) {
+      const focus = { workItemId: parent.id, ...parent };
+      const projects = await assemble(db, await membership(db, rows, focus), rows);
+      child = projects.find((p) => p.id === parent.id)?.children.find((c) => c.key === issue.key && c.href !== null);
+    }
+  }
+  const coarse =
+    child?.coarse ??
+    coarseChild({ storyDone: sets.every((r) => r.state.done), plan: "none", building: false, pr: "none" });
+  const stages = coarseStrip(coarse, child?.working ?? null);
+  const done = coarse === "merged";
+  return {
+    id: issue.workItemId,
+    name: issue.title ?? issue.key,
+    issue: { provider: issue.provider, key: issue.key, title: issue.title, url: issue.url ?? null },
+    strip: { stages, children: [], done, here: done ? null : coarse },
+    waitingOn: sets.find((r) => r.waitingOn)?.waitingOn ?? "",
+    updatedAt: sets.reduce((a, r) => (r.updatedAt > a ? r.updatedAt : a), sets[0].updatedAt),
+    href: issueHref(issue),
+    sets,
+    children: [],
+  };
 }
 
 const toProjectRow = ({ sets: _s, children: _c, ...row }: ProjectDetail): ProjectRow => row;
@@ -433,12 +556,12 @@ export async function getProject(
   if ("issue" in ref) {
     const item = await db.workItem.findUnique({
       where: { provider_key: { provider: ref.issue.provider, key: ref.issue.key } },
-      select: { id: true, provider: true, key: true, title: true, parentKey: true },
+      select: { id: true, provider: true, key: true, title: true, parentKey: true, url: true },
     });
     if (!item) return null;
     const focus = { workItemId: item.id, ...item };
     const found = await assemble(db, await membership(db, rows, focus), rows);
-    return found.find((p) => p.id === item.id) ?? null;
+    return found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus));
   }
   const projects = await allProjects(db, rows);
   return (

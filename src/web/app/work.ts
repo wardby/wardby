@@ -9,9 +9,10 @@ import "./styles.css";
 import "./work.css";
 import { append, clear, h } from "./dom.js";
 import { coalesce, HiddenStopper, LiveConnection, type LiveState } from "./live.js";
-import { ApiError, readWorkBootstrap, WorkApi, type WorkBootstrap } from "./work-api.js";
-import { isTab, navClick, WorkIndex, type WorkNav } from "./work-index.js";
+import { readWorkBootstrap, WorkApi, type WorkBootstrap, type WorkQuery } from "./work-api.js";
+import { isTab, WorkIndex } from "./work-index.js";
 import { WorkProject, type ProjectRef } from "./work-project.js";
+import { navClick, type WorkNav } from "./work-rows.js";
 import { tickWorking } from "./work-strip.js";
 
 declare global {
@@ -23,7 +24,7 @@ declare global {
 /** How often the working markers' minutes are redrawn. */
 const TICK_MS = 30_000;
 
-type Route = { kind: "index"; tab: string | null; q: string } | { kind: "project"; ref: ProjectRef };
+type Route = { kind: "index"; tab: string | null; query: WorkQuery } | { kind: "project"; ref: ProjectRef };
 
 function routeOf(loc: Location): Route {
   const q = new URLSearchParams(loc.search);
@@ -31,7 +32,12 @@ function routeOf(loc: Location): Route {
   const work = q.get("work");
   if (issue) return { kind: "project", ref: { issue } };
   if (work) return { kind: "project", ref: { work } };
-  return { kind: "index", tab: q.get("tab"), q: (q.get("q") ?? "").slice(0, 200) };
+  const param = (name: string, max: number) => (q.get(name) ?? "").slice(0, max);
+  return {
+    kind: "index",
+    tab: q.get("tab"),
+    query: { q: param("q", 200), agent: param("agent", 64), repo: param("repo", 200) },
+  };
 }
 
 function fatal(root: HTMLElement, message: string): void {
@@ -48,7 +54,8 @@ function main(): void {
   } catch {
     return fatal(root, "The page is missing its settings. Reload to try again.");
   }
-  const api = new WorkApi(boot);
+  // An ended session sends the page to sign in, from any request (as the document pages do).
+  const api = new WorkApi(boot, () => location.assign(boot.loginUrl));
 
   // ---- the shell ----
   const crumbs = h("nav", { class: "crumbs", aria: { label: "Breadcrumbs" } });
@@ -80,6 +87,7 @@ function main(): void {
       history.pushState(null, "", href);
       void show();
     },
+    refresh: () => void refresh(),
     now: () => Date.now(),
   };
   const drawCrumbs = (project: string | null) => {
@@ -92,7 +100,10 @@ function main(): void {
     }
   };
   const index = new WorkIndex(api, nav);
-  const project = new WorkProject(api, nav, (name) => drawCrumbs(name));
+  const project = new WorkProject(api, nav, (crumb, name) => {
+    drawCrumbs(crumb);
+    if (route.kind === "project") document.title = `${name ?? "Project"} · Wardby`;
+  });
 
   // The server's first frame, so the first paint needs no request.
   const initial = boot.initial;
@@ -100,38 +111,32 @@ function main(): void {
   if (initial && "project" in initial && route.kind === "project") project.seed(route.ref, initial.project);
   delete boot.initial;
 
-  const signedOut = (err: unknown) => {
-    if (err instanceof ApiError && err.code === "web_session_required") location.assign(boot.loginUrl);
+  /** Puts the view in place only when it changes, so a tab switch keeps focus on the tab. */
+  const mount = (el: HTMLElement) => {
+    if (main.firstChild !== el || main.childNodes.length !== 1) main.replaceChildren(el);
   };
 
   async function show(): Promise<void> {
     route = routeOf(location);
     drawCrumbs(null);
-    clear(main);
     try {
       if (route.kind === "index") {
         document.title = "Work · Wardby";
-        main.append(index.el);
-        await index.show(isTab(route.tab) ? route.tab : null, route.q);
+        mount(index.el);
+        await index.show(isTab(route.tab) ? route.tab : null, route.query);
       } else {
-        main.append(project.el);
+        mount(project.el);
         await project.show(route.ref);
-        document.title = "Project · Wardby";
         project.scrollToHash();
       }
-    } catch (err) {
-      signedOut(err);
+    } catch {
+      /* the views show their own errors; an ended session has already gone to sign in */
     }
   }
   window.addEventListener("popstate", () => void show());
 
-  const refresh = coalesce(async () => {
-    try {
-      await (route.kind === "index" ? index.refresh() : project.refresh());
-    } catch (err) {
-      signedOut(err);
-    }
-  });
+  // Live changes, reconnects and the rows' own actions (attach, detach, archive) all refetch through here.
+  const refresh = coalesce(() => (route.kind === "index" ? index.refresh() : project.refresh()));
 
   // ---- live ----
   const setLive = (state: LiveState) => {

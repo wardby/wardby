@@ -2,7 +2,7 @@
  * The project progress strip (spec section 2a), pure. Stages are a project's own sets in the order they link
  * (Inputs, then creation time); once the work splits into child tickets a final Children stage follows.
  */
-import type { CoarseChild, SetState } from "./state.js";
+import { coarseLabel, type CoarseChild, type SetState } from "./state.js";
 import type { WorkingMark } from "./working.js";
 
 export type StageMark = "done" | "progress" | "partial" | "todo";
@@ -113,4 +113,29 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
     done: stages.length > 0 && hereIdx < 0 && input.children.every((c) => c.coarse === "merged"),
     here,
   };
+}
+
+/** D11's coarse states in order: a child ticket's own strip when it has no set of its own. */
+const COARSE_ORDER: readonly CoarseChild[] = ["story", "plan", "building", "pr_open", "merged"];
+
+/**
+ * A child ticket's strip from its coarse state alone (story, plan, building, PR open, merged): the states before it
+ * done, it in progress and You are here (merged: every stage done), the rest not started. `working` marks the stage
+ * the ticket is at.
+ */
+export function coarseStrip(coarse: CoarseChild, working: WorkingMark | null): StripStage[] {
+  const at = COARSE_ORDER.indexOf(coarse);
+  const merged = coarse === "merged";
+  return COARSE_ORDER.map((c, i) => {
+    const label = coarseLabel(c);
+    return {
+      label: label.charAt(0).toUpperCase() + label.slice(1),
+      mark: i < at || merged ? "done" : i === at ? "progress" : "todo",
+      sub: "",
+      here: i === at && !merged,
+      href: null,
+      setId: null,
+      working: i === at && !merged ? working : null,
+    };
+  });
 }

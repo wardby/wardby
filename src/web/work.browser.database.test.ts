@@ -91,7 +91,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     return page;
   };
   const selectedTab = (p: Page) => p.locator('[role="tab"][aria-selected="true"]').textContent();
-  const rowTitles = (p: Page) => p.locator(".work-panel > .rows > .w-row .w-title").allTextContents();
+  const rowTitles = (p: Page) => p.locator(".work-panel .panel-content > .rows > .w-row .w-title").allTextContents();
+  const focusKey = (p: Page) =>
+    p.evaluate<string | null>("document.activeElement && document.activeElement.getAttribute('data-focus-key')");
 
   it("opens on Waiting for me when a review is asked, else Active; the tabs switch and live in the URL", async () => {
     const asker = await person("Ari Asker");
@@ -335,6 +337,136 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.goto(`${server.origin}/d/?issue=jira:${projectKey}-5`);
     await p.locator(".project-view").waitFor();
     expect(await sideways(p)).toBe(0);
+    await p.context().close();
+  }, 90_000);
+
+  it("a child ticket linked only through a document opens a view of that document; the tracker link is http(s) only", async () => {
+    const me = await person("Doc Child");
+    const a = await agent(me.principalId);
+    const epic = await issue(30, "Doc-linked epic");
+    const child = await issue(31, "Doc-linked story", 30);
+    await server.db.workItem.update({
+      where: { id: epic.id },
+      data: { url: `https://jira.example.invalid/browse/${projectKey}-30` },
+    });
+    await server.db.workItem.update({ where: { id: child.id }, data: { url: "javascript:alert(1)" } });
+    const stories = await set(me.principalId, a.id, "Doc stories");
+    const story = await doc(me.principalId, "Story: doc-linked", { agentId: a.id, setId: stories });
+    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: stories, source: "person" } });
+    await server.db.workIssueLink.create({
+      data: { workItemId: child.id, documentId: story, source: "created_ticket" },
+    });
+
+    const p = await open(me.cookie, `/d/?issue=jira:${projectKey}-30`);
+    await p.locator(".project-view h1").waitFor();
+    const out = p.getByRole("link", { name: "Open in Jira ↗" });
+    expect(await out.getAttribute("href")).toBe(`https://jira.example.invalid/browse/${projectKey}-30`);
+    expect(await p.locator(".w-row .w-tracker").first().textContent()).toBe("Jira");
+    expect(await p.title()).toBe("Doc-linked epic · Wardby");
+    await p
+      .locator(".c-row")
+      .getByRole("link", { name: /Doc-linked story/ })
+      .click();
+    await expect.poll(() => p.locator(".project-view h1").textContent()).toContain("Doc-linked story");
+    expect(await p.locator(".project-view .w-row .w-title").allTextContents()).toEqual(["Story: doc-linked"]);
+    expect(await p.locator(".project-view .p-strip .strip").getAttribute("aria-label")).toBe(
+      "Story in progress, Plan not started, Building not started, PR open not started, Merged not started",
+    );
+    // A javascript: tracker URL is never a link.
+    expect(await p.locator(".tracker-link").count()).toBe(0);
+    expect(await p.locator('a[href^="javascript"]').count()).toBe(0);
+    await p.context().close();
+  }, 90_000);
+
+  it("the agent and repository selects filter the rows and live in the address", async () => {
+    const me = await person("Fil Filter");
+    const one = await agent(me.principalId, `filter-one-${run}`);
+    const two = await agent(me.principalId, `filter-two-${run}`);
+    await doc(me.principalId, "By one", { agentId: one.id });
+    const byTwo = await createDocument(server.db, TEST_CIPHER, {
+      ownerId: me.principalId,
+      title: "By two",
+      markdown: "# By two\n",
+      agentId: two.id,
+      repository: "acme/web",
+    });
+    const p = await open(me.cookie, "/d/?tab=active");
+    expect((await rowTitles(p)).sort()).toEqual(["By one", "By two"]);
+    await p.getByRole("combobox", { name: "Agent" }).selectOption({ label: `filter-one-${run}` });
+    await expect.poll(() => rowTitles(p)).toEqual(["By one"]);
+    expect(new URL(p.url()).searchParams.get("agent")).toBe(one.id);
+    await p.getByRole("combobox", { name: "Agent" }).selectOption({ label: "All agents" });
+    await expect.poll(async () => (await rowTitles(p)).sort()).toEqual(["By one", "By two"]);
+    await p.getByRole("combobox", { name: "Repository" }).selectOption("acme/web");
+    await expect.poll(() => rowTitles(p)).toEqual(["By two"]);
+    expect(new URL(p.url()).searchParams.get("repo")).toBe("acme/web");
+    expect(await p.locator(".w-row a").first().getAttribute("href")).toBe(`/d/${byTwo.id}`);
+    // The address alone restores the filter.
+    await p.reload();
+    await p.locator(".work-page").waitFor();
+    await expect.poll(() => rowTitles(p)).toEqual(["By two"]);
+    expect(await p.getByRole("combobox", { name: "Repository" }).inputValue()).toBe("acme/web");
+    await p.context().close();
+  }, 90_000);
+
+  it("keeps focus on a keyboard-toggled control and on a tab across redraws and live refreshes", async () => {
+    const me = await person("Kay Keyboard");
+    const other = await person("Kip Other");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Focus set");
+    const d = await doc(me.principalId, "Focus doc", { agentId: a.id, setId: s });
+    await grant(d, other.principalId, "comment");
+    const old = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000);
+    const quietSet = await set(me.principalId, a.id, "Quiet focus");
+    const quietDoc = await doc(me.principalId, "Quiet doc", { agentId: a.id, setId: quietSet });
+    await server.db.document.update({ where: { id: quietDoc }, data: { updatedAt: old } });
+    await server.db.documentSet.update({ where: { id: quietSet }, data: { updatedAt: old } });
+    const p = await open(me.cookie, "/d/?tab=active");
+    await p.locator(".live-state.live").waitFor({ timeout: 10_000 });
+
+    // A row's toggle, opened from the keyboard, keeps focus through a live refresh.
+    await p.getByRole("button", { name: "Focus set" }).focus();
+    await p.keyboard.press("Enter");
+    expect(await focusKey(p)).toBe(`row:${s}:toggle`);
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: me.principalId },
+      reviewers: [other.principalId],
+    });
+    const row = p.locator(".w-row", { hasText: "Focus set" });
+    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("In review 0 of 1");
+    expect(await focusKey(p)).toBe(`row:${s}:toggle`);
+    expect(await row.locator(".w-toggle").getAttribute("aria-expanded")).toBe("true");
+
+    // The Gone quiet toggle, pressed from the keyboard, stays focused (it is updated in place).
+    await p.getByRole("button", { name: /^Gone quiet/ }).focus();
+    await p.keyboard.press("Enter");
+    await expect.poll(() => p.locator(".quiet .w-title").allTextContents()).toEqual(["Quiet focus"]);
+    expect(await focusKey(p)).toBe("fold:quiet");
+    await p.keyboard.press("Enter");
+    expect(await p.getByRole("button", { name: /^Gone quiet/ }).getAttribute("aria-expanded")).toBe("false");
+    expect(await focusKey(p)).toBe("fold:quiet");
+
+    // A tab chosen with the arrow keys keeps focus after its data loads.
+    await p.getByRole("tab", { name: /^Active/ }).focus();
+    await p.keyboard.press("ArrowRight");
+    await expect.poll(() => selectedTab(p)).toMatch(/^Projects/);
+    await p.locator(".work-panel .empty, .work-panel .strip").first().waitFor();
+    expect(await focusKey(p)).toBe("tab:projects");
+    await p.keyboard.press("ArrowRight");
+    await expect.poll(() => selectedTab(p)).toMatch(/^Approved/);
+    await p.locator(".work-panel .empty").waitFor();
+    expect(await focusKey(p)).toBe("tab:approved");
+    await p.context().close();
+  }, 90_000);
+
+  it("an ended session sends the page to sign in on its next request", async () => {
+    const me = await person("Sid Session");
+    await doc(me.principalId, "Session doc");
+    const p = await open(me.cookie, "/d/?tab=active");
+    await server.db.webSession.deleteMany({ where: { principalId: me.principalId } });
+    await p.getByRole("tab", { name: /^Approved/ }).click();
+    await expect.poll(() => new URL(p.url()).pathname, { timeout: 10_000 }).toBe("/web/login");
     await p.context().close();
   }, 90_000);
 });

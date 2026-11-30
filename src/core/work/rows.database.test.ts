@@ -232,7 +232,45 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       provider: "jira",
       key: `${project}-1`,
       title: "Lead-to-cash",
+      url: null,
     });
+  });
+
+  it("offers agent and repository filters from the viewer's readable rows only", async () => {
+    const hidden = `wr-hidden-${s}`;
+    await db.agent.create({
+      data: { id: hidden, name: hidden, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId },
+    });
+    try {
+      const filterer = (await db.principal.create({ data: { subject: `wr-filterer-${s}` } })).id;
+      principals.push(filterer);
+      const seen = await createDocument(db, cipher, {
+        ownerId,
+        title: "Seen",
+        markdown: "# Seen\n",
+        agentId: writer,
+        repository: "acme/seen",
+      });
+      await createDocument(db, cipher, {
+        ownerId,
+        title: "Unseen",
+        markdown: "# Unseen\n",
+        agentId: hidden,
+        repository: "acme/unseen",
+      });
+      await grant(seen.id, filterer, "read");
+      const res = await list(filterer, { tab: "active" });
+      expect(res.filters).toEqual({ agents: [{ id: writer, name: writer }], repositories: ["acme/seen"] });
+      expect(res.rows.map((r) => [r.agentId, r.repository])).toEqual([[writer, "acme/seen"]]);
+      expect(JSON.stringify(res)).not.toContain(hidden);
+      // Filtering narrows the rows, never the choices.
+      const none = await list(filterer, { tab: "active", repository: "acme/other" });
+      expect(none.rows).toEqual([]);
+      expect(none.filters.repositories).toEqual(["acme/seen"]);
+    } finally {
+      await db.document.deleteMany({ where: { agentId: hidden } });
+      await db.agent.deleteMany({ where: { id: hidden } });
+    }
   });
 
   it("search matches the keys and titles of a row's set-level and document-level issues", async () => {
