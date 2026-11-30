@@ -332,4 +332,69 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     expect(done.rows.map((r) => r.id)).toEqual([setId]);
     expect(done.rows[0].strip.done).toBe(true);
   });
+
+  describe("the issue documents block (Show on issue)", () => {
+    const setup = async (n: number) => {
+      const owner = (await db.agent.findUniqueOrThrow({ where: { id: writer } })).ownerId ?? "";
+      expect(owner).not.toBe("");
+      const reader = await fresh(`block-reader-${n}`);
+      const setId = await newSet(owner, `Block set ${n}`);
+      const d = await doc(owner, `Block doc ${n}`, setId);
+      await grantRead(d, reader);
+      const workItemId = await item(n, `Block issue ${n}`);
+      await linkSet(workItemId, setId);
+      return { owner, reader, workItemId };
+    };
+    const blockOf = async (principal: string) =>
+      (await getProject(db, principal, { issue: { provider: "jira", key: key(60) } }))?.block;
+
+    it("is null when no block row exists", async () => {
+      const { owner } = await setup(60);
+      expect(await blockOf(owner)).toBeNull();
+    });
+
+    it("state: pending, body, comment, off; and canShow for the agent's owner but not a reader", async () => {
+      const { owner, reader, workItemId } = await setup(61);
+      const at = (p: string) => getProject(db, p, { issue: { provider: "jira", key: key(61) } }).then((x) => x?.block);
+      await db.issueDocumentsBlock.create({ data: { workItemId, agentId: writer } });
+      expect(await at(owner)).toEqual({
+        workItemId,
+        state: "pending",
+        lastWrittenAt: null,
+        lastError: null,
+        canShow: true,
+      });
+      expect((await at(reader))?.canShow).toBe(false);
+
+      const when = new Date("2026-11-29T10:00:00Z");
+      await db.issueDocumentsBlock.update({ where: { workItemId }, data: { lastWrittenAt: when } });
+      expect(await at(owner)).toEqual({
+        workItemId,
+        state: "body",
+        lastWrittenAt: when.toISOString(),
+        lastError: null,
+        canShow: true,
+      });
+
+      await db.issueDocumentsBlock.update({
+        where: { workItemId },
+        data: { mode: "comment", lastError: "tracker_permission_denied 403" },
+      });
+      const comment = await at(owner);
+      expect(comment?.state).toBe("comment");
+      expect(comment?.lastError).toBe("tracker_permission_denied 403");
+
+      await db.issueDocumentsBlock.update({ where: { workItemId }, data: { blockRemovedAt: new Date() } });
+      expect((await at(owner))?.state).toBe("off");
+      expect((await at(reader))?.canShow).toBe(false);
+    });
+
+    it("canShow for a writer on one of the issue's documents who does not own the agent", async () => {
+      const { reader, workItemId } = await setup(62);
+      await db.issueDocumentsBlock.create({ data: { workItemId, agentId: writer, blockRemovedAt: new Date() } });
+      await db.resourceGrant.updateMany({ where: { granteePrincipalId: reader }, data: { level: "write" } });
+      const p = await getProject(db, reader, { issue: { provider: "jira", key: key(62) } });
+      expect(p?.block).toMatchObject({ state: "off", canShow: true });
+    });
+  });
 });

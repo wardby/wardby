@@ -340,6 +340,47 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
+  it("the issue's block state shows on the issue view; Show on issue turns it back on for someone who may", async () => {
+    const owner = await person("Blk Owner");
+    const reader = await person("Blk Reader");
+    const a = await agent(owner.principalId);
+    const epic = await issue(70, "Block epic");
+    const s = await set(owner.principalId, a.id, "Block set");
+    const d = await doc(owner.principalId, "Block doc", { agentId: a.id, setId: s });
+    await grant(d, reader.principalId, "read");
+    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+    await server.db.issueDocumentsBlock.create({
+      data: {
+        workItemId: epic.id,
+        agentId: a.id,
+        blockRemovedAt: new Date(),
+        lastError: "tracker_permission_denied 403",
+      },
+    });
+
+    const r = await open(reader.cookie, `/d/?issue=jira:${projectKey}-70`);
+    await r.locator(".p-block").waitFor();
+    expect(await r.locator(".p-block").textContent()).toBe(
+      "Turned off on the issue · Last error: tracker_permission_denied 403",
+    );
+    expect(await r.getByRole("button", { name: "Show on issue" }).count()).toBe(0);
+    await r.context().close();
+
+    const p = await open(owner.cookie, `/d/?issue=jira:${projectKey}-70`);
+    await p.locator(".p-block").waitFor();
+    expect(await p.locator(".p-block-state").textContent()).toBe("Turned off on the issue");
+    await p.getByRole("button", { name: "Show on issue" }).click();
+    await expect
+      .poll(
+        async () =>
+          (await server.db.issueDocumentsBlock.findUnique({ where: { workItemId: epic.id } }))?.blockRemovedAt,
+      )
+      .toBe(null);
+    await expect.poll(() => p.locator(".p-block-state").textContent()).not.toBe("Turned off on the issue");
+    expect(await p.getByRole("button", { name: "Show on issue" }).count()).toBe(0);
+    await p.context().close();
+  }, 60_000);
+
   it("a child ticket linked only through a document opens a view of that document; the tracker link is http(s) only", async () => {
     const me = await person("Doc Child");
     const a = await agent(me.principalId);

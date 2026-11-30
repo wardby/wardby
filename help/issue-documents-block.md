@@ -46,7 +46,7 @@ Each section ends with "Kept up to date by Wardby. Delete this section to stop i
 
 ## Stop and restart
 
-Delete the section: the block is off for that issue. **Show on issue** turns it back on: a web action (`POST /web/api/work/show-on-issue` with the `workItemId`) open to the owner of the deciding agent and to anyone with write access to one of the issue's documents.
+Delete the section: the block is off for that issue. The issue's page in the work index shows the block's state (shown in the description, kept as a comment, turned off, or waiting to be written) and the last error code, if any. When the block is turned off, its **Show on issue** button turns it back on. The button is there for the owner of the deciding agent and for anyone with write access to one of the issue's documents.
 
 ## When the description cannot be edited
 

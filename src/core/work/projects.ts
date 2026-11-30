@@ -8,6 +8,7 @@
  * cannot read keep their mark and lose their name and link. Nothing here logs.
  */
 import type { PrismaClient } from "#prisma";
+import { showOnIssueAccess } from "./block-access.js";
 import { optionGroup } from "../documents/option-family.js";
 import { isReviewState } from "../documents/review-state.js";
 import { inputsOfSets, rootPaths, walkChains, workHref, type ChainResult, type SetInfo } from "./chains.js";
@@ -26,6 +27,18 @@ export interface ProjectRow {
   updatedAt: Date;
   href: string;
 }
+
+/** The issue documents block as the project view shows it (spec §3). `lastError` is a code and HTTP status only. */
+export interface BlockView {
+  /** The issue the block is on (what Show on issue is called with). */
+  workItemId: string;
+  state: "body" | "comment" | "off" | "pending";
+  lastWrittenAt: string | null;
+  lastError: string | null;
+  canShow: boolean;
+}
+
+export type ProjectView = ProjectDetail & { block: BlockView | null };
 
 export type ProjectDetail = ProjectRow & { sets: WorkRow[]; children: (StripChild & { strip: StripStage[] })[] };
 
@@ -552,7 +565,7 @@ export async function getProject(
   db: PrismaClient,
   principalId: string,
   ref: { issue: { provider: string; key: string } } | { work: string },
-): Promise<ProjectDetail | null> {
+): Promise<ProjectView | null> {
   const { rows } = await loadWork(db, principalId);
   if ("issue" in ref) {
     const item = await db.workItem.findUnique({
@@ -562,12 +575,35 @@ export async function getProject(
     if (!item) return null;
     const focus = { workItemId: item.id, ...item };
     const found = await assemble(db, await membership(db, rows, focus), rows);
-    return found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus));
+    const project = found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus));
+    return project ? { ...project, block: await blockView(db, item.id, principalId) } : null;
   }
   const projects = await allProjects(db, rows);
-  return (
+  const chain =
     projects.find((p) => (!p.issue && p.id === ref.work) || p.strip.stages.some((s) => s.setId === ref.work)) ??
     projects.find((p) => p.sets.some((r) => r.id === ref.work)) ??
-    null
-  );
+    null;
+  return chain ? { ...chain, block: null } : null;
+}
+
+async function blockView(db: PrismaClient, workItemId: string, principalId: string): Promise<BlockView | null> {
+  const row = await db.issueDocumentsBlock.findUnique({
+    where: { workItemId },
+    select: { mode: true, lastWrittenAt: true, lastError: true, blockRemovedAt: true },
+  });
+  if (!row) return null;
+  const state = row.blockRemovedAt
+    ? "off"
+    : row.mode === "comment"
+      ? "comment"
+      : row.lastWrittenAt
+        ? "body"
+        : "pending";
+  return {
+    workItemId,
+    state,
+    lastWrittenAt: row.lastWrittenAt ? row.lastWrittenAt.toISOString() : null,
+    lastError: row.lastError,
+    canShow: (await showOnIssueAccess(db, workItemId, principalId)) === "allowed",
+  };
 }

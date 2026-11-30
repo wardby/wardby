@@ -190,9 +190,10 @@ acceptable.
   watchers ("Issue updated"), so changes within 2 minutes are combined.
 - The section ends "Kept up to date by Wardby. Delete this section to stop
   it." (Jira) or "... Delete this block to stop it." (GitHub). Deleting it
-  turns the block off for that issue; **Show on issue**
-  (`POST /web/api/work/show-on-issue`, for the owner of the deciding agent or
-  anyone with write access to one of the issue's documents) turns it back on.
+  turns the block off for that issue. The issue's page in the work index shows
+  the block's state and the last error code, and for the owner of the deciding
+  agent or anyone with write access to one of the issue's documents it offers a
+  **Show on issue** button that turns the block back on.
 - When the description cannot be edited (permission, closed issue), one
   comment is kept up to date instead, starting "I couldn't edit this issue's
   description, so the list is kept here."

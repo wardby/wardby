@@ -8,7 +8,7 @@
  * Loads carry a generation (a response for an older load is dropped), and redraws keep focus (work-rows.ts).
  */
 import { append, clear, h } from "./dom.js";
-import { ApiError, workErrorMessage, type ProjectDetailView, type WorkApi } from "./work-api.js";
+import { ApiError, workErrorMessage, type BlockView, type ProjectDetailView, type WorkApi } from "./work-api.js";
 import { keepFocus, navClick, renderRows, trackerLink, trackerName, type WorkNav } from "./work-rows.js";
 import { childState, renderStrip, workingMarker } from "./work-strip.js";
 
@@ -19,6 +19,8 @@ export class WorkProject {
   private ref: ProjectRef | null = null;
   private project: ProjectDetailView | null | undefined = undefined;
   private error: string | null = null;
+  private showError: string | null = null;
+  private showing = false;
   private gen = 0;
   private readonly expanded = new Set<string>();
 
@@ -79,6 +81,7 @@ export class WorkProject {
     clear(this.el);
     const p = this.project;
     if (this.error) append(this.el, h("p", { class: "w-error", role: "alert" }, this.error));
+    if (this.showError) append(this.el, h("p", { class: "w-error", role: "alert" }, this.showError));
     if (p === undefined) {
       this.onName(null, null);
       append(this.el, h("p", { class: "muted loading" }, "Loading…"));
@@ -114,6 +117,7 @@ export class WorkProject {
             trackerLink(p.issue),
           )
         : null,
+      p.issue && p.block ? this.blockLine(p.block) : null,
       h(
         "div",
         { class: "p-strip" },
@@ -162,6 +166,49 @@ export class WorkProject {
           }),
         ),
       );
+  }
+
+  /** The block's status line, with Show on issue when a person turned it off and this viewer may turn it on. */
+  private blockLine(block: BlockView): HTMLElement {
+    const text = {
+      body: "Shown in the issue's description",
+      comment: "Kept as a comment on the issue",
+      off: "Turned off on the issue",
+      pending: "Waiting to be written to the issue",
+    }[block.state];
+    return h(
+      "p",
+      { class: "p-block muted", data: { blockState: block.state } },
+      h("span", { class: "p-block-state" }, text),
+      block.lastError ? h("span", { class: "p-block-error" }, ` · Last error: ${block.lastError}`) : null,
+      block.state === "off" && block.canShow
+        ? h(
+            "button",
+            {
+              type: "button",
+              class: "p-block-show",
+              data: { focusKey: "show-on-issue" },
+              onClick: () => void this.showOnIssue(block.workItemId),
+            },
+            "Show on issue",
+          )
+        : null,
+    );
+  }
+
+  private async showOnIssue(workItemId: string): Promise<void> {
+    if (this.showing) return;
+    this.showing = true;
+    this.showError = null;
+    try {
+      await this.api.showOnIssue(workItemId);
+      this.nav.refresh();
+    } catch (err) {
+      this.showError = workErrorMessage(err);
+      this.draw();
+    } finally {
+      this.showing = false;
+    }
   }
 
   /** A stage link on this project's own strip scrolls to its set row; others navigate. */

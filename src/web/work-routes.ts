@@ -11,9 +11,8 @@
  *   fixed codes (context.ts STATUS). Nothing here logs.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { atLeast } from "../core/grants.js";
-import { documentAccess } from "../core/documents/access.js";
 import { principalNames } from "../core/documents/comments.js";
+import { showOnIssueAccess } from "../core/work/block-access.js";
 import { requestBlockWrite } from "../core/work/block-writer.js";
 import { attachIssue, detachIssue, type WorkTarget } from "../core/work/issue-links.js";
 import { parseIssueRef } from "../core/work/issue-refs.js";
@@ -186,19 +185,6 @@ async function detach(deps: WebDeps, m: Member, body: Record<string, unknown>) {
   return { ok: true };
 }
 
-/** The documents on an issue: those linked to it, and those of the sets linked to it. */
-async function issueDocumentIds(deps: WebDeps, workItemId: string): Promise<string[]> {
-  const links = await deps.db.workIssueLink.findMany({
-    where: { workItemId, detachedAt: null },
-    select: { documentId: true, setId: true },
-  });
-  const setIds = links.flatMap((l) => (l.setId ? [l.setId] : []));
-  const inSets = setIds.length
-    ? await deps.db.document.findMany({ where: { setId: { in: setIds } }, select: { id: true } })
-    : [];
-  return [...new Set([...links.flatMap((l) => (l.documentId ? [l.documentId] : [])), ...inSets.map((d) => d.id)])];
-}
-
 /**
  * Show on issue (spec §3, D3): turns the issue documents block back on after a person deleted it, and asks for a
  * write. Allowed to the owner of the agent whose link decides the block, or to someone with write on one of the
@@ -207,25 +193,9 @@ async function issueDocumentIds(deps: WebDeps, workItemId: string): Promise<stri
 async function showOnIssue(deps: WebDeps, m: Member, body: Record<string, unknown>) {
   const workItemId = optionalId(body.workItemId);
   if (!workItemId) throw new Error("invalid_request");
-  const block = await deps.db.issueDocumentsBlock.findUnique({
-    where: { workItemId },
-    select: { agent: { select: { ownerId: true } } },
-  });
-  if (!block) throw new Error("work_not_found");
-  if (block.agent.ownerId !== m.principalId) {
-    let canRead = false;
-    let canWrite = false;
-    for (const id of await issueDocumentIds(deps, workItemId)) {
-      const access = await documentAccess(deps.db, id, m.viewer);
-      if (access === "none") continue;
-      canRead = true;
-      if (atLeast("document", access, "write")) {
-        canWrite = true;
-        break;
-      }
-    }
-    if (!canWrite) throw new Error(canRead ? "document_access_denied" : "work_not_found");
-  }
+  const access = await showOnIssueAccess(deps.db, workItemId, m.principalId);
+  if (access === "no_block" || access === "hidden") throw new Error("work_not_found");
+  if (access === "denied") throw new Error("document_access_denied");
   await deps.db.issueDocumentsBlock.update({ where: { workItemId }, data: { blockRemovedAt: null } });
   await requestBlockWrite(deps.db, workItemId);
   return { ok: true };

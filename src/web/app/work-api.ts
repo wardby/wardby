@@ -111,7 +111,17 @@ export interface ProjectRowView {
   href: string;
 }
 
+/** The issue documents block's state on the issue view; `lastError` is a code and HTTP status only. */
+export interface BlockView {
+  workItemId: string;
+  state: "body" | "comment" | "off" | "pending";
+  lastWrittenAt: string | null;
+  lastError: string | null;
+  canShow: boolean;
+}
+
 export interface ProjectDetailView extends ProjectRowView {
+  block: BlockView | null;
   sets: WorkRowView[];
   children: (ChildView & { strip: StageView[] })[];
 }
@@ -222,6 +232,11 @@ export class WorkApi {
 
   detach(target: { setId: string } | { documentId: string }, workItemId: string): Promise<{ ok: true }> {
     return this.request("POST", `${API}/detach`, { ...target, workItemId });
+  }
+
+  /** Show on issue: turns the issue documents block back on after a person deleted it. */
+  showOnIssue(workItemId: string): Promise<{ ok: true }> {
+    return this.request("POST", `${API}/show-on-issue`, { workItemId });
   }
 
   /** Archive one document (the document API's review action), for Gone quiet's Archive. */

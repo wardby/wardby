@@ -598,3 +598,15 @@ a.c-link:hover .c-title {
 .tracker-link {
   white-space: nowrap;
 }
+.p-block {
+  margin: -0.4rem 0 0.8rem;
+  font-size: 0.85rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  align-items: center;
+}
+.p-block-show {
+  font-size: 0.8rem;
+  padding: 0.15rem 0.5rem;
+}
