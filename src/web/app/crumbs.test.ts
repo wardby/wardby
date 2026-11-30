@@ -101,7 +101,10 @@ describe("the working bar", () => {
     expect(bar({ agentName: "pm-stories", startedAt: at(4), status: "working" })).toBe(
       "pm-stories is working on this set · started 4 min ago",
     );
-    expect(bar({ agentName: "pm-stories", startedAt: at(0), status: "starting" })).toContain("starting");
+    expect(bar({ agentName: "pm-stories", startedAt: at(0), status: "starting" })).toBe("pm-stories starting");
+    expect(bar({ agentName: "pm", startedAt: "not a date", status: "working" })).toBe(
+      "pm is working on this set · started 0 min ago",
+    );
     expect(bar({ agentName: "pm-stories", startedAt: at(9), status: "failed" })).toBe("the last run failed");
     expect(renderWorkingBar(null)).toBeNull();
     expect(workingBarText({ agentName: "a", startedAt: at(0), status: "working" }, NOW)).toContain("started 0 min ago");

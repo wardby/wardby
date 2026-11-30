@@ -1350,15 +1350,16 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         });
         await db.documentVersion.updateMany({ where: { documentId: d.documentId }, data: { runId: r.id } });
       }
+      const extraSets: string[] = [];
       const cleanup = async () => {
-        await db.document.deleteMany({ where: { id: d.documentId } });
+        await db.document.deleteMany({ where: { OR: [{ id: d.documentId }, { setId: { in: extraSets } }] } });
         await db.workIssueLink.deleteMany({ where: { workItemId: item.id } });
-        await db.documentSet.deleteMany({ where: { id: set.id } });
+        await db.documentSet.deleteMany({ where: { id: { in: [set.id, ...extraSets] } } });
         await db.run.deleteMany({ where: { agentId: agent.id } });
         await db.workItem.deleteMany({ where: { scopeKey: key } });
         await db.agent.deleteMany({ where: { id: agent.id } });
       };
-      return { d, key, agentId: agent.id, setId: set.id, itemId: item.id, cleanup };
+      return { d, key, agentId: agent.id, setId: set.id, itemId: item.id, extraSets, cleanup };
     };
     const trail = (p: Page) =>
       p.locator(".topbar .crumbs a").evaluateAll((as) => as.map((a) => [a.textContent, a.getAttribute("href")]));
@@ -1383,7 +1384,47 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       }
     }, 90_000);
 
-    it("a design shows the same trail; the bar goes when the run ends and the page refreshes", async () => {
+    const barCount = (p: Page) => p.locator(".working-bar").count();
+    /** Ends the set's run, publishes a version (the page's live stream refetches), and the bar goes without a reload;
+     *  a new run's version brings it back. */
+    const liveBar = async (
+      x: Awaited<ReturnType<typeof linked>>,
+      p: Page,
+      publish: (runId?: string) => Promise<void>,
+    ) => {
+      expect(await barCount(p)).toBe(1);
+      await server.db.run.updateMany({
+        where: { agentId: x.agentId },
+        data: { status: "succeeded", finishedAt: new Date() },
+      });
+      await publish();
+      await expect.poll(() => barCount(p), { timeout: 15_000 }).toBe(0);
+      const next = await server.db.run.create({ data: { agentId: x.agentId, status: "running", trigger: "manual" } });
+      await publish(next.id);
+      await expect.poll(() => barCount(p), { timeout: 15_000 }).toBe(1);
+    };
+
+    it("the document page's bar follows live events without a reload", async () => {
+      const x = await linked("Story: live", { runStatus: "running" });
+      try {
+        const p = await open(x.d.cookie, x.d.documentId);
+        let n = 1;
+        await liveBar(x, p, async (runId) => {
+          n += 1;
+          await publishVersion(server.db, TEST_CIPHER, {
+            documentId: x.d.documentId,
+            markdown: `# Story: live\n\nedit ${n}\n`,
+            via: "agent",
+            ...(runId ? { runId } : {}),
+          });
+        });
+        await p.context().close();
+      } finally {
+        await x.cleanup();
+      }
+    }, 90_000);
+
+    it("a design shows the same trail, and its bar follows live events without a reload", async () => {
       const x = await linked("Concept B", { kind: "design", runStatus: "running" });
       try {
         const p = await open(x.d.cookie, x.d.documentId);
@@ -1392,15 +1433,18 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           [`${x.key}-1 Lead-to-cash`, `/d/?issue=jira:${x.key}-1`],
           ["Stories", `/d/?issue=jira:${x.key}-1#stage-${x.setId}`],
         ]);
-        expect(await p.locator(".working-bar").count()).toBe(1);
-        // The run ends: a reload shows no bar (a live review/version event refetches the same way).
-        await server.db.run.updateMany({
-          where: { agentId: x.agentId },
-          data: { status: "succeeded", finishedAt: new Date() },
+        let n = 1;
+        await liveBar(x, p, async (runId) => {
+          n += 1;
+          const next = files();
+          next["boards/about.html"] = next["boards/about.html"].replace("</h1>", ` ${n}</h1>`);
+          await publishVersion(server.db, TEST_CIPHER, {
+            documentId: x.d.documentId,
+            files: next,
+            via: "agent",
+            ...(runId ? { runId } : {}),
+          });
         });
-        await p.reload();
-        await p.locator(".topbar .crumbs .title").waitFor({ timeout: 20_000 });
-        expect(await p.locator(".working-bar").count()).toBe(0);
         await p.context().close();
       } finally {
         await x.cleanup();
@@ -1425,21 +1469,31 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         expect(await g.locator(".working-bar").count()).toBe(0);
         await guestCtx.close();
 
-        // An input opened from another set's rail shows that set's trail.
+        // An input opened from another set's rail shows that set's trail (a set the viewer can read, same issue).
         const other = await server.db.documentSet.create({
-          data: {
-            agentId: (await server.db.document.findUniqueOrThrow({ where: { id: x.d.documentId } })).agentId!,
-            ownerId: x.d.principalIds.owner,
-            name: "Elsewhere",
-          },
+          data: { agentId: x.agentId, ownerId: x.d.principalIds.owner, name: "Elsewhere" },
           select: { id: true },
         });
+        x.extraSets.push(other.id);
+        await createDocument(server.db, TEST_CIPHER, {
+          ownerId: x.d.principalIds.owner,
+          title: "Elsewhere doc",
+          markdown: "# E\n",
+          setId: other.id,
+        });
+        await server.db.workIssueLink.create({ data: { workItemId: x.itemId, setId: other.id, source: "person" } });
+        const own = await open(x.d.cookie, x.d.documentId);
+        expect((await trail(own)).map((t) => t[0])).toEqual(["Work", `${x.key}-1 Lead-to-cash`, "Stories"]);
+        await own.context().close();
         const ctx = await browser.newContext({ viewport: { width: 390, height: 800 } });
         await ctx.addCookies([x.d.cookie]);
         const p = await ctx.newPage();
         await p.goto(`${server.origin}/d/${x.d.documentId}?set=${other.id}`);
         await p.locator(".topbar .crumbs .title").waitFor({ timeout: 20_000 });
-        await server.db.documentSet.delete({ where: { id: other.id } });
+        await expect
+          .poll(async () => (await trail(p)).map((t) => t[0]), { timeout: 15_000 })
+          .toEqual(["Work", `${x.key}-1 Lead-to-cash`, "Elsewhere"]);
+        expect((await trail(p))[2][1]).toBe(`/d/?issue=jira:${x.key}-1#stage-${other.id}`);
         // Phone: the project folds behind "…"; the button expands it.
         const fold = p.locator(".crumb-fold");
         expect(await fold.isVisible()).toBe(true);

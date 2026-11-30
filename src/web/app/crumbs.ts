@@ -69,7 +69,8 @@ export function renderCrumbs(
 export function workingBarText(mark: WorkingBarMark, now: number = Date.now()): string {
   if (mark.status === "failed") return "the last run failed";
   if (mark.status === "starting") return `${mark.agentName} starting`;
-  const minutes = Math.max(0, Math.floor((now - Date.parse(mark.startedAt)) / 60_000));
+  const elapsed = Math.floor((now - Date.parse(mark.startedAt)) / 60_000);
+  const minutes = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
   return `${mark.agentName} is working on this set · started ${minutes} min ago`;
 }
 

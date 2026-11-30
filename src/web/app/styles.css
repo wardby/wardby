@@ -1700,12 +1700,10 @@ button.bubble .icon {
   color: var(--text);
   text-decoration: underline;
 }
-.crumbs .crumb {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.crumb-fold,
 .crumb-fold-sep {
+  display: none;
+}
+.crumb-fold {
   display: none;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -1716,9 +1714,11 @@ button.bubble .icon {
   cursor: pointer;
 }
 @media (max-width: 639px) {
-  .crumb-fold,
-  .crumb-fold-sep {
+  .crumb-fold {
     display: inline-block;
+  }
+  .crumb-fold-sep {
+    display: inline;
   }
   .crumbs:not(.crumbs-open) .crumb-mid,
   .crumbs:not(.crumbs-open) .crumb-mid + .crumb-sep {
