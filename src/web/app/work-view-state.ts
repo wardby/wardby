@@ -1,11 +1,13 @@
 /**
- * Where the viewer was on the work index, kept in this browser tab (sessionStorage) so coming back to `/d/` (the
- * "Work" crumb, a bare link, Back) puts them where they were: the tab, search and filters, the rows they opened, the
- * folds (Gone quiet, Done) and the scroll position. sessionStorage is per browser tab and a fresh tab starts clean.
- * Every read and write is guarded: without storage the page works and simply does not remember.
+ * Where the viewer was on the work page, kept in this browser tab (sessionStorage: per browser tab, survives
+ * navigation, a fresh tab starts clean). Every read and write is guarded: without storage the page works and simply
+ * does not remember.
  *
- * An address that names a tab, search or filter wins over what was saved (a shared link shows what it names); the
- * same address as the saved one (Back to it) still gets the rows and scroll back.
+ * - The saved view (VIEW_KEY): the index's tab, search and filters, so a bare `/d/` (the "Work" crumb, a link) opens
+ *   where the viewer was. An address that names a tab, search or filter wins (a shared link shows what it names).
+ * - The page map (PAGES_KEY): per page (each index tab, each issue or work view), its open rows, open folds (Gone
+ *   quiet, Done) and scroll, restored on every arrival at that page. Least recently written first out, at most
+ *   MAX_PAGES pages.
  */
 import type { Tab, WorkQuery } from "./work-api.js";
 
@@ -31,9 +33,6 @@ export function indexHref(tab: Tab, query: WorkQuery = NO_QUERY): string {
 export interface SavedView {
   tab: Tab;
   query: WorkQuery;
-  expanded: string[];
-  folds: { quiet: boolean; done: boolean };
-  scrollY: number;
 }
 
 const isString = (v: unknown): v is string => typeof v === "string";
@@ -44,15 +43,9 @@ function parse(raw: string): SavedView | null {
   const q = v.query;
   if (!TAB_IDS.includes(v.tab as Tab)) return null;
   if (!q || !isString(q.q) || !isString(q.agent) || !isString(q.repo)) return null;
-  if (!Array.isArray(v.expanded) || !v.expanded.every(isString)) return null;
-  if (!v.folds || typeof v.folds.quiet !== "boolean" || typeof v.folds.done !== "boolean") return null;
-  if (typeof v.scrollY !== "number" || !Number.isFinite(v.scrollY)) return null;
   return {
     tab: v.tab as Tab,
     query: { q: q.q.slice(0, 200), agent: q.agent.slice(0, 64), repo: q.repo.slice(0, 200) },
-    expanded: v.expanded.slice(0, MAX_EXPANDED),
-    folds: { quiet: v.folds.quiet, done: v.folds.done },
-    scrollY: Math.max(0, v.scrollY),
   };
 }
 
@@ -69,7 +62,7 @@ export function readSaved(storage: () => Storage = () => sessionStorage): SavedV
 /** Saves the view; storage that is full, blocked or missing is ignored. */
 export function writeSaved(storage: () => Storage, view: SavedView): void {
   try {
-    storage().setItem(VIEW_KEY, JSON.stringify({ ...view, expanded: view.expanded.slice(0, MAX_EXPANDED) }));
+    storage().setItem(VIEW_KEY, JSON.stringify({ tab: view.tab, query: view.query }));
   } catch {
     /* no storage: nothing is remembered */
   }
@@ -98,4 +91,81 @@ export function restorePlan(search: string, saved: SavedView | null): { href: st
 export function keepExisting(expanded: readonly string[], rowIds: readonly string[]): string[] {
   const there = new Set(rowIds);
   return expanded.filter((id) => there.has(id));
+}
+
+// ---- the page map ---------------------------------------------------------------
+
+export const PAGES_KEY = "wardby.work.pages";
+/** At most this many pages are remembered; the least recently written goes first. */
+export const MAX_PAGES = 50;
+
+/** One page's place: its open rows, open folds and scroll. */
+export interface PageState {
+  expanded: string[];
+  folds: { quiet: boolean; done: boolean };
+  scrollY: number;
+}
+
+/** The page a route shows: `index:<tab>`, `issue:<provider>:<key>` or `work:<setId>`. */
+export function pageKey(
+  page: { kind: "index"; tab: Tab } | { kind: "project"; ref: { issue: string } | { work: string } },
+): string {
+  if (page.kind === "index") return `index:${page.tab}`;
+  return "issue" in page.ref ? `issue:${page.ref.issue}` : `work:${page.ref.work}`;
+}
+
+function parsePage(v: unknown): PageState | null {
+  const p = v as Partial<PageState> | null;
+  if (!p || typeof p !== "object") return null;
+  if (!Array.isArray(p.expanded) || !p.expanded.every(isString)) return null;
+  if (!p.folds || typeof p.folds.quiet !== "boolean" || typeof p.folds.done !== "boolean") return null;
+  if (typeof p.scrollY !== "number" || !Number.isFinite(p.scrollY)) return null;
+  return {
+    expanded: p.expanded.slice(0, MAX_EXPANDED),
+    folds: { quiet: p.folds.quiet, done: p.folds.done },
+    scrollY: Math.max(0, p.scrollY),
+  };
+}
+
+/** The stored map, most recently written last; anything malformed reads as empty. */
+function readPages(storage: () => Storage): [string, unknown][] {
+  const raw = storage().getItem(PAGES_KEY);
+  if (!raw) return [];
+  const list = JSON.parse(raw) as unknown;
+  if (!Array.isArray(list)) return [];
+  return list.filter((e): e is [string, unknown] => Array.isArray(e) && e.length === 2 && typeof e[0] === "string");
+}
+
+/** One page's remembered place, or null (none, malformed, or no storage). */
+export function readPage(storage: () => Storage, key: string): PageState | null {
+  try {
+    const found = readPages(storage).find(([k]) => k === key);
+    return found ? parsePage(found[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers one page's place, as the most recent; the oldest beyond MAX_PAGES are dropped. */
+export function writePage(storage: () => Storage, key: string, state: PageState): void {
+  try {
+    let list: [string, unknown][] = [];
+    try {
+      list = readPages(storage);
+    } catch {
+      list = [];
+    }
+    const next = [
+      ...list.filter(([k]) => k !== key),
+      [key, { ...state, expanded: state.expanded.slice(0, MAX_EXPANDED) }] as [string, unknown],
+    ].slice(-MAX_PAGES);
+    storage().setItem(PAGES_KEY, JSON.stringify(next));
+  } catch {
+    /* no storage: nothing is remembered */
+  }
+}
+
+/** The page's place with only the rows still among `rowIds`. */
+export function prunePage(state: PageState, rowIds: readonly string[]): PageState {
+  return { ...state, expanded: keepExisting(state.expanded, rowIds) };
 }

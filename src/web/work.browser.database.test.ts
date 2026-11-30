@@ -725,8 +725,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect
         .poll(() => p.locator(`[data-focus-key="row:${target}:toggle"]`).getAttribute("aria-expanded"))
         .toBe("true");
-      await expect.poll(() => p.evaluate<number>("window.scrollY")).toBeGreaterThan(scrolled - 60);
-      expect(await p.evaluate<number>("window.scrollY")).toBeLessThan(scrolled + 60);
+      await expect.poll(async () => Math.abs((await p.evaluate<number>("window.scrollY")) - scrolled)).toBeLessThan(60);
     };
 
     // Open a document, then its "Work" crumb (a bare /d/).
@@ -790,9 +789,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await context.addCookies([me.cookie]);
     const p = await context.newPage();
     const scrollY = () => p.evaluate<number>("window.scrollY");
+    // Waits until the scroll is within 60 px of `want` (it is put back after the view draws).
     const near = async (want: number) => {
-      await expect.poll(scrollY).toBeGreaterThan(want - 60);
-      expect(await scrollY()).toBeLessThan(want + 60);
+      await expect.poll(async () => Math.abs((await scrollY()) - want)).toBeLessThan(60);
     };
     await p.goto(`${server.origin}/d/?tab=active`);
     await expect.poll(() => rowTitles(p).then((t) => t.length)).toBe(14);
@@ -816,6 +815,85 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.goForward();
     await p.locator(".project-view").waitFor();
     await near(issueY);
+    await context.close();
+  }, 120_000);
+
+  it("each tab remembers its own open rows: a row open on Waiting for me is not open on Active, and is again on return", async () => {
+    const asker = await person("Tom Tabasker");
+    const me = await person("Tia Tabber");
+    const a = await agent(asker.principalId);
+    const shared = await set(asker.principalId, a.id, "On both tabs");
+    const d = await doc(asker.principalId, "Both doc", { agentId: a.id, setId: shared });
+    await grant(d, me.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: asker.principalId },
+      reviewers: [me.principalId],
+    });
+    const p = await open(me.cookie, "/d/?tab=waiting");
+    const toggle = () => p.locator(`[data-focus-key="row:${shared}:toggle"]`);
+    await toggle().click();
+    expect(await toggle().getAttribute("aria-expanded")).toBe("true");
+    // The same row on Active is that tab's own: closed.
+    await p.getByRole("tab", { name: /^Active/ }).click();
+    await expect.poll(() => selectedTab(p)).toMatch(/^Active/);
+    await expect.poll(() => toggle().count()).toBe(1);
+    expect(await toggle().getAttribute("aria-expanded")).toBe("false");
+    // Back on Waiting for me (and after a reload of another tab): open again.
+    await p.getByRole("tab", { name: /^Waiting for me/ }).click();
+    await expect.poll(() => toggle().getAttribute("aria-expanded")).toBe("true");
+    await p.goto(`${server.origin}/d/?tab=active`);
+    await p.locator(".work-page").waitFor({ timeout: 20_000 });
+    await p.getByRole("tab", { name: /^Waiting for me/ }).click();
+    await expect.poll(() => toggle().count()).toBe(1);
+    await expect.poll(() => toggle().getAttribute("aria-expanded")).toBe("true");
+    await p.context().close();
+  }, 90_000);
+
+  it("the issue view remembers its open rows and scroll: Back from a document, and through the Projects row", async () => {
+    const me = await person("Iris Issueviewer");
+    const a = await agent(me.principalId);
+    const epic = await issue(88, "Remembered project");
+    let target = "";
+    let targetDoc = "";
+    for (let i = 0; i < 12; i++) {
+      const s = await set(me.principalId, a.id, `Remember ${String(i).padStart(2, "0")}`);
+      const d = await doc(me.principalId, `Remember doc ${i}`, { agentId: a.id, setId: s });
+      await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+      if (i === 6) {
+        target = s;
+        targetDoc = d;
+      }
+    }
+    const context = await browser.newContext({ viewport: { width: 1000, height: 420 } });
+    await context.addCookies([me.cookie]);
+    const p = await context.newPage();
+    const scrollY = () => p.evaluate<number>("window.scrollY");
+    const toggle = () => p.locator(`[data-focus-key="row:${target}:toggle"]`);
+    await p.goto(`${server.origin}/d/?issue=jira:${projectKey}-88`);
+    await expect.poll(() => p.locator(".project-view .w-row").count()).toBe(12);
+    await toggle().click();
+    expect(await toggle().getAttribute("aria-expanded")).toBe("true");
+    await p.evaluate("window.scrollTo(0, 200)");
+    await p.waitForTimeout(500);
+    const y = await scrollY();
+    expect(y).toBeGreaterThan(100);
+
+    // Open one of its documents, then Back.
+    await p.goto(`${server.origin}/d/${targetDoc}`);
+    await p.goBack();
+    await p.locator(".project-view").waitFor({ timeout: 20_000 });
+    await expect.poll(() => toggle().getAttribute("aria-expanded")).toBe("true");
+    await expect.poll(async () => Math.abs((await scrollY()) - y)).toBeLessThan(60);
+
+    // Leave through the Work crumb and come back through the Projects row.
+    await p.locator("header .crumbs a", { hasText: "Work" }).click();
+    await p.locator(".work-index").waitFor();
+    await p.getByRole("tab", { name: /^Projects/ }).click();
+    await p.locator(".work-panel .p-name", { hasText: "Remembered project" }).click();
+    await p.locator(".project-view").waitFor();
+    await expect.poll(() => p.locator(".project-view .w-row").count()).toBe(12);
+    await expect.poll(() => toggle().getAttribute("aria-expanded")).toBe("true");
     await context.close();
   }, 120_000);
 });

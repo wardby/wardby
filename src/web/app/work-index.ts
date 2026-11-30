@@ -20,7 +20,7 @@ import {
   type WorkQuery,
   type WorkRowView,
 } from "./work-api.js";
-import { indexHref, keepExisting, NO_QUERY, type SavedView } from "./work-view-state.js";
+import { indexHref, keepExisting, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
 import {
   keepFocus,
   renderProjectRow,
@@ -145,6 +145,8 @@ export class WorkIndex {
     private readonly nav: WorkNav,
     /** Told the Waiting for me count each time counts load (the page's icon carries a dot while it is above 0). */
     private readonly onWaiting: (waiting: number) => void = () => undefined,
+    /** A page's remembered open rows, folds and scroll (work-view-state.ts readPage), or null. */
+    private readonly readPage: (key: string) => PageState | null = () => null,
   ) {
     this.searchInput = h("input", {
       type: "search",
@@ -316,6 +318,8 @@ export class WorkIndex {
     }
     const switched = tab !== this.tab;
     this.tab = tab;
+    // Every arrival at a tab puts back that tab's own open rows and folds.
+    this.applyPage();
     // A tab never seen shows Loading…; a tab seen before shows what it had while it refetches (another tab's data
     // is not kept live: only the visible tab follows live changes).
     if (!this.hasData(tab) || switched) {
@@ -401,26 +405,32 @@ export class WorkIndex {
       );
   }, PROJECT_COUNT_MS);
 
-  /** The view to remember (work-view-state.ts): tab, narrowing, open rows and folds; the page adds the scroll. */
-  snapshot(): Omit<SavedView, "scrollY"> {
-    return {
-      tab: this.tab,
-      query: this.query,
-      expanded: [...this.expanded],
-      folds: { quiet: this.quiet.open, done: this.doneFold.open },
-    };
+  /** The saved view (work-view-state.ts): the tab and its narrowing. */
+  snapshot(): SavedView {
+    return { tab: this.tab, query: this.query };
+  }
+
+  /** The page key of the visible tab (`index:<tab>`), for its open rows, folds and scroll. */
+  get pageKey(): string {
+    return pageKey({ kind: "index", tab: this.tab });
+  }
+
+  /** The visible tab's open rows and folds; the page adds the scroll. */
+  pageState(): Omit<PageState, "scrollY"> {
+    return { expanded: [...this.expanded], folds: { quiet: this.quiet.open, done: this.doneFold.open } };
   }
 
   /**
-   * Puts back a remembered view's open rows and folds (the page has already put its tab and narrowing in the
-   * address). Rows no longer on the tab are dropped once it has loaded.
+   * Arriving at a tab: its own remembered open rows and folds (nothing open when it has none). Rows no longer on the
+   * tab are dropped once it has loaded.
    */
-  restore(view: Pick<SavedView, "expanded" | "folds">): void {
+  private applyPage(): void {
+    const page = this.readPage(this.pageKey);
     this.expanded.clear();
-    for (const id of view.expanded) this.expanded.add(id);
-    this.quiet.open = view.folds.quiet;
-    this.doneFold.open = view.folds.done;
-    this.pruneExpanded = true;
+    for (const id of page?.expanded ?? []) this.expanded.add(id);
+    this.quiet.open = page?.folds.quiet ?? false;
+    this.doneFold.open = page?.folds.done ?? false;
+    this.pruneExpanded = page !== null;
   }
 
   /** The ids of the rows the visible tab shows now (null while it has none loaded, or on Projects). */

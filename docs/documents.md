@@ -153,11 +153,12 @@ choose. **Archive** on Active and Gone quiet rows, for the owner of all of the
 row's documents, asks in the row before archiving them; they are unarchived from
 each document's page.
 
-The index remembers its tab, search, filters, open rows and scroll position
-for the browser tab (session storage), so the **Work** crumb and **Back** return
-to them; an address that names a tab or search wins. Clearing the search box
-re-runs the list. The page's icon shows a gold dot while something waits for
-the viewer.
+The index remembers its tab, search and filters for the browser tab (session
+storage), so the **Work** crumb and **Back** return to them; an address that
+names a tab or search wins. Each tab and each project view remembers its own
+open rows, folded sections and scroll position (the 50 most recent pages).
+Clearing the search box re-runs the list. The page's icon shows a gold dot
+while something waits for the viewer.
 
 **How work gets an issue.** A document or set has at most one live issue
 (a document in a set may also have its own). It attaches by:

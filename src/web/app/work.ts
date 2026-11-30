@@ -12,7 +12,7 @@ import { coalesce, HiddenStopper, LiveConnection, type LiveState } from "./live.
 import { workFaviconHref } from "../favicon.js";
 import { readWorkBootstrap, WorkApi, type WorkBootstrap, type WorkQuery } from "./work-api.js";
 import { isTab, WorkIndex } from "./work-index.js";
-import { readSaved, restorePlan, writeSaved } from "./work-view-state.js";
+import { readPage, readSaved, restorePlan, writePage, writeSaved, type PageState } from "./work-view-state.js";
 import { WorkProject, type ProjectRef } from "./work-project.js";
 import { navClick, type WorkNav } from "./work-rows.js";
 import { tickWorking } from "./work-strip.js";
@@ -86,8 +86,9 @@ function main(): void {
   let route = routeOf(location);
   const nav: WorkNav = {
     go: (href) => {
-      // The entry being left keeps where it was scrolled to, for Back.
+      // The entry and page being left keep where they were, for Back and the next arrival.
       markEntry();
+      save();
       history.pushState(null, "", href);
       void show();
     },
@@ -111,11 +112,18 @@ function main(): void {
     const href = workFaviconHref(route.kind === "index" ? waiting : null);
     if (el && el.getAttribute("href") !== href) el.setAttribute("href", href);
   };
-  const index = new WorkIndex(api, nav, (waiting) => setIcon(waiting));
-  const project = new WorkProject(api, nav, (crumb, name) => {
-    drawCrumbs(crumb);
-    if (route.kind === "project") document.title = `${name ?? "Project"} · Wardby`;
-  });
+  // Each page (an index tab, an issue or work view) remembers its own open rows, folds and scroll in this browser tab.
+  const pageOf = (key: string) => readPage(() => sessionStorage, key);
+  const index = new WorkIndex(api, nav, (waiting) => setIcon(waiting), pageOf);
+  const project = new WorkProject(
+    api,
+    nav,
+    (crumb, name) => {
+      drawCrumbs(crumb);
+      if (route.kind === "project") document.title = `${name ?? "Project"} · Wardby`;
+    },
+    pageOf,
+  );
 
   // The server's first frame, so the first paint needs no request.
   const initial = boot.initial;
@@ -136,18 +144,27 @@ function main(): void {
     /* not supported: the browser restores what it can */
   }
   const storage = () => sessionStorage;
-  /** A remembered scroll position waiting for the rows; saving waits for it too, so a short page saves no 0. */
-  let pendingScroll: number | null = null;
+  /** While a view is arriving (drawing, then its scroll put back), nothing is recorded: the place is not settled. */
+  let arriving = false;
+  /** The visible page's key and its open rows and folds. */
+  const currentPage = (): { key: string; state: Omit<PageState, "scrollY"> } | null => {
+    if (route.kind === "index") return { key: index.pageKey, state: index.pageState() };
+    const key = project.pageKey;
+    return key ? { key, state: project.pageState() } : null;
+  };
+  /** Records the index's tab and narrowing, and the visible page's open rows, folds and scroll. */
   const save = () => {
-    if (route.kind !== "index" || pendingScroll !== null) return;
-    writeSaved(storage, { ...index.snapshot(), scrollY: Math.round(window.scrollY) });
+    if (arriving) return;
+    if (route.kind === "index") writeSaved(storage, index.snapshot());
+    const page = currentPage();
+    if (page) writePage(storage, page.key, { ...page.state, scrollY: Math.round(window.scrollY) });
   };
   /**
    * Each history entry of the page (an index tab, an issue view) keeps its own scroll position in its state, so Back
    * and Forward inside the page land where that entry was.
    */
   function markEntry(): void {
-    if (pendingScroll !== null) return;
+    if (arriving) return;
     try {
       const state: unknown = history.state;
       const base = state && typeof state === "object" ? (state as Record<string, unknown>) : {};
@@ -161,19 +178,17 @@ function main(): void {
     const y = state && typeof state === "object" ? (state as { workScroll?: unknown }).workScroll : undefined;
     return typeof y === "number" && Number.isFinite(y) ? y : null;
   };
-  /** After a view has drawn: put back the scroll waiting for it, then record where things are. */
-  const settleScroll = () => {
-    const y = pendingScroll;
-    if (y === null) {
+  /** After a view has drawn: put back the scroll (`y`, when there is one), then record where things are. */
+  const settleScroll = (y: number | null) => {
+    const done = () => {
+      arriving = false;
       markEntry();
       save();
-      return;
-    }
+    };
+    if (y === null) return done();
     requestAnimationFrame(() => {
       window.scrollTo(0, y);
-      pendingScroll = null;
-      markEntry();
-      save();
+      done();
     });
   };
   let scrollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -181,7 +196,7 @@ function main(): void {
     "scroll",
     () => {
       if (scrollTimer !== undefined) return;
-      // Recorded only into the entry it was scrolled on: Back or Forward meanwhile drops it.
+      // Recorded only into the entry and page it was scrolled on: Back or Forward meanwhile drops it.
       const href = location.href;
       scrollTimer = setTimeout(() => {
         scrollTimer = undefined;
@@ -194,24 +209,22 @@ function main(): void {
   );
   // Row toggles, folds and the rows' own actions change what is open: saved after their handlers ran.
   index.el.addEventListener("click", () => setTimeout(save, 0));
+  project.el.addEventListener("click", () => setTimeout(save, 0));
   /**
-   * Arriving at the index: a bare /d/ (a load, the crumb) takes the saved view, shown in the address; the same
-   * address takes its place back. Back or Forward to a bare /d/ entry of this page keeps that entry's own default (the
-   * view is still in memory), so history moves stay where the address says.
+   * Arriving at a bare /d/ (a load, the crumb): the saved tab and narrowing, shown in the address. Back or Forward to
+   * a bare /d/ entry of this page keeps that entry's own default, so history moves stay where the address says.
    */
   const restore = (fromHistory: boolean) => {
     const plan = restorePlan(location.search, readSaved(storage));
-    if (!plan || (fromHistory && plan.href !== null)) return;
-    if (plan.href) history.replaceState(history.state, "", plan.href);
-    index.restore(plan.view);
-    pendingScroll = plan.view.scrollY;
+    if (!plan || plan.href === null || fromHistory) return;
+    history.replaceState(history.state, "", plan.href);
   };
 
   async function show(fromHistory = false): Promise<void> {
-    // Back or Forward to an entry that recorded its scroll: that position, over any remembered view's.
+    // Back or Forward to an entry that recorded its scroll: that position, over the page's remembered one.
     const fromEntry = fromHistory ? entryScroll() : null;
+    arriving = true;
     if (routeOf(location).kind === "index") restore(fromHistory);
-    if (fromEntry !== null) pendingScroll = fromEntry;
     route = routeOf(location);
     drawCrumbs(null);
     setIcon(index.waiting);
@@ -223,12 +236,14 @@ function main(): void {
       } else {
         mount(project.el);
         await project.show(route.ref);
-        if (pendingScroll === null) project.scrollToHash();
       }
-      settleScroll();
+      const page = currentPage();
+      const y = fromEntry ?? (page ? (pageOf(page.key)?.scrollY ?? null) : null);
+      if (y === null && route.kind === "project") project.scrollToHash();
+      settleScroll(y);
     } catch {
       /* the views show their own errors; an ended session has already gone to sign in */
-      pendingScroll = null;
+      arriving = false;
     }
   }
   window.addEventListener("popstate", () => {

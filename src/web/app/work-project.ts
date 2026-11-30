@@ -20,6 +20,7 @@ import {
   type WorkNav,
 } from "./work-rows.js";
 import { childState, renderStrip, workingMarker } from "./work-strip.js";
+import { keepExisting, pageKey, type PageState } from "./work-view-state.js";
 
 export type ProjectRef = { issue: string } | { work: string };
 
@@ -41,7 +42,22 @@ export class WorkProject {
     private readonly nav: WorkNav,
     /** The project's crumb ("PROJ-1 Lead-to-cash") and name, for the top bar and the tab title (null while unknown). */
     private readonly onName: (crumb: string | null, name: string | null) => void,
+    /** A page's remembered open rows, folds and scroll (work-view-state.ts readPage), or null. */
+    private readonly readPage: (key: string) => PageState | null = () => null,
   ) {}
+
+  /** Drop remembered open rows no longer among the sets, once the view has loaded after an arrival. */
+  private pruneExpanded = false;
+
+  /** The page key of the view shown (`issue:<ref>` or `work:<setId>`), or null before one is. */
+  get pageKey(): string | null {
+    return this.ref ? pageKey({ kind: "project", ref: this.ref }) : null;
+  }
+
+  /** The view's open rows; the page adds the scroll. */
+  pageState(): Omit<PageState, "scrollY"> {
+    return { expanded: [...this.expanded], folds: { quiet: false, done: false } };
+  }
 
   seed(ref: ProjectRef, project: ProjectDetailView | null): void {
     this.ref = ref;
@@ -50,12 +66,25 @@ export class WorkProject {
 
   async show(ref: ProjectRef): Promise<void> {
     const same = this.ref && JSON.stringify(this.ref) === JSON.stringify(ref);
+    this.ref = ref;
+    // Every arrival puts back this view's own open rows (nothing open when it has none).
+    const page = this.readPage(pageKey({ kind: "project", ref }));
+    this.expanded.clear();
+    for (const id of page?.expanded ?? []) this.expanded.add(id);
+    this.pruneExpanded = page !== null;
     if (!same) {
-      this.ref = ref;
       this.project = undefined;
-      this.expanded.clear();
       this.draw();
       await this.load();
+    }
+    if (this.pruneExpanded && this.project) {
+      this.pruneExpanded = false;
+      const keep = keepExisting(
+        [...this.expanded],
+        this.project.sets.map((r) => r.id),
+      );
+      this.expanded.clear();
+      for (const id of keep) this.expanded.add(id);
     }
     this.draw();
   }

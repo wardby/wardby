@@ -50,7 +50,7 @@ The tabs come in two groups: **Documents** (Waiting for me, Active, Approved) an
 
 Filter by issue, agent or repository, or search. A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. Clearing the search box shows everything again without pressing **Search**. You only ever see rows for documents you can read.
 
-The index remembers your tab, search, filters and place while the browser tab is open: the **Work** crumb or **Back** returns you there. A link that names a tab or search shows what it names.
+The index remembers your tab, search and filters while the browser tab is open: the **Work** crumb or **Back** returns you there. A link that names a tab or search shows what it names. Each list (every tab) and each project view also remembers its own open rows, folded sections and scroll position, so it looks as you left it whenever you come back to it.
 
 While something is waiting for you, the page's browser-tab icon carries a gold dot.
 
