@@ -292,6 +292,30 @@ describe("replaceGithubSection", () => {
   it("refuses a block that carries a marker itself", () => {
     expect(replaceGithubSection("x", `a\n${GITHUB_END}\nb`, false)).toEqual({ refused: true });
   });
+
+  it("trims trailing blank lines in linear time (65k newlines, then text)", () => {
+    const body = `${"\n".repeat(65_001)}x`;
+    const started = performance.now();
+    const out = replaceGithubSection(body, block, false);
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(out).toEqual({ body: `${body}\n\n${section(block)}` });
+  });
+
+  it("trims a long run of trailing blank lines in linear time", () => {
+    const body = `Steps \t${"\r\n \t".repeat(65_000)}`;
+    const started = performance.now();
+    const out = replaceGithubSection(body, block, false);
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(out).toEqual({ body: `Steps \t\n\n${section(block)}` });
+  });
+
+  it.each([
+    ["a lone CR before the blank lines", "a\r\r\n\n", "a\r"],
+    ["CRLF blank lines with tabs", "a\t\r\n\t\r\n", "a\t"],
+    ["no newline at all", "  a  ", "  a  "],
+  ])("keeps the last non-blank line byte for byte: %s", (_label, body, kept) => {
+    expect(replaceGithubSection(body, block, false)).toEqual({ body: `${kept}\n\n${section(block)}` });
+  });
 });
 
 describe("blockAdf", () => {

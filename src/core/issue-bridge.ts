@@ -19,6 +19,7 @@ import {
 } from "../providers/issue-tracker/types.js";
 import { normalizeGitHubRepository } from "../coding/protocol.js";
 import { logger } from "./logger.js";
+import { requestBlockWriteForIssue } from "./work/block-writer.js";
 import { dedupeKeys, emitWorkflowEvent } from "./workflow-events.js";
 
 const log = logger.child({ module: "issue-bridge" });
@@ -133,7 +134,18 @@ async function recordPairs(
 ): Promise<PairState[]> {
   const states: PairState[] = [];
   for (const pr of prs) states.push(await ensurePair(db, issue, pr));
+  // A newly recorded pull request changes the issue's documents block (and its parent's). Never fails the bridge.
+  if (states.includes("created")) await queueIssueBlock(db, issue);
   return states;
+}
+
+/**
+ * Asks for the issue's documents block to be rewritten (work index spec §3). Never throws (requestBlockWriteForIssue
+ * catches and logs the keys and a code), so the bridge never fails over it. The bridge's narrow db is the server's
+ * full client in every caller.
+ */
+async function queueIssueBlock(db: object, issue: RecordedIssue): Promise<void> {
+  await requestBlockWriteForIssue(db as PrismaClient, issue);
 }
 
 /**
@@ -389,7 +401,11 @@ export async function handlePullRequestClosed(
     } catch (err) {
       log.warn({ err, issueKey: row.issueKey, ...where }, "could not bridge the closed pull request to the issue");
     } finally {
-      if (claimedRow) await emitClosed(movedTo);
+      if (claimedRow) {
+        await emitClosed(movedTo);
+        // The pair is merged or closed now: the issue's documents block (and its parent's) shows it.
+        await queueIssueBlock(db, { provider: row.issueProvider, key: row.issueKey });
+      }
     }
   }
 }

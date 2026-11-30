@@ -20,6 +20,7 @@ import {
 import { ReviewHostError, type CodeReviewHost } from "../../providers/review-host/types.js";
 import { documentSecretValues } from "../documents/redact.js";
 import type { Cipher } from "../documents/review.js";
+import { startInterval, type IntervalHandle } from "../interval.js";
 import { logger } from "../logger.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { blockAdf, blockHash, blockMarkdown, replaceAdfTail, stripLine, type BlockModel } from "./block-render.js";
@@ -37,7 +38,7 @@ export const BLOCK_CLAIM_MS = 2 * 60 * 1000;
  * call is in flight (tracker and host calls time out well before this).
  */
 export const BLOCK_POST_CLAIM_MS = 10 * 60 * 1000;
-/** How often the scheduler leader drains (serve.ts). */
+/** How often the scheduler leader drains (`startBlockDrainLoop`). */
 export const BLOCK_DRAIN_INTERVAL_MS = 30 * 1000;
 const BACKOFF_BASE_MS = 5 * 1000;
 const BACKOFF_MAX_MS = 10 * 60 * 1000;
@@ -162,6 +163,29 @@ export async function requestBlockWrite(db: PrismaClient, workItemId: string, no
     }
   } catch (err) {
     log.warn({ workItemId, code: errorCode(err) }, "issue documents block not queued");
+  }
+}
+
+/**
+ * A change to an issue known by its tracker identity (a pull request recorded, merged or closed against it) asks for
+ * its block (and its parent's), when Wardby has a WorkItem for it. Never throws: logged by key and code only.
+ */
+export async function requestBlockWriteForIssue(
+  db: PrismaClient,
+  issue: { provider: string; key: string },
+  now: Date = new Date(),
+): Promise<void> {
+  try {
+    const item = await db.workItem.findUnique({
+      where: { provider_key: { provider: issue.provider, key: issue.key } },
+      select: { id: true },
+    });
+    if (item) await requestBlockWrite(db, item.id, now);
+  } catch (err) {
+    log.warn(
+      { issueProvider: issue.provider, issueKey: issue.key, code: errorCode(err) },
+      "issue documents block not queued",
+    );
   }
 }
 
@@ -602,4 +626,29 @@ export async function drainIssueDocumentBlocks(deps: BlockDrainDeps): Promise<nu
     }
   }
   return handled;
+}
+
+/** The interval abandons a drain still running this long after it started (the budget, plus one row's write). */
+const BLOCK_DRAIN_TIMEOUT_MS = BLOCK_DRAIN_BUDGET_MS + 30 * 1000;
+
+/**
+ * The block drain's own loop (serve.ts): every BLOCK_DRAIN_INTERVAL_MS, from the scheduler leader only, never awaited
+ * by the scheduler's tick. Two drains of this process never overlap: a drain the interval abandoned (timed out) still
+ * blocks the next one until it settles, since its claimed row may still be mid-write.
+ */
+export function startBlockDrainLoop(deps: { isLeader: () => boolean; drain: () => Promise<number> }): IntervalHandle {
+  let running: Promise<unknown> | undefined;
+  return startInterval({
+    name: "issue-documents-blocks",
+    everyMs: BLOCK_DRAIN_INTERVAL_MS,
+    timeoutMs: BLOCK_DRAIN_TIMEOUT_MS,
+    tick: async () => {
+      if (running || !deps.isLeader()) return;
+      const current = deps.drain().finally(() => {
+        running = undefined;
+      });
+      running = current;
+      await current;
+    },
+  });
 }

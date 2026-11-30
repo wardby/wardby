@@ -124,6 +124,25 @@ export function blockHash(m: BlockModel, opts: RenderOptions = {}): string {
     .digest("hex");
 }
 
+/** Whitespace that is not a line break (what `[^\S\r\n]` matches). */
+const isInlineSpace = (c: string): boolean => c !== "\r" && c !== "\n" && /\s/.test(c);
+
+/**
+ * Where the trailing blank lines start: the shortest prefix that drops every trailing `\r?\n` followed only by
+ * inline whitespace. One scan from the end (linear; a regex here backtracks quadratically on long newline runs).
+ */
+function trailingBlankLinesStart(body: string): number {
+  let cut = body.length;
+  for (;;) {
+    let p = cut;
+    while (p > 0 && isInlineSpace(body[p - 1])) p--;
+    if (p === 0 || body[p - 1] !== "\n") return cut;
+    p--;
+    if (p > 0 && body[p - 1] === "\r") p--;
+    cut = p;
+  }
+}
+
 function occurrences(body: string, marker: string): number[] {
   const at: number[] = [];
   for (let i = body.indexOf(marker); i !== -1; i = body.indexOf(marker, i + 1)) at.push(i);
@@ -146,7 +165,7 @@ export function replaceGithubSection(
   if (starts.length === 0 && ends.length === 0) {
     if (wroteBefore) return { removed: true };
     // Only trailing blank lines go: the last line with text keeps every byte (trailing spaces, NBSP) as written.
-    const trimmed = body.replace(/(?:\r?\n[^\S\r\n]*)+$/, "");
+    const trimmed = body.slice(0, trailingBlankLinesStart(body));
     const kept = trimmed.trim() === "" ? "" : trimmed;
     const section = `---\n${GITHUB_START}\n${block}\n${GITHUB_END}`;
     return { body: kept ? `${kept}\n\n${section}` : section };

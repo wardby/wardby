@@ -34,7 +34,7 @@ import { startScheduler } from "./core/scheduler.js";
 import { drainDeferredRuns } from "./providers/executor/deferred.js";
 import { resolveDeferredCodingRun } from "./core/deferred-coding.js";
 import { RunStepSweeper } from "./core/run-steps/sweep.js";
-import { BLOCK_DRAIN_INTERVAL_MS, drainIssueDocumentBlocks } from "./core/work/block-writer.js";
+import { drainIssueDocumentBlocks, startBlockDrainLoop } from "./core/work/block-writer.js";
 import { parseRunStepsListen, startRunStepIngress } from "./core/run-steps/ingress.js";
 import type { McpProviders } from "./mcp/context.js";
 import { buildMcpProviders, startMcp } from "./mcp/index.js";
@@ -172,8 +172,6 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
   const selfDefects = { db: prisma, issueTrackers: providers.issueTrackers };
   // Expired run steps (RUN_STEP_RETENTION_DAYS), from the scheduler leader only.
   const runStepSweeper = new RunStepSweeper(prisma);
-  // The issue documents block's outbox (work index spec §3), every BLOCK_DRAIN_INTERVAL_MS from the scheduler leader.
-  let blockDrainAt = Number.NEGATIVE_INFINITY;
   const scheduler = startScheduler({
     executor: providers.executor,
     scope: options.scope,
@@ -200,21 +198,24 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
       });
       // Review actions that waited for their work's router run to end: one router run for each such piece of work.
       await drainQueuedRouting(prisma);
-      if (Date.now() - blockDrainAt >= BLOCK_DRAIN_INTERVAL_MS) {
-        blockDrainAt = Date.now();
-        // Never throws: failures are recorded per issue and logged by id and code.
-        await drainIssueDocumentBlocks({
-          db: prisma,
-          trackers: providers.issueTrackers,
-          host: providers.reviewHosts?.github,
-          cipher: providers.secrets,
-          canonicalUri: mcpConfig.canonicalUri ?? "",
-        });
-      }
       // Scale idle coding-proxy/native-gateway Deployments to zero (no-op unless WARDBY_LOW_POWER=1).
       await power.sleepIfIdle().catch((err) => serveLog.warn({ err }, "power_sleep_failed"));
       await runStepSweeper.maybeSweep();
     },
+  });
+
+  // The issue documents block's outbox (work index spec §3): its own loop, from the scheduler leader only, so a
+  // drain's 60 s budget never holds up the scheduler's tick. Never throws: failures are recorded per issue.
+  const blockDrain = startBlockDrainLoop({
+    isLeader: () => scheduler.isLeader(),
+    drain: () =>
+      drainIssueDocumentBlocks({
+        db: prisma,
+        trackers: providers.issueTrackers,
+        host: providers.reviewHosts?.github,
+        cipher: providers.secrets,
+        canonicalUri: mcpConfig.canonicalUri ?? "",
+      }),
   });
 
   return {
@@ -225,7 +226,7 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
       // Metrics close last so the drain's final cleanup events are still served.
       // All three stop taking new passes at once; then wait for a pass already in flight, so
       // nothing starts a run or writes to the database once the drain below has begun.
-      await Promise.all([scheduler.stop(), reconciler.stop(), notifications.stop()]);
+      await Promise.all([scheduler.stop(), reconciler.stop(), notifications.stop(), blockDrain.stop()]);
       runHooks.stop();
       // Before mcp.close(), which flushes the run-steps writer: no batch arrives after the flush.
       const ingress = runStepIngress;

@@ -11,6 +11,7 @@ import { ReviewHostError, type CodeReviewHost } from "../../providers/review-hos
 import { createPrismaClient } from "../db.js";
 import { setArchived } from "../documents/review.js";
 import { createDocument } from "../documents/service.js";
+import { handlePullRequestClosed, recordIssuePullRequests } from "../issue-bridge.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import { GITHUB_END, GITHUB_START, replaceGithubSection } from "./block-render.js";
 import {
@@ -379,6 +380,42 @@ describe.skipIf(!process.env.DATABASE_URL)("issue documents block writer (databa
     const text = adfText(jira.writes[0]);
     expect(text).toContain("Child tickets");
     expect(text).toContain(`${child.key} The child`);
+  });
+
+  it("a child's pull request recorded, then merged, queues the child's block and its parent's (the bridge)", async () => {
+    const parent = await issue({ title: "The epic" });
+    const child = await issue({ parentKey: parent.key, title: "The child" });
+    await setWithDoc(child.id, "Plan", "Plan doc");
+    const prNumber = 9000 + n;
+    const pr = {
+      codeProvider: "github",
+      repository: repo,
+      number: prNumber,
+      url: `https://github.com/${repo}/pull/${prNumber}`,
+      agentId,
+      openedByRunId: (await db.run.create({ data: { agentId, status: "succeeded", trigger: "manual" } })).id,
+      outcome: "pull_request_opened" as const,
+    };
+    await recordIssuePullRequests(db, { provider: "jira", key: child.key }, [pr]);
+    expect((await block(child.id))?.pendingSince).toBeInstanceOf(Date);
+    expect((await block(parent.id))?.pendingSince).toBeInstanceOf(Date);
+
+    await db.issueDocumentsBlock.updateMany({
+      where: { workItemId: { in: [child.id, parent.id] } },
+      data: { pendingSince: null, nextAttemptAt: null },
+    });
+    await handlePullRequestClosed(db, undefined, {
+      codeProvider: "github",
+      repository: repo,
+      number: prNumber,
+      merged: true,
+    });
+    expect((await db.issuePullRequest.findFirst({ where: { repository: repo, number: prNumber } }))?.state).toBe(
+      "merged",
+    );
+    expect((await block(child.id))?.pendingSince).toBeInstanceOf(Date);
+    expect((await block(parent.id))?.pendingSince).toBeInstanceOf(Date);
+    await db.issuePullRequest.deleteMany({ where: { repository: repo, number: prNumber } });
   });
 
   it("a plan's build start (requestBlockWritesForSet) queues the set's issue", async () => {
