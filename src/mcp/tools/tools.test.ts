@@ -52,6 +52,7 @@ function fakeDb(
   const isolationLevels: unknown[] = [];
 
   const transactionDb = {
+    solutionGroupMember: { deleteMany: async () => ({ count: 0 }) },
     resourceGrant: fakeResourceGrants(grants),
     agentMcpServer: {
       findMany: async ({ where }: { where: { agentId: string } }) =>

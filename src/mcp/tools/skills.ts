@@ -7,6 +7,7 @@
  *
  * shortcut: no WARDBY_SKILLS mode switch and no sharing; add them when an operator asks.
  */
+import { removeSolutionGroupMemberships } from "../../core/solution-groups.js";
 import { z } from "zod";
 import { Prisma, type PrismaClient } from "#prisma";
 import { logger } from "../../core/logger.js";
@@ -191,7 +192,10 @@ export function registerSkillTools(mcp: WardbyMcpServer, options: { fetchImpl?: 
     handler: async (rawArgs: unknown, ctx) => {
       const { id } = parse(IdSchema, "delete_skill arguments", rawArgs);
       const skill = await requireOwnedSkill(ctx, id);
-      await ctx.db.skill.delete({ where: { id } });
+      await ctx.db.$transaction(async (tx) => {
+        await removeSolutionGroupMemberships(tx, "skill", id);
+        await tx.skill.delete({ where: { id } });
+      });
       audit(ctx, "delete", skill);
       return textResult({ deleted: id });
     },

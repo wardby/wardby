@@ -5,6 +5,7 @@
  * the agents:admin escape hatch. See
  * docs/private/2026-09-26-resource-sharing-grants-spec-and-plan.md.
  */
+import { removeSolutionGroupMemberships } from "../../core/solution-groups.js";
 import { Prisma, type CodingAgentProfile, type NativeExecutionMode } from "#prisma";
 import { codingProfileColumns } from "../../coding/profile-columns.js";
 import { z } from "zod";
@@ -1813,6 +1814,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         // Grants have no FK to the resource: removed in the same transaction.
         await ctx.db.$transaction(async (tx) => {
           await deleteGrantsFor(tx, "agent", args.id);
+          await removeSolutionGroupMemberships(tx, "agent", args.id);
           await tx.agent.delete({ where: { id: args.id } });
         });
       } catch (err) {

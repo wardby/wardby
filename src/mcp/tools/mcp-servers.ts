@@ -5,6 +5,7 @@
  * values: snapshots and errors arrive from fetchSnapshot already redacted. Audit lines carry the URL's host
  * only, never the full URL (a query string can carry a token).
  */
+import { removeSolutionGroupMemberships } from "../../core/solution-groups.js";
 import { z } from "zod";
 import { Prisma, type PrismaClient } from "#prisma";
 import { loadMcpServersMode, MCP_SERVERS_OFF_MESSAGE } from "../../config/mcp-servers.js";
@@ -417,6 +418,7 @@ export function registerMcpServerTools(mcp: WardbyMcpServer): void {
       const server = await requireOwnedServer(ctx, id);
       const attached = server.secretNames.length > 0 ? await agentsAttachedToServer(ctx, id) : [];
       await ctx.db.$transaction(async (tx) => {
+        await removeSolutionGroupMemberships(tx, "mcp_server", id);
         await tx.mcpServer.delete({ where: { id } });
         // Grants have no foreign key to the server.
         await deleteGrantsFor(tx, "mcp_server", id);

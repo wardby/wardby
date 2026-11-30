@@ -141,6 +141,7 @@ function fakeDb(
       findMany: async ({ where }: { where: { name: { in: string[] } } }) =>
         ["postgres", "redis", "mysql"].filter((name) => where.name.in.includes(name)).map((name) => ({ name })),
     },
+    solutionGroupMember: { deleteMany: async () => ({ count: 0 }) },
     resourceGrant: fakeResourceGrants(grants),
     // make_owner's binding cleanup; these fixtures hold no such rows.
     agentSecret: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },

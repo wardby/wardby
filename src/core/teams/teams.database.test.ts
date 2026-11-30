@@ -188,6 +188,21 @@ describe.skipIf(!process.env.DATABASE_URL)("team management (database)", () => {
     expect(await db.team.count({ where: { id: team.id } })).toBe(0);
   });
 
+  it("a team that owns a solution group cannot be deleted until the group is gone", async () => {
+    const a = await admin();
+    const team = await created(a, "owns-sg");
+    const group = await db.solutionGroup.create({ data: { name: `tm-sg-${suffix}`, ownerId: team.principalId } });
+    const err = await deleteTeam(db, a, team.id).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect((err as TeamError).code).toBe("conflict");
+    expect((err as TeamError).message).toContain("1 solutionGroups");
+    await db.solutionGroup.delete({ where: { id: group.id } });
+    await deleteTeam(db, a, team.id);
+    expect(await db.team.count({ where: { id: team.id } })).toBe(0);
+  });
+
   it("every change is audited with the actor, and the trail survives the team", async () => {
     const a = await admin();
     const user = await member();
