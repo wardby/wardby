@@ -7,7 +7,8 @@
  *   names or run details. The page refetches through the access-checked work API.
  * - A `changed` is sent for a document event (version, review, share) about a document this viewer can read,
  *   or a Viewer `run` event for a run that is a working candidate (working.ts setsWorkedOnByRun) for a set this
- *   viewer reads at least one document of. Checked per event against the database, never cached. A bus that
+ *   viewer reads at least one document of. Checked against the database, never cached; one check at a time per
+ *   stream, and events during a check are re-checked together once it ends (coalescedChecks). A bus that
  *   reconnects sends one too (events may have been missed).
  * - At most one `changed` per `throttleMs` (WORK_CHANGED_MIN_MS): an event inside the window schedules one at its
  *   end, so the last change is never lost.
@@ -52,25 +53,69 @@ export function createWorkStreams(options: {
   };
 }
 
-async function readsDocument(db: PrismaClient, documentId: string, viewer: Viewer): Promise<boolean> {
+/** What an event asks about: a document (document events) or a run (Viewer run events). */
+type Target = { kind: "document"; documentId: string } | { kind: "run"; runId: string };
+const targetKey = (t: Target) => (t.kind === "document" ? `d:${t.documentId}` : `r:${t.runId}`);
+
+/**
+ * Whether any of these targets concerns something the viewer reads: a document they can read, or a run working on a
+ * set they read at least one document of. Stops at the first yes; a failure counts as no.
+ */
+async function readsAny(db: PrismaClient, targets: readonly Target[], viewer: Viewer): Promise<boolean> {
   try {
-    return (await documentAccess(db, documentId, viewer)) !== "none";
+    const reads = async (documentId: string) => (await documentAccess(db, documentId, viewer)) !== "none";
+    for (const t of targets) if (t.kind === "document" && (await reads(t.documentId))) return true;
+    const setIds = new Set<string>();
+    for (const t of targets)
+      if (t.kind === "run") for (const id of await setsWorkedOnByRun(db, t.runId)) setIds.add(id);
+    if (setIds.size === 0) return false;
+    const docs = await db.document.findMany({ where: { setId: { in: [...setIds] } }, select: { id: true } });
+    for (const d of docs) if (await reads(d.id)) return true;
+    return false;
   } catch {
     return false;
   }
 }
 
-/** Whether the run is working on a set this viewer reads at least one document of. */
-async function readsRunSet(db: PrismaClient, runId: string, viewer: Viewer): Promise<boolean> {
-  try {
-    const setIds = await setsWorkedOnByRun(db, runId);
-    if (setIds.length === 0) return false;
-    const docs = await db.document.findMany({ where: { setId: { in: setIds } }, select: { id: true } });
-    for (const d of docs) if ((await documentAccess(db, d.id, viewer)) !== "none") return true;
-    return false;
-  } catch {
-    return false;
-  }
+/**
+ * One stream's checks, coalesced: at most one runs at a time. Events that arrive while one runs only mark their
+ * target (each once) for a single re-check afterwards, over all of them, so a burst of events starts at most two
+ * checks and none is lost. `skip()` (a `changed` already due) starts nothing; a yes calls `onYes` and covers the
+ * events marked meanwhile.
+ */
+export function coalescedChecks<T>(opts: {
+  check: (batch: T[]) => Promise<boolean>;
+  key: (target: T) => string;
+  skip: () => boolean;
+  onYes: () => void;
+}): (target: T) => void {
+  let inFlight = false;
+  const pending = new Map<string, T>();
+  const run = (batch: T[]) => {
+    inFlight = true;
+    void opts
+      .check(batch)
+      .catch(() => false)
+      .then((yes) => {
+        inFlight = false;
+        if (yes) {
+          pending.clear();
+          opts.onYes();
+        }
+        if (pending.size === 0 || opts.skip()) {
+          pending.clear();
+          return;
+        }
+        const next = [...pending.values()];
+        pending.clear();
+        run(next);
+      });
+  };
+  return (target) => {
+    if (opts.skip()) return;
+    if (inFlight) pending.set(opts.key(target), target);
+    else run([target]);
+  };
 }
 
 export async function openWorkStream(req: IncomingMessage, res: ServerResponse, deps: WebDeps): Promise<void> {
@@ -118,19 +163,19 @@ export async function openWorkStream(req: IncomingMessage, res: ServerResponse, 
   stream.onEnd(() => {
     if (timer) clearTimeout(timer);
   });
-  // While a `changed` is already due, an event adds nothing, so its check is skipped.
-  const consider = (check: () => Promise<boolean>) => {
-    if (timer) return;
-    void check().then((yes) => {
-      if (yes) changed();
-    });
-  };
+  // While a `changed` is already due, an event adds nothing, so its check is skipped; checks never overlap.
+  const consider = coalescedChecks<Target>({
+    check: (batch) => readsAny(deps.db, batch, viewer),
+    key: targetKey,
+    skip: () => timer !== null,
+    onYes: changed,
+  });
 
   const live = () => streams.bus.connected() && (work.runs ? work.runs.connected() : true);
   stream.send(`event: hello\ndata: ${JSON.stringify({ connected: live() })}\n\n`);
   stream.onEnd(
     streams.bus.subscribe((event) => {
-      if (DOCUMENT_KINDS.has(event.kind)) consider(() => readsDocument(deps.db, event.documentId, viewer));
+      if (DOCUMENT_KINDS.has(event.kind)) consider({ kind: "document", documentId: event.documentId });
     }),
   );
   stream.onEnd(streams.bus.onState((up) => up && changed()));
@@ -138,7 +183,7 @@ export async function openWorkStream(req: IncomingMessage, res: ServerResponse, 
     const runs = work.runs;
     stream.onEnd(
       runs.subscribe((event: ViewerEvent) => {
-        if (event.kind === "run") consider(() => readsRunSet(deps.db, event.runId, viewer));
+        if (event.kind === "run") consider({ kind: "run", runId: event.runId });
       }),
     );
     stream.onEnd(runs.onState((up) => up && changed()));
