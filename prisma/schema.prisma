@@ -1601,19 +1601,23 @@ model Task {
 /// `ciphertext` is opaque to Prisma; only the cipher's decrypt() ever
 /// produces plaintext, and only at point-of-use inside the sandbox.
 model Secret {
-  id         String        @id @default(cuid())
-  name       String
-  ciphertext String
-  keyId      String
+  id          String        @id @default(cuid())
+  name        String
+  ciphertext  String
+  keyId       String
   /// Brokered-secret config (core/secret-broker-config.ts). Null = readable by attached tools.
-  broker     Json?
+  broker      Json?
   /// Set for an OAuth secret (core/oauth-secrets.ts): what is not secret about the connection. The ciphertext holds the token pair.
-  oauth      Json?
-  ownerId    String?
-  owner      Principal?    @relation(fields: [ownerId], references: [id])
-  createdAt  DateTime      @default(now())
-  updatedAt  DateTime      @updatedAt
-  agents     AgentSecret[]
+  oauth       Json?
+  ownerId     String?
+  owner       Principal?    @relation(fields: [ownerId], references: [id])
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  agents      AgentSecret[]
+  /// Set while the secret is org-wide: any owner's agents may bind it by name (core/secrets.ts findSecretForOwner). Only owner:all sets it.
+  orgWideAt   DateTime?
+  /// Principal id of the owner:all caller who opened it. No FK, like Tool.publishedById.
+  orgWideById String?
 
   hostProviderWebhooks    HostProvider[]           @relation("HostProviderWebhookSecret")
   hostProviderPermissions HostProvider[]           @relation("HostProviderPermissionSecret")

@@ -290,6 +290,19 @@ describe.skipIf(!process.env.DATABASE_URL)("wardby grants CLI (PostgreSQL)", () 
     expect((await pruneBindings(db, { dryRun: false })).removed).toEqual([]);
   });
 
+  it("prune-bindings keeps a binding to another owner's org-wide secret", async () => {
+    await client.query(`
+      INSERT INTO "Secret" ("id", "name", "ciphertext", "keyId", "updatedAt", "ownerId", "orgWideAt") VALUES
+        ('s-bob-org', 'BOB_ORG', 'c', 'k', now(), 'bob', now());
+      INSERT INTO "AgentSecret" ("agentId", "secretId", "boundName") VALUES ('owned', 's-bob-org', 'BOB_ORG');
+    `);
+    expect((await pruneBindings(db, { dryRun: false })).removed).toEqual([]);
+    expect(await db.agentSecret.count({ where: { agentId: "owned", secretId: "s-bob-org" } })).toBe(1);
+    await client.query(
+      `DELETE FROM "AgentSecret" WHERE "secretId" = 's-bob-org'; DELETE FROM "Secret" WHERE "id" = 's-bob-org';`,
+    );
+  });
+
   it("adopt-public and prune-bindings detach MCP servers the owner neither owns nor holds use on", async () => {
     await client.query(`
       INSERT INTO "Agent" ("id", "name", "systemPrompt", "model", "budgetUsd", "updatedAt", "ownerId") VALUES

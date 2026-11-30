@@ -42,7 +42,8 @@ models. Seven sensitive permissions have an additional role requirement:
   owner of every owner's agents, runs, tools, budget groups, MCP servers,
   documents, webhooks, grants, datastores and secret metadata, including
   owner-only fields, bindings (it attaches its own secrets and datastores to any
-  agent) and run tasks. It holds every privileged scope without separate
+  agent) and run tasks. It also makes a secret org-wide or private again
+  (`set_secret_org_wide`, see `org-secrets`); an `admin` cannot. It holds every privileged scope without separate
   consent. Secret values are never returned. Assign it to people, not broad
   teams; see `teams`. If the identity provider cannot issue `owner:all`, an
   operator can set `AUTH_OWNER_ALL_ROLE_ONLY=true` so the role alone is enough;

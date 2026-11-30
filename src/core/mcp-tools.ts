@@ -28,6 +28,7 @@ import {
   type McpServerRow,
 } from "./mcp-servers.js";
 import { storedSecretRedactionValues } from "./oauth-secrets.js";
+import { findSecretForOwner } from "./secrets.js";
 import { parseSecretBrokerConfig } from "./secret-broker-config.js";
 import { withEscapedForms } from "./secret-spans.js";
 import type { Logger } from "./logger.js";
@@ -379,10 +380,7 @@ export async function mcpNamedSecretValues(
   const named: NamedMcpSecretValues[] = [];
   for (const { server } of rows) {
     for (const secretName of server.secretNames) {
-      const stored = await db.secret.findUnique({
-        where: { ownerId_name: { ownerId: server.ownerId, name: secretName } },
-        select: { ciphertext: true, broker: true, oauth: true },
-      });
+      const stored = await findSecretForOwner(db, server.ownerId, secretName);
       if (!stored) continue;
       const plaintext = await cipher.decrypt(stored.ciphertext);
       // Read as stored, never refreshed: an OAuth secret contributes its tokens, not its payload JSON.

@@ -45,7 +45,9 @@ a member takes this away on their next request. A token's scope still caps what 
 member can do, so a member holding only a read scope cannot change a team agent.
 Members bind the team's own secrets and datastores to the team's agents and
 grant tool capabilities as the team; a member's personal secret or datastore
-cannot be bound to a team agent. A stranger can bind nothing. See `sharing-agents`.
+cannot be bound to a team agent. A stranger can bind nothing. The exception is
+an org secret, which a wardby owner shared with every owner: anyone binds it to
+their own or their team's agents by name (see `org-secrets`). See `sharing-agents`.
 
 A team that owns an agent also stands in for its owner on repository access:
 Wardby checks each member's linked GitHub account (the oldest 20; members
