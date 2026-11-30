@@ -8,6 +8,7 @@
  */
 import type { Prisma, PrismaClient } from "#prisma";
 import {
+  IssueTrackerError,
   ISSUE_KEY,
   ISSUE_TRACKER_PROVIDERS,
   projectOf,
@@ -15,11 +16,26 @@ import {
   type IssueTrackerProvider,
   type IssueTrackerRegistry,
 } from "../providers/issue-tracker/types.js";
+import { causeCodeOf } from "./error-code.js";
 import { logger } from "./logger.js";
 
 const log = logger.child({ module: "attribution" });
 
 export type AttributionSource = "issue_event" | "linked_pr" | "explicit" | "created_ticket" | "routed";
+
+/**
+ * A `created_ticket` attribution (work index rule 2) is an inheritance anchor only: runs below the run inherit the
+ * ticket, but the run's own spend (mostly recorded before it created the ticket) stays unattributed. Every reader
+ * that sums spend per work item leaves these rows out (cost-report.ts, run-spend.ts); readers that only ask which
+ * issue a run is for keep them.
+ */
+export const SPEND_ANCHOR_SOURCE = "created_ticket";
+
+/** The code a failed lookup or snapshot is logged with: never the error's text, which may hold a tracker's reply. */
+function lookupErrorCode(err: unknown): string {
+  if (err instanceof IssueTrackerError) return err.code;
+  return causeCodeOf(err) ?? "unexpected";
+}
 
 /** Resolved before the persist transaction; never contains a network call. */
 export interface ResolvedWorkItem {
@@ -68,7 +84,7 @@ export async function resolveWorkItem(
       select: { refreshedAt: true, scopeKey: true },
     });
   } catch (err) {
-    log.warn({ err, provider, key }, "work item lookup failed; attributing by key only");
+    log.warn({ provider, key, code: lookupErrorCode(err) }, "work item lookup failed; attributing by key only");
     return keyOnly();
   }
   if (existing?.refreshedAt && now.getTime() - existing.refreshedAt.getTime() < SNAPSHOT_CACHE_MS) {
@@ -83,7 +99,7 @@ export async function resolveWorkItem(
     });
     return { provider, key, scopeKey: snapshot.scopeKey, snapshot };
   } catch (err) {
-    log.warn({ err, provider, key }, "issue snapshot failed; attributing by key only");
+    log.warn({ provider, key, code: lookupErrorCode(err) }, "issue snapshot failed; attributing by key only");
     return keyOnly(existing?.scopeKey);
   }
 }

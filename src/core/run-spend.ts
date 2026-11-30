@@ -3,6 +3,7 @@
  * (Jira issue comments, GitHub status comments, Slack notifications). Best effort: nothing here throws.
  */
 import { Prisma, type PrismaClient } from "#prisma";
+import { SPEND_ANCHOR_SOURCE } from "./attribution.js";
 import { logger } from "./logger.js";
 
 const log = logger.child({ module: "run-spend" });
@@ -50,7 +51,9 @@ export async function spendLine(db: RunSpendDb, runId: string): Promise<string> 
         SELECT SUM(r."costUsd")::text AS usd
         FROM "RunAttribution" a
         JOIN "Run" r ON r."id" = a."runId"
-        WHERE a."workItemId" = (SELECT "workItemId" FROM "RunAttribution" WHERE "runId" = ${runId})`,
+        WHERE a."workItemId" = (SELECT "workItemId" FROM "RunAttribution" WHERE "runId" = ${runId})
+          -- A created_ticket run's own spend is not the ticket's (attribution.ts SPEND_ANCHOR_SOURCE).
+          AND a."source" <> ${SPEND_ANCHOR_SOURCE}`,
       db.$queryRaw<{ model: string; usd: string }[]>`${tree}
         SELECT u."model", SUM(u."costUsd")::text AS usd
         FROM "RunModelUsage" u JOIN tree t ON u."runId" = t."id"

@@ -6,6 +6,7 @@
  * are always by priced kind, never one total.
  */
 import { Prisma, type PrismaClient } from "#prisma";
+import { SPEND_ANCHOR_SOURCE } from "./attribution.js";
 
 export type CostGroupBy = "issue" | "parent" | "scope" | "agent" | "model" | "run";
 const GROUP_BYS: readonly CostGroupBy[] = ["issue", "parent", "scope", "agent", "model", "run"];
@@ -168,7 +169,9 @@ const GROUP_KEY: Record<CostGroupBy, Prisma.Sql> = {
   run: Prisma.sql`r."id"`,
 };
 
-const ATTRIBUTED = Prisma.sql`"Run" r JOIN "RunAttribution" a ON a."runId" = r."id" JOIN "WorkItem" w ON w."id" = a."workItemId"`;
+// A created_ticket attribution is an inheritance anchor only (attribution.ts SPEND_ANCHOR_SOURCE): that run's own
+// spend stays unattributed; the runs below it (inherited) count toward the ticket.
+const ATTRIBUTED = Prisma.sql`"Run" r JOIN "RunAttribution" a ON a."runId" = r."id" AND a."source" <> ${SPEND_ANCHOR_SOURCE} JOIN "WorkItem" w ON w."id" = a."workItemId"`;
 const USAGE_ATTRIBUTED = Prisma.sql`"RunModelUsage" u JOIN ${ATTRIBUTED} ON r."id" = u."runId"`;
 
 interface GroupRow {
@@ -305,7 +308,9 @@ async function reportIn(
     SELECT COUNT(*) AS runs, SUM(r."costUsd")::text AS usd
     FROM "Run" r
     WHERE ${runFilter(q, visibility)}
-      AND NOT EXISTS (SELECT 1 FROM "RunAttribution" ra WHERE ra."runId" = r."id")`;
+      AND NOT EXISTS (
+        SELECT 1 FROM "RunAttribution" ra WHERE ra."runId" = r."id" AND ra."source" <> ${SPEND_ANCHOR_SOURCE}
+      )`;
 
   return {
     currency: "USD",

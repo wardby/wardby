@@ -11,12 +11,14 @@ import {
 } from "./attribution.js";
 
 const logged = vi.hoisted(() => [] as { level: string; message: string }[]);
+const payloads = vi.hoisted(() => [] as unknown[]);
 vi.mock("./logger.js", () => {
   const make = (): Record<string, unknown> => {
     const at =
       (level: string) =>
-      (_payload: unknown, message?: string): void => {
+      (payload: unknown, message?: string): void => {
         logged.push({ level, message: message ?? "" });
+        payloads.push(payload);
       };
     return { child: () => make(), debug: at("debug"), info: at("info"), warn: at("warn"), error: at("error") };
   };
@@ -92,6 +94,44 @@ describe("resolveWorkItem", () => {
     const r = await resolveWorkItem(db as never, undefined, "jira", "PAY-241");
     expect(r.snapshot).toBeNull();
     expect(logged.at(-1)).toEqual({ level: "warn", message: "work item lookup failed; attributing by key only" });
+  });
+});
+
+describe("resolveWorkItem logs", () => {
+  const FAKE = "FAKE-SECRET-VALUE-9f3e";
+
+  it("logs a failed snapshot by provider, key and code only, never the error's text", async () => {
+    const { db, trackers } = setup(
+      null,
+      vi.fn(async () => {
+        throw new IssueTrackerError("tracker_api_error", `upstream said ${FAKE}`);
+      }),
+    );
+    await resolveWorkItem(db as never, trackers, "jira", "PAY-241", { now: NOW });
+    expect(payloads.at(-1)).toEqual({ provider: "jira", key: "PAY-241", code: "tracker_api_error" });
+    expect(JSON.stringify(payloads)).not.toContain(FAKE);
+  });
+
+  it("logs a failed lookup by provider, key and code only, never the error's text", async () => {
+    const db = {
+      workItem: {
+        findUnique: vi.fn(async () => {
+          throw new Error(`connection_lost: ${FAKE}`);
+        }),
+      },
+    };
+    await resolveWorkItem(db as never, undefined, "jira", "PAY-241");
+    expect(payloads.at(-1)).toEqual({ provider: "jira", key: "PAY-241", code: "connection_lost" });
+    const plain = {
+      workItem: {
+        findUnique: vi.fn(async () => {
+          throw new Error(FAKE);
+        }),
+      },
+    };
+    await resolveWorkItem(plain as never, undefined, "jira", "PAY-241");
+    expect(payloads.at(-1)).toEqual({ provider: "jira", key: "PAY-241", code: "unexpected" });
+    expect(JSON.stringify(payloads)).not.toContain(FAKE);
   });
 });
 
