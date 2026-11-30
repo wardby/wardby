@@ -669,6 +669,7 @@ function toIssueProjectLink(row: {
   allowedLinkTypes?: string[] | null;
   creatableIssueTypes?: string[] | null;
   maxNewIssuesPerRun?: number | null;
+  issueDocumentsBlock?: boolean | null;
 }): IssueProjectLink {
   return {
     provider: "jira",
@@ -682,6 +683,7 @@ function toIssueProjectLink(row: {
     creatableIssueTypes: row.creatableIssueTypes ?? [],
     // No built-in cap: absent (an older pinned load) means none, like null.
     maxNewIssuesPerRun: row.maxNewIssuesPerRun ?? null,
+    issueDocumentsBlock: row.issueDocumentsBlock ?? false,
   };
 }
 

@@ -34,6 +34,7 @@ import { startScheduler } from "./core/scheduler.js";
 import { drainDeferredRuns } from "./providers/executor/deferred.js";
 import { resolveDeferredCodingRun } from "./core/deferred-coding.js";
 import { RunStepSweeper } from "./core/run-steps/sweep.js";
+import { BLOCK_DRAIN_INTERVAL_MS, drainIssueDocumentBlocks } from "./core/work/block-writer.js";
 import { parseRunStepsListen, startRunStepIngress } from "./core/run-steps/ingress.js";
 import type { McpProviders } from "./mcp/context.js";
 import { buildMcpProviders, startMcp } from "./mcp/index.js";
@@ -85,7 +86,8 @@ export interface ServeHandle {
 }
 
 export async function startServe(options: ServeOptions = {}): Promise<ServeHandle> {
-  const transport = loadMcpConfig().transport;
+  const mcpConfig = loadMcpConfig();
+  const transport = mcpConfig.transport;
   if (transport !== "http") {
     throw new Error(
       `wardby serve requires MCP_TRANSPORT=http (got "${transport}"): in stdio mode stdout is the JSON-RPC wire ` +
@@ -170,6 +172,8 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
   const selfDefects = { db: prisma, issueTrackers: providers.issueTrackers };
   // Expired run steps (RUN_STEP_RETENTION_DAYS), from the scheduler leader only.
   const runStepSweeper = new RunStepSweeper(prisma);
+  // The issue documents block's outbox (work index spec §3), every BLOCK_DRAIN_INTERVAL_MS from the scheduler leader.
+  let blockDrainAt = Number.NEGATIVE_INFINITY;
   const scheduler = startScheduler({
     executor: providers.executor,
     scope: options.scope,
@@ -196,6 +200,17 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
       });
       // Review actions that waited for their work's router run to end: one router run for each such piece of work.
       await drainQueuedRouting(prisma);
+      if (Date.now() - blockDrainAt >= BLOCK_DRAIN_INTERVAL_MS) {
+        blockDrainAt = Date.now();
+        // Never throws: failures are recorded per issue and logged by id and code.
+        await drainIssueDocumentBlocks({
+          db: prisma,
+          trackers: providers.issueTrackers,
+          host: providers.reviewHosts?.github,
+          cipher: providers.secrets,
+          canonicalUri: mcpConfig.canonicalUri ?? "",
+        });
+      }
       // Scale idle coding-proxy/native-gateway Deployments to zero (no-op unless WARDBY_LOW_POWER=1).
       await power.sleepIfIdle().catch((err) => serveLog.warn({ err }, "power_sleep_failed"));
       await runStepSweeper.maybeSweep();

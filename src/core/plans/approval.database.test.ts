@@ -55,6 +55,8 @@ describe.skipIf(!process.env.DATABASE_URL)("plan approval (database)", { timeout
 
   let notices: { issueKey: string | null; text: string }[];
   let starts: StartTicketInput[];
+  /** The document sets whose issue block a build start asked for (deps.buildStarted). */
+  let builds: string[];
   /** "real": the start creates a running ticket run of the set and returns its id. */
   let startResult: StartTicketResult | "real";
   let handle: string | null;
@@ -74,6 +76,9 @@ describe.skipIf(!process.env.DATABASE_URL)("plan approval (database)", { timeout
     },
     mentionHandle: async () => handle,
     secretValues: (agentId) => documentSecretValues(db, cipher, agentId),
+    buildStarted: async (documentSetId) => {
+      builds.push(documentSetId);
+    },
     track: (work) => {
       background.push(work);
     },
@@ -90,6 +95,7 @@ describe.skipIf(!process.env.DATABASE_URL)("plan approval (database)", { timeout
   beforeEach(() => {
     notices = [];
     starts = [];
+    builds = [];
     startResult = { runId: "run-1" };
     handle = "wardby";
     background = [];
@@ -99,6 +105,7 @@ describe.skipIf(!process.env.DATABASE_URL)("plan approval (database)", { timeout
     setPlanReviewHook(undefined);
     await db.document.deleteMany({ where: { ownerId: owner.id } });
     await db.planSet.deleteMany({ where: { agentId: { in: agents } } });
+    await db.documentSet.deleteMany({ where: { agentId: { in: agents } } });
     await db.run.deleteMany({ where: { agentId: { in: agents } } });
     await db.agentSecret.deleteMany({ where: { agentId: { in: agents } } });
     await db.secret.deleteMany({ where: { ownerId: owner.id } });
@@ -256,8 +263,12 @@ describe.skipIf(!process.env.DATABASE_URL)("plan approval (database)", { timeout
   it("build: ticket 1 starts once, started by the approver, and the notice names them (R12)", async () => {
     const builder = await makeAgent({ buildFromPlan: true });
     const { planSetId, documentIds } = await makeSet({ onApproved: "build", builderAgentId: builder });
+    // The plan's shared document set: the build start asks for its issue's documents block (work/block-writer.ts).
+    const shared = await db.documentSet.create({ data: { agentId: builder, ownerId: owner.id, name: "Plan 12" } });
+    await db.planSet.update({ where: { id: planSetId }, data: { setId: shared.id } });
     await approveAll(documentIds);
     expect(starts).toHaveLength(1);
+    expect(builds).toEqual([shared.id]);
     expect(starts[0]).toMatchObject({
       builderAgentId: builder,
       ticket: 1,

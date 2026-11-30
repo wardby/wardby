@@ -20,6 +20,7 @@ const WRITE_LINK: IssueProjectLink = {
   allowedLinkTypes: ["Blocks", "Duplicate"],
   creatableIssueTypes: ["Bug", "Task"],
   maxNewIssuesPerRun: null,
+  issueDocumentsBlock: false,
 };
 const READ_LINK: IssueProjectLink = {
   provider: "jira",
@@ -31,6 +32,7 @@ const READ_LINK: IssueProjectLink = {
   allowedLinkTypes: [],
   creatableIssueTypes: [],
   maxNewIssuesPerRun: null,
+  issueDocumentsBlock: false,
 };
 
 function tracker(): IssueTracker {
@@ -439,6 +441,7 @@ describe("jira_* write tools (transitions, fields, links, properties)", () => {
     allowedLinkTypes: [],
     creatableIssueTypes: [],
     maxNewIssuesPerRun: null,
+    issueDocumentsBlock: false,
   };
   const def = (name: string) => ISSUE_TRACKER_TOOL_DEFS.find((t) => t.name === name)!;
   const TRANSITIONS = [
@@ -681,6 +684,7 @@ describe("jira_* write tools (transitions, fields, links, properties)", () => {
       allowedLinkTypes: ["blocks"],
       creatableIssueTypes: [],
       maxNewIssuesPerRun: null,
+      issueDocumentsBlock: false,
     };
     const links = () => [WRITE_LINK, READ_LINK, TEAM, OPS];
 

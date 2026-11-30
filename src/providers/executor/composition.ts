@@ -43,6 +43,7 @@ import { dispatchRun } from "../../core/dispatch.js";
 import { RepositorySetRefusedError } from "../../core/coding-repository-set.js";
 import { RESPONSE_PATH_SNAPSHOT_BUDGET, resolveWorkItem } from "../../core/attribution.js";
 import { documentSecretValues } from "../../core/documents/redact.js";
+import { requestBlockWritesForSet } from "../../core/work/block-writer.js";
 import { planSummaryForRun } from "../../core/plans/publish.js";
 import { planSummaryLines } from "../../core/plans/wording.js";
 import { httpOrigin } from "../../mcp/tools/documents.js";
@@ -544,6 +545,7 @@ export function buildConfiguredExecutor(options: ConfiguredExecutorOptions): Exe
       issueTrackers,
       ...(cipher ? { cipher } : {}),
     }),
+    buildStarted: (documentSetId) => requestBlockWritesForSet(options.db, documentSetId),
   };
   // Without the cipher no notice can be redacted, so no plan approval hook runs (as for the run hooks).
   setPlanReviewHook(cipher ? createPlanReviewHook(planDeps) : undefined);

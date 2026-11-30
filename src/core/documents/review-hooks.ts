@@ -1,9 +1,10 @@
 /**
  * After-commit review hooks, in order (#646, spec §3.2): the plan hook (approval, build chain), then the review
- * action hook (the router). They run after the action's transaction commits; neither can undo or fail it.
+ * action hook (the router), then the issue documents block's request (work/block-writer.ts). They run after the action's transaction commits; neither can undo or fail it.
  */
 import type { PrismaClient } from "#prisma";
 import { planReviewHook } from "../plans/approval.js";
+import { requestBlockWritesForDocument } from "../work/block-writer.js";
 
 export interface ReviewAction {
   documentId: string;
@@ -53,4 +54,6 @@ export async function runReviewHooks(db: PrismaClient, action: ReviewAction): Pr
   } catch {
     // The action hook logs its own failures by name; a review action is never failed by it.
   }
+  // Every review event and choice changes what the issue's documents block shows (work index spec §3). Never throws.
+  await requestBlockWritesForDocument(db, action.documentId);
 }

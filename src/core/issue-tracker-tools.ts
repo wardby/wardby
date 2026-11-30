@@ -68,6 +68,8 @@ export interface IssueProjectLink {
   creatableIssueTypes: string[];
   /** Cap on issues one run may create in this project; null = no cap. Best-effort across resumed or concurrent attempts of one run. */
   maxNewIssuesPerRun: number | null;
+  /** Keep the "Wardby documents" block on this project's issues (work/block-writer.ts); off for an older pinned load. */
+  issueDocumentsBlock: boolean;
 }
 
 /** Issues one run has created in one project (by this process), plus creates still in flight. */

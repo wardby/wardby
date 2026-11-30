@@ -38,6 +38,7 @@ type LinkArgs = {
   onPullRequestMerged?: string;
   creatableIssueTypes?: string[];
   maxNewIssuesPerRun?: number;
+  issueDocumentsBlock?: boolean;
 };
 
 /** Trimmed names, 1-100 characters each, de-duplicated case-insensitively (first spelling kept). */
@@ -96,7 +97,12 @@ export function registerIssueProjectTools(mcp: WardbyMcpServer): void {
       "creatableIssueTypes (write access only): the issue type names (case-insensitive, at most 20) the agent may create issues " +
       "of in this project; it fails closed too: empty or omitted means the agent cannot create issues here. " +
       "maxNewIssuesPerRun (write access only, optional integer 1-1000): the most issues one run may create in this project; " +
-      "omitted means no cap. The cap is best-effort across resumed or concurrent attempts of the same run.",
+      "omitted means no cap. The cap is best-effort across resumed or concurrent attempts of the same run. " +
+      'issueDocumentsBlock (write access only, default false): keep a "Wardby documents" section at the bottom of the ' +
+      "description of the issues this agent works on, listing the titles and review states of their Wardby documents " +
+      "and linking to them. Everyone who can read the issue sees those titles and states, including people with no " +
+      "Wardby access. If the description cannot be edited, the list is kept in one comment instead; deleting the " +
+      "section stops it for that issue.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -122,6 +128,7 @@ export function registerIssueProjectTools(mcp: WardbyMcpServer): void {
         onPullRequestMerged: { type: "string", minLength: 1, maxLength: 100 },
         creatableIssueTypes: { type: "array", items: { type: "string", minLength: 1, maxLength: 100 }, maxItems: 20 },
         maxNewIssuesPerRun: { type: "integer", minimum: 1, maximum: 1000 },
+        issueDocumentsBlock: { type: "boolean" },
       },
       required: ["agentId", "projectKey", "access"],
     },
@@ -176,6 +183,10 @@ export function registerIssueProjectTools(mcp: WardbyMcpServer): void {
         throw new McpError(400, "allowedTransitions, writableFields, and allowedLinkTypes need write access.");
       }
       if (triggers.length > 0 && args.access !== "write") throw new McpError(400, "Event triggers need write access.");
+      const issueDocumentsBlock = args.issueDocumentsBlock ?? false;
+      if (issueDocumentsBlock && args.access !== "write") {
+        throw new McpError(400, "issueDocumentsBlock needs write access.");
+      }
       if (triggers.includes("transitioned") && triggerStatuses.length === 0) {
         throw new McpError(400, "The transitioned trigger needs a non-empty triggerStatuses.");
       }
@@ -203,6 +214,7 @@ export function registerIssueProjectTools(mcp: WardbyMcpServer): void {
         onPullRequestMerged,
         creatableIssueTypes,
         maxNewIssuesPerRun,
+        issueDocumentsBlock,
         authorizedById: ctx.principal.id,
         authorizedAt: new Date(),
       };

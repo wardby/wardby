@@ -1178,6 +1178,49 @@ describe("repository tools", () => {
     await client.close();
   });
 
+  it("issueDocumentsBlock: refused on a read link; stored, listed and cleared on a write link", async () => {
+    const { mcp } = setup([{ id: "a1", name: "reviewer", ownerId: "p1", kind: "native" }], "p1");
+    const client = await connectClient(mcp);
+    const read = await client.callTool({
+      name: "link_repository",
+      arguments: { agentId: "a1", repository: "acme/web", access: "read", issueDocumentsBlock: true },
+    });
+    expect(read.isError).toBeTruthy();
+    expect(errorText(read as never)).toContain("issueDocumentsBlock needs write access.");
+
+    const res = await client.callTool({
+      name: "link_repository",
+      arguments: { agentId: "a1", repository: "acme/web", access: "write", issueDocumentsBlock: true },
+    });
+    expect(res.isError).toBeFalsy();
+    expect((parseText(res as never) as { link: Record<string, unknown> }).link).toMatchObject({
+      issueDocumentsBlock: true,
+    });
+    const listed = await client.callTool({ name: "list_repositories", arguments: { agentId: "a1" } });
+    expect((parseText(listed as never) as { repositories: Record<string, unknown>[] }).repositories[0]).toMatchObject({
+      issueDocumentsBlock: true,
+    });
+
+    const relinked = await client.callTool({
+      name: "link_repository",
+      arguments: { agentId: "a1", repository: "acme/web", access: "write" },
+    });
+    expect((parseText(relinked as never) as { link: Record<string, unknown> }).link).toMatchObject({
+      issueDocumentsBlock: false,
+    });
+    await client.close();
+  });
+
+  it("describes who sees the documents block", async () => {
+    const { mcp } = setup([{ id: "a1", name: "reviewer", ownerId: "p1", kind: "native" }], "p1");
+    const client = await connectClient(mcp);
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === "link_repository")!;
+    const prop = (tool.inputSchema.properties as Record<string, { description?: string }>).issueDocumentsBlock;
+    expect(prop.description).toMatch(/Everyone who can read the issue sees those titles and states/);
+    await client.close();
+  });
+
   it("refuses to link an agent the caller does not own", async () => {
     const { mcp } = setup([{ id: "a1", name: "reviewer", ownerId: "someone-else", kind: "native" }], "p1");
     const client = await connectClient(mcp);
