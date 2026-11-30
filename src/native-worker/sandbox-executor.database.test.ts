@@ -130,8 +130,14 @@ describe.skipIf(!process.env.DATABASE_URL)("NativeSandboxExecutor (database)", (
     const recover = vi.spyOn(executor, "recover");
     const lateBy = HEARTBEAT_TIMEOUT_MS + 60_000;
     await db.run.update({ where: { id: run.id }, data: { startedAt: new Date(Date.now() - lateBy) } });
-    // Not the count it returns: it sweeps the whole database, which other test files share.
-    await reconcileOnce(db, new Date(), HEARTBEAT_TIMEOUT_MS, executor);
+    // Not the count it returns: it sweeps the whole database, which other test files share. Their stale
+    // runs answer "terminal" (the reconciler then writes nothing), so this sweep never marks another file's
+    // run lost (a DBOS takeover test's run looks stale by design while it simulates a dead process).
+    const ownRunsOnly = Object.assign(Object.create(executor) as NativeSandboxExecutor, {
+      recover: (handle: Parameters<NativeSandboxExecutor["recover"]>[0]) =>
+        handle.runId === run.id ? executor.recover(handle) : Promise.resolve({ state: "terminal" as const }),
+    });
+    await reconcileOnce(db, new Date(), HEARTBEAT_TIMEOUT_MS, ownRunsOnly);
     expect(recover).not.toHaveBeenCalledWith(expect.objectContaining({ runId: run.id }));
     expect((await row(run.id)).status).toBe("running");
 
