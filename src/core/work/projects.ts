@@ -20,7 +20,15 @@ import { workingOnItems, workingOnSets } from "./working.js";
 export interface ProjectRow {
   id: string;
   name: string;
-  /** `url`: the tracker's page for the issue, as stored (the page links it only when it is http(s)). */
+  /**
+   * `url`: the tracker's page for the issue, as stored (the page links it only when it is http(s)).
+   *
+   * Secrets (CLAUDE.md "Secrets never leave their boundary", a written-down exception): WorkItem `title` and `url` are
+   * the tracker's own text, emitted as stored. They are not redacted by exact value here: there is no principled set of
+   * secret values to redact a tracker's text against (it is not any one agent's), Wardby's own tracker writes are
+   * masked at the source (the agent's values are redacted before Wardby writes an issue), and the issue documents block
+   * redacts against the deciding agent's values before writing. The MCP tools wrap them as untrusted tool output.
+   */
   issue: { provider: string; key: string; title: string | null; url: string | null } | null;
   strip: ReturnType<typeof buildStrip>;
   waitingOn: string;

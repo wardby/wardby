@@ -153,7 +153,8 @@ this set · started <n> min ago`.
 5. by hand: **Attach to issue** / **Detach**, or `attach_issue` /
    `detach_issue`, with write access to the documents. The issue's Jira
    project or GitHub repository must be linked to an agent
-   (`issue_not_tracked` otherwise).
+   (`issue_not_tracked` otherwise); a GitHub repository counts only when the
+   link is authorized (`authorizedVia` set).
 
 A person's link wins over the automatic ones, and Detach is never undone
 automatically.

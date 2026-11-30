@@ -1,6 +1,6 @@
 import type { PrismaClient } from "#prisma";
 
-/** The marker for an agent working on (or failed on) a set. Task 7 adds the functions that derive it. */
+/** The marker for an agent working on (or failed on) a set or a child ticket; derived below (workingOnSets, workingOnItems). */
 export interface WorkingMark {
   agentName: string;
   startedAt: Date;

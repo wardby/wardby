@@ -21,7 +21,11 @@ import { textResult } from "./text-result.js";
 
 /**
  * String fields that are ids, enums, refs or internal paths: they stay in the structure. `key` and `parentKey` are
- * tracker keys that passed the ref parser's key shapes (issue-refs.ts), never free text.
+ * tracker identifiers, not text a person wrote: a `key` is stored from a parsed ref (issue-refs.ts key shapes), a
+ * tracker webhook or Wardby's own ticket creation; a `parentKey` is the parent's key from the tracker's issue snapshot
+ * (Jira's `parent.key`), stored as the tracker gave it, with no format check of its own. Issue `title` and `url` are
+ * not safe keys: they go to titlesText, wrapped (tracker text, not redacted by exact value: see projects.ts
+ * ProjectRow).
  */
 const SAFE_KEYS = new Set([
   "id",

@@ -20,7 +20,8 @@ export interface WorkRow {
   title: string;
   /**
    * The row's set-level (or, for a document row, document-level) issue; `workItemId` is what Detach names, `url` the
-   * tracker's own page (as the tracker gave it; the page links it only when it is http(s)).
+   * tracker's own page (as the tracker gave it; the page links it only when it is http(s)). `title` and `url` are
+   * tracker text, not redacted by exact value (a written-down exception: see projects.ts ProjectRow).
    */
   issue: { workItemId: string; provider: string; key: string; title: string | null; url: string | null } | null;
   /** The owning agent (the set's, else the document's). */

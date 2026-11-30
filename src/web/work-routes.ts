@@ -8,7 +8,10 @@
  * - Writes (attach, detach, show-on-issue) need Origin = the canonical origin and the session's CSRF value, as on
  *   the document API (routes.ts handleApi).
  * - Responses carry stored titles only (redacted of secret values when written), ids, states and times; errors are
- *   fixed codes (context.ts STATUS). Nothing here logs.
+ *   fixed codes (context.ts STATUS). The one log line is the page's: when its first frame's data cannot be built it
+ *   logs the error's name only (never a message, title or id) and the page fetches the data itself.
+ * - Issue titles and urls are tracker text, emitted as stored: see projects.ts ProjectRow for why they are not
+ *   redacted by exact value.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { principalNames } from "../core/documents/comments.js";
