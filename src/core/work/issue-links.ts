@@ -146,7 +146,7 @@ export async function linkFromRun(
 }
 
 /** The code a failed link is logged with: a Prisma code or a wardby code, never an error's text. */
-function codeOf(err: unknown): string {
+export function workLinkErrorCode(err: unknown): string {
   if (err instanceof Prisma.PrismaClientKnownRequestError) return err.code;
   return causeCodeOf(err) ?? "unexpected";
 }
@@ -159,7 +159,7 @@ export async function linkCreatedWork(db: PrismaClient, target: WorkTarget, runI
   try {
     await linkFromRun(db, target, runId);
   } catch (err) {
-    log.warn({ ...whereTarget(target), runId, code: codeOf(err) }, "work issue link not recorded");
+    log.warn({ ...whereTarget(target), runId, code: workLinkErrorCode(err) }, "work issue link not recorded");
   }
 }
 
@@ -185,7 +185,7 @@ export async function linkPlanSet(
       await joinInputsChain(db, setId, workItemId);
     }
   } catch (err) {
-    log.warn({ setId, runId, code: codeOf(err) }, "work issue link not recorded");
+    log.warn({ setId, runId, code: workLinkErrorCode(err) }, "work issue link not recorded");
   }
 }
 
@@ -329,7 +329,7 @@ export async function joinInputsOfDocument(db: PrismaClient, documentId: string)
     const workItemId = await issueOfSet(db, setId);
     if (workItemId) await joinInputsChain(db, setId, workItemId);
   } catch (err) {
-    log.warn({ documentId, setId, code: codeOf(err) }, "work inputs chain not walked");
+    log.warn({ documentId, setId, code: workLinkErrorCode(err) }, "work inputs chain not walked");
   }
 }
 

@@ -19,7 +19,7 @@ import { logger } from "./logger.js";
 
 const log = logger.child({ module: "attribution" });
 
-export type AttributionSource = "issue_event" | "linked_pr" | "explicit";
+export type AttributionSource = "issue_event" | "linked_pr" | "explicit" | "created_ticket" | "routed";
 
 /** Resolved before the persist transaction; never contains a network call. */
 export interface ResolvedWorkItem {

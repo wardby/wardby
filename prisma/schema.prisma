@@ -2322,7 +2322,7 @@ model RunAttribution {
   workItemId     String
   workItem       WorkItem @relation(fields: [workItemId], references: [id])
   parentKeyAtRun String?
-  /// issue_event | linked_pr | explicit | inherited
+  /// issue_event | linked_pr | explicit | inherited | created_ticket | routed
   source         String
   createdAt      DateTime @default(now())
 
