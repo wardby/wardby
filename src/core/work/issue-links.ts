@@ -340,7 +340,7 @@ const ACCESS_REFUSALS = new Set(["document_not_found", "document_access_denied"]
  * The person needs write on the lone document, or on at least one of the set's documents (document_access_denied
  * when on none).
  */
-async function requireWorkWrite(db: PrismaClient, target: WorkTarget, principalId: string): Promise<void> {
+export async function requireWorkWrite(db: PrismaClient, target: WorkTarget, principalId: string): Promise<void> {
   const viewer = { kind: "principal" as const, principalId };
   if ("documentId" in target) {
     await requireDocumentAccess(db, target.documentId, viewer, "write");
