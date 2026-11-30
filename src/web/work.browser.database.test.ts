@@ -392,6 +392,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       )
       .toBe(null);
     await expect.poll(() => p.locator(".p-block-state").textContent()).toBe("Waiting to be written to the issue");
+    // Unschedule it at once: a block drain in another test file must not claim this row.
+    await server.db.issueDocumentsBlock.update({
+      where: { workItemId: epic.id },
+      data: { pendingSince: null, nextAttemptAt: null },
+    });
     expect(await p.getByRole("button", { name: "Show on issue" }).count()).toBe(0);
     await p.context().close();
   }, 60_000);

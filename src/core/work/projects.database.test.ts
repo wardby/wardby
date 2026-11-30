@@ -338,6 +338,22 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     expect(asked).not.toContain(archived);
   });
 
+  it("a stage's mark comes from all of its set's documents: a reader of 1 of 2 sees the owner's mark", async () => {
+    const owner = await fresh("mark-owner");
+    const reader = await fresh("mark-reader");
+    const epic = await item(12, "Mark epic");
+    const setId = await newSet(owner, "Half approved");
+    const approved = await doc(owner, "Approved one", setId);
+    await approve(approved);
+    await doc(owner, "Draft one", setId);
+    await linkSet(epic, setId);
+    await grantRead(approved, reader);
+    const markOf = async (p: string) =>
+      (await listProjects(db, p, { done: false })).rows.find((r) => r.id === epic)?.strip.stages[0]?.mark;
+    expect(await markOf(owner)).toBe("partial");
+    expect(await markOf(reader)).toBe("partial");
+  });
+
   it("a design's board links count as its set's Inputs (files batched)", async () => {
     const owner = await fresh("design-owner");
     const upstream = await newSet(owner, "Upstream");
@@ -424,10 +440,12 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
       expect((await at(reader))?.canShow).toBe(false);
 
       // Show on issue (or any change) asks for a write: pending until something is written after the request.
+      // (Due far ahead: a drain in another test file must never claim this row.)
       const asked = new Date("2026-11-29T11:00:00Z");
+      const due = new Date("2099-01-01T00:00:00Z");
       await db.issueDocumentsBlock.update({
         where: { workItemId },
-        data: { blockRemovedAt: null, mode: "body", pendingSince: asked, nextAttemptAt: asked },
+        data: { blockRemovedAt: null, mode: "body", pendingSince: asked, nextAttemptAt: due },
       });
       expect((await at(owner))?.state).toBe("pending");
       await db.issueDocumentsBlock.update({
@@ -438,7 +456,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
       // A change while a drain writes keeps pendingSince newer than the write: still pending.
       await db.issueDocumentsBlock.update({
         where: { workItemId },
-        data: { pendingSince: new Date("2026-11-29T11:03:00Z"), nextAttemptAt: new Date("2026-11-29T11:05:00Z") },
+        data: { pendingSince: new Date("2026-11-29T11:03:00Z"), nextAttemptAt: due },
       });
       expect((await at(owner))?.state).toBe("pending");
     });

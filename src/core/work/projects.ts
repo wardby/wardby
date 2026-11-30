@@ -252,21 +252,22 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
   const stageInfo = new Map<string, { name: string; state: SetState; createdAt: Date; readable: boolean }>();
   for (const s of stageSets) {
     const row = rowBySet.get(s.id);
-    const state =
-      row?.row.state ??
-      setState(
-        s.documents.map((d) => ({
-          id: d.id,
-          title: d.title,
-          kind: d.kind === "design" ? "design" : "document",
-          state: toDocState(d.reviewState),
-          option: d.option,
-          version: d.currentVersion?.number ?? 0,
-          updatedAt: d.updatedAt,
-          readable: true,
-        })),
-        optionGroup,
-      );
+    // The mark comes from every document of the set, so every viewer sees the same strip; only the name, the link
+    // and the summary line under it come from the viewer's readable row.
+    const whole = setState(
+      s.documents.map((d) => ({
+        id: d.id,
+        title: d.title,
+        kind: d.kind === "design" ? "design" : "document",
+        state: toDocState(d.reviewState),
+        option: d.option,
+        version: d.currentVersion?.number ?? 0,
+        updatedAt: d.updatedAt,
+        readable: true,
+      })),
+      optionGroup,
+    );
+    const state = row ? { ...whole, summary: row.row.state.summary } : whole;
     stageInfo.set(s.id, {
       name: row?.row.title ?? setLabel({ name: s.name, planNumber: s.planSet?.number ?? null }, ""),
       state,
