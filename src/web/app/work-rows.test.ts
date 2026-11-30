@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError, type WorkApi, type WorkRowView } from "./work-api.js";
 import {
   archiveConfirmText,
+  currentRefresh,
   settleStatuses,
+  startRefresh,
   keepFocus,
   renderRow,
   safeHttpUrl,
@@ -356,27 +358,56 @@ describe("row looks", () => {
 
 describe("row status lines", () => {
   const rows = (version: number) => [row({ documents: [docView("a", { version })] })];
+  type St = import("./work-rows.js").RowStatus;
 
-  it("an error stays through the refresh its action made, and clears on the next successful one", () => {
-    const status = new Map<string, import("./work-rows.js").RowStatus>([["s1", { text: "Nope", fresh: true }]]);
-    settleStatuses(status, rows(3));
-    expect(status.get("s1")).toEqual({ text: "Nope", fresh: false });
-    settleStatuses(status, rows(3));
+  it("an error line clears only on a refresh that started after it was set, not on one already in flight", () => {
+    // A live-event refetch is already in flight when the action's error is shown.
+    const inFlight = startRefresh();
+    const status = new Map<string, St>([["s1", { text: "Nope", setAt: currentRefresh() }]]);
+    settleStatuses(status, rows(3), inFlight);
+    expect(status.has("s1")).toBe(true);
+    // The next refresh, started after the line was set, clears it.
+    const next = startRefresh();
+    settleStatuses(status, rows(3), next);
     expect(status.has("s1")).toBe(false);
   });
 
   it("a race note stays while its document shows a newer version than the one approved, else clears", () => {
-    const status = new Map<string, import("./work-rows.js").RowStatus>([
-      ["s1", { race: { documentId: "a", read: 3 }, fresh: true }],
-    ]);
-    settleStatuses(status, rows(4));
-    settleStatuses(status, rows(4));
+    const status = new Map<string, St>([["s1", { race: { documentId: "a", read: 3 }, setAt: currentRefresh() }]]);
+    settleStatuses(status, rows(4), startRefresh());
+    settleStatuses(status, rows(4), startRefresh());
     expect(status.has("s1")).toBe(true);
-    settleStatuses(status, rows(3));
+    settleStatuses(status, rows(3), startRefresh());
     expect(status.has("s1")).toBe(false);
-    // A row that is gone takes its line with it.
-    status.set("gone", { text: "x", fresh: false });
-    settleStatuses(status, rows(4));
+    // A row that is gone takes its line with it, whenever its refresh started.
+    status.set("gone", { text: "x", setAt: currentRefresh() });
+    settleStatuses(status, rows(4), currentRefresh());
     expect(status.has("gone")).toBe(false);
+  });
+
+  it("an action's error is set after the refresh it asks for starts, so that refresh keeps it", async () => {
+    const archive = vi.fn().mockRejectedValue(new ApiError("document_access_denied", 403));
+    let started = -1;
+    const m = mount(
+      row({ documents: [docView("a")], canArchive: true, archiveIds: ["a"] }),
+      {
+        archive: true,
+        nav: {
+          ...nav,
+          refresh: () => {
+            started = startRefresh();
+          },
+        },
+      },
+      { archive },
+    );
+    m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive"]')!.click();
+    m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive-confirm"]')!.click();
+    await flush();
+    await flush();
+    const st = m.ctx.status!.get("s1")!;
+    expect(st.setAt).toBeGreaterThanOrEqual(started);
+    settleStatuses(m.ctx.status!, [row({ documents: [docView("a")] })], started);
+    expect(m.ctx.status!.has("s1")).toBe(true);
   });
 });

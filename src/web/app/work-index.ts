@@ -26,6 +26,7 @@ import {
   renderProjectRow,
   renderRows,
   settleStatuses,
+  startRefresh,
   type RowContext,
   type RowStatus,
   type WorkNav,
@@ -449,6 +450,7 @@ export class WorkIndex {
   /** Loads the visible tab; false when a newer load started meanwhile (its result is dropped). */
   private async load(): Promise<boolean> {
     const gen = ++this.gen;
+    const started = startRefresh();
     const current = () => gen === this.gen;
     const tab = this.tab;
     const recent = this.api.recent().catch(() => null);
@@ -459,7 +461,7 @@ export class WorkIndex {
       if (r) {
         this.list = r;
         this.listTab = tab;
-        settleStatuses(this.rowStatus, [...r.rows, ...(r.quiet ?? [])]);
+        settleStatuses(this.rowStatus, [...r.rows, ...(r.quiet ?? [])], started);
       }
     } else if (tab === "approved") {
       // Keep as many rows as were loaded (a live refresh must not drop the pages scrolled to).
@@ -480,7 +482,7 @@ export class WorkIndex {
       } while (next && rows.length < want);
       if (!failed) {
         this.approved = { rows, next };
-        settleStatuses(this.rowStatus, rows);
+        settleStatuses(this.rowStatus, rows, started);
       }
     } else {
       const counts = this.api.list("active", {}).catch(() => null);

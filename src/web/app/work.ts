@@ -220,7 +220,11 @@ function main(): void {
     history.replaceState(history.state, "", plan.href);
   };
 
+  /** Bumped by every arrival: one that a later arrival overtook stops before it scrolls, saves or settles. */
+  let showGen = 0;
+
   async function show(fromHistory = false): Promise<void> {
+    const gen = ++showGen;
     // Back or Forward to an entry that recorded its scroll: that position, over the page's remembered one.
     const fromEntry = fromHistory ? entryScroll() : null;
     arriving = true;
@@ -237,13 +241,18 @@ function main(): void {
         mount(project.el);
         await project.show(route.ref);
       }
-      const page = currentPage();
-      const y = fromEntry ?? (page ? (pageOf(page.key)?.scrollY ?? null) : null);
-      if (y === null && route.kind === "project") project.scrollToHash();
+      if (gen !== showGen) return;
+      // Where to land: the history entry's own scroll; else a `#stage-<id>` link's stage; else the page's remembered
+      // scroll.
+      let y = fromEntry;
+      if (y === null && !(route.kind === "project" && project.scrollToHash())) {
+        const page = currentPage();
+        y = page ? (pageOf(page.key)?.scrollY ?? null) : null;
+      }
       settleScroll(y);
     } catch {
       /* the views show their own errors; an ended session has already gone to sign in */
-      arriving = false;
+      if (gen === showGen) arriving = false;
     }
   }
   window.addEventListener("popstate", () => {

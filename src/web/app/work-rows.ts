@@ -236,28 +236,39 @@ const DOC_STATE: Record<WorkRowView["documents"][number]["state"], string> = {
   archived: "Archived",
 };
 
-/**
- * What a row's status line says after an action, kept across refetches: an error, or a lost approval race. `fresh`
- * is true until the refresh its own action asked for has landed (settleStatuses).
- */
-export type RowStatus = ({ text: string } | { race: { documentId: string; read: number } }) & { fresh?: boolean };
+/** The views' refreshes, numbered in the order they start (WorkIndex and WorkProject loads). */
+let refreshClock = 0;
+
+/** A refresh is starting: its number, for settleStatuses when it lands. */
+export function startRefresh(): number {
+  return ++refreshClock;
+}
+
+/** The number of the refresh that started last. */
+export function currentRefresh(): number {
+  return refreshClock;
+}
 
 /**
- * After a successful refresh of `rows`: a line set by an action stays through the refresh that action made, then an
- * error clears; a race note stays only while its document still shows a newer version than the one approved. A row
- * that is gone takes its line with it.
+ * What a row's status line says after an action, kept across refetches: an error, or a lost approval race. `setAt`
+ * is the last refresh that keeps it: those already in flight when it was set, and the one its own action asks for
+ * next (an action shows its line, then asks for a refresh).
  */
-export function settleStatuses(status: Map<string, RowStatus>, rows: readonly WorkRowView[]): void {
+export type RowStatus = ({ text: string } | { race: { documentId: string; read: number } }) & { setAt: number };
+
+/**
+ * After the refresh numbered `started` landed with `rows`: a line stays through the refreshes that started before it
+ * was set and the one its action asked for; after that an error clears, and a race note stays only while its
+ * document still shows a newer version than the one approved. A row that is gone takes its line with it.
+ */
+export function settleStatuses(status: Map<string, RowStatus>, rows: readonly WorkRowView[], started: number): void {
   for (const [id, st] of [...status]) {
     const row = rows.find((r) => r.id === id);
     if (!row) {
       status.delete(id);
       continue;
     }
-    if (st.fresh) {
-      st.fresh = false;
-      continue;
-    }
+    if (started <= st.setAt) continue;
     if ("text" in st) {
       status.delete(id);
       continue;
@@ -325,8 +336,9 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   const confirming = ctx.confirming ?? new Set<string>();
   const statuses = ctx.status ?? new Map<string, RowStatus>();
   const status = h("span", { class: "w-error", role: "status" });
-  const showStatus = (next: RowStatus | null) => {
-    if (next) statuses.set(row.id, { ...next, fresh: true });
+  const showStatus = (next: ({ text: string } | { race: { documentId: string; read: number } }) | null) => {
+    // Kept by the refreshes in flight now and the one this action asks for next (startRefresh's next number).
+    if (next) statuses.set(row.id, { ...next, setAt: currentRefresh() + 1 });
     else statuses.delete(row.id);
     drawStatus();
   };

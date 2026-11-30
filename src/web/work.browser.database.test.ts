@@ -572,6 +572,16 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
   // ---- row actions, the favicon dot, the search box, and coming back ----
 
   const iconHref = (p: Page) => p.locator('link[rel="icon"]').getAttribute("href");
+  /** The scroll the current history entry recorded (work.ts markEntry), or null. */
+  const entryScroll = (p: Page) =>
+    p.evaluate<number | null>(
+      "(history.state && typeof history.state.workScroll === 'number') ? history.state.workScroll : null",
+    );
+  /** The scroll the page map remembers for a page key (work-view-state.ts), or null. */
+  const pageScroll = (p: Page, key: string) =>
+    p.evaluate<number | null>(
+      `(() => { try { const list = JSON.parse(sessionStorage.getItem("wardby.work.pages") || "[]"); const e = list.find((x) => x[0] === ${JSON.stringify(key)}); return e ? e[1].scrollY : null; } catch { return null; } })()`,
+    );
 
   it("Approve from the index approves the document and takes the row off Waiting for me; the icon loses its dot", async () => {
     const asker = await person("Abe Asker");
@@ -715,8 +725,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await toggle.click();
     expect(await toggle.getAttribute("aria-expanded")).toBe("true");
     await p.evaluate("window.scrollTo(0, 300)");
-    await p.waitForTimeout(600);
     const scrolled = await p.evaluate<number>("window.scrollY");
+    await expect.poll(() => pageScroll(p, "index:active")).toBe(scrolled);
     expect(scrolled).toBeGreaterThan(100);
 
     const back = async () => {
@@ -796,8 +806,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.goto(`${server.origin}/d/?tab=active`);
     await expect.poll(() => rowTitles(p).then((t) => t.length)).toBe(14);
     await p.evaluate("window.scrollTo(0, 280)");
-    await p.waitForTimeout(500);
     const indexY = await scrollY();
+    await expect.poll(() => entryScroll(p)).toBe(indexY);
     expect(indexY).toBeGreaterThan(150);
 
     // To the issue view (in the page), scroll it, then Back to the index and Forward to the issue view.
@@ -806,8 +816,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.locator(".project-view").waitFor();
     await expect.poll(() => p.locator(".project-view .w-row").count()).toBe(14);
     await p.evaluate("window.scrollTo(0, 120)");
-    await p.waitForTimeout(500);
     const issueY = await scrollY();
+    await expect.poll(() => entryScroll(p)).toBe(issueY);
     expect(issueY).toBeGreaterThan(60);
     await p.goBack();
     await expect.poll(() => selectedTab(p)).toMatch(/^Active/);
@@ -875,8 +885,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await toggle().click();
     expect(await toggle().getAttribute("aria-expanded")).toBe("true");
     await p.evaluate("window.scrollTo(0, 200)");
-    await p.waitForTimeout(500);
     const y = await scrollY();
+    await expect.poll(() => pageScroll(p, `issue:jira:${projectKey}-88`)).toBe(y);
     expect(y).toBeGreaterThan(100);
 
     // Open one of its documents, then Back.
@@ -894,6 +904,108 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.locator(".project-view").waitFor();
     await expect.poll(() => p.locator(".project-view .w-row").count()).toBe(12);
     await expect.poll(() => toggle().getAttribute("aria-expanded")).toBe("true");
+    await context.close();
+  }, 120_000);
+
+  it("a set crumb's #stage- link puts that stage at the top, over the view's remembered scroll", async () => {
+    const me = await person("Hal Hashfollower");
+    const a = await agent(me.principalId);
+    const epic = await issue(91, "Hash project");
+    let target = "";
+    let targetDoc = "";
+    for (let i = 0; i < 12; i++) {
+      const s = await set(me.principalId, a.id, `Hash ${String(i).padStart(2, "0")}`);
+      const d = await doc(me.principalId, `Hash doc ${i}`, { agentId: a.id, setId: s });
+      await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+      if (i === 3) {
+        target = s;
+        targetDoc = d;
+      }
+    }
+    const context = await browser.newContext({ viewport: { width: 1000, height: 420 } });
+    await context.addCookies([me.cookie]);
+    const p = await context.newPage();
+    const key = `issue:jira:${projectKey}-91`;
+    await p.goto(`${server.origin}/d/?issue=jira:${projectKey}-91`);
+    await expect.poll(() => p.locator(".project-view .w-row").count()).toBe(12);
+    // Scrolled to the top of the view: that is what it remembers.
+    await p.evaluate("window.scrollTo(0, 0)");
+    await p.evaluate("window.scrollTo(0, 1)");
+    await expect.poll(() => pageScroll(p, key)).toBe(1);
+    // A document of a lower set, then its set crumb (?issue=…#stage-<id>).
+    await p.goto(`${server.origin}/d/${targetDoc}`);
+    const crumb = p.locator("a.crumb", { hasText: "Hash 03" });
+    expect(await crumb.getAttribute("href")).toBe(`/d/?issue=jira:${projectKey}-91#stage-${target}`);
+    await crumb.click();
+    await p.locator(".project-view").waitFor({ timeout: 20_000 });
+    await expect.poll(() => p.locator(".project-view .w-row").count()).toBe(12);
+    await expect
+      .poll(async () => Math.abs((await p.locator(`#stage-${target}`).boundingBox())?.y ?? 999))
+      .toBeLessThan(40);
+    await context.close();
+  }, 120_000);
+
+  it("a slow arrival that a later one overtook does not move the page when it finally lands", async () => {
+    const me = await person("Ola Overtaker");
+    const a = await agent(me.principalId);
+    for (let i = 0; i < 14; i++)
+      await doc(me.principalId, `Overtaken ${i}`, {
+        agentId: a.id,
+        setId: await set(me.principalId, a.id, `Over ${i}`),
+      });
+    for (let i = 0; i < 25; i++)
+      await approve(await doc(me.principalId, `Over approved ${String(i).padStart(2, "0")}`));
+    const context = await browser.newContext({ viewport: { width: 1000, height: 400 } });
+    await context.addCookies([me.cookie]);
+    const p = await context.newPage();
+    const scrollY = () => p.evaluate<number>("window.scrollY");
+    await p.goto(`${server.origin}/d/?tab=active`);
+    await expect.poll(() => rowTitles(p).then((t) => t.length)).toBe(14);
+    // Approved, scrolled well down; then Active, at the top.
+    await p.getByRole("tab", { name: /^Approved/ }).click();
+    await expect.poll(() => p.locator(".work-panel .w-title").count()).toBe(25);
+    await p.evaluate("window.scrollTo(0, 500)");
+    const approvedY = await scrollY();
+    expect(approvedY).toBeGreaterThan(300);
+    await expect.poll(() => entryScroll(p)).toBe(approvedY);
+    // A click that does not scroll the tab into view first, so the Approved entry keeps its scroll.
+    await p.getByRole("tab", { name: /^Active/ }).dispatchEvent("click");
+    await expect.poll(() => selectedTab(p)).toMatch(/^Active/);
+    await p.evaluate("window.scrollTo(0, 0)");
+    await expect.poll(() => entryScroll(p)).toBe(0);
+
+    // Back to Approved and Forward to Active, both lists held back. Active's lands first; Approved's (the overtaken
+    // arrival's) after it.
+    const hold = (pattern: RegExp) => {
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((r) => (release = r));
+      void p.route(pattern, async (route) => {
+        await held;
+        await route.continue();
+      });
+      return release;
+    };
+    const releaseApproved = hold(/\/web\/api\/work\?tab=approved/);
+    const releaseActive = hold(/\/web\/api\/work\?tab=active/);
+    await p.goBack();
+    await p.goForward();
+    await expect.poll(() => selectedTab(p)).toMatch(/^Active/);
+    // Each list, when it lands, redraws the rows: watch the rows for it.
+    const watchRows = () =>
+      p.evaluate(
+        "window.__redrawn = false; new MutationObserver(() => { window.__redrawn = true; }).observe(document.querySelector('.work-panel .panel-content'), { childList: true, subtree: true })",
+      );
+    await watchRows();
+    releaseActive();
+    await expect.poll(() => p.evaluate<boolean>("window.__redrawn")).toBe(true);
+    await expect.poll(scrollY).toBe(0);
+    await watchRows();
+    releaseApproved();
+    await expect.poll(() => p.evaluate<boolean>("window.__redrawn")).toBe(true);
+    // Had it still been allowed to, it would now scroll to Approved's 500 within a frame or two: watch for a second.
+    await expect(expect.poll(scrollY, { timeout: 1000 }).toBeGreaterThan(0)).rejects.toThrow();
+    expect(await scrollY()).toBe(0);
+    expect(await selectedTab(p)).toMatch(/^Active/);
     await context.close();
   }, 120_000);
 });

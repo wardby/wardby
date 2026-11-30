@@ -14,6 +14,7 @@ import {
   navClick,
   renderRows,
   settleStatuses,
+  startRefresh,
   trackerLink,
   trackerName,
   type RowStatus,
@@ -99,12 +100,13 @@ export class WorkProject {
     if (!this.ref) return false;
     const ref = this.ref;
     const gen = ++this.gen;
+    const started = startRefresh();
     try {
       const p = await this.api.project(ref);
       if (gen !== this.gen) return false;
       this.project = p;
       this.error = null;
-      settleStatuses(this.rowStatus, p.sets);
+      settleStatuses(this.rowStatus, p.sets, started);
     } catch (err) {
       if (gen !== this.gen) return false;
       if (err instanceof ApiError && err.code === "work_not_found") {
@@ -277,9 +279,14 @@ export class WorkProject {
   }
 
   /** After a navigation: scroll to `#stage-<id>` when the address names one. */
-  scrollToHash(): void {
-    if (!location.hash) return;
+  /** Scrolls a `#stage-<id>` link's stage to the top; true when there was one to scroll to. */
+  scrollToHash(): boolean {
+    if (!location.hash) return false;
     const id = decodeURIComponent(location.hash.slice(1));
-    if (/^stage-[A-Za-z0-9_-]+$/.test(id)) document.getElementById(id)?.scrollIntoView({ block: "start" });
+    if (!/^stage-[A-Za-z0-9_-]+$/.test(id)) return false;
+    const el = document.getElementById(id);
+    if (!el) return false;
+    el.scrollIntoView({ block: "start" });
+    return true;
   }
 }
