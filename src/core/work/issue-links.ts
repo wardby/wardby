@@ -189,23 +189,90 @@ export async function linkPlanSet(
   }
 }
 
+/** How far up Run.parentRunId a set's creating run is traced to its root (as review-routing/lineage.ts). */
+const MAX_RUN_DEPTH = 32;
+
+/**
+ * The root review jobs each set's work came from: the set's creating run (DocumentSet.createdByRunId, else the run
+ * that wrote version 1 of its earliest document) traced up Run.parentRunId to its root run, then the ReviewJobs that
+ * started that root run as their router run, each by its root job (rootJobId, else itself). Batched per call.
+ */
+async function rootJobsOfSets(db: PrismaClient, setIds: readonly string[]): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  if (setIds.length === 0) return out;
+  const sets = await db.documentSet.findMany({
+    where: { id: { in: [...setIds] } },
+    select: { id: true, createdByRunId: true },
+  });
+  const runOf = new Map<string, string>();
+  for (const row of sets) if (row.createdByRunId) runOf.set(row.id, row.createdByRunId);
+  const missing = sets.filter((row) => !row.createdByRunId).map((row) => row.id);
+  if (missing.length > 0) {
+    const docs = await db.document.findMany({
+      where: { setId: { in: missing } },
+      orderBy: { createdAt: "asc" },
+      select: { setId: true, versions: { where: { number: 1 }, select: { runId: true } } },
+    });
+    for (const d of docs) {
+      const runId = d.versions[0]?.runId;
+      if (d.setId && runId && !runOf.has(d.setId)) runOf.set(d.setId, runId);
+    }
+  }
+  // Walk every set's run to its root together, one query per level.
+  const rootOf = new Map<string, string>(runOf);
+  let open = [...new Set(rootOf.values())];
+  for (let i = 0; open.length > 0 && i < MAX_RUN_DEPTH; i++) {
+    const rows = await db.run.findMany({ where: { id: { in: open } }, select: { id: true, parentRunId: true } });
+    const parentOf = new Map(rows.map((r) => [r.id, r.parentRunId]));
+    for (const [setId, runId] of rootOf) {
+      const parent = parentOf.get(runId);
+      if (parent) rootOf.set(setId, parent);
+    }
+    open = [...new Set(rows.map((r) => r.parentRunId).filter((p): p is string => p !== null))];
+  }
+  const roots = [...new Set(rootOf.values())];
+  if (roots.length === 0) return out;
+  const jobs = await db.reviewJob.findMany({
+    where: { routerRunId: { in: roots } },
+    select: { id: true, rootJobId: true, routerRunId: true },
+  });
+  const jobsOfRun = new Map<string, Set<string>>();
+  for (const job of jobs) {
+    if (!job.routerRunId) continue;
+    const set = jobsOfRun.get(job.routerRunId) ?? new Set<string>();
+    set.add(job.rootJobId ?? job.id);
+    jobsOfRun.set(job.routerRunId, set);
+  }
+  for (const [setId, rootRun] of rootOf) {
+    const found = jobsOfRun.get(rootRun);
+    if (found) out.set(setId, found);
+  }
+  return out;
+}
+
+const shares = (a: Set<string> | undefined, b: Set<string> | undefined): boolean =>
+  !!a && !!b && [...a].some((x) => b.has(x));
+
 /**
  * Rule 3: walks the set's Inputs back, breadth first. An input document's set joins the issue when it has no live
- * issue and was made by the same router's work (DocumentSet.routerAgentId equal, both set); a plan's shared set
- * never joins, nor does a set an earlier set already reached. The walk goes on only from sets that joined, at most
- * CHAIN_DEPTH levels and CHAIN_SETS joined sets. Returns the joined set ids, nearest first.
+ * issue and came from the same router's work: DocumentSet.routerAgentId equal (both set), or both sets made under the
+ * same root review-job chain (rootJobsOfSets). A shared reference set made by unrelated work meets neither. A plan's
+ * shared set never joins, nor does a set an earlier set already reached. The walk goes on only from sets that joined,
+ * at most CHAIN_DEPTH levels and CHAIN_SETS joined sets. Returns the joined set ids, nearest first.
  */
 export async function joinInputsChain(db: PrismaClient, setId: string, workItemId: string): Promise<string[]> {
   const start = await db.documentSet.findUnique({ where: { id: setId }, select: { routerAgentId: true } });
-  const routerAgentId = start?.routerAgentId;
-  if (!routerAgentId) return [];
+  if (!start) return [];
+  const routerAgentId = start.routerAgentId;
+  const startJobs = (await rootJobsOfSets(db, [setId])).get(setId);
+  if (!routerAgentId && !startJobs) return [];
   const joined: string[] = [];
   const seen = new Set([setId]);
   let level = [setId];
   for (let depth = 0; depth < CHAIN_DEPTH && level.length > 0 && joined.length < CHAIN_SETS; depth++) {
-    const next: string[] = [];
+    // Every set this level's sets take as Inputs, in first-linked order.
+    const candidates: string[] = [];
     for (const current of level) {
-      if (joined.length >= CHAIN_SETS) break;
       const members = await db.document.findMany({ where: { setId: current }, select: { id: true } });
       const inputs = await setInputIds(
         db,
@@ -217,7 +284,6 @@ export async function joinInputsChain(db: PrismaClient, setId: string, workItemI
         select: { id: true, setId: true },
       });
       const setOf = new Map(inputDocs.map((d) => [d.id, d.setId]));
-      const candidates: string[] = [];
       for (const id of inputs) {
         const candidate = setOf.get(id);
         if (candidate && !seen.has(candidate)) {
@@ -225,32 +291,46 @@ export async function joinInputsChain(db: PrismaClient, setId: string, workItemI
           candidates.push(candidate);
         }
       }
-      if (candidates.length === 0) continue;
-      const eligible = new Set(
-        (
-          await db.documentSet.findMany({
-            where: {
-              id: { in: candidates },
-              routerAgentId,
-              planSet: { is: null },
-              workIssueLinks: { none: { detachedAt: null } },
-            },
-            select: { id: true },
-          })
-        ).map((r) => r.id),
-      );
-      for (const candidate of candidates) {
-        if (joined.length >= CHAIN_SETS) break;
-        if (!eligible.has(candidate)) continue;
-        if ((await linkWork(db, { setId: candidate }, workItemId, "inputs_chain")) === "linked") {
-          joined.push(candidate);
-          next.push(candidate);
-        }
+    }
+    if (candidates.length === 0) break;
+    const open = await db.documentSet.findMany({
+      where: { id: { in: candidates }, planSet: { is: null }, workIssueLinks: { none: { detachedAt: null } } },
+      select: { id: true, routerAgentId: true },
+    });
+    const sameRouter = new Set(open.filter((r) => routerAgentId && r.routerAgentId === routerAgentId).map((r) => r.id));
+    const others = open.filter((r) => !sameRouter.has(r.id)).map((r) => r.id);
+    const jobs = startJobs && others.length > 0 ? await rootJobsOfSets(db, others) : new Map<string, Set<string>>();
+    const eligible = new Set([...sameRouter, ...others.filter((id) => shares(startJobs, jobs.get(id)))]);
+    const next: string[] = [];
+    for (const candidate of candidates) {
+      if (joined.length >= CHAIN_SETS) break;
+      if (!eligible.has(candidate)) continue;
+      if ((await linkWork(db, { setId: candidate }, workItemId, "inputs_chain")) === "linked") {
+        joined.push(candidate);
+        next.push(candidate);
       }
     }
     level = next;
   }
   return joined;
+}
+
+/**
+ * A document was created into a set, or a new version of a set's document was published: when the set has a live
+ * issue, its (possibly new) Inputs join it (rule 3). Never throws; call it after the write has committed. A failure
+ * is logged by ids and a code only.
+ */
+export async function joinInputsOfDocument(db: PrismaClient, documentId: string): Promise<void> {
+  let setId: string | null = null;
+  try {
+    const doc = await db.document.findUnique({ where: { id: documentId }, select: { setId: true } });
+    setId = doc?.setId ?? null;
+    if (!setId) return;
+    const workItemId = await issueOfSet(db, setId);
+    if (workItemId) await joinInputsChain(db, setId, workItemId);
+  } catch (err) {
+    log.warn({ documentId, setId, code: codeOf(err) }, "work inputs chain not walked");
+  }
 }
 
 /** Codes a document access check refuses with; anything else is a real failure and is rethrown. */

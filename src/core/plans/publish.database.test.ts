@@ -355,6 +355,32 @@ describe.skipIf(!process.env.DATABASE_URL)("publishing a plan set (database)", (
     expect(await db.workIssueLink.count({ where: { setId } })).toBe(1);
   });
 
+  it("work index rule 3: a plan document linking another set of the router's work brings that set to the plan's issue", async () => {
+    const router = await makeAgent("native");
+    await db.agent.update({ where: { id: router }, data: { router: true, description: "routes" } });
+    const routerRun = await db.run.create({ data: { agentId: router, status: "running", trigger: "manual" } });
+    const conceptSet = await db.documentSet.create({
+      data: { agentId: router, ownerId: owner.id, routerAgentId: router },
+    });
+    const concept = await createDocument(db, cipher, {
+      ownerId: owner.id,
+      title: "Concept",
+      markdown: "# Concept\n",
+      setId: conceptSet.id,
+    });
+    const agentId = await planner();
+    const runId = await makeRun(
+      agentId,
+      [{ path: "plan.md", content: `# P\n\nBuilds on [the concept](/d/${concept.id}).\n` }],
+      {
+        parentRunId: routerRun.id,
+      },
+    );
+    published(await publishPlanFromRun(db, deps, runId));
+    const links = await db.workIssueLink.findMany({ where: { setId: conceptSet.id }, include: { workItem: true } });
+    expect(links.map((l) => [l.workItem.key, l.source])).toEqual([["o/r#12", "inputs_chain"]]);
+  });
+
   it("no document version holds a secret value: the stored marker stays, and the publish redacts again", async () => {
     const agentId = await planner();
     const name = `PLAN_KEY_${s}`;

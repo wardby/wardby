@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
-import { createDocument } from "../documents/service.js";
+import { createDocument, publishVersion } from "../documents/service.js";
 import { ensureNamedSet } from "../documents/sets.js";
 import {
   attachIssue,
@@ -74,6 +74,11 @@ describe.skipIf(!process.env.DATABASE_URL)("issue links (database)", { timeout: 
     const agents = [writer, router, otherRouter];
     await db.document.deleteMany({ where: { ownerId } });
     await db.documentSet.deleteMany({ where: { agentId: { in: agents } } });
+    await db.reviewJob.deleteMany({ where: { routerAgentId: { in: agents } } });
+    // Children before parents (Run.parentRunId has no cascade).
+    for (let i = 0; i < 4; i++) {
+      await db.run.deleteMany({ where: { agentId: { in: agents }, childRuns: { none: {} } } });
+    }
     await db.run.deleteMany({ where: { agentId: { in: agents } } });
     await db.workItem.deleteMany({
       where: { OR: [{ id: { in: workItems } }, { scopeKey: { in: [project, repository] } }] },
@@ -166,29 +171,101 @@ describe.skipIf(!process.env.DATABASE_URL)("issue links (database)", { timeout: 
     expect(await issueOfSet(db, setId)).toBeNull();
   });
 
-  it("the Inputs chain: a concept set of the same router with no issue joins; another router's glossary does not", async () => {
+  it("the Inputs chain through the real path: a run's linked set walks its Inputs when its documents are written", async () => {
     const epicItem = await freshItem();
     const otherItem = await freshItem();
     const conceptSet = await set(router);
     const conceptDoc = await doc(conceptSet);
+    const laterSet = await set(router);
+    const laterDoc = await doc(laterSet);
     const glossarySet = await set(otherRouter);
     const glossaryDoc = await doc(glossarySet);
     const claimedSet = await set(router);
     const claimedDoc = await doc(claimedSet);
     await linkWork(db, { setId: claimedSet }, otherItem, "person", { principalId: ownerId });
-    const epicSet = await set(router);
-    await doc(
-      epicSet,
-      `# Epic\n\nSee [concept](/d/${conceptDoc}), [glossary](/d/${glossaryDoc}), [x](/d/${claimedDoc}).\n`,
-    );
-    const runId = await run(epicItem, router);
-    await linkFromRun(db, { setId: epicSet }, runId);
+    // The router's run has the issue; its writer child inherits it, so the set it names is linked by rule 1, empty.
+    const routerRun = await run(epicItem, router);
+    const writerRun = (await db.run.create({ data: { agentId: writer, status: "running", parentRunId: routerRun } }))
+      .id;
+    await db.runAttribution.create({ data: { runId: writerRun, workItemId: epicItem, source: "inherited" } });
+    const epicSet = await ensureNamedSet(db, { agentId: writer, ownerId, runId: writerRun, name: "epic" });
     expect((await links({ setId: epicSet })).map((r) => [r.workItemId, r.source])).toEqual([[epicItem, "run"]]);
+    expect(await links({ setId: conceptSet })).toEqual([]);
+    // The epic document is created into the set: its Inputs join.
+    const epic = await createDocument(db, cipher, {
+      ownerId,
+      title: "Epic",
+      markdown: `# Epic\n\nSee [concept](/d/${conceptDoc}), [glossary](/d/${glossaryDoc}), [x](/d/${claimedDoc}).\n`,
+      agentId: writer,
+      via: "agent",
+      runId: writerRun,
+      setId: epicSet,
+    });
     expect((await links({ setId: conceptSet })).map((r) => [r.workItemId, r.source])).toEqual([
       [epicItem, "inputs_chain"],
     ]);
     expect(await links({ setId: glossarySet })).toEqual([]);
     expect((await links({ setId: claimedSet })).map((r) => [r.workItemId, r.source])).toEqual([[otherItem, "person"]]);
+    // A later version links another set of the same router's work: it joins on publish.
+    await publishVersion(db, cipher, {
+      documentId: epic.id,
+      markdown: `# Epic\n\nSee [concept](/d/${conceptDoc}) and [later](/d/${laterDoc}).\n`,
+      via: "agent",
+      runId: writerRun,
+    });
+    expect((await links({ setId: laterSet })).map((r) => [r.workItemId, r.source])).toEqual([
+      [epicItem, "inputs_chain"],
+    ]);
+  });
+
+  it("the Inputs chain: sets made under the same root review-job chain join; an unrelated reference set does not", async () => {
+    const workItemId = await freshItem();
+    // A person's review action started router run R1 (job J1); an agent's action inside that work started R2 (J2).
+    const r1 = await run(undefined, router);
+    const r2 = await run(undefined, otherRouter);
+    const j1 = await db.reviewJob.create({
+      data: { reviewEventId: `wl-ev1-${s}`, routerAgentId: router, routerRunId: r1, outcome: "started" },
+    });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: `wl-ev2-${s}`,
+        routerAgentId: otherRouter,
+        routerRunId: r2,
+        rootJobId: j1.id,
+        outcome: "started",
+      },
+    });
+    const child = async (parentRunId: string) =>
+      (await db.run.create({ data: { agentId: writer, status: "running", parentRunId } })).id;
+    const unrelated = await run();
+    // The concept set records no creating run: its earliest document's version 1 names it.
+    const conceptSet = await set(null);
+    const conceptDoc = (
+      await createDocument(db, cipher, {
+        ownerId,
+        title: "Concept",
+        markdown: "# Concept\n",
+        agentId: writer,
+        via: "agent",
+        runId: await child(r2),
+        setId: conceptSet,
+      })
+    ).id;
+    const referenceSet = (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId, routerAgentId: null, createdByRunId: unrelated },
+      })
+    ).id;
+    const referenceDoc = await doc(referenceSet);
+    const epicSet = (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId, routerAgentId: null, createdByRunId: await child(await child(r1)) },
+      })
+    ).id;
+    await doc(epicSet, `# Epic\n\n[concept](/d/${conceptDoc}) and [reference](/d/${referenceDoc})\n`);
+    expect(await linkWork(db, { setId: epicSet }, workItemId, "person", { principalId: ownerId })).toBe("linked");
+    expect(await joinInputsChain(db, epicSet, workItemId)).toEqual([conceptSet]);
+    expect(await issueOfSet(db, referenceSet)).toBeNull();
   });
 
   it("the Inputs chain walk stops at depth 10", async () => {
