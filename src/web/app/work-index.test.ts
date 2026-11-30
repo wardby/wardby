@@ -26,7 +26,7 @@ const list = (title: string, waiting: number): WorkListView => ({
   ],
   quiet: [],
   next: null,
-  counts: { waiting, active: 1, projects: 0, approved: 0 },
+  counts: { waiting, active: 1, projects: null, approved: 0 },
   filters: { agents: [], repositories: [] },
 });
 
@@ -76,5 +76,24 @@ describe("WorkIndex loads", () => {
     await first;
     expect(index.el.querySelector(".w-error[role=alert]")).toBeNull();
     expect(index.el.querySelector("#tab-waiting .count")?.textContent).toBe("2");
+  });
+
+  it("shows the Projects count only once the Projects list brought one, and keeps it on other tabs", async () => {
+    const api = {
+      list: () => Promise.resolve(list("Row", 0)),
+      recent: () => Promise.resolve({ rows: [] }),
+      projects: () => Promise.resolve({ rows: [], next: null, openCount: 3 }),
+    } as unknown as WorkApi;
+    const index = new WorkIndex(api, { go: () => undefined, refresh: () => undefined, now: () => Date.now() });
+    document.body.append(index.el);
+    await index.show("active", NO_QUERY);
+    const count = () => index.el.querySelector<HTMLElement>("#tab-projects .count");
+    expect(count()?.hidden).toBe(true);
+    expect(index.el.querySelector("#tab-active .count")?.textContent).toBe("1");
+    await index.show("projects", NO_QUERY);
+    expect(count()?.hidden).toBe(false);
+    expect(count()?.textContent).toBe("3");
+    await index.show("active", NO_QUERY);
+    expect(count()?.textContent).toBe("3");
   });
 });

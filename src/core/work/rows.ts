@@ -4,7 +4,6 @@
  */
 import type { PrismaClient } from "#prisma";
 import { issueHref, loadWork, pageByTime, type LoadedIssue, type LoadedRow, type WorkRow } from "./loader.js";
-import { countOpenProjects } from "./projects.js";
 import type { WorkingMark } from "./working.js";
 
 export type { WorkRow } from "./loader.js";
@@ -15,10 +14,13 @@ export interface WorkList {
   rows: WorkRow[];
   quiet?: WorkRow[];
   next: string | null;
-  counts: Record<WorkTab, number>;
+  /** Rows per tab. `projects` is null here: it is computed only with the Projects list (projects.ts listProjects). */
+  counts: WorkCounts;
   /** What the agent and repository filters can offer: from the viewer's readable rows only, never filtered. */
   filters: WorkFilters;
 }
+
+export type WorkCounts = Record<Exclude<WorkTab, "projects">, number> & { projects: number | null };
 
 export interface WorkFilters {
   agents: { id: string; name: string }[];
@@ -65,8 +67,8 @@ const isLive = (w: WorkingMark | null) => w !== null && w.status !== "failed";
 
 /**
  * The work index's rows for one tab (spec §2). A `q` that is a bare issue key returns `{ redirect }` to that issue's
- * view. Filters and search narrow the Waiting, Active and Approved rows and counts; the Projects count is never
- * filtered (every open project the viewer can see).
+ * view. Filters and search narrow the Waiting, Active and Approved rows and counts; `counts.projects` is null (the
+ * Projects list carries that count, never filtered: every open project the viewer can see).
  */
 export async function listWork(
   db: PrismaClient,
@@ -122,10 +124,11 @@ export async function listWork(
     .sort((a, b) => (a.askedAt as Date).getTime() - (b.askedAt as Date).getTime() || a.id.localeCompare(b.id));
   const approved = rows.filter((r) => r.state.done);
 
-  const counts: Record<WorkTab, number> = {
+  // The Projects count needs every project's chains walked: it comes with the Projects list only (listProjects).
+  const counts: WorkCounts = {
     waiting: waiting.length,
     active: active.length,
-    projects: await countOpenProjects(db, loaded.rows),
+    projects: null,
     approved: approved.length,
   };
   const filters = filtersOf(loaded.rows);

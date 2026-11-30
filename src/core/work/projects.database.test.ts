@@ -188,8 +188,10 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     expect((await listProjects(db, await fresh("nobody"), { done: false })).rows).toEqual([]);
     expect(await getProject(db, await fresh("nobody2"), { issue: { provider: "jira", key: key(1) } })).toBeNull();
 
-    // listWork counts the open projects.
-    expect(((await listWork(db, owner, { tab: "active" })) as WorkList).counts.projects).toBe(1);
+    // The Projects count comes with the Projects list only; the other tabs leave it null (not computed).
+    expect((await listProjects(db, owner, { done: false })).openCount).toBe(1);
+    expect((await listProjects(db, owner, { done: true })).openCount).toBe(1);
+    expect(((await listWork(db, owner, { tab: "active" })) as WorkList).counts.projects).toBeNull();
   });
 
   it("a child ticket linked only through a document opens a view of that document, its strip from its coarse state", async () => {
@@ -301,6 +303,39 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     const hidden = theirs?.strip.stages.find((st) => st.setId === second);
     expect(hidden).toMatchObject({ label: null, href: null });
     expect(JSON.stringify(theirs)).not.toContain("Wireframes round");
+  });
+
+  it("an archived issue-less set (every document archived) is not a chain start for others' strips", async () => {
+    const owner = await fresh("archived-owner");
+    const other = await fresh("archived-other");
+    const linked = await newSet(owner, "Linked round", true);
+    const a = await doc(owner, "Linked doc", linked);
+    const issue = await item(11, "Archived chain epic");
+    await linkSet(issue, linked);
+    // Someone else's routed sets build on it: one live, one whose documents are all archived.
+    const live = await newSet(other, "Live follow-up", true);
+    await doc(other, "Live", live, `# Live\n\nFrom [doc](/d/${a}).\n`);
+    const archived = await newSet(other, "Archived follow-up", true);
+    const old = await doc(other, "Old", archived, `# Old\n\nFrom [doc](/d/${a}).\n`);
+    await db.document.update({ where: { id: old }, data: { reviewState: "archived" } });
+
+    // The archived set is never walked: no query reads its documents (their content is what a walk loads).
+    const asked: string[] = [];
+    const spied = db.$extends({
+      query: {
+        document: {
+          async findMany({ args, query }) {
+            const inSets = (args.where?.setId as { in?: string[] } | undefined)?.in;
+            if (inSets) asked.push(...inSets);
+            return query(args);
+          },
+        },
+      },
+    }) as unknown as typeof db;
+    const strip = (await listProjects(spied, owner, { done: false })).rows.find((r) => r.id === issue)?.strip;
+    expect(strip?.stages.map((st) => st.setId).sort()).toEqual([linked, live].sort());
+    expect(asked).toContain(live);
+    expect(asked).not.toContain(archived);
   });
 
   it("a design's board links count as its set's Inputs (files batched)", async () => {

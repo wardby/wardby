@@ -15,6 +15,7 @@ import {
   type Tab,
   type WorkApi,
   type WorkFilters,
+  type WorkCounts,
   type WorkListView,
   type WorkQuery,
   type WorkRowView,
@@ -79,7 +80,7 @@ export class WorkIndex {
   readonly el = h("section", { class: "work-index" });
   private tab: Tab = "active";
   private query: WorkQuery = NO_QUERY;
-  private counts: Record<Tab, number> | null = null;
+  private counts: WorkCounts | null = null;
   private filters: WorkFilters = { agents: [], repositories: [] };
   private recent: RecentView[] = [];
   private list: WorkListView | null = null;
@@ -223,7 +224,7 @@ export class WorkIndex {
       this.tab = initial.tab;
       this.listTab = initial.tab;
       this.list = initial.work;
-      this.counts = initial.work.counts;
+      this.setCounts(initial.work.counts);
       this.filters = initial.work.filters;
     }
   }
@@ -295,10 +296,18 @@ export class WorkIndex {
       this.error = res.error;
       return null;
     }
-    this.counts = res.list.counts;
+    this.setCounts(res.list.counts);
     this.filters = res.list.filters;
     this.error = null;
     return res.list;
+  }
+
+  /**
+   * New counts. A list leaves `projects` null (only the Projects list computes it): the last count the Projects list
+   * brought is kept, so the tab shows a count only once it has one.
+   */
+  private setCounts(counts: WorkCounts, projects?: number): void {
+    this.counts = { ...counts, projects: projects ?? counts.projects ?? this.counts?.projects ?? null };
   }
 
   /** Loads the visible tab; false when a newer load started meanwhile (its result is dropped). */
@@ -335,12 +344,14 @@ export class WorkIndex {
       if (!failed) this.approved = { rows, next };
     } else {
       const counts = this.api.list("active", {}).catch(() => null);
+      let openCount: number | undefined;
       try {
         const open = await this.api.projects(false);
         const done = this.doneFold.open ? await this.api.projects(true) : this.done;
         if (!current()) return false;
-        this.projects = open;
+        this.projects = { rows: open.rows, next: open.next };
         this.done = done;
+        openCount = open.openCount;
         this.error = null;
       } catch (err) {
         if (!current()) return false;
@@ -348,7 +359,8 @@ export class WorkIndex {
       }
       const c = await counts;
       if (!current()) return false;
-      if (c && "counts" in c) this.counts = c.counts;
+      if (c && "counts" in c) this.setCounts(c.counts, openCount);
+      else if (openCount !== undefined && this.counts) this.counts = { ...this.counts, projects: openCount };
     }
     const r = await recent;
     if (!current()) return false;
@@ -481,9 +493,9 @@ export class WorkIndex {
       const selected = t.id === this.tab;
       button.setAttribute("aria-selected", String(selected));
       button.tabIndex = selected ? 0 : -1;
-      const n = this.counts?.[t.id];
-      count.hidden = n === undefined;
-      count.textContent = n === undefined ? "" : String(n);
+      const n = this.counts?.[t.id] ?? null;
+      count.hidden = n === null;
+      count.textContent = n === null ? "" : String(n);
     }
     this.panel.setAttribute("aria-labelledby", `tab-${this.tab}`);
   }

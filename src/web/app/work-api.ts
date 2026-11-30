@@ -56,11 +56,14 @@ export interface WorkRowView {
   askedAt: string | null;
 }
 
+export type WorkCounts = Record<Exclude<Tab, "projects">, number> & { projects: number | null };
+
 export interface WorkListView {
   rows: WorkRowView[];
   quiet?: WorkRowView[];
   next: string | null;
-  counts: Record<Tab, number>;
+  /** `projects` is null: only the Projects list (projects()) computes that count, as `openCount`. */
+  counts: WorkCounts;
   filters: WorkFilters;
 }
 
@@ -215,7 +218,11 @@ export class WorkApi {
     return this.request("GET", `${API}/recent`);
   }
 
-  projects(done: boolean, cursor?: string): Promise<{ rows: ProjectRowView[]; next: string | null }> {
+  /** A page of projects, and `openCount`: the Projects tab's count (open projects the viewer can see). */
+  projects(
+    done: boolean,
+    cursor?: string,
+  ): Promise<{ rows: ProjectRowView[]; next: string | null; openCount: number }> {
     const p = new URLSearchParams({ done: String(done) });
     if (cursor) p.set("cursor", cursor);
     return this.request("GET", `${API}/projects?${p.toString()}`);

@@ -54,11 +54,18 @@ interface Membership {
   joined: Map<string, string[]>;
 }
 
-/** The sets with no live issue made by these routers' work: chain starts, whoever can read them. */
+/**
+ * The sets with no live issue made by these routers' work: chain starts, whoever can read them. Archived sets (every
+ * document archived, or none) are left out: they are never a stage, and walking them would read their content.
+ */
 async function issuelessSetsOf(db: PrismaClient, routers: readonly string[]): Promise<string[]> {
   if (routers.length === 0) return [];
   const rows = await db.documentSet.findMany({
-    where: { routerAgentId: { in: [...routers] }, workIssueLinks: { none: { detachedAt: null } } },
+    where: {
+      routerAgentId: { in: [...routers] },
+      workIssueLinks: { none: { detachedAt: null } },
+      documents: { some: { reviewState: { not: "archived" } } },
+    },
     select: { id: true },
   });
   return rows.map((r) => r.id);
@@ -538,9 +545,10 @@ export async function listProjects(
   db: PrismaClient,
   principalId: string,
   opts: { done: boolean; cursor?: string; limit?: number },
-): Promise<{ rows: ProjectRow[]; next: string | null }> {
+): Promise<{ rows: ProjectRow[]; next: string | null; openCount: number }> {
   const { rows } = await loadWork(db, principalId);
-  const projects = (await allProjects(db, rows)).filter((p) => p.strip.done === opts.done);
+  const all = await allProjects(db, rows);
+  const projects = all.filter((p) => p.strip.done === opts.done);
   const { page, next } = pageByTime(
     projects,
     (p) => p.updatedAt,
@@ -548,12 +556,8 @@ export async function listProjects(
     opts.cursor,
     opts.limit ?? PROJECTS_PAGE,
   );
-  return { rows: page.map(toProjectRow), next };
-}
-
-/** The Projects tab's count for listWork: open projects among the viewer's rows. */
-export async function countOpenProjects(db: PrismaClient, rows: LoadedRow[]): Promise<number> {
-  return (await allProjects(db, rows)).filter((p) => !p.strip.done).length;
+  // The Projects tab's count (open projects the viewer can see), computed only here: the other tabs leave it null.
+  return { rows: page.map(toProjectRow), next, openCount: all.filter((p) => !p.strip.done).length };
 }
 
 /**

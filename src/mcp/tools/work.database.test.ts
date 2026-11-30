@@ -220,6 +220,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     // Enum and id strings stay structured.
     expect(row.state.tone).toBeDefined();
     expect(mine.json.counts).toBeDefined();
+    // The Projects count is not computed for list_work: list_projects carries it (openCount).
+    expect(mine.json.counts.projects).toBeNull();
 
     expect((await asOwner("list_work", { tab: "active", issue: ref(1) })).json.rows.map((r: any) => r.id)).toEqual([
       setId,
@@ -257,6 +259,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect(projects.isError).toBe(false);
     const p = projects.json.rows.find((r: any) => r.issue?.key === `${project}-1`);
     expect(p).toBeDefined();
+    expect(projects.json.openCount).toBeGreaterThanOrEqual(1);
     expectWrapped(projects.json.titlesText);
     expect((await asOwner("list_projects", { done: true })).json.rows.some((r: any) => r.id === p.id)).toBe(false);
 

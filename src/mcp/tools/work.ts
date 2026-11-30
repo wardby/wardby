@@ -146,7 +146,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
       "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (paged). " +
       "Filters: issue (a ref), agentId, repository, q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
-      `Returns rows, quiet, next (pass as cursor), counts per tab and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
+      `Returns rows, quiet, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -184,7 +184,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "list_projects",
     scope: "documents:read",
-    description: `The work index's Projects: open projects (done: true lists the finished ones), newest change first, each with its issue ref, stage strip and who it waits on. Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
+    description: `The work index's Projects: open projects (done: true lists the finished ones), newest change first, each with its issue ref, stage strip and who it waits on, and openCount (how many open projects you can see). Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { done: { type: "boolean" }, cursor: { type: "string" } } },
     handler: async (args: unknown, ctx) => {
       const input = listProjectsArgs.parse(args ?? {});
