@@ -1,0 +1,113 @@
+/**
+ * The project progress strip (spec section 2a), pure. Stages are a project's own sets in the order they link
+ * (Inputs, then creation time); once the work splits into child tickets a final Children stage follows.
+ */
+import type { CoarseChild, SetState } from "./state.js";
+import type { WorkingMark } from "./working.js";
+
+export type StageMark = "done" | "progress" | "partial" | "todo";
+
+export interface StripStage {
+  /** Null when the viewer cannot read the set: the stage keeps its mark but not its name. */
+  label: string | null;
+  mark: StageMark;
+  sub: string;
+  here: boolean;
+  href: string | null;
+  setId: string | null;
+  working: WorkingMark | null;
+}
+
+export interface StripChild {
+  key: string;
+  title: string | null;
+  coarse: CoarseChild;
+  href: string | null;
+  working: WorkingMark | null;
+}
+
+export interface StripInputStage {
+  setId: string;
+  name: string;
+  readable: boolean;
+  state: SetState;
+  createdAt: Date;
+  inputs: string[];
+}
+
+/** The `here` value for the Children stage, which has no set. */
+export const CHILDREN_STAGE_KEY = "children";
+
+/** Dependencies first (a set follows the sets it links), ties by creation time; a cycle falls back to creation order. */
+function orderStages(stages: StripInputStage[]): StripInputStage[] {
+  const byTime = [...stages].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const ids = new Set(byTime.map((s) => s.setId));
+  const placed = new Set<string>();
+  const out: StripInputStage[] = [];
+  while (out.length < byTime.length) {
+    const next =
+      byTime.find(
+        (s) => !placed.has(s.setId) && s.inputs.every((i) => !ids.has(i) || i === s.setId || placed.has(i)),
+      ) ?? byTime.find((s) => !placed.has(s.setId));
+    if (!next) break;
+    placed.add(next.setId);
+    out.push(next);
+  }
+  return out;
+}
+
+function stageMark(state: SetState): StageMark {
+  if (state.done) return "done";
+  if (state.tone === "review" || state.tone === "changes" || state.tone === "choose") return "progress";
+  if (state.progress.approved > 0) return "partial";
+  return "todo";
+}
+
+function childrenMark(children: StripChild[]): StageMark {
+  const merged = children.filter((c) => c.coarse === "merged").length;
+  if (merged === children.length) return "done";
+  if (merged > 0) return "partial";
+  return children.some((c) => c.coarse !== "story") ? "progress" : "todo";
+}
+
+export function buildStrip(input: { stages: StripInputStage[]; children: StripChild[] }): {
+  stages: StripStage[];
+  children: StripChild[];
+  done: boolean;
+  here: string | null;
+} {
+  const stages: StripStage[] = orderStages(input.stages).map((s) => ({
+    label: s.readable ? s.name : null,
+    mark: stageMark(s.state),
+    sub: s.readable ? s.state.summary : "",
+    here: false,
+    href: s.readable ? `/d/?work=${encodeURIComponent(s.setId)}` : null,
+    setId: s.setId,
+    working: null,
+  }));
+  if (input.children.length > 0) {
+    const merged = input.children.filter((c) => c.coarse === "merged").length;
+    stages.push({
+      label: "Children",
+      mark: childrenMark(input.children),
+      sub: `${merged} of ${input.children.length} merged`,
+      here: false,
+      href: null,
+      setId: null,
+      working: null,
+    });
+  }
+
+  const hereIdx = stages.findIndex((s) => s.mark !== "done");
+  let here: string | null = null;
+  if (hereIdx >= 0) {
+    stages[hereIdx].here = true;
+    here = stages[hereIdx].setId ?? CHILDREN_STAGE_KEY;
+  }
+  return {
+    stages,
+    children: input.children,
+    done: stages.length > 0 && hereIdx < 0 && input.children.every((c) => c.coarse === "merged"),
+    here,
+  };
+}
