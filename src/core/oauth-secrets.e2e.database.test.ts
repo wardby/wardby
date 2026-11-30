@@ -176,7 +176,7 @@ async function connectSecret(call: Call): Promise<string> {
   const { url } = JSON.parse(started.text) as { url: string };
   const html = await visitCallback(url);
   for (const leak of LEAKS) expect(html).not.toContain(leak);
-  const code = /([A-Z2-7]{4}-[A-Z2-7]{4})/.exec(html)?.[1] ?? "";
+  const code = /<strong>([A-Z2-7]{4}-[A-Z2-7]{4})<\/strong>/.exec(html)?.[1] ?? "";
   expect(code).not.toBe("");
   const done = await call("create_secret", { name: SECRET_NAME, confirmationCode: code });
   expect(done.isError, done.text).toBe(false);

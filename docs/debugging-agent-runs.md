@@ -176,6 +176,23 @@ PR <PR URL> from Wardby didn't do what I expected: <what you expected>.
 Where did it go wrong? Draft a follow-up comment, but don't post it.
 ```
 
+## Run badges
+
+A native agent can label its own run with short `key: value` badges through the
+built-in `set_run_badge` tool, for example `repository: your-org/your-repo` once
+a lead agent has chosen where to work. Ask for it in the agent's system prompt;
+nothing needs to be attached.
+
+- Keys are 1 to 40 lowercase letters, digits, `_`, `.` or `-`; values are one
+  line of up to 200 characters; a run has at most 10 badges (`run_badge_limit`
+  past that). Setting a key again replaces its value.
+- A badge holding the value of a secret attached to the agent is refused with
+  `secret_in_value` and not stored.
+- Badges show as `badges` in `get_run`.
+- Coding agents (Claude Code and Codex) do not have the tool yet.
+
+See the `run-badges` help article.
+
 ## Run steps
 
 While a run runs, Wardby records its steps: one line for each tool call (the

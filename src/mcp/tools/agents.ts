@@ -5,7 +5,8 @@
  * the agents:admin escape hatch. See
  * docs/private/2026-09-26-resource-sharing-grants-spec-and-plan.md.
  */
-import { removeSolutionGroupMemberships } from "../../core/solution-groups.js";
+import { AgentRunInProgressError, deleteAgentInTx, type AgentDeleteResult } from "../../core/agent-delete.js";
+import { LIVE_AGENT, liveAgentWhere } from "../../core/live-agent.js";
 import { Prisma, type CodingAgentProfile, type NativeExecutionMode } from "#prisma";
 import { codingProfileColumns } from "../../coding/profile-columns.js";
 import { z } from "zod";
@@ -1326,7 +1327,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       // serializable transaction, on a pre-read; the transaction then verifies
       // the pre-read still holds. Only a changed repository (or becoming a
       // coding agent) is re-authorized; other edits keep the existing stamp.
-      const before = await ctx.db.agent.findUnique({ where: { id: args.id }, include: { codingProfile: true } });
+      const before = await ctx.db.agent.findUnique({
+        where: liveAgentWhere({ id: args.id }),
+        include: { codingProfile: true },
+      });
       if (!before) throw agentNotFound(args.id);
       // Strict: a repository is a binding, so only the agent's owner sets
       // one (or an admin's explicit approval, below). Not a write-grantee,
@@ -1417,7 +1421,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       let auditSet: { mode: string | null; until: Date | null } | undefined;
       const agent = await ctx.db.$transaction(
         async (tx) => {
-          const existing = await tx.agent.findUnique({ where: { id: args.id }, include: { codingProfile: true } });
+          const existing = await tx.agent.findUnique({
+            where: liveAgentWhere({ id: args.id }),
+            include: { codingProfile: true },
+          });
           if (!existing) throw agentNotFound(args.id);
           if (!adminEdit) {
             await assertAgentAccess(ctx, existing, args.id, "write", tx);
@@ -1724,7 +1731,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
     handler: async (args: { summary?: boolean; all?: boolean }, ctx) => {
       if (args.all === true && !ctx.operator && !isOwnerAll(ctx)) authorize(ctx, "admin:view");
       const [where, accessOf] = await Promise.all([
-        args.all === true ? Promise.resolve({}) : readableAgentsWhere(ctx),
+        args.all === true ? Promise.resolve({ ...LIVE_AGENT }) : readableAgentsWhere(ctx),
         agentAccessResolver(ctx),
       ]);
       if (args.summary === true) {
@@ -1771,7 +1778,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       const { agent, access } = await assertAgentAccess(
         ctx,
         await ctx.db.agent.findUnique({
-          where: { id: args.id },
+          where: liveAgentWhere({ id: args.id }),
           include: {
             tools: { include: { tool: { include: TOOL_GRANTS_INCLUDE } } },
             codingProfile: true,
@@ -1802,6 +1809,8 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "delete_agent",
     permission: "agents:write",
+    description:
+      "Owner only: deletes an agent. An agent with run history is kept only as the owner of its runs' cost (softDeleted: true) and is gone from every call; its name is free again. Refused while one of its runs is pending or running (stop it with stop_run first).",
     inputSchema: {
       type: "object",
       properties: { id: { type: "string" } },
@@ -1810,29 +1819,36 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
     },
     handler: async (args: { id: string }, ctx) => {
       await requireAgentAccess(ctx, args.id, "owner");
+      // Runs keep their agent row (Run.agentId is the cost record), so an agent with runs is soft-deleted.
+      let result: AgentDeleteResult;
       try {
-        // Grants have no FK to the resource: removed in the same transaction.
-        await ctx.db.$transaction(async (tx) => {
-          await deleteGrantsFor(tx, "agent", args.id);
-          await removeSolutionGroupMemberships(tx, "agent", args.id);
-          await tx.agent.delete({ where: { id: args.id } });
-        });
+        result = await withSerializableRetry(() =>
+          ctx.db.$transaction(
+            async (tx) => {
+              await preferIndexScans(tx);
+              // Re-read under the lock: a concurrent delete wins once.
+              const row = await tx.agent.findUnique({
+                where: liveAgentWhere({ id: args.id }),
+                select: { id: true, name: true },
+              });
+              if (!row) throw agentNotFound(args.id);
+              return deleteAgentInTx(tx, row);
+            },
+            { isolationLevel: "Serializable" },
+          ),
+        );
       } catch (err) {
-        // Run.agentId has no onDelete rule, so Postgres refuses to delete an
-        // agent that has ever run. That is deliberate - runs are the cost and
-        // budget history - so say so instead of surfacing the FK violation.
-        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2003") {
+        if (err instanceof AgentRunInProgressError) {
           throw new McpError(
             409,
-            "Agent has run history, which is kept for cost and budget accounting, so it cannot be deleted. " +
-              "Use disable_schedule to stop it running.",
+            `Agent "${args.id}" has a run in progress (${err.runId}); stop it with stop_run, then delete the agent.`,
           );
         }
         throw err;
       }
       // Warm rounds: a deleted agent's retained coding sandboxes go too (best effort; they expire anyway).
       await removeRetainedRounds(ctx, args.id);
-      return textResult({ deleted: args.id });
+      return textResult(result.soft ? { deleted: args.id, softDeleted: true } : { deleted: args.id });
     },
   });
 
@@ -1877,7 +1893,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         ctx.db.$transaction(
           async (tx) => {
             await preferIndexScans(tx);
-            const agent = await tx.agent.findUnique({ where: { id: args.agentId }, include: { codingProfile: true } });
+            const agent = await tx.agent.findUnique({
+              where: liveAgentWhere({ id: args.agentId }),
+              include: { codingProfile: true },
+            });
             if (!agent) throw agentNotFound(args.agentId);
             // Admin and grandfathered repository approvals were granted to the
             // agent under its current owner. Moving it away from that owner

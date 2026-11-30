@@ -18,6 +18,7 @@ import { buildSecretCipher } from "../providers/secrets/index.js";
 import { resolvePrincipal } from "../mcp/auth/principal.js";
 import { loadTransferPrivateKey, transferKeyIdOf } from "../providers/secrets/transfer-envelope.js";
 import { readFileSync } from "node:fs";
+import { LIVE_AGENT } from "../core/live-agent.js";
 
 export interface ImportOptions {
   dir: string;
@@ -61,7 +62,7 @@ export async function runImport(opts: ImportOptions): Promise<{ report: string; 
   const supportedGlobals = supportedGlobalsFromPrelude(SANDBOX_PRELUDE);
 
   // Load existing names from db
-  const existingAgents = await opts.db.agent.findMany({ select: { name: true } });
+  const existingAgents = await opts.db.agent.findMany({ where: LIVE_AGENT, select: { name: true } });
   const existingAgentNames = new Set(existingAgents.map((a) => a.name));
 
   // For owner-scoped entities (tools, secrets, budgets), load only if we have an owner

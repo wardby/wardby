@@ -623,6 +623,7 @@ async function groupCappedBudget(
   if (agent.budgetGroupId) {
     const group = await db.budgetGroup.findUnique({
       where: { id: agent.budgetGroupId },
+      // Spend exception: soft-deleted members' runs still count (agent soft delete spec, Decision 1.1).
       include: { agents: { select: { id: true, budgetUsd: true } } },
     });
     if (group) {
@@ -712,6 +713,7 @@ export async function codingTopUpRoom(db: BudgetGroupsDb, runId: string, now: Da
   for (const groupId of groupIds) {
     const group = await db.budgetGroup.findUnique({
       where: { id: groupId },
+      // Spend exception: soft-deleted members' runs still count (agent soft delete spec, Decision 1.1).
       include: { agents: { select: { id: true, budgetUsd: true } } },
     });
     if (!group) continue;

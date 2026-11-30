@@ -27,6 +27,7 @@ import { lastPushStoppedAtBudget } from "./budget-stopped-head.js";
 import type { Logger } from "./logger.js";
 import { MERGE_ORDER_CHECK_NAME } from "./merge-order-check.js";
 import { resolveRunPullRequest } from "./run-pull-request.js";
+import { LIVE_AGENT } from "./live-agent.js";
 
 export type MarkReadyOutcome = "marked" | "off" | "not_ready" | "skipped" | "failed";
 export type MarkReadyDb = Pick<
@@ -65,7 +66,7 @@ export async function maybeMarkReady(
     const host = deps.hosts?.[provider];
     if (!host?.pullRequestOrigin || !host.readOwnChecks || !host.readCi || !host.markReadyForReview) return "off";
     const links = await deps.db.agentRepository.findMany({
-      where: { provider, repository },
+      where: { provider, repository, agent: LIVE_AGENT },
       select: {
         agentId: true,
         access: true,

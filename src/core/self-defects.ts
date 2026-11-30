@@ -36,6 +36,7 @@ import {
 import { fileIssue, type FileIssueInput, type FileIssueResult } from "./issue-dedupe.js";
 import { propertyKey } from "./issue-tracker-tools.js";
 import { logger } from "./logger.js";
+import { liveAgentWhere } from "./live-agent.js";
 
 const log = logger.child({ module: "self-defects" });
 
@@ -173,7 +174,7 @@ async function attempt(
   const configured = ISSUE_TRACKER_PROVIDERS.filter((p) => trackers[p]);
   if (configured.length === 0) return null;
   const agent = await db.agent.findUnique({
-    where: { id: run.agentId },
+    where: liveAgentWhere({ id: run.agentId }),
     select: { id: true, name: true, defectProjectKey: true, defectIssueType: true },
   });
   if (!agent?.defectProjectKey || !agent.defectIssueType) return null;

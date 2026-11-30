@@ -13,6 +13,7 @@ import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
 import { ISSUE_TRACKER_PROVIDERS, PROJECT_KEY } from "../../providers/issue-tracker/types.js";
 import { textResult } from "./text-result.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 const PROVIDERS = [...ISSUE_TRACKER_PROVIDERS];
 const TRIGGERS = ["created", "transitioned", "labeled", "assigned", "mention"] as const;
@@ -127,7 +128,7 @@ export function registerIssueProjectTools(mcp: WardbyMcpServer): void {
     },
     handler: async (args: LinkArgs, ctx) => {
       authorize(ctx, "agents:admin");
-      const agent = await ctx.db.agent.findUnique({ where: { id: args.agentId } });
+      const agent = await ctx.db.agent.findUnique({ where: liveAgentWhere({ id: args.agentId }) });
       if (!agent) throw new McpError(404, `Agent "${args.agentId}" not found.`);
       if (agent.kind !== "native") throw new McpError(400, "Issue-project links are for native agents only.");
       if (agent.ownerId === null) {
@@ -231,7 +232,7 @@ export function registerIssueProjectTools(mcp: WardbyMcpServer): void {
     },
     handler: async (args: { agentId: string; provider?: string; projectKey: string }, ctx) => {
       authorize(ctx, "agents:admin");
-      const agent = await ctx.db.agent.findUnique({ where: { id: args.agentId } });
+      const agent = await ctx.db.agent.findUnique({ where: liveAgentWhere({ id: args.agentId }) });
       if (!agent) throw new McpError(404, `Agent "${args.agentId}" not found.`);
       const { count } = await ctx.db.agentIssueProject.deleteMany({
         where: {

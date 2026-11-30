@@ -3,8 +3,9 @@ import { validateCronExpression } from "../../core/cron.js";
 import { scheduleStartFields } from "../../core/schedule-start.js";
 import type { WardbyMcpServer } from "../server.js";
 import { McpError } from "../errors.js";
-import { assertAgentAccess, requireAgentAccess } from "../auth/access.js";
+import { agentNotFound, assertAgentAccess, requireAgentAccess } from "../auth/access.js";
 import { textResult } from "./text-result.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 export function registerSchedulingTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
@@ -25,7 +26,10 @@ export function registerSchedulingTools(mcp: WardbyMcpServer): void {
         async (tx) => {
           const { agent: existing } = await assertAgentAccess(
             ctx,
-            await tx.agent.findUnique({ where: { id: args.agentId }, include: { codingProfile: true } }),
+            await tx.agent.findUnique({
+              where: liveAgentWhere({ id: args.agentId }),
+              include: { codingProfile: true },
+            }),
             args.agentId,
             "write",
             tx,
@@ -51,7 +55,18 @@ export function registerSchedulingTools(mcp: WardbyMcpServer): void {
     inputSchema: { type: "object", properties: { agentId: { type: "string" } }, required: ["agentId"] },
     handler: async (args: { agentId: string }, ctx) => {
       await requireAgentAccess(ctx, args.agentId, "write");
-      const agent = await ctx.db.agent.update({ where: { id: args.agentId }, data: { scheduleEnabled: false } });
+      let agent;
+      try {
+        agent = await ctx.db.agent.update({
+          where: liveAgentWhere({ id: args.agentId }),
+          data: { scheduleEnabled: false },
+        });
+      } catch (err) {
+        // Deleted between the access check and the update.
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025")
+          throw agentNotFound(args.agentId);
+        throw err;
+      }
       return textResult(agent);
     },
   });

@@ -10,6 +10,7 @@ import type { DeclaredService } from "../coding/services/declaration.js";
 import type { LocalAgent } from "./coding-doctor.js";
 import { seedCodingAgents, type CodingSeedInput, type CodingSeedResult, type SeedDb } from "./coding-seed.js";
 import { readQuickstartEnv, type QuickstartPaths } from "./config.js";
+import { LIVE_AGENT, liveAgentWhere } from "../core/live-agent.js";
 
 async function withDb<T>(
   paths: QuickstartPaths,
@@ -27,7 +28,8 @@ async function withDb<T>(
 
 export function seedDb(db: PrismaClient): SeedDb {
   return {
-    findAgent: (name) => db.agent.findUnique({ where: { name }, select: { id: true, kind: true, systemPrompt: true } }),
+    findAgent: (name) =>
+      db.agent.findUnique({ where: liveAgentWhere({ name }), select: { id: true, kind: true, systemPrompt: true } }),
     createAgent: async (data) => {
       const created = await db.agent.create({ data, select: { id: true, systemPrompt: true } });
       await recordPromptVersion(db, { agentId: created.id, systemPrompt: created.systemPrompt, via: "seed" });
@@ -91,7 +93,7 @@ export async function prismaLocalAgents(paths: QuickstartPaths): Promise<LocalAg
   return await withDb(paths, async (db) => {
     const [coding, links] = await Promise.all([
       db.codingAgentProfile.findMany({
-        where: { repository: { startsWith: LOCAL_REPO_PREFIX } },
+        where: { repository: { startsWith: LOCAL_REPO_PREFIX }, agent: LIVE_AGENT },
         select: {
           repository: true,
           baseRef: true,

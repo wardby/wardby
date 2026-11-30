@@ -5,6 +5,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { canExecute } from "../documents/access.js";
+import { liveAgentWhere } from "../live-agent.js";
 
 export type RouterInvalidCause = "description" | "documents" | "kind" | "review_router";
 
@@ -32,7 +33,7 @@ export async function checkRouterSettings(
   if (input.reviewRouterId !== null) {
     if (input.reviewRouterId === input.agentId) invalid("review_router");
     const target = await db.agent.findUnique({
-      where: { id: input.reviewRouterId },
+      where: liveAgentWhere({ id: input.reviewRouterId }),
       select: { id: true, ownerId: true, router: true },
     });
     if (!target?.router || !(await canExecute(db, target, input.ownerId))) invalid("review_router");

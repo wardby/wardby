@@ -30,6 +30,7 @@ import {
   SECRET_BROKER_CHANGED,
   type SecretBrokerConfig,
 } from "./secret-broker-config.js";
+import { LIVE_AGENT } from "./live-agent.js";
 
 export type BrokerChangeVia = "mcp" | "browser";
 export type SecretMetadata = Pick<Secret, "id" | "name" | "keyId" | "ownerId" | "createdAt" | "updatedAt"> & {
@@ -460,6 +461,7 @@ export function buildSecretsAccessor(
         JOIN "AgentSecret" a ON a."secretId" = s."id"
         JOIN "Agent" g ON g."id" = a."agentId"
         WHERE a."agentId" = ${agentId} AND a."boundName" = ${name}
+          AND g."deletedAt" IS NULL
           AND g."ownerId" IS NOT NULL AND (s."ownerId" = g."ownerId" OR s."orgWideAt" IS NOT NULL) LIMIT 1`;
       if (!rows.length) return undefined;
       const row = rows[0];
@@ -468,7 +470,7 @@ export function buildSecretsAccessor(
     }
     // Lightweight provider doubles use the same post-read bound; production Prisma filters in SQL.
     const attachment = await db.agentSecret.findFirst({
-      where: { agentId, boundName: name },
+      where: { agentId, boundName: name, agent: LIVE_AGENT },
       include: { secret: true, agent: { select: { ownerId: true } } },
     });
     if (!attachment) return undefined;

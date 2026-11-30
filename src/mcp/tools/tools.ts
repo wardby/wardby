@@ -51,6 +51,7 @@ import { isOwnerAll } from "../auth/resource-server.js";
 import { textResult } from "./text-result.js";
 import { brokerCompatibilityWarnings } from "./secret-broker-compat.js";
 import { check } from "../../authz/index.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 /**
  * Names the agents the caller can read (its own and ones granted to it)
@@ -458,7 +459,7 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
         async (tx) => {
           const { agent } = await assertAgentAccess(
             ctx,
-            await tx.agent.findUnique({ where: { id: args.agentId } }),
+            await tx.agent.findUnique({ where: liveAgentWhere({ id: args.agentId }) }),
             args.agentId,
             "write",
             tx,

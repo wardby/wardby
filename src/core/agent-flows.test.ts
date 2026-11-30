@@ -5,6 +5,7 @@ import {
   flowEdges,
   profileRepoKey,
   repoKey,
+  sharedIssueTriggers,
   type AgentLinkFacts,
 } from "./agent-flows.js";
 
@@ -37,6 +38,7 @@ const jira = (
   triggers: string[],
   extra: Partial<{
     triggerStatuses: string[];
+    triggerLabels: string[];
     allowedTransitions: string[];
     onPullRequestOpened: string | null;
     onPullRequestMerged: string | null;
@@ -46,6 +48,7 @@ const jira = (
   projectKey: "ABC",
   triggers,
   triggerStatuses: [],
+  triggerLabels: [],
   allowedTransitions: [],
   onPullRequestOpened: null,
   onPullRequestMerged: null,
@@ -252,5 +255,26 @@ describe("ticket status hand-offs", () => {
       [],
     );
     expect(edges).toEqual([{ from: "a", to: "b", kind: "status", repository: "jira:ABC", label: "Done" }]);
+  });
+});
+
+describe("sharedIssueTriggers", () => {
+  it("matches a status in another case, a label only exactly, and other kinds by kind", () => {
+    const a = jira(["transitioned", "labeled", "created", "mention"], {
+      triggerStatuses: ["Ready for AI"],
+      triggerLabels: ["ai-x"],
+    });
+    const b = jira(["transitioned", "labeled", "created", "mention"], {
+      triggerStatuses: ["ready for ai", "Done"],
+      triggerLabels: ["AI-X", "ai-x"],
+    });
+    expect(sharedIssueTriggers(a, b)).toEqual(["transitioned:Ready for AI", "labeled:ai-x", "created", "mention"]);
+  });
+
+  it("shares nothing across projects, or a kind only one side has", () => {
+    const a = jira(["transitioned", "assigned"], { triggerStatuses: ["Ready"] });
+    expect(sharedIssueTriggers(a, { ...a, projectKey: "XYZ" })).toEqual([]);
+    expect(sharedIssueTriggers(a, jira(["created"], { triggerStatuses: ["Ready"] }))).toEqual([]);
+    expect(sharedIssueTriggers(a, jira(["transitioned"], { triggerStatuses: ["Other"] }))).toEqual([]);
   });
 });

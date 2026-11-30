@@ -44,6 +44,7 @@ import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 import { check } from "../../authz/index.js";
 import { requireDatastoreAccess, requireSecretAccess, requireWebhookAccess } from "../auth/ownership.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 const GranteeSchema = z.union([
   z.literal("everyone"),
@@ -101,7 +102,7 @@ async function resolveGranteeAgent(
   grantee: Grantee,
 ): Promise<{ id: string; name: string } | null> {
   if (grantee === "everyone" || !("agentId" in grantee)) return null;
-  const agent = await db.agent.findUnique({ where: { id: grantee.agentId } });
+  const agent = await db.agent.findUnique({ where: liveAgentWhere({ id: grantee.agentId }) });
   const visible = agent !== null && atLeast("agent", await agentAccess(ctx, agent, db), "read");
   if (!agent || !visible) {
     throw new McpError(404, "Grantee not found: they must have signed in to wardby at least once.");
@@ -199,7 +200,7 @@ async function requireOwnedResource(
     return group;
   }
   // Only "agent" reaches here (shareableType).
-  const row = await db.agent.findUnique({ where: { id } });
+  const row = await db.agent.findUnique({ where: liveAgentWhere({ id }) });
   return (await assertAgentAccess(ctx, row, id, "owner", db)).agent;
 }
 
@@ -490,7 +491,7 @@ export function registerGrantTools(mcp: WardbyMcpServer): void {
         }
         resource = group;
       } else {
-        const agent = await ctx.db.agent.findUnique({ where: { id: args.resourceId } });
+        const agent = await ctx.db.agent.findUnique({ where: liveAgentWhere({ id: args.resourceId }) });
         if (!agent) throw agentNotFound(args.resourceId);
         if (!isAdmin(ctx)) {
           const access = await agentAccess(ctx, agent);
@@ -515,7 +516,10 @@ export function registerGrantTools(mcp: WardbyMcpServer): void {
       const subjectOf = new Map(principals.map((p) => [p.id, p.subject]));
       const agentIds = grants.flatMap((g) => (g.granteeAgentId ? [g.granteeAgentId] : []));
       const granteeAgents = agentIds.length
-        ? await ctx.db.agent.findMany({ where: { id: { in: agentIds } }, select: { id: true, name: true } })
+        ? await ctx.db.agent.findMany({
+            where: liveAgentWhere({ id: { in: agentIds } }),
+            select: { id: true, name: true },
+          })
         : [];
       const agentNameOf = new Map(granteeAgents.map((a) => [a.id, a.name]));
       return textResult({

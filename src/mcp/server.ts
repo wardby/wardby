@@ -41,6 +41,7 @@ import { TASKS_EXTENSION_ID, clientSupportsTasks } from "./capabilities.js";
 import { readableAgentsWhere } from "./auth/access.js";
 import { grantedIds } from "../core/grants.js";
 import { logger } from "../core/logger.js";
+import { liveAgentWhere } from "../core/live-agent.js";
 
 /** The package version, reported in MCP server info (package.json sits two levels up from src/mcp and dist/mcp). */
 const SERVER_VERSION = (
@@ -357,7 +358,7 @@ export function buildMcpServer(opts: BuildMcpServerOptions): WardbyMcpServer {
     try {
       const where = fixedContext
         ? await readableAgentsWhere(fixedContext, opts.db)
-        : { id: { in: await grantedIds(opts.db, "agent", null, "read") } };
+        : liveAgentWhere({ id: { in: await grantedIds(opts.db, "agent", null, "read") } });
       const agents = await opts.db.agent.findMany({ where });
       for (const agent of agents) {
         mcpServer.registerPrompt(

@@ -26,6 +26,7 @@ import type { McpRequestContext } from "../context.js";
 import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 /** The largest config a hook may carry, as JSON. */
 export const MAX_HOOK_CONFIG_BYTES = 8 * 1024;
@@ -210,7 +211,7 @@ export function registerRunHookTools(mcp: WardbyMcpServer): void {
       const created = await ctx.db.$transaction(async (tx) => {
         const { agent } = await assertAgentAccess(
           ctx,
-          await tx.agent.findUnique({ where: { id: args.agentId } }),
+          await tx.agent.findUnique({ where: liveAgentWhere({ id: args.agentId }) }),
           args.agentId,
           "write",
           tx,
@@ -275,7 +276,7 @@ export function registerRunHookTools(mcp: WardbyMcpServer): void {
       const updated = await ctx.db.$transaction(async (tx) => {
         const { agent } = await assertAgentAccess(
           ctx,
-          await tx.agent.findUnique({ where: { id: current.agentId } }),
+          await tx.agent.findUnique({ where: liveAgentWhere({ id: current.agentId }) }),
           current.agentId,
           "write",
           tx,
@@ -335,7 +336,7 @@ export function registerRunHookTools(mcp: WardbyMcpServer): void {
       if (!hook) throw new McpError(404, `Run hook "${args.hookId}" not found.`);
       await assertAgentAccess(
         ctx,
-        await ctx.db.agent.findUnique({ where: { id: hook.agentId } }),
+        await ctx.db.agent.findUnique({ where: liveAgentWhere({ id: hook.agentId }) }),
         hook.agentId,
         "write",
       );
@@ -353,7 +354,7 @@ export function registerRunHookTools(mcp: WardbyMcpServer): void {
     handler: async (args: { agentId: string }, ctx) => {
       const { agent } = await assertAgentAccess(
         ctx,
-        await ctx.db.agent.findUnique({ where: { id: args.agentId } }),
+        await ctx.db.agent.findUnique({ where: liveAgentWhere({ id: args.agentId }) }),
         args.agentId,
         "read",
       );
@@ -393,7 +394,7 @@ export function registerRunHookTools(mcp: WardbyMcpServer): void {
       if (!hook) throw new McpError(404, `Run hook "${args.hookId}" not found.`);
       const { agent } = await assertAgentAccess(
         ctx,
-        await ctx.db.agent.findUnique({ where: { id: hook.agentId } }),
+        await ctx.db.agent.findUnique({ where: liveAgentWhere({ id: hook.agentId }) }),
         hook.agentId,
         "write",
       );

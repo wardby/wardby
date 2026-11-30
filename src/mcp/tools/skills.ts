@@ -19,6 +19,7 @@ import type { McpRequestContext } from "../context.js";
 import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 const skillsLog = logger.child({ module: "mcp-skills" });
 
@@ -221,7 +222,7 @@ export function registerSkillTools(mcp: WardbyMcpServer, options: { fetchImpl?: 
       await ctx.db.$transaction(async (tx) => {
         const { agent } = await assertAgentAccess(
           ctx,
-          await tx.agent.findUnique({ where: { id: input.agentId } }),
+          await tx.agent.findUnique({ where: liveAgentWhere({ id: input.agentId }) }),
           input.agentId,
           "read",
           tx,

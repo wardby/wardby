@@ -908,6 +908,47 @@ describe("runAgent", () => {
     expect(JSON.parse(result).error).toBe("unknown_tool");
   });
 
+  it("offers set_run_badge to a native agent and stores the badge on the current run", async () => {
+    const db = fakeDb(
+      [{ id: "a1", name: "labeler", systemPrompt: "sys", model: "m", budgetUsd: 5, maxTurns: 10, kind: "native" }],
+      [],
+      [],
+      [{ agentId: "a1", boundName: "API_KEY", value: "fake-secret-value-123" }],
+    );
+    const badges: { runId: string; key: string; value: string }[] = [];
+    (db as any).runBadge = {
+      findUnique: async () => null,
+      count: async () => badges.length,
+      upsert: async ({ create }: any) => badges.push(create),
+    };
+    let toolNames: string[] = [];
+    const results: string[] = [];
+    const engine: Engine = {
+      async run(ctx) {
+        toolNames = ctx.tools.map((t) => t.name);
+        results.push(
+          await ctx.runSandboxTool("set_run_badge", JSON.stringify({ key: "repository", value: "your-org/your-repo" })),
+        );
+        results.push(
+          await ctx.runSandboxTool("set_run_badge", JSON.stringify({ key: "token", value: "fake-secret-value-123" })),
+        );
+        return { status: "succeeded", finalText: "ok", turns: 1, usage: { tokensIn: 1, tokensOut: 1, costUsd: 0.001 } };
+      },
+    };
+
+    const run = await runAgent(
+      "labeler",
+      { llm: noopLlm, engine, datastore: fakeDatastore(), secrets: fakeCipher(), memory: fakeMemory() },
+      db,
+    );
+
+    expect(toolNames).toContain("set_run_badge");
+    expect(JSON.parse(results[0])).toEqual({ ok: true });
+    expect(results[1]).not.toContain("fake-secret-value-123");
+    expect(JSON.parse(results[1])).toMatchObject({ error: "secret_in_value", secretNames: ["API_KEY"] });
+    expect(badges).toEqual([{ runId: run.id, key: "repository", value: "your-org/your-repo" }]);
+  });
+
   it("runSandboxTool treats an empty argsJson as {} for a zero-parameter tool (some providers stream no delta at all for empty args)", async () => {
     const tool: FakeTool = {
       id: "t1",

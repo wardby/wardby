@@ -31,6 +31,7 @@ import { loadBudgetEvents } from "../../core/budget-events.js";
 import { requestForReader as readRequest } from "../../core/run-request.js";
 import { loadLastSteps } from "../../core/run-steps/last-step.js";
 import type { McpRequestContext } from "../context.js";
+import { LIVE_AGENT } from "../../core/live-agent.js";
 
 /**
  * Run visibility (resource-sharing grants spec §3.5, A6, widened for join): a run's output is the
@@ -208,7 +209,7 @@ async function listRunsAcrossAgents(
   opts: { status?: string; limit?: number; all: boolean; before?: string },
 ) {
   const [where, accessOf] = await Promise.all([
-    opts.all ? Promise.resolve({}) : readableAgentsWhere(ctx),
+    opts.all ? Promise.resolve({ ...LIVE_AGENT }) : readableAgentsWhere(ctx),
     // Run visibility counts the owner and the caller's own grants (and its Teams'), never an everyone grant.
     agentAccessResolver(ctx, ctx.db, { excludeEveryone: true }),
   ]);
@@ -411,7 +412,8 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
       "workspace and session, false when it started fresh (its steps say why). request, " +
       `taskOverride, finalText and error come whole up to ${RUN_TEXT_FIRST_PAGE_CHARS} characters. A longer one comes ` +
       `as its first ${RUN_TEXT_FIRST_PAGE_CHARS} characters, a first page, not a cut: <field>More ({ next, total }) ` +
-      "says so, and get_run_text with that field and offset next returns the rest.",
+      "says so, and get_run_text with that field and offset next returns the rest. badges are short key/value labels the " +
+      "run's own agent set with set_run_badge (for example repository).",
     inputSchema: { type: "object", properties: { runId: { type: "string" } }, required: ["runId"] },
     handler: async (args: { runId: string }, ctx) => {
       // Its triggerer keeps seeing it even after losing access to the agent;
@@ -514,6 +516,12 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
       const budgetEvents = await loadBudgetEvents(ctx.db, run.id);
       // What started the run and what it produced, as the admin viewer shows them.
       const graph = (await runGraphFields(ctx, [run.id])).get(run.id);
+      // Labels the run's agent set (set_run_badge), checked for secret values when written.
+      const badges = await ctx.db.runBadge.findMany({
+        where: { runId: run.id },
+        select: { key: true, value: true },
+        orderBy: [{ createdAt: "asc" }, { key: "asc" }],
+      });
       // The newest step (get_run_steps has them all).
       const lastStep = (await loadLastSteps(ctx.db, [run.id])).get(run.id);
       // What the run was asked to do: the trigger's or lead's task, without the agent's standing instructions.
@@ -529,6 +537,7 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
         ...(request.request !== undefined ? firstPageFields("request", request.request) : request),
         ...(graph ?? {}),
         ...(lastStep ? { lastStep } : {}),
+        ...(badges.length > 0 ? { badges } : {}),
         ...(budgetEvents.length > 0 ? { budgetEvents } : {}),
         ...(codingRun?.budgetReservedUsd != null ? { budgetReservedUsd: Number(codingRun.budgetReservedUsd) } : {}),
         ...(codingRun?.budgetBaseUsd != null ? { budgetBaseUsd: Number(codingRun.budgetBaseUsd) } : {}),

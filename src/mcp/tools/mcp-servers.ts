@@ -44,6 +44,7 @@ import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 import { agentsAttachedToServer, removeRetainedRounds, removeRetainedRoundsOf } from "./retained-rounds.js";
+import { LIVE_AGENT, liveAgentWhere } from "../../core/live-agent.js";
 
 const serversLog = logger.child({ module: "mcp-servers" });
 
@@ -333,7 +334,7 @@ export function registerMcpServerTools(mcp: WardbyMcpServer): void {
       audit(ctx, "refresh", server);
       const present = new Set(snapshot.tools.map((t) => t.name));
       const attachments = await ctx.db.agentMcpServer.findMany({
-        where: { serverId: id },
+        where: { serverId: id, agent: LIVE_AGENT },
         include: { agent: { select: { id: true, ownerId: true } } },
         orderBy: { createdAt: "asc" },
       });
@@ -469,7 +470,7 @@ export function registerMcpServerTools(mcp: WardbyMcpServer): void {
             await preferIndexScans(tx);
             const { agent } = await assertAgentAccess(
               ctx,
-              await tx.agent.findUnique({ where: { id: input.agentId } }),
+              await tx.agent.findUnique({ where: liveAgentWhere({ id: input.agentId }) }),
               input.agentId,
               "read",
               tx,

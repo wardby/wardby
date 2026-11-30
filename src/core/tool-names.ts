@@ -16,10 +16,12 @@ import type { Prisma, PrismaClient, Tool } from "#prisma";
 import { MEMORY_TOOL_NAMES } from "./memory-tools.js";
 import { SUBAGENT_MEMORY_TOOL_NAMES } from "./subagent-memory-tools.js";
 import { ISSUE_TRACKER_TOOL_NAMES } from "./issue-tracker-tools.js";
+import { RUN_BADGE_TOOL_NAME } from "./run-badge-tool.js";
 import { exposedNames } from "./mcp-servers.js";
 import { isCodexCoding } from "./mcp-tools.js";
 import { DOCUMENT_TOOL_PREFIX } from "./documents/tools-setting.js";
 import { MAX_TOOL_TEXT_BYTES } from "../providers/coding-proxy/types.js";
+import { liveAgentWhere } from "./live-agent.js";
 
 /** The runner's synthesized sub-agent tools are `delegate_to_<boundName>`. */
 export const DELEGATE_TOOL_PREFIX = "delegate_to_";
@@ -35,6 +37,7 @@ export function reservedToolNameReason(name: string): string | undefined {
     return `Tool name "${name}" is reserved for the built-in sub-agent memory tools.`;
   }
   if (ISSUE_TRACKER_TOOL_NAMES.has(name)) return `Tool name "${name}" is reserved for the built-in Jira tools.`;
+  if (name === RUN_BADGE_TOOL_NAME) return `Tool name "${name}" is reserved for the built-in run badge tool.`;
   if (name.startsWith(DOCUMENT_TOOL_PREFIX)) {
     return `Tool names starting with "${DOCUMENT_TOOL_PREFIX}" are reserved for the built-in document tools.`;
   }
@@ -140,7 +143,7 @@ export async function codingAgentAttachProblem(
   tool: Pick<Tool, "name" | "description">,
 ): Promise<string | undefined> {
   const agent = await db.agent.findUnique({
-    where: { id: agentId },
+    where: liveAgentWhere({ id: agentId }),
     select: { kind: true, codingProfile: { select: { provider: true } } },
   });
   if (!agent || agent.kind !== "coding") return undefined;

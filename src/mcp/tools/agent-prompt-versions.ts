@@ -17,6 +17,7 @@ import type { WardbyMcpServer } from "../server.js";
 import { warmFingerprintChanged } from "./agents.js";
 import { removeRetainedRounds } from "./retained-rounds.js";
 import { textResult } from "./text-result.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 const listArgs = z
   .object({
@@ -67,7 +68,7 @@ export function registerAgentPromptVersionTools(mcp: WardbyMcpServer): void {
     },
     handler: async (rawArgs: unknown, ctx) => {
       const args = listArgs.parse(rawArgs);
-      const agent = await ctx.db.agent.findUnique({ where: { id: args.agentId } });
+      const agent = await ctx.db.agent.findUnique({ where: liveAgentWhere({ id: args.agentId }) });
       await assertAgentAccess(ctx, agent, args.agentId, "read");
       return textResult({ versions: await listPromptVersions(ctx.db, args.agentId, args.limit) });
     },
@@ -87,7 +88,7 @@ export function registerAgentPromptVersionTools(mcp: WardbyMcpServer): void {
     },
     handler: async (rawArgs: unknown, ctx) => {
       const args = getArgs.parse(rawArgs);
-      const agent = await ctx.db.agent.findUnique({ where: { id: args.agentId } });
+      const agent = await ctx.db.agent.findUnique({ where: liveAgentWhere({ id: args.agentId }) });
       await assertAgentAccess(ctx, agent, args.agentId, "read");
       const version = await mapped(() =>
         readPromptVersion(ctx.db, ctx.providers.secrets, args.agentId, args.versionNumber),
@@ -116,7 +117,10 @@ export function registerAgentPromptVersionTools(mcp: WardbyMcpServer): void {
     },
     handler: async (rawArgs: unknown, ctx) => {
       const args = restoreArgs.parse(rawArgs);
-      const before = await ctx.db.agent.findUnique({ where: { id: args.agentId }, include: { codingProfile: true } });
+      const before = await ctx.db.agent.findUnique({
+        where: liveAgentWhere({ id: args.agentId }),
+        include: { codingProfile: true },
+      });
       await assertAgentAccess(ctx, before, args.agentId, "write");
       const out = await mapped(() =>
         restorePromptVersion(ctx.db, {

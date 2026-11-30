@@ -123,12 +123,15 @@ export function registerBudgetGroupTools(mcp: WardbyMcpServer): void {
       await requireBudgetGroupAccess(ctx, args.id, "read");
       const group = await ctx.db.budgetGroup.findUniqueOrThrow({
         where: { id: args.id },
-        include: { agents: { select: { id: true, name: true, budgetUsd: true, ownerId: true } } },
+        // Unfiltered on purpose (spend exception): a soft-deleted member's runs still count toward the group.
+        include: { agents: { select: { id: true, name: true, budgetUsd: true, ownerId: true, deletedAt: true } } },
       });
       const spend = await computeGroupSpend(ctx.db, group, group.agents, new Date());
       // The group's spend is the group's; the agents in it are listed only when the caller may read them.
       const canReadAgent = await agentAccessResolver(ctx);
-      const visible = group.agents.filter((agent) => atLeast("agent", canReadAgent(agent), "read"));
+      const visible = group.agents.filter(
+        (agent) => agent.deletedAt == null && atLeast("agent", canReadAgent(agent), "read"),
+      );
       return textResult({ ...group, agents: visible.map(({ id, name }) => ({ id, name })), spend });
     },
   });

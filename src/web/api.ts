@@ -64,6 +64,7 @@ import { sendWebJson, WebError, type WebDeps } from "./context.js";
 export type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payload.js";
 import type { PageViewer } from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
+import { liveAgentWhere } from "../core/live-agent.js";
 
 const invalid = (): never => {
   throw new WebError("invalid_request");
@@ -144,7 +145,8 @@ export async function documentPayload(
   // (Send to agent). Never to a guest or an anonymous visitor.
   const agentName =
     member && linked && document.agentId
-      ? ((await deps.db.agent.findUnique({ where: { id: document.agentId }, select: { name: true } }))?.name ?? null)
+      ? ((await deps.db.agent.findUnique({ where: liveAgentWhere({ id: document.agentId }), select: { name: true } }))
+          ?.name ?? null)
       : null;
   const plan = document.planSetId
     ? await planPayload(

@@ -3,7 +3,7 @@ id: operating-agents
 title: Operate managed agents
 summary: Understand the identity, budget, capabilities, triggers, and result of a Wardby-managed agent.
 audience: operator
-tags: [agents, budgets, schedules, runs]
+tags: [agents, budgets, schedules, runs, delete_agent, delete]
 appliesTo: >=0.2.1
 ---
 
@@ -57,6 +57,25 @@ To stop a run that is pending, queued, or running (for example one a schedule
 started that you did not want), call `stop_run` with its id. It ends as
 `cancelled`, along with the sub-agent runs it still has in flight. Search help
 for "stop run" (article `stop-run`, Wardby 0.7.0 and later).
+
+## Deleting an agent
+
+Only an agent's owner can call `delete_agent`. An agent that never ran is
+removed. An agent with run history is soft-deleted instead, because its runs
+are the record of what it spent:
+
+- it is gone from every call: MCP tools and prompts, the admin viewer, the CLI,
+  schedules, webhooks, repository and issue events, and sub-agent delegation
+  all answer as if it never existed, and its past runs are no longer readable;
+- its schedule, webhooks, repository and issue links, sub-agent links, run
+  hooks, notification channels, grants, solution-group memberships and
+  attached tools, secrets, datastores, MCP servers and skills are removed;
+- its name is free to use for a new agent;
+- what it already spent still counts in its budget group and in `cost_report`,
+  under the name `<name> (deleted <id>)`.
+
+`delete_agent` refuses while one of the agent's runs is pending or running:
+stop it with `stop_run` first. Deleting cannot be undone.
 
 For the full lifecycle and the controls applied to every managed run, read
 [`README.md`](../README.md).

@@ -32,10 +32,11 @@ import { check } from "../../authz/index.js";
 import type { McpRequestContext } from "../context.js";
 import { McpError } from "../errors.js";
 import { isOwnerAll } from "./resource-server.js";
+import { LIVE_AGENT, liveAgentWhere } from "../../core/live-agent.js";
 
 export type AgentLevel = Level<"agent">;
 export type AgentAccess = Access<"agent">;
-type AgentRef = { id: string; ownerId: string | null };
+type AgentRef = { id: string; ownerId: string | null; deletedAt?: Date | null };
 type GrantDb = Pick<PrismaClient, "resourceGrant">;
 
 /** The principal ids the caller acts for: its own, then its Teams' (McpRequestContext.actsFor). */
@@ -91,7 +92,8 @@ export async function assertAgentAccess<A extends AgentRef>(
   required: AgentLevel | "owner",
   db: GrantDb = ctx.db,
 ): Promise<{ agent: A; access: AgentAccess }> {
-  if (!agent) throw agentNotFound(id);
+  // A soft-deleted agent does not exist for any caller, admin:view included (it is in no listing).
+  if (!agent || agent.deletedAt != null) throw agentNotFound(id);
   const access = await agentAccess(ctx, agent, db);
   if (!atLeast("agent", access, "read")) {
     // An admin:view caller already sees every agent in list_agents { all: true }, so saying it exists
@@ -110,7 +112,7 @@ export async function requireAgentAccess(
   required: AgentLevel | "owner",
   db: Pick<PrismaClient, "agent" | "resourceGrant"> = ctx.db,
 ) {
-  const agent = await db.agent.findUnique({ where: { id } });
+  const agent = await db.agent.findUnique({ where: liveAgentWhere({ id }) });
   return assertAgentAccess(ctx, agent, id, required, db);
 }
 
@@ -158,10 +160,10 @@ export async function readableAgentsWhere(
   ctx: McpRequestContext,
   db: GrantDb = ctx.db,
 ): Promise<Prisma.AgentWhereInput> {
-  if (ctx.operator || isOwnerAll(ctx)) return {};
+  if (ctx.operator || isOwnerAll(ctx)) return { ...LIVE_AGENT };
   const acting = actsForOf(ctx);
   const ids = await grantedIds(db, "agent", acting, "read");
-  return { OR: [ownedByWhere(acting), { id: { in: ids } }] };
+  return { ...LIVE_AGENT, OR: [ownedByWhere(acting), { id: { in: ids } }] };
 }
 
 /** One grant lookup for a whole listing: returns agent -> the caller's access. */
@@ -170,7 +172,8 @@ export async function agentAccessResolver(
   db: GrantDb = ctx.db,
   opts?: { excludeEveryone?: boolean },
 ): Promise<(agent: AgentRef) => AgentAccess> {
-  if (ctx.operator || isOwnerAll(ctx)) return () => "owner";
+  if (ctx.operator || isOwnerAll(ctx)) return (agent) => (agent.deletedAt != null ? "none" : "owner");
   const granted = await grantedAccessMap(db, "agent", actsForOf(ctx), opts);
-  return (agent) => (ownsAgent(ctx, agent) ? "owner" : (granted.get(agent.id) ?? "none"));
+  return (agent) =>
+    agent.deletedAt != null ? "none" : ownsAgent(ctx, agent) ? "owner" : (granted.get(agent.id) ?? "none");
 }

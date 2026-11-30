@@ -4,6 +4,7 @@ import { periodStart } from "../core/budget-groups.js";
 import { codeProviderOf } from "../coding/code-host.js";
 import { publicCodingRunResult } from "../coding/protocol.js";
 import type { GraphRun, GraphSnapshot, Outcome, RunTriggerInfo } from "./api-schema.js";
+import { LIVE_AGENT } from "../core/live-agent.js";
 
 const DEFAULT_SINCE_MS = 60 * 60 * 1000;
 const RELATIVE_SINCE_MS: Record<string, number> = {
@@ -228,7 +229,7 @@ export async function loadGraphRuns(
   sites: IssueSites = {},
 ): Promise<GraphRun[]> {
   if (runIds.length === 0) return [];
-  const rows = await db.run.findMany({ where: { id: { in: [...runIds] } }, include: runInclude });
+  const rows = await db.run.findMany({ where: { id: { in: [...runIds] }, agent: LIVE_AGENT }, include: runInclude });
   return mapRows(db, rows, sites);
 }
 
@@ -239,7 +240,11 @@ export async function loadGraph(
   const now = options.now ?? new Date();
   // Window rule: started inside the window, or still in flight (a long run started earlier stays visible).
   const windowed = await db.run.findMany({
-    where: { OR: [{ startedAt: { gte: options.since } }, { status: { in: ["pending", "running"] } }] },
+    where: {
+      OR: [{ startedAt: { gte: options.since } }, { status: { in: ["pending", "running"] } }],
+      // A soft-deleted agent's runs are not graph nodes; its cost stays in the spend aggregates below.
+      agent: LIVE_AGENT,
+    },
     orderBy: [{ startedAt: "desc" }, { id: "desc" }],
     take: options.limit + 1,
     include: runInclude,
@@ -255,7 +260,7 @@ export async function loadGraph(
       ...new Set(frontier.map((r) => r.parentRunId).filter((p): p is string => p !== null && !known.has(p))),
     ];
     if (missing.length === 0) break;
-    frontier = await db.run.findMany({ where: { id: { in: missing } }, include: runInclude });
+    frontier = await db.run.findMany({ where: { id: { in: missing }, agent: LIVE_AGENT }, include: runInclude });
     for (const r of frontier) {
       known.add(r.id);
       rows.push(r);

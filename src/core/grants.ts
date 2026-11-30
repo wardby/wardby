@@ -11,6 +11,7 @@
  */
 import { Prisma, type PrismaClient } from "#prisma";
 import { resolveStanding } from "./teams/standing.js";
+import { liveAgentWhere } from "./live-agent.js";
 
 export const LEVELS = {
   agent: ["read", "execute", "write"],
@@ -325,7 +326,11 @@ export async function pruneUnusableBudgetGroupMembers(
 ): Promise<number> {
   const group = await db.budgetGroup.findUnique({ where: { id: groupId }, select: { id: true, ownerId: true } });
   if (!group) return 0;
-  const members = await db.agent.findMany({ where: { budgetGroupId: groupId }, select: { id: true, ownerId: true } });
+  // Live members only: a soft-deleted member keeps budgetGroupId so the group still counts its spend.
+  const members = await db.agent.findMany({
+    where: liveAgentWhere({ budgetGroupId: groupId }),
+    select: { id: true, ownerId: true },
+  });
   const canUse = once((ownerId: string | null) => ownerCanUseBudgetGroup(db, ownerId, group));
   const unusable: string[] = [];
   for (const member of members) {
@@ -451,7 +456,7 @@ export async function agentOwnerBindings(db: BindingDb, agentId: string): Promis
       db.agentMcpServer.count({ where: { agentId } }),
       // The built-in document tools create documents owned by the agent's owner and submit them to the owner's
       // chosen reviewers; they never use the owner's own access to documents.
-      db.agent.count({ where: { id: agentId, documentTools: { not: Prisma.DbNull } } }),
+      db.agent.count({ where: liveAgentWhere({ id: agentId, documentTools: { not: Prisma.DbNull } }) }),
     ]);
   return Object.entries({
     secrets,

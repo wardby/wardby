@@ -25,6 +25,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { PrismaClient } from "#prisma";
 import { publicCodingRunResult } from "../../coding/protocol.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 import { MAX_JOIN_MESSAGE_CHARS } from "../../core/run-steps/join.js";
 import type { RunStepSink } from "../../core/run-steps/types.js";
 import { stopRun, type StopRunOptions } from "../../core/stop-run.js";
@@ -150,7 +151,7 @@ async function agentDetails(db: JoinApiDeps["db"], runId: string, reader: RunRea
       select: { status: true, costUsd: true, turns: true, startedAt: true, timeoutSec: true, triggeredById: true },
     }),
     db.agent.findUnique({
-      where: { id: access.agentId },
+      where: liveAgentWhere({ id: access.agentId }),
       select: {
         id: true,
         name: true,
@@ -313,7 +314,10 @@ export async function handleJoinApi(request: JoinApiRequest, res: ServerResponse
         if (!EmptyBody.safeParse(body).success) return send(res, 400, { error: "invalid_request" });
         // get_agent shows the prompt to anyone who can read the agent; joining needs execute.
         const run = await checkRunExecuteAccess(deps.db, runId, reader);
-        const agent = await deps.db.agent.findUnique({ where: { id: run.agentId }, select: { systemPrompt: true } });
+        const agent = await deps.db.agent.findUnique({
+          where: liveAgentWhere({ id: run.agentId }),
+          select: { systemPrompt: true },
+        });
         if (!agent) throw new JoinActionError("not_found");
         answer = { runId, systemPrompt: agent.systemPrompt };
         break;

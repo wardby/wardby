@@ -12,6 +12,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { accessFor, atLeast, type Access } from "../../core/grants.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 import { joinRefusal, joinedPrincipals } from "../../core/run-steps/join.js";
 import type { RunStepSink } from "../../core/run-steps/types.js";
 import { canReadRun, type RunReader } from "./run-access.js";
@@ -67,7 +68,10 @@ export async function checkRunExecuteAccess(db: JoinActionDb, runId: string, rea
     select: { id: true, agentId: true, triggeredById: true },
   });
   if (!run || !(await canReadRun(db, run, reader))) throw new JoinActionError("not_found");
-  const agent = await db.agent.findUnique({ where: { id: run.agentId }, select: { id: true, ownerId: true } });
+  const agent = await db.agent.findUnique({
+    where: liveAgentWhere({ id: run.agentId }),
+    select: { id: true, ownerId: true },
+  });
   if (!agent) throw new JoinActionError("not_found");
   const access = await accessFor(db, "agent", agent, reader.actsFor ?? reader.principalId, {
     operator: reader.operator === true,

@@ -134,6 +134,7 @@ import { CLI_USAGE } from "./cli-help.js";
 import { recordPromptVersion } from "./core/agent-prompt-versions.js";
 import { parseCliNativeExecutionMode } from "./cli-native-mode.js";
 import { helpCommand } from "./help/cli.js";
+import { LIVE_AGENT, liveAgentWhere } from "./core/live-agent.js";
 
 const cliLog = logger.child({ module: "cli" });
 
@@ -424,7 +425,7 @@ async function toolAttach(args: string[], detach: boolean): Promise<void> {
   const resolved = await resolveToolRef(prisma, toolName);
   if (!resolved.ok) fail(resolved.error);
   const tool = resolved.tool;
-  const agent = await prisma.agent.findUnique({ where: { name: agentName } });
+  const agent = await prisma.agent.findUnique({ where: liveAgentWhere({ name: agentName }) });
   if (!agent) fail(`unknown agent "${agentName}".`);
 
   if (detach) {
@@ -508,7 +509,7 @@ async function toolList(args: string[]): Promise<void> {
   const { values } = parseArgs({ args, options: { agent: { type: "string" } } });
 
   if (values.agent) {
-    const agent = await prisma.agent.findUnique({ where: { name: values.agent } });
+    const agent = await prisma.agent.findUnique({ where: liveAgentWhere({ name: values.agent }) });
     if (!agent) fail(`unknown agent "${values.agent}".`);
     const attached = await prisma.agentTool.findMany({ where: { agentId: agent.id }, include: { tool: true } });
     if (attached.length === 0) {
@@ -714,7 +715,7 @@ async function agentSchedule(args: string[]): Promise<void> {
     },
   });
 
-  const agent = await prisma.agent.findUnique({ where: { name: name } });
+  const agent = await prisma.agent.findUnique({ where: liveAgentWhere({ name: name }) });
   if (!agent) {
     fail(`unknown agent "${name}".`);
   }
@@ -757,7 +758,7 @@ async function agentMode(args: string[]): Promise<void> {
   } catch (err) {
     fail(err instanceof Error ? err.message : String(err));
   }
-  const agent = await prisma.agent.findUnique({ where: { name } });
+  const agent = await prisma.agent.findUnique({ where: liveAgentWhere({ name }) });
   if (!agent) {
     fail(`unknown agent "${name}".`);
   }
@@ -769,7 +770,7 @@ async function agentMode(args: string[]): Promise<void> {
 }
 
 async function agentList(): Promise<void> {
-  const agents = await prisma.agent.findMany({ orderBy: { name: "asc" } });
+  const agents = await prisma.agent.findMany({ where: LIVE_AGENT, orderBy: { name: "asc" } });
   if (agents.length === 0) {
     console.log("no agents registered.");
     return;
@@ -792,7 +793,7 @@ async function run(name: string | undefined): Promise<void> {
     fail("run requires an agent name: wardby run <name>");
   }
 
-  const agent = await prisma.agent.findUnique({ where: { name } });
+  const agent = await prisma.agent.findUnique({ where: liveAgentWhere({ name }) });
   if (!agent) fail(`unknown agent "${name}".`);
   if (agent.kind === "coding") {
     fail("Coding agents are MCP-first: use trigger_agent so task input and ownership are recorded safely.");
@@ -846,7 +847,7 @@ async function run(name: string | undefined): Promise<void> {
   }
   process.stdout.write("\n");
 
-  const completedAgent = await prisma.agent.findUnique({ where: { id: run.agentId } });
+  const completedAgent = await prisma.agent.findUnique({ where: liveAgentWhere({ id: run.agentId }) });
   const budgetUsd = completedAgent ? Number(completedAgent.budgetUsd) : NaN;
 
   if (run.status === "succeeded" || run.status === "budget_exhausted") {
@@ -952,7 +953,7 @@ async function listRuns(args: string[]): Promise<void> {
 
   let agentId: string | undefined;
   if (values.agent) {
-    const agent = await prisma.agent.findUnique({ where: { name: values.agent } });
+    const agent = await prisma.agent.findUnique({ where: liveAgentWhere({ name: values.agent }) });
     if (!agent) {
       fail(`unknown agent "${values.agent}".`);
     }
@@ -963,6 +964,7 @@ async function listRuns(args: string[]): Promise<void> {
     where: {
       ...(agentId ? { agentId } : {}),
       ...(values.status ? { status: values.status as RunStatus } : {}),
+      agent: LIVE_AGENT,
     },
     include: { agent: true },
     orderBy: { startedAt: "desc" },

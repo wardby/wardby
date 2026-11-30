@@ -8,6 +8,7 @@ import { buildCatalog, rowFromRecord } from "../providers/llm/catalog.js";
 import { SHIPPED_CATALOG, SHIPPED_CATALOG_VERSION } from "../providers/llm/catalog-shipped.js";
 import type { ResolvedCatalogEntry } from "../providers/llm/catalog-types.js";
 import type { AdminModel, AdminModels } from "./models-api-schema.js";
+import { LIVE_AGENT } from "../core/live-agent.js";
 
 export async function loadAdminModels(db: PrismaClient): Promise<AdminModels> {
   const [records, counts] = await Promise.all([
@@ -27,7 +28,7 @@ export async function loadAdminModels(db: PrismaClient): Promise<AdminModels> {
         updatedAt: true,
       },
     }),
-    db.agent.groupBy({ by: ["model"], _count: { _all: true } }),
+    db.agent.groupBy({ by: ["model"], where: LIVE_AGENT, _count: { _all: true } }),
   ]);
   // rowFromRecord requires the two provenance strings; they are not read, so an empty stand-in is passed.
   const rows = records.flatMap((r) => rowFromRecord({ ...r, sourceUrl: "", updatedBy: "" }) ?? []);

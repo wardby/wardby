@@ -21,6 +21,7 @@ import { openPullRequestHints, openSiblingsForIssue, type OpenSibling } from "./
 import { contextFollowsNote, REQUEST_COMMENT_LABEL } from "./request-text.js";
 import { composeTaskOverride, cutUntrustedText, MAX_UNTRUSTED_BODY_CHARS, withCutMarker } from "./untrusted-content.js";
 import { dedupeKeys, emitWorkflowEvent } from "./workflow-events.js";
+import { LIVE_AGENT } from "./live-agent.js";
 
 const log = logger.child({ module: "issue-events" });
 
@@ -153,6 +154,19 @@ function matchedKinds(event: IssueEvent, link: LinkRow, bot: string): IssueEvent
   });
 }
 
+export type IssueLinkBlocker = "read_access" | "no_owner" | "coding_agent";
+
+/** Why an issue-project link never starts a run, or null when it can: the one rule routeIssueEvent applies. */
+export function issueLinkBlocker(
+  link: { access: string },
+  agent: { ownerId: string | null; kind: string },
+): IssueLinkBlocker | null {
+  if (link.access !== "write") return "read_access";
+  if (!agent.ownerId) return "no_owner";
+  if (agent.kind !== "native") return "coding_agent";
+  return null;
+}
+
 const JQL_FILTER_BUDGET = { timeoutMs: 5000, retryOn429: false } as const;
 
 export async function routeIssueEvent(event: IssueEvent, deps: RouteIssueEventDeps): Promise<RouteResult> {
@@ -160,7 +174,7 @@ export async function routeIssueEvent(event: IssueEvent, deps: RouteIssueEventDe
   const tracker = deps.trackers[event.provider];
   if (!tracker) return result;
   const links = (await deps.db.agentIssueProject.findMany({
-    where: { provider: event.provider, projectKey: event.projectKey },
+    where: { provider: event.provider, projectKey: event.projectKey, agent: LIVE_AGENT },
     include: { agent: { select: { ownerId: true, kind: true, name: true } } },
   })) as LinkRow[];
   const bot = await tracker.botAccountId();
@@ -173,7 +187,7 @@ export async function routeIssueEvent(event: IssueEvent, deps: RouteIssueEventDe
   let siblings: Promise<OpenSibling[]> | undefined;
   const openPrs = () => (siblings ??= openSiblingsForIssue(deps.db, { provider: event.provider, key: event.issueKey }));
   for (const link of links) {
-    if (link.access !== "write" || !link.agent.ownerId || link.agent.kind !== "native") continue;
+    if (issueLinkBlocker(link, link.agent) !== null) continue;
     const matched = matchedKinds(event, link, bot);
     if (matched.length === 0) continue;
     if (link.jqlFilter) {
