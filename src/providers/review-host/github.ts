@@ -90,6 +90,18 @@ const ISSUES_READ = { issues: "read" } as const;
 const MAX_ISSUE_COMMENT_CHARS = 4_000;
 /** An issue the App may not read or edit (forbidden, not visible, deleted): the documents block falls back to a comment. */
 const ISSUE_EDIT_REFUSED = [403, 404, 410];
+
+/**
+ * A 403 that is GitHub's (primary or secondary) rate limit, not a refusal: it carries `retry-after` or
+ * `x-ratelimit-remaining: 0` (GitHub's documented signals). The caller retries it later.
+ */
+function rateLimited(response: Response): boolean {
+  return (
+    response.status === 403 &&
+    (response.headers.get("retry-after") !== null || response.headers.get("x-ratelimit-remaining") === "0")
+  );
+}
+const RATE_LIMITED = (): ReviewHostError => new ReviewHostError("host_api_error", "github_rate_limited");
 const MAX_ISSUE_COMMENTS = 30;
 const MARK_READY_MUTATION = `mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } } }`;
 /** readOwnChecks's own name cap: a handful of fixed check names, never agent/user input. */
@@ -419,6 +431,7 @@ export class GitHubReviewHost implements CodeReviewHost {
     const path = `${repoPath(repository)}/issues/${number}`;
     return this.withToken(repository, COMMENT_WRITE, async (get) => {
       const read = await get(path, {}, [200, ...ISSUE_EDIT_REFUSED]);
+      if (rateLimited(read)) throw RATE_LIMITED();
       if (read.status !== 200) return "refused";
       const issue = record(await read.json());
       const body = typeof issue.body === "string" ? issue.body : "";
@@ -432,6 +445,7 @@ export class GitHubReviewHost implements CodeReviewHost {
         ...ISSUE_EDIT_REFUSED,
         422,
       ]);
+      if (rateLimited(write)) throw RATE_LIMITED();
       return write.status === 200 ? "updated" : "refused";
     });
   }

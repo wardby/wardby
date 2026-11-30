@@ -80,10 +80,16 @@ function jiraText(text: string): string {
   return text.replace(/\]\(/g, `]${ZWSP}(`).replace(/\*\*/g, `*${ZWSP}*`);
 }
 
-/** A line that starts with block syntax (heading, quote, list, rule, fence, table) is pushed off the start. */
+/**
+ * Text that starts a line or a list item's content and begins with block syntax (heading, quote, list, rule, fence,
+ * table) is kept from opening it: GitHub backslash-escapes the marker, Jira's Markdown gets a zero-width space first.
+ */
 function guardLineStart(line: string, provider: "github" | "jira"): string {
   if (!/^(?:[#>+\-=*|]|\d+[.)]|```|~~~|\\)/.test(line)) return line;
-  return provider === "github" && /^[#>+\-=*|]/.test(line) ? `\\${line}` : `${ZWSP}${line}`;
+  if (provider === "jira") return `${ZWSP}${line}`;
+  if (/^[#>+\-=*|]/.test(line)) return `\\${line}`;
+  const ordered = /^(\d+)([.)])/.exec(line);
+  return ordered ? `${ordered[1]}\\${line.slice(ordered[1].length)}` : line;
 }
 
 export function blockMarkdown(m: BlockModel, provider: "github" | "jira", opts: RenderOptions = {}): string {
@@ -93,25 +99,29 @@ export function blockMarkdown(m: BlockModel, provider: "github" | "jira", opts: 
   };
   const link = (label: string, url: string) => (linkable(url) ? `[${label}](${url})` : label);
   const out: string[] = [`### ${BLOCK_HEADING}`];
+  const item = (content: string) => out.push(`- ${guardLineStart(content, provider)}`);
   const strip = text(m.strip);
   if (strip) out.push("", guardLineStart(strip, provider));
   if (m.parent) out.push("", `Part of ${text(`${m.parent.key} ${m.parent.title}`)}`);
   if (m.sets.length > 0) {
     out.push("");
-    for (const s of m.sets) out.push(`- ${link(text(s.title) || "Untitled", s.url)} — ${text(s.summary)}`);
+    for (const s of m.sets) item(`${link(text(s.title) || "Untitled", s.url)} — ${text(s.summary)}`);
   }
   if (m.children.length > 0) {
     out.push("", `**${CHILDREN_LABEL}**`, "");
-    for (const c of m.children) out.push(`- ${link(text(`${c.key} ${c.title}`), c.url)} — ${coarseLabel(c.coarse)}`);
+    for (const c of m.children) item(`${link(text(`${c.key} ${c.title}`), c.url)} — ${coarseLabel(c.coarse)}`);
   }
   if (m.sets.length === 0 && m.children.length === 0) out.push("", EMPTY_LINE);
   out.push("", link(INDEX_LINK_TEXT, m.indexUrl), "", `_${FOOTER[provider]}_`);
   return out.join("\n");
 }
 
-/** sha256 hex of the rendered (GitHub) Markdown: the block changed when this did. */
-export function blockHash(m: BlockModel): string {
-  return createHash("sha256").update(blockMarkdown(m, "github")).digest("hex");
+/** sha256 hex of what is written: the rendered (GitHub) Markdown, redacted when `redact` is given. */
+export function blockHash(m: BlockModel, opts: RenderOptions = {}): string {
+  const md = blockMarkdown(m, "github", opts);
+  return createHash("sha256")
+    .update(opts.redact ? opts.redact(md) : md)
+    .digest("hex");
 }
 
 function occurrences(body: string, marker: string): number[] {
@@ -135,7 +145,9 @@ export function replaceGithubSection(
   const ends = occurrences(body, GITHUB_END);
   if (starts.length === 0 && ends.length === 0) {
     if (wroteBefore) return { removed: true };
-    const kept = body.replace(/\s+$/, "");
+    // Only trailing blank lines go: the last line with text keeps every byte (trailing spaces, NBSP) as written.
+    const trimmed = body.replace(/(?:\r?\n[^\S\r\n]*)+$/, "");
+    const kept = trimmed.trim() === "" ? "" : trimmed;
     const section = `---\n${GITHUB_START}\n${block}\n${GITHUB_END}`;
     return { body: kept ? `${kept}\n\n${section}` : section };
   }
@@ -151,7 +163,7 @@ const paragraph = (...content: AdfNode[]): AdfNode => ({ type: "paragraph", cont
 /** The Jira tail: a rule, the level 3 heading, a paragraph per line, link marks for http(s) urls, the footer. */
 export function blockAdf(m: BlockModel, opts: RenderOptions = {}): AdfNode[] {
   const text = (s: string) => oneLine(s, opts);
-  const href = (url: string) => (/^https?:\/\//.test(url) ? url : undefined);
+  const href = (url: string) => (linkable(url) ? url : undefined);
   const out: AdfNode[] = [
     { type: "rule" },
     { type: "heading", attrs: { level: 3 }, content: [textNode(BLOCK_HEADING)] },

@@ -611,6 +611,22 @@ describe("JiraIssueTracker descriptions (the issue documents block)", () => {
     },
   );
 
+  it("a 401 (the credential failed) is not a refusal", async () => {
+    const { tracker } = fake((c) => (c.method === "PUT" ? new Response("{}", { status: 401 }) : undefined));
+    const err = await tracker.setDescription("PROJ-1", adf).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "tracker_permission_denied", status: 401 });
+    expect(isDescriptionEditRefused(err)).toBe(false);
+  });
+
+  it("the personal-account guard is not a refusal", async () => {
+    const { tracker } = fake((c) =>
+      c.path === "/rest/api/3/myself" ? json({ accountId: "u-1", accountType: "atlassian" }) : undefined,
+    );
+    const err = await tracker.setDescription("PROJ-1", adf).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "tracker_permission_denied" });
+    expect(isDescriptionEditRefused(err)).toBe(false);
+  });
+
   it("a server error is not a refusal", async () => {
     const { tracker } = fake((c) => (c.method === "PUT" ? new Response("{}", { status: 500 }) : undefined));
     const err = await tracker.setDescription("PROJ-1", adf).catch((e: unknown) => e);

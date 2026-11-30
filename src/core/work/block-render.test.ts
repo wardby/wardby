@@ -170,11 +170,59 @@ describe("blockMarkdown", () => {
   });
 });
 
+describe("blockMarkdown list lines with urls that are not linked", () => {
+  const probe = model({
+    strip: "",
+    sets: [
+      { title: "# Big", summary: "- nested", url: "javascript:x" },
+      { title: "1. one", summary: "s", url: "javascript:x" },
+      { title: "2) two", summary: "s", url: "" },
+      { title: "> quote", summary: "s", url: "" },
+      { title: "+ plus", summary: "s", url: "" },
+      { title: "* star", summary: "s", url: "" },
+    ],
+    children: [{ key: "#7", title: "x", coarse: "story", url: "javascript:x" }],
+  });
+
+  it.each(["github", "jira"] as const)("never lets a title start a heading, list or quote (%s)", (provider) => {
+    const lines = blockMarkdown(probe, provider)
+      .split("\n")
+      .filter((l) => l.startsWith("- "))
+      .map((l) => l.slice(2));
+    expect(lines).toHaveLength(7);
+    for (const content of lines) expect(content).not.toMatch(/^(?:[#>+\-*]|\d+[.)])/);
+  });
+
+  it("GitHub escapes the leading syntax so it reads as written", () => {
+    const md = blockMarkdown(probe, "github");
+    expect(md).toContain("- \\# Big — - nested");
+    expect(md).toContain("- 1\\. one — s");
+    expect(md).toContain("- 2\\) two — s");
+    expect(md).toContain("- \\#7 x — story");
+  });
+
+  it("ADF keeps the same titles as plain text with no link", () => {
+    const json = JSON.stringify(blockAdf(probe));
+    expect(json).toContain('"text":"# Big"');
+    expect(json).toContain('"text":"1. one"');
+    expect(json).not.toContain("javascript:");
+  });
+});
+
 describe("blockHash", () => {
   it("is the sha256 hex of the rendered Markdown and changes with the model", () => {
     const m = model();
     expect(blockHash(m)).toBe(createHash("sha256").update(blockMarkdown(m, "github")).digest("hex"));
     expect(blockHash(model({ strip: "○ Concepts" }))).not.toBe(blockHash(m));
+  });
+
+  it("hashes what is written: the redacted Markdown", () => {
+    const secret = "sk-fake_SECRET.value-123";
+    const redact = (t: string) => redactExactSecretValues(t, [secret]);
+    const m = model({ sets: [{ title: `Plan ${secret}`, summary: "Draft", url: "https://wardby.example.com/d/s" }] });
+    const written = redact(blockMarkdown(m, "github", { redact }));
+    expect(blockHash(m, { redact })).toBe(createHash("sha256").update(written).digest("hex"));
+    expect(blockHash(m, { redact })).not.toBe(blockHash(m));
   });
 });
 
@@ -185,6 +233,9 @@ describe("replaceGithubSection", () => {
   it.each([
     ["empty", "", section(block)],
     ["without a trailing newline", "Steps", `Steps\n\n${section(block)}`],
+    ["whose last line ends in spaces", "Steps   ", `Steps   \n\n${section(block)}`],
+    ["whose last line ends in a NBSP, then blank lines", "Steps\u00a0\r\n  \n", `Steps\u00a0\n\n${section(block)}`],
+    ["of only blank lines", "  \n\n ", section(block)],
     ["with trailing blank lines", "Steps\n\n\n", `Steps\n\n${section(block)}`],
     ["containing ---", "Intro\n\n---\n\nMore", `Intro\n\n---\n\nMore\n\n${section(block)}`],
     [
@@ -214,6 +265,13 @@ describe("replaceGithubSection", () => {
     if (!("body" in second)) throw new Error("expected a body");
     expect(second.body).toBe(`Story text\n\n${section(next)}`);
     expect(replaceGithubSection(second.body, next, true)).toEqual({ unchanged: true });
+  });
+
+  it("matches markers inside a person's code fence too (documented behaviour)", () => {
+    const body = `Example:\n\n\`\`\`\n${GITHUB_START}\nquoted\n${GITHUB_END}\n\`\`\``;
+    expect(replaceGithubSection(body, next, true)).toEqual({
+      body: `Example:\n\n\`\`\`\n${GITHUB_START}\n${next}\n${GITHUB_END}\n\`\`\``,
+    });
   });
 
   it("reports removal when wardby wrote before and the markers are gone", () => {
@@ -281,6 +339,12 @@ describe("blockAdf", () => {
     const json = JSON.stringify(nodes);
     expect(json).not.toContain("javascript:");
     expect(json).not.toContain('"href":"https://evil.example"');
+  });
+
+  it("links the same urls as the Markdown does (no whitespace, brackets or quotes)", () => {
+    const bad = "https://x.example/a) [y](https://evil";
+    const nodes = blockAdf(model({ sets: [{ title: "B", summary: "Draft", url: bad }], children: [] }));
+    expect(JSON.stringify(nodes)).not.toContain(JSON.stringify(bad));
   });
 });
 

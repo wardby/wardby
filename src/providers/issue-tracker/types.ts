@@ -193,7 +193,7 @@ export interface IssueTracker {
   /**
    * Replaces the issue's description (PUT { fields: { description } }). A refused edit (no permission, the issue not
    * editable, the description not on the edit screen) throws tracker_permission_denied (401/403) or
-   * tracker_invalid_request (400); see isDescriptionEditRefused.
+   * tracker_invalid_request (400), with `status` set; see isDescriptionEditRefused.
    */
   setDescription(key: string, adf: AdfNode): Promise<void>;
   /** The property's JSON value, or null when it does not exist. */
@@ -224,6 +224,8 @@ export class IssueTrackerError extends Error {
   constructor(
     readonly code: IssueTrackerErrorCode,
     message: string = code,
+    /** The HTTP status that caused it, when one did (never any response text). */
+    readonly status?: number,
   ) {
     super(message);
     this.name = "IssueTrackerError";
@@ -235,10 +237,9 @@ export class IssueTrackerError extends Error {
  * edit screen) rather than failing: the issue documents block then falls back to a comment.
  */
 export function isDescriptionEditRefused(err: unknown): boolean {
-  return (
-    err instanceof IssueTrackerError &&
-    (err.code === "tracker_permission_denied" || err.code === "tracker_invalid_request")
-  );
+  // 400: not editable or not on the edit screen; 403: no permission. A 401 (the credential failed) and wardby's own
+  // guards (no status) are errors to retry or fix, not a refusal by this issue.
+  return err instanceof IssueTrackerError && (err.status === 400 || err.status === 403);
 }
 
 export type IssueTrackerRegistry = Partial<Record<IssueTrackerProvider, IssueTracker>>;

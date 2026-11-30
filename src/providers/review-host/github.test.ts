@@ -1690,6 +1690,40 @@ describe("GitHubReviewHost.replaceIssueSection", () => {
     await expect(h.replaceIssueSection(REPO, 12, { block, wroteBefore: false })).resolves.toBe("refused");
   });
 
+  it.each([
+    ["retry-after on the read", "GET", { "retry-after": "60" }],
+    ["x-ratelimit-remaining: 0 on the read", "GET", { "x-ratelimit-remaining": "0" }],
+    ["retry-after on the write", "PATCH", { "retry-after": "60" }],
+    ["x-ratelimit-remaining: 0 on the write", "PATCH", { "x-ratelimit-remaining": "0" }],
+  ])("a rate-limited 403 (%s) throws a retryable error, not refused", async (_label, limited, headers) => {
+    const limitedResponse = () =>
+      new Response(JSON.stringify({ message: "secondary rate limit" }), {
+        status: 403,
+        headers: { "content-type": "application/json", ...headers },
+      });
+    const { client, calls } = fakeGitHub(({ method, path }) => {
+      if (path !== `${BASE}/issues/12`) return undefined;
+      if (method === limited) return limitedResponse();
+      return method === "GET" ? json({ number: 12, body: "Story" }) : json({});
+    });
+    const err = await new GitHubReviewHost(client)
+      .replaceIssueSection(REPO, 12, { block, wroteBefore: false })
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "host_api_error", message: "github_rate_limited" });
+    expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(limited === "PATCH" ? 1 : 0);
+  });
+
+  it("a 403 with rate-limit headers left is still refused", async () => {
+    const { client } = fakeGitHub(({ method, path }) =>
+      method === "GET" && path === `${BASE}/issues/12`
+        ? new Response("{}", { status: 403, headers: { "x-ratelimit-remaining": "4999" } })
+        : undefined,
+    );
+    await expect(
+      new GitHubReviewHost(client).replaceIssueSection(REPO, 12, { block, wroteBefore: false }),
+    ).resolves.toBe("refused");
+  });
+
   it("escapes a wardby marker opener smuggled into the block", async () => {
     const { host: h, calls } = host(null);
     await expect(
