@@ -72,6 +72,16 @@ A Claude Code skill ships to the worker as its `SKILL.md` only; its other
 files (scripts, references, data) stay in the repository checkout, read or
 run through the command runner at `/workspace/.claude/skills/<name>/`.
 
+## Registered skills
+
+A Claude Code agent can also load skills that are not in its repository: register them from a public
+GitHub repository with `register_skill` and attach them with `attach_skill`. They load after the
+repository's files as `.claude/skills/<skill name>-<directory>/SKILL.md`, count toward the same
+limits, lose a path clash to the repository, and are not turned off by `repoSkills: false`. They need
+native mode (`claudeBareMode: false`), because bare mode points the model at a path in the checkout
+that a registered skill does not have. See
+[Register skills and attach them to Claude Code agents](agent-skills.md).
+
 ## Claude Code loading mode
 
 `codingProfile.claudeBareMode` (Claude Code agents only, default `true`)
@@ -102,6 +112,8 @@ workflow files are never loaded. A workflow run is always in native mode. See
 
 ## See also
 
+- [Register skills and attach them to Claude Code agents](agent-skills.md) for skills the repository
+  does not ship.
 - [Remote MCP servers](../docs/mcp-servers.md) (0.8.0+) are for native agents only; a coding run loads no
   MCP configuration.
 - [Choose a native or coding agent](creating-agents.md) for `codingProfile`

@@ -32,6 +32,8 @@
   attaching secrets to tools, `set_secret_broker`, placements, and errors.
 - [Remote MCP servers](mcp-servers.md) (0.8.0+) registers a remote MCP server and
   attaches an allowlist of its tools to a native agent.
+- [Registered agent skills](skills.md) (0.10.2+) registers `SKILL.md` files from a public
+  GitHub repository at a pinned commit and attaches them to Claude Code agents.
 - [Host providers](host-providers.md) (0.8.0+) covers adding a code host with
   your own custom tools: registering, approving, testing and removing a
   provider.

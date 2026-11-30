@@ -85,6 +85,7 @@ import { describeDenial, requiredLevel } from "./repo-access.js";
 import { CONTENDED_TX_MAX_WAIT_MS } from "./timing.js";
 import { dispatchRunStepsLevel } from "./run-steps/config.js";
 import { fileSelfDefectForRun, type SelfDefectSink } from "./self-defects.js";
+import { registeredSkillFiles } from "./skills.js";
 
 const dispatchLog = logger.child({ module: "dispatch" });
 
@@ -95,6 +96,7 @@ export type DispatchDb = Pick<
   | "run"
   | "runHostCheck"
   | "codingRun"
+  | "agentSkill"
   | "runAttribution"
   | "codingRunRepository"
   | "task"
@@ -1588,6 +1590,22 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
             agent.codingProfile.debugTraceUntil != null &&
             now.getTime() < agent.codingProfile.debugTraceUntil.getTime();
           const { packageAuditMode, packageAuditUntil } = agent.codingProfile;
+          // Registered skills are fixed here, like repoSkills: a run keeps the set its dispatch saw.
+          // Claude Code in native mode only (claudeBareMode false, or a workflow run, which is always
+          // native): Codex reads skills from its own roots, and bare mode lists a skill by its path in
+          // the checkout, where a registered skill's file does not exist, so its body would never reach
+          // the model.
+          const registeredSkills =
+            agent.codingProfile.provider === "claude-code" &&
+            (agent.codingProfile.claudeBareMode === false || Boolean(agent.codingProfile.workflowName))
+              ? registeredSkillFiles(
+                  await tx.agentSkill.findMany({
+                    where: { agentId: agent.id },
+                    select: { skillNames: true, skill: { select: { name: true, files: true } } },
+                    orderBy: [{ createdAt: "asc" }, { skillId: "asc" }],
+                  }),
+                )
+              : [];
           await tx.codingRun.create({
             data: {
               runId: run.id,
@@ -1622,6 +1640,7 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
               maxTurns: agent.codingProfile.maxTurns,
               maxOutputTokens: agent.codingProfile.maxOutputTokens,
               repoSkills: agent.codingProfile.repoSkills,
+              registeredSkills,
               claudeBareMode: agent.codingProfile.claudeBareMode,
               dependencyCache: agent.codingProfile.dependencyCache,
               sessionResume: agent.codingProfile.sessionResume,

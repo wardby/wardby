@@ -53,6 +53,7 @@ import { scheduleStartFields } from "../../core/schedule-start.js";
 import { preferIndexScans, withSerializableRetry } from "../../core/serializable-retry.js";
 import { modelSupportedEfforts } from "../../providers/llm/routing.js";
 import { agentMcpServerViews, codexUnavailableMcpTools, codexWriteToolsWarning } from "./mcp-servers.js";
+import { agentSkillViews } from "./skills.js";
 import { claudeCodeUnofferedToolsWarning, codexNativeToolsWarning, codexUnavailableNativeTools } from "./tools.js";
 import { claudeCodeUnofferedTools } from "../../core/tool-names.js";
 import { isCodexCoding } from "../../core/mcp-tools.js";
@@ -1785,6 +1786,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         ...withRunStepsWarning(withProfileWarnings(withOperatorMode(withReviewRouter(agent)))),
         access,
         mcpServers: await agentMcpServerViews(ctx.db, agent.id),
+        skills: await agentSkillViews(ctx.db, agent.id),
         // Zod 3 window: the caller's own tools carry their warnings (see core/zod3-window.ts).
         tools: await Promise.all(
           agent.tools.map(async (attachment) => ({
@@ -1992,8 +1994,22 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
                 where: { agentId: agent.id, serverId: { in: foreignMcpServers.map((b) => b.serverId) } },
               });
             }
+            // Registered skills are owner-only and unshared: one the new owner doesn't own is detached,
+            // so the old owner's skill cannot keep shaping the new owner's runs.
+            const skills = await tx.agentSkill.findMany({
+              where: { agentId: agent.id },
+              include: { skill: { select: { name: true, ownerId: true } } },
+              orderBy: { skillId: "asc" },
+            });
+            const foreignSkills = skills.filter((b) => b.skill.ownerId !== newOwner);
+            if (foreignSkills.length > 0) {
+              await tx.agentSkill.deleteMany({
+                where: { agentId: agent.id, skillId: { in: foreignSkills.map((b) => b.skillId) } },
+              });
+            }
             const bindingsRemoved = [
               ...foreignSecrets.map((b) => ({ kind: "secret", boundName: b.boundName, resourceId: b.secretId })),
+              ...foreignSkills.map((b) => ({ kind: "skill", boundName: b.skill.name, resourceId: b.skillId })),
               ...foreignDatastores.map((b) => ({
                 kind: "datastore",
                 boundName: b.boundName,

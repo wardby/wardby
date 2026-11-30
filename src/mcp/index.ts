@@ -102,6 +102,7 @@ import { registerAgentLinkTools } from "./tools/agent-links.js";
 import { registerGrantTools } from "./tools/grants.js";
 import { registerHostProviderTools } from "./tools/host-providers.js";
 import { registerMcpServerTools } from "./tools/mcp-servers.js";
+import { registerSkillTools } from "./tools/skills.js";
 import { registerRepositoryTools } from "./tools/repositories.js";
 import { registerIssueProjectTools } from "./tools/issue-projects.js";
 import { registerNotificationChannelTools } from "./tools/notification-channels.js";
@@ -227,6 +228,7 @@ export function registerAllTools(
   registerRepositoryTools(mcp);
   registerHostProviderTools(mcp);
   registerMcpServerTools(mcp);
+  registerSkillTools(mcp);
   registerIssueProjectTools(mcp);
   registerNotificationChannelTools(mcp);
   registerRunHookTools(mcp);
