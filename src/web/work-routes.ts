@@ -16,6 +16,7 @@ import { documentAccess } from "../core/documents/access.js";
 import { principalNames } from "../core/documents/comments.js";
 import { requestBlockWrite } from "../core/work/block-writer.js";
 import { attachIssue, detachIssue, type WorkTarget } from "../core/work/issue-links.js";
+import { parseIssueRef } from "../core/work/issue-refs.js";
 import { getProject, listProjects } from "../core/work/projects.js";
 import { listWork } from "../core/work/rows.js";
 import { recentFor } from "../core/work/visits.js";
@@ -35,8 +36,6 @@ const API = "/web/api/work";
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_QUERY = 200;
 const MAX_CURSOR = 200;
-const JIRA_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
-const GITHUB_KEY = /^[\w.-]+\/[\w.-]+#\d+$/;
 
 type Member = Extract<WebContext, { kind: "member" }>;
 
@@ -99,16 +98,6 @@ async function member(req: IncomingMessage, deps: WebDeps): Promise<Member> {
 }
 
 // ---- parameters -------------------------------------------------------------
-
-/** `jira:PROJ-1` or `github:owner/repo#1`, normalized as keys are stored; invalid_request otherwise. */
-export function parseIssueRef(value: string): { provider: "jira" | "github"; key: string } {
-  const at = value.indexOf(":");
-  const provider = value.slice(0, at);
-  const raw = value.slice(at + 1).trim();
-  if (provider === "jira" && JIRA_KEY.test(raw.toUpperCase())) return { provider, key: raw.toUpperCase() };
-  if (provider === "github" && GITHUB_KEY.test(raw.toLowerCase())) return { provider, key: raw.toLowerCase() };
-  throw new Error("invalid_request");
-}
 
 function optional(q: URLSearchParams, name: string, max: number): string | undefined {
   const v = q.get(name);

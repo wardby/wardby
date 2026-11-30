@@ -27,6 +27,8 @@ const EXPECTED: Record<string, number> = {
   document_locked: 409,
   document_review_forbidden: 403,
   document_review_state_invalid: 409,
+  issue_not_tracked: 400,
+  work_not_found: 404,
 };
 
 describe("send-to-agent and design error statuses", () => {

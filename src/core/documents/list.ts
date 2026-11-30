@@ -66,7 +66,15 @@ function toListed(d: Prisma.DocumentGetPayload<{ select: typeof LISTED_SELECT }>
 export async function listDocumentsFor(
   db: PrismaClient,
   principalId: string,
-  opts: { ownedOnly?: boolean; agentId?: string; repository?: string; planNumber?: number; limit: number },
+  opts: {
+    ownedOnly?: boolean;
+    agentId?: string;
+    repository?: string;
+    planNumber?: number;
+    /** Only the documents linked to this issue, or whose set is. */
+    issue?: { provider: string; key: string };
+    limit: number;
+  },
 ): Promise<{ rows: ListedDocument[]; truncated: boolean }> {
   const granted = opts.ownedOnly ? [] : await grantedIds(db, "document", principalId, "read");
   const viaAgent = opts.ownedOnly ? [] : await grantedIds(db, "agent", principalId, "read");
@@ -82,6 +90,16 @@ export async function listDocumentsFor(
       ...(opts.agentId !== undefined ? { agentId: opts.agentId } : {}),
       ...(opts.repository !== undefined ? { repository: opts.repository } : {}),
       ...(opts.planNumber !== undefined ? { planSet: { number: opts.planNumber } } : {}),
+      ...(opts.issue
+        ? (() => {
+            const live = { detachedAt: null, workItem: { provider: opts.issue.provider, key: opts.issue.key } };
+            return {
+              AND: [
+                { OR: [{ workIssueLinks: { some: live } }, { set: { workIssueLinks: { some: live } } }] },
+              ] satisfies Prisma.DocumentWhereInput[],
+            };
+          })()
+        : {}),
     },
     orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
     take: opts.limit + 1,

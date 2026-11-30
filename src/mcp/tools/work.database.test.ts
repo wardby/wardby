@@ -1,0 +1,263 @@
+/**
+ * The work index MCP tools against real PostgreSQL: each returns only what the caller can read, attach and detach
+ * follow the index buttons' rules, list_documents filters by issue, and no result carries a secret value or an
+ * unwrapped title. Skipped without DATABASE_URL.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
+import { Client } from "@modelcontextprotocol/client";
+import type { Principal } from "#prisma";
+import { createPrismaClient } from "../../core/db.js";
+import { createDocument } from "../../core/documents/service.js";
+import type { McpProviders, McpRequestContext } from "../context.js";
+import { buildMcpServer } from "../server.js";
+import { registerDocumentTools } from "./documents.js";
+import { registerWorkTools } from "./work.js";
+
+describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { timeout: 120_000 }, () => {
+  const db = createPrismaClient();
+  const cipher = { keyId: () => "test", encrypt: async (x: string) => x, decrypt: async (x: string) => x };
+  const s = randomUUID();
+  const SECRET = `sk-fake-work-mcp-${s}`;
+  const project = `WM${s
+    .slice(0, 6)
+    .toUpperCase()
+    .replace(/[^A-Z]/g, "X")}`;
+  const untracked = `WU${s
+    .slice(0, 6)
+    .toUpperCase()
+    .replace(/[^A-Z]/g, "X")}`;
+  const writer = `wm-writer-${s}`;
+  let owner: Principal;
+  let reader: Principal;
+  let stranger: Principal;
+  let setId: string;
+  let docId: string;
+  let lone: string;
+  const principals: string[] = [];
+
+  async function connect(p: Principal, scopes = ["documents:read", "documents:write"]) {
+    const providers = { secrets: cipher, executor: {} } as unknown as McpProviders;
+    const canonicalUri = "https://wardby.example/mcp";
+    const mcp = buildMcpServer({ providers, db, config: { canonicalUri } });
+    const ctx: McpRequestContext = {
+      principal: p,
+      scopes: new Set(scopes),
+      roles: [],
+      canonicalUri,
+      providers,
+      db,
+      clientSupportsTasks: false,
+      mcpReq: { requestState: () => undefined },
+    };
+    mcp.setFixedContext(ctx);
+    registerDocumentTools(mcp);
+    registerWorkTools(mcp);
+    const server = (await mcp.factory({ era: "modern" })) as import("@modelcontextprotocol/server").McpServer;
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "1" }, { versionNegotiation: { mode: "auto" } });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    return async (name: string, args: Record<string, unknown> = {}) => {
+      const result = (await client.callTool({ name, arguments: args })) as {
+        isError?: boolean;
+        content: { type: string; text: string }[];
+      };
+      const text = result.content[0].text;
+      let json: any = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        // an error message
+      }
+      return { isError: Boolean(result.isError), text, json };
+    };
+  }
+
+  beforeAll(async () => {
+    owner = await db.principal.create({ data: { subject: `wm-owner-${s}` } });
+    reader = await db.principal.create({ data: { subject: `wm-reader-${s}` } });
+    stranger = await db.principal.create({ data: { subject: `wm-stranger-${s}` } });
+    principals.push(owner.id, reader.id, stranger.id);
+    await db.agent.create({
+      data: { id: writer, name: writer, systemPrompt: SECRET, model: "t", budgetUsd: 1, ownerId: owner.id },
+    });
+    await db.agentIssueProject.create({
+      data: { agentId: writer, provider: "jira", projectKey: project, access: "read", authorizedById: owner.id },
+    });
+    setId = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name: "Wm set" } })).id;
+    const mk = async (title: string, extra: { setId?: string } = {}) =>
+      (
+        await createDocument(db, cipher, {
+          ownerId: owner.id,
+          title,
+          markdown: `# ${title}\n${SECRET}\n`,
+          agentId: writer,
+          ...extra,
+        })
+      ).id;
+    docId = await mk("Wm in set", { setId });
+    lone = await mk("Wm lone");
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: docId,
+        granteeKind: "principal",
+        granteePrincipalId: reader.id,
+        granteeKey: `principal:${reader.id}`,
+        level: "read",
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await db.document.deleteMany({ where: { ownerId: owner.id } });
+    await db.documentSet.deleteMany({ where: { agentId: writer } });
+    await db.workItem.deleteMany({ where: { scopeKey: project } });
+    await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: principals } } });
+    await db.agent.deleteMany({ where: { id: writer } });
+    await db.principal.deleteMany({ where: { id: { in: principals } } });
+    await db.$disconnect();
+  });
+
+  const ref = (n: number) => `jira:${project}-${n}`;
+  const expectWrapped = (text: string) => {
+    expect(text).toContain("untrusted");
+  };
+
+  it("attach_issue and detach_issue follow the index rules", async () => {
+    const asOwner = await connect(owner);
+    const attached = await asOwner("attach_issue", { setId, issue: ref(1) });
+    expect(attached.isError).toBe(false);
+    expect(attached.json).toMatchObject({ attached: true, issue: ref(1) });
+
+    // Lower-case keys normalize; a loner document attaches by documentId.
+    expect((await asOwner("attach_issue", { documentId: lone, issue: ref(2).toLowerCase() })).json).toMatchObject({
+      issue: ref(2),
+    });
+
+    // Exactly one target, a valid ref, a tracked project, write access.
+    expect((await asOwner("attach_issue", { issue: ref(1) })).text).toContain("invalid_request");
+    expect((await asOwner("attach_issue", { setId, documentId: lone, issue: ref(1) })).text).toContain(
+      "invalid_request",
+    );
+    expect((await asOwner("attach_issue", { setId, issue: "nonsense" })).text).toContain("invalid_request");
+    const notTracked = await asOwner("attach_issue", { setId, issue: `jira:${untracked}-1` });
+    expect(notTracked.isError).toBe(true);
+    expect(notTracked.text).toContain("issue_not_tracked");
+    const asReader = await connect(reader);
+    const denied = await asReader("attach_issue", { documentId: docId, issue: ref(1) });
+    expect(denied.isError).toBe(true);
+    expect(denied.text).toContain("document_access_denied");
+    const readScope = await connect(owner, ["documents:read"]);
+    expect((await readScope("attach_issue", { setId, issue: ref(1) })).isError).toBe(true);
+
+    // Detach: write needed, unknown issue is work_not_found.
+    expect((await asReader("detach_issue", { documentId: docId, issue: ref(1) })).text).toContain(
+      "document_access_denied",
+    );
+    expect((await asOwner("detach_issue", { setId, issue: `jira:${untracked}-9` })).text).toContain("work_not_found");
+    expect((await asOwner("detach_issue", { documentId: lone, issue: ref(2) })).json).toMatchObject({ detached: true });
+    expect((await asOwner("list_documents", { issue: ref(2) })).json.documents).toEqual([]);
+  });
+
+  it("list_documents filters by issue and rows carry set and issues", async () => {
+    const asOwner = await connect(owner);
+    const listed = await asOwner("list_documents", { issue: ref(1) });
+    expect(listed.json.documents.map((d: any) => d.documentId)).toEqual([docId]);
+    expect(listed.json.documents[0]).toMatchObject({ set: { id: setId }, issues: [ref(1)] });
+    expect(listed.json.titlesText).toContain("Wm set");
+    expectWrapped(listed.json.titlesText);
+    const all = (await asOwner("list_documents", { ownedOnly: true })).json.documents;
+    expect(all.find((d: any) => d.documentId === lone)).toMatchObject({ set: null, issues: [] });
+    expect((await asOwner("list_documents", { issue: "bogus" })).text).toContain("invalid_request");
+    // A reader sees the document and its issue, a stranger neither.
+    expect((await (await connect(reader))("list_documents", { issue: ref(1) })).json.documents).toHaveLength(1);
+    expect((await (await connect(stranger))("list_documents", { issue: ref(1) })).json.documents).toEqual([]);
+  });
+
+  it("list_work returns only what the caller can read, with titles inside the untrusted block", async () => {
+    const asOwner = await connect(owner);
+    const mine = await asOwner("list_work", { tab: "active" });
+    expect(mine.isError).toBe(false);
+    const row = mine.json.rows.find((r: any) => r.id === setId);
+    expect(row).toMatchObject({ kind: "set", agentId: writer, issue: { provider: "jira", key: `${project}-1` } });
+    // Free text is lifted into the wrapped block and referenced by marker.
+    expect(row.title).toMatch(/^\[text:\d+\]$/);
+    expect(mine.json.text).toContain("Wm set");
+    expectWrapped(mine.json.text);
+    expect(JSON.stringify({ ...mine.json, text: "" })).not.toContain("Wm set");
+    expect(mine.json.counts).toBeDefined();
+
+    expect((await asOwner("list_work", { tab: "active", issue: ref(1) })).json.rows.map((r: any) => r.id)).toEqual([
+      setId,
+    ]);
+    expect((await asOwner("list_work", { tab: "active", agentId: "nobody" })).json.rows).toEqual([]);
+
+    // The reader reads one document of the set; the stranger reads nothing.
+    const theirs = await (await connect(reader))("list_work", { tab: "active" });
+    expect(theirs.json.rows.find((r: any) => r.id === setId).documents.map((d: any) => d.id)).toEqual([docId]);
+    expect(theirs.text).not.toContain("Wm lone");
+    const none = await (await connect(stranger))("list_work", { tab: "active" });
+    expect(none.json.rows).toEqual([]);
+    expect(none.json.counts.active).toBe(0);
+
+    expect((await asOwner("list_work", { tab: "nope" })).isError).toBe(true);
+    expect((await asOwner("list_work", { tab: "active", issue: "bogus" })).text).toContain("invalid_request");
+    expect((await (await connect(owner, ["documents:write"]))("list_work", { tab: "active" })).isError).toBe(true);
+  });
+
+  it("list_work with an issue key as q returns { issue } instead of rows", async () => {
+    const asOwner = await connect(owner);
+    expect((await asOwner("list_work", { tab: "active", q: `${project.toLowerCase()}-1` })).json).toEqual({
+      issue: ref(1),
+    });
+    expect((await asOwner("list_work", { tab: "active", q: "plain words" })).json.issue).toBeUndefined();
+    expect((await asOwner("list_work", { tab: "active", q: "Owner/Repo#7" })).json).toEqual({
+      issue: "github:owner/repo#7",
+    });
+  });
+
+  it("list_projects and get_project show the readable projects, and work_not_found otherwise", async () => {
+    const asOwner = await connect(owner);
+    const projects = await asOwner("list_projects", {});
+    expect(projects.isError).toBe(false);
+    const p = projects.json.rows.find((r: any) => r.issue?.key === `${project}-1`);
+    expect(p).toBeDefined();
+    expectWrapped(projects.json.text);
+    expect((await asOwner("list_projects", { done: true })).json.rows.some((r: any) => r.id === p.id)).toBe(false);
+
+    const got = await asOwner("get_project", { issue: ref(1) });
+    expect(got.isError).toBe(false);
+    expect(got.json.sets.map((r: any) => r.id)).toEqual([setId]);
+    const byWork = await asOwner("get_project", { work: setId });
+    expect(byWork.isError).toBe(false);
+
+    const theirs = await (await connect(reader))("get_project", { issue: ref(1) });
+    expect(theirs.json.sets[0].documents.map((d: any) => d.id)).toEqual([docId]);
+    const denied = await (await connect(stranger))("get_project", { issue: ref(1) });
+    expect(denied.isError).toBe(true);
+    expect(denied.text).toContain("work_not_found");
+    expect((await (await connect(stranger))("list_projects", {})).json.rows).toEqual([]);
+
+    expect((await asOwner("get_project", {})).text).toContain("invalid_request");
+    expect((await asOwner("get_project", { issue: ref(1), work: setId })).text).toContain("invalid_request");
+    expect((await asOwner("get_project", { issue: ref(77) })).text).toContain("work_not_found");
+  });
+
+  it("no tool result carries a secret value", async () => {
+    const asOwner = await connect(owner);
+    const results = [
+      await asOwner("list_work", { tab: "active" }),
+      await asOwner("list_work", { tab: "waiting" }),
+      await asOwner("list_work", { tab: "approved" }),
+      await asOwner("list_projects", {}),
+      await asOwner("get_project", { issue: ref(1) }),
+      await asOwner("attach_issue", { setId, issue: ref(1) }),
+      await asOwner("detach_issue", { documentId: lone, issue: ref(2) }),
+      await asOwner("list_documents", { issue: ref(1) }),
+    ];
+    for (const r of results) expect(r.text).not.toContain(SECRET);
+  });
+});

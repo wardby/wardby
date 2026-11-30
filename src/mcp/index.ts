@@ -113,6 +113,7 @@ import { registerMemoryTools } from "./tools/memory.js";
 import { registerPackageTools } from "./tools/packages.js";
 import { registerSecretsTools, type SecretElicitationUrlBuilder, type SecretsToolsOptions } from "./tools/secrets.js";
 import { httpOrigin as publicHttpOrigin, registerDocumentTools } from "./tools/documents.js";
+import { registerWorkTools } from "./tools/work.js";
 import { registerWebhookTools } from "./tools/webhooks.js";
 import { STDIO_SECRET_PATH, secretFormRoute } from "./tools/secret-elicitation-server.js";
 import { createStdioLinkHost } from "./transport/stdio-link-host.js";
@@ -242,6 +243,7 @@ export function registerAllTools(
   });
   registerWebhookTools(mcp);
   registerDocumentTools(mcp);
+  registerWorkTools(mcp);
 }
 
 export interface McpProviderComposition {
