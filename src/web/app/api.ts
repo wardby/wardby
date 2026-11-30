@@ -90,6 +90,10 @@ export interface DocumentPayload {
   planSet?: PlanSetPayload;
   /** A plan document's relative links to other documents of its set (Markdown documents only). */
   planLinks?: PlanLinksPayload;
+  /** The page's trail (Work / project / set / title): the last is the page itself; a guest gets that one. */
+  crumbs?: { label: string; href: string | null }[];
+  /** The agent working on the document's set (members only). */
+  working?: { agentName: string; startedAt: string; status: "starting" | "working" | "failed" } | null;
 }
 
 /** A document's review state (the page shows it in the banner and the Review tab). */

@@ -1688,3 +1688,81 @@ button.bubble .icon {
   margin: 0.4rem 0 0;
   font-size: 0.82rem;
 }
+
+/* ---- breadcrumbs and the working bar (spec §2b, §2c) ---- */
+.crumbs a.crumb {
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.crumbs a.crumb:hover,
+.crumbs a.crumb:focus-visible {
+  color: var(--text);
+  text-decoration: underline;
+}
+.crumbs .crumb {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.crumb-fold,
+.crumb-fold-sep {
+  display: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 0 0.5rem;
+  font: inherit;
+  cursor: pointer;
+}
+@media (max-width: 639px) {
+  .crumb-fold,
+  .crumb-fold-sep {
+    display: inline-block;
+  }
+  .crumbs:not(.crumbs-open) .crumb-mid,
+  .crumbs:not(.crumbs-open) .crumb-mid + .crumb-sep {
+    display: none;
+  }
+  .crumbs.crumbs-open .crumb-fold,
+  .crumbs.crumbs-open .crumb-fold-sep {
+    display: none;
+  }
+}
+.working-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.9rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  color: var(--accent);
+  font-size: 0.82rem;
+}
+.working-bar-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+  animation: working-bar-pulse 1.6s ease-in-out infinite;
+}
+.working-bar-failed {
+  color: var(--bad);
+}
+.working-bar-failed .working-bar-dot {
+  animation: none;
+}
+@keyframes working-bar-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .working-bar-dot {
+    animation: none;
+  }
+}
