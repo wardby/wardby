@@ -174,11 +174,13 @@ export async function walkChains(
 }
 
 /**
- * Each issue's path up to its root: itself, then its parent while the parent is a WorkItem with a live link, at
- * most MAX_PARENT_DEPTH up. Batched per level.
+ * Each issue's path up to its root: itself, then its parent while the parent is a tracked WorkItem that has a live
+ * link or is the parent of an issue that has one (an epic whose work is all on its child tickets is still their
+ * project), at most MAX_PARENT_DEPTH up. The given issues count as linked. Batched per level.
  */
 export async function rootPaths(db: PrismaClient, issues: readonly LoadedIssue[]): Promise<Map<string, LoadedIssue[]>> {
   const paths = new Map<string, LoadedIssue[]>(issues.map((i) => [i.workItemId, [i]]));
+  const linked = new Set(issues.map((i) => i.workItemId));
   for (let depth = 0; depth < MAX_PARENT_DEPTH; depth++) {
     const open = [...paths.values()].filter((p) => {
       const top = p[p.length - 1];
@@ -189,17 +191,29 @@ export async function rootPaths(db: PrismaClient, issues: readonly LoadedIssue[]
     const parents = await db.workItem.findMany({
       where: {
         OR: wanted.map((w) => ({ provider: w.provider, key: w.parentKey as string })),
-        workIssueLinks: { some: { detachedAt: null } },
       },
-      select: { id: true, provider: true, key: true, title: true, parentKey: true },
+      select: {
+        id: true,
+        provider: true,
+        key: true,
+        title: true,
+        parentKey: true,
+        workIssueLinks: { where: { detachedAt: null }, take: 1, select: { id: true } },
+      },
     });
+    for (const p of parents) if (p.workIssueLinks.length > 0) linked.add(p.id);
     const byKey = new Map(parents.map((p) => [`${p.provider}:${p.key}`, p]));
     let moved = false;
     for (const p of open) {
       const top = p[p.length - 1];
       const parent = byKey.get(`${top.provider}:${top.parentKey}`);
-      if (!parent || p.some((x) => x.workItemId === parent.id)) {
-        // No linked parent (or a loop): the top is the root.
+      // A parent is climbed to when it has work, or when the top (its child) has.
+      if (
+        !parent ||
+        p.some((x) => x.workItemId === parent.id) ||
+        !(linked.has(top.workItemId) || linked.has(parent.id))
+      ) {
+        // No tracked parent of linked work (or a loop): the top is the root.
         p[p.length - 1] = { ...top, parentKey: null };
         continue;
       }

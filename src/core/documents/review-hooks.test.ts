@@ -1,7 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "#prisma";
 import { setPlanReviewHook } from "../plans/approval.js";
+import { requestBlockWritesForDocument } from "../work/block-writer.js";
 import { runReviewHooks, setReviewActionHook } from "./review-hooks.js";
+
+vi.mock("../work/block-writer.js", () => ({ requestBlockWritesForDocument: vi.fn(async () => undefined) }));
 
 const db = {} as PrismaClient;
 
@@ -37,5 +40,14 @@ describe("runReviewHooks", () => {
       throw new Error("boom");
     });
     await expect(runReviewHooks(db, { documentId: "d1", eventIds: [], actorId: null })).resolves.toBeUndefined();
+  });
+
+  it("asks for the issue documents block even when the plan hook throws", async () => {
+    vi.mocked(requestBlockWritesForDocument).mockClear();
+    setPlanReviewHook(async () => {
+      throw new Error("plan boom");
+    });
+    await expect(runReviewHooks(db, { documentId: "d9", eventIds: ["e1"], actorId: null })).rejects.toThrow();
+    expect(requestBlockWritesForDocument).toHaveBeenCalledWith(db, "d9");
   });
 });

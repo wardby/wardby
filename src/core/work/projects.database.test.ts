@@ -239,6 +239,33 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     expect(readerView?.sets.map((r) => r.id)).toEqual([story]);
   });
 
+  it("an epic with no work of its own is the project of its child tickets' work", async () => {
+    const owner = await fresh("bare-epic-owner");
+    const epic = await item(30, "Bare epic");
+    const child = await item(31, "Child with work", 30);
+    const grandchild = await item(32, "Grandchild with work", 31);
+    const plan = await newSet(owner, "Child plan");
+    await doc(owner, "Child plan doc", plan);
+    await linkSet(child, plan);
+    const sub = await newSet(owner, "Grandchild plan");
+    await doc(owner, "Grandchild plan doc", sub);
+    await linkSet(grandchild, sub);
+    // A tracked grandparent of the epic with nothing linked anywhere near it stays out (only a linked child's parent).
+    await db.workItem.create({ data: { provider: "jira", key: key(29), scopeKey: project, title: "Far" } });
+    await db.workItem.update({ where: { id: epic }, data: { parentKey: key(29) } });
+
+    const { rows } = await listProjects(db, owner, { done: false });
+    const mine = rows.filter((r) => [epic, child, grandchild].includes(r.id) || r.issue?.key === key(29));
+    expect(mine.map((r) => r.id)).toEqual([epic]);
+    expect(mine[0].strip.children.map((c) => c.key)).toEqual([key(31)]);
+
+    const view = await getProject(db, owner, { issue: { provider: "jira", key: key(30) } });
+    expect(view).toMatchObject({ id: epic, name: "Bare epic" });
+    expect(view?.children.map((c) => [c.key, c.title])).toEqual([[key(31), "Child with work"]]);
+    // The child still opens its own view.
+    expect((await getProject(db, owner, { issue: { provider: "jira", key: key(31) } }))?.id).toBe(child);
+  });
+
   it("issue-less work groups by its Inputs chain, named after the first set; it moves under the issue once linked", async () => {
     const owner = await fresh("chain-owner");
     const first = await newSet(owner, "Concepts round", true);

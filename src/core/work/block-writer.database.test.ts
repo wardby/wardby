@@ -31,24 +31,35 @@ class FakeJira {
     content: [{ type: "paragraph", content: [{ type: "text", text: "Hi" }] }],
   };
   writes: AdfNode[] = [];
-  comments: { id: string; markdown: string }[] = [];
+  comments: { id: string; key: string; markdown: string }[] = [];
   edits: { id: string; markdown: string }[] = [];
   failSet: Error[] = [];
+  failGet: Error[] = [];
+  failEdit: Error[] = [];
+  /** Runs inside setDescription / comment, before they finish (a slow call, a change made meanwhile). */
+  beforeSet?: () => Promise<void>;
+  beforeComment?: (key: string) => Promise<void>;
   async getDescription(): Promise<AdfNode | null> {
+    const fail = this.failGet.shift();
+    if (fail) throw fail;
     return this.description;
   }
   async setDescription(_key: string, adf: AdfNode): Promise<void> {
+    await this.beforeSet?.();
     const fail = this.failSet.shift();
     if (fail) throw fail;
     this.writes.push(adf);
     this.description = adf;
   }
-  async comment(_key: string, input: { markdown: string }): Promise<{ id: string; url: string }> {
+  async comment(key: string, input: { markdown: string }): Promise<{ id: string; url: string }> {
+    await this.beforeComment?.(key);
     const id = `c${this.comments.length + 1}`;
-    this.comments.push({ id, markdown: input.markdown });
+    this.comments.push({ id, key, markdown: input.markdown });
     return { id, url: `https://jira.example.test/${id}` };
   }
   async editComment(_key: string, id: string, input: { markdown: string }): Promise<void> {
+    const fail = this.failEdit.shift();
+    if (fail) throw fail;
     this.edits.push({ id, markdown: input.markdown });
   }
   asTracker(): IssueTracker {
@@ -62,6 +73,8 @@ class FakeGitHub {
   comments: { id: string; body: string }[] = [];
   edits: { id: string; body: string }[] = [];
   fail: (Error | "refused")[] = [];
+  failComment: Error[] = [];
+  failEdit: Error[] = [];
   async replaceIssueSection(
     _repository: string,
     _number: number,
@@ -79,11 +92,15 @@ class FakeGitHub {
     return "updated";
   }
   async comment(_repository: string, input: { number: number; body: string }): Promise<{ id: string; url: string }> {
+    const fail = this.failComment.shift();
+    if (fail) throw fail;
     const id = `g${this.comments.length + 1}`;
     this.comments.push({ id, body: input.body });
     return { id, url: `https://github.example.test/${id}` };
   }
   async editComment(_repository: string, input: { id: string; body: string }): Promise<void> {
+    const fail = this.failEdit.shift();
+    if (fail) throw fail;
     this.edits.push({ id: input.id, body: input.body });
   }
   asHost(withSection = true): CodeReviewHost {
@@ -116,15 +133,16 @@ describe.skipIf(!process.env.DATABASE_URL)("issue documents block writer (databa
   let withSection: boolean;
 
   const later = (ms: number) => new Date(Date.now() + ms);
-  const drain = (at: Date) =>
+  const drainWith = (now: () => Date) =>
     drainIssueDocumentBlocks({
       db,
       trackers: { jira: jira.asTracker() },
       host: gh.asHost(withSection),
       cipher,
       canonicalUri: `${ORIGIN}/mcp`,
-      now: () => at,
+      now,
     });
+  const drain = (at: Date) => drainWith(() => at);
   const block = (workItemId: string) => db.issueDocumentsBlock.findUnique({ where: { workItemId } });
 
   beforeAll(async () => {
@@ -352,8 +370,6 @@ describe.skipIf(!process.env.DATABASE_URL)("issue documents block writer (databa
 
   it("a child's change requests the parent's block too, which lists the child", async () => {
     const parent = await issue({ title: "The epic" });
-    // A parent is a project root once work is linked to it (projects.ts rootPaths).
-    await setWithDoc(parent.id, "Epic stories", "Epic story");
     const child = await issue({ parentKey: parent.key, by: otherAgent, title: "The child" });
     await setWithDoc(child.id, "Plan", "Plan doc");
     await requestBlockWrite(db, child.id);
@@ -506,5 +522,157 @@ describe.skipIf(!process.env.DATABASE_URL)("issue documents block writer (databa
         data: { issueDocumentsBlock: true },
       });
     }
+  });
+
+  // ---- fix round 1: one row at a time, held claims, gone issues and comments, parking ----------------------------
+
+  it("a change requested during a write stays pending and is written next, even after the claim's time", async () => {
+    const it1 = await issue();
+    const { setId } = await setWithDoc(it1.id, "Before");
+    const at = later(BLOCK_COMBINE_MS + 1000);
+    // The request lands 3 minutes into the write: past the drain's 2-minute claim.
+    const requestedAt = new Date(at.getTime() + 3 * 60 * 1000);
+    jira.beforeSet = async () => {
+      jira.beforeSet = undefined;
+      await renameSet(setId, "After");
+      await requestBlockWrite(db, it1.id, requestedAt);
+    };
+    await requestBlockWrite(db, it1.id);
+    await drain(at);
+    expect(jira.writes).toHaveLength(1);
+    expect(adfText(jira.writes[0])).toContain("Before");
+    const row = await block(it1.id);
+    expect(row?.pendingSince?.getTime()).toBe(requestedAt.getTime());
+    expect(row?.nextAttemptAt?.getTime()).toBe(requestedAt.getTime() + BLOCK_COMBINE_MS);
+    expect(row?.claimedUntil).toBeNull();
+    await drain(new Date(requestedAt.getTime() + BLOCK_COMBINE_MS));
+    expect(jira.writes).toHaveLength(2);
+    expect(adfText(jira.writes[1])).toContain("After");
+    expect((await block(it1.id))?.pendingSince).toBeNull();
+  });
+
+  it("a drain stops taking rows after its budget; a slow comment post is not posted twice", async () => {
+    const a = await issue();
+    await setWithDoc(a.id);
+    const b = await issue();
+    await setWithDoc(b.id);
+    await requestBlockWrite(db, a.id);
+    await requestBlockWrite(db, b.id);
+    let t = later(BLOCK_COMBINE_MS + 1000).getTime();
+    const clock = () => new Date(t);
+    const refused = () => new IssueTrackerError("tracker_permission_denied", "tracker_permission_denied", 403);
+    jira.failSet.push(refused(), refused());
+    let nested = 0;
+    jira.beforeComment = async () => {
+      jira.beforeComment = undefined;
+      // The post takes 3 minutes: past the ordinary claim and past the drain's budget. A second drain runs meanwhile.
+      t += 3 * 60 * 1000;
+      nested = await drainWith(clock);
+    };
+    const handled = await drainWith(clock);
+    // The outer drain wrote one row, then stopped (budget); the nested one took the other row only.
+    expect(handled).toBe(1);
+    expect(nested).toBe(1);
+    const keys = jira.comments.map((c) => c.key).sort();
+    expect(keys).toEqual([a.key, b.key].sort());
+    const first = jira.comments[jira.comments.length - 1];
+    const firstItem = first.key === a.key ? a : b;
+    expect(await block(firstItem.id)).toMatchObject({ mode: "comment", commentId: first.id, claimedUntil: null });
+    // A later change edits that comment; no second comment.
+    await requestBlockWrite(db, firstItem.id, new Date(t));
+    await db.workItem.update({ where: { id: firstItem.id }, data: { title: "renamed" } });
+    await db.issueDocumentsBlock.update({ where: { workItemId: firstItem.id }, data: { lastHash: "stale" } });
+    t += BLOCK_COMBINE_MS + 1000;
+    await drainWith(clock);
+    expect(jira.comments.filter((c) => c.key === first.key)).toHaveLength(1);
+    expect(jira.edits.map((e) => e.id)).toContain(first.id);
+  });
+
+  it("Jira: a deleted fallback comment, or a deleted issue, is removed; Show on issue posts a new comment", async () => {
+    const it1 = await issue();
+    const { setId } = await setWithDoc(it1.id);
+    jira.failSet.push(new IssueTrackerError("tracker_permission_denied", "tracker_permission_denied", 403));
+    await requestBlockWrite(db, it1.id);
+    await drain(later(BLOCK_COMBINE_MS + 1000));
+    expect(jira.comments).toHaveLength(1);
+    jira.failEdit.push(new IssueTrackerError("tracker_not_found", "tracker_not_found", 404));
+    await renameSet(setId, "Changed");
+    await requestBlockWrite(db, it1.id);
+    await drain(later(BLOCK_COMBINE_MS + 1000));
+    const row = await block(it1.id);
+    expect(row?.blockRemovedAt).toBeInstanceOf(Date);
+    expect(row).toMatchObject({ commentId: null, lastHash: null, nextAttemptAt: null, lastError: null });
+    await db.issueDocumentsBlock.update({ where: { workItemId: it1.id }, data: { blockRemovedAt: null } });
+    await requestBlockWrite(db, it1.id);
+    await drain(later(BLOCK_COMBINE_MS + 1000));
+    expect(jira.comments).toHaveLength(2);
+    expect((await block(it1.id))?.commentId).toBe("c2");
+
+    const gone = await issue();
+    await setWithDoc(gone.id);
+    jira.failGet.push(new IssueTrackerError("tracker_not_found", "tracker_not_found", 404));
+    await requestBlockWrite(db, gone.id);
+    await drain(later(BLOCK_COMBINE_MS + 1000));
+    expect((await block(gone.id))?.blockRemovedAt).toBeInstanceOf(Date);
+  });
+
+  it("GitHub: a deleted fallback comment, or a deleted issue, is removed", async () => {
+    const g = await issue({ provider: "github" });
+    const { setId } = await setWithDoc(g.id);
+    gh.fail.push("refused");
+    await requestBlockWrite(db, g.id);
+    await drain(later(BLOCK_COMBINE_MS + 1000));
+    expect(await block(g.id)).toMatchObject({ mode: "comment", commentId: "g1" });
+    gh.failEdit.push(new ReviewHostError("host_api_error", "github_api_error:404:req1"));
+    await renameSet(setId, "Changed");
+    await requestBlockWrite(db, g.id);
+    await drain(later(BLOCK_COMBINE_MS + 1000));
+    expect(await block(g.id)).toMatchObject({ commentId: null, lastError: null });
+    expect((await block(g.id))?.blockRemovedAt).toBeInstanceOf(Date);
+
+    // A deleted issue: the host answers its read with 404 as "refused", and the comment post then 404s.
+    const gone = await issue({ provider: "github" });
+    await setWithDoc(gone.id);
+    gh.fail.push("refused");
+    gh.failComment.push(new ReviewHostError("host_api_error", "github_api_error:404"));
+    await requestBlockWrite(db, gone.id);
+    await drain(later(BLOCK_COMBINE_MS + 1000));
+    expect((await block(gone.id))?.blockRemovedAt).toBeInstanceOf(Date);
+    expect(gh.comments).toHaveLength(1);
+  });
+
+  it("a row failing 20 times in a row parks; a new request restarts it from attempt 0 (Jira and GitHub)", async () => {
+    const it1 = await issue();
+    await setWithDoc(it1.id);
+    const g = await issue({ provider: "github" });
+    await setWithDoc(g.id);
+    await requestBlockWrite(db, it1.id);
+    await requestBlockWrite(db, g.id);
+    for (const id of [it1.id, g.id]) {
+      await db.issueDocumentsBlock.update({ where: { workItemId: id }, data: { attempts: 19 } });
+    }
+    jira.failSet.push(new IssueTrackerError("tracker_api_error", "tracker_api_error", 500));
+    gh.fail.push(new ReviewHostError("host_api_error", "github_api_error:500"));
+    await drain(later(BLOCK_COMBINE_MS + 1000));
+    for (const [id, code] of [
+      [it1.id, "tracker_api_error 500"],
+      [g.id, "host_api_error 500"],
+    ] as const) {
+      const row = await block(id);
+      expect(row).toMatchObject({
+        attempts: 20,
+        lastError: code,
+        pendingSince: null,
+        nextAttemptAt: null,
+        blockRemovedAt: null,
+      });
+      await requestBlockWrite(db, id);
+      expect(await block(id)).toMatchObject({ attempts: 0, lastError: code });
+      expect((await block(id))?.pendingSince).toBeInstanceOf(Date);
+    }
+    await drain(later(BLOCK_COMBINE_MS + 1000));
+    expect(jira.writes).toHaveLength(1);
+    expect(gh.writes).toHaveLength(1);
+    expect(await block(it1.id)).toMatchObject({ attempts: 0, lastError: null });
   });
 });

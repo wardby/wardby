@@ -32,11 +32,15 @@ const log = logger.child({ module: "work-block-writer" });
 export const BLOCK_COMBINE_MS = 2 * 60 * 1000;
 /** How long a drain holds a claimed row before another pass may take it. */
 export const BLOCK_CLAIM_MS = 2 * 60 * 1000;
+/**
+ * The claim held over posting a new comment: posting is not idempotent, so no other drain may take the row while the
+ * call is in flight (tracker and host calls time out well before this).
+ */
+export const BLOCK_POST_CLAIM_MS = 10 * 60 * 1000;
 /** How often the scheduler leader drains (serve.ts). */
 export const BLOCK_DRAIN_INTERVAL_MS = 30 * 1000;
 const BACKOFF_BASE_MS = 5 * 1000;
 const BACKOFF_MAX_MS = 10 * 60 * 1000;
-const DRAIN_BATCH = 20;
 
 /** The first line of the comment kept when the description cannot be edited (D4). Shared by every tracker. */
 export const BLOCK_FALLBACK_LINE = "I couldn't edit this issue's description, so the list is kept here.";
@@ -122,15 +126,17 @@ async function queueBlock(db: PrismaClient, item: WorkItemRef, now: Date): Promi
     }
   }
   if (!current || current.blockRemovedAt) return;
-  // A row a drain is writing gets a newer pendingSince, so the drain's finish keeps it pending (this change may not be
-  // in what it is writing).
-  const claimed = current.claimedUntil !== null && current.claimedUntil > now;
+  // A row a drain holds (claimedUntil set, even past its time: the drain may still be writing) gets a newer
+  // pendingSince, so the drain's record keeps it pending (this change may not be in what it is writing). A row with
+  // nothing pending (written, or parked after BLOCK_MAX_ATTEMPTS) starts again from attempt 0.
   const schedule =
-    current.pendingSince === null || claimed
-      ? { pendingSince: now, nextAttemptAt: due }
-      : current.nextAttemptAt === null
-        ? { nextAttemptAt: new Date(current.pendingSince.getTime() + BLOCK_COMBINE_MS) }
-        : {};
+    current.pendingSince === null
+      ? { pendingSince: now, nextAttemptAt: due, attempts: 0 }
+      : current.claimedUntil !== null
+        ? { pendingSince: now, nextAttemptAt: due }
+        : current.nextAttemptAt === null
+          ? { nextAttemptAt: new Date(current.pendingSince.getTime() + BLOCK_COMBINE_MS) }
+          : {};
   await db.issueDocumentsBlock.updateMany({
     where: { workItemId: item.id, blockRemovedAt: null },
     data: { agentId: agent.id, ...schedule },
@@ -273,14 +279,57 @@ type Claimed = {
   commentId: string | null;
   lastHash: string | null;
   pendingSince: Date | null;
+  attempts: number;
 };
 
+/** What a write ended with; `refused` never leaves writeOne (it becomes comment mode there). */
 type Outcome =
   | { kind: "written"; hash: string; wrote: boolean }
-  | { kind: "comment"; hash: string; commentId: string }
+  | { kind: "comment"; hash: string }
   | { kind: "removed" }
-  | { kind: "refused" }
   | { kind: "off" };
+type BodyOutcome = Outcome | { kind: "refused" };
+
+/** The claim on one row: `hold` checks it is still this drain's and extends it before each external call. */
+interface Claim {
+  readonly workItemId: string;
+  /** The row's claimedUntil as this drain last set it: the claim's identity. */
+  token: Date;
+  /** Checks the claim is still this drain's and extends it by `ms` (default BLOCK_CLAIM_MS); else ClaimLost. */
+  hold(ms?: number): Promise<void>;
+}
+
+/** Another drain took the row (this one's claim lapsed and was re-claimed): stop without recording anything. */
+class ClaimLost extends Error {
+  constructor() {
+    super("block_claim_lost");
+    this.name = "ClaimLost";
+  }
+}
+
+function holdClaim(db: PrismaClient, workItemId: string, token: Date, clock: () => Date): Claim {
+  const claim: Claim = {
+    workItemId,
+    token,
+    hold: async (ms = BLOCK_CLAIM_MS) => {
+      const next = new Date(clock().getTime() + ms);
+      const { count } = await db.issueDocumentsBlock.updateMany({
+        where: { workItemId, claimedUntil: claim.token },
+        data: { claimedUntil: next },
+      });
+      if (count !== 1) throw new ClaimLost();
+      claim.token = next;
+    },
+  };
+  return claim;
+}
+
+/** The issue, or the comment that keeps its list, no longer exists (404/410): the same as a person removing it. */
+function isGone(err: unknown): boolean {
+  if (err instanceof IssueTrackerError) return err.status === 404 || err.status === 410;
+  if (err instanceof ReviewHostError) return /^github_api_error:(404|410)(?::|$)/.test(err.message);
+  return false;
+}
 
 /** The comment kept in place of the block (D4): the fallback line, then the block. Same for every tracker. */
 function commentText(m: BlockModel, provider: "github" | "jira", redact: (t: string) => string): string {
@@ -295,21 +344,24 @@ function githubIssue(key: string): { repository: string; number: number } {
 /** Writes the block in the issue's description (body mode): written, unchanged, removed or refused. */
 async function writeBody(
   deps: BlockDrainDeps,
+  claim: Claim,
   item: WorkItemRef,
   row: Claimed,
   model: BlockModel,
   redact: (t: string) => string,
   hash: string,
-): Promise<Outcome> {
+): Promise<BodyOutcome> {
   const wroteBefore = row.lastHash !== null;
   if (item.provider === "jira") {
     const tracker = deps.trackers?.jira;
     if (!tracker) throw new BlockStop("issue_tracker_unavailable");
+    await claim.hold();
     const description = await tracker.getDescription(item.key);
     const block = redactAdf(blockAdf(model, { redact }), redact);
     const result = replaceAdfTail(description, block, model.indexUrl, wroteBefore);
     if ("removed" in result) return { kind: "removed" };
     if ("unchanged" in result) return { kind: "written", hash, wrote: false };
+    await claim.hold();
     try {
       await tracker.setDescription(item.key, result.doc);
     } catch (err) {
@@ -323,6 +375,7 @@ async function writeBody(
   // A host that cannot edit issue descriptions keeps the list in a comment.
   if (!host.replaceIssueSection) return { kind: "refused" };
   const { repository, number } = githubIssue(item.key);
+  await claim.hold();
   const result = await host.replaceIssueSection(repository, number, {
     block: redact(blockMarkdown(model, "github", { redact })),
     wroteBefore,
@@ -332,9 +385,13 @@ async function writeBody(
   return { kind: "written", hash, wrote: result === "updated" };
 }
 
-/** Posts (once) or edits in place the comment that keeps the list (comment mode). */
+/**
+ * Posts (once) or edits in place the comment that keeps the list (comment mode). A new comment's id is stored at
+ * once, before anything else can fail, so a later pass edits it instead of posting a second one.
+ */
 async function writeComment(
   deps: BlockDrainDeps,
+  claim: Claim,
   item: WorkItemRef,
   agentId: string,
   commentId: string | null,
@@ -342,39 +399,50 @@ async function writeComment(
   redact: (t: string) => string,
   hash: string,
 ): Promise<Outcome> {
+  const saveId = (id: string) =>
+    deps.db.issueDocumentsBlock.updateMany({
+      where: { workItemId: item.id, commentId: null },
+      data: { commentId: id },
+    });
   if (item.provider === "jira") {
     const tracker = deps.trackers?.jira;
     if (!tracker) throw new BlockStop("issue_tracker_unavailable");
     const markdown = commentText(model, "jira", redact);
     if (commentId) {
+      await claim.hold();
       await tracker.editComment(item.key, commentId, { markdown });
-      return { kind: "comment", hash, commentId };
+      return { kind: "comment", hash };
     }
     // The comment keeps the link's visibility role, as the agent's other comments do.
     const link = await deps.db.agentIssueProject.findFirst({
       where: { agentId, provider: "jira", projectKey: projectOf(item.key) },
       select: { commentVisibilityRole: true },
     });
+    await claim.hold(BLOCK_POST_CLAIM_MS);
     const posted = await tracker.comment(item.key, {
       markdown,
       ...(link?.commentVisibilityRole ? { visibilityRole: link.commentVisibilityRole } : {}),
     });
-    return { kind: "comment", hash, commentId: posted.id };
+    await saveId(posted.id);
+    return { kind: "comment", hash };
   }
   const host = deps.host;
   if (!host) throw new BlockStop("review_host_unavailable");
   const { repository, number } = githubIssue(item.key);
   const body = commentText(model, "github", redact);
   if (commentId) {
+    await claim.hold();
     await host.editComment(repository, { kind: "conversation", id: commentId, body });
-    return { kind: "comment", hash, commentId };
+    return { kind: "comment", hash };
   }
+  await claim.hold(BLOCK_POST_CLAIM_MS);
   const posted = await host.comment(repository, { number, body });
-  return { kind: "comment", hash, commentId: posted.id };
+  await saveId(posted.id);
+  return { kind: "comment", hash };
 }
 
 /** One claimed row: render, compare, write, and say what happened. */
-async function writeOne(deps: BlockDrainDeps, row: Claimed, origin: string): Promise<Outcome> {
+async function writeOne(deps: BlockDrainDeps, claim: Claim, row: Claimed, origin: string): Promise<Outcome> {
   const { db } = deps;
   const item = await db.workItem.findUnique({ where: { id: row.workItemId }, select: ITEM_SELECT });
   if (!item) return { kind: "off" };
@@ -386,20 +454,47 @@ async function writeOne(deps: BlockDrainDeps, row: Claimed, origin: string): Pro
   const model = await buildModel(db, agent.ownerId, item, origin);
   const hash = blockHash(model, { redact });
   if (hash === row.lastHash) return { kind: "written", hash, wrote: false };
-  if (row.mode === "comment") return writeComment(deps, item, agent.id, row.commentId, model, redact, hash);
-  const body = await writeBody(deps, item, row, model, redact, hash);
+  if (row.mode === "comment") return writeComment(deps, claim, item, agent.id, row.commentId, model, redact, hash);
+  const body = await writeBody(deps, claim, item, row, model, redact, hash);
   if (body.kind !== "refused") return body;
   // D4: the description cannot be edited; from now on the list is kept in one comment.
-  await db.issueDocumentsBlock.update({ where: { workItemId: item.id }, data: { mode: "comment" } });
+  const { count } = await db.issueDocumentsBlock.updateMany({
+    where: { workItemId: item.id, claimedUntil: claim.token },
+    data: { mode: "comment" },
+  });
+  if (count !== 1) throw new ClaimLost();
   log.info({ workItemId: item.id }, "issue documents block kept in a comment");
-  return writeComment(deps, item, agent.id, null, model, redact, hash);
+  return writeComment(deps, claim, item, agent.id, null, model, redact, hash);
 }
 
-/** Clears the schedule, unless a request arrived while the row was being written (then it stays pending). */
-async function finish(db: PrismaClient, row: Claimed, data: Record<string, unknown>): Promise<void> {
+/**
+ * Records the outcome under the claim, and clears the schedule unless a request arrived while the row was being
+ * written (it moved pendingSince on): then the row stays pending, due BLOCK_COMBINE_MS after that request.
+ */
+async function record(db: PrismaClient, claim: Claim, row: Claimed, outcome: Outcome, now: Date): Promise<void> {
+  const mine = { workItemId: row.workItemId, claimedUntil: claim.token };
+  const ok = { attempts: 0, lastError: null, claimedUntil: null };
+  if (outcome.kind === "removed") {
+    // D3 (or the issue or its comment is gone): stop. The hash and comment id go too, so Show on issue writes it
+    // again as new.
+    log.info({ workItemId: row.workItemId }, "issue documents block removed from the issue");
+    await db.issueDocumentsBlock.updateMany({
+      where: mine,
+      data: { ...ok, blockRemovedAt: now, lastHash: null, commentId: null, pendingSince: null, nextAttemptAt: null },
+    });
+    return;
+  }
+  const data =
+    outcome.kind === "off"
+      ? { claimedUntil: null }
+      : {
+          ...ok,
+          lastHash: outcome.hash,
+          ...(outcome.kind === "comment" || outcome.wrote ? { lastWrittenAt: now } : {}),
+        };
   const { count } = await db.issueDocumentsBlock.updateMany({
-    where: { workItemId: row.workItemId, pendingSince: row.pendingSince },
-    data: { ...data, pendingSince: null, nextAttemptAt: null, claimedUntil: null },
+    where: { ...mine, pendingSince: row.pendingSince },
+    data: { ...data, pendingSince: null, nextAttemptAt: null },
   });
   if (count > 0) return;
   const current = await db.issueDocumentsBlock.findUnique({
@@ -408,111 +503,103 @@ async function finish(db: PrismaClient, row: Claimed, data: Record<string, unkno
   });
   const pending = current?.pendingSince ?? null;
   await db.issueDocumentsBlock.updateMany({
-    where: { workItemId: row.workItemId },
-    data: {
-      ...data,
-      claimedUntil: null,
-      nextAttemptAt: pending ? new Date(pending.getTime() + BLOCK_COMBINE_MS) : null,
-    },
+    where: mine,
+    data: { ...data, nextAttemptAt: pending ? new Date(pending.getTime() + BLOCK_COMBINE_MS) : null },
   });
 }
 
-async function record(db: PrismaClient, row: Claimed, outcome: Outcome, now: Date): Promise<void> {
-  const ok = { attempts: 0, lastError: null };
-  switch (outcome.kind) {
-    case "written":
-      return finish(db, row, { ...ok, lastHash: outcome.hash, ...(outcome.wrote ? { lastWrittenAt: now } : {}) });
-    case "comment":
-      return finish(db, row, { ...ok, lastHash: outcome.hash, commentId: outcome.commentId, lastWrittenAt: now });
-    case "removed":
-      // D3: a person deleted it. The hash goes too, so Show on issue writes it again as new.
-      log.info({ workItemId: row.workItemId }, "issue documents block removed from the issue");
-      await db.issueDocumentsBlock.updateMany({
-        where: { workItemId: row.workItemId },
-        data: {
-          ...ok,
-          blockRemovedAt: now,
-          lastHash: null,
-          pendingSince: null,
-          nextAttemptAt: null,
-          claimedUntil: null,
-        },
-      });
-      return;
-    case "refused":
-    case "off":
-      await db.issueDocumentsBlock.updateMany({
-        where: { workItemId: row.workItemId },
-        data: { pendingSince: null, nextAttemptAt: null, claimedUntil: null },
-      });
-  }
-}
+/** A row that has failed this many times in a row stops being scheduled until the next request. */
+export const BLOCK_MAX_ATTEMPTS = 20;
 
-async function recordFailure(db: PrismaClient, row: Claimed, err: unknown, now: Date): Promise<void> {
+async function recordFailure(db: PrismaClient, claim: Claim, row: Claimed, err: unknown, now: Date): Promise<void> {
   const code = errorCode(err);
   log.warn({ workItemId: row.workItemId, code }, "issue documents block not written");
-  if (err instanceof BlockStop) {
-    // Nothing a retry fixes: the next change asks again.
-    await db.issueDocumentsBlock.updateMany({
-      where: { workItemId: row.workItemId },
-      data: { lastError: code, pendingSince: null, nextAttemptAt: null, claimedUntil: null },
-    });
-    return;
-  }
-  const current = await db.issueDocumentsBlock.findUnique({
-    where: { workItemId: row.workItemId },
-    select: { attempts: true },
-  });
-  const attempts = (current?.attempts ?? 0) + 1;
+  const mine = { workItemId: row.workItemId, claimedUntil: claim.token };
+  const attempts = row.attempts + 1;
+  // Nothing a retry fixes, or failing for too long: parked (the next change asks again, from attempt 0).
+  const park = err instanceof BlockStop || attempts >= BLOCK_MAX_ATTEMPTS;
   await db.issueDocumentsBlock.updateMany({
-    where: { workItemId: row.workItemId },
-    data: {
-      attempts,
-      lastError: code,
-      nextAttemptAt: new Date(now.getTime() + blockBackoffMs(attempts)),
-      claimedUntil: null,
-    },
+    where: mine,
+    data: park
+      ? { attempts, lastError: code, pendingSince: null, nextAttemptAt: null, claimedUntil: null }
+      : {
+          attempts,
+          lastError: code,
+          nextAttemptAt: new Date(now.getTime() + blockBackoffMs(attempts)),
+          claimedUntil: null,
+        },
   });
+}
+
+/** How long one drain keeps taking rows; a row already being written finishes. */
+export const BLOCK_DRAIN_BUDGET_MS = 60 * 1000;
+/** The most rows one drain takes, whatever the clock says. */
+const DRAIN_MAX_ROWS = 100;
+
+/** Claims the next due row (SKIP LOCKED), holding it until `token`. */
+async function claimNext(db: PrismaClient, now: Date, token: Date): Promise<Claimed | null> {
+  const rows = await db.$queryRaw<Claimed[]>`
+    UPDATE "IssueDocumentsBlock"
+    SET "claimedUntil" = ${token}, "updatedAt" = ${now}
+    WHERE "workItemId" IN (
+      SELECT "workItemId" FROM "IssueDocumentsBlock"
+      WHERE "nextAttemptAt" <= ${now}
+        AND ("claimedUntil" IS NULL OR "claimedUntil" <= ${now})
+        AND "blockRemovedAt" IS NULL
+      ORDER BY "nextAttemptAt"
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING "workItemId", "mode", "commentId", "lastHash", "pendingSince", "attempts"
+  `;
+  return rows[0] ?? null;
 }
 
 /**
- * Writes every due block (scheduler leader, every BLOCK_DRAIN_INTERVAL_MS). Claims rows with one UPDATE … RETURNING
- * under SKIP LOCKED, holding them for BLOCK_CLAIM_MS. Returns how many rows it handled. Never throws.
+ * Writes due blocks (scheduler leader, every BLOCK_DRAIN_INTERVAL_MS), one row at a time: claim, write, record, then
+ * the next, for at most BLOCK_DRAIN_BUDGET_MS. The claim is checked and extended before every tracker or host call.
+ * Returns how many rows it handled. Never throws.
  */
 export async function drainIssueDocumentBlocks(deps: BlockDrainDeps): Promise<number> {
-  const now = (deps.now ?? (() => new Date()))();
+  const clock = deps.now ?? (() => new Date());
   const origin = originOf(deps.canonicalUri);
-  let claimed: Claimed[];
-  try {
-    const until = new Date(now.getTime() + BLOCK_CLAIM_MS);
-    claimed = await deps.db.$queryRaw<Claimed[]>`
-      UPDATE "IssueDocumentsBlock"
-      SET "claimedUntil" = ${until}, "updatedAt" = ${now}
-      WHERE "workItemId" IN (
-        SELECT "workItemId" FROM "IssueDocumentsBlock"
-        WHERE "nextAttemptAt" <= ${now}
-          AND ("claimedUntil" IS NULL OR "claimedUntil" <= ${now})
-          AND "blockRemovedAt" IS NULL
-        ORDER BY "nextAttemptAt"
-        LIMIT ${DRAIN_BATCH}
-        FOR UPDATE SKIP LOCKED
-      )
-      RETURNING "workItemId", "mode", "commentId", "lastHash", "pendingSince"
-    `;
-  } catch (err) {
-    log.warn({ code: errorCode(err) }, "issue documents blocks not claimed");
-    return 0;
-  }
-  for (const row of claimed) {
+  const started = clock().getTime();
+  let handled = 0;
+  while (handled < DRAIN_MAX_ROWS && clock().getTime() - started < BLOCK_DRAIN_BUDGET_MS) {
+    const at = clock();
+    let row: Claimed | null;
+    let claim: Claim;
+    try {
+      const token = new Date(at.getTime() + BLOCK_CLAIM_MS);
+      row = await claimNext(deps.db, at, token);
+      if (!row) break;
+      claim = holdClaim(deps.db, row.workItemId, token, clock);
+    } catch (err) {
+      log.warn({ code: errorCode(err) }, "issue documents blocks not claimed");
+      break;
+    }
+    handled += 1;
     try {
       if (!origin) throw new BlockStop("canonical_uri_invalid");
-      await record(deps.db, row, await writeOne(deps, row, origin), now);
+      let outcome: Outcome;
+      try {
+        outcome = await writeOne(deps, claim, row, origin);
+      } catch (err) {
+        if (!isGone(err)) throw err;
+        outcome = { kind: "removed" };
+      }
+      await record(deps.db, claim, row, outcome, clock());
     } catch (err) {
-      await recordFailure(deps.db, row, err, now).catch((writeErr: unknown) =>
+      if (err instanceof ClaimLost) {
+        // Another drain owns the row now; it records what happens.
+        log.warn({ workItemId: row.workItemId, code: "block_claim_lost" }, "issue documents block claim lost");
+        continue;
+      }
+      await recordFailure(deps.db, claim, row, err, clock()).catch((writeErr: unknown) =>
         // The claim lapses after BLOCK_CLAIM_MS, so the row still comes due.
         log.warn({ workItemId: row.workItemId, code: errorCode(writeErr) }, "issue documents block failure not saved"),
       );
     }
   }
-  return claimed.length;
+  return handled;
 }
