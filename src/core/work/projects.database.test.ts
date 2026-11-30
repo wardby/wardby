@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { createDocument } from "../documents/service.js";
+import { inputsOfSets } from "./chains.js";
 import { getProject, listProjects } from "./projects.js";
 import { listWork, type WorkList } from "./rows.js";
 
@@ -12,6 +13,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
   const s = randomUUID();
   const writer = `wp-writer-${s}`;
   const router = `wp-router-${s}`;
+  const secretAgent = `wp-secret-agent-${s}`;
   const project = `WP${s
     .slice(0, 6)
     .toUpperCase()
@@ -30,6 +32,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     await db.agent.create({
       data: { id: router, name: router, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId, router: true },
     });
+    await db.agent.create({
+      data: { id: secretAgent, name: secretAgent, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId },
+    });
   });
 
   afterAll(async () => {
@@ -37,8 +42,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     await db.documentSet.deleteMany({ where: { agentId: writer } });
     await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: principals } } });
     await db.issuePullRequest.deleteMany({ where: { issueKey: { startsWith: project } } });
+    await db.run.deleteMany({ where: { agentId: secretAgent } });
     await db.workItem.deleteMany({ where: { scopeKey: project } });
-    await db.agent.deleteMany({ where: { id: { in: [writer, router] } } });
+    await db.agent.deleteMany({ where: { id: { in: [writer, router, secretAgent] } } });
     await db.principal.deleteMany({ where: { id: { in: principals } } });
     await db.$disconnect();
   });
@@ -70,6 +76,19 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     db.workIssueLink.create({ data: { workItemId, setId, source: "person" } });
   const linkDoc = (workItemId: string, documentId: string) =>
     db.workIssueLink.create({ data: { workItemId, documentId, source: "created_ticket" } });
+  const liveRun = async () =>
+    (await db.run.create({ data: { agentId: secretAgent, status: "running", trigger: "manual" } })).id;
+  const grantRead = (documentId: string, principalId: string) =>
+    db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: documentId,
+        granteeKind: "principal",
+        granteePrincipalId: principalId,
+        granteeKey: `principal:${principalId}`,
+        level: "read",
+      },
+    });
   const approve = (id: string) => db.document.update({ where: { id }, data: { reviewState: "approved" } });
 
   it("an epic groups its sets and its child tickets; a child opens its own view", async () => {
@@ -132,6 +151,18 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     expect(childView).toMatchObject({ id: child, name: "Quote to order" });
     expect(childView?.strip.stages.map((st) => st.label)).toEqual(["Plan for quote"]);
 
+    // Live runs on work the reader cannot read: one wrote the Concepts document, one is attributed to a second
+    // child ticket whose only set the reader cannot read either.
+    await db.documentVersion.updateMany({ where: { documentId: concept }, data: { runId: await liveRun() } });
+    const hiddenChild = await item(3, "Hidden child", 1);
+    const hiddenSet = await newSet(owner, "Hidden child set");
+    await doc(owner, "Hidden child doc", hiddenSet);
+    await linkSet(hiddenChild, hiddenSet);
+    await db.runAttribution.create({ data: { runId: await liveRun(), workItemId: hiddenChild, source: "explicit" } });
+    const ownerView = (await listProjects(db, owner, { done: false })).rows[0];
+    expect(ownerView.strip.stages[0].working).toMatchObject({ agentName: secretAgent, status: "working" });
+    expect(ownerView.strip.children.find((c) => c.key === key(3))?.working).toMatchObject({ agentName: secretAgent });
+
     // A reader of the stories only: the project shows, the Concepts stage keeps its mark without its name or link.
     const storyGrant = { resourceType: "document", resourceId: story, granteeKind: "principal" };
     await db.resourceGrant.create({
@@ -143,6 +174,16 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     expect(seen[0].strip.stages[1].label).toBe("Stories");
     expect(seen[0].strip.children[0]).toMatchObject({ key: key(2), title: "Quote to order" });
     expect(JSON.stringify(seen)).not.toContain("Concepts");
+    // No agent name or start time from work the reader cannot read: not on the stage, not on the hidden child.
+    expect(seen[0].strip.stages[0].working).toBeNull();
+    expect(seen[0].strip.children.find((c) => c.key === key(3))).toMatchObject({
+      title: null,
+      href: null,
+      working: null,
+    });
+    expect(JSON.stringify(seen)).not.toContain(secretAgent);
+    const readerView = await getProject(db, reader, { issue: { provider: "jira", key: key(1) } });
+    expect(JSON.stringify(readerView)).not.toContain(secretAgent);
     // Someone who reads none of it sees no project.
     expect((await listProjects(db, await fresh("nobody"), { done: false })).rows).toEqual([]);
     expect(await getProject(db, await fresh("nobody2"), { issue: { provider: "jira", key: key(1) } })).toBeNull();
@@ -177,6 +218,35 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     const issued = after.find((r) => r.id === issue);
     expect(issued?.strip.stages.map((st) => st.setId).sort()).toEqual([first, second].sort());
     expect((await getProject(db, owner, { work: second }))?.id).toBe(issue);
+
+    // A reader of the first set only sees the same shape: the joined second set is a stage without name or link.
+    const reader = await fresh("chain-reader");
+    await grantRead(a, reader);
+    const theirs = (await listProjects(db, reader, { done: false })).rows.find((r) => r.id === issue);
+    expect(theirs?.strip.stages.map((st) => st.setId).sort()).toEqual([first, second].sort());
+    const hidden = theirs?.strip.stages.find((st) => st.setId === second);
+    expect(hidden).toMatchObject({ label: null, href: null });
+    expect(JSON.stringify(theirs)).not.toContain("Wireframes round");
+  });
+
+  it("a design's board links count as its set's Inputs (files batched)", async () => {
+    const owner = await fresh("design-owner");
+    const upstream = await newSet(owner, "Upstream");
+    const target = await doc(owner, "Target", upstream);
+    const designSet = await newSet(owner, "Design set");
+    const design = await db.document.create({
+      data: { title: "Board", kind: "design", ownerId: owner, setId: designSet },
+    });
+    const html = `<a href="/d/${target}">target</a>`;
+    await db.documentContent.create({ data: { documentId: design.id, hash: "h1", text: html, size: html.length } });
+    const version = await db.documentVersion.create({
+      data: { documentId: design.id, number: 1, format: "boards-v1", contentHash: "c1", via: "mcp" },
+    });
+    await db.documentFile.create({
+      data: { versionId: version.id, path: "boards/home.html", documentId: design.id, hash: "h1", mime: "text/html" },
+    });
+    await db.document.update({ where: { id: design.id }, data: { currentVersionId: version.id } });
+    expect((await inputsOfSets(db, [designSet, upstream])).get(designSet)).toEqual([upstream]);
   });
 
   it("a finished project moves to the Done group", async () => {

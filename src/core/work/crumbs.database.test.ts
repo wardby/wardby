@@ -73,6 +73,32 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     ]);
   });
 
+  it("an unnamed set is labelled with the first document the viewer can read, never an unreadable one", async () => {
+    const unnamed = (await db.documentSet.create({ data: { agentId: writer, ownerId }, select: { id: true } })).id;
+    await doc("Secret first draft", unnamed);
+    const second = await doc("Shared second", unnamed);
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: second,
+        granteeKind: "principal",
+        granteePrincipalId: outsiderId,
+        granteeKey: `principal:${outsiderId}`,
+        level: "read",
+      },
+    });
+    const trail = await crumbsFor(db, second, { kind: "principal", principalId: outsiderId }, null);
+    expect(trail).toEqual([
+      { label: "Work", href: "/d/" },
+      { label: "Shared second", href: `/d/?work=${unnamed}#stage-${unnamed}` },
+      { label: "Shared second v1", href: null },
+    ]);
+    expect(JSON.stringify(trail)).not.toContain("Secret");
+    // The owner reads both: the first document names the set.
+    expect((await crumbsFor(db, second, me(), null))[1].label).toBe("Secret first draft");
+    await db.resourceGrant.deleteMany({ where: { granteePrincipalId: outsiderId } });
+  });
+
   it("a document in no set and no project: Work / title", async () => {
     const id = await doc("Lone draft");
     expect(await crumbsFor(db, id, me(), null)).toEqual([

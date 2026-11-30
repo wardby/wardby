@@ -6,8 +6,8 @@
  */
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "../documents/access.js";
-import { rootPaths, walkChains, workHref } from "./projects.js";
-import { issueHref, setLabel, type LoadedIssue } from "./rows.js";
+import { rootPaths, walkChains, workHref } from "./chains.js";
+import { issueHref, setLabel, type LoadedIssue } from "./loader.js";
 
 export interface Crumb {
   label: string;
@@ -24,22 +24,18 @@ const toIssue = (w: { id: string; provider: string; key: string; title: string |
 });
 const issueLabel = (i: LoadedIssue) => (i.title ? `${i.key} ${i.title}` : i.key);
 
-/** The viewer reads at least one of the set's documents. */
-async function readsSet(db: PrismaClient, setId: string, viewer: Viewer): Promise<boolean> {
-  const docs = await db.document.findMany({ where: { setId }, select: { id: true }, orderBy: { createdAt: "asc" } });
-  for (const d of docs) if ((await documentAccess(db, d.id, viewer)) !== "none") return true;
-  return false;
-}
-
-/** A set's label and live issue. */
-async function setOf(db: PrismaClient, setId: string) {
+/**
+ * A set as the viewer sees it, or null when they read none of its documents: its label (name, plan number, else the
+ * title of the first document the viewer can read, never one they cannot) and its live issue.
+ */
+async function readableSet(db: PrismaClient, setId: string, viewer: Viewer) {
   const set = await db.documentSet.findUnique({
     where: { id: setId },
     select: {
       id: true,
       name: true,
       planSet: { select: { number: true } },
-      documents: { orderBy: { createdAt: "asc" }, take: 1, select: { title: true } },
+      documents: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, title: true } },
       workIssueLinks: {
         where: { detachedAt: null },
         orderBy: { createdAt: "asc" },
@@ -49,10 +45,18 @@ async function setOf(db: PrismaClient, setId: string) {
     },
   });
   if (!set) return null;
+  let firstTitle: string | null = null;
+  for (const d of set.documents) {
+    if ((await documentAccess(db, d.id, viewer)) !== "none") {
+      firstTitle = d.title;
+      break;
+    }
+  }
+  if (firstTitle === null) return null;
   const w = set.workIssueLinks[0]?.workItem;
   return {
     id: set.id,
-    label: setLabel({ name: set.name, planNumber: set.planSet?.number ?? null }, set.documents[0]?.title ?? ""),
+    label: setLabel({ name: set.name, planNumber: set.planSet?.number ?? null }, firstTitle),
     issue: w ? toIssue(w) : null,
   };
 }
@@ -84,12 +88,9 @@ export async function crumbsFor(
   const trail: Crumb[] = [{ label: "Work", href: "/d/" }];
 
   // The set whose trail this is: the rail's set when the viewer reads it, else the document's own.
-  let set = null;
-  if (contextSetId && contextSetId !== doc.setId && (await readsSet(db, contextSetId, viewer))) {
-    set = await setOf(db, contextSetId);
-  }
+  let set = contextSetId && contextSetId !== doc.setId ? await readableSet(db, contextSetId, viewer) : null;
   const fromContext = set !== null;
-  if (!set && doc.setId) set = await setOf(db, doc.setId);
+  if (!set && doc.setId) set = await readableSet(db, doc.setId, viewer);
   const ownIssue = doc.workIssueLinks[0] ? toIssue(doc.workIssueLinks[0].workItem) : null;
 
   // The project: the set's issue, or its chain's (the chain's issue once it has one), or the document's own issue.
@@ -118,8 +119,8 @@ export async function crumbsFor(
   } else if (set && firstSetId) {
     const projectHref = workHref(firstSetId);
     if (firstSetId !== set.id) {
-      const first = await setOf(db, firstSetId);
-      if (first && (await readsSet(db, firstSetId, viewer))) trail.push({ label: first.label, href: projectHref });
+      const first = await readableSet(db, firstSetId, viewer);
+      if (first) trail.push({ label: first.label, href: projectHref });
     }
     trail.push({ label: set.label, href: `${projectHref}#stage-${set.id}` });
   }

@@ -4,17 +4,14 @@
  * the chain of sets linked through Inputs from its first set (same router's work), named after that first set. When
  * a chain reaches a set that has an issue, the chain is that issue's project: nothing is duplicated.
  *
- * A viewer sees a project when they can read at least one of its documents (the rows of rows.ts). Stages they
+ * A viewer sees a project when they can read at least one of its documents (the rows of loader.ts). Stages they
  * cannot read keep their mark and lose their name and link. Nothing here logs.
  */
 import type { PrismaClient } from "#prisma";
-import { loadContent } from "../documents/files.js";
 import { optionGroup } from "../documents/option-family.js";
 import { isReviewState } from "../documents/review-state.js";
-import { linkedDocumentIds } from "../documents/set-inputs.js";
-import { runningPlanTicket } from "../plans/approval.js";
-import { CHAIN_DEPTH, CHAIN_SETS } from "./issue-links.js";
-import { issueHref, loadWork, pageByTime, setLabel, type LoadedIssue, type LoadedRow, type WorkRow } from "./rows.js";
+import { inputsOfSets, rootPaths, walkChains, workHref, type ChainResult, type SetInfo } from "./chains.js";
+import { issueHref, loadWork, pageByTime, setLabel, type LoadedIssue, type LoadedRow, type WorkRow } from "./loader.js";
 import { coarseChild, setState, type SetState } from "./state.js";
 import { buildStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
 import { workingOnItems, workingOnSets } from "./working.js";
@@ -33,196 +30,6 @@ export type ProjectDetail = ProjectRow & { sets: WorkRow[]; children: (StripChil
 
 /** Projects per page (as Approved). */
 export const PROJECTS_PAGE = 25;
-/** How far up WorkItem.parentKey a root is looked for. */
-const MAX_PARENT_DEPTH = 10;
-
-/** The project view of issue-less work, by its first set. */
-export function workHref(setId: string): string {
-  return `/d/?work=${encodeURIComponent(setId)}`;
-}
-
-/** The sets each set's documents link to from their current versions (set-inputs.ts), batched; cached in `cache`. */
-export async function inputsOfSets(
-  db: PrismaClient,
-  setIds: readonly string[],
-  cache: Map<string, string[]> = new Map(),
-): Promise<Map<string, string[]>> {
-  const missing = [...new Set(setIds)].filter((id) => !cache.has(id));
-  if (missing.length > 0) {
-    const members = await db.document.findMany({
-      where: { setId: { in: missing } },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, setId: true, currentVersion: { select: { id: true, format: true, markdown: true } } },
-    });
-    const linked = new Map<string, string[]>();
-    for (const m of members) {
-      if (!m.currentVersion || !m.setId) continue;
-      const content = await loadContent(db, m.currentVersion).catch(() => null);
-      if (!content) continue;
-      linked.set(m.setId, [...(linked.get(m.setId) ?? []), ...linkedDocumentIds(content)]);
-    }
-    const targets = [...new Set([...linked.values()].flat())];
-    const targetSet = new Map(
-      targets.length
-        ? (await db.document.findMany({ where: { id: { in: targets } }, select: { id: true, setId: true } })).map(
-            (d) => [d.id, d.setId],
-          )
-        : [],
-    );
-    for (const id of missing) {
-      const sets: string[] = [];
-      for (const doc of linked.get(id) ?? []) {
-        const s = targetSet.get(doc);
-        if (s && s !== id && !sets.includes(s)) sets.push(s);
-      }
-      cache.set(id, sets);
-    }
-  }
-  return new Map(setIds.map((id) => [id, cache.get(id) ?? []]));
-}
-
-interface SetInfo {
-  id: string;
-  routerAgentId: string | null;
-  createdAt: Date;
-  issue: LoadedIssue | null;
-}
-
-async function setInfos(db: PrismaClient, ids: readonly string[], cache: Map<string, SetInfo>): Promise<void> {
-  const missing = [...new Set(ids)].filter((id) => !cache.has(id));
-  if (missing.length === 0) return;
-  const rows = await db.documentSet.findMany({
-    where: { id: { in: missing } },
-    select: {
-      id: true,
-      routerAgentId: true,
-      createdAt: true,
-      workIssueLinks: {
-        where: { detachedAt: null },
-        orderBy: { createdAt: "asc" },
-        take: 1,
-        select: { workItem: { select: { id: true, provider: true, key: true, title: true, parentKey: true } } },
-      },
-    },
-  });
-  for (const r of rows) {
-    const w = r.workIssueLinks[0]?.workItem;
-    cache.set(r.id, {
-      id: r.id,
-      routerAgentId: r.routerAgentId,
-      createdAt: r.createdAt,
-      issue: w ? { workItemId: w.id, provider: w.provider, key: w.key, title: w.title, parentKey: w.parentKey } : null,
-    });
-  }
-}
-
-export interface ChainResult {
-  /** Every set the walk reached (the start included). */
-  reached: string[];
-  /** The nearest reached set's issue: the chain is that issue's work. */
-  issue: LoadedIssue | null;
-  /** The earliest reached set, when there is no issue. */
-  firstSetId: string;
-}
-
-/**
- * Walks each set's Inputs back (spec §2a, as rule 3): only to sets with the same non-null routerAgentId, at most
- * CHAIN_DEPTH levels and CHAIN_SETS sets per start, stopping at a set that has an issue. Batched per level.
- */
-export async function walkChains(
-  db: PrismaClient,
-  startIds: readonly string[],
-  caches: { inputs?: Map<string, string[]>; sets?: Map<string, SetInfo> } = {},
-): Promise<Map<string, ChainResult>> {
-  const inputs = caches.inputs ?? new Map<string, string[]>();
-  const infos = caches.sets ?? new Map<string, SetInfo>();
-  await setInfos(db, startIds, infos);
-  const state = new Map<string, { reached: Set<string>; issue: LoadedIssue | null; frontier: string[] }>();
-  for (const id of startIds) {
-    const info = infos.get(id);
-    if (!info) continue;
-    state.set(id, {
-      reached: new Set([id]),
-      issue: info.issue,
-      frontier: info.issue || !info.routerAgentId ? [] : [id],
-    });
-  }
-  for (let depth = 0; depth < CHAIN_DEPTH; depth++) {
-    const frontier = [...new Set([...state.values()].flatMap((s) => s.frontier))];
-    if (frontier.length === 0) break;
-    const ins = await inputsOfSets(db, frontier, inputs);
-    await setInfos(db, [...ins.values()].flat(), infos);
-    for (const [start, s] of state) {
-      const router = infos.get(start)?.routerAgentId;
-      const next: string[] = [];
-      for (const from of s.frontier) {
-        for (const cand of ins.get(from) ?? []) {
-          if (s.issue || s.reached.has(cand) || s.reached.size >= CHAIN_SETS) continue;
-          const info = infos.get(cand);
-          if (!info || info.routerAgentId !== router) continue;
-          s.reached.add(cand);
-          if (info.issue) s.issue = info.issue;
-          else next.push(cand);
-        }
-      }
-      s.frontier = s.issue ? [] : next;
-    }
-  }
-  const out = new Map<string, ChainResult>();
-  for (const [start, s] of state) {
-    const reached = [...s.reached];
-    const first = reached
-      .map((id) => infos.get(id)!)
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))[0];
-    out.set(start, { reached, issue: s.issue, firstSetId: first.id });
-  }
-  return out;
-}
-
-/**
- * Each issue's path up to its root: itself, then its parent while the parent is a WorkItem with a live link, at
- * most MAX_PARENT_DEPTH up. Batched per level.
- */
-export async function rootPaths(db: PrismaClient, issues: readonly LoadedIssue[]): Promise<Map<string, LoadedIssue[]>> {
-  const paths = new Map<string, LoadedIssue[]>(issues.map((i) => [i.workItemId, [i]]));
-  for (let depth = 0; depth < MAX_PARENT_DEPTH; depth++) {
-    const open = [...paths.values()].filter((p) => {
-      const top = p[p.length - 1];
-      return top.parentKey !== null;
-    });
-    if (open.length === 0) break;
-    const wanted = open.map((p) => p[p.length - 1]);
-    const parents = await db.workItem.findMany({
-      where: {
-        OR: wanted.map((w) => ({ provider: w.provider, key: w.parentKey as string })),
-        workIssueLinks: { some: { detachedAt: null } },
-      },
-      select: { id: true, provider: true, key: true, title: true, parentKey: true },
-    });
-    const byKey = new Map(parents.map((p) => [`${p.provider}:${p.key}`, p]));
-    let moved = false;
-    for (const p of open) {
-      const top = p[p.length - 1];
-      const parent = byKey.get(`${top.provider}:${top.parentKey}`);
-      if (!parent || p.some((x) => x.workItemId === parent.id)) {
-        // No linked parent (or a loop): the top is the root.
-        p[p.length - 1] = { ...top, parentKey: null };
-        continue;
-      }
-      p.push({
-        workItemId: parent.id,
-        provider: parent.provider,
-        key: parent.key,
-        title: parent.title,
-        parentKey: parent.parentKey,
-      });
-      moved = true;
-    }
-    if (!moved) break;
-  }
-  return paths;
-}
-
 type ProjectKey = { kind: "issue"; root: LoadedIssue } | { kind: "chain"; firstSetId: string; sets: Set<string> };
 
 interface Membership {
@@ -233,19 +40,92 @@ interface Membership {
   joined: Map<string, string[]>;
 }
 
-/** Which project each readable row belongs to. `focus` makes that issue a project root of its own (its issue view). */
+/** The sets with no live issue made by these routers' work: chain starts, whoever can read them. */
+async function issuelessSetsOf(db: PrismaClient, routers: readonly string[]): Promise<string[]> {
+  if (routers.length === 0) return [];
+  const rows = await db.documentSet.findMany({
+    where: { routerAgentId: { in: [...routers] }, workIssueLinks: { none: { detachedAt: null } } },
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
+}
+
+/**
+ * Which project each readable row belongs to. A project's shape is the same for every viewer: the chains are walked
+ * from every issue-less set of the routers involved (the readable rows' and those of the sets linked to the
+ * projects' issues), not only from the sets this viewer reads. `focus` makes that issue a project root of its own
+ * (its issue view).
+ */
 async function membership(db: PrismaClient, rows: LoadedRow[], focus?: LoadedIssue): Promise<Membership> {
   const inputs = new Map<string, string[]>();
-  const issueless = rows.filter((r) => r.setId && !r.issue).map((r) => r.setId as string);
-  const chains = await walkChains(db, issueless, { inputs });
+  const caches = { inputs, sets: new Map<string, SetInfo>() };
+  const chains = new Map<string, ChainResult>();
+  const walk = async (ids: string[]) => {
+    const todo = [...new Set(ids)].filter((id) => !chains.has(id));
+    for (const [id, c] of await walkChains(db, todo, caches)) chains.set(id, c);
+  };
+  const routers = new Set(rows.flatMap((r) => (r.routerAgentId ? [r.routerAgentId] : [])));
+  const readableIssueless = rows.filter((r) => r.setId && !r.issue).map((r) => r.setId as string);
+  await walk([...readableIssueless, ...(await issuelessSetsOf(db, [...routers]))]);
+
   const effective = new Map<LoadedRow, LoadedIssue | null>();
   for (const r of rows) effective.set(r, r.issue ?? (r.setId ? (chains.get(r.setId)?.issue ?? null) : null));
   const distinct = new Map<string, LoadedIssue>();
   for (const i of effective.values()) if (i) distinct.set(i.workItemId, i);
   const paths = await rootPaths(db, [...distinct.values()]);
+  const rootOf = (issue: LoadedIssue) => {
+    const path = paths.get(issue.workItemId) ?? [issue];
+    return focus ? path.find((p) => p.workItemId === focus.workItemId) : path[path.length - 1];
+  };
+
+  // The routers of the sets linked to these projects' issues and their children: their chains may join the strips.
+  const roots = new Map<string, LoadedIssue>();
+  for (const i of distinct.values()) {
+    const root = rootOf(i);
+    if (root) roots.set(root.workItemId, root);
+  }
+  if (roots.size > 0) {
+    const linked = await db.documentSet.findMany({
+      where: {
+        routerAgentId: { not: null, notIn: [...routers] },
+        workIssueLinks: {
+          some: {
+            detachedAt: null,
+            workItem: {
+              OR: [
+                { id: { in: [...roots.keys()] } },
+                ...[...roots.values()].map((r) => ({ provider: r.provider, parentKey: r.key })),
+              ],
+            },
+          },
+        },
+      },
+      distinct: ["routerAgentId"],
+      select: { routerAgentId: true },
+    });
+    await walk(
+      await issuelessSetsOf(
+        db,
+        linked.flatMap((l) => (l.routerAgentId ? [l.routerAgentId] : [])),
+      ),
+    );
+  }
+
+  // Chain-joined sets per issue, and each issue-less chain's sets, from every walk.
+  const joined = new Map<string, string[]>();
+  const chainSets = new Map<string, Set<string>>();
+  for (const [start, c] of chains) {
+    if (c.issue) {
+      // Every start is issue-less, so it is a stage of the issue its chain reached.
+      joined.set(c.issue.workItemId, [...(joined.get(c.issue.workItemId) ?? []), start]);
+      continue;
+    }
+    const sets = chainSets.get(c.firstSetId) ?? new Set<string>();
+    for (const id of c.reached) sets.add(id);
+    chainSets.set(c.firstSetId, sets);
+  }
 
   const projects = new Map<string, { key: ProjectKey; rows: LoadedRow[] }>();
-  const joined = new Map<string, string[]>();
   const add = (id: string, key: ProjectKey, row: LoadedRow) => {
     const p = projects.get(id) ?? { key, rows: [] };
     p.rows.push(row);
@@ -254,20 +134,15 @@ async function membership(db: PrismaClient, rows: LoadedRow[], focus?: LoadedIss
   for (const r of rows) {
     const issue = effective.get(r) ?? null;
     if (issue) {
-      if (!r.issue && r.setId) joined.set(issue.workItemId, [...(joined.get(issue.workItemId) ?? []), r.setId]);
-      const path = paths.get(issue.workItemId) ?? [issue];
-      const root = focus ? path.find((p) => p.workItemId === focus.workItemId) : path[path.length - 1];
+      const root = rootOf(issue);
       if (root) add(`issue:${root.workItemId}`, { kind: "issue", root }, r);
       continue;
     }
     if (!r.setId || focus) continue;
     const chain = chains.get(r.setId);
     if (!chain) continue;
-    const id = `work:${chain.firstSetId}`;
-    const existing = projects.get(id);
-    const sets = existing?.key.kind === "chain" ? existing.key.sets : new Set<string>();
-    for (const s of chain.reached) sets.add(s);
-    add(id, { kind: "chain", firstSetId: chain.firstSetId, sets }, r);
+    const sets = chainSets.get(chain.firstSetId) ?? new Set(chain.reached);
+    add(`work:${chain.firstSetId}`, { kind: "chain", firstSetId: chain.firstSetId, sets }, r);
   }
   return { projects, inputs, joined };
 }
@@ -382,7 +257,6 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
             id: true,
             issueProvider: true,
             issueKey: true,
-            chainStopped: true,
             documents: {
               where: { removedFromPlan: false, planPath: { not: null } },
               select: { id: true, title: true, kind: true, reviewState: true, updatedAt: true },
@@ -401,8 +275,20 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
       children.map((c) => c.id),
     ),
   ]);
-  const running = new Map(
-    await Promise.all(plans.map(async (p) => [p.id, (await runningPlanTicket(db, p.id)) !== null] as const)),
+  // As plans/approval.ts runningPlanTicket (inFlightTicketRun), for every plan at once.
+  const running = new Set(
+    plans.length
+      ? (
+          await db.codingRun.findMany({
+            where: {
+              planSetId: { in: plans.map((p) => p.id) },
+              planTicket: { not: null },
+              run: { status: { in: ["pending", "running"] } },
+            },
+            select: { planSetId: true },
+          })
+        ).map((r) => r.planSetId)
+      : [],
   );
 
   const readableIssueIds = new Set<string>();
@@ -427,8 +313,11 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
         },
       ];
     });
+  // The agent's name and start time only on stages the viewer can read (spec §2c: anyone who can read the set).
   const withWorking = (stages: StripStage[]) =>
-    stages.map((s) => (s.setId ? { ...s, working: working.get(s.setId) ?? null } : s));
+    stages.map((s) =>
+      s.setId && stageInfo.get(s.setId)?.readable ? { ...s, working: working.get(s.setId) ?? null } : s,
+    );
 
   const out: ProjectDetail[] = [];
   for (const e of entries) {
@@ -453,7 +342,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
           childPlans.length > 0 ||
           childPrs.length > 0,
         plan: childPlans.length === 0 ? "none" : planDone ? "approved" : "review",
-        building: childPlans.some((p) => running.get(p.id)) || (mark !== null && mark.status !== "failed"),
+        building: childPlans.some((p) => running.has(p.id)) || (mark !== null && mark.status !== "failed"),
         pr: childPrs.some((p) => p.state === "open")
           ? "open"
           : childPrs.some((p) => p.state === "merged")
@@ -466,7 +355,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
         title: visible ? c.title : null,
         coarse,
         href: visible ? childHref : null,
-        working: mark,
+        working: visible ? mark : null,
         strip: withWorking(strip.stages),
       });
     }

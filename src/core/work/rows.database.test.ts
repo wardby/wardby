@@ -210,6 +210,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(await listWork(db, ownerId, { tab: "active", q: "PROJ-123" })).toEqual({
       redirect: "/d/?issue=jira:PROJ-123",
     });
+    expect(await listWork(db, ownerId, { tab: "active", q: "proj-123" })).toEqual({
+      redirect: "/d/?issue=jira:PROJ-123",
+    });
     expect(await listWork(db, ownerId, { tab: "active", q: "Owner/Repo#12" })).toEqual({
       redirect: "/d/?issue=github:owner%2Frepo%2312",
     });
@@ -225,5 +228,27 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     const res = await list(ownerId, { tab: "active", issue: { provider: "jira", key: `${project}-1` } });
     expect(res.rows.map((r) => r.id)).toEqual([setId]);
     expect(res.rows[0].issue).toEqual({ provider: "jira", key: `${project}-1`, title: "Lead-to-cash" });
+  });
+
+  it("search matches the keys and titles of a row's set-level and document-level issues", async () => {
+    const bySet = await newSet("Plain set one");
+    await doc("Plain doc one", { setId: bySet });
+    const setItem = await db.workItem.create({
+      data: { provider: "jira", key: `${project}-7`, scopeKey: project, title: "Quartermaster epic" },
+    });
+    await db.workIssueLink.create({ data: { workItemId: setItem.id, setId: bySet, source: "person" } });
+    const byDoc = await newSet("Plain set two");
+    const story = await doc("Plain doc two", { setId: byDoc });
+    const docItem = await db.workItem.create({
+      data: { provider: "jira", key: `${project}-8`, scopeKey: project, title: "Zeppelin story" },
+    });
+    await db.workIssueLink.create({ data: { workItemId: docItem.id, documentId: story, source: "created_ticket" } });
+
+    expect((await list(ownerId, { tab: "active", q: "quartermaster" })).rows.map((r) => r.id)).toEqual([bySet]);
+    expect((await list(ownerId, { tab: "active", q: "zeppelin" })).rows.map((r) => r.id)).toEqual([byDoc]);
+    // A whole key, in any case, opens the issue instead of searching.
+    expect(await listWork(db, ownerId, { tab: "active", q: `${project}-8`.toLowerCase() })).toEqual({
+      redirect: `/d/?issue=jira:${project}-8`,
+    });
   });
 });
