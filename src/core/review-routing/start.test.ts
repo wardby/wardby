@@ -22,6 +22,37 @@ function setup(dispatch: (o: never) => Promise<unknown>) {
   return { update, run };
 }
 
+describe("startRouterRun attribution (work index rule 4)", () => {
+  const dispatchOf = (seen: unknown[]) => async (o: unknown) => {
+    seen.push(o);
+    return { run: { id: "run-1", status: "pending" } };
+  };
+  it("passes a routed intent built from the WorkItem row, without a snapshot", async () => {
+    const seen: { attribution?: unknown }[] = [];
+    const findUnique = vi.fn(async () => ({ provider: "jira", key: "PROJ-1", scopeKey: "PROJ" }));
+    const db = { reviewJob: { update: vi.fn() }, workItem: { findUnique } } as unknown as PrismaClient;
+    await startRouterRun(
+      { db, executor: {} as never, dispatch: dispatchOf(seen) as never },
+      { ...input, workItemId: "wi-1" },
+    );
+    expect(seen[0].attribution).toEqual({
+      source: "routed",
+      item: { provider: "jira", key: "PROJ-1", scopeKey: "PROJ", snapshot: null },
+    });
+  });
+  it("passes no attribution without an issue (request_work), and none when the WorkItem is gone", async () => {
+    const seen: { attribution?: unknown }[] = [];
+    const db = {
+      reviewJob: { update: vi.fn() },
+      workItem: { findUnique: vi.fn(async () => null) },
+    } as unknown as PrismaClient;
+    const deps = { db, executor: {} as never, dispatch: dispatchOf(seen) as never };
+    await startRouterRun(deps, { ...input });
+    await startRouterRun(deps, { ...input, workItemId: "gone" });
+    expect(seen.map((o) => "attribution" in o)).toEqual([false, false]);
+  });
+});
+
 describe("startRouterRun job outcomes", () => {
   it("records started with the run", async () => {
     const { update, run } = setup(async () => ({ run: { id: "run-1", status: "pending" } }));

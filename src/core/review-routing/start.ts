@@ -30,6 +30,8 @@ export async function startRouterRun(
     jobId: string;
     documentIds: string[];
     trigger: "review_action" | "manual";
+    /** The issue the work is linked to (work index rule 4): the run is attributed to it as `routed`. None for request_work. */
+    workItemId?: string | null;
     /** An extra check in the persist transaction; it throws to refuse. */
     recheck?: (tx: DispatchTx, agent: BeforePersistAgent) => Promise<void>;
   },
@@ -53,6 +55,13 @@ export async function startRouterRun(
   };
   let dispatched: Awaited<ReturnType<typeof dispatchRun>>;
   try {
+    // A key-only intent (no snapshot): the stored WorkItem keeps its fields.
+    const item = input.workItemId
+      ? await deps.db.workItem.findUnique({
+          where: { id: input.workItemId },
+          select: { provider: true, key: true, scopeKey: true },
+        })
+      : null;
     dispatched = await dispatch({
       db: deps.db,
       executor: deps.executor,
@@ -62,6 +71,7 @@ export async function startRouterRun(
       trigger: input.trigger,
       taskOverride: input.task,
       triggeredById: input.triggeredById,
+      ...(item ? { attribution: { source: "routed" as const, item: { ...item, snapshot: null } } } : {}),
       // Read in the run's own transaction: turning `router` off stops a start that has not committed yet.
       beforePersist: async (tx, agent) => {
         if (input.recheck) await input.recheck(tx, agent);

@@ -373,7 +373,7 @@ export function reviewRouterStarter(deps: {
   cipher?: ConfiguredExecutorOptions["secretCipher"];
   dispatch?: typeof dispatchRun;
 }): StartRouter {
-  return async ({ routerAgentId, task, triggeredById, jobId, documentIds }) => {
+  return async ({ routerAgentId, task, triggeredById, jobId, documentIds, workItemId }) => {
     // A throw reaches the review hook's own catch, which records route_failed.
     return startRouterRun(
       {
@@ -382,7 +382,7 @@ export function reviewRouterStarter(deps: {
         ...(deps.cipher ? { cipher: deps.cipher } : {}),
         ...(deps.dispatch ? { dispatch: deps.dispatch } : {}),
       },
-      { routerAgentId, task, triggeredById, jobId, documentIds, trigger: "review_action" },
+      { routerAgentId, task, triggeredById, jobId, documentIds, workItemId, trigger: "review_action" },
     );
   };
 }

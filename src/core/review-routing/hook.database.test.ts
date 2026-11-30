@@ -38,6 +38,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
   let ann: Principal;
   let bob: Principal;
   const agents: string[] = [];
+  const workItems: string[] = [];
   let router: string;
   let router2: string;
   let writer: string;
@@ -113,6 +114,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
   afterAll(async () => {
     const ids = [owner.id, ann.id, bob.id];
     await db.reviewJob.deleteMany({ where: { routerAgentId: { in: agents } } });
+    await db.runAttribution.deleteMany({ where: { workItemId: { in: workItems } } });
     const agentRuns = (await db.run.findMany({ where: { agentId: { in: agents } }, select: { id: true } })).map(
       (r) => r.id,
     );
@@ -121,6 +123,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await db.document.deleteMany({ where: { ownerId: owner.id } });
     await db.planSet.deleteMany({ where: { agentId: { in: agents } } });
     await db.documentSet.deleteMany({ where: { agentId: { in: agents } } });
+    await db.workItem.deleteMany({ where: { id: { in: workItems } } });
     await db.run.deleteMany({ where: { agentId: { in: agents }, parentRunId: { not: null } } });
     await db.run.deleteMany({ where: { agentId: { in: agents } } });
     await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: ids } } });
@@ -489,6 +492,84 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await settle();
     expect(calls).toHaveLength(0);
     expect(await db.reviewJob.count({ where: { setId, outcome: "queued" } })).toBe(1);
+  });
+
+  it("a work linked to an issue starts its router with that issue; unlinked work starts with none (rule 4)", async () => {
+    install();
+    const item = await db.workItem.create({
+      data: { provider: "jira", key: `RR${s.toUpperCase()}-1`, scopeKey: `RR${s.toUpperCase()}` },
+    });
+    workItems.push(item.id);
+    const setId = await nativeSet(`Linked ${s}`);
+    await db.workIssueLink.create({ data: { workItemId: item.id, setId, source: "run" } });
+    const inSet = await doc({ setId, option: null });
+    const loose = await doc();
+    await routed(loose);
+    const own = await doc();
+    await routed(own);
+    await db.workIssueLink.create({ data: { workItemId: item.id, documentId: own, source: "person" } });
+    await submit(inSet);
+    await submit(loose);
+    await submit(own);
+    await settle();
+    expect(calls).toHaveLength(3);
+    const byDoc = (id: string) => calls.find((c) => c.documentIds.includes(id))!;
+    expect(byDoc(inSet).workItemId).toBe(item.id);
+    expect(byDoc(loose).workItemId ?? null).toBeNull();
+    expect(byDoc(own).workItemId).toBe(item.id);
+  });
+
+  it("the composed start records a routed attribution on the router run, which counts its spend; none without an issue", async () => {
+    const executor = { async start() {}, async stop() {} };
+    setReviewActionHook(
+      createReviewRouterHook({
+        secretValues: (agentId) => secretValues(agentId),
+        startRouter: reviewRouterStarter({ db, executor: () => executor, cipher }),
+        track: (work) => void pending.push(work),
+      }),
+    );
+    const item = await db.workItem.create({
+      data: { provider: "jira", key: `RR${s.toUpperCase()}-2`, scopeKey: `RR${s.toUpperCase()}`, title: "kept" },
+    });
+    workItems.push(item.id);
+    const setId = await nativeSet(`Attributed ${s}`);
+    await db.workIssueLink.create({ data: { workItemId: item.id, setId, source: "run" } });
+    const id = await doc({ setId, option: null });
+    await submit(id);
+    const plain = await doc();
+    await routed(plain);
+    await submit(plain);
+    await settle();
+    const runOf = async (docId: string) => {
+      const grant = await db.runDocumentGrant.findFirstOrThrow({ where: { documentId: docId } });
+      return grant.runId;
+    };
+    const attributions = await db.runAttribution.findMany({ where: { runId: await runOf(id) } });
+    expect(attributions.map((a) => [a.workItemId, a.source])).toEqual([[item.id, "routed"]]);
+    expect(await db.runAttribution.count({ where: { runId: await runOf(plain) } })).toBe(0);
+    // The key-only intent leaves the stored WorkItem's fields alone.
+    expect((await db.workItem.findUniqueOrThrow({ where: { id: item.id } })).title).toBe("kept");
+  });
+
+  it("queued actions drained into one router run carry the work's issue", async () => {
+    install();
+    liveRuns = true;
+    const item = await db.workItem.create({
+      data: { provider: "jira", key: `RR${s.toUpperCase()}-3`, scopeKey: `RR${s.toUpperCase()}` },
+    });
+    workItems.push(item.id);
+    const setId = await nativeSet(`Queued ${s}`);
+    await db.workIssueLink.create({ data: { workItemId: item.id, setId, source: "run" } });
+    const flows = await Promise.all([1, 2].map((n) => doc({ setId, option: null, title: `Q ${n}` })));
+    await Promise.all(flows.map((id) => submit(id)));
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].workItemId).toBe(item.id);
+    const first = await db.reviewJob.findFirstOrThrow({ where: { setId, outcome: "started" } });
+    await db.run.update({ where: { id: first.routerRunId! }, data: { status: "succeeded" } });
+    calls = [];
+    expect(await drainQueuedRouting(db)).toBe(1);
+    expect(calls[0].workItemId).toBe(item.id);
   });
 
   it("a reservation left starting past its TTL is settled: started if its run exists, route_failed if not", async () => {

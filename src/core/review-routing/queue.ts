@@ -8,6 +8,7 @@
 import type { PrismaClient } from "#prisma";
 import { logger } from "../logger.js";
 import { combinedRouterTask } from "./task.js";
+import { routedIssue } from "./jobs.js";
 import type { StartRouter } from "./hook.js";
 
 const log = logger.child({ module: "review-routing" });
@@ -17,7 +18,10 @@ export const STARTING_TTL_MS = 5 * 60 * 1000;
 /** The most queued actions one combined router run takes; the rest wait for the next. */
 export const MAX_COMBINED_ACTIONS = 20;
 
-type QueueDb = Pick<PrismaClient, "$transaction" | "reviewJob" | "$queryRaw" | "$executeRaw">;
+type QueueDb = Pick<
+  PrismaClient,
+  "$transaction" | "reviewJob" | "$queryRaw" | "$executeRaw" | "document" | "workIssueLink"
+>;
 
 /** Whether the work (by its set or document id) has a router run starting or running, or actions already waiting. */
 async function busy(tx: Pick<PrismaClient, "$queryRaw">, key: string, jobId: string): Promise<boolean> {
@@ -126,7 +130,15 @@ async function drainWork(db: QueueDb, key: string, startRouter: StartRouter): Pr
       where: { outcome: "queued", OR: [{ setId: key }, { documentId: key }] },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: MAX_COMBINED_ACTIONS,
-      select: { id: true, routerAgentId: true, startedById: true, queuedTask: true, queuedDocumentIds: true },
+      select: {
+        id: true,
+        routerAgentId: true,
+        startedById: true,
+        queuedTask: true,
+        queuedDocumentIds: true,
+        setId: true,
+        documentId: true,
+      },
     });
     if (jobs.length === 0) return null;
     const [lead] = jobs;
@@ -160,6 +172,7 @@ async function drainWork(db: QueueDb, key: string, startRouter: StartRouter): Pr
       triggeredById: lead.startedById,
       jobId: lead.id,
       documentIds,
+      workItemId: await routedIssue(db, lead),
     });
     await db.reviewJob.update({
       where: { id: lead.id },
