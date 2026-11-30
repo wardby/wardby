@@ -158,6 +158,12 @@ this set · started <n> min ago`.
 A person's link wins over the automatic ones, and Detach is never undone
 automatically.
 
+Work made before an upgrade to a version with the work index is linked by the
+upgrade's migration (`prisma migrate deploy`): plan sets to the issue their
+plan answers, and sets and documents outside a set made by an attributed run
+to that run's issue. Their Inputs chains join the next time one of their
+documents is written. The migration writes no issue blocks.
+
 Over MCP: `list_work`, `list_projects`, `get_project` (`documents:read`),
 `attach_issue` and `detach_issue` (`documents:write`). `list_documents` takes
 an `issue` filter and its rows carry `set` and `issues`; a native agent's
@@ -199,8 +205,17 @@ acceptable.
   description, so the list is kept here."
 - Rate limits and credential errors are retried with backoff. After 20
   failures in a row the block pauses until the issue's work next changes. A
-  404 (issue deleted, or Wardby lost access) turns it off like a deletion.
-  The issue view shows an error as a code and HTTP status only.
+  404 or 410 (issue deleted, or Wardby lost access) turns it off like a
+  deletion. The issue view shows an error as a code and HTTP status only.
+- Three codes pause it at once, without retries, until the issue's work next
+  changes: `issue_tracker_unavailable` (no Jira tracker configured),
+  `review_host_unavailable` (no GitHub App configured) and
+  `canonical_uri_invalid` (`MCP_CANONICAL_URI` missing or not a URL).
+- Wardby finds its Jira section by its heading and a link to this server's
+  work index. Changing `MCP_CANONICAL_URI` makes the sections written under the
+  old address look deleted, so the Jira blocks turn off; **Show on issue**
+  writes a new one (remove the old section by hand). GitHub blocks are found by
+  their markers and are not affected.
 
 ## Access
 

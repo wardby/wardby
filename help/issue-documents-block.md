@@ -54,7 +54,19 @@ If the description cannot be edited (no permission, a closed issue), Wardby keep
 
 ## Failures
 
-Rate limits and credential errors are retried with growing delays. After 20 failures in a row the block pauses until the issue's work next changes. If the issue is gone, or Wardby lost access to it (404), the block turns off as if you deleted it. The issue view shows the error as a code and HTTP status only, never a tracker response.
+Rate limits and credential errors are retried with growing delays. After 20 failures in a row the block pauses until the issue's work next changes. The issue view shows the error as a code and HTTP status only, never a tracker response.
+
+These codes pause the block at once, with no retry, until the issue's work next changes. Fix the cause first:
+
+| Code                        | Cause                                                                                                     |
+| --------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `issue_tracker_unavailable` | No Jira tracker is configured on the server for a Jira issue.                                             |
+| `review_host_unavailable`   | No GitHub host (the GitHub App) is configured on the server for a GitHub issue.                           |
+| `canonical_uri_invalid`     | The server's public address (`MCP_CANONICAL_URI`) is not set or not a valid URL, so links can't be built. |
+
+A 404 or a 410 from Jira or GitHub turns the block off for that issue, as if a person deleted it: the issue was deleted, or Wardby lost access to it. The same goes for the fallback comment. **Show on issue** turns it back on.
+
+**Changing the public address.** Wardby finds its Jira section by its heading and a link to this server's work index. After you change `MCP_CANONICAL_URI`, the sections written under the old address no longer match, so every Jira block looks deleted and turns off at its next write. Use **Show on issue** on each issue to write a new section (remove the old one by hand). GitHub blocks are found by their hidden markers and are not affected.
 
 ## Related
 
