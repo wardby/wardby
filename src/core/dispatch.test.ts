@@ -150,6 +150,8 @@ function fakeDb(
         return ensureItem(provider, key, exists ? update : create);
       },
     },
+    // Attached registered skills: [{ skill: { name, files }, skillNames }] seeded on the agent fixture.
+    agentSkill: { findMany: async () => agent.skillAttachments ?? [] },
     runBudgetEvent: {
       create: async ({ data }: any) => {
         budgetEvents.push(data);
@@ -982,6 +984,65 @@ describe("dispatchRun", () => {
     const executor: Executor = { async start() {}, async stop() {} };
     const result = await dispatchRun({ db: state.db, executor, agentId: agent.id });
     expect(state.codingRuns).toEqual([expect.objectContaining({ runId: result?.run.id, repoSkills: expected })]);
+  });
+
+  describe("registered skills", () => {
+    const attachments = [{ skill: { name: "okf", files: [{ name: "okf", content: "# okf" }] }, skillNames: ["okf"] }];
+    // Native mode (claudeBareMode: false) unless a test says otherwise: bare mode lists skills by their
+    // path in the checkout, so a registered skill's body would never reach the model there.
+    const codingAgent = (
+      provider: string,
+      skillAttachments: unknown[],
+      profile: Record<string, unknown> = { claudeBareMode: false },
+    ) => ({
+      ...nativeAgent(),
+      kind: "coding",
+      model: provider === "claude-code" ? "claude-sonnet-5" : "gpt-5.6-luna",
+      budgetUsd: 1.25,
+      skillAttachments,
+      codingProfile: {
+        provider,
+        repository: "openai/wardby",
+        baseRef: "main",
+        defaultTask: "Fix the failing tests",
+        timeoutSec: 900,
+        protectedPaths: [],
+        ...profile,
+      },
+    });
+    const dispatched = async (agent: ReturnType<typeof codingAgent>) => {
+      const state = fakeDb(agent);
+      const executor: Executor = { async start() {}, async stop() {} };
+      const result = await dispatchRun({ db: state.db, executor, agentId: agent.id });
+      return state.codingRuns.find((row) => row.runId === result?.run.id);
+    };
+
+    it("fixes the attached skills' files on a Claude Code run at dispatch", async () => {
+      expect((await dispatched(codingAgent("claude-code", attachments)))?.registeredSkills).toEqual([
+        { path: ".claude/skills/okf-okf/SKILL.md", content: "# okf" },
+      ]);
+    });
+
+    it("fixes an empty list when nothing is attached", async () => {
+      expect((await dispatched(codingAgent("claude-code", [])))?.registeredSkills).toEqual([]);
+    });
+
+    it("fixes an empty list in bare mode, where a skill's body would never reach the model", async () => {
+      expect(
+        (await dispatched(codingAgent("claude-code", attachments, { claudeBareMode: true })))?.registeredSkills,
+      ).toEqual([]);
+    });
+
+    it("fixes the files on a workflow run, which is always native, even with bare mode on", async () => {
+      const profile = { claudeBareMode: true, workflowName: "fix-bug", gitHistoryDepth: 1 };
+      expect((await dispatched(codingAgent("claude-code", attachments, profile)))?.registeredSkills).toEqual([
+        { path: ".claude/skills/okf-okf/SKILL.md", content: "# okf" },
+      ]);
+    });
+
+    it("fixes an empty list on a Codex run even if a skill is attached", async () => {
+      expect((await dispatched(codingAgent("codex", attachments)))?.registeredSkills).toEqual([]);
+    });
   });
 
   it.each([

@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostBudgetSentence, ownerBudgetSentence, type BudgetEventView } from "../../core/budget-events.js";
 import type { TopUpOutcome } from "../../core/budget-topup.js";
@@ -2081,6 +2081,70 @@ describe("ContainerExecutor", () => {
         ],
       });
       expect((await launched(false)).claudeContext).toEqual({ files: [{ path: "CLAUDE.md", content: "Use pnpm." }] });
+    });
+
+    describe("registered skills", () => {
+      const registered = [{ path: ".claude/skills/okf-okf/SKILL.md", content: "# okf" }];
+
+      async function launch(
+        run: Partial<ContainerRunSnapshot>,
+        repoFiles: Record<string, string> = { "CLAUDE.md": "Use pnpm." },
+      ) {
+        const created = await harness({ ...claudeRun, ...run }, IMAGE, new InMemoryCodingRunObserver(), claudeImages);
+        const workspace = join(created.root, "vcs", "run-1", "workspace");
+        for (const [path, content] of Object.entries(repoFiles)) {
+          await mkdir(dirname(join(workspace, path)), { recursive: true });
+          await writeFile(join(workspace, path), content);
+        }
+        let input: Record<string, unknown> | undefined;
+        created.jobs.onLaunch = () => {
+          input = JSON.parse(readFileSync(created.jobs.lastSpec!.inputArtifact, "utf8")) as Record<string, unknown>;
+        };
+        await created.executor.start("run-1");
+        return { created, input: input! };
+      }
+
+      it("ships them after the repository's files, even when repository skills are off", async () => {
+        const { input } = await launch({ registeredSkills: registered, repoSkills: false });
+        expect(input.claudeContext).toEqual({
+          files: [{ path: "CLAUDE.md", content: "Use pnpm." }, ...registered],
+        });
+      });
+
+      it("ships them to a repository with no instructions at all", async () => {
+        const { input } = await launch({ registeredSkills: registered }, {});
+        expect(input.claudeContext).toEqual({ files: registered });
+      });
+
+      it("keeps the repository's own skill when the path is the same", async () => {
+        const { input } = await launch(
+          { registeredSkills: registered },
+          { ".claude/skills/okf-okf/SKILL.md": "# repo's own" },
+        );
+        expect(input.claudeContext).toEqual({
+          files: [{ path: ".claude/skills/okf-okf/SKILL.md", content: "# repo's own" }],
+        });
+      });
+
+      it("leaves a Codex run alone", async () => {
+        const created = await harness({ registeredSkills: registered });
+        let input: Record<string, unknown> | undefined;
+        created.jobs.onLaunch = () => {
+          input = JSON.parse(readFileSync(created.jobs.lastSpec!.inputArtifact, "utf8")) as Record<string, unknown>;
+        };
+        await created.executor.start("run-1");
+        expect(input).toBeDefined();
+        expect(input).not.toHaveProperty("claudeContext");
+      });
+
+      it("registers the proxy session with skills when only registered skills exist in native mode", async () => {
+        const on = await launch({ claudeBareMode: false, repoSkills: false, registeredSkills: registered });
+        expect(on.created.sessions.lastInput).toMatchObject({ skills: true });
+        const none = await launch({ claudeBareMode: false, repoSkills: false, registeredSkills: [] });
+        expect(none.created.sessions.lastInput).not.toHaveProperty("skills");
+        const bare = await launch({ registeredSkills: registered });
+        expect(bare.created.sessions.lastInput).not.toHaveProperty("skills");
+      });
     });
 
     describe("workflow runs (#582)", () => {

@@ -31,6 +31,7 @@ import { withOriginalRequest } from "../../coding/original-request-note.js";
 import { originalRequestOf } from "../../core/request-text.js";
 import { planPullRequestLine, readPlanVersions, type BuildPlan } from "../../core/plans/build.js";
 import {
+  appendRegisteredSkills,
   buildClaudeContext,
   MAX_RECORDED_SKIPS,
   readWorkflowScript,
@@ -860,6 +861,8 @@ export interface ContainerRunSnapshot {
   maxOutputTokens?: number | null;
   /** Load the repo's agent skills, fixed at dispatch (CodingRun.repoSkills); absent on older snapshots = true. */
   repoSkills?: boolean;
+  /** The agent's attached registered skills as context files, fixed at dispatch (CodingRun.registeredSkills); absent = none. */
+  registeredSkills?: Array<{ path: string; content: string }>;
   /** Claude Code loading mode, fixed at dispatch (CodingRun.claudeBareMode); absent on older snapshots = true. */
   claudeBareMode?: boolean;
   /** Dependency cache, fixed at dispatch (CodingRun.dependencyCache); absent on older snapshots = false. */
@@ -1219,6 +1222,7 @@ export class PrismaContainerExecutionStore implements ContainerExecutionStore {
       maxTurns: row.codingRun.maxTurns,
       maxOutputTokens: row.codingRun.maxOutputTokens,
       repoSkills: row.codingRun.repoSkills,
+      registeredSkills: row.codingRun.registeredSkills as Array<{ path: string; content: string }>,
       claudeBareMode: row.codingRun.claudeBareMode,
       dependencyCache: row.codingRun.dependencyCache,
       sessionResume: row.codingRun.sessionResume,
@@ -2484,7 +2488,7 @@ export class ContainerExecutor implements Executor {
           // Claude Code's Skill tool, which the proxy accepts for this session alone (#582).
           ...(run.provider === "claude-code" &&
           (run.claudeBareMode === false || run.workflowName) &&
-          run.repoSkills !== false
+          (run.repoSkills !== false || (run.registeredSkills?.length ?? 0) > 0)
             ? { skills: true }
             : {}),
         });
@@ -5383,13 +5387,37 @@ export class ContainerExecutor implements Executor {
     // deepest imports; the root instructions go last) until the serialized input fits.
     // The workflow script comes first and is never dropped: the rest of the context makes room for it.
     const repositoryFiles = (claudeContext?.files ?? []).filter((file) => file.path !== workflowFile?.path);
-    const contextFiles = workflowFile
+    const repositoryContext = workflowFile
       ? [workflowFile, ...repositoryFiles.slice(0, CLAUDE_CONTEXT_LIMITS.maxFiles - 1)]
       : [...repositoryFiles];
     const keep = workflowFile ? 1 : 0;
     const skipped = [...(claudeContext?.skipped ?? [])];
     let skippedOverflow =
-      (claudeContext?.skippedOverflow ?? 0) + Math.max(0, repositoryFiles.length - (contextFiles.length - keep));
+      (claudeContext?.skippedOverflow ?? 0) + Math.max(0, repositoryFiles.length - (repositoryContext.length - keep));
+    // The agent's attached registered skills go last, so the tail-drop below removes them first. Claude
+    // Code only; the repository wins a path clash. A file that does not fit is skipped, never fatal.
+    const registered =
+      run.provider === "claude-code" ? appendRegisteredSkills(repositoryContext, run.registeredSkills ?? []) : null;
+    const contextFiles = registered ? registered.files : repositoryContext;
+    for (const [paths, reason] of [
+      [registered?.refused ?? [], "not_allowed"],
+      [registered?.overLimit ?? [], "limit"],
+    ] as const) {
+      for (const path of paths) {
+        if (skipped.length < MAX_RECORDED_SKIPS) skipped.push({ path, reason });
+        else skippedOverflow++;
+      }
+    }
+    for (const path of registered?.shadowed ?? []) {
+      containerLog.info(
+        {
+          event: "coding.registered_skill_shadowed",
+          runId: run.runId,
+          path: path.slice(0, MAX_LOGGED_SKIP_PATH_CHARS),
+        },
+        "a repository skill has the same path as a registered skill; the repository's is used",
+      );
+    }
     let serialized = JSON.stringify(build(contextFiles, false));
     while (contextFiles.length > keep && Buffer.byteLength(serialized) > MAX_CODING_BASE_INPUT_BYTES) {
       const dropped = contextFiles.pop()!;

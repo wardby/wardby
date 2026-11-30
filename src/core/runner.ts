@@ -577,6 +577,7 @@ export function nativeChildResult(
 export type RunnerDb = Pick<
   PrismaClient,
   | "agent"
+  | "agentSkill"
   | "codingRunRepository"
   | "runHook"
   | "run"

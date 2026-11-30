@@ -72,6 +72,7 @@ export type HostEventDb = Pick<
   | "runHostCheck"
   | "runHostStatus"
   | "codingRun"
+  | "agentSkill"
   | "codingRunRepository"
   | "registryFetch"
   | "registryAuditRecord"

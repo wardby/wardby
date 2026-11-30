@@ -423,6 +423,57 @@ describe.skipIf(!process.env.DATABASE_URL)("make_owner re-stamps repository appr
     expect(left.map((g) => g.resourceId)).toEqual([newOwnerDoc.id]);
   });
 
+  it("make_owner detaches registered skills the new owner doesn't own, in the same change", async () => {
+    const [admin, a, b] = [await principal(), await principal(), await principal()];
+    const agent = await db.agent.create({
+      data: { name: `make-owner-${randomUUID()}`, systemPrompt: "x", model: "m", budgetUsd: 1, ownerId: a.id },
+    });
+    agentIds.push(agent.id);
+    const skill = (ownerId: string, name: string) =>
+      db.skill.create({
+        data: { ownerId, name, sourceUrl: "https://github.com/acme/skills", commitSha: "a".repeat(40) },
+      });
+    const aSkill = await skill(a.id, "askill");
+    const bSkill = await skill(b.id, "bskill");
+    await db.agentSkill.createMany({
+      data: [
+        { agentId: agent.id, skillId: aSkill.id, skillNames: ["x"], attachedById: a.id },
+        { agentId: agent.id, skillId: bSkill.id, skillNames: ["x"], attachedById: b.id },
+      ],
+    });
+
+    const providers = {} as McpProviders;
+    const mcp = buildMcpServer({ providers, db, config: { canonicalUri: "https://host/mcp" } });
+    mcp.setFixedContext({
+      principal: admin,
+      scopes: new Set(["agents:admin"]),
+      roles: ["admin"],
+      canonicalUri: "https://host/mcp",
+      providers,
+      db,
+      clientSupportsTasks: false,
+      mcpReq: { requestState: () => undefined },
+    });
+    registerAgentTools(mcp);
+    const mcpServer = (await mcp.factory({ era: "modern" })) as import("@modelcontextprotocol/server").McpServer;
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "1" }, { versionNegotiation: { mode: "auto" } });
+    await mcpServer.connect(st);
+    await client.connect(ct);
+    const result = (await client.callTool({ name: "make_owner", arguments: { agentId: agent.id, ownerId: b.id } })) as {
+      isError?: boolean;
+      content: { text: string }[];
+    };
+    await client.close();
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(result.content[0].text).bindingsRemoved).toEqual([
+      { kind: "skill", boundName: "askill", resourceId: aSkill.id },
+    ]);
+    // The old owner's skill is detached; the new owner's own stays. The skill itself is untouched.
+    expect((await db.agentSkill.findMany({ where: { agentId: agent.id } })).map((r) => r.skillId)).toEqual([bSkill.id]);
+    expect(await db.skill.count({ where: { id: aSkill.id } })).toBe(1);
+  });
+
   it("adopting an owner-less agent keeps its grants", async () => {
     const [admin, owner] = [await principal(), await principal()];
     const agent = await db.agent.create({

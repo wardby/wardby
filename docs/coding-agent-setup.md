@@ -881,6 +881,10 @@ worker scans both roots for the skill names to disable; that scan stops after
 cause, logs `codex_skill_scan_truncated`, and disables whatever names it found
 so far rather than failing the run.
 
+Skills the repository does not ship can be registered once and attached to a
+Claude Code agent: see [Registered agent skills](skills.md). They load whatever
+`repoSkills` is set to.
+
 Claude Code skills ship to the worker as their `SKILL.md` only. A skill's
 other files (scripts, references, data) stay in the repository checkout and
 are read or run through the command runner at

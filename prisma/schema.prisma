@@ -71,6 +71,7 @@ model Agent {
   deferredReviews      DeferredReview[]
   issueProjects        AgentIssueProject[]
   mcpServers           AgentMcpServer[]
+  skills               AgentSkill[]
   notificationChannels NotificationChannel[]
   runHooks             RunHook[]
   documents            Document[]
@@ -688,6 +689,8 @@ model CodingRun {
   maxOutputTokens       Int?
   /// Fixed at dispatch from the profile's repoSkills.
   repoSkills            Boolean             @default(true)
+  /// Fixed at dispatch from the agent's attached registered skills: [{ path, content }], each a .claude/skills/<name>/SKILL.md file.
+  registeredSkills      Json                @default("[]")
   /// Fixed at dispatch from the profile's claudeBareMode.
   claudeBareMode        Boolean             @default(true)
   /// Coding-run services resolved at dispatch from the base branch's
@@ -1473,6 +1476,7 @@ model Principal {
   authUser     AuthUser?
   budgetGroups BudgetGroup[]
   mcpServers   McpServer[]
+  skills       Skill[]
 
   ownedDocuments Document[]        @relation("DocumentOwner")
   webSessions    WebSession[]
@@ -2210,6 +2214,43 @@ model AgentMcpServer {
 
   @@id([agentId, serverId])
   @@index([serverId])
+}
+
+/// A set of agent skills an owner registered from a pinned GitHub commit (SKILL.md files only).
+model Skill {
+  id         String       @id @default(cuid())
+  ownerId    String
+  owner      Principal    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  /// Unique per owner; prefixes the skill directory names a run sees.
+  name       String
+  /// https://github.com/<owner>/<repo>
+  sourceUrl  String
+  /// The 40-hex commit the files were read at. Never re-fetched at run time.
+  commitSha  String
+  /// [{ name, content }]: one entry per skill directory found in the source.
+  files      Json         @default("[]")
+  snapshotAt DateTime     @default(now())
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  agents     AgentSkill[]
+
+  @@unique([ownerId, name])
+  @@index([ownerId])
+}
+
+/// A registered skill attached to a Claude Code agent.
+model AgentSkill {
+  agentId      String
+  agent        Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  skillId      String
+  skill        Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  /// The skill directory names to load from the source. Never empty.
+  skillNames   String[]
+  attachedById String
+  createdAt    DateTime @default(now())
+
+  @@id([agentId, skillId])
+  @@index([skillId])
 }
 
 /// Dedupe record: an issue wardby created for a fingerprint (several over time — regressions).
