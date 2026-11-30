@@ -101,6 +101,12 @@ export async function crumbsFor(
     issue = chain?.issue ?? null;
     if (!issue) firstSetId = chain?.firstSetId ?? set.id;
   }
+  // A document with its own issue in a set that has none (nor its chain): its own issue's trail.
+  const ownTrail = !issue && !fromContext && ownIssue !== null;
+  if (ownTrail) {
+    issue = ownIssue;
+    firstSetId = null;
+  }
 
   if (issue) {
     const path = (await rootPaths(db, [issue])).get(issue.workItemId) ?? [issue];
@@ -115,7 +121,8 @@ export async function crumbsFor(
           ? issue
           : null;
     if (child) trail.push({ label: issueLabel(child), href: issueHref(child) });
-    else if (set) trail.push({ label: set.label, href: `${issueHref(root)}#stage-${set.id}` });
+    // The set is a stage of the project only when the project is the set's (not the document's own issue).
+    else if (set && !ownTrail) trail.push({ label: set.label, href: `${issueHref(root)}#stage-${set.id}` });
   } else if (set && firstSetId) {
     const projectHref = workHref(firstSetId);
     if (firstSetId !== set.id) {

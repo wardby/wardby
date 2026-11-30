@@ -5,7 +5,7 @@
 import type { PrismaClient } from "#prisma";
 import type { VersionContent } from "../documents/content.js";
 import { linkedDocumentIds } from "../documents/set-inputs.js";
-import { CHAIN_DEPTH, CHAIN_SETS } from "./issue-links.js";
+import { CHAIN_DEPTH, CHAIN_SETS, inSomeChain, rootJobsOfSets, sameWorkChain } from "./issue-links.js";
 import type { LoadedIssue } from "./loader.js";
 
 /** How far up WorkItem.parentKey a root is looked for. */
@@ -146,6 +146,8 @@ export async function inputsOfSets(
 export interface SetInfo {
   id: string;
   routerAgentId: string | null;
+  /** The root review jobs the set's work came from (issue-links.ts rootJobsOfSets), when there are any. */
+  rootJobs?: ReadonlySet<string>;
   createdAt: Date;
   issue: LoadedIssue | null;
 }
@@ -167,11 +169,17 @@ async function setInfos(db: PrismaClient, ids: readonly string[], cache: Map<str
       },
     },
   });
+  const jobs = await rootJobsOfSets(
+    db,
+    rows.map((r) => r.id),
+  );
   for (const r of rows) {
     const w = r.workIssueLinks[0]?.workItem;
+    const rootJobs = jobs.get(r.id);
     cache.set(r.id, {
       id: r.id,
       routerAgentId: r.routerAgentId,
+      ...(rootJobs ? { rootJobs } : {}),
       createdAt: r.createdAt,
       issue: w ? { workItemId: w.id, provider: w.provider, key: w.key, title: w.title, parentKey: w.parentKey } : null,
     });
@@ -188,7 +196,8 @@ export interface ChainResult {
 }
 
 /**
- * Walks each set's Inputs back (spec §2a, as rule 3): only to sets with the same non-null routerAgentId, at most
+ * Walks each set's Inputs back (spec §2a, as rule 3): only to sets of the same work (sameWorkChain: the same router,
+ * or the same root review-job chain), at most
  * CHAIN_DEPTH levels and CHAIN_SETS sets per start, stopping at a set that has an issue. Batched per level.
  */
 export async function walkChains(
@@ -206,7 +215,7 @@ export async function walkChains(
     state.set(id, {
       reached: new Set([id]),
       issue: info.issue,
-      frontier: info.issue || !info.routerAgentId ? [] : [id],
+      frontier: info.issue || !inSomeChain(info) ? [] : [id],
     });
   }
   for (let depth = 0; depth < CHAIN_DEPTH; depth++) {
@@ -215,13 +224,14 @@ export async function walkChains(
     const ins = await inputsOfSets(db, frontier, inputs);
     await setInfos(db, [...ins.values()].flat(), infos);
     for (const [start, s] of state) {
-      const router = infos.get(start)?.routerAgentId;
+      const startInfo = infos.get(start)!;
       const next: string[] = [];
       for (const from of s.frontier) {
         for (const cand of ins.get(from) ?? []) {
           if (s.issue || s.reached.has(cand) || s.reached.size >= CHAIN_SETS) continue;
           const info = infos.get(cand);
-          if (!info || info.routerAgentId !== router) continue;
+          // The same join rule as rule 3 (issue-links.ts joinInputsChain).
+          if (!info || !sameWorkChain(startInfo, info)) continue;
           s.reached.add(cand);
           if (info.issue) s.issue = info.issue;
           else next.push(cand);

@@ -197,7 +197,7 @@ const MAX_RUN_DEPTH = 32;
  * that wrote version 1 of its earliest document) traced up Run.parentRunId to its root run, then the ReviewJobs that
  * started that root run as their router run, each by its root job (rootJobId, else itself). Batched per call.
  */
-async function rootJobsOfSets(db: PrismaClient, setIds: readonly string[]): Promise<Map<string, Set<string>>> {
+export async function rootJobsOfSets(db: PrismaClient, setIds: readonly string[]): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
   if (setIds.length === 0) return out;
   const sets = await db.documentSet.findMany({
@@ -250,8 +250,23 @@ async function rootJobsOfSets(db: PrismaClient, setIds: readonly string[]): Prom
   return out;
 }
 
-const shares = (a: Set<string> | undefined, b: Set<string> | undefined): boolean =>
-  !!a && !!b && [...a].some((x) => b.has(x));
+/** What decides whether two sets came from the same work: their router and their root review jobs. */
+export interface ChainKey {
+  routerAgentId: string | null;
+  rootJobs?: ReadonlySet<string>;
+}
+
+/**
+ * The Inputs chain's join rule (spec §1 rule 3), shared by rule 3 here and the project walk (chains.ts walkChains):
+ * the same router (both set and equal), or work under the same root review-job chain.
+ */
+export function sameWorkChain(a: ChainKey, b: ChainKey): boolean {
+  if (a.routerAgentId && a.routerAgentId === b.routerAgentId) return true;
+  return !!a.rootJobs && !!b.rootJobs && [...a.rootJobs].some((x) => b.rootJobs!.has(x));
+}
+
+/** Whether a set can be in a chain at all: it has a router, or root review jobs. */
+export const inSomeChain = (k: ChainKey): boolean => !!k.routerAgentId || !!k.rootJobs;
 
 /**
  * Rule 3: walks the set's Inputs back, breadth first. An input document's set joins the issue when it has no live
@@ -263,9 +278,11 @@ const shares = (a: Set<string> | undefined, b: Set<string> | undefined): boolean
 export async function joinInputsChain(db: PrismaClient, setId: string, workItemId: string): Promise<string[]> {
   const start = await db.documentSet.findUnique({ where: { id: setId }, select: { routerAgentId: true } });
   if (!start) return [];
-  const routerAgentId = start.routerAgentId;
-  const startJobs = (await rootJobsOfSets(db, [setId])).get(setId);
-  if (!routerAgentId && !startJobs) return [];
+  const startKey: ChainKey = {
+    routerAgentId: start.routerAgentId,
+    rootJobs: (await rootJobsOfSets(db, [setId])).get(setId),
+  };
+  if (!inSomeChain(startKey)) return [];
   const joined: string[] = [];
   const seen = new Set([setId]);
   let level = [setId];
@@ -297,10 +314,17 @@ export async function joinInputsChain(db: PrismaClient, setId: string, workItemI
       where: { id: { in: candidates }, planSet: { is: null }, workIssueLinks: { none: { detachedAt: null } } },
       select: { id: true, routerAgentId: true },
     });
-    const sameRouter = new Set(open.filter((r) => routerAgentId && r.routerAgentId === routerAgentId).map((r) => r.id));
-    const others = open.filter((r) => !sameRouter.has(r.id)).map((r) => r.id);
-    const jobs = startJobs && others.length > 0 ? await rootJobsOfSets(db, others) : new Map<string, Set<string>>();
-    const eligible = new Set([...sameRouter, ...others.filter((id) => shares(startJobs, jobs.get(id)))]);
+    // Root jobs are looked up only for the sets the router alone does not join (and only when the start has some).
+    const byRouter = (r: { routerAgentId: string | null }) =>
+      sameWorkChain(startKey, { routerAgentId: r.routerAgentId });
+    const others = open.filter((r) => !byRouter(r)).map((r) => r.id);
+    const jobs =
+      startKey.rootJobs && others.length > 0 ? await rootJobsOfSets(db, others) : new Map<string, Set<string>>();
+    const eligible = new Set(
+      open
+        .filter((r) => sameWorkChain(startKey, { routerAgentId: r.routerAgentId, rootJobs: jobs.get(r.id) }))
+        .map((r) => r.id),
+    );
     const next: string[] = [];
     for (const candidate of candidates) {
       if (joined.length >= CHAIN_SETS) break;

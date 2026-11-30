@@ -142,6 +142,29 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     ]);
   });
 
+  it("a document with its own issue in a set with no issue shows its own issue's trail", async () => {
+    await item(5, "Billing epic");
+    const ticket = await item(6, "Invoice story", 5);
+    const loose = await newSet("Unlinked stories");
+    const story = await doc("Story: invoice", loose);
+    await db.workIssueLink.create({ data: { workItemId: ticket, documentId: story, source: "created_ticket" } });
+    expect(await crumbsFor(db, story, me(), null)).toEqual([
+      { label: "Work", href: "/d/" },
+      { label: `${key(5)} Billing epic`, href: issue(5) },
+      { label: `${key(6)} Invoice story`, href: issue(6) },
+      { label: "Story: invoice v1", href: null },
+    ]);
+    // Its own issue is a root: Work / KEY title / title (the set is not a stage of that issue).
+    const root = await item(7, "Standalone ticket");
+    const other = await doc("Story: other", loose);
+    await db.workIssueLink.create({ data: { workItemId: root, documentId: other, source: "created_ticket" } });
+    expect(await crumbsFor(db, other, me(), null)).toEqual([
+      { label: "Work", href: "/d/" },
+      { label: `${key(7)} Standalone ticket`, href: issue(7) },
+      { label: "Story: other v1", href: null },
+    ]);
+  });
+
   it("no issue yet: Work / first set / set / title; an input opened from a set's rail uses that set's trail", async () => {
     const first = await newSet("Lead-to-cash concepts", true);
     const concept = await doc("Concept A", first);
