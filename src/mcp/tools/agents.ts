@@ -1965,9 +1965,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             // Secret/datastore bindings the new owner doesn't own: removed.
             const secrets = await tx.agentSecret.findMany({
               where: { agentId: agent.id },
-              include: { secret: { select: { ownerId: true } } },
+              include: { secret: { select: { ownerId: true, orgWideAt: true } } },
             });
-            const foreignSecrets = secrets.filter((b) => b.secret.ownerId !== newOwner);
+            // An org-wide secret stays bound: any owner's agent may use it.
+            const foreignSecrets = secrets.filter((b) => b.secret.ownerId !== newOwner && b.secret.orgWideAt === null);
             if (foreignSecrets.length > 0) {
               await tx.agentSecret.deleteMany({
                 where: { agentId: agent.id, secretId: { in: foreignSecrets.map((b) => b.secretId) } },

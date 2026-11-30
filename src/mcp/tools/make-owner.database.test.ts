@@ -138,10 +138,15 @@ describe.skipIf(!process.env.DATABASE_URL)("make_owner re-stamps repository appr
     const bChild = await newAgent(b.id);
     const aSecret = await db.secret.create({ data: { name: "A", ciphertext: "a-value", keyId: "k", ownerId: a.id } });
     const bSecret = await db.secret.create({ data: { name: "B", ciphertext: "b-value", keyId: "k", ownerId: b.id } });
+    // Another owner's org-wide secret stays bound across the owner change.
+    const orgSecret = await db.secret.create({
+      data: { name: `ORG-${randomUUID()}`, ciphertext: "org-value", keyId: "k", ownerId: c.id, orgWideAt: new Date() },
+    });
     await db.agentSecret.createMany({
       data: [
         { agentId: agent.id, secretId: aSecret.id, boundName: "A_SECRET" },
         { agentId: agent.id, secretId: bSecret.id, boundName: "B_SECRET" },
+        { agentId: agent.id, secretId: orgSecret.id, boundName: "ORG_SECRET" },
       ],
     });
     const aStore = await db.datastore.create({ data: { name: `a-${randomUUID()}`, ownerId: a.id } });
@@ -222,9 +227,11 @@ describe.skipIf(!process.env.DATABASE_URL)("make_owner re-stamps repository appr
     expect(body.webhooksInactive).toEqual([{ id: cHook.id, createdBy: c.id }]);
 
     // The new owner's own bindings survive; the old owner's are gone.
-    expect((await db.agentSecret.findMany({ where: { agentId: agent.id } })).map((r) => r.boundName)).toEqual([
-      "B_SECRET",
-    ]);
+    expect(
+      (await db.agentSecret.findMany({ where: { agentId: agent.id }, orderBy: { boundName: "asc" } })).map(
+        (r) => r.boundName,
+      ),
+    ).toEqual(["B_SECRET", "ORG_SECRET"]);
     expect((await db.agentDatastore.findMany({ where: { agentId: agent.id } })).map((r) => r.boundName)).toEqual([
       "b-store",
     ]);
@@ -240,6 +247,7 @@ describe.skipIf(!process.env.DATABASE_URL)("make_owner re-stamps repository appr
     const secrets = buildSecretsAccessor(agent.id, cipher, db);
     expect(await secrets.get("A_SECRET")).toBeUndefined();
     expect(await secrets.get("B_SECRET")).toBe("b-value");
+    expect(await secrets.get("ORG_SECRET")).toBe("org-value");
   });
 
   it("make_owner detaches MCP servers the new owner doesn't own, in the same change", async () => {

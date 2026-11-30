@@ -61,6 +61,40 @@ broker config, and is scrubbed from what the tool receives back. It does not
 stop a tool from misusing the access that the sent request itself grants; see
 [Limits and choosing destinations](#limits-and-choosing-destinations).
 
+## Org secrets
+
+A secret belongs to one owner, and only that owner's agents can use it. An
+**org secret** is the exception: a wardby owner (a caller holding the
+`owner:all` scope with the `wardby_owner` role) makes one existing secret
+usable by every owner's agents, so a shared credential is stored once.
+
+- `set_secret_org_wide { id, orgWide: true }` opens it;
+  `set_secret_org_wide { id, orgWide: false }` makes it private again. An
+  `admin` is refused with a 403, even with the `owner:all` scope.
+- Any owner attaches it to their own agents by name with `attach_secret`, and
+  names it in an MCP server's `secretNames` (it must be brokered to the
+  server's host). Tools send it with `fetch` or, if it is readable, read it with
+  `secrets.get`. Its value is redacted from run output for every agent it
+  reaches.
+- Other owners see only `{ name, orgWide: true }` in `list_secrets`. Only its
+  owner changes its value or broker config.
+- **Name rule:** an owner's own secret of a name wins over the org secret of
+  that name. There is at most one org secret per name
+  ([`org_secret_name_taken`](../help/errors/org-secret-name-taken.md)).
+- Opening is refused for a secret a host provider uses, and for a secret with no
+  owner.
+- Making it private again detaches it from every agent not owned by its owner,
+  in the same change. Other owners' MCP servers naming it then fail with "not
+  found".
+- An org secret cannot be deleted
+  ([`secret_org_wide`](../help/errors/secret-org-wide.md)); make it private
+  first.
+
+A readable org secret can be read by any owner's tool code that binds it, so
+`set_secret_org_wide` returns a warning for one. Broker org secrets whenever the
+tools only send them to an API. See the help article
+[Org secrets](../help/org-secrets.md).
+
 ## Making a secret brokered
 
 There are three ways to set a broker config:
@@ -554,6 +588,8 @@ it is needed, with `secrets.get` or `fetch(url, { secrets })`.
 | [`secret_oauth_refresh_failed`](../help/errors/secret-oauth-refresh-failed.md)             | The provider did not refresh the token.                                    |
 | [`secret_in_value`](../help/errors/secret-in-value.md)                                     | A datastore or memory write contains an attached secret's value.           |
 | [`secret_check_unavailable`](../help/errors/secret-in-value.md)                            | The write or posting could not be checked because secrets were unreadable. |
+| [`org_secret_name_taken`](../help/errors/org-secret-name-taken.md)                         | Another org secret already has this name.                                  |
+| [`secret_org_wide`](../help/errors/secret-org-wide.md)                                     | An org secret can't be deleted; make it private first.                     |
 
 See also the short help article
 [Brokered secrets](../help/brokered-secrets.md).

@@ -38,7 +38,7 @@ from its owner.
   shown.
 - A grantee binds, changes and deletes nothing. Only the owner, or a team that
   owns it, attaches a secret or datastore to an agent, and a bound resource must
-  belong to the agent's owner.
+  belong to the agent's owner, or be an org secret (see `org-secrets`).
 - A missing resource, and one you cannot see, both answer "not found".
   Deleting a resource drops its grants.
 

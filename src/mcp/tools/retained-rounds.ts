@@ -25,7 +25,7 @@ export async function removeRetainedRounds(ctx: RoundsContext, agentId: string):
 
 /**
  * The agents the owner's secret `secretName` is delivered to, attached directly or through an
- * attached MCP server; undefined when they can't be read (logged, ids and error class only).
+ * attached MCP server (any owner's server while the secret is org-wide); undefined when they can't be read (logged, ids and error class only).
  */
 export async function agentsReachedBySecret(
   ctx: RoundsContext,
@@ -34,10 +34,18 @@ export async function agentsReachedBySecret(
 ): Promise<string[] | undefined> {
   if (!ctx.providers.executor?.removeRetainedRounds) return [];
   try {
+    const secret = await ctx.db.secret.findUnique({
+      where: { ownerId_name: { ownerId, name: secretName } },
+      select: { orgWideAt: true },
+    });
+    // An org-wide secret reaches other owners' servers too; a server whose owner has their own copy may be included, which only clears an extra warm round.
+    const orgWide = secret?.orgWideAt != null;
     const [attached, viaServers] = await Promise.all([
       ctx.db.agentSecret.findMany({ where: { secret: { ownerId, name: secretName } }, select: { agentId: true } }),
       ctx.db.agentMcpServer.findMany({
-        where: { server: { ownerId, secretNames: { has: secretName } } },
+        where: {
+          server: orgWide ? { secretNames: { has: secretName } } : { ownerId, secretNames: { has: secretName } },
+        },
         select: { agentId: true },
       }),
     ]);

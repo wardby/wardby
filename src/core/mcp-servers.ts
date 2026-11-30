@@ -18,6 +18,7 @@ import { redactExactSecretValues, withEscapedForms } from "./secret-spans.js";
 import { OAuthSecretFlowError } from "./oauth-secrets.js";
 import {
   decryptEntry,
+  findSecretForOwner,
   type SecretEntry,
   type SecretCallOptions,
   type SecretFetchSettings,
@@ -240,11 +241,8 @@ export async function loadServerSecrets(
     return entryOf(stored, name, call, forceRefreshIfStill);
   };
   for (const name of server.secretNames) {
-    const stored = await db.secret.findUnique({
-      where: { ownerId_name: { ownerId: server.ownerId, name } },
-      select: STORED_SECRET_SELECT,
-    });
-    if (!stored) throw new McpServerInputError(`Secret "${name}" was not found among your secrets.`);
+    const stored = await findSecretForOwner(db, server.ownerId, name);
+    if (!stored) throw new McpServerInputError(`Secret "${name}" was not found among your secrets or org secrets.`);
     checkBroker(stored, name);
     entries.set(name, await entryOf(stored, name));
     if (stored.oauth !== null && stored.oauth !== undefined) oauthIds.set(name, stored.id);

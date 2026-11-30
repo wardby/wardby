@@ -308,7 +308,7 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP server tools (PostgreSQL)", () =
     // A missing secret is still an input problem.
     const missing = await call("register_mcp_server", { name: "acme3", url: URL_, secretNames: ["NOPE"] });
     expect(missing.isError).toBe(true);
-    expect(missing.text).toContain('Secret "NOPE" was not found among your secrets.');
+    expect(missing.text).toContain('Secret "NOPE" was not found among your secrets or org secrets.');
     expect(missing.text).not.toContain("mcp_server_credentials_unavailable");
   });
 

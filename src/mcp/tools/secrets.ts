@@ -4,7 +4,7 @@
  * value/ciphertext at the source); this file adds ownership on top.
  */
 import { inputRequired, inputResponse } from "@modelcontextprotocol/server";
-import type { PrismaClient } from "#prisma";
+import { Prisma, type PrismaClient } from "#prisma";
 import {
   createSecret,
   listSecrets,
@@ -14,6 +14,7 @@ import {
   hostProvidersUsingSecret,
   setSecretBroker,
   WEBHOOK_SECRET_ATTACHED,
+  type SecretMetadata,
 } from "../../core/secrets.js";
 import { mcpServersUsingSecret } from "../../core/mcp-servers.js";
 import {
@@ -30,7 +31,7 @@ import type { WardbyMcpServer } from "../server.js";
 import type { McpRequestContext } from "../context.js";
 import { McpError } from "../errors.js";
 import { readableOwnedWhere, requireSecretAccess } from "../auth/ownership.js";
-import { authorize } from "../auth/resource-server.js";
+import { authorize, isOwnerAll } from "../auth/resource-server.js";
 import { requireAgentAccess, requireBindable, requireBindingOwner } from "../auth/access.js";
 import {
   clearSecretElicitationOutcome,
@@ -533,7 +534,21 @@ export function registerSecretsTools(mcp: WardbyMcpServer, opts: SecretsToolsOpt
     permission: "secrets:write",
     inputSchema: { type: "object", properties: {} },
     handler: async (_args: Record<string, never>, ctx) => {
-      const secrets = await listSecrets(ctx.principal.id, ctx.db, { where: await readableOwnedWhere(ctx, "secret") });
+      const secrets: (SecretMetadata | { name: string; orgWide: true })[] = await listSecrets(
+        ctx.principal.id,
+        ctx.db,
+        { where: await readableOwnedWhere(ctx, "secret") },
+      );
+      if (ctx.operator !== true && !isOwnerAll(ctx)) {
+        // Org secrets the caller can't otherwise see: the name only, nothing else about them.
+        const listed = new Set(secrets.map((s) => ("id" in s ? s.id : "")));
+        const org = await ctx.db.secret.findMany({
+          where: { orgWideAt: { not: null } },
+          select: { id: true, name: true },
+          orderBy: { name: "asc" },
+        });
+        for (const o of org) if (!listed.has(o.id)) secrets.push({ name: o.name, orgWide: true });
+      }
       return textResult(secrets);
     },
   });
@@ -551,14 +566,14 @@ export function registerSecretsTools(mcp: WardbyMcpServer, opts: SecretsToolsOpt
       required: ["agentId", "name"],
     },
     handler: async (args: { agentId: string; name: string; alias?: string }, ctx) => {
-      // Strictly the agent owner's own secret on the owner's own agent
-      // (A2/S2-2): a binding hands the value to every tool the owner lets
-      // read it. Not even the stdio operator crosses owners.
+      // The agent owner's own secret, or an org-wide secret, on the owner's
+      // own agent (A2/S2-2): a binding hands the value to every tool the owner
+      // lets read it. Not even the stdio operator crosses owners otherwise.
       const { agent } = await requireAgentAccess(ctx, args.agentId, "read");
       await requireBindable(ctx, agent);
       const ownerId = agent.ownerId!;
       try {
-        // Resolved among the agent owner's secrets (== the caller here).
+        // Resolved among the agent owner's secrets (== the caller here), then org-wide ones.
         await attachSecret(args.agentId, args.name, ownerId, ctx.db, args.alias ?? args.name);
       } catch (err) {
         if (err instanceof Error && err.message === WEBHOOK_SECRET_ATTACHED) throw new McpError(409, err.message);
@@ -600,6 +615,16 @@ export function registerSecretsTools(mcp: WardbyMcpServer, opts: SecretsToolsOpt
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
     handler: async (args: { id: string }, ctx) => {
       await requireSecretAccess(ctx, args.id, "owner");
+      const orgWide = await ctx.db.secret.findUnique({
+        where: { id: args.id },
+        select: { name: true, orgWideAt: true },
+      });
+      if (orgWide?.orgWideAt != null) {
+        throw new McpError(
+          409,
+          `secret_org_wide: secret "${orgWide.name}" is org-wide; a wardby owner must make it private (set_secret_org_wide) before it can be deleted. See help article errors/secret-org-wide.`,
+        );
+      }
       const { providers } = await hostProvidersUsingSecret(ctx.db, args.id);
       if (providers.length > 0) {
         throw new McpError(
@@ -631,4 +656,87 @@ export function registerSecretsTools(mcp: WardbyMcpServer, opts: SecretsToolsOpt
       return textResult({ deleted: args.id });
     },
   });
+
+  mcp.registerTool({
+    name: "set_secret_org_wide",
+    permission: "owner:all",
+    description:
+      "Wardby owners only (owner:all, the wardby_owner role; admins are refused): makes a secret org-wide (orgWide: true) so any owner's agents can attach it by name and MCP servers can name it, or private again (orgWide: false), which detaches it from other owners' agents. Nobody sees its value; only its owner changes or deletes it. An owner's own secret of the same name wins over the org one. See the help article \"org-secrets\".",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: { id: { type: "string" }, orgWide: { type: "boolean" } },
+      required: ["id", "orgWide"],
+    },
+    handler: async (args: { id: string; orgWide: boolean }, ctx) => {
+      const secret = await ctx.db.secret.findUnique({ where: { id: args.id } });
+      if (!secret) throw new McpError(404, `Secret "${args.id}" not found.`);
+      if (args.orgWide) return textResult(await openOrgSecret(ctx, secret.id));
+      // Close: warm rounds found before the change, removed after it (a kept session holds the value).
+      const reached = secret.ownerId ? await agentsReachedBySecret(ctx, secret.ownerId, secret.name) : [];
+      const detached = await ctx.db.$transaction(async (tx) => {
+        // Bindings on agents not owned by the secret's owner, owner-less agents included.
+        const { count } = await tx.agentSecret.deleteMany({
+          where: {
+            secretId: secret.id,
+            OR: [
+              { agent: { ownerId: null } },
+              ...(secret.ownerId ? [{ agent: { ownerId: { not: secret.ownerId } } }] : []),
+            ],
+          },
+        });
+        await tx.secret.update({ where: { id: secret.id }, data: { orgWideAt: null, orgWideById: null } });
+        return count;
+      });
+      await removeRetainedRoundsOf(ctx, reached);
+      return textResult({ id: secret.id, name: secret.name, orgWide: false, detachedBindings: detached });
+    },
+  });
+}
+
+const READABLE_ORG_SECRET_WARNING =
+  "This secret is readable: any owner's tool code that binds it can read it. Broker it (set_secret_broker) to limit it to chosen hosts.";
+
+/** Opens a secret org-wide. Never returns its ciphertext, key id or value. */
+async function openOrgSecret(ctx: McpRequestContext, id: string) {
+  return ctx.db.$transaction(
+    async (tx) => {
+      const secret = await tx.secret.findUnique({ where: { id } });
+      if (!secret) throw new McpError(404, `Secret "${id}" not found.`);
+      // An owner-less secret is already owner-level to every caller (ownedAccess): it must be owned to be shared safely.
+      if (secret.ownerId === null)
+        throw new McpError(409, `Secret "${secret.name}" has no owner; only an owned secret can be made org-wide.`);
+      const { providers } = await hostProvidersUsingSecret(tx, id);
+      if (providers.length > 0) {
+        throw new McpError(
+          409,
+          `Secret "${secret.name}" is used by host provider ${providers.map((p) => `"${p}"`).join(", ")}; a host provider's secret stays private.`,
+        );
+      }
+      let row = secret;
+      if (row.orgWideAt === null) {
+        const taken = await tx.secret.findFirst({
+          where: { name: secret.name, orgWideAt: { not: null }, id: { not: id } },
+          select: { id: true },
+        });
+        if (taken) {
+          throw new McpError(
+            409,
+            `org_secret_name_taken: an org-wide secret named "${secret.name}" already exists; see help article errors/org-secret-name-taken.`,
+          );
+        }
+        row = await tx.secret.update({ where: { id }, data: { orgWideAt: new Date(), orgWideById: ctx.principal.id } });
+      }
+      const readable = row.broker === null && row.oauth === null;
+      return {
+        id: row.id,
+        name: row.name,
+        orgWide: true,
+        orgWideAt: row.orgWideAt,
+        orgWideById: row.orgWideById,
+        ...(readable ? { warnings: [READABLE_ORG_SECRET_WARNING] } : {}),
+      };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+  );
 }

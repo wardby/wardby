@@ -412,7 +412,7 @@ export async function adoptPublic(
 
           const secrets = await tx.agentSecret.findMany({
             where: { agentId: id },
-            include: { secret: { select: { ownerId: true } } },
+            include: { secret: { select: { ownerId: true, orgWideAt: true } } },
             orderBy: { boundName: "asc" },
           });
           const datastores = await tx.agentDatastore.findMany({
@@ -425,7 +425,8 @@ export async function adoptPublic(
             include: { server: { select: { id: true, name: true, ownerId: true } } },
             orderBy: { serverId: "asc" },
           });
-          const foreignSecrets = secrets.filter((b) => b.secret.ownerId !== owner.id);
+          // An org-wide secret stays bound: any owner's agent may use it.
+          const foreignSecrets = secrets.filter((b) => b.secret.ownerId !== owner.id && b.secret.orgWideAt === null);
           const foreignDatastores = datastores.filter((b) => b.datastore.ownerId !== owner.id);
           const foreignMcpServers = await filterUnusableMcpServers(tx, () => owner.id, mcpServers);
           for (const b of foreignSecrets) {
@@ -515,7 +516,7 @@ export async function adoptPublic(
             ],
             bindingsKept: [
               ...secrets
-                .filter((b) => b.secret.ownerId === owner.id)
+                .filter((b) => b.secret.ownerId === owner.id || b.secret.orgWideAt !== null)
                 .map((b) => ({ kind: "secret" as const, boundName: b.boundName })),
               ...datastores
                 .filter((b) => b.datastore.ownerId === owner.id)
@@ -597,7 +598,10 @@ export async function pruneBindings(db: PrismaClient, opts: { dryRun: boolean })
     async (tx) => {
       const secrets = await tx.agentSecret.findMany({
         where: { agent: { ownerId: { not: null } } },
-        include: { agent: { select: { name: true, ownerId: true } }, secret: { select: { ownerId: true } } },
+        include: {
+          agent: { select: { name: true, ownerId: true } },
+          secret: { select: { ownerId: true, orgWideAt: true } },
+        },
         orderBy: [{ agentId: "asc" }, { boundName: "asc" }],
       });
       const datastores = await tx.agentDatastore.findMany({
@@ -613,7 +617,7 @@ export async function pruneBindings(db: PrismaClient, opts: { dryRun: boolean })
         },
         orderBy: [{ agentId: "asc" }, { serverId: "asc" }],
       });
-      const foreignSecrets = secrets.filter((b) => b.secret.ownerId !== b.agent.ownerId);
+      const foreignSecrets = secrets.filter((b) => b.secret.ownerId !== b.agent.ownerId && b.secret.orgWideAt === null);
       const foreignDatastores = datastores.filter((b) => b.datastore.ownerId !== b.agent.ownerId);
       const foreignMcpServers = await filterUnusableMcpServers(tx, (b) => b.agent.ownerId, mcpServers);
       if (!opts.dryRun) {
