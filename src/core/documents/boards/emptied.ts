@@ -17,6 +17,16 @@ export function boardHasContent(html: string): boolean {
     if (/\s/.test(body[at])) {
       at += 1;
     } else if (body.startsWith("<!--", at)) {
+      // `<!-->` and `<!--->` are whole (empty) comments to an HTML parser, so the close is searched from the
+      // second character on, not after the opening `<!--`.
+      if (body.startsWith("<!-->", at)) {
+        at += 5;
+        continue;
+      }
+      if (body.startsWith("<!--->", at)) {
+        at += 6;
+        continue;
+      }
       const end = body.indexOf("-->", at + 4);
       if (end === -1) return false;
       at = end + 3;

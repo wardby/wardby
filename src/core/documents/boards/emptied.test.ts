@@ -34,5 +34,9 @@ describe("emptiedBoardProblems", () => {
     expect(boardHasContent(board("<!-- a --><p>x</p>"))).toBe(true);
     expect(boardHasContent(board("<!-- a -->x<!-- b -->"))).toBe(true);
     expect(boardHasContent("<p>no body tag</p>")).toBe(false);
+    // `<!-->` and `<!--->` are empty comments, closed at once.
+    expect(boardHasContent(board("<!--><p>x</p>"))).toBe(true);
+    expect(boardHasContent(board("<!---><p>x</p>"))).toBe(true);
+    expect(boardHasContent(board("<!--> <!--->"))).toBe(false);
   });
 });

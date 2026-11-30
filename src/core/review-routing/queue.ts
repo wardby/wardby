@@ -70,18 +70,26 @@ export async function settleStaleStartingJobs(db: QueueDb): Promise<number> {
     take: 500,
   });
   for (const job of stale) {
-    if (job.routerRunId) {
-      await db.reviewJob.updateMany({ where: { id: job.id, outcome: "starting" }, data: { outcome: "started" } });
-      continue;
+    // One job's failure is logged and skipped, so it never stalls the rest of the tick.
+    try {
+      if (job.routerRunId) {
+        await db.reviewJob.updateMany({ where: { id: job.id, outcome: "starting" }, data: { outcome: "started" } });
+        continue;
+      }
+      await db.$transaction([
+        db.reviewJob.updateMany({ where: { id: job.id, outcome: "starting" }, data: { outcome: "route_failed" } }),
+        db.reviewJob.updateMany({
+          where: { combinedIntoId: job.id, outcome: "combined" },
+          data: { outcome: "route_failed" },
+        }),
+      ]);
+      log.warn({ jobId: job.id }, "a review router start never finished; its action is recorded route_failed");
+    } catch (err) {
+      log.warn(
+        { jobId: job.id, errorName: err instanceof Error ? err.name : typeof err },
+        "settling a stale review router start failed",
+      );
     }
-    await db.$transaction([
-      db.reviewJob.updateMany({ where: { id: job.id, outcome: "starting" }, data: { outcome: "route_failed" } }),
-      db.reviewJob.updateMany({
-        where: { combinedIntoId: job.id, outcome: "combined" },
-        data: { outcome: "route_failed" },
-      }),
-    ]);
-    log.warn({ jobId: job.id }, "a review router start never finished; its action is recorded route_failed");
   }
   return stale.length;
 }

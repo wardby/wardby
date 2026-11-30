@@ -680,3 +680,19 @@ describe("ReviewPanel: steps have the panel to themselves", () => {
     });
   }
 });
+
+describe("ReviewPanel: the Routing section", () => {
+  const headings = (el: HTMLElement) => [...el.querySelectorAll("h3")].map((h) => h.textContent);
+
+  it("shows the router to a member and nothing at all to a share-link guest (routing null)", () => {
+    const member = setup(null);
+    new ReviewPanel(member.host, payload(2), 2);
+    expect(headings(member.panel)).toContain("Routing");
+    expect(member.panel.textContent).toContain("No router: review actions start nothing.");
+
+    const guest = setup(null);
+    new ReviewPanel(guest.host, { ...payload(2), routing: null }, 2);
+    expect(headings(guest.panel)).not.toContain("Routing");
+    expect(guest.panel.textContent).not.toContain("No router");
+  });
+});
