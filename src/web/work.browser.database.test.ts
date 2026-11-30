@@ -349,10 +349,25 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const d = await doc(owner.principalId, "Block doc", { agentId: a.id, setId: s });
     await grant(d, reader.principalId, "read");
     await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+    // The agent's run started the issue and its write link turns the block on: it decides the block.
+    const started = await server.db.run.create({ data: { agentId: a.id, status: "succeeded", trigger: "manual" } });
+    await server.db.runAttribution.create({ data: { runId: started.id, workItemId: epic.id, source: "issue_event" } });
+    await server.db.agentIssueProject.create({
+      data: {
+        agentId: a.id,
+        provider: "jira",
+        projectKey,
+        access: "write",
+        issueDocumentsBlock: true,
+        authorizedById: owner.principalId,
+      },
+    });
     await server.db.issueDocumentsBlock.create({
       data: {
         workItemId: epic.id,
         agentId: a.id,
+        // Written once, then a person deleted it.
+        lastWrittenAt: new Date(Date.now() - 60 * 60 * 1000),
         blockRemovedAt: new Date(),
         lastError: "tracker_permission_denied 403",
       },
@@ -376,7 +391,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           (await server.db.issueDocumentsBlock.findUnique({ where: { workItemId: epic.id } }))?.blockRemovedAt,
       )
       .toBe(null);
-    await expect.poll(() => p.locator(".p-block-state").textContent()).not.toBe("Turned off on the issue");
+    await expect.poll(() => p.locator(".p-block-state").textContent()).toBe("Waiting to be written to the issue");
     expect(await p.getByRole("button", { name: "Show on issue" }).count()).toBe(0);
     await p.context().close();
   }, 60_000);

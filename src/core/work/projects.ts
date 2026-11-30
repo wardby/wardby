@@ -593,16 +593,27 @@ export async function getProject(
 async function blockView(db: PrismaClient, workItemId: string, principalId: string): Promise<BlockView | null> {
   const row = await db.issueDocumentsBlock.findUnique({
     where: { workItemId },
-    select: { mode: true, lastWrittenAt: true, lastError: true, blockRemovedAt: true },
+    select: {
+      mode: true,
+      lastWrittenAt: true,
+      lastError: true,
+      blockRemovedAt: true,
+      pendingSince: true,
+      nextAttemptAt: true,
+    },
   });
   if (!row) return null;
+  // Pending: a write was asked for (Show on issue, a change) and nothing has been written since it was asked.
+  const asked = row.pendingSince !== null || row.nextAttemptAt !== null;
+  const writtenSince =
+    row.lastWrittenAt !== null && (row.pendingSince === null || row.lastWrittenAt >= row.pendingSince);
   const state = row.blockRemovedAt
     ? "off"
-    : row.mode === "comment"
-      ? "comment"
-      : row.lastWrittenAt
-        ? "body"
-        : "pending";
+    : !row.lastWrittenAt || (asked && !writtenSince)
+      ? "pending"
+      : row.mode === "comment"
+        ? "comment"
+        : "body";
   return {
     workItemId,
     state,

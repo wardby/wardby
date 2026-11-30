@@ -422,6 +422,25 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
       await db.issueDocumentsBlock.update({ where: { workItemId }, data: { blockRemovedAt: new Date() } });
       expect((await at(owner))?.state).toBe("off");
       expect((await at(reader))?.canShow).toBe(false);
+
+      // Show on issue (or any change) asks for a write: pending until something is written after the request.
+      const asked = new Date("2026-11-29T11:00:00Z");
+      await db.issueDocumentsBlock.update({
+        where: { workItemId },
+        data: { blockRemovedAt: null, mode: "body", pendingSince: asked, nextAttemptAt: asked },
+      });
+      expect((await at(owner))?.state).toBe("pending");
+      await db.issueDocumentsBlock.update({
+        where: { workItemId },
+        data: { lastWrittenAt: new Date("2026-11-29T11:02:00Z"), pendingSince: null, nextAttemptAt: null },
+      });
+      expect((await at(owner))?.state).toBe("body");
+      // A change while a drain writes keeps pendingSince newer than the write: still pending.
+      await db.issueDocumentsBlock.update({
+        where: { workItemId },
+        data: { pendingSince: new Date("2026-11-29T11:03:00Z"), nextAttemptAt: new Date("2026-11-29T11:05:00Z") },
+      });
+      expect((await at(owner))?.state).toBe("pending");
     });
 
     it("canShow for a writer on one of the issue's documents who does not own the agent", async () => {
