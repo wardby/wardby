@@ -1,7 +1,7 @@
 ---
 id: work-index
 title: The work index (find work, projects and what is waiting for you)
-summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Projects and Approved, filters and search by issue key, an issue view with a progress strip, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
+summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Approved and Projects, filters and search by issue key, row actions (Approve, Open to review, Choose…, Archive), an issue view with a progress strip, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
 audience: operator
 tags:
   [
@@ -22,6 +22,11 @@ tags:
     attach_issue,
     detach_issue,
     breadcrumbs,
+    approve,
+    open to review,
+    choose,
+    archive,
+    favicon,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -32,16 +37,35 @@ Open `/d/` on your Wardby host. It lists the documents, designs and plan sets yo
 
 ## Tabs
 
+The tabs come in two groups: **Documents** (Waiting for me, Active, Approved) and **Projects**. On a phone the groups stack. Each tab shows its count; the Projects count is filled on every tab, refreshed at most every 30 seconds while you are on another tab.
+
 | Tab                | Shows                                                                                                                             |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
 | **Waiting for me** | Work where a review, a choice or a reply is waiting on you.                                                                       |
 | **Active**         | Work in progress. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the tab.                        |
-| **Projects**       | One entry per issue (a Jira ticket or GitHub issue) that has work on it, with a progress strip. Finished ones are under **Done**. |
 | **Approved**       | Approved work, 25 rows at a time.                                                                                                 |
+| **Projects**       | One entry per issue (a Jira ticket or GitHub issue) that has work on it, with a progress strip. Finished ones are under **Done**. |
 
 **Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
 
-Filter by issue, agent or repository, or search. A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. You only ever see rows for documents you can read.
+Filter by issue, agent or repository, or search. A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. Clearing the search box shows everything again without pressing **Search**. You only ever see rows for documents you can read.
+
+The index remembers your tab, search, filters and place while the browser tab is open: the **Work** crumb or **Back** returns you there. A link that names a tab or search shows what it names.
+
+While something is waiting for you, the page's browser-tab icon carries a gold dot.
+
+## Row actions
+
+A row offers only what the document's own page would offer you, with the same permission rules:
+
+| Action             | Where                                  | Who sees it                                                                                                                  |
+| ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| **Approve v`n`**   | A document in an expanded row          | A reviewer asked on that document who has not approved its current version. It approves version `n` only.                    |
+| **Open to review** | A document in an expanded row          | Someone who could request changes on it or reject it. It opens the document's Review tab; notes are written there.           |
+| **Choose…**        | A row that is choosing between options | Someone who may choose there. It opens the first undecided option with the choice step open; nothing is chosen on the index. |
+| **Archive**        | Rows on **Active** and **Gone quiet**  | The owner of every document in the row. It asks first, in the row; **Escape** or **Cancel** keeps the work.                  |
+
+If a newer version was published before your approval, the approval is not recorded: the row says so and links the document so you can review what changed. Archived documents leave the index; unarchive one from its own page.
 
 ## The issue view
 

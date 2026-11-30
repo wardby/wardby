@@ -54,6 +54,8 @@ import {
   planDocumentsOf,
   planKindOf,
   renderPlanBar,
+  openChoiceStep,
+  requestedStep,
   requestedTab,
   setPlanBarChooser,
   setPlanBarTab,
@@ -321,6 +323,8 @@ function mount(
   // only for someone who can edit.
   const askedTab = requestedTab(canEdit ? TABS : (["comments", "review", "history"] as const));
   showTab(askedTab ?? (canEdit ? "style" : "comments"));
+  // The step the work index's Choose… asked for (opened once the Review panel exists).
+  const askedStep = requestedStep();
 
   // Layers: closed until opened (remembered in this browser), anchored at the bottom of the left panel.
   let layersOpen = false;
@@ -1229,6 +1233,8 @@ function mount(
     payload.review,
     payload.version.number,
   );
+  // Arriving from the work index's Choose…: the choice step open (the plan bar's pick, or the Review tab's).
+  if (askedStep === "choose") openChoiceStep(planBar, boot.documentId, () => review.startChoose());
 
   let serverHears = true;
   type LiveState = "connecting" | "live" | "offline" | "stopped";

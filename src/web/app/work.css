@@ -102,10 +102,34 @@
 }
 .work-tabs {
   display: flex;
-  gap: 0.2rem;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 0.8rem;
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  scrollbar-width: none;
+}
+/* Two groups in one tablist: Documents, a divider, then Projects. */
+.work-tab-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.work-tab-group.group-projects {
+  border-left: 1px solid var(--border);
+  padding-left: 0.8rem;
+}
+.work-tab-caption {
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0.2rem 0.7rem 0;
+  user-select: none;
+}
+.work-tab-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
 }
 .work-tab {
   border: 0;
@@ -549,9 +573,49 @@ a.c-link:hover .c-title {
   margin-top: 0.4rem;
 }
 
+/* Row actions: per document (Approve vN, Open to review) and the Archive confirm. */
+.w-doc-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+  margin-left: 0.3rem;
+}
+.w-doc-actions button {
+  font-size: 0.78rem;
+  padding: 0.1rem 0.45rem;
+}
+.w-open-review {
+  font-size: 0.8rem;
+}
+.w-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+  min-width: 0;
+}
+.w-confirm-text {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 600px) {
   .work-page .who-am-i {
     display: none;
+  }
+  /* The groups stack: Documents' tabs on one line, Projects on the next. */
+  .work-tabs {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .work-tab-group.group-projects {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    padding-left: 0;
+  }
+  .work-tab {
+    padding: 0.45rem 0.5rem;
   }
   .w-line {
     padding-left: 0;

@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
+import { forceApprove, getReviewView, reviewDocument, submitForReview } from "../documents/review.js";
 import { createDocument } from "../documents/service.js";
 import { listWork, type WorkList } from "./rows.js";
 
@@ -153,6 +154,92 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     // Read access only: no choosing (can.choose needs comment), and the owner who is no reviewer is not asked.
     const owner = await list(ownerId, { tab: "waiting" });
     expect(owner.rows.map((r) => r.id)).not.toContain(choiceSet);
+  });
+
+  it("the row actions' booleans follow the document page's rules: reviewer, owner and outsider", async () => {
+    const outsiderId = (await db.principal.create({ data: { subject: `wr-outsider-${s}` } })).id;
+    principals.push(outsiderId);
+    const as = (principalId: string) => ({ kind: "principal" as const, principalId });
+    const submit = (documentId: string) =>
+      submitForReview(db, cipher, { documentId, viewer: as(ownerId), reviewers: [viewerId] });
+    const verdict = (documentId: string, v: "approve" | "request_changes") =>
+      reviewDocument(db, cipher, { documentId, viewer: as(viewerId), verdict: v, versionNumber: 1 });
+
+    // A choice between two options, both asked of the viewer.
+    const choice = await newSet("Flag choice");
+    const optA = await doc("Flag A", { setId: choice, option: "layout-a" });
+    const optB = await doc("Flag B", { setId: choice, option: "layout-b" });
+    // A set with a document the viewer approved, one they asked changes on, and one force-approved.
+    const mixed = await newSet("Flag mixed");
+    const approvedByMe = await doc("Flag approved by me", { setId: mixed });
+    const changesByMe = await doc("Flag changes by me", { setId: mixed });
+    const forced = await doc("Flag forced", { setId: mixed });
+    // A lone document waiting on the viewer (no set: nothing to reject).
+    const lone = await doc("Flag lone");
+    for (const id of [optA, optB, approvedByMe, changesByMe, forced, lone]) {
+      await submit(id);
+      await grant(id, outsiderId, "read");
+    }
+    await verdict(approvedByMe, "approve");
+    await verdict(changesByMe, "request_changes");
+    await forceApprove(db, cipher, { documentId: forced, viewer: as(ownerId), note: "ship it" });
+
+    // What the document page offers each viewer (review-ui.ts): Approve, Request changes or Reject, Choose, Archive.
+    const pageFlags = async (documentId: string, principalId: string) => {
+      const r = await getReviewView(db, documentId, as(principalId), cipher);
+      const mine = r.reviewers.find((x) => x.me && x.current)?.verdict ?? "none";
+      return {
+        canApprove: r.can.review && r.state !== "approved" && mine !== "approved",
+        canOpenReview: (r.can.review && mine !== "changes_requested") || r.can.reject,
+        canChoose: r.can.choose,
+        archive: r.can.archive,
+      };
+    };
+    const rowsOf = async (principalId: string) => {
+      const [active, approved] = await Promise.all([
+        list(principalId, { tab: "active" }),
+        list(principalId, { tab: "approved" }),
+      ]);
+      return [...active.rows, ...(active.quiet ?? []), ...approved.rows];
+    };
+    for (const who of [viewerId, ownerId, outsiderId]) {
+      const rows = await rowsOf(who);
+      for (const rowId of [choice, mixed, lone]) {
+        const row = rows.find((r) => r.id === rowId);
+        expect(row, `${who} sees ${rowId}`).toBeDefined();
+        const archive: boolean[] = [];
+        for (const d of row!.documents) {
+          const page = await pageFlags(d.id, who);
+          archive.push(page.archive);
+          expect(d).toMatchObject({
+            id: d.id,
+            canApprove: page.canApprove,
+            canOpenReview: page.canOpenReview,
+            // Choose is offered only inside an open choice (the Waiting for me rule).
+            canChoose: rowId === choice ? page.canChoose : false,
+          });
+        }
+        expect(row!.canArchive).toBe(archive.length > 0 && archive.every(Boolean));
+      }
+    }
+
+    // Spot checks, so the comparison above cannot pass by both sides being false.
+    const viewerRows = await rowsOf(viewerId);
+    const flagsOf = (id: string) => viewerRows.flatMap((r) => r.documents).find((d) => d.id === id)!;
+    expect(flagsOf(optA)).toMatchObject({ canApprove: true, canOpenReview: true, canChoose: true, version: 1 });
+    expect(flagsOf(approvedByMe)).toMatchObject({ canApprove: false, canOpenReview: true });
+    expect(flagsOf(changesByMe)).toMatchObject({ canApprove: true, canOpenReview: true });
+    expect(flagsOf(forced)).toMatchObject({ canApprove: false, canOpenReview: true });
+    expect(flagsOf(lone)).toMatchObject({ canApprove: true, canOpenReview: true, canChoose: false });
+    expect(viewerRows.find((r) => r.id === mixed)?.canArchive).toBe(false);
+    const ownerRows = await rowsOf(ownerId);
+    expect(ownerRows.find((r) => r.id === mixed)?.canArchive).toBe(true);
+    const ownerFlags = ownerRows.flatMap((r) => r.documents).find((d) => d.id === forced)!;
+    expect(ownerFlags).toMatchObject({ canApprove: false, canOpenReview: true });
+    const outsiderRows = await rowsOf(outsiderId);
+    for (const d of outsiderRows.flatMap((r) => r.documents))
+      expect(d).toMatchObject({ canApprove: false, canOpenReview: false, canChoose: false });
+    expect(outsiderRows.find((r) => r.id === mixed)?.canArchive).toBe(false);
   });
 
   it("Active excludes rows unchanged for 15 days: they are in quiet", async () => {

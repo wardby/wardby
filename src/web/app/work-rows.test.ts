@@ -1,7 +1,16 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
-import type { WorkRowView } from "./work-api.js";
-import { keepFocus, renderRow, safeHttpUrl, trackerLink, trackerName, type WorkNav } from "./work-rows.js";
+import { describe, expect, it, vi } from "vitest";
+import { ApiError, type WorkApi, type WorkRowView } from "./work-api.js";
+import {
+  archiveConfirmText,
+  keepFocus,
+  renderRow,
+  safeHttpUrl,
+  trackerLink,
+  trackerName,
+  type RowContext,
+  type WorkNav,
+} from "./work-rows.js";
 
 const nav: WorkNav = { go: () => undefined, refresh: () => undefined, now: () => Date.parse("2026-11-29T12:00:00Z") };
 
@@ -19,6 +28,7 @@ const row = (over: Partial<WorkRowView> = {}): WorkRowView => ({
   approvedAt: null,
   documents: [],
   rejectedCount: 0,
+  canArchive: false,
   working: null,
   ask: null,
   askedAt: null,
@@ -84,5 +94,213 @@ describe("keepFocus", () => {
     root.querySelector<HTMLElement>('[data-focus-key="row:s1:attach"]')!.focus();
     keepFocus(root, () => root.replaceChildren(renderRow(row(), { api: {} as never, nav, expanded: new Set() })));
     expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:toggle");
+  });
+});
+
+type DocView = WorkRowView["documents"][number];
+const docView = (id: string, over: Partial<DocView> = {}): DocView => ({
+  id,
+  title: `Doc ${id}`,
+  kind: "document",
+  state: "in_review",
+  option: null,
+  version: 3,
+  pagePath: `/d/${id}`,
+  canApprove: false,
+  canOpenReview: false,
+  canChoose: false,
+  ...over,
+});
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+/** A row drawn in a host the way the index draws it: redrawn on refresh, with its state kept in the context. */
+function mount(start: WorkRowView, over: Partial<RowContext> = {}, api: Partial<Record<keyof WorkApi, unknown>> = {}) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  let current = start;
+  const refresh = vi.fn(() => draw());
+  const ctx: RowContext = {
+    api: api as unknown as WorkApi,
+    nav: { ...nav, refresh },
+    expanded: new Set([start.id]),
+    confirming: new Set(),
+    status: new Map(),
+    ...over,
+  };
+  const draw = () => keepFocus(host, () => host.replaceChildren(renderRow(current, ctx)));
+  draw();
+  return {
+    host,
+    ctx,
+    refresh,
+    redraw: (next: WorkRowView) => {
+      current = next;
+      draw();
+    },
+  };
+}
+const texts = (el: ParentNode, sel: string) => [...el.querySelectorAll(sel)].map((x) => x.textContent);
+
+describe("row actions: per document", () => {
+  it("offers Approve v<n> only where the row says the viewer may, and Open to review to the Review tab", () => {
+    const { host } = mount(
+      row({
+        documents: [
+          docView("a", { canApprove: true, canOpenReview: true }),
+          docView("b", { canOpenReview: true, version: 2 }),
+          docView("c"),
+        ],
+      }),
+    );
+    const items = host.querySelectorAll(".w-docs li");
+    expect(texts(items[0], "button")).toEqual(["Approve v3"]);
+    expect(items[0].querySelector<HTMLAnchorElement>("a.w-open-review")?.getAttribute("href")).toBe("/d/a?tab=review");
+    expect(texts(items[1], "button")).toEqual([]);
+    expect(items[1].querySelector("a.w-open-review")?.textContent).toBe("Open to review");
+    expect(items[2].querySelector("button, a.w-open-review")).toBeNull();
+    // Never an "Approve all" on the set row.
+    expect(texts(host.querySelector(".w-actions")!, "button").some((t) => /approve/i.test(t ?? ""))).toBe(false);
+  });
+
+  it("Approve posts the version the row carries, then refreshes", async () => {
+    const approve = vi.fn().mockResolvedValue({});
+    const { host, refresh } = mount(row({ documents: [docView("a", { canApprove: true })] }), {}, { approve });
+    host.querySelector<HTMLButtonElement>(".w-docs button")!.click();
+    await flush();
+    expect(approve).toHaveBeenCalledWith("a", 3);
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("a newer version published first: the page's race wording and an Open link, once the refetch has it", async () => {
+    const approve = vi.fn().mockRejectedValue(new ApiError("document_version_conflict", 409));
+    const m = mount(row({ documents: [docView("a", { canApprove: true })] }), {}, { approve });
+    m.host.querySelector<HTMLButtonElement>(".w-docs button")!.click();
+    await flush();
+    expect(m.refresh).toHaveBeenCalled();
+    m.redraw(row({ documents: [docView("a", { canApprove: true, version: 4 })] }));
+    const status = m.host.querySelector(".w-line [role=status]")!;
+    expect(status.textContent).toContain(
+      "v4 was published just before your approval, so it wasn't recorded. Here's what changed.",
+    );
+    expect(status.querySelector("a")?.getAttribute("href")).toBe("/d/a");
+    expect(status.querySelector("a")?.textContent).toBe("Open");
+  });
+});
+
+describe("row actions: Choose…", () => {
+  const choosing = {
+    summary: "Choosing A · B",
+    tone: "choose",
+    done: false,
+    archived: false,
+    progress: { approved: 0, total: 2 },
+  };
+  it("links the first option the viewer may choose, with the choice step asked for", () => {
+    const { host } = mount(
+      row({
+        state: choosing as WorkRowView["state"],
+        documents: [docView("x"), docView("a", { canChoose: true }), docView("b", { canChoose: true })],
+      }),
+    );
+    const link = host.querySelector<HTMLAnchorElement>('.w-actions a[data-focus-key="row:s1:choose"]');
+    expect(link?.textContent).toBe("Choose…");
+    expect(link?.getAttribute("href")).toBe("/d/a?step=choose");
+  });
+
+  it("is not offered when the viewer may not choose, or the row is not choosing", () => {
+    const none = mount(row({ state: choosing as WorkRowView["state"], documents: [docView("a")] }));
+    expect(none.host.querySelector('[data-focus-key="row:s1:choose"]')).toBeNull();
+    const review = mount(row({ documents: [docView("a", { canChoose: true })] }));
+    expect(review.host.querySelector('[data-focus-key="row:s1:choose"]')).toBeNull();
+  });
+});
+
+describe("row actions: Archive with an in-page confirm", () => {
+  it("says how many documents leave the index, singular and plural", () => {
+    expect(archiveConfirmText(1)).toBe("Archive 1 document? It leaves the index. You can unarchive it from its page.");
+    expect(archiveConfirmText(3)).toBe(
+      "Archive 3 documents? They leave the index. You can unarchive them from each document's page.",
+    );
+  });
+
+  it("is offered on Active and Gone quiet rows only when the viewer may archive every document", () => {
+    const docs = [docView("a"), docView("b")];
+    expect(mount(row({ documents: docs, canArchive: true }), { archive: true }).host.textContent).toContain("Archive");
+    expect(
+      mount(row({ documents: docs, canArchive: false }), { archive: true }).host.querySelector(
+        '[data-focus-key="row:s1:archive"]',
+      ),
+    ).toBeNull();
+    expect(
+      mount(row({ documents: docs, canArchive: false }), { quiet: true }).host.querySelector(
+        '[data-focus-key="row:s1:archive"]',
+      ),
+    ).toBeNull();
+    // Waiting for me (no archive context): never.
+    expect(
+      mount(row({ documents: docs, canArchive: true })).host.querySelector('[data-focus-key="row:s1:archive"]'),
+    ).toBeNull();
+  });
+
+  it("asks in the row: Cancel and Escape put the Archive button back and focus it; no browser dialog", () => {
+    const confirmSpy = vi.spyOn(window, "confirm");
+    const { host } = mount(
+      row({ documents: [docView("a"), docView("b"), docView("z", { state: "archived" })], canArchive: true }),
+      { archive: true },
+    );
+    host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive"]')!.click();
+    const actions = host.querySelector(".w-actions")!;
+    expect(actions.textContent).toContain(
+      "Archive 2 documents? They leave the index. You can unarchive them from each document's page.",
+    );
+    expect(texts(actions, "button")).toEqual(["Archive", "Cancel"]);
+    expect(actions.querySelector("button.primary")?.textContent).toBe("Archive");
+    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:archive-cancel");
+    (document.activeElement as HTMLElement).click();
+    expect(host.querySelector(".w-confirm")).toBeNull();
+    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:archive");
+
+    (document.activeElement as HTMLElement).click();
+    host.querySelector(".w-confirm")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(host.querySelector(".w-confirm")).toBeNull();
+    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:archive");
+    expect(confirmSpy).not.toHaveBeenCalled();
+  });
+
+  it("Archive archives each document not archived yet, then refreshes; a failure shows in the row and refreshes", async () => {
+    const archive = vi.fn().mockResolvedValue({});
+    const ok = mount(
+      row({ documents: [docView("a"), docView("z", { state: "archived" })], canArchive: true }),
+      { archive: true },
+      { archive },
+    );
+    ok.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive"]')!.click();
+    expect(ok.host.querySelector(".w-actions")?.textContent).toContain(
+      "Archive 1 document? It leaves the index. You can unarchive it from its page.",
+    );
+    ok.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive-confirm"]')!.click();
+    await flush();
+    expect(archive.mock.calls).toEqual([["a"]]);
+    expect(ok.refresh).toHaveBeenCalled();
+
+    const failing = vi
+      .fn()
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new ApiError("document_access_denied", 403));
+    const bad = mount(
+      row({ documents: [docView("a"), docView("b")], canArchive: true }),
+      { archive: true },
+      {
+        archive: failing,
+      },
+    );
+    bad.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive"]')!.click();
+    bad.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive-confirm"]')!.click();
+    await flush();
+    await flush();
+    expect(failing).toHaveBeenCalledTimes(2);
+    expect(bad.refresh).toHaveBeenCalled();
+    expect(bad.host.querySelector(".w-line [role=status]")?.textContent).not.toBe("");
+    expect(bad.host.querySelector(".w-confirm")).toBeNull();
   });
 });

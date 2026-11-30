@@ -258,6 +258,25 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       expect(await hiddenProject.json()).toEqual({ error: "work_not_found" });
     });
 
+    it("counts open projects alone (/counts?projects=1), as the Projects list counts them, per viewer", async () => {
+      for (const principalId of [owner, member, outsider]) {
+        const { jar } = await session(principalId);
+        const list = (await (await call("/web/api/work/projects", { jar })).json()) as { openCount: number };
+        const res = await call("/web/api/work/counts?projects=1", { jar });
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ projects: list.openCount });
+      }
+      const { jar } = await session(member);
+      expect(
+        ((await (await call("/web/api/work/counts?projects=1", { jar })).json()) as { projects: number }).projects,
+      ).toBeGreaterThan(0);
+      expect((await call("/web/api/work/counts", { jar })).status).toBe(400);
+      expect((await call("/web/api/work/counts?projects=1")).status).toBe(401);
+      expect((await call("/web/api/work/counts?projects=1", { jar: (await guestSession(readable)).jar })).status).toBe(
+        404,
+      );
+    });
+
     it("attach needs the origin and the CSRF value, and refuses an untracked key", async () => {
       const { jar, csrf } = await session(owner);
       const body = { setId, issue: "jira:NOPE-1" };
@@ -354,6 +373,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
           "/web/api/work/recent",
           "/web/api/work/projects",
           "/web/api/work/projects?done=true",
+          "/web/api/work/counts?projects=1",
           `/web/api/work/project?work=${setId}`,
         ]) {
           const res = await call(path, { jar });

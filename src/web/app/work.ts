@@ -9,8 +9,10 @@ import "./styles.css";
 import "./work.css";
 import { append, clear, h } from "./dom.js";
 import { coalesce, HiddenStopper, LiveConnection, type LiveState } from "./live.js";
+import { workFaviconHref } from "../favicon.js";
 import { readWorkBootstrap, WorkApi, type WorkBootstrap, type WorkQuery } from "./work-api.js";
 import { isTab, WorkIndex } from "./work-index.js";
+import { readSaved, restorePlan, writeSaved } from "./work-view-state.js";
 import { WorkProject, type ProjectRef } from "./work-project.js";
 import { navClick, type WorkNav } from "./work-rows.js";
 import { tickWorking } from "./work-strip.js";
@@ -91,15 +93,23 @@ function main(): void {
     now: () => Date.now(),
   };
   const drawCrumbs = (project: string | null) => {
+    // The trail starts at Work, as the document and design pages' trails do.
     clear(crumbs);
-    append(crumbs, h("span", { class: "muted" }, "Wardby"), h("span", { class: "muted" }, "/"));
     if (route.kind === "index") append(crumbs, h("b", { class: "title" }, "Work"));
     else {
       append(crumbs, h("a", { attrs: { href: "/d/" }, onClick: navClick(nav, "/d/") }, "Work"));
       if (project) append(crumbs, h("span", { class: "muted" }, "/"), h("b", { class: "title" }, project));
     }
   };
-  const index = new WorkIndex(api, nav);
+  // The tab icon: a gold dot while something waits for the viewer (the index's loaded count, on every refetch);
+  // the plain icon on the issue view, which loads no such count.
+  const icon = () => document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  const setIcon = (waiting: number | null) => {
+    const el = icon();
+    const href = workFaviconHref(route.kind === "index" ? waiting : null);
+    if (el && el.getAttribute("href") !== href) el.setAttribute("href", href);
+  };
+  const index = new WorkIndex(api, nav, (waiting) => setIcon(waiting));
   const project = new WorkProject(api, nav, (crumb, name) => {
     drawCrumbs(crumb);
     if (route.kind === "project") document.title = `${name ?? "Project"} · Wardby`;
@@ -116,14 +126,65 @@ function main(): void {
     if (main.firstChild !== el || main.childNodes.length !== 1) main.replaceChildren(el);
   };
 
-  async function show(): Promise<void> {
+  // ---- remembering the index (work-view-state.ts) ----
+  // The page puts the scroll back itself, after the rows (which load async) are drawn.
+  try {
+    history.scrollRestoration = "manual";
+  } catch {
+    /* not supported: the browser restores what it can */
+  }
+  const storage = () => sessionStorage;
+  /** A remembered scroll position waiting for the rows; saving waits for it too, so a short page saves no 0. */
+  let pendingScroll: number | null = null;
+  const save = () => {
+    if (route.kind !== "index" || pendingScroll !== null) return;
+    writeSaved(storage, { ...index.snapshot(), scrollY: Math.round(window.scrollY) });
+  };
+  let scrollTimer: ReturnType<typeof setTimeout> | undefined;
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (scrollTimer !== undefined) return;
+      scrollTimer = setTimeout(() => {
+        scrollTimer = undefined;
+        save();
+      }, 250);
+    },
+    { passive: true },
+  );
+  // Row toggles, folds and the rows' own actions change what is open: saved after their handlers ran.
+  index.el.addEventListener("click", () => setTimeout(save, 0));
+  /**
+   * Arriving at the index: a bare /d/ (a load, the crumb) takes the saved view, shown in the address; the same
+   * address takes its place back. Back or Forward to a bare /d/ entry of this page keeps that entry's own default (the
+   * view is still in memory), so history moves stay where the address says.
+   */
+  const restore = (fromHistory: boolean) => {
+    const plan = restorePlan(location.search, readSaved(storage));
+    if (!plan || (fromHistory && plan.href !== null)) return;
+    if (plan.href) history.replaceState(history.state, "", plan.href);
+    index.restore(plan.view);
+    pendingScroll = plan.view.scrollY;
+  };
+
+  async function show(fromHistory = false): Promise<void> {
+    if (routeOf(location).kind === "index") restore(fromHistory);
     route = routeOf(location);
     drawCrumbs(null);
+    setIcon(index.waiting);
     try {
       if (route.kind === "index") {
         document.title = "Work · Wardby";
         mount(index.el);
         await index.show(isTab(route.tab) ? route.tab : null, route.query);
+        const y = pendingScroll;
+        if (y !== null)
+          requestAnimationFrame(() => {
+            window.scrollTo(0, y);
+            pendingScroll = null;
+            save();
+          });
+        else save();
       } else {
         mount(project.el);
         await project.show(route.ref);
@@ -131,9 +192,10 @@ function main(): void {
       }
     } catch {
       /* the views show their own errors; an ended session has already gone to sign in */
+      pendingScroll = null;
     }
   }
-  window.addEventListener("popstate", () => void show());
+  window.addEventListener("popstate", () => void show(true));
 
   // Live changes, reconnects and the rows' own actions (attach, detach, archive) all refetch through here.
   const refresh = coalesce(() => (route.kind === "index" ? index.refresh() : project.refresh()));

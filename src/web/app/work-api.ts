@@ -49,8 +49,16 @@ export interface WorkRowView {
     option: string | null;
     version: number;
     pagePath: string;
+    /** Approve v<version> here: the viewer is an asked reviewer who may give a verdict and has not approved it. */
+    canApprove: boolean;
+    /** Open to review: the viewer could request changes or reject on the document's Review tab. */
+    canOpenReview: boolean;
+    /** An option of an open choice the viewer may make (Choose…). */
+    canChoose: boolean;
   }[];
   rejectedCount: number;
+  /** Archive: the viewer owns every listed document not archived yet. */
+  canArchive: boolean;
   working: WorkingView | null;
   ask: "review" | "choose" | null;
   askedAt: string | null;
@@ -228,6 +236,11 @@ export class WorkApi {
     return this.request("GET", `${API}/projects?${p.toString()}`);
   }
 
+  /** The Projects tab's count alone (open projects the viewer can see), for the badge on other tabs. */
+  projectCount(): Promise<{ projects: number }> {
+    return this.request("GET", `${API}/counts?projects=1`);
+  }
+
   project(ref: { issue: string } | { work: string }): Promise<ProjectDetailView> {
     const p = new URLSearchParams("issue" in ref ? { issue: ref.issue } : { work: ref.work });
     return this.request("GET", `${API}/project?${p.toString()}`);
@@ -246,7 +259,19 @@ export class WorkApi {
     return this.request("POST", `${API}/show-on-issue`, { workItemId });
   }
 
-  /** Archive one document (the document API's review action), for Gone quiet's Archive. */
+  /**
+   * Approve one document's version `versionNumber` (the document API's review action, as the document page sends
+   * it). A newer version published first answers document_version_conflict.
+   */
+  approve(documentId: string, versionNumber: number): Promise<unknown> {
+    return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, {
+      action: "verdict",
+      verdict: "approve",
+      versionNumber,
+    });
+  }
+
+  /** Archive one document (the document API's review action), for a row's Archive. */
   archive(documentId: string): Promise<unknown> {
     return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, {
       action: "archive",

@@ -45,6 +45,8 @@ import {
   planDocumentsOf,
   planKindOf,
   renderPlanBar,
+  openChoiceStep,
+  requestedStep,
   requestedTab,
   setPlanBarChooser,
   setPlanBarTab,
@@ -441,6 +443,8 @@ function mount(
     settings: "comments",
   });
   if (askedTray && askedTray !== "comments") showTray(askedTray);
+  // The step the work index's Choose… asked for (opened once the Review panel exists).
+  const askedStep = requestedStep();
 
   renderViewer();
   comments.apply(payload);
@@ -655,6 +659,8 @@ function mount(
     payload.review,
     payload.version.number,
   );
+  // Arriving from the work index's Choose…: the choice step open (the plan bar's pick, or the Review tab's).
+  if (askedStep === "choose") openChoiceStep(planBar, boot.documentId, () => review.startChoose());
 
   let serverHears = true;
   const showLive = (state: "connecting" | "live" | "offline" | "stopped") => {

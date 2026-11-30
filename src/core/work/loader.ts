@@ -41,8 +41,18 @@ export interface WorkRow {
     option: string | null;
     version: number;
     pagePath: string;
+    /**
+     * The row actions (computed as the document page's Review tab offers them, review.ts reviewView): Approve
+     * v<version> (an asked reviewer who has not approved the current version); Open to review (they could request
+     * changes or reject there); Choose… (an open choice the viewer may make: the Waiting for me rule).
+     */
+    canApprove: boolean;
+    canOpenReview: boolean;
+    canChoose: boolean;
   }[];
   rejectedCount: number;
+  /** The viewer owns every listed document not archived yet (there is at least one): Archive on the row. */
+  canArchive: boolean;
   working: WorkingMark | null;
   ask: "review" | "choose" | null;
   askedAt: Date | null;
@@ -113,31 +123,49 @@ const IN_REVIEW = new Set<DocState>(["in_review", "changes_requested"]);
 const REVIEWABLE = new Set<DocState>(["in_review", "changes_requested", "approved"]);
 const REJECTABLE = new Set<DocState>(["in_review", "changes_requested", "approved"]);
 
+/** What review.ts reviewView's `can` says of review, reject and choose, for one document and one principal. */
+export interface DocumentCan {
+  review: boolean;
+  reject: boolean;
+  choose: boolean;
+}
+
 /**
- * review.ts reviewView's can.choose for one document, for a principal: canReject && (approved || canReview). That
- * view computes it inline from a full review read per document, so it is mirrored here for the batch (the force
- * check only matters for an approved document, and an open group has none).
+ * review.ts reviewView's can.review, can.reject and can.choose for one document, for a principal (a member's web
+ * session: no share link, no operator). That view computes them inline from a full review read per document, so they
+ * are mirrored here for the batch: `listed` is whether the principal is one of the reviewers, `forced` whether a force
+ * approval counts on the current version (it ends every verdict on an approved document).
  */
-export function canChooseDocument(
+export function documentCan(
   doc: Pick<LoadedDoc, "state" | "planSetId" | "planPath" | "removedFromPlan" | "finalApproverId"> & {
     setId: string | null;
   },
   principalId: string,
   listed: boolean,
   access: DocumentAccess,
-): boolean {
+  forced = false,
+): DocumentCan {
   const rejectablePlacement = doc.removedFromPlan
     ? false
     : doc.planSetId !== null
       ? doc.planPath !== null && doc.planPath !== "plan.md"
       : doc.setId !== null;
   const comment = atLeast("document", access, "comment");
-  const canReview = listed && REVIEWABLE.has(doc.state) && comment;
-  const canReject =
+  const review = listed && REVIEWABLE.has(doc.state) && !(doc.state === "approved" && forced) && comment;
+  const reject =
     rejectablePlacement &&
     REJECTABLE.has(doc.state) &&
     (access === "owner" || ((listed || doc.finalApproverId === principalId) && comment));
-  return canReject && (doc.state === "approved" || canReview);
+  return { review, reject, choose: reject && (doc.state === "approved" || review) };
+}
+
+/**
+ * Archive on a row: the viewer owns every listed document that is not archived yet, and there is one (review.ts
+ * reviewView's can.archive is owner-only; a member's web session is never an operator).
+ */
+export function canArchiveAll(docs: readonly Pick<LoadedDoc, "ownerId" | "state">[], principalId: string): boolean {
+  const open = docs.filter((d) => d.state !== "archived");
+  return open.length > 0 && open.every((d) => d.ownerId === principalId);
 }
 
 /** Every row `principalId` can read, with its state, issue, working mark and what it asks of the viewer. */
@@ -205,7 +233,14 @@ export async function loadWork(
     workingOnSets(db, setIds),
     db.documentReviewer.findMany({
       where: { documentId: { in: docIds }, principalId: { not: null } },
-      select: { documentId: true, principalId: true, verdict: true, versionNumber: true, createdAt: true },
+      select: {
+        documentId: true,
+        principalId: true,
+        verdict: true,
+        versionNumber: true,
+        verdictAt: true,
+        createdAt: true,
+      },
     }),
     db.documentReviewEvent.groupBy({
       by: ["documentId", "kind"],
@@ -270,10 +305,7 @@ export async function loadWork(
     groups.set(k, [...(groups.get(k) ?? []), d]);
   }
 
-  // The documents the viewer may choose on need their access (only candidates of open groups the viewer is listed
-  // on, or final approver of): asked once each.
-  const isListed = (docId: string) => (reviewersOf.get(docId) ?? []).some((r) => r.principalId === principalId);
-  const chooseCandidates: string[] = [];
+  // The open choices: as setState's "Choosing", no winner yet, two or more alternatives left, one of them in review.
   const openGroups = new Map<string, (typeof loadedDocs)[]>();
   for (const [k, members] of groups) {
     const byGroup = new Map<string, typeof loadedDocs>();
@@ -284,23 +316,73 @@ export async function loadWork(
     }
     const open: (typeof loadedDocs)[] = [];
     for (const group of byGroup.values()) {
-      // As setState's "Choosing": no winner yet, two or more alternatives left, one of them in review.
       if (group.some((d) => d.state === "approved")) continue;
       const candidates = group.filter((d) => d.state !== "rejected");
       if (candidates.length < 2 || !candidates.some((d) => d.state === "in_review")) continue;
       open.push(candidates);
-      for (const d of candidates) {
-        if (isListed(d.id) || d.finalApproverId === principalId || d.ownerId === principalId) {
-          chooseCandidates.push(d.id);
-        }
-      }
     }
     if (open.length) openGroups.set(k, open);
   }
+  const inOpenChoice = new Set([...openGroups.values()].flat(2).map((d) => d.id));
+
+  // What the viewer may do on each document (documentCan). Only the documents they are a reviewer or final approver
+  // of, in a state review or reject takes, need their access asked (once each); an owner's is "owner"; the rest can
+  // do nothing review-wise, so they are never asked.
+  const mineOf = (d: LoadedDoc) => (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
+  const isListed = (docId: string) => (reviewersOf.get(docId) ?? []).some((r) => r.principalId === principalId);
+  const actionable = loadedDocs.filter(
+    (d) =>
+      (REVIEWABLE.has(d.state) || REJECTABLE.has(d.state)) &&
+      (d.ownerId === principalId || isListed(d.id) || d.finalApproverId === principalId),
+  );
   const viewer = { kind: "principal" as const, principalId };
   const accessOf = new Map<string, DocumentAccess>(
-    await Promise.all(chooseCandidates.map(async (id) => [id, await documentAccess(db, id, viewer)] as const)),
+    await Promise.all(
+      actionable.map(
+        async (d) => [d.id, d.ownerId === principalId ? "owner" : await documentAccess(db, d.id, viewer)] as const,
+      ),
+    ),
   );
+  // A force approval ends the verdicts on an approved document while it is on the current version (review-state.ts
+  // forceCounts): the latest force per approved document the viewer reviews.
+  const forcedIds = new Set<string>();
+  const approvedListed = actionable.filter((d) => d.state === "approved" && isListed(d.id)).map((d) => d.id);
+  if (approvedListed.length) {
+    const forces = await db.documentReviewEvent.findMany({
+      where: { documentId: { in: approvedListed }, kind: "force_approved" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      distinct: ["documentId"],
+      select: { documentId: true, versionNumber: true },
+    });
+    const version = new Map(loadedDocs.map((d) => [d.id, d.version]));
+    for (const f of forces) if (f.versionNumber === version.get(f.documentId)) forcedIds.add(f.documentId);
+  }
+  const canOf = new Map<string, DocumentCan>(
+    actionable.map((d) => [
+      d.id,
+      documentCan(d, principalId, isListed(d.id), accessOf.get(d.id) ?? "none", forcedIds.has(d.id)),
+    ]),
+  );
+  const NONE: DocumentCan = { review: false, reject: false, choose: false };
+  const canFor = (d: LoadedDoc) => canOf.get(d.id) ?? NONE;
+  /** The viewer's verdict while it counts (on the current version), as the page's myCurrentVerdict. */
+  const myVerdict = (d: LoadedDoc) => {
+    const mine = mineOf(d);
+    return mine && mine.verdict !== "none" && mine.verdictAt !== null && mine.versionNumber === d.version
+      ? mine.verdict
+      : "none";
+  };
+  const actionsOf = (d: LoadedDoc) => {
+    const can = canFor(d);
+    const mine = myVerdict(d);
+    return {
+      // review-model.ts verdictControls: Approve while not approved and the viewer's current verdict is not approve.
+      canApprove: can.review && d.state !== "approved" && mine !== "approved",
+      // Request changes (unless that is the viewer's current verdict), or Reject.
+      canOpenReview: (can.review && mine !== "changes_requested") || can.reject,
+      canChoose: inOpenChoice.has(d.id) && can.choose,
+    };
+  };
 
   // Names for "waiting on": pending reviewers, and the owners of drafts and changes-requested documents.
   const nameIds = new Set<string>();
@@ -337,9 +419,7 @@ export async function loadWork(
       if (!askedAt || at < askedAt) askedAt = at;
     };
     for (const group of openGroups.get(k) ?? []) {
-      const choosable = group.filter((d) =>
-        canChooseDocument(d, principalId, isListed(d.id), accessOf.get(d.id) ?? "none"),
-      );
+      const choosable = group.filter((d) => canFor(d).choose);
       if (choosable.length === 0) continue;
       ask = "choose";
       for (const d of choosable) earliest(askedAtOf(d));
@@ -412,8 +492,10 @@ export async function loadWork(
           option: d.option,
           version: d.version,
           pagePath: `/d/${d.id}`,
+          ...actionsOf(d),
         })),
       rejectedCount: members.length - visible.length,
+      canArchive: canArchiveAll(visible, principalId),
       working: setId ? (working.get(setId) ?? null) : null,
       ask,
       askedAt,

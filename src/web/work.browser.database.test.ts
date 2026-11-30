@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { submitForReview } from "../core/documents/review.js";
+import { WORK_FAVICON } from "./favicon.js";
 import { createDocument } from "../core/documents/service.js";
 import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
 
@@ -110,12 +111,16 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const r = await open(reviewer.cookie);
     expect(await selectedTab(r)).toMatch(/^Waiting for me/);
     expect(await rowTitles(r)).toEqual(["Stories"]);
+    expect(await r.locator("header .crumbs").textContent()).toBe("Work");
     expect(await r.locator('[role="tab"]').allTextContents()).toEqual([
       expect.stringMatching(/^Waiting for me/),
       expect.stringMatching(/^Active/),
-      expect.stringMatching(/^Projects/),
       expect.stringMatching(/^Approved/),
+      expect.stringMatching(/^Projects/),
     ]);
+    // One tablist in two captioned groups: Documents, then Projects.
+    expect(await r.locator(".work-tab-caption").allTextContents()).toEqual(["Documents", "Projects"]);
+    expect(await r.locator('[role="tablist"]').count()).toBe(1);
 
     // The asker has nothing waiting: Active.
     const o = await open(asker.cookie);
@@ -161,6 +166,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await p.locator(".quiet .w-title").allTextContents()).toEqual(["Old idea"]);
     expect(await p.locator(".quiet").getByRole("link", { name: "Open" }).getAttribute("href")).toBe(`/d/${quietDoc}`);
     await p.locator(".quiet").getByRole("button", { name: "Archive" }).click();
+    await expect
+      .poll(() => p.locator(".quiet .w-confirm").textContent())
+      .toContain("Archive 1 document? It leaves the index. You can unarchive it from its page.");
+    await p.locator(".quiet .w-confirm").getByRole("button", { name: "Archive" }).click();
     await expect.poll(() => p.locator(".quiet .w-title").count()).toBe(0);
     expect((await server.db.document.findUnique({ where: { id: quietDoc } }))?.reviewState).toBe("archived");
     await p.context().close();
@@ -213,6 +222,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.locator(".work-panel .p-name", { hasText: "Lead-to-cash" }).click();
     await p.locator(".project-view").waitFor();
     expect(new URL(p.url()).searchParams.get("issue")).toBe(`jira:${projectKey}-1`);
+    // The header trail starts at Work, as on document pages: no "Wardby /" before it.
+    await expect.poll(() => p.locator("header .crumbs").textContent()).toBe(`Work/${projectKey}-1 Lead-to-cash`);
     expect(await p.locator(".project-view h1").textContent()).toContain("Lead-to-cash");
     expect(await p.locator(".project-view h1").textContent()).toContain(`${projectKey}-1`);
     expect(await p.locator(".project-view .p-strip .here-pill").count()).toBe(1);
@@ -511,13 +522,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // A tab chosen with the arrow keys keeps focus after its data loads.
     await p.getByRole("tab", { name: /^Active/ }).focus();
     await p.keyboard.press("ArrowRight");
-    await expect.poll(() => selectedTab(p)).toMatch(/^Projects/);
-    await p.locator(".work-panel .empty, .work-panel .strip").first().waitFor();
-    expect(await focusKey(p)).toBe("tab:projects");
-    await p.keyboard.press("ArrowRight");
     await expect.poll(() => selectedTab(p)).toMatch(/^Approved/);
     await p.locator(".work-panel .empty").waitFor();
     expect(await focusKey(p)).toBe("tab:approved");
+    await p.keyboard.press("ArrowRight");
+    await expect.poll(() => selectedTab(p)).toMatch(/^Projects/);
+    await p.locator(".work-panel .empty, .work-panel .strip").first().waitFor();
+    expect(await focusKey(p)).toBe("tab:projects");
     await p.context().close();
   }, 90_000);
 
@@ -557,4 +568,175 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect.poll(() => p.locator(".work-panel .p-name").allTextContents()).toEqual(["Added while away"]);
     await p.context().close();
   }, 90_000);
+
+  // ---- row actions, the favicon dot, the search box, and coming back ----
+
+  const iconHref = (p: Page) => p.locator('link[rel="icon"]').getAttribute("href");
+
+  it("Approve from the index approves the document and takes the row off Waiting for me; the icon loses its dot", async () => {
+    const asker = await person("Abe Asker");
+    const reviewer = await person("Rey Approver");
+    const a = await agent(asker.principalId);
+    const s = await set(asker.principalId, a.id, "Approve me");
+    const d = await doc(asker.principalId, "Approve story", { agentId: a.id, setId: s });
+    await grant(d, reviewer.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: asker.principalId },
+      reviewers: [reviewer.principalId],
+    });
+    const p = await open(reviewer.cookie);
+    expect(await selectedTab(p)).toMatch(/^Waiting for me/);
+    await expect.poll(() => iconHref(p)).toBe(WORK_FAVICON.waiting);
+    await p.getByRole("button", { name: "Approve me" }).click();
+    const row = p.locator(".w-row", { hasText: "Approve me" });
+    expect(await row.getByRole("link", { name: "Open to review" }).getAttribute("href")).toBe(`/d/${d}?tab=review`);
+    await row.getByRole("button", { name: "Approve v1" }).click();
+    await expect.poll(() => rowTitles(p)).toEqual([]);
+    expect((await server.db.document.findUnique({ where: { id: d } }))?.reviewState).toBe("approved");
+    await expect.poll(() => iconHref(p)).toBe(WORK_FAVICON.plain);
+    await p.context().close();
+  }, 90_000);
+
+  it("Archive on an Active row asks in the row: Cancel keeps it, Archive removes it", async () => {
+    const me = await person("Ada Archiver");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Drafts to drop");
+    const one = await doc(me.principalId, "Drop A", { agentId: a.id, setId: s });
+    const two = await doc(me.principalId, "Drop B", { agentId: a.id, setId: s });
+    const p = await open(me.cookie, "/d/?tab=active");
+    // A plain icon: nothing waits for this person.
+    expect(await iconHref(p)).toBe(WORK_FAVICON.plain);
+    // The Projects badge is filled on Active, without opening Projects (its own count request).
+    await expect.poll(() => p.locator("#tab-projects .count").isVisible()).toBe(true);
+    expect(await p.locator("#tab-projects .count").textContent()).toMatch(/^\d+$/);
+    const row = p.locator(".w-row", { hasText: "Drafts to drop" });
+    await row.getByRole("button", { name: "Archive" }).click();
+    const confirm = row.locator(".w-confirm");
+    expect(await confirm.textContent()).toContain(
+      "Archive 2 documents? They leave the index. You can unarchive them from each document's page.",
+    );
+    expect(await focusKey(p)).toBe(`row:${s}:archive-cancel`);
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    expect(await row.locator(".w-confirm").count()).toBe(0);
+    expect(await focusKey(p)).toBe(`row:${s}:archive`);
+    await p.keyboard.press("Enter");
+    await p.keyboard.press("Escape");
+    expect(await row.locator(".w-confirm").count()).toBe(0);
+    expect(await rowTitles(p)).toContain("Drafts to drop");
+    await row.getByRole("button", { name: "Archive" }).click();
+    await row.locator(".w-confirm").getByRole("button", { name: "Archive" }).click();
+    await expect.poll(() => rowTitles(p)).not.toContain("Drafts to drop");
+    for (const id of [one, two])
+      expect((await server.db.document.findUnique({ where: { id } }))?.reviewState).toBe("archived");
+    await p.context().close();
+  }, 90_000);
+
+  it("Choose… opens the first option's page with the choice step open", async () => {
+    const asker = await person("Cy Chooser-owner");
+    const chooser = await person("Cleo Chooser");
+    const a = await agent(asker.principalId);
+    const s = await set(asker.principalId, a.id, "Layouts");
+    const ids: string[] = [];
+    for (const letter of ["a", "b"]) {
+      const id = (
+        await createDocument(server.db, TEST_CIPHER, {
+          ownerId: asker.principalId,
+          title: `Layout ${letter.toUpperCase()}`,
+          markdown: `# Layout ${letter}\n`,
+          agentId: a.id,
+          setId: s,
+          option: `layout-${letter}`,
+        })
+      ).id;
+      ids.push(id);
+      await grant(id, chooser.principalId, "comment");
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: id,
+        viewer: { kind: "principal", principalId: asker.principalId },
+        reviewers: [chooser.principalId],
+      });
+    }
+    const p = await open(chooser.cookie);
+    const choose = p.locator(".w-row", { hasText: "Layouts" }).getByRole("link", { name: "Choose…" });
+    const href = await choose.getAttribute("href");
+    expect(href).toMatch(new RegExp(`^/d/(${ids.join("|")})\\?step=choose$`));
+    await choose.click();
+    await p.waitForURL((u) => u.pathname !== "/d/");
+    await p.locator('[role="group"][aria-label="Choose this option"]').waitFor({ timeout: 20_000 });
+    // The step parameter is dropped from the address once read.
+    expect(new URL(p.url()).searchParams.get("step")).toBeNull();
+    expect(await server.db.document.count({ where: { id: { in: ids }, reviewState: "approved" } })).toBe(0);
+    await p.context().close();
+  }, 90_000);
+
+  it("clearing the search box re-runs the list without pressing Search", async () => {
+    const me = await person("Sam Searcher");
+    const a = await agent(me.principalId);
+    await doc(me.principalId, "Alpha doc", { agentId: a.id, setId: await set(me.principalId, a.id, "Alpha work") });
+    await doc(me.principalId, "Beta doc", { agentId: a.id, setId: await set(me.principalId, a.id, "Beta work") });
+    const p = await open(me.cookie, "/d/?tab=active&q=Beta");
+    await expect.poll(() => rowTitles(p)).toEqual(["Beta work"]);
+    const box = p.getByRole("searchbox", { name: "Search work" });
+    await box.fill("");
+    await p.evaluate("document.querySelector('input[type=search]').dispatchEvent(new Event('search'))");
+    await expect.poll(() => rowTitles(p)).toEqual(expect.arrayContaining(["Alpha work", "Beta work"]));
+    expect(new URL(p.url()).searchParams.get("q")).toBeNull();
+    await p.context().close();
+  }, 90_000);
+
+  it("coming back to Work (the crumb, or Back) restores the tab, the open row and the scroll", async () => {
+    const me = await person("Rita Returner");
+    const a = await agent(me.principalId);
+    let target = "";
+    let targetDoc = "";
+    for (let i = 0; i < 14; i++) {
+      const s = await set(me.principalId, a.id, `Return ${String(i).padStart(2, "0")}`);
+      const d = await doc(me.principalId, `Return doc ${i}`, { agentId: a.id, setId: s });
+      if (i === 3) {
+        target = s;
+        targetDoc = d;
+      }
+    }
+    const context = await browser.newContext({ viewport: { width: 1000, height: 500 } });
+    await context.addCookies([me.cookie]);
+    const p = await context.newPage();
+    await p.goto(`${server.origin}/d/?tab=active`);
+    await p.locator(".work-page").waitFor({ timeout: 20_000 });
+    await expect.poll(() => rowTitles(p).then((t) => t.length)).toBe(14);
+    const toggle = p.locator(`[data-focus-key="row:${target}:toggle"]`);
+    await toggle.click();
+    expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+    await p.evaluate("window.scrollTo(0, 300)");
+    await p.waitForTimeout(600);
+    const scrolled = await p.evaluate<number>("window.scrollY");
+    expect(scrolled).toBeGreaterThan(100);
+
+    const back = async () => {
+      await p.locator(".work-page").waitFor({ timeout: 20_000 });
+      await expect.poll(() => selectedTab(p)).toMatch(/^Active/);
+      await expect
+        .poll(() => p.locator(`[data-focus-key="row:${target}:toggle"]`).getAttribute("aria-expanded"))
+        .toBe("true");
+      await expect.poll(() => p.evaluate<number>("window.scrollY")).toBeGreaterThan(scrolled - 60);
+      expect(await p.evaluate<number>("window.scrollY")).toBeLessThan(scrolled + 60);
+    };
+
+    // Open a document, then its "Work" crumb (a bare /d/).
+    await p.goto(`${server.origin}/d/${targetDoc}`);
+    await p.locator("a.crumb", { hasText: "Work" }).click();
+    await p.waitForURL((u) => u.pathname === "/d/");
+    await back();
+    expect(new URL(p.url()).searchParams.get("tab")).toBe("active");
+
+    // Again with the browser's Back.
+    await p.goto(`${server.origin}/d/${targetDoc}`);
+    await p.goBack();
+    await back();
+
+    // An address that names a tab wins over what was remembered.
+    await p.goto(`${server.origin}/d/?tab=approved`);
+    await expect.poll(() => selectedTab(p)).toMatch(/^Approved/);
+    await context.close();
+  }, 120_000);
 });

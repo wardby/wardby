@@ -19,7 +19,7 @@ import { showOnIssueAccess } from "../core/work/block-access.js";
 import { requestBlockWrite } from "../core/work/block-writer.js";
 import { attachIssue, detachIssue, type WorkTarget } from "../core/work/issue-links.js";
 import { parseIssueRef } from "../core/work/issue-refs.js";
-import { getProject, listProjects } from "../core/work/projects.js";
+import { countOpenProjects, getProject, listProjects } from "../core/work/projects.js";
 import { listWork } from "../core/work/rows.js";
 import { recentFor } from "../core/work/visits.js";
 import { logger } from "../core/logger.js";
@@ -80,6 +80,7 @@ export function matchWorkRoute(
     if (sub === "") return read((m) => workList(deps, m, q));
     if (sub === "/recent") return read(async (m) => ({ rows: await recentFor(deps.db, m.principalId) }));
     if (sub === "/projects") return read((m) => projectList(deps, m, q));
+    if (sub === "/counts") return read((m) => counts(deps, m, q));
     if (sub === "/project") return read((m) => project(deps, m, q));
     if (sub === "/events") return { page: false, run: () => openWorkStream(req, res, deps) };
   }
@@ -150,6 +151,15 @@ function projectList(deps: WebDeps, m: Member, q: URLSearchParams) {
   if (done !== null && done !== "true" && done !== "false") throw new Error("invalid_request");
   const cursor = optional(q, "cursor", MAX_CURSOR);
   return listProjects(deps.db, m.principalId, { done: done === "true", ...(cursor ? { cursor } : {}) });
+}
+
+/**
+ * The Projects count alone (`?projects=1`), for the badge on the other tabs: the list requests never compute it.
+ * Same visibility and the same unfiltered rule as the Projects list's `openCount`.
+ */
+async function counts(deps: WebDeps, m: Member, q: URLSearchParams) {
+  if (q.get("projects") !== "1") throw new Error("invalid_request");
+  return { projects: await countOpenProjects(deps.db, m.principalId) };
 }
 
 /** The project ref of `?issue=` or `?work=` (exactly one), or null when neither is given. */

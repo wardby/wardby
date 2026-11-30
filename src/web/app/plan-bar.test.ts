@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
-import { planDocumentsOf, renderPlanBar, requestedTab, setPlanBarChooser, setPlanBarTab } from "./plan-bar.js";
+import {
+  openChoiceStep,
+  planDocumentsOf,
+  renderPlanBar,
+  requestedStep,
+  requestedTab,
+  setPlanBarChooser,
+  setPlanBarTab,
+} from "./plan-bar.js";
 
 const doc = (path: string, reviewState: string, removed = false): PlanSetPayload["documents"][number] => ({
   id: path,
@@ -68,6 +76,19 @@ describe("requestedTab", () => {
     expect(requestedTab(["comments", "review", "history"] as const)).toBeUndefined();
     history.replaceState(null, "", "/d/x");
     expect(requestedTab(["comments"] as const)).toBeUndefined();
+  });
+});
+
+describe("requestedStep", () => {
+  it("returns choose when the index's Choose… asked for it, and drops it from the address", () => {
+    history.replaceState(null, "", "/d/x?step=choose&tab=review#c1");
+    expect(requestedStep()).toBe("choose");
+    expect(location.pathname + location.search + location.hash).toBe("/d/x?tab=review#c1");
+    history.replaceState(null, "", "/d/x?step=other");
+    expect(requestedStep()).toBeUndefined();
+    expect(location.search).toBe("");
+    history.replaceState(null, "", "/d/x");
+    expect(requestedStep()).toBeUndefined();
   });
 });
 
@@ -166,6 +187,42 @@ describe("Pick an option", () => {
     expect(host.querySelector(".plan-pick")).toBeNull();
     button(host, "Dismiss")!.click();
     expect(host.querySelector(".plan-result")).toBeNull();
+  });
+  it("openChoiceStep: on a plan's option, opens the bar's pick step for its family; else the Review tab's step", () => {
+    const host = document.createElement("nav");
+    document.body.replaceChildren(host);
+    setPlanBarChooser(host, vi.fn());
+    renderPlanBar(host, PLAN);
+    const review = vi.fn(() => true);
+    expect(openChoiceStep(host, "b", review)).toBe(true);
+    expect(review).not.toHaveBeenCalled();
+    expect(host.querySelector('.plan-pick[aria-label="Pick an option"]')).not.toBeNull();
+    expect(button(host, "Pick an option")?.getAttribute("aria-expanded")).toBe("true");
+
+    // Not one of the plan's alternatives (screens/): the Review tab's step decides.
+    const other = document.createElement("nav");
+    setPlanBarChooser(other, vi.fn());
+    renderPlanBar(other, PLAN);
+    const fallback = vi.fn(() => false);
+    expect(openChoiceStep(other, "s", fallback)).toBe(false);
+    expect(fallback).toHaveBeenCalled();
+    expect(other.querySelector(".plan-pick")).toBeNull();
+
+    // A native option set: the Review tab's "Choose this option".
+    const set = document.createElement("nav");
+    setPlanBarChooser(set, vi.fn());
+    renderPlanBar(set, {
+      ...PLAN,
+      kind: "options",
+      documents: [
+        { ...opt("a", "a"), option: "option-a" },
+        { ...opt("b", "b"), option: "option-b" },
+      ],
+    });
+    const viaReview = vi.fn(() => true);
+    expect(openChoiceStep(set, "a", viaReview)).toBe(true);
+    expect(viaReview).toHaveBeenCalled();
+    expect(set.querySelector(".plan-pick")).toBeNull();
   });
 });
 

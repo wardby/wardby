@@ -6,7 +6,8 @@
  * Every server string is set as text (dom.ts h()). A tracker URL is linked only when it parses as http: or https:.
  */
 import { relativeTime } from "./comments.js";
-import { append, h, trapFocus } from "./dom.js";
+import { append, clear, h, trapFocus } from "./dom.js";
+import { raceNote, verdictLabels } from "./review-model.js";
 import {
   ApiError,
   issueRefOf,
@@ -234,15 +235,38 @@ const DOC_STATE: Record<WorkRowView["documents"][number]["state"], string> = {
   archived: "Archived",
 };
 
+/** What a row's status line says after an action, kept across refetches: an error, or a lost approval race. */
+export type RowStatus = { text: string } | { race: { documentId: string; read: number } };
+
 export interface RowContext {
   api: WorkApi;
   nav: WorkNav;
   /** Rows whose document list is open; kept across refetches. */
   expanded: Set<string>;
-  /** Gone quiet rows: Open and Archive. */
+  /** Rows whose Archive confirm is open; kept across refetches. */
+  confirming?: Set<string>;
+  /** Rows' status lines; kept across refetches. */
+  status?: Map<string, RowStatus>;
+  /** Active rows: Archive (with its confirm) where the viewer may archive. */
+  archive?: boolean;
+  /** Gone quiet rows: Open, and Archive where the viewer may archive. */
   quiet?: boolean;
   /** The project view: each row is the target of its stage's `#stage-<id>` link. */
   anchors?: boolean;
+}
+
+/** The Archive confirm's question for `n` documents. */
+export function archiveConfirmText(n: number): string {
+  return n === 1
+    ? "Archive 1 document? It leaves the index. You can unarchive it from its page."
+    : `Archive ${n} documents? They leave the index. You can unarchive them from each document's page.`;
+}
+
+/** A same-origin page path with one query parameter set (`?tab=review`, `?step=choose`). */
+function withParam(path: string, name: string, value: string): string {
+  const url = new URL(path, "http://x");
+  url.searchParams.set(name, value);
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /** The issue key (to the issue view) and the tracker's name beside it. */
@@ -269,6 +293,73 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   const docsId = `docs-${row.id}`;
   const key = (control: string) => ({ focusKey: `row:${row.id}:${control}` });
   const open = ctx.expanded.has(row.id);
+  const confirming = ctx.confirming ?? new Set<string>();
+  const statuses = ctx.status ?? new Map<string, RowStatus>();
+  const status = h("span", { class: "w-error", role: "status" });
+  const showStatus = (next: RowStatus | null) => {
+    if (next) statuses.set(row.id, next);
+    else statuses.delete(row.id);
+    drawStatus();
+  };
+  const drawStatus = () => {
+    clear(status);
+    const st = statuses.get(row.id);
+    if (!st) return;
+    if ("text" in st) {
+      status.textContent = st.text;
+      return;
+    }
+    // A lost race: said once the refetch brought the newer version (as the document page says it), with a way in.
+    const d = row.documents.find((x) => x.id === st.race.documentId);
+    if (!d || d.version <= st.race.read) return;
+    append(
+      status,
+      raceNote("approve", d.version),
+      " ",
+      h("a", { attrs: { href: d.pagePath }, data: key(`race-open-${d.id}`) }, "Open"),
+    );
+  };
+
+  /** Approve v<n> on one document: the version the row carries; the server refuses it if a newer one came first. */
+  const approve = (d: WorkRowView["documents"][number], btn: HTMLButtonElement) => {
+    btn.disabled = true;
+    showStatus(null);
+    ctx.api.approve(d.id, d.version).then(
+      () => ctx.nav.refresh(),
+      (err: unknown) => {
+        btn.disabled = false;
+        if (err instanceof ApiError && err.code === "document_version_conflict")
+          showStatus({ race: { documentId: d.id, read: d.version } });
+        else showStatus({ text: workErrorMessage(err) });
+        ctx.nav.refresh();
+      },
+    );
+  };
+  const docActions = (d: WorkRowView["documents"][number]) => {
+    const out: HTMLElement[] = [];
+    if (d.canApprove) {
+      const btn: HTMLButtonElement = h(
+        "button",
+        { type: "button", class: "w-approve", data: key(`approve-${d.id}`), onClick: () => approve(d, btn) },
+        verdictLabels(d.version).approve,
+      );
+      out.push(btn);
+    }
+    if (d.canOpenReview)
+      out.push(
+        h(
+          "a",
+          {
+            class: "w-open-review",
+            attrs: { href: withParam(d.pagePath, "tab", "review") },
+            data: key(`review-${d.id}`),
+          },
+          "Open to review",
+        ),
+      );
+    return out.length ? h("span", { class: "w-doc-actions" }, ...out) : null;
+  };
+
   const docs = h(
     "ul",
     { class: "w-docs", hidden: !open, attrs: { id: docsId } },
@@ -279,6 +370,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         h("a", { attrs: { href: d.pagePath }, data: { focusKey: `row:${row.id}:doc-${d.id}` } }, d.title),
         h("span", { class: `w-doc-state st-${d.state}` }, DOC_STATE[d.state]),
         h("span", { class: "badge" }, `v${d.version}`),
+        docActions(d),
       ),
     ),
     row.rejectedCount > 0
@@ -312,63 +404,133 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     relativeTime(row.updatedAt, ctx.nav.now()),
   ].filter((x): x is string => !!x);
   const actions = h("div", { class: "w-actions" });
-  const status = h("span", { class: "w-error", role: "status" });
-  if (ctx.quiet) {
-    const first = row.documents[0];
-    if (first) append(actions, h("a", { class: "button", attrs: { href: first.pagePath }, data: key("open") }, "Open"));
-    append(
-      actions,
-      h(
-        "button",
-        {
-          type: "button",
-          data: key("archive"),
-          onClick: (e) => {
-            const btn = e.currentTarget as HTMLButtonElement;
-            btn.disabled = true;
-            void (async () => {
-              try {
-                for (const d of row.documents) await ctx.api.archive(d.id);
-                ctx.nav.refresh();
-              } catch (err) {
-                btn.disabled = false;
-                status.textContent = workErrorMessage(err);
-              }
-            })();
+  // The documents Archive takes: every listed one not archived yet.
+  const toArchive = row.documents.filter((d) => d.state !== "archived");
+  const archivable = (ctx.archive || ctx.quiet) && row.canArchive && toArchive.length > 0;
+
+  /** The row's own buttons (or, while its Archive confirm is open, the confirm in their place). */
+  const drawActions = () => {
+    clear(actions);
+    if (archivable && confirming.has(row.id)) {
+      drawConfirm();
+      return;
+    }
+    if (ctx.quiet) {
+      const first = row.documents[0];
+      if (first)
+        append(actions, h("a", { class: "button", attrs: { href: first.pagePath }, data: key("open") }, "Open"));
+    }
+    // Choose…: the first option the viewer may choose, its page opened on the choice step.
+    const choice = row.state.tone === "choose" ? row.documents.find((d) => d.canChoose) : undefined;
+    if (choice)
+      append(
+        actions,
+        h(
+          "a",
+          { class: "button", attrs: { href: withParam(choice.pagePath, "step", "choose") }, data: key("choose") },
+          "Choose…",
+        ),
+      );
+    if (archivable)
+      append(
+        actions,
+        h(
+          "button",
+          {
+            type: "button",
+            data: key("archive"),
+            onClick: () => {
+              confirming.add(row.id);
+              drawActions();
+              actions.querySelector<HTMLElement>('[data-focus-key$=":archive-cancel"]')?.focus();
+            },
           },
+          "Archive",
+        ),
+      );
+    if (!row.issue)
+      append(
+        actions,
+        h(
+          "button",
+          {
+            type: "button",
+            class: "link",
+            data: key("attach"),
+            onClick: () => attachDialog(ctx.api, row, () => ctx.nav.refresh()),
+          },
+          "Attach to issue…",
+        ),
+      );
+    else if (row.issue.workItemId)
+      append(
+        actions,
+        h(
+          "button",
+          {
+            type: "button",
+            class: "link",
+            data: key("detach"),
+            onClick: () => detachDialog(ctx.api, row, () => ctx.nav.refresh()),
+          },
+          "Detach",
+        ),
+      );
+  };
+
+  /** "Archive 2 documents? …" with Archive and Cancel, in the row; Escape is Cancel. Never a browser dialog. */
+  const drawConfirm = () => {
+    const cancel = () => {
+      confirming.delete(row.id);
+      drawActions();
+      actions.querySelector<HTMLElement>('[data-focus-key$=":archive"]')?.focus();
+    };
+    const yes: HTMLButtonElement = h(
+      "button",
+      {
+        type: "button",
+        class: "primary",
+        data: key("archive-confirm"),
+        onClick: () => {
+          yes.disabled = true;
+          no.disabled = true;
+          showStatus(null);
+          void (async () => {
+            try {
+              for (const d of toArchive) await ctx.api.archive(d.id);
+            } catch (err) {
+              // Some may have archived: say why the rest did not, and show what is left.
+              showStatus({ text: workErrorMessage(err) });
+            }
+            confirming.delete(row.id);
+            ctx.nav.refresh();
+          })();
         },
-        "Archive",
-      ),
+      },
+      "Archive",
     );
-  }
-  if (!row.issue)
-    append(
-      actions,
-      h(
-        "button",
-        {
-          type: "button",
-          class: "link",
-          data: key("attach"),
-          onClick: () => attachDialog(ctx.api, row, () => ctx.nav.refresh()),
-        },
-        "Attach to issue…",
-      ),
+    const no: HTMLButtonElement = h(
+      "button",
+      { type: "button", data: key("archive-cancel"), onClick: cancel },
+      "Cancel",
     );
-  else if (row.issue.workItemId)
-    append(
-      actions,
-      h(
-        "button",
-        {
-          type: "button",
-          class: "link",
-          data: key("detach"),
-          onClick: () => detachDialog(ctx.api, row, () => ctx.nav.refresh()),
-        },
-        "Detach",
-      ),
+    const box = h(
+      "div",
+      { class: "w-confirm", role: "group", aria: { label: "Archive" } },
+      h("span", { class: "w-confirm-text" }, archiveConfirmText(toArchive.length)),
+      yes,
+      no,
     );
+    box.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      cancel();
+    });
+    append(actions, box);
+  };
+
+  drawActions();
+  drawStatus();
   return h(
     "li",
     { class: "w-row", ...(ctx.anchors ? { attrs: { id: `stage-${row.id}` } } : {}) },

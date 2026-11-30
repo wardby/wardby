@@ -365,8 +365,8 @@ describe("ReviewPanel: Reject", () => {
       onLock: vi.fn(),
       onState: vi.fn(),
     };
-    new ReviewPanel(host, review, review.currentVersion);
-    return { panel, reviewCall };
+    const rp = new ReviewPanel(host, review, review.currentVersion);
+    return { panel, reviewCall, rp, host };
   }
   const actionButton = (panel: HTMLElement, label: string) =>
     [...panel.querySelectorAll<HTMLButtonElement>(".rv-actions button")].find((b) => b.textContent === label);
@@ -454,8 +454,8 @@ describe("ReviewPanel: Choose this option", () => {
       onState: vi.fn(),
       planDocuments: () => documents,
     };
-    new ReviewPanel(host, review, review.currentVersion);
-    return { panel, reviewCall };
+    const rp = new ReviewPanel(host, review, review.currentVersion);
+    return { panel, reviewCall, rp, host };
   }
   const button = (panel: HTMLElement, label: string | RegExp) =>
     [...panel.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
@@ -471,6 +471,20 @@ describe("ReviewPanel: Choose this option", () => {
     expect(
       button(mount({ ...payload(1), can: can({ choose: true, review: true }) }, alone).panel, "Choose this option"),
     ).toBeUndefined();
+  });
+
+  it("startChoose (the index's Choose…) opens the Review tab on the choice step, only where it is offered", () => {
+    const { panel, rp, host } = mount({ ...payload(1), can: can({ choose: true, review: true }) });
+    expect(rp.startChoose()).toBe(true);
+    expect(host.showReviewTab).toHaveBeenCalled();
+    expect(panel.querySelector('[role="group"][aria-label="Choose this option"]')).not.toBeNull();
+    // Not allowed, or nothing to reject: the page opens as usual.
+    const denied = mount({ ...payload(1), can: can({ review: true }) });
+    expect(denied.rp.startChoose()).toBe(false);
+    expect(denied.host.showReviewTab).not.toHaveBeenCalled();
+    expect(denied.panel.querySelector('[aria-label="Choose this option"]')).toBeNull();
+    const alone = [doc("pm", "plan.md", "approved"), doc("a", "option-a/", "in_review", { current: true })];
+    expect(mount({ ...payload(1), can: can({ choose: true, review: true }) }, alone).rp.startChoose()).toBe(false);
   });
 
   it("is never offered on a shared part (screens/), only on an alternative", () => {
@@ -594,8 +608,8 @@ describe("ReviewPanel: Choose this option in a native set", () => {
       planDocuments: () => documents,
       planKind: () => "options",
     };
-    new ReviewPanel(host, review, review.currentVersion);
-    return { panel, reviewCall };
+    const rp = new ReviewPanel(host, review, review.currentVersion);
+    return { panel, reviewCall, rp, host };
   }
   const button = (panel: HTMLElement, label: string | RegExp) =>
     [...panel.querySelectorAll<HTMLButtonElement>("button")].find((b) =>

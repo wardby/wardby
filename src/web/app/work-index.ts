@@ -20,29 +20,25 @@ import {
   type WorkQuery,
   type WorkRowView,
 } from "./work-api.js";
-import { keepFocus, renderProjectRow, renderRows, type RowContext, type WorkNav } from "./work-rows.js";
+import { indexHref, keepExisting, NO_QUERY, type SavedView } from "./work-view-state.js";
+import { keepFocus, renderProjectRow, renderRows, type RowContext, type RowStatus, type WorkNav } from "./work-rows.js";
 
-export const TABS: readonly { id: Tab; label: string }[] = [
-  { id: "waiting", label: "Waiting for me" },
-  { id: "active", label: "Active" },
-  { id: "projects", label: "Projects" },
-  { id: "approved", label: "Approved" },
+/** The tabs in order, each in its group: Documents (Waiting for me, Active, Approved), then Projects. */
+export const TABS: readonly { id: Tab; label: string; group: "documents" | "projects" }[] = [
+  { id: "waiting", label: "Waiting for me", group: "documents" },
+  { id: "active", label: "Active", group: "documents" },
+  { id: "approved", label: "Approved", group: "documents" },
+  { id: "projects", label: "Projects", group: "projects" },
 ];
+
+const TAB_GROUPS = [
+  { id: "documents", caption: "Documents" },
+  { id: "projects", caption: "Projects" },
+] as const;
 
 export const isTab = (v: string | null): v is Tab => TABS.some((t) => t.id === v);
 
-export const NO_QUERY: WorkQuery = { q: "", agent: "", repo: "" };
-
-/** The index address for a tab and its narrowing (the Projects tab is never narrowed). */
-export function indexHref(tab: Tab, query: WorkQuery = NO_QUERY): string {
-  const p = new URLSearchParams({ tab });
-  if (tab !== "projects") {
-    if (query.q) p.set("q", query.q);
-    if (query.agent) p.set("agent", query.agent);
-    if (query.repo) p.set("repo", query.repo);
-  }
-  return `/d/?${p.toString()}`;
-}
+export { indexHref, NO_QUERY };
 
 interface Paged<T> {
   rows: T[];
@@ -61,6 +57,29 @@ const sameQuery = (a: WorkQuery, b: WorkQuery) => a.q === b.q && a.agent === b.a
 const narrowed = (q: WorkQuery) => !!(q.q || q.agent || q.repo);
 
 type MoreKind = "approved" | "projects" | "done";
+
+/** How often a live refresh may refetch the Projects count on another tab. */
+const PROJECT_COUNT_MS = 30_000;
+
+/**
+ * `fn` at most once per `ms`: a call in a quiet window runs at once; calls during a window fold into one run at its
+ * end (trailing).
+ */
+export function throttle(fn: () => void, ms: number): () => void {
+  let last = -Infinity;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const run = () => {
+    timer = undefined;
+    last = Date.now();
+    fn();
+  };
+  return () => {
+    if (timer !== undefined) return;
+    const wait = last + ms - Date.now();
+    if (wait <= 0) run();
+    else timer = setTimeout(run, wait);
+  };
+}
 
 /** A list request's outcome, applied only while its load is current. */
 type ListResult = { list: WorkListView } | { redirect: string } | { error: string };
@@ -93,7 +112,12 @@ export class WorkIndex {
   private moreLoading = false;
   private error: string | null = null;
   private readonly expanded = new Set<string>();
+  /** Rows' open Archive confirms and status lines, kept across refetches (work-rows.ts RowContext). */
+  private readonly confirming = new Set<string>();
+  private readonly rowStatus = new Map<string, RowStatus>();
   private observer: IntersectionObserver | null = null;
+  /** A restored view's open rows wait for the tab's rows, then keep only those still there. */
+  private pruneExpanded = false;
 
   private readonly recentHost = h("div");
   private readonly searchInput: HTMLInputElement;
@@ -111,6 +135,8 @@ export class WorkIndex {
   constructor(
     private readonly api: WorkApi,
     private readonly nav: WorkNav,
+    /** Told the Waiting for me count each time counts load (the page's icon carries a dot while it is above 0). */
+    private readonly onWaiting: (waiting: number) => void = () => undefined,
   ) {
     this.searchInput = h("input", {
       type: "search",
@@ -129,6 +155,14 @@ export class WorkIndex {
       const tab = this.tab === "projects" && q ? "active" : this.tab;
       this.nav.go(indexHref(tab, { ...this.query, q }));
     });
+    // Emptying the box while a search is applied (its ✕, Escape, or deleting the text) drops the search at once, as
+    // submitting it empty does. Typing text still waits for Search or Enter.
+    const cleared = () => {
+      if (this.searchInput.value.trim() === "" && this.query.q !== "")
+        this.nav.go(indexHref(this.tab, { ...this.query, q: "" }));
+    };
+    this.searchInput.addEventListener("input", cleared);
+    this.searchInput.addEventListener("search", cleared);
     const select = (label: string, id: string, onPick: (v: string) => void) => {
       const el: HTMLSelectElement = h("select", { attrs: { id }, onChange: () => onPick(el.value) });
       return { el, field: h("label", { class: "work-filter" }, h("span", { class: "muted" }, label), el) };
@@ -141,8 +175,22 @@ export class WorkIndex {
     this.repoSelect = repo.el;
     this.filterBar = h("div", { class: "work-filters" }, agent.field, repo.field);
 
+    // One tablist, shown as two groups. The group wrappers are presentational (the tabs stay the tablist's own),
+    // and the captions are hidden from assistive tech, which hears each one as its tabs' description instead.
     this.tablist = h("div", { class: "work-tabs", role: "tablist", aria: { label: "Work" } });
     this.tablist.addEventListener("keydown", (e) => this.onTabKey(e));
+    const groupEls = new Map<string, HTMLElement>();
+    for (const g of TAB_GROUPS) {
+      const captionId = `tab-group-${g.id}`;
+      const el = h(
+        "div",
+        { class: `work-tab-group group-${g.id}`, role: "presentation" },
+        h("span", { class: "work-tab-caption", attrs: { id: captionId }, aria: { hidden: "true" } }, g.caption),
+        h("div", { class: "work-tab-row", role: "presentation" }),
+      );
+      groupEls.set(g.id, el);
+      this.tablist.append(el);
+    }
     for (const t of TABS) {
       const count = h("span", { class: "count", hidden: true });
       const button = h(
@@ -151,7 +199,7 @@ export class WorkIndex {
           type: "button",
           role: "tab",
           class: "work-tab",
-          aria: { controls: "work-panel" },
+          aria: { controls: "work-panel", describedby: `tab-group-${t.group}` },
           attrs: { id: `tab-${t.id}` },
           data: { focusKey: `tab:${t.id}` },
           onClick: () => {
@@ -162,7 +210,7 @@ export class WorkIndex {
         count,
       );
       this.tabButtons.set(t.id, { button, count });
-      this.tablist.append(button);
+      groupEls.get(t.group)!.querySelector(".work-tab-row")!.append(button);
     }
 
     this.quiet = this.fold("quiet", "Gone quiet", "Open work with no change for 14 days or more.", () => this.redraw());
@@ -259,12 +307,22 @@ export class WorkIndex {
       this.redraw();
       await this.load();
     }
+    const ids = this.pruneExpanded ? this.shownRowIds() : null;
+    if (ids) {
+      this.pruneExpanded = false;
+      const keep = keepExisting([...this.expanded], ids);
+      this.expanded.clear();
+      for (const id of keep) this.expanded.add(id);
+    }
     this.redraw();
+    if (this.tab !== "projects") this.refreshProjectCount();
   }
 
   /** Refetch what is shown (a live change, a reconnect, or after an action): the page calls it, coalesced. */
   async refresh(): Promise<void> {
-    if (await this.load()) this.redraw();
+    if (!(await this.load())) return;
+    this.redraw();
+    if (this.tab !== "projects") this.refreshProjectCount();
   }
 
   private hasData(tab: Tab): boolean {
@@ -308,6 +366,59 @@ export class WorkIndex {
    */
   private setCounts(counts: WorkCounts, projects?: number): void {
     this.counts = { ...counts, projects: projects ?? counts.projects ?? this.counts?.projects ?? null };
+    this.onWaiting(this.counts.waiting);
+  }
+
+  /**
+   * The Projects count on a tab other than Projects: its own light request (the list never computes it), at most
+   * once per 30 s however many live changes arrive. A failure leaves the badge as it was.
+   */
+  private readonly refreshProjectCount = throttle(() => {
+    Promise.resolve()
+      .then(() => this.api.projectCount())
+      .then(
+        (r) => {
+          if (this.tab === "projects" || !this.counts) return;
+          this.counts = { ...this.counts, projects: r.projects };
+          this.drawTabs();
+        },
+        () => undefined,
+      );
+  }, PROJECT_COUNT_MS);
+
+  /** The view to remember (work-view-state.ts): tab, narrowing, open rows and folds; the page adds the scroll. */
+  snapshot(): Omit<SavedView, "scrollY"> {
+    return {
+      tab: this.tab,
+      query: this.query,
+      expanded: [...this.expanded],
+      folds: { quiet: this.quiet.open, done: this.doneFold.open },
+    };
+  }
+
+  /**
+   * Puts back a remembered view's open rows and folds (the page has already put its tab and narrowing in the
+   * address). Rows no longer on the tab are dropped once it has loaded.
+   */
+  restore(view: Pick<SavedView, "expanded" | "folds">): void {
+    this.expanded.clear();
+    for (const id of view.expanded) this.expanded.add(id);
+    this.quiet.open = view.folds.quiet;
+    this.doneFold.open = view.folds.done;
+    this.pruneExpanded = true;
+  }
+
+  /** The ids of the rows the visible tab shows now (null while it has none loaded, or on Projects). */
+  private shownRowIds(): string[] | null {
+    if (!this.hasData(this.tab)) return null;
+    if (this.tab === "approved") return this.approved?.rows.map((r) => r.id) ?? null;
+    if (this.tab === "projects") return null;
+    return [...(this.list?.rows ?? []), ...(this.list?.quiet ?? [])].map((r) => r.id);
+  }
+
+  /** The Waiting for me count last loaded, or null before any. */
+  get waiting(): number | null {
+    return this.counts?.waiting ?? null;
   }
 
   /** Loads the visible tab; false when a newer load started meanwhile (its result is dropped). */
@@ -409,8 +520,16 @@ export class WorkIndex {
     if (gen === this.gen) this.redraw();
   }
 
-  private rowContext(quiet = false): RowContext {
-    return { api: this.api, nav: this.nav, expanded: this.expanded, quiet };
+  /** Rows' context: Gone quiet rows (`quiet`) have Open and Archive; Active rows (`archive`) have Archive. */
+  private rowContext(opts: { quiet?: boolean; archive?: boolean } = {}): RowContext {
+    return {
+      api: this.api,
+      nav: this.nav,
+      expanded: this.expanded,
+      confirming: this.confirming,
+      status: this.rowStatus,
+      ...opts,
+    };
   }
 
   // ---- drawing ----
@@ -555,7 +674,7 @@ export class WorkIndex {
     const list = (tab === "waiting" || tab === "active") && loaded ? this.list : null;
     const quietRows = tab === "active" ? (list?.quiet ?? []) : [];
     this.drawFold(this.quiet, quietRows.length > 0, quietRows.length, (body) =>
-      append(body, renderRows(quietRows, this.rowContext(true))),
+      append(body, renderRows(quietRows, this.rowContext({ quiet: true }))),
     );
     this.drawFold(this.doneFold, tab === "projects" && loaded, null, (body) => {
       if (!this.done) append(body, h("p", { class: "muted loading" }, "Loading…"));
@@ -574,7 +693,9 @@ export class WorkIndex {
     if (list) {
       append(
         this.content,
-        list.rows.length ? renderRows(list.rows, this.rowContext()) : h("p", { class: "empty muted" }, EMPTY[tab]),
+        list.rows.length
+          ? renderRows(list.rows, this.rowContext({ archive: tab === "active" }))
+          : h("p", { class: "empty muted" }, EMPTY[tab]),
       );
       return;
     }

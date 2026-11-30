@@ -114,12 +114,15 @@ open nothing.
 read, as work. It is for signed-in members; a share-link guest gets a
 not-found page. A person who reads none of a set sees none of its rows.
 
+The tabs are grouped as **Documents** (Waiting for me, Active, Approved) and
+**Projects**; on a phone the groups stack.
+
 | Tab            | Shows                                                                                            |
 | -------------- | ------------------------------------------------------------------------------------------------ |
 | Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                    |
 | Active         | Work in progress. Work untouched for 14 days is listed under **Gone quiet**.                     |
-| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Done**. |
 | Approved       | Approved work, 25 rows a page.                                                                   |
+| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Done**. |
 
 **Recently opened by you** shows the last 5 documents a person opened. It is
 private to that person; Wardby keeps their latest 200 and records an open at
@@ -138,6 +141,23 @@ last run failed`, and nothing of the run itself. Document and design pages
 show breadcrumbs back to the project and set (a guest sees only the title; on
 a phone they fold), and a document page in a set shows `<agent> is working on
 this set · started <n> min ago`.
+
+**Row actions.** A row offers only what the document page would offer the same
+person, under the same rules. In an expanded row, **Approve v`n`** appears on a
+document for a reviewer asked on it who has not approved its current version
+(a version published meanwhile makes the approval fail, and the row says so),
+and **Open to review** opens its Review tab for someone who could request
+changes or reject there. **Choose…** on a row that is choosing between options
+opens the first undecided option with its choice step open, for someone who may
+choose. **Archive** on Active and Gone quiet rows, for the owner of all of the
+row's documents, asks in the row before archiving them; they are unarchived from
+each document's page.
+
+The index remembers its tab, search, filters, open rows and scroll position
+for the browser tab (session storage), so the **Work** crumb and **Back** return
+to them; an address that names a tab or search wins. Clearing the search box
+re-runs the list. The page's icon shows a gold dot while something waits for
+the viewer.
 
 **How work gets an issue.** A document or set has at most one live issue
 (a document in a set may also have its own). It attaches by:

@@ -12,7 +12,16 @@ import { showOnIssueAccess } from "./block-access.js";
 import { optionGroup } from "../documents/option-family.js";
 import { isReviewState } from "../documents/review-state.js";
 import { inputsOfSets, rootPaths, walkChains, workHref, type ChainResult, type SetInfo } from "./chains.js";
-import { issueHref, loadWork, pageByTime, setLabel, type LoadedIssue, type LoadedRow, type WorkRow } from "./loader.js";
+import {
+  canArchiveAll,
+  issueHref,
+  loadWork,
+  pageByTime,
+  setLabel,
+  type LoadedIssue,
+  type LoadedRow,
+  type WorkRow,
+} from "./loader.js";
 import { coarseChild, setState, type SetState } from "./state.js";
 import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
 import { workingOnItems, workingOnSets } from "./working.js";
@@ -432,7 +441,9 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
 const IN_REVIEW_STATES = new Set(["in_review", "changes_requested"]);
 
 /** One readable document linked to an issue, as its own row (a lone-document row of that issue's view). */
-function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: LoadedIssue): WorkRow {
+function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: LoadedIssue, principalId: string): WorkRow {
+  // The row actions the set's row computed for this document (none for a rejected one, which that row leaves out).
+  const listed = r.row.documents.find((x) => x.id === d.id);
   const state = setState(
     [
       {
@@ -485,9 +496,13 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         option: d.option,
         version: d.version,
         pagePath: `/d/${d.id}`,
+        canApprove: listed?.canApprove ?? false,
+        canOpenReview: listed?.canOpenReview ?? false,
+        canChoose: listed?.canChoose ?? false,
       },
     ],
     rejectedCount: 0,
+    canArchive: canArchiveAll([d], principalId),
     working: null,
     ask: IN_REVIEW_STATES.has(d.state) ? r.row.ask : null,
     askedAt: IN_REVIEW_STATES.has(d.state) ? r.row.askedAt : null,
@@ -500,12 +515,17 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
  * ticket's coarse state (as the parent's child row has it, when the parent is tracked). Null when the viewer reads
  * none of them.
  */
-async function documentProject(db: PrismaClient, rows: LoadedRow[], issue: LoadedIssue): Promise<ProjectDetail | null> {
+async function documentProject(
+  db: PrismaClient,
+  rows: LoadedRow[],
+  issue: LoadedIssue,
+  principalId: string,
+): Promise<ProjectDetail | null> {
   const lone: { row: WorkRow; createdAt: Date }[] = [];
   for (const r of rows) {
     for (const d of r.docs) {
       if (!(r.docIssues.get(d.id) ?? []).some((i) => i.workItemId === issue.workItemId)) continue;
-      lone.push({ row: loneDocumentRow(r, d, issue), createdAt: d.createdAt });
+      lone.push({ row: loneDocumentRow(r, d, issue, principalId), createdAt: d.createdAt });
     }
   }
   if (lone.length === 0) return null;
@@ -550,6 +570,12 @@ async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<Project
 }
 
 /** The Projects tab: open projects (or the Done group), newest change first, paged by a cursor on (updatedAt, id). */
+/** The Projects count alone: the open projects `principalId` can see, never filtered (listProjects' `openCount`). */
+export async function countOpenProjects(db: PrismaClient, principalId: string): Promise<number> {
+  const { rows } = await loadWork(db, principalId);
+  return (await allProjects(db, rows)).filter((p) => !p.strip.done).length;
+}
+
 export async function listProjects(
   db: PrismaClient,
   principalId: string,
@@ -588,7 +614,7 @@ export async function getProject(
     if (!item) return null;
     const focus = { workItemId: item.id, ...item };
     const found = await assemble(db, await membership(db, rows, focus), rows);
-    const project = found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus));
+    const project = found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus, principalId));
     return project ? { ...project, block: await blockView(db, item.id, principalId) } : null;
   }
   const projects = await allProjects(db, rows);

@@ -9,7 +9,15 @@
  */
 import { append, clear, h } from "./dom.js";
 import { ApiError, workErrorMessage, type BlockView, type ProjectDetailView, type WorkApi } from "./work-api.js";
-import { keepFocus, navClick, renderRows, trackerLink, trackerName, type WorkNav } from "./work-rows.js";
+import {
+  keepFocus,
+  navClick,
+  renderRows,
+  trackerLink,
+  trackerName,
+  type RowStatus,
+  type WorkNav,
+} from "./work-rows.js";
 import { childState, renderStrip, workingMarker } from "./work-strip.js";
 
 export type ProjectRef = { issue: string } | { work: string };
@@ -23,6 +31,9 @@ export class WorkProject {
   private showing = false;
   private gen = 0;
   private readonly expanded = new Set<string>();
+  /** Rows' status lines (an Approve's error or lost race) and Archive confirms, kept across refetches. */
+  private readonly confirming = new Set<string>();
+  private readonly rowStatus = new Map<string, RowStatus>();
 
   constructor(
     private readonly api: WorkApi,
@@ -99,7 +110,14 @@ export class WorkProject {
     }
     this.onName(p.issue ? `${p.issue.key} ${p.name}` : p.name, p.name);
     const now = this.nav.now();
-    const ctx = { api: this.api, nav: this.nav, expanded: this.expanded, anchors: true };
+    const ctx = {
+      api: this.api,
+      nav: this.nav,
+      expanded: this.expanded,
+      confirming: this.confirming,
+      status: this.rowStatus,
+      anchors: true,
+    };
     append(
       this.el,
       h(

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type { WorkApi, WorkListView } from "./work-api.js";
-import { NO_QUERY, WorkIndex } from "./work-index.js";
+import { NO_QUERY, throttle, WorkIndex } from "./work-index.js";
 
 const list = (title: string, waiting: number): WorkListView => ({
   rows: [
@@ -19,6 +19,7 @@ const list = (title: string, waiting: number): WorkListView => ({
       approvedAt: null,
       documents: [],
       rejectedCount: 0,
+      canArchive: false,
       working: null,
       ask: null,
       askedAt: null,
@@ -78,22 +79,136 @@ describe("WorkIndex loads", () => {
     expect(index.el.querySelector("#tab-waiting .count")?.textContent).toBe("2");
   });
 
-  it("shows the Projects count only once the Projects list brought one, and keeps it on other tabs", async () => {
+  it("fills the Projects count on other tabs with its own request; on Projects the list's count, no extra request", async () => {
+    const projectCount = vi.fn(() => Promise.resolve({ projects: 4 }));
     const api = {
       list: () => Promise.resolve(list("Row", 0)),
       recent: () => Promise.resolve({ rows: [] }),
       projects: () => Promise.resolve({ rows: [], next: null, openCount: 3 }),
+      projectCount,
     } as unknown as WorkApi;
     const index = new WorkIndex(api, { go: () => undefined, refresh: () => undefined, now: () => Date.now() });
     document.body.append(index.el);
     await index.show("active", NO_QUERY);
+    await flush();
     const count = () => index.el.querySelector<HTMLElement>("#tab-projects .count");
-    expect(count()?.hidden).toBe(true);
+    expect(projectCount).toHaveBeenCalledTimes(1);
+    expect(count()?.hidden).toBe(false);
+    expect(count()?.textContent).toBe("4");
     expect(index.el.querySelector("#tab-active .count")?.textContent).toBe("1");
     await index.show("projects", NO_QUERY);
-    expect(count()?.hidden).toBe(false);
+    await flush();
     expect(count()?.textContent).toBe("3");
+    expect(projectCount).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed count request leaves the badge as it was", async () => {
+    const api = {
+      list: () => Promise.resolve(list("Row", 0)),
+      recent: () => Promise.resolve({ rows: [] }),
+      projectCount: () => Promise.reject(new Error("boom")),
+    } as unknown as WorkApi;
+    const index = new WorkIndex(api, { go: () => undefined, refresh: () => undefined, now: () => Date.now() });
     await index.show("active", NO_QUERY);
-    expect(count()?.textContent).toBe("3");
+    await flush();
+    expect(index.el.querySelector<HTMLElement>("#tab-projects .count")?.hidden).toBe(true);
+    expect(index.el.querySelector(".w-error[role=alert]")).toBeNull();
+  });
+});
+
+describe("throttle (the Projects count's refetch)", () => {
+  it("runs at once, then at most once more per window, at its end (trailing)", () => {
+    vi.useFakeTimers();
+    try {
+      const fn = vi.fn();
+      const t = throttle(fn, 30_000);
+      for (let i = 0; i < 20; i++) {
+        t();
+        vi.advanceTimersByTime(1000);
+      }
+      // 20 calls over 20 s: the first at once, the rest folded into one at the window's end.
+      expect(fn).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(10_000);
+      expect(fn).toHaveBeenCalledTimes(2);
+      // Right after the trailing run: waits for the next window.
+      t();
+      expect(fn).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(30_000);
+      expect(fn).toHaveBeenCalledTimes(3);
+      // A quiet minute later: at once again.
+      vi.advanceTimersByTime(60_000);
+      t();
+      expect(fn).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("the tab row", () => {
+  it("is one tablist in two captioned groups: Documents (Waiting for me, Active, Approved), then Projects", () => {
+    const api = {
+      list: () => Promise.resolve(list("Row", 0)),
+      recent: () => Promise.resolve({ rows: [] }),
+    } as unknown as WorkApi;
+    const go = vi.fn();
+    const index = new WorkIndex(api, { go, refresh: () => undefined, now: () => Date.now() });
+    document.body.append(index.el);
+    const tablist = index.el.querySelector('[role="tablist"]')!;
+    expect(index.el.querySelectorAll('[role="tablist"]')).toHaveLength(1);
+    const tabs = [...tablist.querySelectorAll<HTMLElement>('[role="tab"]')];
+    expect(tabs.map((t) => t.id)).toEqual(["tab-waiting", "tab-active", "tab-approved", "tab-projects"]);
+    // The captions are not tabs and not focusable; each tab is described by its group's caption.
+    const groups = [...tablist.querySelectorAll<HTMLElement>(".work-tab-group")];
+    expect(groups.map((g) => g.getAttribute("role"))).toEqual(["presentation", "presentation"]);
+    const captions = [...tablist.querySelectorAll<HTMLElement>(".work-tab-caption")];
+    expect(captions.map((c) => c.textContent)).toEqual(["Documents", "Projects"]);
+    for (const c of captions) {
+      expect(c.getAttribute("aria-hidden")).toBe("true");
+      expect(c.tabIndex).toBe(-1);
+    }
+    const describedBy = (t: HTMLElement) => document.getElementById(t.getAttribute("aria-describedby")!)?.textContent;
+    expect(tabs.map(describedBy)).toEqual(["Documents", "Documents", "Documents", "Projects"]);
+    // Arrow keys move across all four tabs, in the new order (from Active, the first tab shown here).
+    const key = (k: string) => tablist.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    key("ArrowRight");
+    expect(go).toHaveBeenLastCalledWith("/d/?tab=approved");
+    key("End");
+    expect(go).toHaveBeenLastCalledWith("/d/?tab=projects");
+  });
+});
+
+describe("the search box", () => {
+  it("emptied while a search is applied (✕, Escape or deleting the text) drops q at once; typing waits for Search", async () => {
+    const api = {
+      list: () => Promise.resolve(list("Row", 0)),
+      recent: () => Promise.resolve({ rows: [] }),
+    } as unknown as WorkApi;
+    const go = vi.fn();
+    const index = new WorkIndex(api, { go, refresh: () => undefined, now: () => Date.now() });
+    document.body.append(index.el);
+    await index.show("active", { q: "wire", agent: "a1", repo: "" });
+    const input = index.el.querySelector<HTMLInputElement>('input[type="search"]')!;
+    expect(input.value).toBe("wire");
+    input.value = "wires";
+    input.dispatchEvent(new Event("input"));
+    expect(go).not.toHaveBeenCalled();
+    input.value = "";
+    input.dispatchEvent(new Event("search"));
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenLastCalledWith("/d/?tab=active&agent=a1");
+    // Deleting the text (an input event) does the same.
+    input.value = "";
+    input.dispatchEvent(new Event("input"));
+    expect(go).toHaveBeenCalledTimes(2);
+
+    // With no search applied, an empty box changes nothing.
+    const quiet = vi.fn();
+    const other = new WorkIndex(api, { go: quiet, refresh: () => undefined, now: () => Date.now() });
+    await other.show("active", NO_QUERY);
+    const box = other.el.querySelector<HTMLInputElement>('input[type="search"]')!;
+    box.dispatchEvent(new Event("search"));
+    box.dispatchEvent(new Event("input"));
+    expect(quiet).not.toHaveBeenCalled();
   });
 });

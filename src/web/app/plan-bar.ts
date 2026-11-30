@@ -393,3 +393,36 @@ export function requestedTab<T extends string>(tabs: readonly T[], aliases: Reco
   const tab: string = Object.hasOwn(aliases, asked) ? aliases[asked] : asked;
   return tabs.find((t) => t === tab);
 }
+
+/**
+ * The step the work index's Choose… asked for (`?step=choose`), dropped from the address bar as `?tab=` is. Anything
+ * else is ignored.
+ */
+export function requestedStep(): "choose" | undefined {
+  const url = new URL(location.href);
+  const asked = url.searchParams.get("step");
+  if (asked === null) return undefined;
+  url.searchParams.delete("step");
+  history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  return asked === "choose" ? "choose" : undefined;
+}
+
+/**
+ * Opens the choice step for `documentId` (the index's Choose…): on a plan whose bar offers "Pick an option…" for the
+ * document's option family, that pick step; otherwise (a native option set, or nothing to pick in the bar) the Review
+ * tab's "Choose this option" through `startChoose`. False when neither can open: the page then opens as usual.
+ */
+export function openChoiceStep(host: HTMLElement, documentId: string, startChoose: () => boolean): boolean {
+  const plan = shown.get(host);
+  if (plan && kindOf(plan) === "plan" && choosers.has(host) && !plan.partial && !plan.asInput) {
+    const set = pickableSets(plan).find((s) => s.docs.some((d) => d.id === documentId));
+    if (set) {
+      const pick = picks.get(host) ?? emptyPick();
+      picks.set(host, { ...emptyPick(), set: set.family, result: pick.result });
+      renderPlanBar(host, plan);
+      host.querySelector<HTMLElement>(".plan-pick input")?.focus();
+      return true;
+    }
+  }
+  return startChoose();
+}
