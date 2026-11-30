@@ -2,11 +2,13 @@ import type { PrismaClient, Run } from "#prisma";
 import type { McpRequestContext } from "../context.js";
 import { McpError } from "../errors.js";
 import { isOwnerAll } from "../auth/resource-server.js";
-import { atLeast, effectiveAccess, type GrantDb } from "../../core/grants.js";
+import { accessFor, atLeast, type GrantDb } from "../../core/grants.js";
 
 /** Who is asking to read a run: a principal, and whether it is the stdio local operator. */
 export interface RunReader {
   principalId: string;
+  /** Every principal id the reader acts for (its own, then its Teams'); absent = just `principalId`. */
+  actsFor?: readonly string[];
   operator?: boolean;
 }
 
@@ -15,9 +17,8 @@ export interface RunReader {
  * seeing it even after losing access to the agent; otherwise anyone with execute on the agent (its
  * owner included, and the stdio operator). Read on the agent is not enough. Execute is the level
  * that may join a run (join_run), so it sees every run of the agent, whoever started it. Only the
- * owner and the reader's own grants count: an everyone grant (a public agent) never shows one
- * person's runs to everyone.
- * TEAMS (#639, team-aware access): when team access lands, resolve this through accessFor/actsFor so a team member's execute counts too.
+ * owner and the reader's own grants count, through every principal the reader acts for (its own and
+ * its Teams'): an everyone grant (a public agent) never shows one person's runs to everyone.
  */
 export async function canReadRun(
   db: GrantDb & Pick<PrismaClient, "agent">,
@@ -29,7 +30,7 @@ export async function canReadRun(
   if (!agent) return false;
   return atLeast(
     "agent",
-    await effectiveAccess(db, "agent", agent, reader.principalId, {
+    await accessFor(db, "agent", agent, reader.actsFor ?? reader.principalId, {
       operator: reader.operator === true,
       excludeEveryone: true,
     }),
@@ -41,8 +42,8 @@ export async function canReadRun(
  * Detail text (the run steps' detail level): the run's starter, the stdio operator, or anyone with
  * execute on the agent. The same readers as canReadRun, by decision (join): a person who joins a run
  * needs the full text of the messages and the agent's replies. Kept as its own function so that a
- * way to read runs added later does not reach detail text without its own decision.
- * TEAMS (#639, team-aware access): when team access lands, resolve this through accessFor/actsFor so a team member's execute counts too.
+ * way to read runs added later does not reach detail text without its own decision. A Team member's
+ * execute counts, through the reader's actsFor.
  */
 export async function canReadRunDetail(
   db: GrantDb & Pick<PrismaClient, "agent">,
@@ -55,7 +56,7 @@ export async function canReadRunDetail(
   if (!agent) return false;
   return atLeast(
     "agent",
-    await effectiveAccess(db, "agent", agent, reader.principalId, { excludeEveryone: true }),
+    await accessFor(db, "agent", agent, reader.actsFor ?? reader.principalId, { excludeEveryone: true }),
     "execute",
   );
 }
@@ -68,6 +69,7 @@ export async function findReadableRun(ctx: McpRequestContext, runId: string): Pr
   if (
     !(await canReadRun(ctx.db, run, {
       principalId: ctx.principal.id,
+      actsFor: ctx.actsFor,
       operator: ctx.operator === true || isOwnerAll(ctx),
     }))
   )

@@ -20,7 +20,7 @@
  */
 import { optionGroup } from "./option-family.js";
 import { Prisma, type PrismaClient } from "#prisma";
-import { atLeast, effectiveAccess, principalGranteeKey } from "../grants.js";
+import { accessFor, atLeast, principalGranteeKey } from "../grants.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { preferIndexScans, withSerializableRetry } from "../serializable-retry.js";
 import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js";
@@ -1018,8 +1018,7 @@ async function routingView(
   for (const a of routers.values()) {
     seeTask.set(
       a.id,
-      owner ||
-        (principalId !== null && atLeast("agent", await effectiveAccess(db, "agent", a, principalId), "execute")),
+      owner || (principalId !== null && atLeast("agent", await accessFor(db, "agent", a, principalId), "execute")),
     );
   }
   // Task text is model-written and stored raw: redacted by exact value against the router's and the started

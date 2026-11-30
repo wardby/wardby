@@ -4,15 +4,14 @@
  *
  * Access: the run must be visible to the reader (canReadRun: execute on the agent through the
  * owner or the reader's own grants, or the run's triggerer) and the reader must hold execute on the
- * agent now (a triggerer who lost it is refused). TEAMS (#639, team-aware access): when team access
- * lands, canReadRun and the execute check resolve through accessFor/actsFor, so a team member's
- * execute counts here with no change in this file.
+ * agent now (a triggerer who lost it is refused). Both checks resolve through accessFor and the
+ * reader's actsFor, so a Team member's execute counts here.
  *
  * Secrets: a message is written only through RunStepWriter.recordJoin, which masks it by exact value
  * against the agent's secrets first; the answers carry the stored (masked) text, never the input.
  */
 import type { PrismaClient } from "#prisma";
-import { atLeast, effectiveAccess, type Access } from "../../core/grants.js";
+import { accessFor, atLeast, type Access } from "../../core/grants.js";
 import { joinRefusal, joinedPrincipals } from "../../core/run-steps/join.js";
 import type { RunStepSink } from "../../core/run-steps/types.js";
 import { canReadRun, type RunReader } from "./run-access.js";
@@ -70,7 +69,7 @@ export async function checkRunExecuteAccess(db: JoinActionDb, runId: string, rea
   if (!run || !(await canReadRun(db, run, reader))) throw new JoinActionError("not_found");
   const agent = await db.agent.findUnique({ where: { id: run.agentId }, select: { id: true, ownerId: true } });
   if (!agent) throw new JoinActionError("not_found");
-  const access = await effectiveAccess(db, "agent", agent, reader.principalId, {
+  const access = await accessFor(db, "agent", agent, reader.actsFor ?? reader.principalId, {
     operator: reader.operator === true,
   });
   if (!atLeast("agent", access, "execute")) {

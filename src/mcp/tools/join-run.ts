@@ -12,8 +12,7 @@
  *
  * Access: the run must be visible (canReadRun: execute on the agent, or the run's triggerer) and the
  * caller must hold execute on the agent now (a triggerer who lost it gets a 403).
- * TEAMS (#639, team-aware access): when team access lands, canReadRun and the execute check resolve
- * through accessFor/actsFor, so a team member's execute counts here with no change in this file.
+ * Both checks resolve through accessFor and the caller's actsFor, so a Team member's execute counts here.
  *
  * Secrets: a message is written only through RunStepWriter.recordJoin, which masks it by exact value
  * against the agent's secrets first; the answer returns the stored (masked) text, never the input.
@@ -79,7 +78,11 @@ async function act<T>(runId: string, work: () => Promise<T>): Promise<T> {
 }
 
 function readerOf(ctx: McpRequestContext): RunReader {
-  return { principalId: ctx.principal.id, operator: ctx.operator === true || isOwnerAll(ctx) };
+  return {
+    principalId: ctx.principal.id,
+    ...(ctx.actsFor ? { actsFor: ctx.actsFor } : {}),
+    operator: ctx.operator === true || isOwnerAll(ctx),
+  };
 }
 
 function depsOf(ctx: McpRequestContext): JoinActionDeps {
@@ -130,7 +133,7 @@ export function registerJoinRunTools(mcp: WardbyMcpServer, opts: JoinRunToolOpti
 
   mcp.registerTool({
     name: "join_run",
-    scope: "runs:trigger",
+    permission: "runs:trigger",
     description:
       "Join a running native agent run or Claude Code coding run so you can send its agent messages (send_to_run) while it works. " +
       "While anyone is joined the run stays open after the agent finishes its task, until the last person leaves " +
@@ -172,7 +175,7 @@ export function registerJoinRunTools(mcp: WardbyMcpServer, opts: JoinRunToolOpti
 
   mcp.registerTool({
     name: "send_to_run",
-    scope: "runs:trigger",
+    permission: "runs:trigger",
     description:
       "Send a message to the agent of a run you joined (join_run). The agent reads it once it finishes what it is " +
       "doing now (a native agent after its current step, a Claude Code agent after its current answer); with " +
@@ -215,7 +218,7 @@ export function registerJoinRunTools(mcp: WardbyMcpServer, opts: JoinRunToolOpti
 
   mcp.registerTool({
     name: "leave_run",
-    scope: "runs:trigger",
+    permission: "runs:trigger",
     description:
       "Leave a run you joined. When the last person leaves and the agent has finished, the run wraps up as usual " +
       "(opens or updates its pull request). Leaving when not joined is harmless. Needs execute access to the run's agent.",

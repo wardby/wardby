@@ -49,7 +49,7 @@ async function runnableRouters(ctx: McpRequestContext) {
 export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "request_work",
-    scope: "runs:trigger",
+    permission: "runs:trigger",
     description:
       "Ask for work in plain words. Without router: returns up to 5 routers you can run that fit the request (none started). " +
       "If one router clearly fits, start it by calling again with router, and tell the person which one; ask the person only when several fit. " +

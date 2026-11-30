@@ -238,8 +238,12 @@ export async function handleJoinApi(request: JoinApiRequest, res: ServerResponse
   if (!isJoinLinkPayload(payload) || payload.aud !== deps.audience || payload.exp <= now.getTime()) {
     return send(res, 401, { error: "link_invalid" });
   }
+  // The reader's Teams, read live on every call like an MCP request's (resource-server.ts): a team member's
+  // execute counts, and leaving a team ends it.
+  const { actsFor } = await resolveStanding(deps.db, payload.principalId);
   const reader: RunReader = {
     principalId: payload.principalId,
+    actsFor,
     operator: payload.operator === true || (payload.ownerAll === true && (await ownerAllStill(deps.db, payload))),
   };
   const actionDeps = { db: deps.db, ...(deps.recordJoin ? { recordJoin: deps.recordJoin } : {}) };
