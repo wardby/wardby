@@ -1,0 +1,340 @@
+/**
+ * The work index (/d/) and project view in headless Chromium, against the real server and bundle (run
+ * `npm run build:web` first): tabs, rows, Gone quiet and Done, paging, the project view, Attach to issue…, live
+ * updates and the working marker, Recently opened, and phone width. Skipped without DATABASE_URL or a Playwright
+ * Chromium.
+ */
+import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chromium, type Browser, type Page } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { submitForReview } from "../core/documents/review.js";
+import { createDocument } from "../core/documents/service.js";
+import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
+
+describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath()))("work index (browser)", () => {
+  let server: TestWebServer;
+  let browser: Browser;
+  const run = randomUUID().slice(0, 8);
+  const agents: string[] = [];
+  const owners: string[] = [];
+  const projectKey = `WB${run.toUpperCase().replace(/[^A-Z]/g, "X")}`;
+
+  beforeAll(async () => {
+    server = await startTestWebServer({ assetsRoot: "dist/web-assets", work: true });
+    browser = await chromium.launch();
+  }, 60_000);
+  afterAll(async () => {
+    await browser?.close();
+    if (server) {
+      const db = server.db;
+      await db.document.deleteMany({ where: { ownerId: { in: owners } } });
+      await db.workIssueLink.deleteMany({ where: { workItem: { scopeKey: projectKey } } });
+      await db.documentSet.deleteMany({ where: { agentId: { in: agents } } });
+      await db.run.deleteMany({ where: { agentId: { in: agents } } });
+      await db.workItem.deleteMany({ where: { scopeKey: projectKey } });
+      await db.agentIssueProject.deleteMany({ where: { agentId: { in: agents } } });
+      await db.agent.deleteMany({ where: { id: { in: agents } } });
+      await server.close();
+    }
+  });
+
+  // ---- fixtures ----
+  const person = async (name: string) => {
+    const m = await server.member(name);
+    owners.push(m.principalId);
+    return m;
+  };
+  const agent = async (ownerId: string, name = `pm-${randomUUID().slice(0, 6)}`) => {
+    const a = await server.db.agent.create({
+      data: { name, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId },
+    });
+    agents.push(a.id);
+    return a;
+  };
+  const set = async (ownerId: string, agentId: string, name: string) =>
+    (await server.db.documentSet.create({ data: { agentId, ownerId, name }, select: { id: true } })).id;
+  const doc = async (ownerId: string, title: string, opts: { agentId?: string; setId?: string; runId?: string } = {}) =>
+    (await createDocument(server.db, TEST_CIPHER, { ownerId, title, markdown: `# ${title}\n`, ...opts })).id;
+  const approve = (id: string) => server.db.document.update({ where: { id }, data: { reviewState: "approved" } });
+  const grant = (documentId: string, principalId: string, level: string) =>
+    server.db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: documentId,
+        granteeKind: "principal",
+        granteePrincipalId: principalId,
+        granteeKey: `principal:${principalId}`,
+        level,
+      },
+    });
+  const issue = (n: number, title: string, parent?: number) =>
+    server.db.workItem.create({
+      data: {
+        provider: "jira",
+        key: `${projectKey}-${n}`,
+        scopeKey: projectKey,
+        title,
+        parentKey: parent ? `${projectKey}-${parent}` : null,
+      },
+    });
+
+  const open = async (cookie: BrowserCookie, path = "/d/", width?: number): Promise<Page> => {
+    const context = await browser.newContext(width ? { viewport: { width, height: 800 } } : {});
+    await context.addCookies([cookie]);
+    const page = await context.newPage();
+    page.on("dialog", (d) => {
+      throw new Error(`unexpected browser dialog: ${d.type()}`);
+    });
+    await page.goto(`${server.origin}${path}`);
+    await page.locator(".work-page").waitFor({ timeout: 20_000 });
+    return page;
+  };
+  const selectedTab = (p: Page) => p.locator('[role="tab"][aria-selected="true"]').textContent();
+  const rowTitles = (p: Page) => p.locator(".work-panel > .rows > .w-row .w-title").allTextContents();
+
+  it("opens on Waiting for me when a review is asked, else Active; the tabs switch and live in the URL", async () => {
+    const asker = await person("Ari Asker");
+    const reviewer = await person("Rae Reviewer");
+    const a = await agent(asker.principalId);
+    const s = await set(asker.principalId, a.id, "Stories");
+    const d = await doc(asker.principalId, "Story one", { agentId: a.id, setId: s });
+    await grant(d, reviewer.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: asker.principalId },
+      reviewers: [reviewer.principalId],
+    });
+    const r = await open(reviewer.cookie);
+    expect(await selectedTab(r)).toMatch(/^Waiting for me/);
+    expect(await rowTitles(r)).toEqual(["Stories"]);
+    expect(await r.locator('[role="tab"]').allTextContents()).toEqual([
+      expect.stringMatching(/^Waiting for me/),
+      expect.stringMatching(/^Active/),
+      expect.stringMatching(/^Projects/),
+      expect.stringMatching(/^Approved/),
+    ]);
+
+    // The asker has nothing waiting: Active.
+    const o = await open(asker.cookie);
+    expect(await selectedTab(o)).toMatch(/^Active/);
+    expect(await rowTitles(o)).toEqual(["Stories"]);
+    await o.getByRole("tab", { name: /^Approved/ }).click();
+    expect(await selectedTab(o)).toMatch(/^Approved/);
+    expect(new URL(o.url()).searchParams.get("tab")).toBe("approved");
+    await expect.poll(() => o.locator(".work-panel .empty").textContent()).toContain("Nothing approved yet");
+    await o.goBack();
+    await expect.poll(() => selectedTab(o)).toMatch(/^Active/);
+    await r.context().close();
+    await o.context().close();
+  }, 90_000);
+
+  it("expanding a set row lists its documents; Gone quiet folds old open work", async () => {
+    const me = await person("Exa Expander");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Concepts");
+    const one = await doc(me.principalId, "Concept A", { agentId: a.id, setId: s });
+    await doc(me.principalId, "Concept B", { agentId: a.id, setId: s });
+    const old = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000);
+    const quietSet = await set(me.principalId, a.id, "Old idea");
+    const quietDoc = await doc(me.principalId, "Old doc", { agentId: a.id, setId: quietSet });
+    await server.db.document.update({ where: { id: quietDoc }, data: { updatedAt: old } });
+    await server.db.documentSet.update({ where: { id: quietSet }, data: { updatedAt: old } });
+
+    const p = await open(me.cookie, "/d/?tab=active");
+    expect(await rowTitles(p)).toEqual(["Concepts"]);
+    const toggle = p.getByRole("button", { name: "Concepts" });
+    expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+    await toggle.click();
+    expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+    const docs = p.locator(".w-row .w-docs a");
+    expect(await docs.allTextContents()).toEqual(["Concept A", "Concept B"]);
+    expect(await docs.first().getAttribute("href")).toBe(`/d/${one}`);
+
+    const quiet = p.getByRole("button", { name: /^Gone quiet/ });
+    expect(await quiet.getAttribute("aria-expanded")).toBe("false");
+    expect(await p.locator(".quiet .w-title").isVisible()).toBe(false);
+    await quiet.click();
+    expect(await quiet.getAttribute("aria-expanded")).toBe("true");
+    expect(await p.locator(".quiet .w-title").allTextContents()).toEqual(["Old idea"]);
+    expect(await p.locator(".quiet").getByRole("link", { name: "Open" }).getAttribute("href")).toBe(`/d/${quietDoc}`);
+    await p.locator(".quiet").getByRole("button", { name: "Archive" }).click();
+    await expect.poll(() => p.locator(".quiet .w-title").count()).toBe(0);
+    expect((await server.db.document.findUnique({ where: { id: quietDoc } }))?.reviewState).toBe("archived");
+    await p.context().close();
+  }, 90_000);
+
+  it("Approved loads the next page on scroll, grouped by month", async () => {
+    const me = await person("Pia Pager");
+    for (let i = 0; i < 27; i++) await approve(await doc(me.principalId, `Approved ${String(i).padStart(2, "0")}`));
+    const p = await open(me.cookie, "/d/?tab=approved");
+    await expect.poll(() => p.locator(".work-panel .w-title").count()).toBe(25);
+    expect(await p.locator(".work-panel .month").count()).toBeGreaterThanOrEqual(1);
+    await p.locator(".more-sentinel").scrollIntoViewIfNeeded();
+    await expect.poll(() => p.locator(".work-panel .w-title").count()).toBe(27);
+    await p.context().close();
+  }, 90_000);
+
+  it("a project row opens the project view with its strip and child rows; Done folds finished projects", async () => {
+    const me = await person("Jo Projector");
+    const a = await agent(me.principalId);
+    const epic = await issue(1, "Lead-to-cash");
+    const child = await issue(2, "Quote to order", 1);
+    const concepts = await set(me.principalId, a.id, "Concepts");
+    await approve(await doc(me.principalId, "Concept A", { agentId: a.id, setId: concepts }));
+    const stories = await set(me.principalId, a.id, "Stories");
+    const story = await doc(me.principalId, "Story: quote", { agentId: a.id, setId: stories });
+    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: concepts, source: "person" } });
+    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: stories, source: "person" } });
+    await server.db.workIssueLink.create({
+      data: { workItemId: child.id, documentId: story, source: "created_ticket" },
+    });
+    const plan = await set(me.principalId, a.id, "Plan for quote");
+    await doc(me.principalId, "Plan doc", { agentId: a.id, setId: plan });
+    await server.db.workIssueLink.create({ data: { workItemId: child.id, setId: plan, source: "person" } });
+    // A finished project: one approved set on its own issue.
+    const finished = await issue(3, "Release notes");
+    const doneSet = await set(me.principalId, a.id, "Notes");
+    await approve(await doc(me.principalId, "Notes v1", { agentId: a.id, setId: doneSet }));
+    await server.db.workIssueLink.create({ data: { workItemId: finished.id, setId: doneSet, source: "person" } });
+
+    const p = await open(me.cookie, "/d/?tab=projects");
+    expect(await selectedTab(p)).toMatch(/^Projects/);
+    await expect.poll(() => p.locator(".work-panel .p-name").allTextContents()).toEqual(["Lead-to-cash"]);
+    const strip = p.locator(".work-panel .strip").first();
+    expect(await strip.getAttribute("aria-label")).toMatch(/^Concepts done, Stories /);
+    const done = p.getByRole("button", { name: /^Done/ });
+    expect(await done.getAttribute("aria-expanded")).toBe("false");
+    await done.click();
+    await expect.poll(() => p.locator(".done-group .p-name").allTextContents()).toEqual(["Release notes"]);
+
+    await p.locator(".work-panel .p-name", { hasText: "Lead-to-cash" }).click();
+    await p.locator(".project-view").waitFor();
+    expect(new URL(p.url()).searchParams.get("issue")).toBe(`jira:${projectKey}-1`);
+    expect(await p.locator(".project-view h1").textContent()).toContain("Lead-to-cash");
+    expect(await p.locator(".project-view h1").textContent()).toContain(`${projectKey}-1`);
+    expect(await p.locator(".project-view .p-strip .here-pill").count()).toBe(1);
+    // The epic holds its own sets and its child tickets' (spec §2a).
+    expect(await p.locator(".project-view .w-row .w-title").allTextContents()).toEqual([
+      "Concepts",
+      "Stories",
+      "Plan for quote",
+    ]);
+    expect(await p.locator(`#stage-${stories}`).count()).toBe(1);
+    const childRow = p.locator(".project-view .c-row");
+    expect(await childRow.locator(".c-key").textContent()).toBe(`${projectKey}-2`);
+    expect(await childRow.textContent()).toContain("Quote to order");
+    expect(await childRow.locator(".c-state").textContent()).toBe("story");
+    await childRow.getByRole("link", { name: /Quote to order/ }).click();
+    await expect.poll(() => new URL(p.url()).searchParams.get("issue")).toBe(`jira:${projectKey}-2`);
+    await expect.poll(() => p.locator(".project-view h1").textContent()).toContain("Quote to order");
+    expect(await p.locator(".project-view .w-row .w-title").allTextContents()).toEqual(["Plan for quote"]);
+    // Back returns to the epic's view.
+    await p.goBack();
+    await expect.poll(() => p.locator(".project-view h1").textContent()).toContain("Lead-to-cash");
+    // The crumb back to the index.
+    await p.getByRole("link", { name: "Work", exact: true }).click();
+    await p.locator('[role="tablist"]').waitFor();
+    await p.context().close();
+  }, 90_000);
+
+  it("Attach to issue… is a dialog in the page: an untracked key is explained, a tracked one attaches", async () => {
+    const me = await person("Al Attacher");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Loose work");
+    await doc(me.principalId, "Loose doc", { agentId: a.id, setId: s });
+    const p = await open(me.cookie, "/d/?tab=active");
+    await p.getByRole("button", { name: "Attach to issue…" }).click();
+    const dialog = p.getByRole("dialog", { name: "Attach to issue" });
+    await dialog.waitFor();
+    const input = dialog.getByRole("textbox", { name: "Issue key" });
+    await input.fill("NOPE-1");
+    await dialog.getByRole("button", { name: "Attach", exact: true }).click();
+    await expect
+      .poll(() => dialog.getByRole("alert").textContent())
+      .toBe("That issue isn't in a project or repository Wardby tracks.");
+    await input.fill("not a key");
+    await dialog.getByRole("button", { name: "Attach", exact: true }).click();
+    await expect.poll(() => dialog.getByRole("alert").textContent()).toMatch(/^That isn't an issue key/);
+
+    await server.db.agentIssueProject.create({
+      data: { agentId: a.id, provider: "jira", projectKey, access: "read", authorizedById: me.principalId },
+    });
+    await input.fill(`${projectKey.toLowerCase()}-9`);
+    await dialog.getByRole("button", { name: "Attach", exact: true }).click();
+    await expect.poll(() => dialog.isVisible()).toBe(false);
+    await expect.poll(() => p.locator(".w-row .w-issue").textContent()).toBe(`${projectKey}-9`);
+    expect(await server.db.workIssueLink.count({ where: { setId: s, detachedAt: null } })).toBe(1);
+    // Detach, from the same row.
+    await p.getByRole("button", { name: "Detach" }).click();
+    await p.getByRole("dialog", { name: "Detach from issue" }).getByRole("button", { name: "Detach" }).click();
+    await expect.poll(() => p.locator(".w-row .w-issue").count()).toBe(0);
+    expect(await server.db.workIssueLink.count({ where: { setId: s, detachedAt: null } })).toBe(0);
+    await p.context().close();
+  }, 90_000);
+
+  it("a review elsewhere updates the row live; the working marker appears when a run starts and clears when it ends", async () => {
+    const me = await person("Liv Live");
+    const other = await person("Ota Other");
+    const a = await agent(me.principalId, `pm-live-${run}`);
+    const r = await server.db.run.create({ data: { agentId: a.id, status: "succeeded", trigger: "manual" } });
+    const s = await set(me.principalId, a.id, "Live stories");
+    const d = await doc(me.principalId, "Live story", { agentId: a.id, setId: s, runId: r.id });
+    await grant(d, other.principalId, "comment");
+    const p = await open(me.cookie, "/d/?tab=active");
+    const row = p.locator(".w-row", { hasText: "Live stories" });
+    expect(await row.locator(".w-state").textContent()).toBe("Draft");
+    expect(await row.locator(".working").count()).toBe(0);
+    await p.locator(".live-state.live").waitFor({ timeout: 10_000 });
+
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: me.principalId },
+      reviewers: [other.principalId],
+    });
+    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("In review 0 of 1");
+
+    await server.db.run.update({ where: { id: r.id }, data: { status: "running", startedAt: new Date() } });
+    await expect
+      .poll(() => row.locator(".working").textContent(), { timeout: 10_000 })
+      .toBe(`pm-live-${run} working · 0 min`);
+    await server.db.run.update({ where: { id: r.id }, data: { status: "succeeded", finishedAt: new Date() } });
+    await expect.poll(() => row.locator(".working").count(), { timeout: 10_000 }).toBe(0);
+    await p.context().close();
+  }, 90_000);
+
+  it("Recently opened lists a document after it was opened", async () => {
+    const me = await person("Rex Recent");
+    const d = await doc(me.principalId, "Fresh notes");
+    const p = await open(me.cookie);
+    expect(await p.locator(".recent").count()).toBe(0);
+    await p.goto(`${server.origin}/d/${d}`);
+    await p.locator(".editor").waitFor({ timeout: 20_000 });
+    await p.goto(`${server.origin}/d/`);
+    await p.locator(".work-page").waitFor();
+    const recent = p.locator(".recent");
+    expect(await recent.locator("h2").textContent()).toBe("Recently opened by you");
+    expect(await recent.getByRole("link", { name: /Fresh notes/ }).getAttribute("href")).toBe(`/d/${d}`);
+    await p.context().close();
+  }, 90_000);
+
+  it("at 390 px wide nothing scrolls sideways (index and project view)", async () => {
+    const me = await person("Nia Narrow");
+    const a = await agent(me.principalId, `an-agent-with-a-rather-long-name-${run}`);
+    const epic = await issue(5, "A project whose title is long enough to wrap across a phone screen");
+    const s = await set(me.principalId, a.id, "A set name that is also quite long for a phone");
+    await doc(me.principalId, "Doc", { agentId: a.id, setId: s });
+    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+    const sideways = (p: Page) =>
+      p.evaluate<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
+    const p = await open(me.cookie, "/d/?tab=active", 390);
+    expect(await sideways(p)).toBe(0);
+    await p.getByRole("tab", { name: /^Projects/ }).click();
+    await p.locator(".work-panel .strip").first().waitFor();
+    expect(await sideways(p)).toBe(0);
+    await p.goto(`${server.origin}/d/?issue=jira:${projectKey}-5`);
+    await p.locator(".project-view").waitFor();
+    expect(await sideways(p)).toBe(0);
+    await p.context().close();
+  }, 90_000);
+});

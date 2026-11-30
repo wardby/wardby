@@ -1,0 +1,249 @@
+/**
+ * The work index page's client for /web/api/work (spec §2). Every request is same-origin with the session cookie;
+ * writes carry the bootstrap's CSRF value as `x-wardby-csrf`, as the document pages send it. A non-2xx answer throws
+ * ApiError with the server's fixed code only; the page shows fixed text per code (never server text).
+ *
+ * The shapes mirror src/core/work (rows.ts, projects.ts, strip.ts, visits.ts) as JSON: dates are ISO strings.
+ */
+import type { CoarseChild, DocState, SetState } from "../../core/work/state.js";
+import type { StageMark } from "../../core/work/strip.js";
+import { ApiError, errorMessage, type Viewer } from "./api.js";
+
+export { ApiError };
+
+export type Tab = "waiting" | "active" | "projects" | "approved";
+
+export interface WorkingView {
+  agentName: string;
+  startedAt: string;
+  status: "starting" | "working" | "failed";
+}
+
+export interface IssueView {
+  provider: string;
+  key: string;
+  title: string | null;
+  /** On index rows: the issue's id, for Detach. */
+  workItemId?: string;
+}
+
+export interface WorkRowView {
+  id: string;
+  kind: "set" | "document";
+  title: string;
+  issue: IssueView | null;
+  agentName: string | null;
+  state: SetState;
+  waitingOn: string;
+  updatedAt: string;
+  approvedAt: string | null;
+  documents: {
+    id: string;
+    title: string;
+    kind: "document" | "design";
+    state: DocState;
+    option: string | null;
+    version: number;
+    pagePath: string;
+  }[];
+  rejectedCount: number;
+  working: WorkingView | null;
+  ask: "review" | "choose" | null;
+  askedAt: string | null;
+}
+
+export interface WorkListView {
+  rows: WorkRowView[];
+  quiet?: WorkRowView[];
+  next: string | null;
+  counts: Record<Tab, number>;
+}
+
+export interface StageView {
+  label: string | null;
+  mark: StageMark;
+  sub: string;
+  here: boolean;
+  href: string | null;
+  setId: string | null;
+  working: WorkingView | null;
+}
+
+export interface ChildView {
+  key: string;
+  title: string | null;
+  coarse: CoarseChild;
+  href: string | null;
+  working: WorkingView | null;
+}
+
+export interface StripView {
+  stages: StageView[];
+  children: ChildView[];
+  done: boolean;
+  here: string | null;
+}
+
+export interface ProjectRowView {
+  id: string;
+  name: string;
+  issue: IssueView | null;
+  strip: StripView;
+  waitingOn: string;
+  updatedAt: string;
+  href: string;
+}
+
+export interface ProjectDetailView extends ProjectRowView {
+  sets: WorkRowView[];
+  children: (ChildView & { strip: StageView[] })[];
+}
+
+export interface RecentView {
+  documentId: string;
+  setId: string | null;
+  title: string;
+  kind: string;
+  issueKey: string | null;
+  visitedAt: string;
+}
+
+export interface WorkBootstrap {
+  csrf: string;
+  viewer: Viewer;
+  loginUrl: string;
+  logoutUrl: string;
+  view: { kind: "index" } | { kind: "project"; issue?: string; work?: string };
+  initial?:
+    | { tab: "waiting" | "active"; work: WorkListView | { redirect: string }; recent: { rows: RecentView[] } }
+    | { project: ProjectDetailView | null };
+}
+
+/** Reads the bootstrap the page wrote; throws when it is missing or malformed. */
+export function readWorkBootstrap(value: unknown): WorkBootstrap {
+  const b = value as Partial<WorkBootstrap> | undefined;
+  if (
+    !b ||
+    typeof b.csrf !== "string" ||
+    !b.viewer ||
+    typeof b.loginUrl !== "string" ||
+    typeof b.logoutUrl !== "string" ||
+    !b.view ||
+    (b.view.kind !== "index" && b.view.kind !== "project")
+  ) {
+    throw new Error("bootstrap_missing");
+  }
+  return b as WorkBootstrap;
+}
+
+const CODE = /^[a-z][a-z0-9_]{0,63}$/;
+const API = "/web/api/work";
+
+export class WorkApi {
+  constructor(private readonly boot: Pick<WorkBootstrap, "csrf" | "logoutUrl">) {}
+
+  private async request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = { accept: "application/json" };
+    if (method !== "GET") headers["x-wardby-csrf"] = this.boot.csrf;
+    if (body !== undefined) headers["content-type"] = "application/json";
+    let res: Response;
+    try {
+      res = await fetch(path, {
+        method,
+        headers,
+        credentials: "same-origin",
+        cache: "no-store",
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+    } catch {
+      throw new ApiError("network_error", 0);
+    }
+    if (!res.ok) {
+      const data: unknown = await res.json().catch(() => null);
+      const code = (data as { error?: unknown } | null)?.error;
+      throw new ApiError(typeof code === "string" && CODE.test(code) ? code : "internal_error", res.status);
+    }
+    return (await res.json()) as T;
+  }
+
+  list(
+    tab: Exclude<Tab, "projects">,
+    opts: { q?: string; cursor?: string } = {},
+  ): Promise<WorkListView | { redirect: string }> {
+    const p = new URLSearchParams({ tab });
+    if (opts.q) p.set("q", opts.q);
+    if (opts.cursor) p.set("cursor", opts.cursor);
+    return this.request("GET", `${API}?${p.toString()}`);
+  }
+
+  recent(): Promise<{ rows: RecentView[] }> {
+    return this.request("GET", `${API}/recent`);
+  }
+
+  projects(done: boolean, cursor?: string): Promise<{ rows: ProjectRowView[]; next: string | null }> {
+    const p = new URLSearchParams({ done: String(done) });
+    if (cursor) p.set("cursor", cursor);
+    return this.request("GET", `${API}/projects?${p.toString()}`);
+  }
+
+  project(ref: { issue: string } | { work: string }): Promise<ProjectDetailView> {
+    const p = new URLSearchParams("issue" in ref ? { issue: ref.issue } : { work: ref.work });
+    return this.request("GET", `${API}/project?${p.toString()}`);
+  }
+
+  attach(target: { setId: string } | { documentId: string }, issue: string): Promise<{ workItemId: string }> {
+    return this.request("POST", `${API}/attach`, { ...target, issue });
+  }
+
+  detach(target: { setId: string } | { documentId: string }, workItemId: string): Promise<{ ok: true }> {
+    return this.request("POST", `${API}/detach`, { ...target, workItemId });
+  }
+
+  /** Archive one document (the document API's review action), for Gone quiet's Archive. */
+  archive(documentId: string): Promise<unknown> {
+    return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, {
+      action: "archive",
+      archived: true,
+    });
+  }
+
+  logout(): Promise<unknown> {
+    return this.request("POST", this.boot.logoutUrl, {});
+  }
+}
+
+/** The work page's own error wording; every other code falls back to the document pages' fixed text. */
+const WORK_MESSAGES: Record<string, string> = {
+  issue_not_tracked: "That issue isn't in a project or repository Wardby tracks.",
+  invalid_request: "That isn't an issue key. Use a Jira key such as PROJ-123, or owner/repo#12 for GitHub.",
+  document_access_denied: "You need edit access to this work's documents to change its issue.",
+  work_not_found: "That work isn't there any more, or you can't see it.",
+  not_found: "That work isn't there any more, or you can't see it.",
+};
+
+export function workErrorMessage(err: unknown): string {
+  const code = err instanceof ApiError ? err.code : "internal_error";
+  return WORK_MESSAGES[code] ?? errorMessage(err);
+}
+
+const JIRA_KEY = /^[A-Za-z][A-Za-z0-9_]+-\d+$/;
+const GITHUB_KEY = /^[\w.-]+\/[\w.-]+#\d+$/;
+
+/**
+ * The API's `provider:key` for what a person typed: `PROJ-123` is Jira, `owner/repo#12` GitHub, and an explicit
+ * `jira:`/`github:` prefix is kept. Null when it is neither.
+ */
+export function issueRefOf(input: string): string | null {
+  const t = input.trim();
+  const m = /^(jira|github):(.+)$/i.exec(t);
+  const raw = m ? m[2].trim() : t;
+  if (m) {
+    const provider = m[1].toLowerCase();
+    if (provider === "jira" && JIRA_KEY.test(raw)) return `jira:${raw.toUpperCase()}`;
+    if (provider === "github" && GITHUB_KEY.test(raw)) return `github:${raw.toLowerCase()}`;
+    return null;
+  }
+  if (GITHUB_KEY.test(raw)) return `github:${raw.toLowerCase()}`;
+  if (JIRA_KEY.test(raw)) return `jira:${raw.toUpperCase()}`;
+  return null;
+}

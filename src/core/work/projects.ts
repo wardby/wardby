@@ -19,7 +19,7 @@ import { workingOnItems, workingOnSets } from "./working.js";
 export interface ProjectRow {
   id: string;
   name: string;
-  issue: WorkRow["issue"];
+  issue: { provider: string; key: string; title: string | null } | null;
   strip: ReturnType<typeof buildStrip>;
   waitingOn: string;
   updatedAt: Date;

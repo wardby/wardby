@@ -18,7 +18,8 @@ export interface WorkRow {
   id: string;
   kind: "set" | "document";
   title: string;
-  issue: { provider: string; key: string; title: string | null } | null;
+  /** The row's set-level (or, for a document row, document-level) issue; `workItemId` is what Detach names. */
+  issue: { workItemId: string; provider: string; key: string; title: string | null } | null;
   agentName: string | null;
   state: SetState;
   waitingOn: string;
@@ -372,7 +373,9 @@ export async function loadWork(
       id: setId ?? first.id,
       kind: setId ? "set" : "document",
       title: set ? setLabel({ name: set.name, planNumber: set.planSet?.number ?? null }, first.title) : first.title,
-      issue: issue ? { provider: issue.provider, key: issue.key, title: issue.title } : null,
+      issue: issue
+        ? { workItemId: issue.workItemId, provider: issue.provider, key: issue.key, title: issue.title }
+        : null,
       agentName: set ? set.agent.name : (agentNameOf.get(first.id) ?? null),
       state,
       waitingOn,

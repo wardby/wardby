@@ -21,6 +21,8 @@ import { createDocumentStreams, type DocumentStreams } from "./events.js";
 import { createLiveServer } from "./live/server.js";
 import type { WebDeps } from "./routes.js";
 import { createWebSession } from "./session.js";
+import { createViewerEventBus, type ViewerEventBus } from "../viewer/event-bus.js";
+import { createWorkStreams } from "./work-events.js";
 
 export const TEST_CIPHER = {
   keyId: () => "test",
@@ -128,6 +130,8 @@ export interface TestWebServer {
   }): Promise<TestDesign>;
   /** A web session for another member with no grant (tests that need an outsider). */
   memberCookie(): Promise<BrowserCookie>;
+  /** A new member (removed on close) and a web session for them. */
+  member(name: string): Promise<{ principalId: string; cookie: BrowserCookie }>;
 }
 
 const allowAll: RateLimiter = { check: async () => {} };
@@ -146,6 +150,8 @@ export async function startTestWebServer(opts: {
   exports?: "fake" | null;
   /** Live co-editing on (documents are edited together); off, pages save versions the usual way. */
   live?: boolean;
+  /** The work index's live stream (/web/api/work/events), following document and run events. */
+  work?: boolean;
   extra?: Partial<WebDeps>;
 }): Promise<TestWebServer> {
   const db = createPrismaClient();
@@ -153,6 +159,9 @@ export async function startTestWebServer(opts: {
   const principals: string[] = [];
   const bus: DocumentEventBus = createDocumentEventBus({ connectionString: process.env.DATABASE_URL! });
   const events: DocumentStreams = createDocumentStreams({ bus });
+  const runs: ViewerEventBus | undefined = opts.work
+    ? createViewerEventBus({ connectionString: process.env.DATABASE_URL! })
+    : undefined;
   const exportDeps: ExportDeps | undefined =
     opts.exports === undefined
       ? undefined
@@ -166,6 +175,7 @@ export async function startTestWebServer(opts: {
       cipher: TEST_CIPHER,
       assetsRoot: opts.assetsRoot,
       events,
+      ...(runs ? { workEvents: createWorkStreams({ documents: events, runs }) } : {}),
       ...(exportDeps ? { exports: exportDeps } : {}),
       ...opts.extra,
     },
@@ -237,10 +247,15 @@ export async function startTestWebServer(opts: {
     async memberCookie() {
       return cookieFor(await principal("Otto Outsider"));
     },
+    async member(name) {
+      const principalId = await principal(name);
+      return { principalId, cookie: await cookieFor(principalId) };
+    },
     async close() {
       events.closeStreams();
       await handle.close();
       await bus.close();
+      await runs?.close();
       await db.webSession.deleteMany({ where: { principalId: { in: principals } } });
       await db.document.deleteMany({ where: { ownerId: { in: principals } } });
       await db.principal.deleteMany({ where: { id: { in: principals } } });

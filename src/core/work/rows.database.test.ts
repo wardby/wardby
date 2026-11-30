@@ -227,7 +227,12 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     await db.workIssueLink.create({ data: { workItemId: item.id, setId, source: "person" } });
     const res = await list(ownerId, { tab: "active", issue: { provider: "jira", key: `${project}-1` } });
     expect(res.rows.map((r) => r.id)).toEqual([setId]);
-    expect(res.rows[0].issue).toEqual({ provider: "jira", key: `${project}-1`, title: "Lead-to-cash" });
+    expect(res.rows[0].issue).toEqual({
+      workItemId: item.id,
+      provider: "jira",
+      key: `${project}-1`,
+      title: "Lead-to-cash",
+    });
   });
 
   it("search matches the keys and titles of a row's set-level and document-level issues", async () => {
