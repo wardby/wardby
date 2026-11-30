@@ -10,9 +10,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../core/db.js";
+import { documentSecretValues } from "../core/documents/redact.js";
 import { createDocument } from "../core/documents/service.js";
 import { createShareLink, registerGuest } from "../core/documents/share-links.js";
 import { attachSecret, createSecret } from "../core/secrets.js";
+import { redactExactSecretValues } from "../core/secret-spans.js";
 import type { HttpServerHandle } from "../mcp/transport/streamable-http.js";
 import { isSafeReturnTo } from "./return-to.js";
 import { createWebSession } from "./session.js";
@@ -359,6 +361,76 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
           expect(await res.text()).not.toContain(SECRET);
         }
         expect(await (await call("/d/", { jar })).text()).not.toContain(SECRET);
+      }
+    });
+
+    it("never carries a secret value on a document's crumbs and working marker, or an issue view's block and child rows", async () => {
+      // As the writer tools store them: a set name and a document title are redacted of the agent's values when written.
+      const values = await documentSecretValues(db, cipher, agentId);
+      const epicSet = (
+        await db.documentSet.create({
+          data: { agentId, ownerId: owner, name: redactExactSecretValues(`Epic set ${SECRET}`, values) },
+        })
+      ).id;
+      const childSet = (
+        await db.documentSet.create({
+          data: { agentId, ownerId: owner, name: redactExactSecretValues(`Child set ${SECRET}`, values) },
+        })
+      ).id;
+      const run = await db.run.create({ data: { agentId, status: "running", trigger: "manual" } });
+      const epicDoc = (
+        await createDocument(db, cipher, {
+          ownerId: owner,
+          title: `Epic doc ${SECRET}`,
+          markdown: "# E\n",
+          agentId,
+          setId: epicSet,
+          runId: run.id,
+        })
+      ).id;
+      const childDoc = (
+        await createDocument(db, cipher, {
+          ownerId: owner,
+          title: `Child doc ${SECRET}`,
+          markdown: "# C\n",
+          agentId,
+          setId: childSet,
+          runId: run.id,
+        })
+      ).id;
+      await grant(epicDoc, member, "read");
+      await grant(childDoc, member, "read");
+      const epic = await db.workItem.create({ data: { provider: "jira", key: `${project}-30`, scopeKey: project } });
+      const child = await db.workItem.create({
+        data: { provider: "jira", key: `${project}-31`, scopeKey: project, parentKey: `${project}-30` },
+      });
+      await db.workIssueLink.create({ data: { workItemId: epic.id, setId: epicSet, source: "run" } });
+      await db.workIssueLink.create({ data: { workItemId: child.id, setId: childSet, source: "run" } });
+      await db.issueDocumentsBlock.create({
+        data: { workItemId: epic.id, agentId, lastError: "tracker_api_error 503", lastWrittenAt: new Date() },
+      });
+      for (const principalId of [owner, member]) {
+        const { jar } = await session(principalId);
+        for (const path of [
+          `/d/api/${epicDoc}`,
+          `/d/api/${childDoc}`,
+          `/web/api/work/project?issue=${encodeURIComponent(`jira:${project}-30`)}`,
+          `/web/api/work/project?issue=${encodeURIComponent(`jira:${project}-31`)}`,
+        ]) {
+          const res = await call(path, { jar });
+          expect(res.status).toBe(200);
+          const text = await res.text();
+          expect(text).not.toContain(SECRET);
+          // The paths do read these rows (so the sweep covers them).
+          if (path.includes("-30")) {
+            expect(text).toContain("Epic set");
+            expect(text).toContain(`${project}-31`);
+            expect(text).toContain('"block"');
+          }
+        }
+        const crumbs = (await (await call(`/d/api/${childDoc}`, { jar })).json()) as { crumbs: { label: string }[] };
+        expect(crumbs.crumbs.map((c) => c.label)).toEqual(expect.arrayContaining([`${project}-31`]));
+        expect(crumbs.crumbs[crumbs.crumbs.length - 1].label).toContain("Child doc");
       }
     });
   });
