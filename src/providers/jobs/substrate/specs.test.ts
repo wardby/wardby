@@ -63,8 +63,8 @@ const POSTGRES_16_SUBSTRATE_IMAGE = POSTGRES_16_SERVICE.substrateImage!;
 
 describe("substrate spec builders", () => {
   it("pins the agent, tool and Codex template names (with the bridge command)", () => {
-    expect(agentTemplate(fakeClaudeSpec(), CONFIG).name).toBe("wardby-agent-e531f66094b4abb3");
-    expect(toolTemplate(fakeClaudeSpec(), CONFIG).name).toBe("wardby-tool-4e75abf2e2df9092");
+    expect(agentTemplate(fakeClaudeSpec(), CONFIG).name).toBe("wardby-agent-790d0cbeb3869d7c");
+    expect(toolTemplate(fakeClaudeSpec(), CONFIG).name).toBe("wardby-tool-e79f644dd9bdf5c8");
     expect(codexTemplate(fakeCodexSpec(), CONFIG).name).toBe("wardby-codex-43f51d8682886d7b");
   });
 
@@ -480,9 +480,14 @@ describe("substrate spec builders", () => {
     const a = agentTemplate(fakeClaudeSpec(), CONFIG);
     expect(a.name).toBe(agentTemplate(fakeClaudeSpec(), CONFIG).name);
     expect(a.name).not.toBe(toolTemplate(fakeClaudeSpec(), CONFIG).name);
+    // A bigger run grows its tool runner; the agent's share stops at 0.5 CPU and 1 GiB, so it shares.
     const bigger = fakeClaudeSpec();
     bigger.limits.memoryMb = 4096;
-    expect(agentTemplate(bigger, CONFIG).name).not.toBe(a.name);
+    expect(toolTemplate(bigger, CONFIG).name).not.toBe(toolTemplate(fakeClaudeSpec(), CONFIG).name);
+    expect(agentTemplate(bigger, CONFIG).name).toBe(a.name);
+    const smaller = fakeClaudeSpec();
+    smaller.limits.cpus = 0.6;
+    expect(agentTemplate(smaller, CONFIG).name).not.toBe(a.name);
   });
 
   it("names the template by everything in it, not only image and size", () => {
@@ -522,7 +527,7 @@ describe("substrate spec builders", () => {
     expect(t.workerSelector).toEqual({ pool: "x" });
     expect(t.snapshotFidelity).toBe("MEMORY");
     // tool share: 0.25 cpu, floor(1536/3)=512 MB
-    expect(t.cpuMillicores).toBe(1750);
+    expect(t.cpuMillicores).toBe(500);
     expect(t.memoryBytes).toBe(1024 * 2 ** 20);
     expect(t.containers).toEqual([
       {
@@ -546,7 +551,7 @@ describe("substrate spec builders", () => {
   it("builds the tool template", () => {
     const spec = fakeClaudeSpec();
     const t = toolTemplate(spec, CONFIG);
-    expect(t.cpuMillicores).toBe(250);
+    expect(t.cpuMillicores).toBe(1500);
     expect(t.memoryBytes).toBe(512 * 2 ** 20);
     expect(t.containers[0]?.name).toBe("tool");
     expect(t.containers[0]?.image).toBe(spec.toolImage);

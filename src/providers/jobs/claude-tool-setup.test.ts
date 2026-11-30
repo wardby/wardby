@@ -170,6 +170,26 @@ describe("claudeToolSetup", () => {
     }
   });
 
+  it("points npm's clients at the registry over TLS only for a registryTls run, PyPI and the proxy URL staying http", () => {
+    const caCert = "-----BEGIN CERTIFICATE-----\nZmFrZQ==\n-----END CERTIFICATE-----\n";
+    const tls = parseToolSetup(
+      claudeToolSetup({ ...spec, tunnelPort: 8789, tunnelCaCert: caCert, registryTls: true }, CAPABILITY),
+    );
+    expect(tls.env).toMatchObject({
+      npm_config_registry: "https://wardby-proxy:8787/registry/npm/",
+      pnpm_config_registry: "https://wardby-proxy:8787/registry/npm/",
+      COREPACK_NPM_REGISTRY: "https://wardby-proxy:8787/registry/npm",
+      WARDBY_NPM_PLAN_REGISTRY: "https://wardby-proxy:8787/registry/npm/",
+      NODE_EXTRA_CA_CERTS: "/workspace/.cache/tunnel/ca.crt",
+    });
+    expect(tls.env).not.toHaveProperty("YARN_UNSAFE_HTTP_WHITELIST");
+    expect(tls.env.PIP_INDEX_URL ?? "").not.toMatch(/^https:\/\/wardby-proxy/);
+    const npmrc = tls.files.find((file) => file.path.endsWith("/npm/npmrc"));
+    expect(npmrc?.content).toMatch(/^\/\/wardby-proxy:8787\/registry\/npm\/:_authToken=/);
+    const plain = parseToolSetup(claudeToolSetup({ ...spec, tunnelPort: 8789, tunnelCaCert: caCert }, CAPABILITY));
+    expect(plain.env.npm_config_registry).toBe("http://wardby-proxy:8787/registry/npm/");
+  });
+
   it("adds each service's test variables", () => {
     const setup = JSON.parse(claudeToolSetup({ ...spec, services: [POSTGRES] }, CAPABILITY));
     expect(setup.env).toMatchObject(POSTGRES.testEnv);

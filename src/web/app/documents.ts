@@ -24,6 +24,7 @@ import {
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
 import { pdfExportButton } from "./exports-menu.js";
+import { shareButton } from "./share-ui.js";
 import { EditsTray } from "./edits-ui.js";
 import { caretColor, joinLive, type Coedit } from "./coedit.js";
 import { createEditor } from "./editor.js";
@@ -37,10 +38,11 @@ import {
   versionAction,
 } from "./live.js";
 import { isReopenCopy } from "./review-model.js";
-import { planLinkTargets } from "./extensions.js";
+import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
 import {
   planBarHost,
   planDocumentsOf,
+  planKindOf,
   renderPlanBar,
   requestedTab,
   setPlanBarChooser,
@@ -119,12 +121,19 @@ function mount(
     { type: "button", hidden: payload.document.canRender !== true, data: { action: "export-pdf" } },
     "Export PDF",
   );
+  // Share: a member with write access copies a comment link in one click (share-ui.ts).
+  const share = shareButton(api);
+  const canShare = () => viewer.kind === "member" && atLeast(viewer.access, "write");
+  share.setAllowed(canShare());
   const exportNote = h("span", { class: "export-note", role: "status" });
   pdfExportButton(exportPdfBtn, exportNote, api);
   const who = h("span", { class: "who-am-i" });
   const account = h("span", { class: "account" });
   const reviewBanner = h("div", { class: "review-banner", role: "status" });
   const banner = h("div", { class: "banner", hidden: true, role: "note" });
+  // Why a locked document can't be edited, and Reopen for review or Unarchive when the viewer may (review-ui.ts).
+  const lockBanner = h("div", { class: "banner lock-banner", hidden: true, role: "note" });
+  let agentName = payload.document.agentName ?? null;
   const lossyNotice = h("div", { class: "banner", hidden: true, role: "note" }, LOSSY_NOTICE);
   const planBar = planBarHost();
   // "Pick an option…" posts the choice to the chosen option (a guest's partial bar never offers it).
@@ -210,13 +219,14 @@ function mount(
         ),
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
-        h("div", { class: "group page-actions" }, exportPdfBtn, commentBtn),
+        h("div", { class: "group page-actions" }, exportPdfBtn, share.el, commentBtn),
         exportNote,
         saveState,
         liveNote,
         who,
         account,
       ),
+      lockBanner,
       banner,
       changedBanner,
       lossyNotice,
@@ -229,12 +239,14 @@ function mount(
   document.body.append(bubble);
 
   // ---- the plan bar, and the plan's links (a plan document only) ----
-  let planTargets = planLinkTargets(payload.planLinks);
+  // A plan's relative links, and links to the set's inputs (opened with the set, link-open.ts).
+  let planTargets = mergeLinkTargets(planLinkTargets(payload.planLinks), inputLinkTargets(payload.planSet));
   const renderPlan = (p: DocumentPayload) => {
     renderPlanBar(planBar, p.planSet);
-    planTargets = planLinkTargets(p.planLinks);
+    planTargets = mergeLinkTargets(planLinkTargets(p.planLinks), inputLinkTargets(p.planSet));
     clear(planWarnings);
-    const unresolved = p.planSet ? (p.planLinks?.unresolved ?? []) : [];
+    // An option set has no links (api.ts), so never a plan's warning.
+    const unresolved = p.planSet && p.planSet.kind !== "options" ? (p.planLinks?.unresolved ?? []) : [];
     planWarnings.hidden = unresolved.length === 0;
     if (p.planSet && unresolved.length > 0)
       append(
@@ -309,6 +321,7 @@ function mount(
 
   // ---- who is viewing ----
   const renderViewer = () => {
+    share.setAllowed(canShare());
     clear(who);
     clear(account);
     if (viewer.kind === "member") who.append(`Signed in as ${viewer.name ?? "member"}`);
@@ -524,7 +537,8 @@ function mount(
   const restingSaveText = () => {
     if (locked) {
       // Edits from before the lock wait, unsaved, for a reopen.
-      const word = lockState === "archived" ? "Read only: archived" : "Read only: approved";
+      // The lock's own state (approved, rejected or archived), as the design page says it.
+      const word = `Read only: ${lockState}`;
       return dirty ? `${word} · unsaved changes` : word;
     }
     if (editable && !lossyLocked && coedit) return "Live";
@@ -565,6 +579,8 @@ function mount(
     surface.reset();
     comments.apply(next);
     review.apply(next.review);
+    // The viewer sees this version now: verdicts are on it.
+    review.showing(baseNumber);
   };
 
   /** Refetches the document and threads; a newer version loads in place unless there are unsaved edits. */
@@ -577,6 +593,7 @@ function mount(
     }
     // The plan bar follows every refetch, also while a newer version waits for unsaved edits.
     renderPlan(next);
+    agentName = next.document.agentName ?? null;
     const act = versionAction({
       shown: baseNumber,
       latest: next.version.number,
@@ -603,6 +620,8 @@ function mount(
     }
     comments.apply(next);
     review.apply(next.review);
+    // Live, the editor shows the new version: it counts as read (a banner or deferred load keeps the Review vN gate).
+    if (act === "load") review.showing(baseNumber);
     // A refused save whose refetch finds it open again (reopened since): the edits wait for the next edit.
     if (refusedLocked) {
       refusedLocked = false;
@@ -625,6 +644,7 @@ function mount(
       api,
       banner: reviewBanner,
       planDocuments: () => planDocumentsOf(planBar),
+      planKind: () => planKindOf(planBar),
       panel: reviewPanel,
       showReviewTab: () => showTray("review"),
       showChanges: (from, to) => {
@@ -633,6 +653,8 @@ function mount(
       },
       loadLatest: () => refresh(),
       onLock: applyLock,
+      lockBanner,
+      agentName: () => agentName,
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
     },
     payload.review,

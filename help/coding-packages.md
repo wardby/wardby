@@ -3,7 +3,7 @@ id: coding-packages
 title: Approve packages for coding agents
 summary: Let coding workers install vetted npm (also with pnpm or yarn) and PyPI dependencies through Wardby's registry proxy.
 audience: operator
-tags: [coding-agents, packages, npm, pnpm, yarn, pypi, uv, poetry, supply-chain, refusals, lockfile, extras, pip-extras]
+tags: [coding-agents, packages, npm, pnpm, yarn, ERR_PNPM_FETCH_401, pypi, uv, poetry, supply-chain, refusals, lockfile, extras, pip-extras, malware, security placeholder, 0.0.1-security, acceptedAdvisories]
 appliesTo: >=0.2.1
 ---
 
@@ -54,7 +54,7 @@ should stop on all of them except `wardby_graph_incomplete`; the owner fixes
 them by allowlisting the package directly (`update_agent`,
 `codingProfile.packageAllowlist`). Each code has an article under `errors/` (for example `errors/package-not-allowed-pending`), available from release 0.7.0.
 
-- `wardby_package_not_allowed`: not on the allowlist and not declared by a package already resolved in the run, or only reachable through a refused package.
+- `wardby_package_not_allowed`: not on the allowlist and not declared by a package already resolved in the run, or only reachable through a refused package. In the second case the refusal names that package (`unreachable: its parent storybook@9.1.20 was refused (withheld by advisory GHSA-…)`): fix the parent's refusal, not the allowlist.
 - `wardby_package_not_allowed_pending`: the dependency walk stopped before reaching it; retrying rarely helps.
 - `wardby_graph_limit`: the dependency graph is over `REGISTRY_MAX_GRAPH_PACKAGES`.
 - `wardby_graph_incomplete`: still being checked; retry shortly.
@@ -92,6 +92,19 @@ exact versions, so `pnpm install --frozen-lockfile`, `yarn install
   scripts (such as `fsevents`); allowlist `node-gyp` when the lockfile has it.
 - Install scripts stay off for every client, and lockfiles a run commits
   name only public registry URLs.
+- pnpm 11 and later ignore npm's `npm_config_*` settings, so the worker also
+  sets pnpm's own `pnpm_config_*` names: a plain `pnpm install` uses the
+  registry proxy and keeps its store in the workspace, with no `--registry`
+  or `--store-dir` flags. On an older Wardby, pnpm 11 tried the public
+  registry directly, failed, and stored into the small home folder.
+- pnpm 11.29 and later send the registry token with a tarball download only
+  over HTTPS. Over the proxy's plain HTTP registry every download fails with
+  `ERR_PNPM_FETCH_401` ("no authorization header was set"), while metadata
+  and `--lockfile-only` installs still work. The proxy serves the registry over
+  TLS when the tunnel's interception CA names `wardby-proxy`. At start-up the
+  proxy logs `intercept.registry_tls_on` or `_off`, and the control plane logs
+  `coding.registry_tls_on`, or `coding.registry_tls_off` with a reason; see
+  [The package registry over TLS](../docs/coding-proxy-tunnel.md#the-package-registry-over-tls).
 
 See [pnpm and yarn](../docs/coding-packages.md#pnpm-and-yarn) for each
 client's settings and the plan's rules.
@@ -147,7 +160,8 @@ work with either: `pip install -r requirements.txt`, `uv pip install …`.
 pip and uv don't print why the registry refused a package (pip says
 `from versions: none`, uv `403 Forbidden`). The agent is told to run
 `wardby-packages`, which lists the run's recent refusals with their codes
-and hints; a Claude Code agent also gets those lines after any failed
+and hints (a lockfile plan's own reason leads the hint: the advisory ids, or
+the refused package an entry is unreachable through); a Claude Code agent also gets those lines after any failed
 command. The registry also records packages it hides from the index: one
 with only source distributions (`wardby_file_not_allowed`), or whose every
 wheel is too new (`wardby_version_filtered`). The installer may only have
@@ -188,12 +202,16 @@ with `create_agent` or `update_agent` (needs `packages:approve` or
   (omitting `minReleaseAgeDays` resets it to the default 3). To remove a
   waiver, re-send the whole object without that id.
 
-- Up to 32 unique ids (`GHSA-…`, `CVE-…`, `PYSEC-…`), matched case-sensitively
+- Up to 32 unique ids (`GHSA-…`, `CVE-…`, `PYSEC-…`, `MAL-…`), matched case-sensitively
   against an advisory's id and its aliases.
 - A version is served only when every blocking advisory is accepted; the
   refusal names the ones still blocking.
-- Malware is never waivable: `MAL-…` ids are rejected, and malware advisories
-  stay blocked even if listed.
+- Malware is waivable only on npm's empty security placeholder: a listed
+  `MAL-…` id (or an id of a malware advisory) serves only a version Wardby
+  confirms is npm's holding package (`0.0.1-security`, published by npm staff
+  from npm's security-holder repository, with no dependencies, install scripts,
+  binaries or native build). Every other malware match stays blocked even if
+  listed. See [npm security placeholders](../docs/coding-packages.md#npm-security-placeholders).
 - Waivers show as `acceptedAdvisories` per package in `get_run_packages` and in an
   **Accepted advisories** section of the pull request. The policy is fixed
   when a run starts.

@@ -3,7 +3,7 @@ id: troubleshooting/coding-workers
 title: Troubleshoot coding workers
 summary: Investigate coding-worker setup, isolation preflight, and safe failure handling.
 audience: operator
-tags: [coding-agents, get_run, request, requestUnavailable, quota, coding_queue_timeout, docker, kubernetes, isolation, services, debug-trace, debugTraceMinutes, debugTraceMaxMb, maxOutputTokens, output-tokens, claude-code, codex, memory, CODING_MEMORY_MB, CODING_CPUS, out-of-memory, command-timeout, timeout_ms, exit-code-124, CODING_BASH_DEFAULT_TIMEOUT_MS, CODING_BASH_MAX_TIMEOUT_MS, package-registry, coding-proxy, wardby_package_limit, wardby_plan_in_progress, wardby_package_not_allowed, proxy-restart]
+tags: [coding-agents, command_too_large, run_command, get_run, request, requestUnavailable, quota, coding_queue_timeout, docker, kubernetes, isolation, services, debug-trace, debugTraceMinutes, debugTraceMaxMb, maxOutputTokens, output-tokens, claude-code, codex, memory, CODING_MEMORY_MB, CODING_CPUS, out-of-memory, command-timeout, timeout_ms, exit-code-124, CODING_BASH_DEFAULT_TIMEOUT_MS, CODING_BASH_MAX_TIMEOUT_MS, package-registry, coding-proxy, wardby_package_limit, wardby_plan_in_progress, wardby_package_not_allowed, proxy-restart]
 appliesTo: >=0.2.1
 ---
 
@@ -94,7 +94,9 @@ A run that fails with `coding_failure_executor` while it runs a linter, a type
 check or a test suite has often run out of memory. Each coding pod gets
 `CODING_MEMORY_MB` (2048 MiB by default) and `CODING_CPUS` (1 by default). In a
 Codex run the agent and its commands share that pod. In a Claude Code run the
-commands run in a tool-runner container limited to at most 512 MiB and 0.25 CPU.
+commands run in a tool-runner container that gets all of the run's CPU and
+memory except the agent's share (at most 0.5 CPU and 1024 MiB), so raising
+`CODING_MEMORY_MB` and `CODING_CPUS` gives the commands the room.
 
 1. Turn on a debug trace (below) and run it again. A Node.js crash shows as
    `Aborted` with exit code 134 in a command's output.
@@ -126,6 +128,15 @@ milliseconds, 1000 to 7200000) on the control plane, and the agent's
 `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS`. Codex runs don't use them.
 A tool runner image older than Wardby 0.9.5 still stops every command after 2
 minutes; see [Coding worker isolation](../../docs/coding-worker-isolation.md#control-plane-configuration).
+
+## Claude Code commands over 16 KiB
+
+One Claude Code command may be at most 16 KiB. Claude Code often writes a file
+with a single shell command, so a large file can go over. The tool runner then
+runs nothing and answers `command_too_large` with how to write the file in
+parts, and the run goes on. A run on an older Wardby version failed instead
+with `coding_proxy_refused`; upgrade the control plane and the coding proxy
+for the run to go on, and the tool runner image for the clearer message.
 
 ## See what a run was asked to do
 

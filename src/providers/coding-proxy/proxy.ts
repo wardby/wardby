@@ -115,7 +115,12 @@ const TASK_STOP_TOOL = "TaskStop";
 export const SKILL_TOOL = "Skill";
 /** The thinking.display values Claude Code's workflow sub-agents send (#582). */
 const WORKFLOW_THINKING_DISPLAY = new Set(["omitted", "summarized"]);
-const MAX_COMMAND_BYTES = 16 * 1024;
+/**
+ * The largest run_command call accepted in a request's history: the request's own bound. The tool
+ * runner refuses to run a command over its 16 KiB limit and tells the model to write in parts; the
+ * call it refused stays in every later request, so refusing it here would end the run.
+ */
+const MAX_HISTORY_COMMAND_BYTES = PROXY_MAX_BODY_BYTES;
 /**
  * The longest run_command timeout any Claude tool runner can offer the model (its
  * MAX_COMMAND_TIMEOUT_MS, src/claude-tool-runner/command.mjs; the proxy tests keep the two equal).
@@ -790,7 +795,7 @@ function validateCommandInput(value: unknown): void {
   if (
     typeof input.command !== "string" ||
     input.command.length < 1 ||
-    Buffer.byteLength(input.command) > MAX_COMMAND_BYTES
+    Buffer.byteLength(input.command) > MAX_HISTORY_COMMAND_BYTES
   ) {
     throw new CodingProxyError(400, "unsupported_anthropic_feature");
   }

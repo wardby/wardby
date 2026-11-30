@@ -84,6 +84,10 @@ export interface VersionInfo {
    *  when omitted, each name counts as `"*"`. */
   dependencySpecs?: readonly DependencySpec[];
   files: readonly FileRef[];
+  /** Set by an adapter that verified this version is the public registry's
+   *  own empty security placeholder (npm's `0.0.1-security` holding package):
+   *  the only version an accepted malware advisory (MAL-…) may waive. */
+  securityPlaceholder?: true;
 }
 
 export interface PackageMetadata {

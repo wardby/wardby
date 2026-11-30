@@ -39,6 +39,11 @@ describe("registryWorkerSetup", () => {
         npm_config_audit: "false",
         npm_config_fund: "false",
         npm_config_update_notifier: "false",
+        // Added since the pin: pnpm 11's own names for the same settings.
+        pnpm_config_registry: `${proxy}/registry/npm/`,
+        pnpm_config_ignore_scripts: "true",
+        pnpm_config_store_dir: "/workspace/.cache/npm/pnpm-store",
+        pnpm_config_cache_dir: "/workspace/.cache/npm/pnpm-cache",
         YARN_IGNORE_SCRIPTS: "true",
         YARN_NPM_REGISTRY_SERVER: `${proxy}/registry/npm`,
         YARN_NPM_AUTH_TOKEN: token,

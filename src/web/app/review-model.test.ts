@@ -4,6 +4,7 @@ import {
   bannerText,
   isReopenCopy,
   myCurrentVerdict,
+  myVerdictVersion,
   newerNote,
   pendingLines,
   raceNote,
@@ -13,11 +14,16 @@ import {
   EVENT_LABEL,
   isLockedState,
   STATE_LABEL,
+  alternativeSets,
+  approveAloneNote,
+  choiceResult,
   chooseCandidates,
   optionFamily,
   optionSets,
   optionSetWords,
   planAlternatives,
+  ASK_TO_REOPEN,
+  lockBannerText,
 } from "./review-model.js";
 
 const rv = (over: Partial<ReviewerPayload>): ReviewerPayload => ({
@@ -38,6 +44,7 @@ const review = (over: Partial<ReviewPayload>): ReviewPayload => ({
   reviewers: [],
   finalApprover: null,
   forced: null,
+  routing: { router: null, jobs: [] },
   events: [],
   can: { submit: false, review: false, force: false, reopen: false, archive: false, unarchive: false },
   ...over,
@@ -106,8 +113,7 @@ describe("review model", () => {
     expect(raceNote("request_changes", 5)).toBe(
       "v5 was published just before your request for changes, so it wasn't recorded. Here's what changed.",
     );
-    expect(verdictLabels(5, false)).toEqual({ approve: "Approve", changes: "Request changes" });
-    expect(verdictLabels(5, true)).toEqual({ approve: "Approve v5", changes: "Request changes on v5" });
+    expect(verdictLabels(5)).toEqual({ approve: "Approve v5", changes: "Request changes on v5" });
   });
 
   it("lists who a force would override", () => {
@@ -134,21 +140,34 @@ describe("review model", () => {
     ).toBe("none");
   });
 
+  it("finds the version of the viewer's last verdict, counting or not", () => {
+    expect(
+      myVerdictVersion(review({ reviewers: [rv({ me: true, verdict: "changes_requested", versionNumber: 2 })] })),
+    ).toBe(2);
+    expect(myVerdictVersion(review({ reviewers: [rv({ me: true })] }))).toBeNull();
+    expect(myVerdictVersion(review({ reviewers: [rv({ verdict: "approved", versionNumber: 3 })] }))).toBeNull();
+  });
+
   describe("verdict controls for every state and verdict", () => {
-    const none = { review: null, status: null, approve: null, changes: null };
+    const none = { review: null, status: null, approve: null, changes: null, since: null };
     const at = (state: ReviewPayload["state"], mine: "none" | "approved" | "changes_requested", raced = false) =>
       verdictControls({ state, mine, read: 4, current: 4, raced });
 
     it("in review and changes requested", () => {
       for (const state of ["in_review", "changes_requested"] as const) {
-        expect(at(state, "none")).toEqual({ ...none, approve: "Approve", changes: "Request changes" });
-        expect(at(state, "approved")).toEqual({ ...none, status: "You approved v4", changes: "Request changes" });
+        // The buttons name the version they judge.
+        expect(at(state, "none")).toEqual({ ...none, approve: "Approve v4", changes: "Request changes on v4" });
+        expect(at(state, "approved")).toEqual({
+          ...none,
+          status: "You approved v4",
+          changes: "Request changes on v4",
+        });
         expect(at(state, "changes_requested")).toEqual({
           ...none,
           status: "You requested changes on v4",
-          approve: "Approve",
+          approve: "Approve v4",
         });
-        // A lost race names the version on the buttons.
+        // A lost race (the read version moved to the current one) names it too.
         expect(at(state, "none", true)).toEqual({ ...none, approve: "Approve v4", changes: "Request changes on v4" });
         expect(at(state, "approved", true)).toEqual({
           ...none,
@@ -187,6 +206,39 @@ describe("review model", () => {
       for (const state of ["draft", "archived"] as const) {
         for (const mine of ["none", "approved", "changes_requested"] as const) expect(at(state, mine)).toEqual(none);
       }
+    });
+
+    it("a verdict on an older version: Show changes since vM beside the verdicts, none for this version", () => {
+      const with_ = (earlier: number | null, mine: "none" | "changes_requested" = "none") =>
+        verdictControls({ state: "changes_requested", mine, read: 4, current: 4, raced: false, earlier });
+      expect(with_(1)).toEqual({
+        ...none,
+        approve: "Approve v4",
+        changes: "Request changes on v4",
+        since: "Show changes since v1",
+      });
+      expect(with_(null)).toEqual({ ...none, approve: "Approve v4", changes: "Request changes on v4" });
+      expect(with_(4, "changes_requested")).toEqual({
+        ...none,
+        status: "You requested changes on v4",
+        approve: "Approve v4",
+      });
+      // Behind the Review vN gate: nothing but it.
+      expect(
+        verdictControls({ state: "in_review", mine: "none", read: 3, current: 4, raced: false, earlier: 1 }),
+      ).toEqual({ ...none, review: "Review v4" });
+      // A final approval offers nothing.
+      expect(
+        verdictControls({
+          state: "approved",
+          mine: "none",
+          read: 4,
+          current: 4,
+          raced: false,
+          forced: true,
+          earlier: 1,
+        }),
+      ).toEqual(none);
     });
 
     it("a newer version than the one read: only Review vN, whatever the state and verdict", () => {
@@ -268,5 +320,124 @@ describe("option sets", () => {
     expect(optionSetWords("option-")).toEqual({ title: "Options", noun: "option", pick: "Pick an option" });
     expect(optionSetWords("layout-")).toEqual({ title: "Layout options", noun: "layout", pick: "Pick a layout" });
     expect(optionSetWords("icon-").pick).toBe("Pick an icon");
+  });
+});
+
+describe("native sets", () => {
+  const d = (id: string, path: string, current = false, reviewState = "in_review", option: string | null = path) => ({
+    id,
+    title: `Title ${path}`,
+    path,
+    reviewState,
+    removed: false,
+    current,
+    ...(option === null ? {} : { option }),
+  });
+
+  it("group documents with option labels by family; labels without one are one group; the rest are no one's alternatives", () => {
+    const wa = { path: "wireframes-a", option: "wireframes-a" };
+    const wb = { path: "wireframes-b", option: "wireframes-b" };
+    const go = { path: "go", option: "go" };
+    const stop = { path: "stop", option: "stop" };
+    const epic = { path: "Epic" };
+    expect(alternativeSets([epic, wa, go, wb, stop], "options")).toEqual([
+      { family: "wireframes-", docs: [wa, wb] },
+      { family: "option-", docs: [go, stop] },
+    ]);
+    // One alternative left (the others rejected) is a choice already made.
+    expect(alternativeSets([epic, wa], "options")).toEqual([]);
+    // A plan still groups by path family.
+    expect(alternativeSets([{ path: "concept-a" }, { path: "go" }])).toEqual([]);
+  });
+
+  it("tick only the chosen document's own alternatives to reject", () => {
+    const ticks = chooseCandidates(
+      [
+        d("a", "concept-a", true),
+        d("b", "concept-b"),
+        d("x", "concept-c", false, "draft"),
+        d("w", "wireframes-a"),
+        d("e", "Epic", false, "in_review", null),
+      ],
+      "options",
+    ).map((c) => [c.path, c.ticked]);
+    expect(ticks).toEqual([["concept-b", true]]);
+    // A document with no label chooses nothing.
+    expect(chooseCandidates([d("e", "Epic", true, "in_review", null), d("b", "concept-b")], "options")).toEqual([]);
+  });
+
+  it("say under Approve what else in the set is not approved yet, leaving out the current document's alternatives", () => {
+    const docs = [
+      d("e", "Epic", true, "in_review", null),
+      d("w", "Wireframes", false, "draft", null),
+      d("s", "Stories", false, "approved", null),
+      d("a", "concept-a", false, "rejected"),
+    ];
+    expect(approveAloneNote(docs, "options")).toBe(
+      "Not approved yet in this set: Title Wireframes (Draft). Approving approves only this document.",
+    );
+    expect(approveAloneNote(docs, "plan")).toBeNull();
+    const choosing = [d("a", "concept-a", true), d("b", "concept-b")];
+    expect(approveAloneNote(choosing, "options")).toBeNull();
+  });
+
+  it("say what the choice did without a plan to build", () => {
+    const base = { chosenPath: "concept-b", chosenApproved: true, rejectedPaths: ["concept-a"], waitingPaths: [] };
+    expect(choiceResult({ ...base, kind: "options" })).toBe("You chose concept-b. Rejected: concept-a.");
+    expect(choiceResult({ ...base, kind: "options", waitingPaths: ["concept-c"] })).toBe(
+      "You chose concept-b. Rejected: concept-a. Still waiting: concept-c.",
+    );
+    expect(choiceResult(base)).toBe("You chose concept-b. Rejected: concept-a. The plan is ready to build.");
+  });
+});
+
+describe("lockBannerText", () => {
+  const say = (b: ReturnType<typeof lockBannerText>) =>
+    b ? `${b.text}${b.action ? ` [${b.action.label}]${b.action.after}` : ""}` : null;
+
+  it("says nothing while the document is open", () => {
+    for (const state of ["draft", "in_review", "changes_requested"] as const)
+      expect(lockBannerText({ state, version: 2, canAct: true, agentName: "Writer" })).toBeNull();
+  });
+
+  it("an approved document: why it is locked, and Reopen for review to whoever may reopen it", () => {
+    expect(say(lockBannerText({ state: "approved", version: 5, canAct: true, agentName: "Doc writer" }))).toBe(
+      "Approved (v5). It's locked, so it can't be edited or sent to Doc writer. [Reopen for review] to make changes.",
+    );
+    expect(lockBannerText({ state: "approved", version: 5, canAct: true, agentName: null })?.text).toBe(
+      "Approved (v5). It's locked, so it can't be edited.",
+    );
+    expect(lockBannerText({ state: "approved", version: 5, canAct: true, agentName: null })?.action?.kind).toBe(
+      "reopen",
+    );
+  });
+
+  it("anyone else is told to ask, with no button and no agent", () => {
+    const b = lockBannerText({ state: "approved", version: 5, canAct: false, agentName: "Doc writer" });
+    expect(b).toEqual({
+      text: "Approved (v5) and locked. To change it, ask someone who can edit it to reopen it.",
+      action: null,
+    });
+    expect(ASK_TO_REOPEN).toBe("Approved and locked. To change it, ask someone who can edit it to reopen it.");
+  });
+
+  it("a rejected document has the same shape", () => {
+    expect(say(lockBannerText({ state: "rejected", version: 3, canAct: true, agentName: null }))).toBe(
+      "Rejected (v3). It's locked, so it can't be edited. [Reopen for review] to make changes.",
+    );
+    expect(say(lockBannerText({ state: "rejected", version: 3, canAct: false, agentName: null }))).toBe(
+      "Rejected (v3) and locked. To change it, ask someone who can edit it to reopen it.",
+    );
+  });
+
+  it("an archived document offers Unarchive, or says to ask its owner", () => {
+    const b = lockBannerText({ state: "archived", version: 4, canAct: true, agentName: "Doc writer" });
+    expect(say(b)).toBe(
+      "Archived (v4). It's locked, so it can't be edited or sent to Doc writer. [Unarchive] to make changes.",
+    );
+    expect(b?.action?.kind).toBe("unarchive");
+    expect(say(lockBannerText({ state: "archived", version: 4, canAct: false, agentName: null }))).toBe(
+      "Archived (v4) and locked. To change it, ask its owner to unarchive it.",
+    );
   });
 });

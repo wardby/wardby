@@ -236,6 +236,24 @@ describe("model catalog tools", () => {
     await client.close();
   });
 
+  it("set_model keeps a model's maxOutputTokens, and a set without it clears it", async () => {
+    const { client } = await connect(MODEL_MANAGER);
+    const listed = async () =>
+      (
+        JSON.parse(text(await client.callTool({ name: "list_models", arguments: {} }))).models as {
+          modelId: string;
+          maxOutputTokens?: number;
+        }[]
+      ).find((m) => m.modelId === "claude-new");
+    expect(
+      (await client.callTool({ name: "set_model", arguments: { ...NEW, maxOutputTokens: 64000 } })).isError,
+    ).toBeFalsy();
+    expect((await listed())?.maxOutputTokens).toBe(64000);
+    expect((await client.callTool({ name: "set_model", arguments: NEW })).isError).toBeFalsy();
+    expect((await listed())?.maxOutputTokens).toBeUndefined();
+    await client.close();
+  });
+
   it.each(["cachedInputPerMTok", "cacheWritePerMTok", "sourceUrl", "thinkingMode", "efforts"])(
     "set_model refuses an entry missing %s",
     async (field) => {
@@ -253,6 +271,8 @@ describe("model catalog tools", () => {
     ["an unknown effort", { efforts: ["turbo"] }],
     ["a negative rate", { outputPerMTok: -1 }],
     ["a non-https source", { sourceUrl: "http://example.com" }],
+    ["a zero maxOutputTokens", { maxOutputTokens: 0 }],
+    ["a fractional maxOutputTokens", { maxOutputTokens: 1.5 }],
   ])("set_model refuses %s", async (_label, over) => {
     const { client } = await connect(MODEL_MANAGER);
     expect((await client.callTool({ name: "set_model", arguments: { ...NEW, ...over } })).isError).toBe(true);

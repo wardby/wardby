@@ -4,6 +4,21 @@
  */
 
 export interface PlanSetPayload {
+  /**
+   * "options" for a native writer's option set (doc_create `set` + `option`): every open member is an
+   * alternative, each member's `path` is its option label, and the bar is titled by `name`. Absent for a plan.
+   */
+  kind?: "plan" | "options";
+  /** The option set's name (an option set only; null when it has none). */
+  name?: string | null;
+  /** The set's id, as the rail's input links carry it (`?set=`): the plan set's for a plan, else the native set's. */
+  setId?: string;
+  /**
+   * True when the page is an input of this set opened from it (`?set=`, api.ts inputContext), not a member: the
+   * rail is shown read-only, with this page marked under Inputs, and nothing in it acts on the set.
+   */
+  asInput?: boolean;
+  /** The plan's number; 0 for an option set, which the page never shows. */
   number: number;
   /** Counted documents (not removed) that are approved. */
   approved: number;
@@ -19,9 +34,24 @@ export interface PlanSetPayload {
     path: string;
     removed: boolean;
     current: boolean;
+    /** A native set member's option label: documents with labels of one family are alternatives (option-family.ts). */
+    option?: string;
     /** The current version number (what a choice made from the plan bar approves). */
     versionNumber?: number;
     pagePath: string; // "/d/<id>"; empty for a guest (member routes): the chip has no link
+  }>;
+  /**
+   * What the set's work was based on (set-inputs.ts): documents outside the set that its documents link to by page
+   * path and the viewer can read. Never counted toward approval. Absent when there are none, and for a guest.
+   */
+  inputs?: Array<{
+    id: string;
+    title: string;
+    kind: "document" | "design";
+    reviewState: string;
+    pagePath: string;
+    /** This page (an input opened from the rail). */
+    current?: boolean;
   }>;
 }
 

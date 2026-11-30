@@ -3,7 +3,18 @@ id: documents
 title: Documents and designs - write, comment and review Markdown or HTML boards with people and a coding agent
 summary: Create Markdown documents or designs (HTML boards), share them with people or by link, collect anchored comments, export them, and send open threads to a coding agent that edits the files in a repository.
 audience: operator
-tags: [documents, markdown, comments, create_document, publish_version, share, send_threads_to_agent, live updates]
+tags:
+  [
+    documents,
+    markdown,
+    comments,
+    deleted comments,
+    create_document,
+    publish_version,
+    share,
+    send_threads_to_agent,
+    live updates,
+  ]
 appliesTo: ">=0.10.0"
 ---
 
@@ -16,8 +27,10 @@ A document is a Markdown file (or a [design](designs.md): a set of HTML boards) 
 1. `create_document` with a `title` and `markdown` (at most 1 MiB). The result has the `documentId` and `url`. Over stdio without `MCP_CANONICAL_URI`, it gives `path` (`/d/<id>`) and a note instead of `url`: open the path on the address that serves Wardby's pages.
 2. Open the URL and sign in (self-hosted users reuse their Wardby sign-in; with a delegating identity provider see [Browser sign-in](web-sign-in.md)).
 3. Select text and add a comment. Everyone with the page open edits together live (see [Live editing](live-editing.md)), and a comment follows its words through everyone's edits; a thread whose words are deleted is marked outdated.
-4. Share: `grant_access` with `resourceType: "document"` at `read`, `comment` or `write` for a person, or a [share link](document-share-links.md) for people who have no account.
+4. Share: `grant_access` with `resourceType: "document"` at `read`, `comment` or `write` for a person, or a [share link](document-share-links.md) for people who have no account (**Share** in the page's top bar copies a comment link; owners and writers).
 5. `publish_version` replaces the content (the page also saves versions). Pass `baseNumber`, the version you read: a newer version published since refuses the call with `document_version_conflict`.
+
+To link one document or design from another, use its page path in a Markdown link, such as `[Wireframes](/d/<documentId>)`: it works on any host that serves Wardby. Saving Markdown that links to a placeholder address (`example.com`, `.org`, `.net` or the `.example` domain) or to a Wardby page by its full address returns a warning saying so (in `warnings`); the version is still saved. In the page, a link opens with a plain click when the page is read-only; while editing, a click places the cursor, so Cmd-click (Ctrl-click on Windows and Linux) opens it, or use **Open** on the card that shows where a link goes when the cursor is in it. A Wardby page opens in the same tab, any other site in a new tab.
 
 ## Tools
 
@@ -34,6 +47,10 @@ They need the `documents:read` and `documents:write` scopes; `send_threads_to_ag
 ## Designs
 
 A design is a document of kind `design`: HTML boards you edit visually, comment on with pins, view in Overview, click through in Play, export, and send to a coding agent. Start with [Designs](designs.md) and the [board format](design-boards-format.md).
+
+## Deleting comments
+
+You can delete your own comments (from a thread's ⋯ menu, or over the page API). Deleting a comment that has replies after it leaves "Comment deleted" in its place, so the replies keep their context; its text and author are no longer shown anywhere, and whoever started the thread keeps the right to resolve and reopen it. A deleted comment after the last remaining one simply goes. When every comment of a thread is deleted, the thread is gone for everyone: no highlight or pin, no row in the comments panel, and the MCP and agent tools treat it as unknown ([`comment_not_found`](errors/comment-not-found.md)). Its number is not reused.
 
 ## Mentions
 
@@ -57,6 +74,7 @@ Codes such as `document_not_found`, `document_access_denied`, `document_too_larg
 
 ## Related
 
+- [Route work from reviews](route-work-from-reviews.md): a router agent decides who works next when a document is acted on in review
 - [Designs](designs.md) and the [board format](design-boards-format.md)
 - [Exporting designs and documents](document-exports.md)
 - [Document edits and restore](document-edits.md)

@@ -207,6 +207,26 @@ describe.skipIf(!process.env.DATABASE_URL)("PrismaRegistryStore (database)", () 
         publishedAt: facts[0].publishedAt,
       });
       expect(await store.findPlanRefusal(runId, "npm", name, "1.0.1")).toBeNull();
+      // An explaining-only refusal never answers a download; the first row stored for a version is kept.
+      const parent = "unreachable: its parent p@1.0.0 was refused (withheld by advisory GHSA-x)";
+      await store.refusePlanVersions(runId, "npm", [
+        { name, version: "9.2.0", code: "wardby_package_not_allowed", reason: parent, answers: false },
+      ]);
+      expect(await store.findPlanRefusal(runId, "npm", name, "9.2.0")).toBeNull();
+      expect(await store.findPlanRefusal(runId, "npm", name, "9.2.0", { explaining: true })).toMatchObject({
+        reason: parent,
+      });
+      await store.refusePlanVersions(runId, "npm", [
+        { name, version: "9.2.0", code: "wardby_version_filtered", reason: "withheld by advisory GHSA-y" },
+      ]);
+      expect(await store.findPlanRefusal(runId, "npm", name, "9.2.0")).toBeNull();
+      // An answering refusal is never downgraded by a later explaining-only one.
+      await store.refusePlanVersions(runId, "npm", [
+        { name, version: "9.1.0", code: "wardby_package_not_allowed", reason: parent, answers: false },
+      ]);
+      expect(await store.findPlanRefusal(runId, "npm", name, "9.1.0")).toMatchObject({
+        code: "wardby_version_filtered",
+      });
       await db.codingRun.delete({ where: { runId } });
       expect(await db.registryApprovedVersion.count({ where: { runId } })).toBe(0);
       expect(await db.registryPlanRefusal.count({ where: { runId } })).toBe(0);

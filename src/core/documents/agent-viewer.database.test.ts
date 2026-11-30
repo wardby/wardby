@@ -5,7 +5,15 @@ import { createPrismaClient } from "../db.js";
 import { agentGranteeKey } from "../grants.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import type { Viewer } from "./access.js";
-import { createThread, listThreads, reply, setThreadStatus, editComment, deleteComment } from "./comments.js";
+import {
+  createThread,
+  listThreads,
+  liveComments,
+  reply,
+  setThreadStatus,
+  editComment,
+  deleteComment,
+} from "./comments.js";
 import { requestRenderedExport } from "./exports.js";
 import { listDocumentsForAgent } from "./list.js";
 import { forceApprove, getReviewView, reopenDocument, reviewDocument, setArchived, submitForReview } from "./review.js";
@@ -73,11 +81,11 @@ describe.skipIf(!process.env.DATABASE_URL)("document services accept the agent v
     expect(row.body).not.toContain(SECRET);
     expect(row.body).toContain("see ");
     const threads = await listThreads(db, { documentId: d, viewer: agentViewer(), filter: "all" });
-    const mine = threads[0].comments.find((c) => c.id === res.commentId)!;
+    const mine = liveComments(threads[0]).find((c) => c.id === res.commentId)!;
     expect(mine.author.kind).toBe("agent");
     expect(mine.mine).toBe(true);
     const others = await listThreads(db, { documentId: d, viewer: agentViewer(A, "run-2"), filter: "all" });
-    expect(others[0].comments.find((c) => c.id === res.commentId)!.mine).toBe(false);
+    expect(liveComments(others[0]).find((c) => c.id === res.commentId)!.mine).toBe(false);
   });
 
   it("redacts the viewer agent's own secret on a document not linked to it", async () => {
@@ -116,7 +124,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document services accept the agent v
     );
     await expect(reopenDocument(db, cipher, { documentId: d, viewer: v })).rejects.toThrow("document_not_found");
     await expect(setArchived(db, { documentId: d, viewer: v, archived: true })).rejects.toThrow("document_not_found");
-    await expect(submitForReview(db, { documentId: d, viewer: v, reviewers: [r.id] })).rejects.toThrow(
+    await expect(submitForReview(db, cipher, { documentId: d, viewer: v, reviewers: [r.id] })).rejects.toThrow(
       "document_not_found",
     );
     await expect(getReviewView(db, d, v)).rejects.toThrow("document_not_found");
@@ -136,7 +144,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document services accept the agent v
   });
 
   it("submits for review with write, recording the run and no principal", async () => {
-    const view = await submitForReview(db, { documentId: d, viewer: agentViewer(), reviewers: [r.id] });
+    const view = await submitForReview(db, cipher, { documentId: d, viewer: agentViewer(), reviewers: [r.id] });
     expect(view.state).toBe("in_review");
     const ev = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: d, kind: "submitted" } });
     expect(ev.actorRunId).toBe("run-1");
@@ -146,9 +154,9 @@ describe.skipIf(!process.env.DATABASE_URL)("document services accept the agent v
   });
 
   it("submit with only comment access is denied", async () => {
-    await expect(submitForReview(db, { documentId: dRead, viewer: agentViewer(), reviewers: [r.id] })).rejects.toThrow(
-      "document_access_denied",
-    );
+    await expect(
+      submitForReview(db, cipher, { documentId: dRead, viewer: agentViewer(), reviewers: [r.id] }),
+    ).rejects.toThrow("document_access_denied");
   });
 
   it("refuses review, force approval, reopen, archive and export for an agent with access", async () => {

@@ -346,11 +346,12 @@ CODING_TUNNEL_INTERCEPT_CA_KEY_FILE: /etc/wardby/tunnel-intercept-ca/ca.key
 {{- end -}}
 
 {{/* The interception CA's Certificate spec when the chart issues it (intercept.certManager), without its
-secretName and commonName: a self-signed CA whose critical name constraint permits exactly the rule hosts. */}}
+secretName and commonName: a self-signed CA whose critical name constraint permits exactly the rule hosts, and the
+proxy's worker-facing name (wardby-proxy), so the proxy serves its package registry over TLS with it. */}}
 {{- define "wardby.codingProxy.interceptCaSpec" -}}
 {{- $t := .Values.codingProxy.tunnel -}}
 {{- $c := $t.intercept.certManager -}}
-{{- $hosts := list -}}
+{{- $hosts := list "wardby-proxy" -}}
 {{- range $t.intercept.rules }}{{ $hosts = append $hosts (lower .host) }}{{ end -}}
 isCA: true
 duration: {{ $c.duration }}

@@ -25,12 +25,18 @@ import { createPrismaClient } from "./db.js";
 import { agentGranteeKey, principalGranteeKey } from "./grants.js";
 import type { Viewer } from "./documents/access.js";
 import { attachSecret, createSecret } from "./secrets.js";
-import { createThread, listThreads } from "./documents/comments.js";
+import { createThread, deleteComment, listThreads, reply } from "./documents/comments.js";
 import { anchorForElement, type ElementLike } from "./documents/element-anchors.js";
-import { reviewDocument, submitForReview } from "./documents/review.js";
+import { chooseOption, reviewDocument, submitForReview } from "./documents/review.js";
 import { MAX_SEND_MARKDOWN_CHARS } from "./documents/agent-formats.js";
 import { createDocument } from "./documents/service.js";
-import { DOCUMENT_TOOL_NAMES, documentToolDefsFor, handleDocumentTool } from "./document-tools.js";
+import {
+  DOCUMENT_TOOL_NAMES,
+  MAX_AGENT_DESIGN_READ_CHARS,
+  documentToolDefsFor,
+  handleDocumentTool,
+  mergeDesignFiles,
+} from "./document-tools.js";
 
 const read = (p: string) => readFileSync(new URL(`./documents/boards/fixtures/coffee/${p}`, import.meta.url), "utf8");
 const coffee = (): Record<string, string> => ({
@@ -134,19 +140,32 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* read tools (database)", () => 
     expect(ids).toContain(design);
     expect(ids).not.toContain(other);
     const row = out.documents.find((d: { id: string }) => d.id === linked);
-    expect(row).toMatchObject({ title: "Linked", kind: "document", access: "write", reviewState: "draft" });
+    expect(row).toMatchObject({
+      title: "Linked",
+      kind: "document",
+      pagePath: `/d/${linked}`,
+      access: "write",
+      reviewState: "draft",
+    });
   });
 
   it("doc_get returns markdown, a chosen version, and reviewer names, verdicts and notes", async () => {
     const got = await call("doc_get", { documentId: linked });
-    expect(got).toMatchObject({ id: linked, title: "Linked", kind: "document", number: 1, markdown: "hello world" });
+    expect(got).toMatchObject({
+      id: linked,
+      title: "Linked",
+      kind: "document",
+      pagePath: `/d/${linked}`,
+      number: 1,
+      markdown: "hello world",
+    });
     expect(got.verdicts).toEqual([]);
     expect(await call("doc_get", { documentId: linked, version: 1 })).toMatchObject({ number: 1 });
     expect(await call("doc_get", { documentId: linked, version: 9 })).toMatchObject({
       error: "document_version_not_found",
     });
 
-    await submitForReview(db, { documentId: linked, viewer: owner(), reviewers: [r.id] });
+    await submitForReview(db, cipher, { documentId: linked, viewer: owner(), reviewers: [r.id] });
     await reviewDocument(db, cipher, {
       documentId: linked,
       viewer: { kind: "principal", principalId: r.id },
@@ -188,12 +207,12 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* read tools (database)", () => 
     expect((await call("doc_get", { documentId: fits })).markdown).toHaveLength(MAX_SEND_MARKDOWN_CHARS);
   });
 
-  it("doc_get refuses a design whose files total over the agent size cap", async () => {
+  it("doc_get refuses a design whose files total over the agent's design read cap", async () => {
     const files = coffee();
     const total = Object.values(files).reduce((n, f) => n + f.length, 0);
     files["boards/about.html"] = files["boards/about.html"].replace(
       "</body>",
-      `<p>${"z".repeat(MAX_SEND_MARKDOWN_CHARS - total + 100)}</p></body>`,
+      `<p>${"z".repeat(MAX_AGENT_DESIGN_READ_CHARS - total + 100)}</p></body>`,
     );
     const big = (await createDocument(db, cipher, { kind: "design", ownerId: o.id, title: "Big", files, agentId: A }))
       .id;
@@ -219,6 +238,41 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* read tools (database)", () => 
       authorKind: "member",
     });
     expect((await call("doc_get_thread", { threadId: designThread })).thread.id).toBe(designThread);
+  });
+
+  it("doc_*_thread tools: a deleted comment before a reply is a placeholder; an emptied thread is not found", async () => {
+    const t = await createThread(db, cipher, {
+      documentId: linked,
+      viewer: owner(),
+      anchor: { type: "text", quote: "hello", prefix: "", suffix: " world" },
+      body: "Deleted words",
+    });
+    const first = await db.comment.findFirstOrThrow({ where: { threadId: t.threadId } });
+    await reply(db, cipher, { threadId: t.threadId, viewer: owner(), body: "the reply" });
+    await deleteComment(db, { commentId: first.id, viewer: owner() });
+    const one = await call("doc_get_thread", { threadId: t.threadId });
+    expect(one.thread.comments[0]).toEqual({ id: first.id, deleted: true, createdAt: first.createdAt.toISOString() });
+    expect(one.thread.comments[1]).toMatchObject({ body: "the reply", author: "Olive Owner" });
+    expect(JSON.stringify(one)).not.toContain("Deleted words");
+
+    const emptied = await createThread(db, cipher, {
+      documentId: linked,
+      viewer: owner(),
+      anchor: { type: "text", quote: "hello", prefix: "", suffix: " world" },
+      body: "only",
+    });
+    const only = await db.comment.findFirstOrThrow({ where: { threadId: emptied.threadId } });
+    await deleteComment(db, { commentId: only.id, viewer: owner() });
+    const listed = await call("doc_list_threads", { documentId: linked, filter: "all" });
+    expect(listed.threads.map((x: { id: string }) => x.id)).not.toContain(emptied.threadId);
+    expect(listed.threads.map((x: { id: string }) => x.id)).toContain(t.threadId);
+    expect(await call("doc_get_thread", { threadId: emptied.threadId })).toMatchObject({ error: "document_not_found" });
+    expect(await call("doc_reply_to_thread", { threadId: emptied.threadId, body: "x" })).toMatchObject({
+      error: "document_not_found",
+    });
+    expect(await call("doc_resolve_thread", { threadId: emptied.threadId })).toMatchObject({
+      error: "document_not_found",
+    });
   });
 
   it("a document the agent cannot read is document_not_found, for every read tool", async () => {
@@ -318,7 +372,7 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
       data: { principalId: rev.id, displayName: "Rex Reviewer", source: "operator" },
     });
     const id = (await createDocument(db, cipher, { ownerId: o.id, title: "N", markdown: "hello", agentId: W })).id;
-    await submitForReview(db, { documentId: id, viewer: owner(), reviewers: [rev.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: owner(), reviewers: [rev.id] });
     await reviewDocument(db, cipher, {
       documentId: id,
       viewer: { kind: "principal", principalId: rev.id },
@@ -356,14 +410,156 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect(await call("doc_create", { title: "   ", markdown: "x" })).toMatchObject({ error: "invalid_arguments" });
   });
 
+  it("doc_create with set and option: one set per run and name; a person's choice approves one and rejects the rest", async () => {
+    const a = await call(
+      "doc_create",
+      { title: "A", markdown: "# A", set: "concepts", option: "concept-a" },
+      "run-set",
+    );
+    const b = await call(
+      "doc_create",
+      { title: "B", markdown: "# B", set: " concepts ", option: "concept-b" },
+      "run-set",
+    );
+    const [docA, docB] = await Promise.all(
+      [a.id, b.id].map((id: string) => db.document.findUniqueOrThrow({ where: { id }, include: { set: true } })),
+    );
+    expect(docA.setId).not.toBeNull();
+    expect(docB.setId).toBe(docA.setId);
+    expect([docA.option, docB.option]).toEqual(["concept-a", "concept-b"]);
+    expect(docA.set).toMatchObject({ agentId: W, ownerId: o.id, name: "concepts", createdByRunId: "run-set" });
+    // Another run's set of the same name is its own; option needs a set.
+    const c = await call("doc_create", { title: "C", markdown: "# C", set: "concepts" }, "run-set-2");
+    expect((await db.document.findUniqueOrThrow({ where: { id: c.id } })).setId).not.toBe(docA.setId);
+    expect(await call("doc_create", { title: "D", markdown: "# D", option: "solo" })).toMatchObject({
+      error: "invalid_arguments",
+    });
+    for (const id of [a.id, b.id])
+      await submitForReview(db, cipher, { documentId: id, viewer: owner(), reviewers: [rev.id] });
+    const chose = await chooseOption(db, cipher, {
+      documentId: b.id,
+      viewer: { kind: "principal", principalId: rev.id },
+      versionNumber: 1,
+      reject: [a.id],
+    });
+    expect(chose.rejected).toEqual([a.id]);
+    const after = await db.document.findMany({
+      where: { id: { in: [a.id, b.id] } },
+      select: { id: true, reviewState: true, removedFromPlan: true },
+    });
+    expect(Object.fromEntries(after.map((d) => [d.id, [d.reviewState, d.removedFromPlan]]))).toEqual({
+      [a.id]: ["rejected", true],
+      [b.id]: ["approved", false],
+    });
+    const rejected = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: a.id, kind: "rejected" } });
+    expect(rejected.note).toBe("Chose concept-b");
+    // A document outside the set is never rejected by a choice in it, even by the owner of both.
+    await expect(
+      chooseOption(db, cipher, {
+        documentId: b.id,
+        viewer: owner(),
+        versionNumber: 1,
+        reject: [c.id],
+      }),
+    ).rejects.toThrow("document_reject_not_plan_document");
+  });
+
+  it("a document made while working on a set's document joins that set; a writer in the set reads all of it", async () => {
+    const epic = await call("doc_create", { title: "Epic", markdown: "# E", set: "Loyalty" }, "run-ws-1");
+    expect(epic.setId).toBeDefined();
+    // A run granted the epic (a routed run, or one below it) is working on it: what it makes joins the set.
+    await db.runDocumentGrant.create({ data: { runId: "run-ws-2", documentId: epic.id } });
+    const wires = await call("doc_create", { kind: "document", title: "Wireframes", markdown: "# W" }, "run-ws-2");
+    expect(wires.setId).toBe(epic.setId);
+    // Another agent's document in the same set: a writer in the set reads it; an agent with none there does not.
+    const stories = (
+      await createDocument(db, cipher, {
+        ownerId: o.id,
+        title: "Stories",
+        markdown: "# S",
+        agentId: B,
+        setId: epic.setId,
+      })
+    ).id;
+    expect(await call("doc_get", { documentId: stories })).toMatchObject({ id: stories, markdown: "# S" });
+    expect(await callAs(R, "run-r", "doc_get", { documentId: stories })).toMatchObject({ error: "document_not_found" });
+    const listed = (await call("doc_list", {})).documents.map((d: { id: string }) => d.id);
+    expect(listed).toContain(stories);
+    // doc_get shows the set: its name and the other documents, each with its state and page path.
+    const got = await call("doc_get", { documentId: epic.id });
+    expect(got.set.name).toBe("Loyalty");
+    expect(got.set.documents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: wires.id,
+          title: "Wireframes",
+          reviewState: "draft",
+          pagePath: `/d/${wires.id}`,
+        }),
+        expect.objectContaining({ id: stories, title: "Stories" }),
+      ]),
+    );
+    expect(got.set.documents.some((d: { id: string }) => d.id === epic.id)).toBe(false);
+    await db.runDocumentGrant.deleteMany({ where: { runId: "run-ws-2" } });
+  });
+
+  it("a named set wins over the run's set: a routed next stage makes its own set, and the result says which", async () => {
+    const concept = await call("doc_create", { title: "Concept", markdown: "# C", set: "lead-concepts" }, "run-st-1");
+    expect(concept.set).toEqual({ id: concept.setId, name: "lead-concepts" });
+    // A router's run for the concept's approval, and the stage it starts (a run below it, granted the concept).
+    await db.runDocumentGrant.create({ data: { runId: "run-st-2", documentId: concept.id } });
+    const epic = await call(
+      "doc_create",
+      { title: "Epic", markdown: `# E\n\nFrom the [concept](/d/${concept.id}).`, set: "lead-epic" },
+      "run-st-2",
+    );
+    expect(epic.set.name).toBe("lead-epic");
+    expect(epic.setId).not.toBe(concept.setId);
+    expect((await db.document.findUniqueOrThrow({ where: { id: epic.id } })).setId).toBe(epic.setId);
+    // Naming the run's own set, or none, joins it.
+    const named = await call("doc_create", { title: "Notes", markdown: "# N", set: "lead-concepts" }, "run-st-2");
+    expect(named.setId).toBe(concept.setId);
+    const unnamed = await call("doc_create", { title: "More", markdown: "# M" }, "run-st-2");
+    expect(unnamed.set).toEqual({ id: concept.setId, name: "lead-concepts" });
+    await db.runDocumentGrant.deleteMany({ where: { runId: "run-st-2" } });
+  });
+
+  it("doc_create stores a set name and option label with the agent's secret values redacted", async () => {
+    const out = await call(
+      "doc_create",
+      { title: "S", markdown: "# S", set: `set ${SECRET}`, option: `opt ${SECRET}` },
+      "run-set-secret",
+    );
+    const doc = await db.document.findUniqueOrThrow({ where: { id: out.id }, include: { set: true } });
+    expect(doc.option).not.toContain(SECRET);
+    expect(doc.option).toMatch(/^opt /);
+    expect(doc.set?.name).not.toContain(SECRET);
+    expect(doc.set?.name).toMatch(/^set /);
+    // The same name from the same run is still the same set.
+    const again = await call("doc_create", { title: "T", markdown: "# T", set: `set ${SECRET}` }, "run-set-secret");
+    expect((await db.document.findUniqueOrThrow({ where: { id: again.id } })).setId).toBe(doc.setId);
+  });
+
   it("doc_create on a design refuses a bad board and strips a script with a warning; pins survive on unchanged boards", async () => {
     expect(await call("doc_create", { kind: "design", title: "Bad", files: { "manifest.json": "{}" } })).toMatchObject({
       error: "board_format_invalid",
+      // What is wrong, so the agent can fix it: the same list the MCP tools return.
+      problems: expect.arrayContaining([expect.stringMatching(/^manifest\.json /)]),
     });
+    const external = coffee();
+    external["boards/about.html"] = external["boards/about.html"].replace(
+      "</body>",
+      `<img src="https://example.com/${SECRET}.png"></body>`,
+    );
+    const refused = await call("doc_create", { kind: "design", title: "External", files: external });
+    expect(refused.error).toBe("board_format_invalid");
+    expect(refused.problems.length).toBeGreaterThan(0);
+    expect(JSON.stringify(refused)).not.toContain(SECRET);
     const files = coffee();
     files["boards/about.html"] = files["boards/about.html"].replace("</body>", "<script>alert(1)</script></body>");
     const made = await call("doc_create", { kind: "design", title: "Coffee", files }, "run-design");
     expect(made.error).toBeUndefined();
+    expect(made.pagePath).toBe(`/d/${made.id}`);
     expect(JSON.stringify(made.warnings)).toMatch(/script/i);
     const stored = await db.documentContent.findMany({ where: { documentId: made.id }, select: { text: true } });
     expect(stored.some((r) => r.text.includes("alert(1)"))).toBe(false);
@@ -385,6 +581,70 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect(home.status).toBe("open");
     expect(home.anchor).toMatchObject({ board: "home" });
     expect(threads.find((t) => t.id === onMenu)).toBeDefined();
+  });
+
+  it("doc_publish_version refuses a board sent without its body, naming the board, and keeps the version", async () => {
+    const made = await call("doc_create", { kind: "design", title: "Coffee", files: coffee() }, "run-empty");
+    const files = coffee();
+    files["boards/about.html"] = files["boards/about.html"].replace(
+      /<body([^>]*)>[\s\S]*<\/body>/,
+      "<body$1><!-- unchanged --></body>",
+    );
+    const refused = await call("doc_publish_version", { documentId: made.id, baseNumber: 1, files });
+    expect(refused).toMatchObject({ error: "board_format_invalid" });
+    expect(refused.problems).toEqual([expect.stringMatching(/^board about: its body is empty, but it had content/)]);
+    expect(await db.documentVersion.count({ where: { documentId: made.id } })).toBe(1);
+    // Every board sent whole: published.
+    const ok = await call("doc_publish_version", { documentId: made.id, baseNumber: 1, files: coffee() });
+    expect(ok.error).toBeUndefined();
+  });
+
+  it("a design over the read limit: a warning, read with paths, revised with merge", async () => {
+    const big = coffee();
+    const filler = "Lorem ".repeat(35_000); // ~210,000 characters on one board
+    big["boards/menu.html"] = big["boards/menu.html"].replace("</h1>", `</h1><p>${filler}</p>`);
+    const made = await call("doc_create", { kind: "design", title: "Big", files: big }, "run-big");
+    expect(made.warnings.join(" ")).toMatch(/doc_get paths/);
+    // Whole: refused, with each file and its size, so the agent knows what to ask for.
+    const whole = await call("doc_get", { documentId: made.id });
+    expect(whole).toMatchObject({ error: "document_too_large_for_agent", limit: MAX_AGENT_DESIGN_READ_CHARS });
+    expect(whole.files).toEqual(expect.arrayContaining([{ path: "boards/home.html", chars: expect.any(Number) }]));
+    // A few files: read, with every path listed.
+    const part = await call("doc_get", { documentId: made.id, paths: ["manifest.json", "boards/home.html"] });
+    expect(Object.keys(part.files)).toEqual(["manifest.json", "boards/home.html"]);
+    expect(part.allFiles).toHaveLength(Object.keys(big).length);
+    expect(await call("doc_get", { documentId: made.id, paths: ["boards/nope.html"] })).toMatchObject({
+      error: "document_file_not_found",
+    });
+    // Revised by sending only the changed board: every other file kept.
+    const home = part.files["boards/home.html"].replace("</h1>", " Fresh</h1>");
+    const pub = await call("doc_publish_version", {
+      documentId: made.id,
+      baseNumber: 1,
+      files: { "boards/home.html": home },
+      merge: true,
+    });
+    expect(pub).toMatchObject({ number: 2 });
+    const v2 = await call("doc_get", { documentId: made.id, paths: ["boards/home.html", "boards/menu.html"] }).catch(
+      () => null,
+    );
+    expect(v2.error).toBe("document_too_large_for_agent"); // menu still carries the filler: it was kept
+    const homeOnly = await call("doc_get", { documentId: made.id, paths: ["boards/home.html"] });
+    expect(homeOnly.files["boards/home.html"]).toContain("Fresh");
+  });
+
+  it("mergeDesignFiles keeps the base, overlays the changes and drops a board the manifest no longer lists", () => {
+    const base = {
+      "manifest.json": JSON.stringify({ boards: [{ file: "boards/a.html" }, { file: "boards/b.html" }] }),
+      "boards/a.html": "A",
+      "boards/b.html": "B",
+      "brand.md": "x",
+    };
+    expect(mergeDesignFiles(base, { "boards/a.html": "A2" })).toEqual({ ...base, "boards/a.html": "A2" });
+    const dropped = mergeDesignFiles(base, {
+      "manifest.json": JSON.stringify({ boards: [{ file: "boards/a.html" }] }),
+    });
+    expect(Object.keys(dropped).sort()).toEqual(["boards/a.html", "brand.md", "manifest.json"]);
   });
 
   it("limits new documents per run, including a resumed attempt of the same run", async () => {
@@ -590,5 +850,72 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
       expect(line).not.toContain(SECRET);
       expect(line).not.toContain("unique-doc-text-625");
     }
+  });
+});
+
+describe.skipIf(!process.env.DATABASE_URL)("doc_list for a router (database)", () => {
+  const db = createPrismaClient();
+  const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
+  const s = randomUUID();
+  const [R, W, U] = [`dl-router-${s}`, `dl-writer-${s}`, `dl-other-${s}`];
+  let o: Principal;
+  const call = async (agentId: string, runId: string, name: string, args: unknown) =>
+    JSON.parse(await handleDocumentTool(name, JSON.stringify(args), { db, cipher, agentId, runId }));
+
+  beforeAll(async () => {
+    o = await db.principal.create({ data: { subject: `dl-o-${s}` } });
+    const agent = (id: string, extra: object) =>
+      db.agent.create({
+        data: { id, name: id, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: o.id, ...extra },
+      });
+    await agent(R, { router: true, description: "routes", documentTools: setting("read") });
+    await agent(W, { documentTools: setting("write") });
+    await agent(U, { documentTools: setting("write") });
+  });
+  afterAll(async () => {
+    await db.document.deleteMany({ where: { ownerId: o.id } });
+    await db.documentSet.deleteMany({ where: { agentId: { in: [W, U] } } });
+    await db.run.deleteMany({ where: { agentId: { in: [W, U] } } });
+    await db.run.deleteMany({ where: { agentId: R } });
+    await db.agent.deleteMany({ where: { id: { in: [R, W, U] } } });
+    await db.principal.deleteMany({ where: { id: o.id } });
+    await db.$disconnect();
+  });
+
+  it("lists what the agents it started made, with set and option; nothing else, and a set filter", async () => {
+    const routed = await db.run.create({ data: { agentId: R } });
+    const started = await db.run.create({ data: { agentId: W, parentRunId: routed.id } });
+    const below = await db.run.create({ data: { agentId: W, parentRunId: started.id } });
+    const D = await call(W, started.id, "doc_create", { title: "Epic", markdown: "# E", set: "x-epic", option: "a" });
+    const deeper = await call(W, below.id, "doc_create", { title: "Story", markdown: "# S", set: "x-stories" });
+    // An unrelated agent's document, even one its owner linked to the router, is not the router's work.
+    const unrelated = await db.run.create({ data: { agentId: U } });
+    const E = await call(U, unrelated.id, "doc_create", { title: "Other", markdown: "# O", set: "x-epic" });
+    await db.document.update({ where: { id: E.id }, data: { routerAgentId: R } });
+
+    const next = await db.run.create({ data: { agentId: R } });
+    const out = await call(R, next.id, "doc_list", {});
+    const ids = out.documents.map((d: { id: string }) => d.id);
+    expect(ids).toEqual(expect.arrayContaining([D.id, deeper.id]));
+    expect(ids).not.toContain(E.id);
+    expect(out.documents.find((d: { id: string }) => d.id === D.id)).toMatchObject({
+      access: "read",
+      set: { id: D.setId, name: "x-epic" },
+      option: "a",
+    });
+    expect(out.documents.find((d: { id: string }) => d.id === deeper.id)).toMatchObject({
+      set: { name: "x-stories" },
+      option: null,
+    });
+    expect((await call(R, next.id, "doc_get", { documentId: D.id })).title).toBe("Epic");
+    expect((await call(R, next.id, "doc_get", { documentId: E.id })).error).toBe("document_not_found");
+
+    const epic = await call(R, next.id, "doc_list", { set: "x-epic" });
+    expect(epic.documents.map((d: { id: string }) => d.id)).toEqual([D.id]);
+    expect((await call(R, next.id, "doc_list", { set: D.setId })).documents).toHaveLength(1);
+    expect((await call(R, next.id, "doc_list", { set: "x-none" })).documents).toEqual([]);
+    // The writer's rows carry the set too.
+    const mine = await call(W, started.id, "doc_list", { set: "x-epic" });
+    expect(mine.documents).toEqual([expect.objectContaining({ id: D.id, access: "write", option: "a" })]);
   });
 });

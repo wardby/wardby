@@ -31,6 +31,68 @@ const OSV_BATCH_SIZE = 1000;
 const OSV_BATCH_MAX_PAGES = 20;
 /** Advisory details fetched at once. */
 const OSV_VULN_CONCURRENCY = 8;
+/** OSV requests in flight at once from one proxy, whatever asks for them (a large install asks for
+ *  many packages together); the rest wait their turn. */
+const OSV_MAX_CONCURRENT = 16;
+/** The waits before each retry of an OSV request that failed, timed out, or answered 429 or 5xx:
+ *  a burst OSV turned away is retried instead of failing the audit at once. */
+const OSV_RETRY_DELAYS_MS: readonly number[] = [250, 1_000];
+
+/**
+ * OSV requests through one gate: at most `maxConcurrent` at once, and a request that failed, timed
+ * out or got 429 or 5xx is tried again after each of `retryDelaysMs` (with up to 50% jitter, so a
+ * turned-away burst does not come back together). An abort from the caller is never retried.
+ */
+export function gatedOsvFetch(
+  fetch: UpstreamFetch,
+  { maxConcurrent = OSV_MAX_CONCURRENT, retryDelaysMs = OSV_RETRY_DELAYS_MS } = {},
+): UpstreamFetch {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  const acquire = async () => {
+    if (active >= maxConcurrent) await new Promise<void>((resolve) => waiting.push(resolve));
+    else active += 1;
+  };
+  // A released slot passes straight to the next waiter, so `active` only counts what holds one.
+  const release = () => {
+    const next = waiting.shift();
+    if (next) next();
+    else active -= 1;
+  };
+  const pause = (ms: number, signal?: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) return reject(signal.reason as Error);
+      const timer = setTimeout(resolve, ms * (1 + Math.random() * 0.5));
+      signal?.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          reject(signal.reason as Error);
+        },
+        { once: true },
+      );
+    });
+  return async (url, init = {}) => {
+    for (let attempt = 0; ; attempt += 1) {
+      const last = attempt >= retryDelaysMs.length;
+      await acquire();
+      // The slot is held for the request alone, never through a retry's wait.
+      const outcome = await fetch(url, init).then(
+        (response) => ({ response }),
+        (error: unknown) => ({ error }),
+      );
+      release();
+      if ("error" in outcome) {
+        if (last || init.signal?.aborted) throw outcome.error;
+      } else {
+        const { response } = outcome;
+        if (last || (response.status !== 429 && response.status < 500)) return response;
+        await response.body?.cancel().catch(() => undefined);
+      }
+      await pause(retryDelaysMs[attempt], init.signal ?? undefined);
+    }
+  };
+}
 export const DEFAULT_VULN_CACHE_ENTRIES = 10_000;
 /** Exact versions whose querybatch results are cached. */
 export const DEFAULT_BATCH_CACHE_ENTRIES = 20_000;
@@ -104,10 +166,15 @@ export interface AdvisoryIndex {
    *  `accepted`, or with an empty set, every blocking advisory. With
    *  `auditAll` (package audit mode `full`), only those that can never be
    *  served past: malware. */
-  withheld(version: string, accepted?: ReadonlySet<string>, auditAll?: boolean): readonly string[];
+  withheld(
+    version: string,
+    accepted?: ReadonlySet<string>,
+    auditAll?: boolean,
+    placeholder?: boolean,
+  ): readonly string[];
   /** Ids of the blocking advisories affecting `version` that `accepted`
    *  waives: exactly those `withheld` subtracts. For reporting. */
-  waived(version: string, accepted: ReadonlySet<string>): readonly string[];
+  waived(version: string, accepted: ReadonlySet<string>, placeholder?: boolean): readonly string[];
   /** Advisory ids of any other severity that affect `version`. */
   reported(version: string): readonly string[];
   /** Blocking, non-malware, non-accepted advisories that `auditAll` lets
@@ -128,13 +195,16 @@ export interface WithheldAdvisory {
   summary?: string;
 }
 
-/** Whether `accepted` waives a blocking advisory: it is not malware, and
- *  its id or one of its aliases is accepted. Malware is never waived,
+/** Whether `accepted` waives a blocking advisory: its id or one of its
+ *  aliases is accepted, and it is not malware. A malware advisory is waived
+ *  only on a version the registry adapter verified as the registry's own
+ *  empty security placeholder (`placeholder`, VersionInfo.securityPlaceholder):
+ *  there is no code in it to run. Every other malware match is never waived,
  *  whatever the accepted set lists. */
-export function isWaived(advisory: WithheldAdvisory, accepted?: ReadonlySet<string>): boolean {
-  if (advisory.malware || !accepted || accepted.size === 0) return false;
-  // Belt and braces for entries not built from an OSV record here.
-  if ([advisory.id, ...advisory.aliases].some((id) => id.startsWith("MAL-"))) return false;
+export function isWaived(advisory: WithheldAdvisory, accepted?: ReadonlySet<string>, placeholder = false): boolean {
+  if (!accepted || accepted.size === 0) return false;
+  // isMalwareAdvisory checks the ids too: belt and braces for entries not built from an OSV record here.
+  if (isMalwareAdvisory(advisory) && !placeholder) return false;
   return accepted.has(advisory.id) || advisory.aliases.some((alias) => accepted.has(alias));
 }
 
@@ -145,18 +215,19 @@ function isMalwareAdvisory(advisory: WithheldAdvisory): boolean {
 
 /** Splits the blocking advisories affecting one version into those still
  *  withholding it, those `accepted` waives, and (package audit mode `full`,
- *  `auditAll`) those served past and recorded. Malware is always withheld.
+ *  `auditAll`) those served past and recorded. Malware is always withheld,
+ *  except an accepted id on a verified `placeholder` (see isWaived).
  *  The version is withheld while `withheld` is non-empty. */
 export function splitWaived<T extends WithheldAdvisory>(
   advisories: readonly T[],
   accepted?: ReadonlySet<string>,
-  options: { auditAll?: boolean } = {},
+  options: { auditAll?: boolean; placeholder?: boolean } = {},
 ): { withheld: T[]; waived: T[]; audited: T[] } {
   const withheld: T[] = [];
   const waived: T[] = [];
   const audited: T[] = [];
   for (const advisory of advisories) {
-    if (isWaived(advisory, accepted)) waived.push(advisory);
+    if (isWaived(advisory, accepted, options.placeholder)) waived.push(advisory);
     else if (options.auditAll && !isMalwareAdvisory(advisory)) audited.push(advisory);
     else withheld.push(advisory);
   }
@@ -241,9 +312,10 @@ function indexOf(advisories: readonly Advisory[], adapter: AuditAdapter): Adviso
       .filter((advisory) => advisory.affected.some((affected) => affects(version, affected, compare)));
   const ids = (list: readonly Advisory[]) => list.map((advisory) => advisory.id);
   return {
-    withheld: (version, accepted, auditAll) =>
-      ids(splitWaived(matching(version, true), accepted, { auditAll }).withheld),
-    waived: (version, accepted) => ids(splitWaived(matching(version, true), accepted).waived),
+    withheld: (version, accepted, auditAll, placeholder) =>
+      ids(splitWaived(matching(version, true), accepted, { auditAll, placeholder }).withheld),
+    waived: (version, accepted, placeholder) =>
+      ids(splitWaived(matching(version, true), accepted, { placeholder }).waived),
     reported: (version) => ids(matching(version, false)),
     audited: (version, accepted) =>
       splitWaived(matching(version, true), accepted, { auditAll: true }).audited.map(auditAdvisoryOf),
@@ -311,6 +383,10 @@ export class OsvAudit {
       timeoutMs?: number;
       /** Largest OSV response read (default 64 MiB). */
       maxBytes?: number;
+      /** OSV requests at once (default 16). */
+      maxConcurrent?: number;
+      /** Waits before each retry of a failed OSV request (default 250 ms, then 1 s). */
+      retryDelaysMs?: readonly number[];
     },
   ) {
     this.now = options.now ?? Date.now;
@@ -318,10 +394,17 @@ export class OsvAudit {
     this.maxEntries = options.maxEntries ?? DEFAULT_AUDIT_CACHE_ENTRIES;
     // Every OSV request is bounded in time and size; any failure, including
     // these, makes the audit unavailable (fail closed unless configured open).
-    this.fetch = boundedMetadataFetch(options.fetch, {
-      timeoutMs: options.timeoutMs ?? DEFAULT_METADATA_TIMEOUT_MS,
-      maxBytes: options.maxBytes ?? DEFAULT_MAX_METADATA_BYTES,
-    });
+    // Each attempt is bounded on its own, then gated and retried (gatedOsvFetch).
+    this.fetch = gatedOsvFetch(
+      boundedMetadataFetch(options.fetch, {
+        timeoutMs: options.timeoutMs ?? DEFAULT_METADATA_TIMEOUT_MS,
+        maxBytes: options.maxBytes ?? DEFAULT_MAX_METADATA_BYTES,
+      }),
+      {
+        ...(options.maxConcurrent !== undefined ? { maxConcurrent: options.maxConcurrent } : {}),
+        ...(options.retryDelaysMs !== undefined ? { retryDelaysMs: options.retryDelaysMs } : {}),
+      },
+    );
   }
 
   async audit(adapter: AuditAdapter, name: string): Promise<AdvisoryIndex> {

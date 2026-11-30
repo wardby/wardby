@@ -15,11 +15,10 @@ export interface RunReader {
 /**
  * Run visibility (resource-sharing grants spec §3.5, A6, widened for join): a run's triggerer keeps
  * seeing it even after losing access to the agent; otherwise anyone with execute on the agent (its
- * owner included, and the stdio operator). A Team member counts through the Team's backing principal
- * (reader.actsFor). Read on the agent is not enough. Execute is the level
+ * owner included, and the stdio operator). Read on the agent is not enough. Execute is the level
  * that may join a run (join_run), so it sees every run of the agent, whoever started it. Only the
- * owner and the reader's own grants count: an everyone grant (a public agent) never shows one
- * person's runs to everyone.
+ * owner and the reader's own grants count, through every principal the reader acts for (its own and
+ * its Teams'): an everyone grant (a public agent) never shows one person's runs to everyone.
  */
 export async function canReadRun(
   db: GrantDb & Pick<PrismaClient, "agent">,
@@ -43,7 +42,8 @@ export async function canReadRun(
  * Detail text (the run steps' detail level): the run's starter, the stdio operator, or anyone with
  * execute on the agent. The same readers as canReadRun, by decision (join): a person who joins a run
  * needs the full text of the messages and the agent's replies. Kept as its own function so that a
- * way to read runs added later does not reach detail text without its own decision.
+ * way to read runs added later does not reach detail text without its own decision. A Team member's
+ * execute counts, through the reader's actsFor.
  */
 export async function canReadRunDetail(
   db: GrantDb & Pick<PrismaClient, "agent">,

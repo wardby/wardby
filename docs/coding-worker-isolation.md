@@ -48,11 +48,15 @@ registry-only settings and service variables in `WARDBY_TOOL_SETUP`. The two tal
 Unix socket (`/run/wardby/tool/runner.sock`). The trade is deliberate: the
 tool runner can reach the proxy, but the proxy accepts nothing from it for a
 model call. Both containers, the socket volume, keeper, network, and
-artifacts are attested and cleaned as one persisted handle. On Docker, the tool
-runner gets a fixed 0.25 CPU, a third of the run's memory (clamped between
-128 and 512 MiB), and 64 PIDs, and the agent gets the rest, so a Claude Code
-run needs `cpus ≥ 0.35`, `memoryMb ≥ 256`, and `pids ≥ 96` (the default
-`CODING_PIDS` is 128).
+artifacts are attested and cleaned as one persisted handle. On every launcher, the
+agent, which only relays model calls, keeps at most 0.5 CPU, 1024 MiB and 64
+PIDs, and the tool runner, where every command runs, gets the rest of
+`CODING_CPUS`, `CODING_MEMORY_MB` and `CODING_PIDS`. A small run never gives
+the tool runner less than 0.25 CPU, a third of the run's memory (clamped
+between 128 and 512 MiB) and 64 PIDs. So raising those three settings gives a
+Claude Code run's installs, builds and tests the room; with the defaults (1
+CPU, 2048 MiB, 128 PIDs) the tool runner gets 0.5 CPU, 1024 MiB and 64 PIDs.
+A Claude Code run needs `cpus ≥ 0.35`, `memoryMb ≥ 256`, and `pids ≥ 96`.
 
 When the proxy's CONNECT tunnel is on, the run's commands also get proxy
 variables carrying a third token, derived from the capability and good only on
@@ -915,9 +919,8 @@ One pod per run, built by the canonical, deny-by-default policy in
   the Claude worker connects to the socket once and fails the run as
   `worker_tool_runner_unreachable` if it can't, so a run never proceeds
   without its command tool. Of the pod's
-  resources, the tool runner gets a fixed 0.25 CPU and a third of the run's
-  memory (clamped between 128 and 512 MiB); the agent (`worker`) gets the
-  rest of both. The two also split the worker's 1024 MiB ephemeral-storage
+  resources, the agent (`worker`) keeps at most 0.5 CPU and 1024 MiB and the
+  tool runner gets the rest, as on Docker (above). The two also split the worker's 1024 MiB ephemeral-storage
   reservation: 256 MiB to the tool runner, 768 MiB to the agent. GKE
   Autopilot may round each container's requests up to its own minimums, so
   there the split is approximate.

@@ -106,6 +106,7 @@ import {
 import { sanitizeClaudeTranscript } from "../../coding/transcript/claude-code.js";
 import { formatTranscriptFile } from "../../coding/transcript/format.js";
 import { LocalBlobStore } from "../storage/local.js";
+import { generateInterceptCa } from "../coding-proxy/tunnel-ca.js";
 
 /**
  * The executor's operator log, captured. The persisted run error is a bare
@@ -2435,6 +2436,24 @@ describe("ContainerExecutor", () => {
     const orphan = await launched({ tunnelCaCert: caCert });
     expect(orphan.spec).not.toHaveProperty("tunnelCaCert");
     expect(orphan.input).not.toHaveProperty("tunnel");
+  });
+
+  it("marks a run registryTls only when its trusted CA permits the proxy's name", async () => {
+    const naming = (await generateInterceptCa({ hosts: ["registry.example.com", "wardby-proxy"] })).certificatePem;
+    const other = (await generateInterceptCa({ hosts: ["registry.example.com"] })).certificatePem;
+    const unconstrained = (await generateInterceptCa({ hosts: [], unconstrained: true })).certificatePem;
+    const spec = async (extra: Partial<ContainerExecutorOptions>) => {
+      const created = await harness({}, IMAGE, new InMemoryCodingRunObserver(), undefined, extra);
+      await created.executor.start("run-1");
+      return created.jobs.lastSpec!;
+    };
+    // No intercept settings on the control plane: the certificate alone decides (Helm gives it no others).
+    expect((await spec({ tunnelPort: 8789, tunnelCaCert: naming })).registryTls).toBe(true);
+    expect((await spec({ tunnelPort: 8789, tunnelCaCert: unconstrained })).registryTls).toBe(true);
+    // A CA constrained to other hosts, no certificate, or a certificate without the tunnel: plain HTTP.
+    expect(await spec({ tunnelPort: 8789, tunnelCaCert: other })).not.toHaveProperty("registryTls");
+    expect(await spec({ tunnelPort: 8789 })).not.toHaveProperty("registryTls");
+    expect(await spec({ tunnelCaCert: naming })).not.toHaveProperty("registryTls");
   });
 
   it("reads a function-sourced tunnel CA certificate at each launch, so a rotated one reaches the next run", async () => {

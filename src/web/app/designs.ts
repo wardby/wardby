@@ -36,6 +36,7 @@ import { measureFidelity } from "./fidelity.js";
 import { DesignSurface } from "./design-surface.js";
 import { DesignHistory } from "./design-history.js";
 import { exportsMenu } from "./exports-menu.js";
+import { shareButton } from "./share-ui.js";
 import { openOverview } from "./overview.js";
 import { openPlay } from "./play.js";
 import {
@@ -50,6 +51,7 @@ import {
 import {
   planBarHost,
   planDocumentsOf,
+  planKindOf,
   renderPlanBar,
   requestedTab,
   setPlanBarChooser,
@@ -196,7 +198,11 @@ function mount(
     "This design changed. Reload to see the latest version. ",
     h("button", { type: "button", onClick: () => location.reload() }, "Reload"),
   );
+  // Why a locked design can't be edited, and Reopen for review or Unarchive when the viewer may (review-ui.ts).
   const lockBanner = h("div", { class: "banner lock-banner", hidden: true, role: "note" });
+  // A design opened read-only and reopened while open: Reload to edit it.
+  const reopenBanner = h("div", { class: "banner reopen-banner", hidden: true, role: "note" });
+  let agentName = payload.document.agentName ?? null;
   const reviewBanner = h("div", { class: "review-banner", role: "status" });
   const planBar = planBarHost();
   // "Pick an option…" posts the choice to the chosen option (a guest's partial bar never offers it).
@@ -226,6 +232,10 @@ function mount(
   const overviewBtn = h("button", { type: "button", data: { action: "overview" } }, icon("overview"), "Overview");
   const playBtn = h("button", { type: "button", data: { action: "play" } }, icon("play"), "Play");
   const exportBtn = h("button", { type: "button", data: { action: "export" } }, icon("export"), "Export ▾");
+  // Share: a member with write access copies a comment link in one click (share-ui.ts).
+  const share = shareButton(api);
+  const canShare = () => viewer.kind === "member" && atLeast(viewer.access, "write");
+  share.setAllowed(canShare());
   const commentBtn = h(
     "button",
     { type: "button", class: "primary", data: { action: "comment" } },
@@ -377,7 +387,7 @@ function mount(
         ),
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
-        h("div", { class: "group page-actions" }, overviewBtn, playBtn, exportBtn, commentBtn),
+        h("div", { class: "group page-actions" }, overviewBtn, playBtn, exportBtn, share.el, commentBtn),
         saveState,
         liveNote,
         who,
@@ -393,6 +403,7 @@ function mount(
       banner,
       changedBanner,
       lockBanner,
+      reopenBanner,
       saveBanner,
       h(
         "div",
@@ -697,6 +708,7 @@ function mount(
 
   // ---- who is viewing ----
   const renderViewer = () => {
+    share.setAllowed(canShare());
     clear(who);
     clear(account);
     if (viewer.kind === "member") who.append(`Signed in as ${viewer.name ?? "member"}`);
@@ -808,6 +820,7 @@ function mount(
   /** A refetched payload (after the mount): its review too. `review` is created below, once refresh exists. */
   const applyPayload = (p: DocumentPayload) => {
     applyThreads(p);
+    agentName = p.document.agentName ?? null;
     const refused = lockedNow && !shownLock;
     review.apply(p.review);
     lockedNow = review.locked;
@@ -1076,6 +1089,7 @@ function mount(
       warnings = next.version.warnings ?? [];
       renderChecks();
       applyPayload(next);
+      review.showing(baseNumber);
       return;
     }
     // Someone else's version: the earlier saves' entries say nothing about it.
@@ -1095,6 +1109,8 @@ function mount(
     warnings = next.version.warnings ?? [];
     renderChecks();
     applyPayload(next);
+    // The viewer sees this version now: verdicts are on it.
+    review.showing(baseNumber);
     void runFidelity(baseNumber);
   };
 
@@ -1149,26 +1165,25 @@ function mount(
   });
 
   // ---- the review banner and Review tab ----
-  /** The lock banner, for a lock that differs from how the page was mounted. */
-  const renderLockBanner = () => {
-    clear(lockBanner);
-    // Back to how the page was mounted (approved, then reopened, then approved again): no banner.
-    lockBanner.hidden = shownLock === startLocked;
-    if (lockBanner.hidden) return;
-    // Locked in place needs no reload; a page opened read-only must reload to edit after a reopen.
-    if (shownLock)
-      lockBanner.append(`This design was ${lockState}, so it's read-only now. Reopen it for review to edit it.`);
-    else
-      lockBanner.append(
-        "This design was reopened for review. Reload to edit it. ",
-        h("button", { type: "button", onClick: () => location.reload() }, "Reload"),
-      );
+  /**
+   * A page opened read-only must reload to edit after a reopen. (A lock, at load or in place, is the review
+   * panel's lock banner; locked in place needs no reload.)
+   */
+  const renderReopenBanner = () => {
+    clear(reopenBanner);
+    reopenBanner.hidden = shownLock || !startLocked;
+    if (reopenBanner.hidden) return;
+    reopenBanner.append(
+      "This design was reopened for review. Reload to edit it. ",
+      h("button", { type: "button", onClick: () => location.reload() }, "Reload"),
+    );
   };
   const review = new ReviewPanel(
     {
       api,
       banner: reviewBanner,
       planDocuments: () => planDocumentsOf(planBar),
+      planKind: () => planKindOf(planBar),
       panel: reviewPanelEl,
       showReviewTab: () => showTab("review"),
       showChanges: (from, to) => {
@@ -1182,11 +1197,9 @@ function mount(
         const reworded = state !== lockState;
         lockState = state;
         if (on === shownLock) {
-          // Still locked, in another word (approved to archived): the save state and banner follow.
-          if (on && reworded) {
-            if (!conflict && !saving) showSave(restingSaveText());
-            renderLockBanner();
-          }
+          // Still locked, in another word (approved to archived): the save state follows (the lock banner is the
+          // review panel's).
+          if (on && reworded && !conflict && !saving) showSave(restingSaveText());
           return;
         }
         shownLock = on;
@@ -1212,9 +1225,11 @@ function mount(
           // go with the next edit (or Overview, Play or Export).
         }
         if (!conflict) showSave(restingSaveText());
-        renderLockBanner();
+        renderReopenBanner();
       },
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
+      lockBanner,
+      agentName: () => agentName,
     },
     payload.review,
     payload.version.number,

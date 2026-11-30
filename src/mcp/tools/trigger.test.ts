@@ -21,6 +21,7 @@ interface FakeAgentRow {
   ownerId: string | null;
   kind?: "native" | "coding";
   codingProfile?: Record<string, unknown> | null;
+  allowTaskOverride?: boolean;
 }
 interface FakePullRequest {
   id: string;
@@ -345,7 +346,7 @@ describe("trigger_agent", () => {
     await client.close();
   });
 
-  it("rejects task and base-ref overrides for a native agent", async () => {
+  it("rejects base-ref and repository overrides for a native agent", async () => {
     const db = fakeDb([{ id: "a1", name: "greeter", ownerId: "p1" }]);
     const mcp = buildMcpServer({ providers: fakeProviders, db, config: { canonicalUri: CANONICAL_URI } });
     mcp.setFixedContext(fakeCtx(db, "p1", ["runs:trigger"], false));
@@ -359,6 +360,43 @@ describe("trigger_agent", () => {
     expect(result.isError).toBe(true);
     expect((result.content as { text: string }[])[0].text).toMatch(/only valid for coding agents/i);
     await client.close();
+  });
+
+  it("a native agent takes a task from its owner, and from others only with allowTaskOverride", async () => {
+    const native = (allowTaskOverride: boolean): FakeAgentRow => ({
+      id: "a1",
+      name: "pm",
+      ownerId: "owner",
+      kind: "native",
+      allowTaskOverride,
+    });
+    const run = async (principalId: string, agent: FakeAgentRow, grants: FakeGrantSeed[]) => {
+      const db = fakeDb([{ ...agent, model: "gpt-5.6-luna" } as FakeAgentRow], grants);
+      const mcp = buildMcpServer({ providers: fakeProviders, db, config: { canonicalUri: CANONICAL_URI } });
+      mcp.setFixedContext(fakeCtx(db, principalId, ["runs:trigger"], false));
+      registerTriggerTool(mcp);
+      const client = await connectClient(mcp);
+      const result = await client.callTool({
+        name: "trigger_agent",
+        arguments: { agentId: "a1", task: "Redo step 3 with the new brief." },
+      });
+      await client.close();
+      return { db, result };
+    };
+    const execute: FakeGrantSeed = { resourceType: "agent", resourceId: "a1", principalId: "g", level: "execute" };
+    // The owner always may: the text is appended to the instructions for that run.
+    const own = await run("owner", native(false), []);
+    expect(own.result.isError).toBeFalsy();
+    const { runId } = parseText(own.result as never) as { runId: string };
+    expect((own.db as unknown as { runs: Map<string, FakeRunRow> }).runs.get(runId)?.taskOverride).toBe(
+      "Redo step 3 with the new brief.",
+    );
+    // Someone who can run it: refused until the owner allows it.
+    const closed = await run("g", native(false), [execute]);
+    expect(closed.result.isError).toBe(true);
+    expect(JSON.stringify(closed.result)).toMatch(/allowTaskOverride/);
+    const open = await run("g", native(true), [execute]);
+    expect(open.result.isError).toBeFalsy();
   });
 
   it("refuses workflowArgs for an agent without a workflow, and args over 16 KiB, without creating a run", async () => {
@@ -397,6 +435,56 @@ describe("trigger_agent", () => {
       arguments: { agentId: "a2", workflowArgs: "X-1" },
     });
     expect(notObject.isError).toBe(true);
+    await client.close();
+  });
+
+  it("tells a writer's caller which router its documents' reviews go to (#646)", async () => {
+    const db = fakeDb([
+      { id: "w1", name: "writer", ownerId: "p1", reviewRouterId: "r1" } as never,
+      { id: "r1", name: "the-router", ownerId: "p1", router: true } as never,
+    ]);
+    const mcp = buildMcpServer({ providers: fakeProviders, db, config: { canonicalUri: CANONICAL_URI } });
+    mcp.setFixedContext(fakeCtx(db, "p1", ["runs:trigger"], false));
+    registerTriggerTool(mcp);
+    const client = await connectClient(mcp);
+    const result = await client.callTool({ name: "trigger_agent", arguments: { agentId: "w1" } });
+    expect(result.isError).toBeFalsy();
+    expect(parseText(result as never)).toMatchObject({ reviewsGoTo: { id: "r1", name: "the-router" } });
+    const plain = await client.callTool({ name: "trigger_agent", arguments: { agentId: "r1" } });
+    expect(parseText(plain as never)).not.toHaveProperty("reviewsGoTo");
+    await client.close();
+  });
+
+  it("does not name a review router that is no longer a router (#646)", async () => {
+    const db = fakeDb([
+      { id: "w1", name: "writer", ownerId: "p1", reviewRouterId: "r1" } as never,
+      { id: "r1", name: "the-router", ownerId: "p1", router: false } as never,
+    ]);
+    const mcp = buildMcpServer({ providers: fakeProviders, db, config: { canonicalUri: CANONICAL_URI } });
+    mcp.setFixedContext(fakeCtx(db, "p1", ["runs:trigger"], false));
+    registerTriggerTool(mcp);
+    const client = await connectClient(mcp);
+    const result = await client.callTool({ name: "trigger_agent", arguments: { agentId: "w1" } });
+    expect(result.isError).toBeFalsy();
+    expect(parseText(result as never)).not.toHaveProperty("reviewsGoTo");
+    await client.close();
+  });
+
+  it("does not name a review router the caller cannot run (#646)", async () => {
+    const db = fakeDb(
+      [
+        { id: "w1", name: "writer", ownerId: "p1", reviewRouterId: "r1" } as never,
+        { id: "r1", name: "the-router", ownerId: "other", router: true } as never,
+      ],
+      [{ resourceType: "agent", resourceId: "r1", granteeKind: "principal", granteePrincipalId: "p1", level: "read" }],
+    );
+    const mcp = buildMcpServer({ providers: fakeProviders, db, config: { canonicalUri: CANONICAL_URI } });
+    mcp.setFixedContext(fakeCtx(db, "p1", ["runs:trigger"], false));
+    registerTriggerTool(mcp);
+    const client = await connectClient(mcp);
+    const result = await client.callTool({ name: "trigger_agent", arguments: { agentId: "w1" } });
+    expect(result.isError).toBeFalsy();
+    expect(parseText(result as never)).not.toHaveProperty("reviewsGoTo");
     await client.close();
   });
 
@@ -760,7 +848,7 @@ describe("trigger_agent", () => {
           const result = await call(native.client, { repositories: ["base"] });
           expect(result.isError).toBe(true);
           expect(JSON.stringify(result)).toContain(
-            "Task, baseRef, branch, repository and repositories overrides are only valid for coding agents.",
+            "baseRef, branch, repository and repositories overrides are only valid for coding agents.",
           );
           await native.client.close();
         });

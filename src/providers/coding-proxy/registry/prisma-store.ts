@@ -271,7 +271,7 @@ export class PrismaRegistryStore implements RegistryStore {
   async refusePlanVersions(runId: string, ecosystem: string, versions: readonly PlanRefusedVersion[]): Promise<void> {
     if (versions.length === 0) return;
     await this.db.registryPlanRefusal.createMany({
-      data: versions.map(({ name, version, code, reason, publishedAt }) => ({
+      data: versions.map(({ name, version, code, reason, publishedAt, answers }) => ({
         runId,
         ecosystem,
         name,
@@ -279,6 +279,7 @@ export class PrismaRegistryStore implements RegistryStore {
         code,
         reason,
         publishedAt: publishedAt ?? null,
+        answers: answers !== false,
       })),
       skipDuplicates: true,
     });
@@ -289,11 +290,14 @@ export class PrismaRegistryStore implements RegistryStore {
     ecosystem: string,
     name: string,
     version: string,
+    options: { explaining?: boolean } = {},
   ): Promise<{ code: string; reason: string; publishedAt: Date | null } | null> {
-    return this.db.registryPlanRefusal.findUnique({
+    const row = await this.db.registryPlanRefusal.findUnique({
       where: { runId_ecosystem_name_version: { runId, ecosystem, name, version } },
-      select: { code: true, reason: true, publishedAt: true },
+      select: { code: true, reason: true, publishedAt: true, answers: true },
     });
+    if (!row || (!row.answers && !options.explaining)) return null;
+    return { code: row.code, reason: row.reason, publishedAt: row.publishedAt };
   }
 
   async recordDependencyCacheLockHash(runId: string, lockHash: string, max: number): Promise<void> {

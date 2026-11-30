@@ -117,6 +117,23 @@ describe("NativeEngine join", () => {
     expect(names.filter((n) => n.startsWith("join:"))).toEqual(["join:1:check", "join:2:wait", "join:3:wait"]);
   });
 
+  it("a continued cut-off answer ends at a joined message: the next answer starts fresh", async () => {
+    const llm = scriptedLlm([
+      [
+        { type: "text", delta: "The first half" },
+        { type: "done", stopReason: "length", usage: USAGE },
+      ],
+      text(" and the rest."),
+      text("second answer"),
+    ]);
+    const join = scriptedJoin([{ joined: true, messages: [msg(2, "now something else")] }, { joined: false }]);
+    const result = await new NativeEngine().run(context(llm, join));
+    expect(result).toMatchObject({ status: "succeeded", finalText: "second answer", turns: 3 });
+    // The joined message follows the whole continued answer.
+    expect(llm.calls[2].messages.at(-2)).toMatchObject({ role: "assistant", content: " and the rest." });
+    expect(llm.calls[2].messages.at(-1)?.content).toContain("now something else");
+  });
+
   it("stops waiting a minute before the run's deadline", async () => {
     const deadlineAt = 100_000;
     const llm = scriptedLlm([text("answer")]);

@@ -38,6 +38,7 @@ import { FetchPolicyError, normalizeHost, resolveDestination, type Resolver } fr
 import { connectPinned } from "../../sandbox/safe-fetch.js";
 import { GcpTokenError, gcpAccessTokenSource } from "./gcp-access-token.js";
 import { loadInterceptCa, reloadingInterceptCa, type InterceptCa, type InterceptLeaf } from "./tunnel-ca.js";
+import { CODING_PROXY_ALIAS } from "../jobs/docker-isolation.js";
 
 const interceptLog = logger.child({ module: "coding-proxy-tunnel-intercept" });
 
@@ -119,6 +120,8 @@ export interface InterceptHandle {
 
 export interface Interceptor {
   hosts: ReadonlySet<string>;
+  /** The CA it signs with; also signs the proxy's own worker-port TLS for `ca.proxyHosts` (registry TLS). */
+  ca: InterceptCa;
   attach(session: InterceptSession): InterceptHandle;
 }
 
@@ -185,6 +188,7 @@ export function createInterceptor(options: InterceptorOptions): Interceptor {
 
   return {
     hosts: new Set(rules.keys()),
+    ca: options.ca,
     attach(session) {
       const { client, host } = session;
       const authorization = rules.get(host);
@@ -419,7 +423,20 @@ export async function loadInterceptor(
   } catch {
     throw new Error("CODING_TUNNEL_INTERCEPT_CA_CERT_FILE and _KEY_FILE must be readable files.");
   }
-  const initial = await loadInterceptCa({ ...source, hosts: rules.map((rule) => rule.host) });
+  // The proxy's worker-facing name too, where the CA permits it: the worker port then also speaks TLS,
+  // which package managers need to send the registry token (pnpm 11.29 and later).
+  const proxyHosts = [CODING_PROXY_ALIAS];
+  const initial = await loadInterceptCa({ ...source, hosts: rules.map((rule) => rule.host), proxyHosts });
+  if (initial.proxyHosts.length > 0)
+    interceptLog.info(
+      { event: "intercept.registry_tls_on" },
+      "intercept CA signs for the proxy: worker port serves TLS too",
+    );
+  else
+    interceptLog.warn(
+      { event: "intercept.registry_tls_off" },
+      "intercept CA does not permit the proxy's name: the package registry stays plain HTTP (pnpm 11.29 and later cannot download)",
+    );
   const warnUnconstrained = (): void =>
     interceptLog.warn(
       { event: "intercept.ca_unconstrained" },
@@ -432,6 +449,7 @@ export async function loadInterceptor(
           initial,
           source,
           read: readPair,
+          proxyHosts,
           ...(overrides.reloadMs !== undefined ? { intervalMs: overrides.reloadMs } : {}),
           onReload: () => {
             interceptLog.info({ event: "intercept.ca_reloaded" }, "intercept CA reloaded");

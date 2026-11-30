@@ -9,6 +9,7 @@ import {
   errorMessage,
   type Anchor,
   type Api,
+  liveComments,
   type DocumentPayload,
   type ThreadView,
   type Viewer,
@@ -29,6 +30,9 @@ import type { AnchorSurface, DraftStart } from "./surface.js";
 const RANK: Record<string, number> = { none: 0, read: 1, comment: 2, write: 3, owner: 4 };
 export const atLeast = (access: string, need: string) => (RANK[access] ?? 0) >= RANK[need];
 
+/** "Mine": a thread I started (even if I deleted that comment since) or have a live comment on. */
+const isMine = (t: ThreadView) => t.startedByMe || liveComments(t).some((c) => c.mine);
+
 type Filter = "open" | "all" | "resolved" | "sent" | "mine";
 const FILTERS: [Filter, string][] = [
   ["open", "Open"],
@@ -38,6 +42,11 @@ const FILTERS: [Filter, string][] = [
   ["mine", "Mine"],
 ];
 const POLL_MS = 15_000;
+/** The @-list's entry for the document's agent: picking it (or typing @agent) ticks Send to agent. Never encoded. */
+const AGENT_REF = "@agent";
+const AGENT_WORD = /(^|\s)@agent\b/i;
+const NOT_SENT =
+  "Posted, but not sent to the agent: only an editor can send an open thread, on a document that isn't locked.";
 /** Shown in the composer while a guest changes their name. */
 export const GUEST_RENAME_NOTE = "Earlier comments stay under your old name.";
 /** Codes postThread returns after the thread was created, when only the send to the agent failed. */
@@ -79,6 +88,8 @@ interface Pop {
   error?: string;
   picked: MentionCandidate[];
   suggest?: { list: MentionCandidate[]; idx: number; start: number };
+  /** @agent ticked Send to agent once; unticking it afterwards is the person's choice. */
+  agentTicked?: boolean;
   returnFocus: Element | null;
 }
 
@@ -89,6 +100,8 @@ export class CommentsUI {
   /** Shown names by mention ref: members from /mentions, this document's guests from the payload. */
   private names = new Map<string, string>();
   private candidates: MentionCandidate[] = [];
+  /** The document's linked agent, for the @agent entry (members only, from the page payload). */
+  private agentName: string | null = null;
   private filter: Filter = "open";
   private selected: string | null = null;
   private checked = new Set<string>();
@@ -128,12 +141,25 @@ export class CommentsUI {
     return this.viewer.kind === "anonymous" || !!this.pop?.changingName;
   }
   private canResolve(t: ThreadView): boolean {
-    return this.canWrite || (this.viewer.kind !== "anonymous" && t.comments[0]?.mine === true);
+    return this.canWrite || (this.viewer.kind !== "anonymous" && t.startedByMe);
+  }
+  /** Whether the open composer may send its thread now: a new comment, or a reply as the ⋯ menu offers; never an edit. */
+  private sendableHere(): boolean {
+    const pop = this.pop;
+    if (!pop || pop.editing || !this.canSend) return false;
+    if (pop.kind === "draft") return true;
+    const t = this.popThread();
+    return !!t && t.status !== "resolved" && !this.working(t);
   }
   private working(t: ThreadView): boolean {
     if (!t.sentAt || t.status === "resolved") return false;
+    return !this.replied(t);
+  }
+  /** The agent answered the thread's latest send (a reply posted since it was sent). */
+  private replied(t: ThreadView): boolean {
+    if (!t.sentAt) return false;
     const sent = Date.parse(t.sentAt);
-    return !t.comments.some((c) => c.author.kind === "agent" && Date.parse(c.createdAt) >= sent);
+    return liveComments(t).some((c) => c.author.kind === "agent" && Date.parse(c.createdAt) >= sent);
   }
 
   // ---- data -----------------------------------------------------------------
@@ -142,6 +168,7 @@ export class CommentsUI {
   apply(payload: DocumentPayload): void {
     this.viewer = payload.me;
     this.canSend = payload.document.canSend;
+    this.agentName = payload.document.agentName ?? null;
     this.threads = payload.threads;
     for (const g of payload.mentionedGuests ?? []) this.names.set(`guest:${g.guestId}`, `${g.name} (guest)`);
     for (const id of [...this.checked]) if (!this.threads.some((t) => t.id === id)) this.checked.delete(id);
@@ -365,7 +392,7 @@ export class CommentsUI {
         : t?.status === "outdated"
           ? ["out", "Outdated"]
           : t?.sentAt
-            ? ["sent", "Sent to agent"]
+            ? ["sent", this.replied(t) ? "Agent replied" : "Sent to agent"]
             : null;
     const menuItems = t ? this.menuItems(t) : [];
     append(
@@ -380,6 +407,22 @@ export class CommentsUI {
           h("b", {}, this.surface.label(isDraft ? pop.start! : t!, 60)),
         ),
         status ? h("span", { class: `status ${status[0]}` }, status[1]) : null,
+        // Resolve (or Reopen) is one click, beside the menu that holds the rest.
+        t && this.canResolve(t)
+          ? h(
+              "button",
+              {
+                type: "button",
+                class: "resolvebtn",
+                data: { act: t.status === "resolved" ? "reopen" : "resolve" },
+                onClick: (e) => {
+                  e.stopPropagation();
+                  void this.menuAction(t.status === "resolved" ? "reopen" : "resolve");
+                },
+              },
+              t.status === "resolved" ? "↺ Reopen" : "✓ Resolve",
+            )
+          : null,
         menuItems.length
           ? this.iconButton("menu", "More actions", "⋯", { haspopup: "menu", expanded: String(!!pop.menuOpen) })
           : null,
@@ -408,6 +451,18 @@ export class CommentsUI {
     if (t?.comments.length) {
       const msgs = h("div", { class: "msgs" });
       for (const c of t.comments) {
+        if (c.deleted) {
+          // A deleted comment with replies after it: only that it was there (no text, author or initials).
+          msgs.append(
+            h(
+              "div",
+              { class: "msg deleted" },
+              h("div", { class: "av av-deleted", aria: { hidden: "true" } }, "–"),
+              h("div", {}, h("div", { class: "body" }, "Comment deleted")),
+            ),
+          );
+          continue;
+        }
         const agent = c.author.kind === "agent";
         const who = agent ? `Agent · via ${c.author.viaName ?? "Former member"}` : c.author.name;
         msgs.append(
@@ -518,7 +573,6 @@ export class CommentsUI {
 
   private menuItems(t: ThreadView): [string, string, boolean?][] {
     const items: [string, string, boolean?][] = [];
-    if (this.canResolve(t)) items.push(t.status === "resolved" ? ["reopen", "↺ Reopen"] : ["resolve", "✓ Resolve"]);
     if (this.canSend && t.status !== "resolved" && !this.working(t)) items.push(["send", "✦ Send to agent"]);
     items.push(["link", "🔗 Copy link"]);
     if (this.lastOwn(t)) {
@@ -529,13 +583,13 @@ export class CommentsUI {
   }
 
   private lastOwn(t: ThreadView) {
-    return [...t.comments].reverse().find((c) => c.mine);
+    return [...liveComments(t)].reverse().find((c) => c.mine);
   }
 
   private composer(isDraft: boolean, keptSend: boolean): HTMLElement {
     const pop = this.pop!;
     const t = this.popThread();
-    const editing = pop.editing ? t?.comments.find((c) => c.id === pop.editing) : undefined;
+    const editing = pop.editing && t ? liveComments(t).find((c) => c.id === pop.editing) : undefined;
     const ta = h("textarea", {
       aria: { label: isDraft ? "Comment" : editing ? "Edit comment" : "Reply" },
       attrs: {
@@ -543,7 +597,10 @@ export class CommentsUI {
         maxlength: "10000",
       },
       onKeyDown: (e) => this.composerKey(e, ta),
-      onInput: () => this.mentionCheck(ta),
+      onInput: () => {
+        this.mentionCheck(ta);
+        this.agentCheck(ta);
+      },
     });
     if (editing) {
       const d = decodeMentions(editing.body, this.names);
@@ -588,11 +645,12 @@ export class CommentsUI {
         ),
       );
     }
+    const canSendHere = this.sendableHere();
     const send = h(
       "label",
-      { hidden: !(isDraft && this.canSend) },
+      { hidden: !canSendHere },
       h("input", { type: "checkbox", data: { send: "1" } }),
-      "Send to agent",
+      "Send to agent (or type @agent)",
     );
     (send.querySelector("input") as HTMLInputElement).checked = keptSend;
     return h(
@@ -604,7 +662,7 @@ export class CommentsUI {
         "div",
         { class: "actions" },
         send,
-        h("span", { class: `kbd${isDraft && this.canSend ? "" : " grow-left"}` }, "⌘↵"),
+        h("span", { class: `kbd${canSendHere ? "" : " grow-left"}` }, "⌘↵"),
         h(
           "button",
           {
@@ -649,8 +707,14 @@ export class CommentsUI {
     const pop = this.pop;
     if (!pop || this.viewer.kind !== "member") return;
     const q = mentionQuery(ta.value, ta.selectionStart);
+    const query = q?.query.toLowerCase() ?? "";
+    // The agent comes first while this thread can be sent, matched by "agent" or by its name.
+    const agent =
+      q && this.sendableHere() && ("agent".includes(query) || (this.agentName ?? "").toLowerCase().includes(query))
+        ? [{ ref: AGENT_REF, name: "agent" }]
+        : [];
     const list = q
-      ? this.candidates.filter((c) => c.name.toLowerCase().includes(q.query.toLowerCase())).slice(0, 8)
+      ? [...agent, ...this.candidates.filter((c) => c.name.toLowerCase().includes(query))].slice(0, 8)
       : [];
     if (!q || list.length === 0) return this.hideSuggest();
     pop.suggest = { list, idx: 0, start: q.start };
@@ -675,8 +739,15 @@ export class CommentsUI {
               this.pickSuggest(ta, i);
             },
           },
-          h("span", { class: `av sm ${avatarClass(p.name)}`, aria: { hidden: "true" } }, initials(p.name)),
-          p.name,
+          ...(p.ref === AGENT_REF
+            ? [
+                h("span", { class: "av sm av-agent", aria: { hidden: "true" } }, "✦"),
+                this.agentName ? `agent · ${this.agentName}` : "agent · send to the document's agent",
+              ]
+            : [
+                h("span", { class: `av sm ${avatarClass(p.name)}`, aria: { hidden: "true" } }, initials(p.name)),
+                p.name,
+              ]),
         ),
       );
     });
@@ -692,9 +763,21 @@ export class CommentsUI {
     ta.value = `${ta.value.slice(0, s.start)}@${p.name} ${ta.value.slice(end)}`;
     const caret = s.start + p.name.length + 2;
     ta.setSelectionRange(caret, caret);
-    if (!pop.picked.some((x) => x.ref === p.ref)) pop.picked.push(p);
+    // @agent stays plain text in the comment; it ticks Send to agent instead of naming a person.
+    if (p.ref !== AGENT_REF && !pop.picked.some((x) => x.ref === p.ref)) pop.picked.push(p);
     this.hideSuggest();
+    this.agentCheck(ta);
     ta.focus();
+  }
+
+  /** The first @agent in the text ticks Send to agent, when this thread can be sent. */
+  private agentCheck(ta: HTMLTextAreaElement): void {
+    const pop = this.pop;
+    if (!pop || pop.agentTicked || !AGENT_WORD.test(ta.value) || !this.sendableHere()) return;
+    const box = pop.el.querySelector<HTMLInputElement>("input[data-send]");
+    if (!box) return;
+    box.checked = true;
+    pop.agentTicked = true;
   }
 
   private hideSuggest(): void {
@@ -746,7 +829,29 @@ export class CommentsUI {
         await this.host.api.editComment(pop.editing, body);
         pop.editing = undefined;
       } else {
+        const sendable = this.sendableHere();
+        const send = sendable && pop.el.querySelector<HTMLInputElement>("input[data-send]")?.checked === true;
+        const notSent = !sendable && AGENT_WORD.test(text);
         await this.host.api.reply(t.id, body);
+        if (notSent) {
+          ta.value = "";
+          pop.picked = [];
+          await this.reload();
+          this.setError(NOT_SENT);
+          return;
+        }
+        if (send) {
+          // The reply is stored; a refused send shows its reason on the thread, with the reply in it.
+          ta.value = "";
+          pop.picked = [];
+          try {
+            await this.host.api.send([t.id]);
+          } catch (err) {
+            await this.reload().catch(() => undefined);
+            this.setError(errorMessage(err));
+            return;
+          }
+        }
       }
       ta.value = "";
       pop.picked = [];
@@ -758,10 +863,11 @@ export class CommentsUI {
 
   private async createThread(pop: Pop, body: string): Promise<void> {
     const send = pop.el.querySelector<HTMLInputElement>("input[data-send]")?.checked === true && this.canSend;
+    const notSent = !this.canSend && AGENT_WORD.test(body);
     const before = new Set(this.threads.map((t) => t.id));
     try {
       const r = await this.host.api.createThread(pop.start!.anchor, body, send);
-      await this.afterCreate(r.threadId, undefined);
+      await this.afterCreate(r.threadId, notSent ? NOT_SENT : undefined);
     } catch (err) {
       if (send && err instanceof ApiError && SEND_AFTER_CREATE.has(err.code)) {
         // The thread was stored; only the send failed. Show it with the reason.
@@ -769,7 +875,7 @@ export class CommentsUI {
         // Matched on the anchor itself: labels can repeat (two pins on elements with the same words).
         // The server redacts secret values out of an anchor, so failing that, the one new thread of mine.
         const anchor = anchorKey(pop.start!.anchor);
-        const mine = this.threads.filter((t) => !before.has(t.id) && t.comments[0]?.mine);
+        const mine = this.threads.filter((t) => !before.has(t.id) && t.startedByMe);
         const created = mine.find((t) => anchorKey(t.anchor) === anchor) ?? (mine.length === 1 ? mine[0] : undefined);
         if (created) return this.afterCreate(created.id, errorMessage(err));
       }
@@ -833,6 +939,8 @@ export class CommentsUI {
     try {
       await this.host.api.deleteComment(commentId);
       await this.reload();
+      // That was the thread's last comment: the thread is gone, so its popover goes too.
+      if (this.pop?.kind === "thread" && !this.popThread()) this.closePop();
     } catch (err) {
       this.setError(errorMessage(err));
     }
@@ -865,7 +973,7 @@ export class CommentsUI {
       if (t.status === "resolved") c.resolved++;
       else c.open++;
       if (t.sentAt) c.sent++;
-      if (t.comments.some((x) => x.mine)) c.mine++;
+      if (isMine(t)) c.mine++;
     }
     return c;
   }
@@ -879,7 +987,7 @@ export class CommentsUI {
           ? t.status === "resolved"
           : this.filter === "sent"
             ? !!t.sentAt
-            : t.comments.some((c) => c.mine),
+            : isMine(t),
     );
   }
 
@@ -983,8 +1091,9 @@ export class CommentsUI {
       );
     }
     for (const t of list) {
-      const first = t.comments[0];
-      const last = t.comments[t.comments.length - 1];
+      const live = liveComments(t);
+      const first = live[0];
+      const last = live[live.length - 1];
       const located = t.status === "open" && this.surface.located(t.id);
       const row = h(
         "div",
@@ -1025,9 +1134,15 @@ export class CommentsUI {
         h(
           "div",
           { class: "m" },
-          h("span", {}, `${t.comments.length} message${t.comments.length === 1 ? "" : "s"}`),
+          h("span", {}, `${live.length} message${live.length === 1 ? "" : "s"}`),
           last ? h("span", {}, `· ${relativeTime(last.createdAt)}`) : null,
-          t.sentAt ? h("span", { class: "chip sent" }, this.working(t) ? "✦ working" : "✦ sent") : null,
+          t.sentAt
+            ? h(
+                "span",
+                { class: "chip sent" },
+                this.working(t) ? "✦ working" : this.replied(t) ? "✦ replied" : "✦ sent",
+              )
+            : null,
           t.status === "outdated" || (t.status === "open" && !located)
             ? h("span", { class: "chip out" }, "outdated")
             : null,

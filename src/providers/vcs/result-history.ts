@@ -100,8 +100,36 @@ export function validateChangedPath(path: string): string {
 function fail(code: string, cause?: unknown): never {
   // The cause is only ever another fixed code: git's own error carries its stderr, which may quote
   // the bundle, so it is dropped.
-  const safeCause = cause instanceof Error && /^[a-z_]+$/.test(cause.message) ? cause : undefined;
+  const safeCause = cause instanceof Error && /^[a-z0-9_]+$/.test(cause.message) ? cause : undefined;
   throw new Error(code, safeCause ? { cause: safeCause } : undefined);
+}
+
+/**
+ * vcs_result_bundle_invalid, naming the check that refused the bundle as its cause (bundle_<stage>,
+ * with git's exit code when git refused it), so the operator log's failure reason says which one.
+ * Only the fixed name and the number: never git's output.
+ */
+function bundleInvalid(stage: string, error?: unknown): never {
+  const exit = (error as { exitCode?: unknown } | undefined)?.exitCode;
+  const message = error instanceof Error ? error.message : "";
+  // git_command_failed:<code>:<detail> carries only a fixed detail for these two.
+  const suffix = message.endsWith(":timed_out")
+    ? "_timed_out"
+    : message.endsWith(":git_output_limit")
+      ? "_output_limit"
+      : typeof exit === "number" && Number.isSafeInteger(exit)
+        ? `_exit_${exit}`
+        : "";
+  fail("vcs_result_bundle_invalid", new Error(`bundle_${stage}${suffix}`));
+}
+
+async function bundleStep<T>(stage: string, action: () => Promise<T>): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    if (error instanceof Error && /^vcs_[a-z_]+$/.test(error.message)) throw error;
+    bundleInvalid(stage, error);
+  }
 }
 
 function isOutputLimit(error: unknown): boolean {
@@ -157,25 +185,25 @@ async function fetchBundle(git: ResultGit, bundlePath: string): Promise<string> 
     if (!(await handle.stat()).isFile()) throw new Error("not a regular file");
   } catch {
     await handle?.close().catch(() => undefined);
-    fail("vcs_result_bundle_invalid");
+    bundleInvalid("open");
   }
   let sha: string;
   try {
     const header = await readBundleHeader(handle);
     sha = header.head;
     // git's own reading of the header must agree with ours.
-    const listed = await step("vcs_result_bundle_invalid", () =>
+    const listed = await bundleStep("list_heads", () =>
       git(["bundle", "list-heads", bundlePath], {
         maxOutputBytes: LIST_HEADS_MAX_BYTES,
         timeoutMs: GIT_STEP_TIMEOUT_MS,
       }),
     );
-    if (listed.stdout !== `${sha} ${RESULT_BUNDLE_HEAD_REF}\n`) fail("vcs_result_bundle_invalid");
+    if (listed.stdout !== `${sha} ${RESULT_BUNDLE_HEAD_REF}\n`) bundleInvalid("list_heads_mismatch");
     await verifyPack(git, bundlePath, handle, header.packOffset);
   } finally {
     await handle.close().catch(() => undefined);
   }
-  await step("vcs_result_bundle_invalid", () =>
+  await bundleStep("fetch", () =>
     git(
       [
         "-c",
@@ -196,10 +224,10 @@ async function fetchBundle(git: ResultGit, bundlePath: string): Promise<string> 
       { timeoutMs: BUNDLE_FETCH_TIMEOUT_MS },
     ),
   );
-  const fetched = await step("vcs_result_bundle_invalid", () =>
+  const fetched = await bundleStep("rev_parse", () =>
     git(["rev-parse", "--verify", `${RESULT_RAW_REF}^{commit}`], { timeoutMs: GIT_STEP_TIMEOUT_MS }),
   );
-  if (fetched.stdout.trim() !== sha) fail("vcs_result_bundle_invalid");
+  if (fetched.stdout.trim() !== sha) bundleInvalid("fetched_head_mismatch");
   return sha;
 }
 
@@ -225,16 +253,15 @@ async function readBundleHeader(handle: FileHandle): Promise<BundleHeader> {
       length += bytesRead;
     }
   } catch {
-    fail("vcs_result_bundle_invalid");
+    bundleInvalid("header");
   }
   const bytes = buffer.subarray(0, length);
   const blank = bytes.indexOf("\n\n");
-  if (blank < 0 || blank + 1 > BUNDLE_HEADER_MAX_BYTES) fail("vcs_result_bundle_invalid");
+  if (blank < 0 || blank + 1 > BUNDLE_HEADER_MAX_BYTES) bundleInvalid("header");
   const packOffset = blank + 2;
-  if (bytes.subarray(packOffset, packOffset + 4).toString("latin1") !== "PACK") fail("vcs_result_bundle_invalid");
+  if (bytes.subarray(packOffset, packOffset + 4).toString("latin1") !== "PACK") bundleInvalid("header");
   const [signature, ...lines] = bytes.subarray(0, blank).toString("latin1").split("\n");
-  const version =
-    signature === "# v2 git bundle" ? 2 : signature === "# v3 git bundle" ? 3 : fail("vcs_result_bundle_invalid");
+  const version = signature === "# v2 git bundle" ? 2 : signature === "# v3 git bundle" ? 3 : bundleInvalid("header");
   // 0: capabilities (v3), 1: prerequisites, 2: the ref.
   let section = version === 3 ? 0 : 1;
   let capabilities = 0;
@@ -242,21 +269,21 @@ async function readBundleHeader(handle: FileHandle): Promise<BundleHeader> {
   let head: string | undefined;
   for (const line of lines) {
     if (line.startsWith("@")) {
-      if (section !== 0 || line !== "@object-format=sha1" || capabilities > 0) fail("vcs_result_bundle_invalid");
+      if (section !== 0 || line !== "@object-format=sha1" || capabilities > 0) bundleInvalid("header");
       capabilities += 1;
     } else if (line.startsWith("-")) {
-      if (section > 1 || !/^-[0-9a-f]{40}(?: [^\0]*)?$/.test(line)) fail("vcs_result_bundle_invalid");
+      if (section > 1 || !/^-[0-9a-f]{40}(?: [^\0]*)?$/.test(line)) bundleInvalid("header");
       section = 1;
       prerequisites += 1;
-      if (prerequisites > BUNDLE_PREREQUISITES_MAX) fail("vcs_result_bundle_invalid");
+      if (prerequisites > BUNDLE_PREREQUISITES_MAX) bundleInvalid("header");
     } else {
       const ref = /^([0-9a-f]{40}) (\S+)$/.exec(line);
-      if (!ref || head !== undefined || ref[2] !== RESULT_BUNDLE_HEAD_REF) fail("vcs_result_bundle_invalid");
+      if (!ref || head !== undefined || ref[2] !== RESULT_BUNDLE_HEAD_REF) bundleInvalid("header");
       section = 2;
       head = ref[1];
     }
   }
-  if (head === undefined || !COMMIT_SHA.test(head)) fail("vcs_result_bundle_invalid");
+  if (head === undefined || !COMMIT_SHA.test(head)) bundleInvalid("header");
   return { head, packOffset };
 }
 
@@ -271,11 +298,11 @@ async function verifyPack(git: ResultGit, bundlePath: string, handle: FileHandle
   try {
     quarantine = await mkdtemp(join(dirname(bundlePath), ".wardby-verify-"));
   } catch {
-    fail("vcs_result_bundle_invalid");
+    bundleInvalid("verify_setup");
   }
   try {
     const pack = handle.createReadStream({ start: packOffset, autoClose: false });
-    await step("vcs_result_bundle_invalid", () =>
+    await bundleStep("index_pack", () =>
       git(["index-pack", "--strict", "--fix-thin", "--stdin", join(quarantine, "result.pack")], {
         input: pack,
         maxOutputBytes: INDEX_PACK_MAX_BYTES,

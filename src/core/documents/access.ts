@@ -9,6 +9,7 @@ import {
   type Acting,
 } from "../grants.js";
 import { parseStoredDocumentTools } from "./tools-setting.js";
+import { routerForRun } from "../review-routing/lineage.js";
 
 /**
  * Who is asking. A principal who opened the document through a share link
@@ -36,7 +37,10 @@ export function refuseAgentViewer(viewer: Viewer): asserts viewer is Exclude<Vie
 }
 
 export type DocumentAccess = "none" | "read" | "comment" | "write" | "owner";
-export type DocumentDb = Pick<PrismaClient, "agent" | "document" | "documentShareLink" | "resourceGrant">;
+export type DocumentDb = Pick<
+  PrismaClient,
+  "agent" | "document" | "documentShareLink" | "resourceGrant" | "run" | "runDocumentGrant"
+>;
 
 export async function documentAccess(db: DocumentDb, documentId: string, viewer: Viewer): Promise<DocumentAccess> {
   const doc = await db.document.findUnique({
@@ -86,11 +90,17 @@ async function planAccess(db: DocumentDb, doc: AccessDoc, principalId: Acting): 
 /**
  * What a native agent may do with a document (#625). Never derived from its owner's reach: only the document
  * it is linked to (write; comment inside a plan set), agent grants (capped at comment), and the planners named
- * in its documentTools.plans (comment). Both are live: the link counts only while the document's owner may
- * execute the agent, and a planner only while the agent's owner may execute it. No setting, or a non-native
- * agent, means none; access "read" caps at read.
+ * in its documentTools.plans (comment), the other documents of a native set it writes in (read), and, for a router,
+ * the documents its own work made: the runs it started and theirs (read; #646). All are live:
+ * the link counts only while the document's owner may execute the agent, and a planner only while the agent's owner
+ * may execute it. No setting, or a non-native agent, means none; access "read" caps at read.
  */
-export async function agentDocumentAccess(db: DocumentDb, doc: AccessDoc, agentId: string): Promise<DocumentAccess> {
+export async function agentDocumentAccess(
+  db: DocumentDb,
+  doc: AccessDoc,
+  agentId: string,
+  runId?: string,
+): Promise<DocumentAccess> {
   const agent = await db.agent.findUnique({
     where: { id: agentId },
     select: { id: true, ownerId: true, kind: true, documentTools: true },
@@ -99,13 +109,22 @@ export async function agentDocumentAccess(db: DocumentDb, doc: AccessDoc, agentI
   if (!agent || !setting) return "none";
   const full = await db.document.findUnique({
     where: { id: doc.id },
-    select: { agentId: true, ownerId: true, planSet: { select: { agentId: true } } },
+    select: { agentId: true, ownerId: true, setId: true, routerAgentId: true, planSet: { select: { agentId: true } } },
   });
   if (!full) return "none";
   let best: DocumentAccess = "none";
   // The link is good only while the document's owner still holds execute on the agent (assertNativeWriter's rule).
   if (full.agentId === agentId && (await canExecute(db, agent, full.ownerId))) {
     best = full.planSet ? "comment" : "write";
+  }
+  // A native set is one piece of work: the writer of one of its documents reads the others with the same owner,
+  // while that link is good (the owner may still execute the agent).
+  if (best === "none" && full.setId && !full.planSet) {
+    const sibling = await db.document.findFirst({
+      where: { setId: full.setId, agentId, ownerId: full.ownerId, id: { not: doc.id } },
+      select: { id: true },
+    });
+    if (sibling && (await canExecute(db, agent, full.ownerId))) best = "read";
   }
   const grant = await db.resourceGrant.findUnique({
     where: {
@@ -132,11 +151,48 @@ export async function agentDocumentAccess(db: DocumentDb, doc: AccessDoc, agentI
     });
     if (planner && (await canExecute(db, planner, agent.ownerId))) best = higher(best, "comment");
   }
+  // A router (#646) reads what its work made: the document records it as its router and was created in a run tree
+  // the router is at the top of (not only linked to it by its owner, link_document), while it is still a router.
+  if (best === "none" && full.routerAgentId === agentId) {
+    const first = await db.document.findUnique({
+      where: { id: doc.id },
+      select: { versions: { orderBy: { number: "asc" }, take: 1, select: { runId: true } } },
+    });
+    const runId = first?.versions[0]?.runId;
+    if (runId && (await routerForRun(db, runId)) === agentId) best = "read";
+  }
+  // A routed run (#646) reads the documents its review action covers, via a grant on its run or an ancestor.
+  if (runId && (await runTreeGrant(db, runId, doc.id))) best = higher(best, "read");
   if (setting.access === "read" && accessRank("document", best) > accessRank("document", "read")) best = "read";
   return best;
 }
 
-async function canExecute(
+/** A routed run's read access (#646): a grant on this run or any run above it in its tree. */
+export async function runTreeGrant(
+  db: Pick<PrismaClient, "run" | "runDocumentGrant">,
+  runId: string,
+  documentId: string,
+): Promise<boolean> {
+  let id: string | null = runId;
+  for (let i = 0; id && i < 32; i++) {
+    if (
+      await db.runDocumentGrant.findUnique({
+        where: { runId_documentId: { runId: id, documentId } },
+        select: { id: true },
+      })
+    ) {
+      return true;
+    }
+    const row: { parentRunId: string | null } | null = await db.run.findUnique({
+      where: { id },
+      select: { parentRunId: true },
+    });
+    id = row?.parentRunId ?? null;
+  }
+  return false;
+}
+
+export async function canExecute(
   db: DocumentDb,
   agent: { id: string; ownerId: string | null },
   principalId: string,
@@ -145,7 +201,7 @@ async function canExecute(
 }
 
 async function accessTo(db: DocumentDb, doc: AccessDoc, viewer: Viewer): Promise<DocumentAccess> {
-  if (viewer.kind === "agent") return agentDocumentAccess(db, doc, viewer.agentId);
+  if (viewer.kind === "agent") return agentDocumentAccess(db, doc, viewer.agentId, viewer.runId);
   if (viewer.kind !== "principal") return linkAccess(db, doc, viewer.shareLinkId);
   const acting = viewer.actsFor ?? viewer.principalId;
   let best: DocumentAccess = await accessFor(db, "document", doc, acting, {

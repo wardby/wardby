@@ -5,8 +5,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createThread } from "../core/documents/comments.js";
-import { publishVersion } from "../core/documents/service.js";
+import { createThread, reply } from "../core/documents/comments.js";
+import { createDocument, publishVersion } from "../core/documents/service.js";
 import { reopenDocument, reviewDocument, setArchived, submitForReview } from "../core/documents/review.js";
 import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
 
@@ -72,7 +72,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const a = await open(d.cookie, d.documentId);
       await a.getByRole("tab", { name: "Review" }).click();
       await a.getByRole("textbox", { name: "Review note" }).fill("Looks right");
-      await a.getByRole("button", { name: "Approve", exact: true }).click();
+      await a.getByRole("button", { name: "Approve v1", exact: true }).click();
       await expect.poll(() => banner(o)).toContain("1 of 2 approved");
       await reviewDocument(server.db, TEST_CIPHER, {
         documentId: d.documentId,
@@ -85,7 +85,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await o.locator(".toolbar").isVisible()).toBe(false);
       // Reopening starts v2, a copy of the approved v1, in review: the page moves to it, unlocked.
       // Reopen is a confirm step: the first click only opens it.
-      await o.getByRole("button", { name: "Reopen for review" }).click();
+      await o.locator(".rv-panel").getByRole("button", { name: "Reopen for review" }).click();
       await o.getByRole("button", { name: "Reopen", exact: true }).click();
       await expect.poll(() => banner(o)).toContain("In review · v2 · 0 of 2 approved");
       await expect.poll(() => shownVersion(o)).toBe("v2");
@@ -102,9 +102,81 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await o.locator(".save").textContent()).toBe("Saved");
     }, 90_000);
 
+    it("an approved document says why it is locked: Reopen for review opens the confirm step; a commenter is told to ask", async () => {
+      const d = await server.design({ title: "Locked", kind: "document", markdown: "# L\n\nx\n", access: "comment" });
+      const writer = await server.db.agent.create({
+        data: {
+          name: `Doc writer ${d.documentId.slice(-8)}`,
+          systemPrompt: "t",
+          model: "t",
+          budgetUsd: 1,
+          ownerId: d.principalIds.owner,
+          kind: "native",
+          documentTools: {
+            access: "write",
+            reviewers: [d.principalIds.owner],
+            finalApproverId: null,
+            maxNewPerRun: 1,
+            plans: [],
+          },
+        },
+      });
+      await server.db.document.update({ where: { id: d.documentId }, data: { agentId: writer.id } });
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: owner(d.principalIds),
+        reviewers: [d.principalIds.first],
+      });
+      await reviewDocument(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: { kind: "principal", principalId: d.principalIds.first },
+        verdict: "approve",
+        versionNumber: 1,
+      });
+      const lock = (p: Page) => p.locator(".lock-banner");
+      const o = await open(d.ownerCookie, d.documentId);
+      expect(await lock(o).textContent()).toBe(
+        `Approved (v1). It's locked, so it can't be edited or sent to ${writer.name}. Reopen for review to make changes.`,
+      );
+      // The button opens the Review tab's confirm step; nothing is reopened yet.
+      await lock(o).getByRole("button", { name: "Reopen for review" }).click();
+      await expect.poll(() => o.getByRole("group", { name: "Reopen for review" }).isVisible()).toBe(true);
+      expect(await o.locator("#tray-review").isVisible()).toBe(true);
+      expect(await banner(o)).toContain("Approved · v1");
+      // A commenter: the ask line, no button, no agent.
+      const c = await open(d.cookie, d.documentId);
+      expect(await lock(c).textContent()).toBe(
+        "Approved (v1) and locked. To change it, ask someone who can edit it to reopen it.",
+      );
+      expect(await lock(c).getByRole("button").count()).toBe(0);
+      // Archived: the owner is offered Unarchive, which unarchives it; the banner follows live.
+      await setArchived(server.db, { documentId: d.documentId, viewer: owner(d.principalIds), archived: true });
+      await expect
+        .poll(() => lock(c).textContent())
+        .toBe("Archived (v1) and locked. To change it, ask its owner to unarchive it.");
+      await o.getByRole("button", { name: "Cancel" }).click();
+      await expect
+        .poll(() => lock(o).textContent())
+        .toBe(
+          `Archived (v1). It's locked, so it can't be edited or sent to ${writer.name}. Unarchive to make changes.`,
+        );
+      await lock(o).getByRole("button", { name: "Unarchive" }).click();
+      await expect.poll(() => lock(o).textContent()).toContain("Approved (v1). It's locked");
+      // Confirming the reopen: the banner goes, and the page is editable.
+      await lock(o).getByRole("button", { name: "Reopen for review" }).click();
+      await o.getByRole("button", { name: "Reopen", exact: true }).click();
+      await expect.poll(() => lock(o).isVisible()).toBe(false);
+      await expect.poll(() => editable(o)).toBe("true");
+      await expect.poll(() => lock(c).isVisible()).toBe(false);
+      await o.context().close();
+      await c.context().close();
+      await server.db.document.update({ where: { id: d.documentId }, data: { agentId: null } });
+      await server.db.agent.delete({ where: { id: writer.id } });
+    }, 90_000);
+
     it("a reviewer is offered only the verdict they have not given: once approved, only Request changes on vN", async () => {
       const d = await server.design({ title: "Offer", kind: "document", markdown: "# O\n\nx\n", access: "comment" });
-      await submitForReview(server.db, {
+      await submitForReview(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: owner(d.principalIds),
         reviewers: [d.principalIds.first],
@@ -123,9 +195,306 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await verdicts.textContent()).toContain("You approved v1");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
       await expect.poll(() => banner(a)).toContain("Changes requested · v1");
-      await expect.poll(() => verdicts.getByRole("button").allTextContents()).toEqual(["Approve"]);
+      await expect.poll(() => verdicts.getByRole("button").allTextContents()).toEqual(["Approve v1"]);
       expect(await verdicts.textContent()).toContain("You requested changes on v1");
     }, 90_000);
+
+    it("the Review tab shows where review actions were routed and the agent each one started", async () => {
+      const d = await server.design({ title: "Routed", kind: "document", markdown: "# R\n\nx\n", access: "comment" });
+      const tag = d.documentId.slice(-8);
+      const agent = (name: string, router: boolean) =>
+        server.db.agent.create({
+          data: {
+            name: `${name} ${tag}`,
+            systemPrompt: "t",
+            model: "t",
+            budgetUsd: 1,
+            ownerId: d.principalIds.owner,
+            router,
+          },
+        });
+      const router = await agent("Review router", true);
+      const child = await agent("Builder bee", false);
+      await server.db.document.update({ where: { id: d.documentId }, data: { routerAgentId: router.id } });
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: owner(d.principalIds),
+        reviewers: [d.principalIds.first],
+      });
+      const event = await server.db.documentReviewEvent.findFirstOrThrow({ where: { documentId: d.documentId } });
+      const routerRun = await server.db.run.create({ data: { agentId: router.id } });
+      await server.db.run.create({
+        data: { agentId: child.id, parentRunId: routerRun.id, taskOverride: "Draft the rollout\nmore detail" },
+      });
+      await server.db.reviewJob.create({
+        data: {
+          reviewEventId: event.id,
+          documentId: d.documentId,
+          routerAgentId: router.id,
+          routerRunId: routerRun.id,
+          outcome: "started",
+        },
+      });
+      try {
+        const o = await open(d.ownerCookie, d.documentId);
+        await o.getByRole("tab", { name: "Review" }).click();
+        const panel = o.locator(".rv-panel");
+        await expect.poll(() => panel.textContent()).toContain(`Routed to Review router ${tag}`);
+        const text = (await panel.textContent()) ?? "";
+        expect(text).toContain(`started: Builder bee ${tag} — Draft the rollout`);
+        expect(text).not.toContain("more detail");
+        // A job shows its own router after the document's router changed, and a null outcome shows Routing...
+        const other = await agent("Other router", true);
+        const event2 = await server.db.documentReviewEvent.create({
+          data: {
+            documentId: d.documentId,
+            kind: "approved",
+            fromState: "in_review",
+            toState: "approved",
+            versionNumber: 1,
+          },
+        });
+        await server.db.reviewJob.create({
+          data: { reviewEventId: event2.id, documentId: d.documentId, routerAgentId: router.id, outcome: null },
+        });
+        await server.db.document.update({ where: { id: d.documentId }, data: { routerAgentId: other.id } });
+        try {
+          await o.reload();
+          await o.getByRole("tab", { name: "Review" }).click();
+          await expect.poll(() => panel.textContent()).toContain(`Routed to Other router ${tag}`);
+          const after = (await panel.textContent()) ?? "";
+          expect(after).toContain(`Review router ${tag} started: Builder bee ${tag}`);
+          expect(after).not.toContain(`Other router ${tag} started`);
+          expect(after).toContain("Routing…");
+          expect(after).not.toContain("Routed; no agent started.");
+        } finally {
+          await server.db.reviewJob.deleteMany({ where: { documentId: d.documentId } });
+          await server.db.document.update({ where: { id: d.documentId }, data: { routerAgentId: null } });
+          await server.db.agent.deleteMany({ where: { id: other.id } });
+        }
+      } finally {
+        await server.db.reviewJob.deleteMany({ where: { documentId: d.documentId } });
+        await server.db.run.deleteMany({ where: { agentId: { in: [router.id, child.id] } } });
+        await server.db.document.update({ where: { id: d.documentId }, data: { routerAgentId: null } });
+        await server.db.agent.deleteMany({ where: { id: { in: [router.id, child.id] } } });
+      }
+    }, 90_000);
+
+    it("a native option set shows the set bar on each option, and Choose on one rejects the other", async () => {
+      const d = await server.design({
+        title: "Concept A title",
+        kind: "document",
+        markdown: "# A\n\nx\n",
+        access: "owner",
+      });
+      const ownerId = d.principalIds.owner;
+      const b = (
+        await createDocument(server.db, TEST_CIPHER, { ownerId, title: "Concept B title", markdown: "# B\n\ny\n" })
+      ).id;
+      const writer = await server.db.agent.create({
+        data: { name: `options-${b}`, systemPrompt: "p", model: "m", budgetUsd: 1, ownerId },
+      });
+      try {
+        const set = await server.db.documentSet.create({
+          data: { agentId: writer.id, ownerId, name: "landing", createdByRunId: `run-${b}` },
+        });
+        for (const [id, option] of [
+          [d.documentId, "concept-a"],
+          [b, "concept-b"],
+        ] as const) {
+          await server.db.document.update({ where: { id }, data: { setId: set.id, option } });
+          await submitForReview(server.db, TEST_CIPHER, {
+            documentId: id,
+            viewer: owner(d.principalIds),
+            reviewers: [ownerId],
+          });
+        }
+
+        // concept-a's page: the set bar lists both options by label.
+        const a = await open(d.ownerCookie, d.documentId);
+        const barA = a.getByRole("navigation", { name: "Set" });
+        await expect.poll(() => barA.locator(".plan-count").textContent()).toBe("landing · 0 of 2 approved");
+        expect(await barA.locator(".plan-title").allTextContents()).toEqual(["concept-a", "concept-b"]);
+        expect(await barA.locator('[aria-current="page"] .plan-title').textContent()).toBe("concept-a");
+        await a.context().close();
+
+        // concept-b's page: Choose this option, with a note; concept-a is rejected.
+        const p = await open(d.ownerCookie, b);
+        const bar = p.getByRole("navigation", { name: "Set" });
+        await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("landing · 0 of 2 approved");
+        await p.getByRole("tab", { name: "Review" }).click();
+        await p.locator(".rv-panel").getByRole("button", { name: "Choose this option" }).click();
+        const step = p.locator(".rv-form");
+        expect(await step.locator("h3").first().textContent()).toBe("Choose concept-b");
+        expect(await step.getByRole("checkbox", { name: /concept-a/ }).isChecked()).toBe(true);
+        expect(await step.locator(".ch-summary").textContent()).toBe("This approves concept-b and rejects concept-a.");
+        await step.getByRole("textbox", { name: "Choice note" }).fill("cleaner layout");
+        await step.getByRole("button", { name: "Approve and reject 1" }).click();
+        await expect
+          .poll(() => p.locator(".rv-card").first().textContent())
+          .toContain("You chose concept-b. Rejected: concept-a.");
+        expect(await p.locator(".rv-card").first().textContent()).not.toContain("plan");
+        // The bar follows: concept-b approved, concept-a out of the set.
+        await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("landing · 1 of 1 approved");
+        expect(await bar.locator(".plan-out summary").textContent()).toBe("Out of the set (1)");
+        expect(await bar.locator(".plan-out .plan-state").textContent()).toBe("Rejected");
+        const rejected = await server.db.document.findUniqueOrThrow({ where: { id: d.documentId } });
+        expect(rejected).toMatchObject({ reviewState: "rejected", removedFromPlan: true });
+        const ev = await server.db.documentReviewEvent.findFirstOrThrow({
+          where: { documentId: d.documentId, kind: "rejected" },
+        });
+        expect(ev.note).toContain("cleaner layout");
+        await p.context().close();
+      } finally {
+        await server.db.document.deleteMany({ where: { id: b } });
+        await server.db.documentSet.deleteMany({ where: { agentId: writer.id } });
+        await server.db.agent.delete({ where: { id: writer.id } });
+      }
+    }, 90_000);
+
+    it("a work set lists its own documents beside a group of alternatives; Approve says what else is still open", async () => {
+      const d = await server.design({
+        title: "Loyalty epic",
+        kind: "document",
+        markdown: "# E\n\nx\n",
+        access: "owner",
+      });
+      const ownerId = d.principalIds.owner;
+      const make = async (title: string, body = "y") =>
+        (await createDocument(server.db, TEST_CIPHER, { ownerId, title, markdown: `# ${title}\n\n${body}\n` })).id;
+      // An input: outside the set, linked from one of its documents.
+      const brief = await make("Feature brief");
+      const cards = await make("Cards", `From the [brief](/d/${brief}).`);
+      const list = await make("List");
+      const writer = await server.db.agent.create({
+        data: { name: `work-${cards}`, systemPrompt: "p", model: "m", budgetUsd: 1, ownerId },
+      });
+      try {
+        const set = await server.db.documentSet.create({
+          data: { agentId: writer.id, ownerId, name: "Coffee Shop Loyalty", createdByRunId: `run-${cards}` },
+        });
+        for (const [id, option] of [
+          [d.documentId, null],
+          [cards, "wireframes-a"],
+          [list, "wireframes-b"],
+        ] as const) {
+          await server.db.document.update({ where: { id }, data: { setId: set.id, option } });
+        }
+        await submitForReview(server.db, TEST_CIPHER, {
+          documentId: d.documentId,
+          viewer: owner(d.principalIds),
+          reviewers: [ownerId],
+        });
+        const p = await open(d.ownerCookie, d.documentId);
+        const bar = p.getByRole("navigation", { name: "Set" });
+        await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("Coffee Shop Loyalty · 0 of 3 approved");
+        expect(await bar.locator(".plan-group-head h3").allTextContents()).toEqual([
+          "Wireframes options",
+          "Other documents",
+          "Inputs",
+        ]);
+        // The input is listed, uncounted (0 of 3 above), and links to its page.
+        const input = bar.locator(".plan-group").filter({ has: p.locator("h3", { hasText: "Inputs" }) });
+        expect(await input.locator(".plan-title").allTextContents()).toEqual(["Feature brief"]);
+        expect(await input.locator("a.plan-chip").getAttribute("href")).toMatch(new RegExp(`^/d/${brief}`));
+        expect(await bar.getByRole("button", { name: "Pick wireframes" }).count()).toBe(0); // drafts: not open yet
+        await p.getByRole("tab", { name: "Review" }).click();
+        const panel = p.locator(".rv-panel");
+        await expect
+          .poll(() => panel.locator(".rv-set-note").textContent())
+          .toBe("Not approved yet in this set: Cards (Draft) and List (Draft). Approving approves only this document.");
+        // The epic is no one's alternative: no Choose.
+        expect(await panel.getByRole("button", { name: "Choose this option" }).count()).toBe(0);
+        // Opening the input from the rail keeps the set's rail, read-only, with the input marked.
+        await input.locator("a.plan-chip").click();
+        await p.waitForURL(new RegExp(`/d/${brief}\\?set=`));
+        const kept = p.getByRole("navigation", { name: "Set" });
+        await expect
+          .poll(() => kept.locator(".plan-count").textContent())
+          .toBe("Coffee Shop Loyalty · 0 of 3 approved");
+        expect(await kept.locator('[aria-current="page"] .plan-title').textContent()).toBe("Feature brief");
+        expect(await kept.locator(".plan-pick-open").count()).toBe(0);
+        // Anything that is not a set linking this page gives no rail.
+        await p.goto(`${server.origin}/d/${brief}?set=${d.documentId}`);
+        await p.locator(".ProseMirror").first().waitFor();
+        expect(await p.locator("nav.plan-rail").isHidden()).toBe(true);
+        // A link in a set document's text to the input opens it with the set too.
+        await p.goto(`${server.origin}/d/${cards}`);
+        await p.locator(".ProseMirror a", { hasText: "brief" }).click({ modifiers: ["ControlOrMeta"] });
+        await p.waitForURL(new RegExp(`/d/${brief}\\?set=${set.id}`));
+        await expect
+          .poll(() => p.locator('nav.plan-rail [aria-current="page"] .plan-title').textContent())
+          .toBe("Feature brief");
+        await p.context().close();
+      } finally {
+        await server.db.document.deleteMany({ where: { id: { in: [cards, list, brief] } } });
+        await server.db.document.update({ where: { id: d.documentId }, data: { setId: null } });
+        await server.db.documentSet.deleteMany({ where: { agentId: writer.id } });
+        await server.db.agent.delete({ where: { id: writer.id } });
+      }
+    }, 90_000);
+
+    it("the Review tab of a document with no router says review actions start nothing", async () => {
+      const d = await server.design({ title: "Unrouted", kind: "document", markdown: "# U\n\nx\n", access: "comment" });
+      const o = await open(d.ownerCookie, d.documentId);
+      await o.getByRole("tab", { name: "Review" }).click();
+      await expect
+        .poll(() => o.locator(".rv-panel").textContent())
+        .toContain("No router: review actions start nothing.");
+    }, 90_000);
+
+    it("a deleted comment before a reply shows as Comment deleted; deleting a thread's only comment removes it", async () => {
+      const d = await server.design({
+        title: "Del",
+        kind: "document",
+        markdown: "# D\n\nhello world\n\nsecond line\n",
+        access: "comment",
+      });
+      const me = { kind: "principal" as const, principalId: d.principalIds.first };
+      const withReply = await createThread(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: me,
+        anchor: { type: "text", quote: "hello world", prefix: "", suffix: "" },
+        body: "Deleted words",
+      });
+      await reply(server.db, TEST_CIPHER, {
+        threadId: withReply.threadId,
+        viewer: owner(d.principalIds),
+        body: "Owner answer",
+      });
+      const alone = await createThread(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: me,
+        anchor: { type: "text", quote: "second line", prefix: "", suffix: "" },
+        body: "Only comment",
+      });
+      const a = await open(d.cookie, d.documentId);
+      const deleteMine = async () => {
+        await a.locator(".cpop [data-act=menu]").click();
+        await a.getByRole("menuitem", { name: "Delete my comment" }).click();
+        await a.locator(".cpop .confirm").getByRole("button", { name: "Delete" }).click();
+      };
+
+      await a.locator(".tp-row", { hasText: "Deleted words" }).click();
+      await deleteMine();
+      const msgs = a.locator(".cpop .msg");
+      await expect.poll(() => msgs.first().textContent(), { timeout: 10_000 }).toBe("–Comment deleted");
+      expect(await msgs.nth(1).textContent()).toContain("Owner answer");
+      expect(await a.locator(".cpop").textContent()).not.toContain("Deleted words");
+      // I started it, so Resolve is still mine to use.
+      expect(await a.locator(".cpop .resolvebtn").count()).toBe(1);
+      await a.locator(".cpop [data-act=close]").click();
+      const row = a.locator(".tp-row", { hasText: "Owner answer" });
+      expect(await row.textContent()).toContain("1 message");
+
+      expect(await a.locator(`.comment-mark[data-comment-id="${alone.threadId}"]`).count()).toBe(1);
+      await a.locator(".tp-row", { hasText: "Only comment" }).click();
+      await deleteMine();
+      await expect.poll(() => a.locator(".tp-row", { hasText: "Only comment" }).count(), { timeout: 10_000 }).toBe(0);
+      expect(await a.locator(`.comment-mark[data-comment-id="${alone.threadId}"]`).count()).toBe(0);
+      expect(await a.locator(".cpop").count()).toBe(0);
+      expect(await a.locator(".tp-row").count()).toBe(1);
+    }, 60_000);
 
     it("an outdated thread takes a reply from the page", async () => {
       const d = await server.design({
@@ -163,7 +532,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     it("force approve lists who it overrides and needs a note", async () => {
       const d = await server.design({ title: "Force", kind: "document", markdown: "# F\n\nx\n", access: "comment" });
-      await submitForReview(server.db, {
+      await submitForReview(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: owner(d.principalIds),
         reviewers: [d.principalIds.first, d.principalIds.second],
@@ -192,28 +561,39 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         );
     }, 90_000);
 
-    it("a newer version while reviewing: Review vN shows the changes; a lost race keeps the note and one click approves vN", async () => {
+    it("a newer version shown live counts as read: Approve vN and Show changes since the reviewer's last verdict; a lost race keeps the note and one click approves vN", async () => {
       const d = await server.design({
         title: "Newer",
         kind: "document",
         markdown: "# N\n\nfirst\n",
         access: "comment",
       });
-      await submitForReview(server.db, {
+      await submitForReview(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: owner(d.principalIds),
         reviewers: [d.principalIds.first],
       });
       const a = await open(d.cookie, d.documentId);
+      await a.getByRole("tab", { name: "Review" }).click();
+      const verdicts = a.locator(".rv-panel .rv-verdict");
+      await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
+      await expect.poll(() => banner(a)).toContain("Changes requested · v1");
       await publishVersion(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         markdown: "# N\n\nsecond\n",
         via: "mcp",
       });
-      await expect.poll(() => banner(a)).toContain("v2 was published while you were reviewing v1");
-      await a.getByRole("tab", { name: "Review" }).click();
-      await a.getByRole("button", { name: "Review v2" }).click();
-      await expect.poll(() => a.locator(".vbar").textContent()).toContain("Viewing v2 — changes since v1");
+      // The page shows v2 in place, so the verdicts are on it: no Review v2 step.
+      await expect.poll(() => shownVersion(a)).toBe("v2");
+      await expect
+        .poll(() => verdicts.getByRole("button").allTextContents())
+        .toEqual(["Approve v2", "Request changes on v2", "Show changes since v1"]);
+      expect(await banner(a)).not.toContain("was published while you were reviewing");
+      await verdicts.getByRole("button", { name: "Show changes since v1" }).click();
+      await expect.poll(() => a.locator(".vbar").textContent()).toContain("Viewing v2 (latest) — changes since v1");
+      expect(await a.locator(".vbar").getByRole("button", { name: "Back to latest" }).count()).toBe(0);
+      await a.locator(".vbar").getByRole("button", { name: "Done" }).click();
+      await expect.poll(() => a.locator(".vbar").isVisible()).toBe(false);
 
       // Lose the race: no live events reach this page, a v3 lands, then the reviewer approves v2.
       await a.route("**/events", (r) => r.abort());
@@ -226,16 +606,58 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       });
       await a.getByRole("tab", { name: "Review" }).click();
       await a.getByRole("textbox", { name: "Review note" }).first().fill("Keep this note");
-      await a.getByRole("button", { name: "Approve", exact: true }).click();
+      await a.getByRole("button", { name: "Approve v2", exact: true }).click();
       await expect
         .poll(() => banner(a))
         .toContain("v3 was published just before your approval, so it wasn't recorded. Here's what changed.");
-      await expect.poll(() => a.locator(".vbar").textContent()).toContain("Viewing v3 — changes since v2");
+      await expect.poll(() => a.locator(".vbar").textContent()).toContain("Viewing v3 (latest) — changes since v2");
       expect(await a.getByRole("textbox", { name: "Review note" }).first().inputValue()).toBe("Keep this note");
       await a.getByRole("button", { name: "Approve v3" }).first().click();
       await expect.poll(() => banner(a)).toContain("Approved · v3");
       const row = await server.db.documentReviewer.findFirstOrThrow({ where: { documentId: d.documentId } });
       expect([row.verdict, row.versionNumber, row.note]).toEqual(["approved", 3, "Keep this note"]);
+    }, 90_000);
+
+    it("a newer version the page cannot show (a conflict holds unsaved edits): Review vN shows the changes", async () => {
+      const d = await server.design({ title: "Held", kind: "document", markdown: "# H\n\nfirst\n", access: "write" });
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: owner(d.principalIds),
+        reviewers: [d.principalIds.first],
+      });
+      const context = await browser.newContext();
+      await context.addCookies([d.cookie]);
+      const a = await context.newPage();
+      // The reviewer's own edit is refused as stale: the page keeps it and stops taking new versions in place.
+      await a.route(
+        (url) => url.pathname.startsWith("/d/api/"),
+        (route) =>
+          route.request().method() === "PUT"
+            ? route.fulfill({
+                status: 409,
+                contentType: "application/json",
+                body: JSON.stringify({ error: "document_version_conflict" }),
+              })
+            : route.fallback(),
+      );
+      await a.goto(`${server.origin}/d/${d.documentId}`);
+      await expect.poll(() => editable(a), { timeout: 20_000 }).toBe("true");
+      await a.locator(".editor .ProseMirror p").click();
+      await a.keyboard.press("End");
+      await a.keyboard.type(" mine");
+      await expect.poll(() => editable(a), { timeout: 10_000 }).toBe("false");
+      await publishVersion(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        markdown: "# H\n\nsecond\n",
+        via: "mcp",
+      });
+      await expect.poll(() => banner(a)).toContain("v2 was published while you were reviewing v1");
+      expect(await shownVersion(a)).toBe("v1");
+      await a.getByRole("tab", { name: "Review" }).click();
+      expect(await a.locator(".rv-panel .rv-verdict").getByRole("button").allTextContents()).toEqual(["Review v2"]);
+      await a.getByRole("button", { name: "Review v2" }).click();
+      await expect.poll(() => a.locator(".vbar").textContent()).toContain("Viewing v2 — changes since v1");
+      await context.close();
     }, 90_000);
 
     it("a Markdown save refused as locked keeps the edits unsaved: no retry on a timer, the next edit saves them", async () => {
@@ -280,7 +702,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     it("a Markdown page approved while typing saves nothing while locked; after a reopen the edits wait for the next edit", async () => {
       const d = await server.design({ title: "Lock", kind: "document", markdown: "# L\n\nfirst\n", access: "write" });
-      await submitForReview(server.db, {
+      await submitForReview(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: owner(d.principalIds),
         reviewers: [d.principalIds.second],
@@ -331,7 +753,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         markdown: "# L\n\nsecond\n",
         via: "mcp",
       });
-      await submitForReview(server.db, {
+      await submitForReview(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: owner(d.principalIds),
         reviewers: [d.principalIds.first],
@@ -379,7 +801,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         where: { id: d.documentId },
         data: { repository: "acme/web", path: "designs/coffee", baseRef: "main" },
       });
-      await submitForReview(server.db, {
+      await submitForReview(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: owner(d.principalIds),
         reviewers: [d.principalIds.first],
@@ -399,6 +821,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const h1 = page.frameLocator(CANVAS).locator("h1").first();
       await expect.poll(() => h1.textContent(), { timeout: 20_000 }).toMatch(/\S/);
       expect(await banner(page)).toContain("Approved · v1");
+      // Opened approved: the lock banner says so from the start (no agent is linked by name here).
+      expect(await page.locator(".lock-banner").textContent()).toBe(
+        "Approved (v1). It's locked, so it can't be edited. Reopen for review to make changes.",
+      );
+      expect(await page.locator(".reopen-banner").isVisible()).toBe(false);
       expect(await page.locator("[data-tab=style]").isVisible()).toBe(false);
       await h1.dblclick();
       await page.keyboard.type("x");
@@ -420,16 +847,17 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await page.keyboard.press("Escape");
       await reopenDocument(server.db, TEST_CIPHER, { documentId: d.documentId, viewer: owner(d.principalIds) });
       await expect
-        .poll(() => page.locator(".lock-banner").textContent(), { timeout: 10_000 })
+        .poll(() => page.locator(".reopen-banner").textContent(), { timeout: 10_000 })
         .toBe("This design was reopened for review. Reload to edit it. Reload");
-      expect(await page.locator(".lock-banner button", { hasText: "Reload" }).isVisible()).toBe(true);
+      expect(await page.locator(".reopen-banner button", { hasText: "Reload" }).isVisible()).toBe(true);
+      expect(await page.locator(".lock-banner").isVisible()).toBe(false);
       expect(await page.locator(".version").textContent()).toBe("design · v2");
       await context.close();
     }, 90_000);
 
     it("a design approved while open is read-only in place; the state word follows; reopening saves nothing on its own", async () => {
       const d = await server.design({ title: "Coffee", files: files(), access: "write" });
-      await submitForReview(server.db, {
+      await submitForReview(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: owner(d.principalIds),
         reviewers: [d.principalIds.second],
@@ -491,6 +919,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => page.locator(".version").textContent()).toBe("design · v2");
       expect(await page.getByText("This design changed.").isVisible()).toBe(false);
       expect(await page.locator(".lock-banner").isVisible()).toBe(false);
+      expect(await page.locator(".reopen-banner").isVisible()).toBe(false);
       expect(await page.getByRole("button", { name: "Undo" }).isVisible()).toBe(true);
       await page.waitForTimeout(2500);
       expect(puts).toEqual([]);
@@ -555,12 +984,18 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.close();
     }, 90_000);
 
-    it("a design's Review vN shows the boards changed since the version the reviewer read, not just the last step", async () => {
+    it("a design's Show changes since vM shows the boards changed since the reviewer's last verdict, not just the last step", async () => {
       const d = await server.design({ title: "Coffee", files: files(), access: "comment" });
-      await submitForReview(server.db, {
+      await submitForReview(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: owner(d.principalIds),
         reviewers: [d.principalIds.first],
+      });
+      await reviewDocument(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: { kind: "principal", principalId: d.principalIds.first },
+        verdict: "request_changes",
+        versionNumber: 1,
       });
       const page = await open(d.cookie, d.documentId);
       const menu = files()["boards/menu.html"].replace("</body>", "<p>v2</p></body>");
@@ -575,10 +1010,17 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         files: { ...files(), "boards/menu.html": menu, "boards/home.html": home },
         via: "mcp",
       });
-      await expect.poll(() => banner(page)).toContain("v3 was published while you were reviewing v1");
+      // The boards show v3 in place: the verdicts are on it, with the changes since the reviewer's v1 a click away.
+      await expect.poll(() => page.locator(".badge.version").textContent()).toBe("design · v3");
       await page.getByRole("tab", { name: "Review" }).click();
-      await page.getByRole("button", { name: "Review v3" }).click();
-      await expect.poll(() => page.locator(".vbar").textContent()).toContain("Viewing v3 — changes since v1");
+      const verdicts = page.locator(".rv-panel .rv-verdict");
+      await expect
+        .poll(() => verdicts.getByRole("button").allTextContents())
+        .toEqual(["Approve v3", "Request changes on v3", "Show changes since v1"]);
+      expect(await banner(page)).not.toContain("was published while you were reviewing");
+      await verdicts.getByRole("button", { name: "Show changes since v1" }).click();
+      await expect.poll(() => page.locator(".vbar").textContent()).toContain("Viewing v3 (latest) — changes since v1");
+      expect(await page.locator(".vbar").getByRole("button", { name: "Done" }).count()).toBe(1);
       const changed = page.locator(".vv-boards [data-changed]");
       expect(await changed.evaluateAll((els) => els.map((e) => e.getAttribute("data-board")))).toEqual([
         "home",
@@ -589,7 +1031,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     it("a design's edits from before a lock survive a reopen and a newer version: the changed banner shows", async () => {
       const d = await server.design({ title: "Coffee", files: files(), access: "write" });
-      await submitForReview(server.db, {
+      await submitForReview(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: owner(d.principalIds),
         reviewers: [d.principalIds.second],
@@ -653,7 +1095,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     it("a design's edits from before a lock survive a reopen: the page moves to the copy and saves over it", async () => {
       const d = await server.design({ title: "Coffee", files: files(), access: "write" });
-      await submitForReview(server.db, {
+      await submitForReview(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: owner(d.principalIds),
         reviewers: [d.principalIds.second],
@@ -704,9 +1146,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.close();
     }, 90_000);
 
-    it("a design approved while open stops saving and says it is read-only now, with no Reload", async () => {
+    it("a design approved while open stops saving and the lock banner says why, with Reopen for review and no Reload", async () => {
       const d = await server.design({ title: "Coffee", files: files(), access: "write" });
-      await submitForReview(server.db, {
+      await submitForReview(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: owner(d.principalIds),
         reviewers: [d.principalIds.second],
@@ -724,8 +1166,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       });
       await expect
         .poll(() => page.locator(".lock-banner").textContent())
-        .toBe("This design was approved, so it's read-only now. Reopen it for review to edit it.");
-      expect(await page.locator(".lock-banner button").count()).toBe(0);
+        .toBe("Approved (v1). It's locked, so it can't be edited. Reopen for review to make changes.");
+      expect(await page.locator(".lock-banner button").allTextContents()).toEqual(["Reopen for review"]);
+      expect(await page.locator(".reopen-banner").isVisible()).toBe(false);
       expect(await page.locator("[data-tab=style]").isVisible()).toBe(false);
       await context.close();
     }, 90_000);
@@ -738,7 +1181,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         files: { ...files(), "boards/home.html": home },
         via: "mcp",
       });
-      await submitForReview(server.db, {
+      await submitForReview(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: owner(d.principalIds),
         reviewers: [d.principalIds.second],
@@ -756,6 +1199,109 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => page.locator(".vbar").textContent()).toContain("Viewing v1");
       expect(await page.getByRole("button", { name: "Restore this version" }).count()).toBe(0);
       await page.context().close();
+    }, 90_000);
+
+    it("a writer's Share copies a comment link on the document and design pages; a commenter has no Share", async () => {
+      const COPIED = "Comment link copied. Anyone with it can read and comment for 14 days.";
+      const doc = await server.design({ title: "Share", kind: "document", markdown: "# S\n\nx\n", access: "write" });
+      const design = await server.design({ title: "Coffee", files: files(), access: "write" });
+      for (const d of [doc, design]) {
+        const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
+        await context.addCookies([d.cookie]);
+        const page = await context.newPage();
+        await page.goto(`${server.origin}/d/${d.documentId}`);
+        await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+        await page.locator(".topbar").getByRole("button", { name: "Share" }).click();
+        await expect.poll(() => page.locator(".share-note").textContent()).toBe(COPIED);
+        const copied = await page.evaluate<string>("navigator.clipboard.readText()");
+        expect(copied).toMatch(new RegExp(`^${server.origin}/s/[A-Za-z0-9_-]{43}$`));
+        const row = await server.db.documentShareLink.findFirstOrThrow({ where: { documentId: d.documentId } });
+        expect([row.permission, row.createdById]).toEqual(["comment", d.principalIds.first]);
+        // The link is never put in the page's URL or storage.
+        expect(page.url()).not.toContain("/s/");
+        const stored = await page.evaluate(
+          () => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }),
+        );
+        expect(stored).not.toContain(copied.split("/s/")[1]);
+        await context.close();
+      }
+      const c = await server.design({ title: "NoShare", kind: "document", markdown: "# N\n\nx\n", access: "comment" });
+      const page = await open(c.cookie, c.documentId);
+      expect(await page.locator(".topbar").getByRole("button", { name: "Share" }).count()).toBe(0);
+      await page.context().close();
+    }, 90_000);
+
+    it("opens links: a click edits, the card and ⌘/Ctrl-click open; Wardby pages in this tab, others in a new one", async () => {
+      const d = await server.design({
+        title: "Links",
+        kind: "document",
+        markdown: "# L\n\nSee [the wireframes](/d/elsewhere) and [the site](https://example.com/x).\n",
+        access: "write",
+      });
+      const context = await browser.newContext();
+      await context.addInitScript(() => {
+        // Runs in the page: record window.open instead of opening a tab.
+        const w = globalThis as unknown as { opened: string[]; open: (url?: string) => null };
+        w.opened = [];
+        w.open = (url?: string) => {
+          w.opened.push(String(url));
+          return null;
+        };
+      });
+      await context.addCookies([d.cookie]);
+      const page = await context.newPage();
+      await page.goto(`${server.origin}/d/${d.documentId}`);
+      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      expect(await page.locator(".editor .ProseMirror").getAttribute("contenteditable")).toBe("true");
+      const local = page.locator(".editor .ProseMirror a", { hasText: "the wireframes" });
+      const site = page.locator(".editor .ProseMirror a", { hasText: "the site" });
+
+      // A plain click places the cursor: the page stays, and the card shows where the link goes.
+      await local.click();
+      expect(new URL(page.url()).pathname).toBe(`/d/${d.documentId}`);
+      const card = page.locator(".link-card");
+      await expect.poll(() => card.isVisible()).toBe(true);
+      expect(await card.locator(".link-card-href").textContent()).toBe("/d/elsewhere");
+      expect(await card.getByRole("link", { name: "Open" }).getAttribute("href")).toBe("/d/elsewhere");
+      expect(await card.getByRole("link", { name: "Open" }).getAttribute("target")).toBeNull();
+
+      // Another site opens in a new tab, without an opener.
+      const mod = process.platform === "darwin" ? "Meta" : "Control";
+      await site.click({ modifiers: [mod] });
+      await expect
+        .poll(() => page.evaluate(() => (globalThis as unknown as { opened: string[] }).opened))
+        .toEqual(["https://example.com/x"]);
+      await site.click();
+      expect(await card.getByRole("link", { name: "Open" }).getAttribute("rel")).toBe("noopener noreferrer");
+
+      // A Wardby page opens in this tab.
+      await local.click({ modifiers: [mod] });
+      await expect.poll(() => new URL(page.url()).pathname).toBe("/d/elsewhere");
+      await context.close();
+    }, 90_000);
+
+    it("when the clipboard refuses, Share shows the link in a read-only box with Copy", async () => {
+      const d = await server.design({ title: "Box", kind: "document", markdown: "# B\n\nx\n", access: "write" });
+      const context = await browser.newContext();
+      await context.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: { writeText: () => Promise.reject(new Error("denied")) },
+        });
+      });
+      await context.addCookies([d.cookie]);
+      const page = await context.newPage();
+      await page.goto(`${server.origin}/d/${d.documentId}`);
+      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await page.locator(".topbar").getByRole("button", { name: "Share" }).click();
+      const field = page.getByRole("textbox", { name: "Comment link" });
+      await expect.poll(() => field.inputValue()).toMatch(/\/s\/[A-Za-z0-9_-]{43}$/);
+      expect(await field.getAttribute("readonly")).not.toBeNull();
+      expect(await page.locator(".share-note").getByRole("button", { name: "Copy" }).count()).toBe(1);
+      // Escape closes the box, and the link goes with it.
+      await page.keyboard.press("Escape");
+      await expect.poll(() => page.locator(".share-note").isVisible()).toBe(false);
+      expect(await page.getByRole("textbox", { name: "Comment link" }).count()).toBe(0);
+      await context.close();
     }, 90_000);
   },
 );

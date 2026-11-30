@@ -23,7 +23,8 @@ directory.
   ⌘⌥M) to start a comment thread; threads anchor to the quoted text and
   follow it across versions. If the text is deleted, the thread is marked
   outdated; it still takes replies.
-- Replies, resolve and reopen, edit and delete your own comments, and
+- Replies, resolve and reopen, edit and delete your own comments (see
+  [Deleted comments](#deleted-comments)), and
   `@`-mentions (stored and highlighted; Wardby sends no notification in this
   phase). Members can mention members and the guests who have commented on
   the document (shown as "Name (guest)"); share-link guests get no list of
@@ -32,7 +33,9 @@ directory.
   up on every open page without a refresh.
 - A History tab: every version, who made it and how, the changes each one
   made shown inline, and restore (see [Edits and restore](#edits-and-restore)).
-- Links to share a document with people who have no account.
+- Links to share a document with people who have no account: **Share** in the
+  top bar copies a comment link in one click (see
+  [Share links and guests](#share-links-and-guests)).
 - Send open threads to a coding agent that edits a file (or, for a design, a
   directory) in a repository.
 - Export a design as HTML, PNG or PDF and a Markdown document as PDF.
@@ -50,20 +53,55 @@ directory.
 | `list_documents`                                             | `documents:read`  | Documents you own or were granted (200 newest; `truncated` past that)                                             |
 | `list_comment_threads`, `get_comment_thread`                 | `documents:read`  | Read threads (`open`, `resolved`, `sent`, `mine`, `all`)                                                          |
 | `reply_to_thread`, `resolve_thread`                          | `documents:write` | Reply (needs `comment`), resolve                                                                                  |
-| `create_share_link`, `list_share_links`, `revoke_share_link` | write / read      | Manage share links (owner only)                                                                                   |
+| `create_share_link`, `list_share_links`, `revoke_share_link` | write / read      | Manage share links (owner, or writer: own links)                                                                  |
 | `send_threads_to_agent`                                      | `documents:write` | Start a coding run from threads; also needs `runs:trigger`                                                        |
-| `submit_for_review`                                          | `documents:write` | Submit a document you own for review, or replace its reviewers (`reviewers`, `finalApproverId`)                   |
+| `submit_for_review`                                          | `documents:write` | Submit a document you own for review, or replace its reviewers (`reviewers`, `finalApproverId`, `note`)           |
 | `review_document`                                            | `documents:write` | Give a verdict as a named reviewer (`approve` or `request_changes`, on `versionNumber`)                           |
 | `force_approve_document`                                     | `documents:write` | Owner or final approver approves the current version over missing verdicts (`note` required)                      |
-| `reject_document`                                            | `documents:write` | Reject a plan document (never `plan.md`): it leaves the plan; owner, final approver or reviewer (`note` required) |
+| `reject_document`                                            | `documents:write` | Reject a document in a set (not a plan's `plan.md`): it leaves the set; owner, final approver, reviewers (`note`) |
 | `choose_plan_option`                                         | `documents:write` | Approve one option of a plan and reject the listed others, in one transaction (`versionNumber`, `reject`)         |
 | `reopen_document`                                            | `documents:write` | Reopen an approved or rejected document for review as a new version, a copy of the current one (`write`)          |
 | `archive_document`                                           | `documents:write` | Archive or unarchive a document you own                                                                           |
 | `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                       |
+| `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run, or starts one (`router`) with your request            |
 | `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                       |
 
 Text people wrote (titles, Markdown, comment bodies, names) comes back wrapped
 as untrusted content: agents must treat it as data, never as instructions.
+
+## Links between documents
+
+Link one document or design from another by its page path in a Markdown link,
+such as `[Wireframes](/d/<documentId>)`. A path works on whichever host serves
+Wardby, so links survive a new domain or a copy of the data on another
+instance. The writer tools (`create_document`, `publish_version`, and a native
+agent's `doc_create` and `doc_publish_version`) say so, and `doc_list`,
+`doc_get` and `doc_create` return each document's `pagePath`.
+
+When Markdown is saved, links to a placeholder address (`example.com`,
+`example.org`, `example.net` or the `.example` domain) and full addresses of a
+Wardby page come back as `link` warnings. The warning text never repeats the
+URL, and the version is saved anyway.
+
+**Inputs.** The documents outside a set that the set's documents link to by
+page path (in Markdown, or a design board's `href`) are its inputs: what the
+work was based on. The set's rail lists them under **Inputs** with their review
+state, only those the viewer can read (none for a share-link guest), at most 20.
+They count toward no approval, and a document of the set is never one, even
+once rejected (it stays under **Out of the set**). A review router's task lists them too, and the
+router and the agents it starts may read them, only when the set's owner can
+read them. Inputs come from each document's current version and are never
+stored; they refresh with the rail. An input opened from the rail, or from a
+link to it in a set document's text, opens as `/d/<id>?set=<setId>` and keeps
+the set's rail, read-only, with the input marked. The page shows that rail only
+when the set's documents link the page and the viewer can read them; otherwise
+it ignores the parameter.
+
+In the page, a link opens with a click when the page is read-only. While
+editing, a click places the cursor: Cmd-click (Ctrl-click) opens the link, as
+does **Open** on the card shown when the cursor is in a link. Wardby pages
+open in the same tab and other sites in a new tab; links with other schemes
+open nothing.
 
 ## Access
 
@@ -74,8 +112,8 @@ only (`write` is refused with `document_agent_grant_level`; link the agent with
 to read the agent; revoking by `agentId` always works. Agent grants apply to
 documents only.
 Levels, lowest first: `read` (see), `comment` (add threads and replies), `write`
-(publish versions, resolve any thread, send to an agent). The owner also
-manages grants and share links. Granting to `everyone` is capped at `comment`.
+(publish versions, resolve any thread, send to an agent, make share links). The
+owner also manages grants and every share link. Granting to `everyone` is capped at `comment`.
 A caller without access is told `document_not_found`, so ids do not leak.
 
 The scopes `documents:read` and `documents:write` are advertised with the
@@ -291,8 +329,9 @@ version before the row: added text highlighted, removed text struck through
 where it was. Changes are compared word by word on the document's text, so a
 new heading or list item shows as added text and formatting-only changes are
 not marked. Comment highlights are hidden while you look at an earlier
-version; **Back to latest** (or Esc) returns to the editor. New versions keep
-arriving in the list while you look.
+version; **Back to latest** (or Esc) returns to the editor. On the latest
+version itself the bar reads "Viewing vN (latest)" and the button is **Done**.
+New versions keep arriving in the list while you look.
 
 **Restore this version** (members with `write`) publishes that version's
 Markdown as a new version with the summary "Restored v<N>"; nothing is
@@ -347,8 +386,12 @@ otherwise in review. Publishing a new version while the document is in review or
 has changes requested recomputes it, so earlier verdicts stop counting. A
 reviewer's verdict names the version they read (`review_document` takes
 `versionNumber`); if a newer version was published first it is refused with
-`document_version_conflict`, and the page offers **Review vN** to see what
-changed. A reviewer is offered only the verdict they have not already given on
+`document_version_conflict`. On the page, the version read is the one shown:
+live updates show a newer version in place, and the buttons name it (**Approve
+vN**, **Request changes on vN**), with **Show changes since vM** when the
+reviewer's last verdict was on an older version vM. Only when the page cannot
+show the newer version (unsaved edits or a save conflict) does it offer
+**Review vN** instead, to see what changed. A reviewer is offered only the verdict they have not already given on
 the current version (on a document every reviewer approved, only **Request
 changes on vN**; on a force approval, nothing); repeating a verdict changes
 nothing and records no event.
@@ -357,23 +400,24 @@ nothing and records no event.
   version over missing verdicts and requested changes. A note is required and
   the history lists who was overridden. It is only possible in review or with
   changes requested.
-- **Reject** (documents of a plan only): the owner, the final approver or a
-  named member reviewer rejects a document the plan does not need, such as a
-  design option that was not chosen (`reject_document`, or **Reject** on the
-  Review tab). A note is required. It works in review, with changes requested
-  or approved. The document becomes rejected: locked like an approved one, and
-  out of the plan, so it no longer counts toward the plan's approval and a
-  builder never gets it; rejecting the last document the plan waited for
-  approves the plan. A plan's own `plan.md`, a document outside a plan, and a
-  document already out of the plan are refused with
+- **Reject** (documents of a plan or an option set): the owner, the final
+  approver or a named member reviewer rejects a document the set does not need,
+  such as a design option that was not chosen (`reject_document`, or **Reject**
+  on the Review tab). A note is required. It works in review, with changes
+  requested or approved. The document becomes rejected: locked like an approved
+  one, and out of its set, so it no longer counts toward the set's approval and
+  a plan's builder never gets it; rejecting the last document the set waited
+  for approves the set. A plan's own `plan.md`, a document in no set, and a
+  document already out of its set are refused with
   `document_reject_not_plan_document`. Guests cannot reject.
 - **Choose this option** (alternatives in a plan): on the chosen option's
   Review tab, **Choose this option** lists the plan's other undecided or
   approved documents, ticking those named like it (`option-b/` beside
   `option-a/`) and leaving the rest (shared screens) unticked. Confirming
   approves the chosen option as the viewer's verdict (a named reviewer; an
-  approved option is left as it is) and rejects each ticked document with the
-  note "Chose option-a/" (plus an optional note), in one transaction: if any
+  approved option is left as it is) and rejects each ticked document, the
+  approval and each reject carrying the note "Chose option-a/" (plus an
+  optional note, which a review router also receives), in one transaction: if any
   part is refused, nothing changes. `choose_plan_option` does the same over MCP.
   The plan rail's **Pick an option** starts the same step from any page of the
   plan: it offers the alternatives (documents of one name family, not shared
@@ -399,10 +443,15 @@ nothing and records no event.
   threads cannot be sent to an agent: all are refused with `document_locked`. A
   document its planner removed from the plan is read-only to agents too: its
   threads cannot be sent to an agent (`document_locked`) until a later revision
-  of the plan writes its file again. Comments stay open. A page open when the
-  lock lands turns read-only in place, with no reload; edits not yet saved are
-  kept ("Read only: approved · unsaved changes"). After a reopen they show as
-  "Unsaved changes" and are saved with the next edit, never on a timer; a
+  of the plan writes its file again. Comments stay open. A locked page shows a
+  banner at the top saying why it can't be edited (naming the linked agent, for
+  members, when it could otherwise be sent to one), with **Reopen for review**
+  (which opens the Review tab's confirm step) for a writer, or **Unarchive** for
+  the owner of an archived one; anyone else is told whom to ask. A page open when
+  the lock lands turns read-only in place, with no reload, and shows the banner;
+  edits not yet saved are kept ("Read only: approved · unsaved changes"). After
+  a reopen they show as "Unsaved changes" and are saved with the next edit,
+  never on a timer; a
   Markdown page is editable again in place, and a design page that was opened
   read-only must be reloaded to edit. An agent edit that finishes after the lock
   is not applied; each thread gets a reply naming the branch with the edit.
@@ -568,6 +617,28 @@ version** (members with `write`) publishes its files as a new version, with the
 same `document_version_conflict` and `document_version_is_latest` checks as for
 documents. Over MCP use `list_document_versions` and `restore_document_version`.
 
+## Deleted comments
+
+People delete only their own comments; agents never delete comments. Rows are
+kept in the database, but what was deleted is never shown again:
+
+- A deleted comment that has at least one remaining comment after it is shown
+  in its place as "Comment deleted": no text, author, avatar or edit time. MCP
+  `list_comment_threads` and `get_comment_thread` list it under
+  `deletedComments` (`id`, `deleted: true`, `createdAt`) and as "Comment
+  deleted" in `threadsText`; `commentIds` lists the remaining comments. The
+  agent tools `doc_list_threads` and `doc_get_thread` give it as
+  `{ id, deleted: true, createdAt }`, and a task sent to an agent says
+  "Comment deleted".
+- Deleted comments after the last remaining one are left out.
+- The thread's starter is whoever wrote its first comment, deleted or not:
+  they keep the right to resolve and reopen it, and it stays under **Mine**.
+- A thread whose comments are all deleted is gone for everyone: no highlight or
+  pin, no panel row or count, and it is left out of every listing. Reading,
+  replying to, resolving, reopening or sending it answers `comment_not_found`
+  (the agent tools answer `document_not_found`, as for an unknown thread), and
+  an agent's answer to it is not posted. Its number is not reused.
+
 ## Names and privacy
 
 Members appear under the display name the identity provider gives
@@ -580,6 +651,19 @@ guest's optional email is stored but never shown on the page. Agent replies are
 labelled as the agent.
 
 ## Share links and guests
+
+The document's owner and anyone with `write` access (people only, never an
+agent or a guest) can make share links. The owner lists and revokes every link
+on the document; a writer lists and revokes only the links they made, and
+revoking someone else's is refused with `document_access_denied`.
+
+On the document and design pages, **Share** in the top bar (shown to members
+with `write` access) makes a comment link with the default expiry and copies it
+to the clipboard in one click: "Comment link copied. Anyone with it can read and
+comment for 14 days." If the browser does not allow the copy, the link shows in
+a read-only box with **Copy**. The link is shown only while that note or box is
+open; Wardby never shows it again. For a view link or another expiry, use
+`create_share_link`.
 
 `create_share_link` returns `https://<your-host>/s/<token>` once; only a hash
 is stored, so a lost link must be replaced. Over stdio, links use the origin of
@@ -662,9 +746,14 @@ on a rejection that has only a note. Reviewers are named, never identified by id
 or email. Notes are redacted by exact secret value when stored, and reach the
 model as untrusted tool-result text.
 
-**Limits.** `doc_get` refuses a document or design over 60,000 characters
-(`document_too_large_for_agent`), the same cap as send to agent.
-`doc_publish_version` requires `baseNumber`, the version the agent read; a newer
+**Limits.** `doc_get` reads a document of up to 60,000 characters (the same cap
+as send to agent) and a design of up to 200,000 characters (all its files) in
+one call; a larger one is refused with `document_too_large_for_agent`, which for
+a design lists every file and its size. `doc_get` `paths` reads a few files of a
+design at a time, `doc_publish_version` `merge: true` sends only the files that
+changed (every other file is kept from `baseNumber`; a board the manifest no
+longer lists is deleted), and `doc_create` and `doc_publish_version` warn when a
+design is over the read limit. `doc_publish_version` requires `baseNumber`, the version the agent read; a newer
 version means `document_version_conflict`. An approved or archived document is
 locked (`document_locked`). Tool failures are JSON results with an `error` code.
 
@@ -674,6 +763,152 @@ publishes one revision and replies; threads it leaves unanswered get the usual
 no-reply note. There is no automatic merge. A send is `document_not_agent_linked`
 when the agent has no `documentTools` setting, and `document_agent_unavailable`
 when its setting is no longer `write` or the document's owner lost `execute`.
+
+## Review routing
+
+A **router** is a native agent that decides who works next when someone acts on a
+document, a design or a set in review. Wardby starts it with a short description
+of the action; it reads the documents and starts the agents that should do the
+next piece of work, each with its own task, using its `delegate_to_*` tools
+(attach them with `attach_subagent`). With no router in play, review actions
+start nothing. The short guide is the help article
+[Route work from reviews](../help/route-work-from-reviews.md).
+
+| Setting or tool                             | Who                           | Meaning                                                                                                                                     |
+| ------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `router` on `create_agent` / `update_agent` | Agent owner                   | The agent routes work. Native agents only; needs a `description` and `documentTools`. Refused with `review_router_invalid`.                 |
+| `description`                               | Anyone who can edit the agent | What work the router takes; `request_work` ranks routers by it.                                                                             |
+| `reviewRouter`                              | Agent owner                   | On a writer or planner: the router that gets reviews of its documents when no router started the work. A router the owner can run.          |
+| `maxStartsPerDecision` (1 to 100)           | Agent owner                   | The most agents one person decision may start (default 20).                                                                                 |
+| `link_document` `routerAgentId`             | Document owner                | Change or clear (`null`) the router of a document not in a set; a router the caller can run.                                                |
+| `request_work`                              | Anyone with `runs:trigger`    | Without `router`, ranks up to 5 routers you can run by their descriptions and starts nothing; with `router`, starts it with your `request`. |
+
+**Which router.** The router whose work produced the document, found up the run
+tree when the document is created (router, then lead, then writer, at any
+depth). Otherwise the writer's `reviewRouter`, read when the action happens.
+A router is checked again when each action happens: it must still be
+`router: true`, and a router the document's owner set with `link_document` must
+still be one the owner can run, and a writer's `reviewRouter` one the writer's
+owner can run (a router recorded from the run tree needs nothing more). A router
+that fails the check is skipped, as if it were not set; when none is left,
+nothing starts. Documents in a set route through the set and take no router of
+their own (`link_document` refuses `routerAgentId` for them).
+
+**Which actions.** Every review action: submitted, revised (the first version
+published after changes were requested), updated (an agent publishing a new
+version of a document that is still in review, as a fix round does; a person's
+edits in review record nothing), approved (and force approved), option
+chosen, changes requested, rejected, reopened, archived, unarchived and
+reviewers changed. A plan routes as one piece of work: it enters review once
+per round (its first submit or revision routes, a later document's in the same
+round routes nothing, and a published plan's documents enter review together;
+a round ends when a document gets changes requested, is rejected, reopened,
+archived or unarchived, not on an approval), then the approval that completes
+the plan, a choice (once, not once per document) and each other action once. A
+plan approval routes only for the action that completed it, and an approval
+completed without a review action (for example removing the last waiting
+document) does not route. A native agent's set routes each of its documents'
+actions on their own, except that a group of alternatives enters review once
+per round and a choice between them routes once (below). Each action routes
+once; a failure to start the router never fails or undoes the person's action.
+
+**One router run at a time.** A set (or a document outside one) has at most one
+router run starting or running. An action that arrives meanwhile waits (the
+Routing section shows "Waiting"); when that run ends, the scheduler leader
+starts one router run for every action that waited, its task listing each of
+them oldest first (up to 20), so five submits in a row cost two router runs,
+not five, and two runs never act on the same work at once. Archiving documents
+of a set routes once for the set, until another kind of action happens in it.
+A router start that never finishes (the control plane stopped between reserving
+the slot and recording the outcome) is settled after five minutes: as started
+when its run exists, otherwise as `route_failed`, together with the actions
+that were waiting on it, so the work is never stuck and the Routing section says
+so. Such an action is not retried; act on the document again to route it.
+
+**Sets made by native agents.** A native writer starts a set with
+`doc_create` `set` (a name): one piece of work, such as a concept, its epic,
+wireframes and stories. A document an agent creates while working on a
+document of a native set joins that set: one whose comment threads were sent
+to the run, or one granted to the run or a run above it (a routed run's
+documents), when `doc_create` names no `set` or names that set. A `set` with
+another name wins and starts that set: each stage of a routed loop (concepts,
+then the epic, then stories) is its own set, though each is started from an
+approval in the one before. `doc_create` returns the set the document is in.
+Each document is reviewed and routed on its own, named with its
+set; the router's task lists the set's documents with their titles and review
+states, and the router and the agents it starts can read them all. A writer of
+one document of a set reads the set's other documents with the same owner, and
+`doc_get` returns the set (`set.name`, `set.documents`).
+
+Documents with `option` labels of one family (`wireframes-a`,
+`wireframes-b`; labels with no family, such as `go`, are one group) are
+alternatives: a group enters review once per round, a person picks one with
+**Choose this option** (or `choose_plan_option`), which rejects only the other
+alternatives of its group (`document_choice_not_alternative` for anything
+else), and the choice is one action for the router. Every page of the set
+shows the same rail as a plan, titled by the set's name ("Coffee Shop Loyalty ·
+2 of 5 approved"), with each group and its **Pick** step and the other
+documents under **Documents**. There is no `plan.md`, no plan links and nothing
+to build. Under **Approve**, the Review tab lists the set's documents that are
+not approved yet. A share-link guest sees only the document their link opens,
+with no count.
+
+**The note.** `submit_for_review`, an approval, a choice and a request for
+changes take an optional `note` (up to the review-note limit). It reaches the
+router labelled as that person's, with secret values removed as for any review
+note.
+
+**The router's task.** Fixed text written by Wardby: the action, the documents
+by id (with option labels, titles and review states), the set a document is
+in, who acted, the note, and "The builder for this plan was already started." when the plan's `onApproved` is `build`. It carries no
+document content. The router and the agents it starts read those documents by id
+with `doc_get` for the length of their run. A router with `documentTools` also
+lists in `doc_list` the documents made by the agents it started and the agents
+those started (read access; a document its owner only linked to it with
+`link_document` is not included), each row with its set (`set.id`, `set.name`)
+and option label; `doc_list` `set` (a name or id) keeps one set's documents, so
+a router can check whether a stage already has work before it starts an agent.
+A native agent it starts needs `documentTools` when the router was
+given documents, else the start is refused with
+`review_route_target_no_documents` (a `request_work` run has none, so any
+attached agent may take it). A coding agent gets the documents as files in
+`/tmp/wardby-plan` (a planner gets none), and documents too large for a coding
+run refuse with `plan_too_large`. An agent owned by
+someone else runs its own instructions, and the router's task text is dropped.
+
+**Limits.** `maxStartsPerDecision` counts start attempts for one person decision
+across every router run that agents' own actions set off. Each such router run
+is itself one start, and so is a router run set off by a plan that a planner in
+the work publishes. A start refused later (for example for budget) still
+counts, and a gateway crash in the middle of a start can count it once more.
+Past it a start is refused with `review_route_limit` (a router run past it is not
+started); the person's next action starts a new count.
+`maxDelegationsPerRun` still limits each run. The router run's budget covers the
+agents it starts, and it can start only its attached agents that its owner can
+run.
+
+**Asking for work.** `request_work` lets a person describe work in plain words.
+With `router` the router starts with the request as its task; `router: true`
+means people who can run it may send requests. Assistants are told to start the
+router when one clearly fits and to ask when several do. Documents the work
+produces route back to it. A Jira project, repository, schedule or webhook can
+be linked to a router like to any agent.
+
+**Visibility.** `trigger_agent` on a writer with a `reviewRouter` adds
+`reviewsGoTo` (only while it is `router: true` and you can run it).
+`list_agent_links` adds `routes_reviews` links, and a router keeps a `manual`
+entry point. The page's
+Review tab has a **Routing** section: the router (or "No router: review actions
+start nothing."), each action's outcome, the agents started (the 10 newest per
+action) and the first line of their task, with secret values removed, and a
+sentence when a start was refused (`route_failed`, `run_refused`, `run_failed`,
+`review_router_invalid`, `review_route_limit`). On the tab, task text is shown
+only to the document's owner and people who can run that router; the person who
+started an action can still open its runs with `get_run`. A share-link guest,
+named or anonymous, sees no Routing section: router and agent names stay inside
+your instance. An action whose
+router run already started agents keeps showing them when a later start is
+refused (the router gets the refusal as its tool result).
 
 ## Sending threads to a coding agent
 

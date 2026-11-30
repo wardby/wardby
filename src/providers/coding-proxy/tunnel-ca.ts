@@ -51,7 +51,13 @@ export interface InterceptCa {
   hosts: readonly string[];
   /** Whether the CA certificate carries a name constraint limiting it to the hosts. */
   constrained: boolean;
-  /** A leaf for one intercept host: cached, replaced before it expires. Any other host is refused. */
+  /**
+   * The proxy's own worker-facing names (asked for as `proxyHosts`) that this CA may sign for: the
+   * proxy serves its worker port over TLS for these (registry TLS). Empty when the CA's name
+   * constraint permits none of them.
+   */
+  proxyHosts: readonly string[];
+  /** A leaf for one intercept host or proxy host: cached, replaced before it expires. Any other host is refused. */
   leafFor(host: string): Promise<InterceptLeaf>;
 }
 
@@ -112,6 +118,23 @@ function permittedDnsNames(value: Buffer): string[] | undefined {
 
 function covers(permitted: readonly string[], host: string): boolean {
   return permitted.some((name) => host === name || host.endsWith(`.${name.replace(/^\./, "")}`));
+}
+
+/**
+ * Whether a CA certificate may sign for `host`: it has no name constraint, or a critical one whose
+ * permitted DNS names cover the host. False for anything unreadable. Public material only, so the
+ * control plane can ask it of the trust certificate it hands to runs.
+ */
+export function caPermitsHost(certificatePem: string, host: string): boolean {
+  try {
+    const certificate = new x509.X509Certificate(certificatePem);
+    const constraints = certificate.getExtension(NAME_CONSTRAINTS_OID);
+    if (!constraints) return true;
+    const permitted = constraints.critical ? permittedDnsNames(Buffer.from(constraints.value)) : undefined;
+    return permitted !== undefined && covers(permitted, normalizeHost(host));
+  } catch {
+    return false;
+  }
 }
 
 function normalizeHosts(hosts: readonly string[]): string[] {
@@ -185,9 +208,12 @@ export async function loadInterceptCa(options: {
   certificatePem: string;
   privateKeyPem: string;
   hosts: readonly string[];
+  /** The proxy's own names it would also serve TLS for, if the CA permits them (never required). */
+  proxyHosts?: readonly string[];
   now?: () => Date;
 }): Promise<InterceptCa> {
   const hosts = normalizeHosts(options.hosts);
+  const wantedProxyHosts = options.proxyHosts?.length ? normalizeHosts(options.proxyHosts) : [];
   const now = options.now ?? (() => new Date());
 
   let caCertificate: x509.X509Certificate;
@@ -200,10 +226,12 @@ export async function loadInterceptCa(options: {
   if (!basic?.ca || (basic.pathLength !== undefined && basic.pathLength !== 0))
     throw new InterceptCaError("The intercept CA certificate must be a CA with path length 0 or none.");
   const constraints = caCertificate.getExtension(NAME_CONSTRAINTS_OID);
+  let proxyHosts = wantedProxyHosts;
   if (constraints) {
     const permitted = constraints.critical ? permittedDnsNames(Buffer.from(constraints.value)) : undefined;
     if (!permitted || hosts.some((host) => !covers(permitted, host)))
       throw new InterceptCaError("The intercept CA certificate's name constraint must permit the intercept hosts.");
+    proxyHosts = wantedProxyHosts.filter((host) => covers(permitted, host));
   }
   const started = now().getTime();
   if (started < caCertificate.notBefore.getTime() || started >= caCertificate.notAfter.getTime())
@@ -273,6 +301,7 @@ export async function loadInterceptCa(options: {
     certificatePem: caCertificate.toString("pem"),
     hosts,
     constrained: Boolean(constraints),
+    proxyHosts,
     async leafFor(requested: string): Promise<InterceptLeaf> {
       let host: string;
       try {
@@ -280,7 +309,7 @@ export async function loadInterceptCa(options: {
       } catch {
         throw new InterceptCaError("Not an intercept host.");
       }
-      if (!hosts.includes(host)) throw new InterceptCaError("Not an intercept host.");
+      if (!hosts.includes(host) && !proxyHosts.includes(host)) throw new InterceptCaError("Not an intercept host.");
       const cached = cache.get(host);
       if (cached) {
         // A failed or nearly expired entry is replaced; concurrent callers share one in-flight mint.
@@ -311,6 +340,8 @@ export function reloadingInterceptCa(options: {
   /** The pair `initial` was loaded from, so an unchanged source is not loaded again. */
   source: { certificatePem: string; privateKeyPem: string };
   read: () => Promise<{ certificatePem: string; privateKeyPem: string }>;
+  /** Passed to every reload, as to the initial load. */
+  proxyHosts?: readonly string[];
   intervalMs?: number;
   now?: () => Date;
   onReload?: () => void;
@@ -327,7 +358,12 @@ export function reloadingInterceptCa(options: {
     try {
       const next = await options.read();
       if (next.certificatePem === source.certificatePem && next.privateKeyPem === source.privateKeyPem) return;
-      current = await loadInterceptCa({ ...next, hosts: current.hosts, now });
+      current = await loadInterceptCa({
+        ...next,
+        hosts: current.hosts,
+        ...(options.proxyHosts ? { proxyHosts: options.proxyHosts } : {}),
+        now,
+      });
       source = next;
       options.onReload?.();
     } catch (error) {
@@ -344,6 +380,9 @@ export function reloadingInterceptCa(options: {
     },
     get constrained() {
       return current.constrained;
+    },
+    get proxyHosts() {
+      return current.proxyHosts;
     },
     async leafFor(host: string): Promise<InterceptLeaf> {
       if (!pending && now().getTime() - checkedAt >= intervalMs) {

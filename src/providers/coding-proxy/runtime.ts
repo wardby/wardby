@@ -477,6 +477,17 @@ export async function startConfiguredCodingProxy(options: CodingProxyRuntimeOpti
     // Join (phase 1): workers' polls go to the same listener as the run steps, whatever the step level.
     ...(runStepsUrl ? { join: { url: runStepsUrl } } : {}),
   });
+  // Loaded before the server: its CA may also sign the worker port's TLS (worker-tls.ts). Throws when a
+  // rule's credential is unset or the CA is unreadable or unsafe, before anything listens.
+  let interceptor: Awaited<ReturnType<typeof loadInterceptor>>;
+  try {
+    interceptor = tunnelConfig ? await loadInterceptor(tunnelConfig, env) : undefined;
+  } catch (error) {
+    eviction?.stop();
+    await steps?.close();
+    throw error;
+  }
+  const workerTls = interceptor && interceptor.ca.proxyHosts.length > 0 ? interceptor.ca : undefined;
   const startServer = options.startServer ?? startCodingProxyServer;
   let server: CodingProxyServerHandle;
   try {
@@ -492,6 +503,7 @@ export async function startConfiguredCodingProxy(options: CodingProxyRuntimeOpti
       mcp: createMcpRoute({ ledger, gatewayUrl: mcpGatewayUrl }),
       ...(substrate ? { substrate, substrateUploadMs: SUBSTRATE_UPLOAD_MS } : {}),
       onRequest: options.onRequest,
+      ...(workerTls ? { tls: workerTls } : {}),
     });
   } catch (error) {
     eviction?.stop();
@@ -515,8 +527,6 @@ export async function startConfiguredCodingProxy(options: CodingProxyRuntimeOpti
   let tunnel: TunnelListenerHandle | undefined;
   if (tunnelConfig) {
     try {
-      // Throws when a rule's credential is unset or the CA is unreadable or unsafe, before the tunnel listens.
-      const interceptor = await loadInterceptor(tunnelConfig, env);
       tunnel = await (options.startTunnel ?? startTunnelListener)({
         host: "0.0.0.0",
         config: tunnelConfig,

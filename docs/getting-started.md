@@ -262,6 +262,35 @@ models accept no effort setting. Google Gemini 4 models take `low` through
 or `VERTEX_PROJECT` with Application Default Credentials (Vertex AI), as
 described in [Models and pricing](models.md#google-gemini). Coding agents do not use it.
 
+### Output limit per reply
+
+Each model reply of a native agent has an output limit: 16,000 tokens for
+Claude models unless you set one. An agent that writes large designs or long
+documents in one tool call can need more. Set `maxOutputTokens` (1 to
+1,000,000) through `create_agent`, `update_agent` or
+`wardby agent create --max-output-tokens`; clear it with
+`maxOutputTokens: null`. Without it, the agent uses its model's
+`maxOutputTokens` from the [model catalog](models.md), and without that, the
+provider's default. Keep it within the model's own output limit: the provider
+refuses a larger value and the run fails. A larger limit is no larger budget:
+runs still stop at their `budgetUsd`.
+
+A reply cut off at the limit is never taken as finished. A tool call it cut
+off does not run: the model gets an `output_capped` error for it, telling it to
+send less per call, and the run's steps show that call as failed. Cut-off text
+is continued in the next reply. After three cut-off replies in a row the run
+fails with [`output_capped`](../help/errors/output-capped.md). Coding agents set
+their own limit and do not use this setting.
+
+### Task text for one run
+
+`trigger_agent` `task` gives a native agent extra text for that run, appended
+to its instructions: for example, to restart one step of routed work with a
+note. The agent's owner can always pass it. Someone you granted `execute` can
+pass it only when you set `allowTaskOverride: true` (owner only, through
+`create_agent` or `update_agent`); otherwise their trigger is refused. Coding
+agents use `codingProfile.allowWebhookTaskOverride` for the same rule.
+
 ## Coding agents
 
 The first-run demo proves native model routing, budget admission, persistence,

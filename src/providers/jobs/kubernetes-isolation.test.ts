@@ -74,6 +74,15 @@ function apiRoundTrip<T>(value: T, type: string): T {
   return ObjectSerializer.deserialize(JSON.parse(JSON.stringify(serialized)), type) as T;
 }
 
+describe("buildRunPod with registryTls", () => {
+  it("gives a Codex worker WARDBY_REGISTRY_URL over https, and a run without it nothing new", () => {
+    const caCert = "-----BEGIN CERTIFICATE-----\nZmFrZQ==\n-----END CERTIFICATE-----\n";
+    const tls = buildRunPod({ ...spec, tunnelPort: 8789, tunnelCaCert: caCert, registryTls: true }, options);
+    expect(worker(tls).env).toContainEqual({ name: "WARDBY_REGISTRY_URL", value: "https://wardby-proxy:8787" });
+    expect(worker(pod()).env?.map((entry) => entry.name)).not.toContain("WARDBY_REGISTRY_URL");
+  });
+});
+
 describe("kubernetes run names and labels", () => {
   it("derives stable DNS-1123 names from the run ID hash", () => {
     const names = kubernetesRunNames(spec.runId);
@@ -1654,13 +1663,14 @@ describe("buildRunPod for Claude Code", () => {
   });
 
   it("splits the run's CPU and memory like Docker, and the worker's disk reservation between the two", () => {
+    // The agent keeps at most 0.5 CPU and 1 GiB; the tool runner, where commands run, gets the rest.
     expect(tools(p()).resources).toEqual({
-      requests: { cpu: "250m", memory: "512Mi" },
-      limits: { cpu: "250m", memory: "512Mi" },
+      requests: { cpu: "500m", memory: "1024Mi" },
+      limits: { cpu: "500m", memory: "1024Mi" },
     });
     expect(worker(p()).resources).toEqual({
-      requests: { cpu: "750m", memory: "1536Mi" },
-      limits: { cpu: "750m", memory: "1536Mi" },
+      requests: { cpu: "500m", memory: "1024Mi" },
+      limits: { cpu: "500m", memory: "1024Mi" },
     });
     const autopilot = buildRunPod(claude, { ...options, platform: "gke-autopilot", runtimeClassName: "gvisor" });
     const tool = tools(autopilot).resources!.requests!["ephemeral-storage"];
@@ -1747,14 +1757,14 @@ describe("buildRunPod with extra repositories (#537)", () => {
     expect(() => assertRunPodMatches(drifted, built)).toThrow(KUBERNETES_ISOLATION_ERROR);
   });
 
-  // Hashes of the pods built before repositories existed. Never update them: a run without
-  // repositories must submit exactly this pod.
+  // Hashes of the pods a run without repositories submits: repositories must never change them.
+  // Update one only for a deliberate change to the pod itself (as the Claude tool runner's share).
   it.each([
     ["codex", spec, "39b61d75298e53aa0a683357f0513f98db0bcd1f3e523b71ab1be8be50573f9a"],
     [
       "claude-code",
       { ...spec, provider: "claude-code" as const, toolImage: TOOL_IMAGE },
-      "32b139806b53126bd3d59b001362f2cf8638af29099cfc1628db84a8f9bbf50c",
+      "cbdc5874b66b1cb569c35fbc9c6f75eb9ce7724ebfa3d4845510b438ad15a7b2",
     ],
   ])("keeps a %s pod without repositories unchanged", (_label, job, expected) => {
     expect(sha(buildRunPod(job, options))).toBe(expected);

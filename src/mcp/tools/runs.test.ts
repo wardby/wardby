@@ -79,6 +79,7 @@ interface FakeRunRow {
     createdAt: Date;
   }>;
   approvedVersions?: number;
+  planRefusals?: Array<{ ecosystem: string; name: string; version: string; code: string; reason: string }>;
   /** CodingProxySession.registryPlanUnchecked; absent = no session row. */
   planUnchecked?: string[];
   /** CodingProxySession.tunnelHosts; absent = no session row. */
@@ -158,6 +159,9 @@ function fakeDb(agents: FakeAgentRow[], runs: FakeRunRow[], grants: FakeGrantSee
         if (!row?.planUnchecked && !row?.sessionTunnelHosts) return null;
         return { registryPlanUnchecked: row.planUnchecked ?? [], tunnelHosts: row.sessionTunnelHosts ?? [] };
       },
+    },
+    registryPlanRefusal: {
+      findMany: async ({ where }: { where: { runId: string } }) => runRows.get(where.runId)?.planRefusals ?? [],
     },
     registryFetch: {
       findMany: async ({ where }: { where: { runId: string } }) =>
@@ -665,7 +669,7 @@ describe("run observability tools", () => {
     await client.close();
   });
 
-  it("get_run returns packageRefusals with hint, deduplicated, and the served packages' count for a coding run", async () => {
+  it("get_run returns packageRefusals with hint and plan reasons, deduplicated, and the served packages' count for a coding run", async () => {
     const now = new Date();
     const db = fakeDb(
       [{ id: "a1", ownerId: "p1" }],
@@ -736,6 +740,15 @@ describe("run observability tools", () => {
             })),
           ],
           approvedVersions: 42,
+          planRefusals: [
+            {
+              ecosystem: "npm",
+              name: "evil",
+              version: "1.0.0",
+              code: "wardby_package_not_allowed",
+              reason: "unreachable: its parent p@2.0.0 was refused (withheld by advisory GHSA-x)",
+            },
+          ],
         },
         // A non-coding run has no registry fetches at all.
         {
@@ -784,7 +797,14 @@ describe("run observability tools", () => {
     expect(hint).toBeDefined();
     expect(codingBody.packageRefusals).toEqual([
       { ecosystem: "npm", name: "left-pad", reason: "wardby_package_not_allowed", hint },
-      { ecosystem: "npm", name: "evil", reason: "wardby_package_not_allowed", hint, planOnly: true },
+      {
+        ecosystem: "npm",
+        name: "evil",
+        reason: "wardby_package_not_allowed",
+        hint,
+        details: ["unreachable: its parent p@2.0.0 was refused (withheld by advisory GHSA-x)"],
+        planOnly: true,
+      },
       { ecosystem: "npm", name: "stray", reason: "wardby_package_not_allowed", hint, planOnly: true },
     ]);
     // The plan read the lockfile, so no unchecked line.

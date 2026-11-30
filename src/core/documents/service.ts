@@ -1,7 +1,11 @@
+import { loadVersionFiles } from "./files.js";
+import { emptiedBoardProblems } from "./boards/emptied.js";
+import { BoardFormatError } from "./boards/errors.js";
 import { Prisma } from "#prisma";
 import type { Document, DocumentVersion, PrismaClient } from "#prisma";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { redactExactSecretValues } from "../secret-spans.js";
+import { routerForRun } from "../review-routing/lineage.js";
 import { preferIndexScans, withSerializableRetry } from "../serializable-retry.js";
 import type { VersionContent } from "./content.js";
 import { requireDocumentAccess, type Viewer } from "./access.js";
@@ -13,6 +17,7 @@ import { documentSecretValues } from "./redact.js";
 import { mergeFilesIntoLatest, mergeIntoLatest } from "./live/merge-latest.js";
 import { isLocked } from "./review-state.js";
 import { assertNotLocked, recomputeAfterPublish } from "./review.js";
+import { runReviewHooks } from "./review-hooks.js";
 import { stageVersion, versionColumns, writeVersion, type PublishVia } from "./version-write.js";
 import type { VersionWarning } from "./warnings.js";
 
@@ -53,6 +58,9 @@ export async function createDocument(
     runId?: string;
     /** Who version 1 is credited to; defaults to the owner (an agent creates for its owner). */
     createdById?: string;
+    /** The native option set it joins (sets.ts ensureNamedSet), and its option label there. */
+    setId?: string;
+    option?: string;
   },
 ): Promise<{ id: string; versionId: string; warnings: VersionWarning[] }> {
   const fmt = formatFor(input.kind ?? "document");
@@ -61,9 +69,12 @@ export async function createDocument(
   const prepared = fmt.prepare(content, secrets);
   // The title is shown on pages, share pages and MCP lists: redacted like the body.
   const title = redactExactSecretValues(input.title, secrets);
+  // The router whose work produced this document (#646): its review actions go there.
+  const routerAgentId = await routerForRun(db, input.runId ?? null);
   return db.$transaction(async (tx) => {
     const doc = await tx.document.create({
       data: {
+        routerAgentId,
         kind: fmt.kind,
         title,
         ownerId: input.ownerId,
@@ -71,6 +82,9 @@ export async function createDocument(
         repository: input.repository ?? null,
         path: input.path ?? null,
         baseRef: input.baseRef ?? null,
+        setId: input.setId ?? null,
+        // Model-written, shown with the set: redacted like the title.
+        option: input.option === undefined ? null : redactExactSecretValues(input.option, secrets),
       },
     });
     const version = await tx.documentVersion.create({
@@ -113,6 +127,8 @@ export async function publishVersion(
      * based on an older version with everything published since (mergeIntoLatest).
      */
     strictBase?: boolean;
+    /** Plan publish: a revision's review hooks skip routing and its event id is added here (as submitForReview). */
+    deferRouting?: { eventIds: string[] };
   },
 ): Promise<{
   versionId: string;
@@ -125,7 +141,7 @@ export async function publishVersion(
   }
   const doc = await db.document.findUnique({
     where: { id: input.documentId },
-    select: { agentId: true, kind: true, reviewState: true },
+    select: { agentId: true, kind: true, reviewState: true, currentVersionId: true },
   });
   if (!doc) throw new Error("document_not_found");
   // Early refusal (the transaction below decides): a locked design must not store orphan file text.
@@ -149,6 +165,19 @@ export async function publishVersion(
       expectedNumber = merged.latest;
     }
   }
+  // An agent, MCP client or repository import that sends a board without its body would wipe it silently (the
+  // page's own editor saves exactly what is on the canvas, and a restore brings back what was there, so neither is
+  // checked).
+  if (
+    prepared.content.format === "boards-v1" &&
+    input.via !== "editor" &&
+    !input.allowRestoredSummary &&
+    doc.currentVersionId
+  ) {
+    const before = await loadVersionFiles(db, doc.currentVersionId);
+    const problems = emptiedBoardProblems(before, prepared.content.files);
+    if (problems.length > 0) throw new BoardFormatError(problems);
+  }
   const summary = input.summary === undefined ? null : redactExactSecretValues(input.summary, secrets);
   const staged = await stageVersion(db, input.documentId, fmt, prepared, expectedNumber);
   const published = await withSerializableRetry(
@@ -164,8 +193,12 @@ export async function publishVersion(
             summary,
             expectedNumber,
           });
-          await recomputeAfterPublish(tx, input.documentId);
-          return { ...written, warnings: prepared.warnings };
+          const revisedEventId = await recomputeAfterPublish(tx, input.documentId, {
+            principalId: input.createdById,
+            runId: input.runId,
+            agentId: doc.agentId,
+          });
+          return { ...written, warnings: prepared.warnings, revisedEventId };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
@@ -173,7 +206,19 @@ export async function publishVersion(
   );
   // After the commit: the editor, MCP and the agent loop all publish here.
   await notifyDocumentChange(db, input.documentId, "version");
-  return published;
+  const { revisedEventId, ...result } = published;
+  if (revisedEventId) {
+    // A revision that answers requested changes is a review action (#646): its hooks run as any action's do.
+    await notifyDocumentChange(db, input.documentId, "review");
+    await runReviewHooks(db, {
+      documentId: input.documentId,
+      eventIds: [revisedEventId],
+      actorId: input.runId ? null : (input.createdById ?? null),
+      ...(input.deferRouting ? { deferRouting: true } : {}),
+    });
+    input.deferRouting?.eventIds.push(revisedEventId);
+  }
+  return result;
 }
 
 export async function getDocument(

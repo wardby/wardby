@@ -150,7 +150,7 @@ function granteeKeys(acting: Acting, everyone = true): string[] {
  * max(owner, principal grant, everyone grant). The caller owns the resource when
  * its owner is any principal it acts for, and holds a grant made to any of them.
  * `principal` null (e.g. a legacy webhook with no recorded creator) gets
- * everyone grants only (none at all with `excludeEveryone`).
+ * everyone grants only.
  * `operator` is the stdio local operator (McpRequestContext.operator) or an owner-all caller (isOwnerAll),
  * owner of everything for access checks — never for binding rules. `excludeEveryone` counts only the
  * principal's own grants (run visibility: an everyone grant never shows one person's runs to all).

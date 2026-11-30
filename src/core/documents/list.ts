@@ -18,6 +18,13 @@ export interface ListedDocument {
   reviewState: ReviewState;
 }
 
+export interface AgentListedDocument extends ListedDocument {
+  access: "read" | "comment" | "write";
+  /** The native set it is in (null outside one, and for plan documents). */
+  set: { id: string; name: string | null } | null;
+  option: string | null;
+}
+
 const LISTED_SELECT = {
   id: true,
   title: true,
@@ -86,15 +93,16 @@ export async function listDocumentsFor(
 }
 
 /**
- * What a native agent can reach (#625): the documents linked to it, those granted to it, and the plan
- * documents of the planners named in its documentTools.plans, each with the access the agent really has
- * (never its owner's). Newest first, at most `limit`; a document the agent cannot read is left out.
+ * What a native agent can reach (#625): the documents linked to it, those granted to it, the plan
+ * documents of the planners named in its documentTools.plans, and for a router the documents its work made (#646),
+ * each with the access the agent really has (never its owner's) and its native set. Newest first, at most `limit`;
+ * a document the agent cannot read is left out. `set` keeps only the documents of native sets with that id or name.
  */
 export async function listDocumentsForAgent(
   db: PrismaClient,
   agentId: string,
-  opts: { limit: number },
-): Promise<{ rows: (ListedDocument & { access: "read" | "comment" | "write" })[]; truncated: boolean }> {
+  opts: { limit: number; set?: string },
+): Promise<{ rows: AgentListedDocument[]; truncated: boolean }> {
   const agent = await db.agent.findUnique({ where: { id: agentId }, select: { kind: true, documentTools: true } });
   const setting = agent?.kind === "native" ? parseStoredDocumentTools(agent.documentTools) : null;
   if (!setting) return { rows: [], truncated: false };
@@ -106,10 +114,15 @@ export async function listDocumentsForAgent(
     OR: [
       { agentId },
       { id: { in: grants.map((g) => g.resourceId) } },
+      // The other documents of the native sets it writes in (agentDocumentAccess checks each one).
+      { set: { documents: { some: { agentId } } }, planSetId: null },
       ...(setting.plans.length ? [{ planSet: { agentId: { in: setting.plans } } }] : []),
+      // What a router's work made (agentDocumentAccess checks it was its own run tree).
+      { routerAgentId: agentId },
     ],
+    ...(opts.set !== undefined ? { planSetId: null, set: { OR: [{ id: opts.set }, { name: opts.set }] } } : {}),
   };
-  const rows: (ListedDocument & { access: "read" | "comment" | "write" })[] = [];
+  const rows: AgentListedDocument[] = [];
   const pageSize = opts.limit + 1;
   // Access is computed per row, so a row the agent cannot read is skipped and the next page fills its place.
   for (let cursor: string | undefined; rows.length < pageSize;) {
@@ -118,11 +131,15 @@ export async function listDocumentsForAgent(
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
       take: pageSize,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { ...LISTED_SELECT, planSetId: true },
+      select: { ...LISTED_SELECT, planSetId: true, option: true, set: { select: { id: true, name: true } } },
     });
     for (const d of page) {
       const access = await agentDocumentAccess(db, { id: d.id, ownerId: d.ownerId, planSetId: d.planSetId }, agentId);
-      if (access === "read" || access === "comment" || access === "write") rows.push({ ...toListed(d), access });
+      if (access === "read" || access === "comment" || access === "write") {
+        // A native set only: a plan's shared set is its plan, not a set the agent names.
+        const set = d.set && !d.planSetId ? { id: d.set.id, name: d.set.name } : null;
+        rows.push({ ...toListed(d), access, set, option: set ? d.option : null });
+      }
       if (rows.length >= pageSize) break;
     }
     if (page.length < pageSize) break;

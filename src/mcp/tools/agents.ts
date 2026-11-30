@@ -46,7 +46,7 @@ import {
   resolvePackageAuditPatch,
 } from "../../coding/registry/audit-mode.js";
 import { assertAgentModelAvailable } from "../../core/run-pricing.js";
-import { ModelUnavailableError } from "../../providers/llm/catalog-types.js";
+import { MAX_OUTPUT_TOKENS_LIMIT, ModelUnavailableError } from "../../providers/llm/catalog-types.js";
 import { currentModelCatalog } from "../../providers/llm/catalog-store.js";
 import { validateCronExpression } from "../../core/cron.js";
 import { scheduleStartFields } from "../../core/schedule-start.js";
@@ -101,6 +101,7 @@ import {
 } from "../../coding/tunnel-hosts.js";
 import { checkPlanDocumentSetting } from "../../core/plans/settings.js";
 import { checkDocumentToolsSetting, DocumentToolsSchema } from "../../core/documents/tools-setting.js";
+import { checkRouterSettings } from "../../core/review-routing/settings.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 
@@ -205,6 +206,14 @@ function withOperatorMode<T extends { kind: string; nativeExecutionMode?: Native
     nativeExecutionMode:
       agent.kind !== "native" ? null : agent.nativeExecutionMode === "sandbox" ? "sandbox" : "control-plane",
   };
+}
+
+/** An agent row with its review router under the name the tools take: `reviewRouter`, the router's id or null. */
+function withReviewRouter<T extends { reviewRouterId: string | null }>(
+  agent: T,
+): Omit<T, "reviewRouterId"> & { reviewRouter: string | null } {
+  const { reviewRouterId, ...rest } = agent;
+  return { ...rest, reviewRouter: reviewRouterId };
 }
 
 /** The warning create_agent / update_agent return (not a refusal): wardby can't tell how old a custom image is. */
@@ -346,6 +355,10 @@ const agentFields = {
   allowedOverrunPercent: z.number().int().min(0).max(100),
   maxDelegationsPerRun: z.number().int().min(1).max(MAX_DELEGATIONS_PER_RUN),
   parallelDelegations: z.boolean(),
+  description: z.string().trim().min(1).max(1000),
+  router: z.boolean(),
+  reviewRouter: z.string().min(1).max(128),
+  maxStartsPerDecision: z.number().int().min(1).max(100),
   schedule: z.string().trim().min(1).max(256),
   timezone: z.string().trim().min(1).max(128),
   scheduleEnabled: z.boolean(),
@@ -354,6 +367,8 @@ const agentFields = {
   memoryEnabled: z.boolean(),
   documentTools: DocumentToolsSchema,
   effort: z.enum(LLM_EFFORT_LEVELS),
+  maxOutputTokens: z.number().int().min(1).max(MAX_OUTPUT_TOKENS_LIMIT),
+  allowTaskOverride: z.boolean(),
   runSteps: z.enum(RUN_STEPS_LEVELS as [RunStepsLevel, ...RunStepsLevel[]]),
   nativeExecutionMode: z.enum(NATIVE_EXECUTION_MODES),
   defectProjectKey: z.string().regex(PROJECT_KEY, "must be an upper-case Jira project key"),
@@ -391,6 +406,10 @@ const CreateAgentSchema = z
     allowedOverrunPercent: agentFields.allowedOverrunPercent.optional(),
     maxDelegationsPerRun: agentFields.maxDelegationsPerRun.optional(),
     parallelDelegations: agentFields.parallelDelegations.optional(),
+    description: agentFields.description.optional(),
+    router: agentFields.router.optional(),
+    reviewRouter: agentFields.reviewRouter.optional(),
+    maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
     schedule: agentFields.schedule.optional(),
     timezone: agentFields.timezone.optional(),
     scheduleEnabled: agentFields.scheduleEnabled.optional(),
@@ -399,6 +418,8 @@ const CreateAgentSchema = z
     memoryEnabled: agentFields.memoryEnabled.default(false),
     documentTools: agentFields.documentTools.nullable().optional(),
     effort: agentFields.effort.optional(),
+    maxOutputTokens: agentFields.maxOutputTokens.optional(),
+    allowTaskOverride: agentFields.allowTaskOverride.optional(),
     runSteps: agentFields.runSteps.optional(),
     nativeExecutionMode: agentFields.nativeExecutionMode.optional(),
     defectProjectKey: agentFields.defectProjectKey.optional(),
@@ -457,6 +478,10 @@ const UpdateAgentSchema = z
     allowedOverrunPercent: agentFields.allowedOverrunPercent.optional(),
     maxDelegationsPerRun: agentFields.maxDelegationsPerRun.optional(),
     parallelDelegations: agentFields.parallelDelegations.optional(),
+    description: agentFields.description.nullable().optional(),
+    router: agentFields.router.optional(),
+    reviewRouter: agentFields.reviewRouter.nullable().optional(),
+    maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
     schedule: agentFields.schedule.nullable().optional(),
     timezone: agentFields.timezone.optional(),
     scheduleEnabled: agentFields.scheduleEnabled.optional(),
@@ -465,6 +490,8 @@ const UpdateAgentSchema = z
     memoryEnabled: agentFields.memoryEnabled.optional(),
     documentTools: agentFields.documentTools.nullable().optional(),
     effort: agentFields.effort.nullable().optional(),
+    maxOutputTokens: agentFields.maxOutputTokens.nullable().optional(),
+    allowTaskOverride: agentFields.allowTaskOverride.optional(),
     runSteps: agentFields.runSteps.nullable().optional(),
     nativeExecutionMode: agentFields.nativeExecutionMode.optional(),
     defectProjectKey: agentFields.defectProjectKey.nullable().optional(),
@@ -669,7 +696,7 @@ export const profileJsonSchema = {
     packagePolicy: {
       type: "object",
       description:
-        "minReleaseAgeDays: days a release must have been public before it can be installed (0-30, default 3). acceptedAdvisories: advisory ids (GHSA-…, CVE-…) this agent's runs may install despite; malware never; every waiver is reported in the PR. Needs packages:approve or agents:admin.",
+        "minReleaseAgeDays: days a release must have been public before it can be installed (0-30, default 3). acceptedAdvisories: advisory ids (GHSA-…, CVE-…) this agent's runs may install despite; a malware id (MAL-…) waives only npm's empty 0.0.1-security placeholder, never other malware; every waiver is reported in the PR. Needs packages:approve or agents:admin.",
       properties: {
         minReleaseAgeDays: { type: "integer", minimum: 0, maximum: 30 },
         acceptedAdvisories: {
@@ -727,6 +754,27 @@ async function checkDocumentTools(
   }
 }
 
+/** checkRouterSettings with its error mapped to a fixed-text 400. */
+async function checkRouter(
+  db: Parameters<typeof checkRouterSettings>[0],
+  input: Parameters<typeof checkRouterSettings>[1],
+) {
+  // Nothing to judge for an agent that is no router and names none.
+  if (!input.router && input.reviewRouterId === null) return;
+  try {
+    await checkRouterSettings(db, input);
+  } catch (err) {
+    if (!(err instanceof Error) || err.message !== "review_router_invalid") throw err;
+    const text: Record<string, string> = {
+      description: "a router needs a description of the work it takes",
+      documents: "a router needs documentTools to read documents",
+      kind: "only native agents can be routers",
+      review_router: "reviewRouter must name a router agent you can run",
+    };
+    throw new McpError(400, `review_router_invalid: ${text[String(err.cause)] ?? "check the setting"}.`);
+  }
+}
+
 function parseCreateAgent(args: unknown): CreateAgentArgs {
   const result = CreateAgentSchema.safeParse(args);
   if (!result.success) throw invalidArguments("create_agent arguments", result.error);
@@ -752,6 +800,27 @@ function validateSchedule(schedule: string | null | undefined, timezone: string)
  * Effort only drives the native engine, and only on a model that accepts the
  * level; reject rather than store a setting that would silently do nothing.
  */
+const MAX_OUTPUT_TOKENS_DESCRIPTION =
+  "Native agents: the most output tokens one model reply may have. Unset uses the model's catalog value, else the provider default (16000 for Claude). Raise it for agents that write large designs or long documents in one call; keep it within the model's own output limit (a larger value is refused by the provider and fails the run). A reply cut off at the limit is never taken as finished: the engine tells the model and it continues (help article native-output-limit).";
+
+const ALLOW_TASK_OVERRIDE_DESCRIPTION =
+  "Native agents, owner only: lets people who can run this agent pass task text in trigger_agent, appended to its instructions for that run (to restart one step with context). Its owner always can. Default false. Coding agents use codingProfile.allowWebhookTaskOverride.";
+
+function validateAllowTaskOverride(kind: "native" | "coding", value: boolean | undefined): void {
+  if (value === true && kind !== "native") {
+    throw new McpError(
+      400,
+      "allowTaskOverride is only valid for native agents; coding agents use codingProfile.allowWebhookTaskOverride.",
+    );
+  }
+}
+
+function validateMaxOutputTokens(kind: "native" | "coding", value: number | null | undefined): void {
+  if (value != null && kind !== "native") {
+    throw new McpError(400, "maxOutputTokens is only valid for native agents; coding agents set their own.");
+  }
+}
+
 function validateEffort(kind: "native" | "coding", model: string, effort: string | null | undefined): void {
   if (effort == null) return;
   if (kind !== "native") {
@@ -910,6 +979,29 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             "(one after another, or together with parallelDelegations). Default 1: route to exactly one.",
         },
         parallelDelegations: { type: "boolean", description: PARALLEL_DELEGATIONS_DESCRIPTION },
+        description: {
+          type: ["string", "null"],
+          maxLength: 1000,
+          description:
+            "What work this agent takes, in plain words. Required for a router: request_work ranks routers by it.",
+        },
+        router: {
+          type: "boolean",
+          description:
+            "Native agents: this agent routes work. Review actions on documents its work produced come to it, and people who can run it may send it requests with request_work. Needs a description and documentTools. See help article route-work-from-reviews.",
+        },
+        reviewRouter: {
+          type: ["string", "null"],
+          description:
+            "On a writer or planner: the router agent that review actions on its documents go to when no router started the work. Must be a router you can run. Null clears it.",
+        },
+        maxStartsPerDecision: {
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+          description:
+            "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
+        },
         schedule: { type: "string" },
         timezone: { type: "string" },
         scheduleEnabled: { type: "boolean" },
@@ -926,6 +1018,13 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           enum: [...LLM_EFFORT_LEVELS],
           description: "Reasoning effort for native agents. Unset uses the provider default.",
         },
+        maxOutputTokens: {
+          type: "integer",
+          minimum: 1,
+          maximum: MAX_OUTPUT_TOKENS_LIMIT,
+          description: MAX_OUTPUT_TOKENS_DESCRIPTION,
+        },
+        allowTaskOverride: { type: "boolean", description: ALLOW_TASK_OVERRIDE_DESCRIPTION },
         runSteps: { type: "string", description: RUN_STEPS_DESCRIPTION },
         nativeExecutionMode: {
           type: "string",
@@ -953,6 +1052,8 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       validateSchedule(args.schedule, args.timezone ?? "UTC");
       requireModelAvailable(ctx, args.model, args.kind);
       validateEffort(args.kind, args.model, args.effort);
+      validateMaxOutputTokens(args.kind, args.maxOutputTokens);
+      validateAllowTaskOverride(args.kind, args.allowTaskOverride);
       validateNativeExecutionMode(ctx, args.kind, args.nativeExecutionMode);
       if (args.timeoutSec !== undefined && args.kind !== "native") throw new McpError(400, NATIVE_TIMEOUT_CODING);
       validateWorkspaceDiskMb(args.codingProfile?.workspaceDiskMb);
@@ -960,7 +1061,14 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       if (args.budgetGroupId) {
         await requireBudgetGroupUsableBy(ctx, args.budgetGroupId, ctx.principal.id);
       }
-      const { codingProfile, repositoryAdminOverride, nativeExecutionMode, documentTools, ...agentFieldsData } = args;
+      const {
+        codingProfile,
+        repositoryAdminOverride,
+        nativeExecutionMode,
+        documentTools,
+        reviewRouter,
+        ...agentFieldsData
+      } = args;
       const documentToolsChecked = documentTools
         ? await checkDocumentTools(
             ctx.db,
@@ -969,8 +1077,18 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             documentTools,
           )
         : undefined;
+      await checkRouter(ctx.db, {
+        agentId: null,
+        ownerId: ctx.principal.id,
+        kind: args.kind,
+        description: args.description ?? null,
+        documentTools: documentToolsChecked ?? null,
+        router: args.router ?? false,
+        reviewRouterId: reviewRouter ?? null,
+      });
       const agentData = {
         ...agentFieldsData,
+        ...(reviewRouter ? { reviewRouterId: reviewRouter } : {}),
         ...(documentToolsChecked ? { documentTools: documentToolsChecked } : {}),
         ...(nativeExecutionMode ? { nativeExecutionMode: toStoredMode(nativeExecutionMode) } : {}),
       };
@@ -1035,7 +1153,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         });
         return created;
       });
-      return textResult(withRunStepsWarning(withProfileWarnings(withOperatorMode(agent))));
+      return textResult(withRunStepsWarning(withProfileWarnings(withOperatorMode(withReviewRouter(agent)))));
     },
   });
 
@@ -1081,6 +1199,29 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             "(one after another, or together with parallelDelegations). Default 1: route to exactly one.",
         },
         parallelDelegations: { type: "boolean", description: PARALLEL_DELEGATIONS_DESCRIPTION },
+        description: {
+          type: ["string", "null"],
+          maxLength: 1000,
+          description:
+            "What work this agent takes, in plain words. Required for a router: request_work ranks routers by it.",
+        },
+        router: {
+          type: "boolean",
+          description:
+            "Native agents: this agent routes work. Review actions on documents its work produced come to it, and people who can run it may send it requests with request_work. Needs a description and documentTools. See help article route-work-from-reviews.",
+        },
+        reviewRouter: {
+          type: ["string", "null"],
+          description:
+            "On a writer or planner: the router agent that review actions on its documents go to when no router started the work. Must be a router you can run. Null clears it.",
+        },
+        maxStartsPerDecision: {
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+          description:
+            "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
+        },
         schedule: { type: ["string", "null"] },
         timezone: { type: "string" },
         scheduleEnabled: { type: "boolean" },
@@ -1097,6 +1238,13 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           enum: [...LLM_EFFORT_LEVELS, null],
           description: "Reasoning effort for native agents. Null clears it back to the provider default.",
         },
+        maxOutputTokens: {
+          type: ["integer", "null"],
+          minimum: 1,
+          maximum: MAX_OUTPUT_TOKENS_LIMIT,
+          description: `${MAX_OUTPUT_TOKENS_DESCRIPTION} Null clears it.`,
+        },
+        allowTaskOverride: { type: "boolean", description: ALLOW_TASK_OVERRIDE_DESCRIPTION },
         runSteps: { type: ["string", "null"], description: RUN_STEPS_DESCRIPTION },
         nativeExecutionMode: {
           type: "string",
@@ -1231,11 +1379,15 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         (args.kind !== undefined && args.kind !== existingKind) ||
         args.budgetGroupId !== undefined ||
         args.runSteps !== undefined ||
-        args.documentTools !== undefined;
+        args.documentTools !== undefined ||
+        args.router !== undefined ||
+        args.reviewRouter !== undefined ||
+        args.maxStartsPerDecision !== undefined ||
+        args.allowTaskOverride !== undefined;
       const refuseOwnerOnly = () => {
         throw new McpError(
           403,
-          `Agent "${args.id}": only its owner can change its coding profile, kind, budget group, run steps level or document tools.`,
+          `Agent "${args.id}": only its owner can change its coding profile, kind, budget group, run steps level, document tools, router settings or allowTaskOverride.`,
         );
       };
       if (!adminEdit && !isOwner && ownerOnlyChange(before.kind)) refuseOwnerOnly();
@@ -1329,6 +1481,8 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             );
           }
 
+          validateMaxOutputTokens(nextKind, args.maxOutputTokens);
+          validateAllowTaskOverride(nextKind, args.allowTaskOverride);
           if (args.timeoutSec !== undefined && nextKind !== "native") throw new McpError(400, NATIVE_TIMEOUT_CODING);
           if (args.nativeExecutionMode !== undefined) {
             validateNativeExecutionMode(ctx, nextKind, args.nativeExecutionMode);
@@ -1415,6 +1569,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             nativeExecutionMode: modeArg,
             promptSummary,
             documentTools: documentToolsArg,
+            reviewRouter: reviewRouterArg,
             ...fieldUpdates
           } = args;
           // The setting is judged against the kind the agent has after this update; a coding agent
@@ -1439,8 +1594,24 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
                           nextDocumentTools,
                         ),
                 };
+          const storedDocumentTools = documentToolsData.documentTools;
+          await checkRouter(tx, {
+            agentId: existing.id,
+            ownerId: existing.ownerId ?? ctx.principal.id,
+            kind: nextKind,
+            description: args.description !== undefined ? args.description : existing.description,
+            documentTools:
+              storedDocumentTools === undefined
+                ? existing.documentTools
+                : storedDocumentTools === Prisma.DbNull
+                  ? null
+                  : storedDocumentTools,
+            router: args.router ?? existing.router ?? false,
+            reviewRouterId: reviewRouterArg !== undefined ? reviewRouterArg : (existing.reviewRouterId ?? null),
+          });
           const updates = {
             ...fieldUpdates,
+            ...(reviewRouterArg !== undefined ? { reviewRouterId: reviewRouterArg } : {}),
             ...documentToolsData,
             ...(modeArg ? { nativeExecutionMode: toStoredMode(modeArg) } : {}),
           };
@@ -1512,7 +1683,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           "coding package audit mode set",
         );
       }
-      const shown = withRunStepsWarning(withProfileWarnings(withOperatorMode(agent)));
+      const shown = withRunStepsWarning(withProfileWarnings(withOperatorMode(withReviewRouter(agent))));
       // Becoming Codex (a provider switch, or a native agent becoming coding) leaves out every attached
       // MCP tool the server doesn't mark read-only: say which, so the owner isn't surprised by a run.
       // Its attached native tools are left out of Codex runs altogether (#622): say which, too.
@@ -1579,7 +1750,9 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         );
       }
       const agents = await ctx.db.agent.findMany({ where, include: { codingProfile: true } });
-      return textResult(agents.map((agent) => ({ ...withOperatorMode(agent), access: accessOf(agent) })));
+      return textResult(
+        agents.map((agent) => ({ ...withOperatorMode(withReviewRouter(agent)), access: accessOf(agent) })),
+      );
     },
   });
 
@@ -1609,7 +1782,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       // A7: a tool's code and schema are its owner's, whoever can read the
       // agent (the agent's owner included). Capabilities stay visible: config.
       return textResult({
-        ...withRunStepsWarning(withProfileWarnings(withOperatorMode(agent))),
+        ...withRunStepsWarning(withProfileWarnings(withOperatorMode(withReviewRouter(agent)))),
         access,
         mcpServers: await agentMcpServerViews(ctx.db, agent.id),
         // Zod 3 window: the caller's own tools carry their warnings (see core/zod3-window.ts).

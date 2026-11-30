@@ -19,6 +19,7 @@ import {
   editComment,
   guestMentionCandidates,
   listThreads,
+  liveComments,
   mentionCandidates,
   mentionedGuestNames,
   principalNames,
@@ -26,7 +27,7 @@ import {
   setThreadStatus,
 } from "../core/documents/comments.js";
 import { MAX_THREADS_PER_SEND } from "../core/documents/agent-loop.js";
-import { documentLinkSendable } from "../core/documents/agent-link.js";
+import { documentLinkSendable, nativeWriterSendable } from "../core/documents/agent-link.js";
 import { BOARD_ID } from "../core/documents/boards/ids.js";
 import { versionFrames } from "../core/documents/boards/frames.js";
 import { MANIFEST_PATH, parseManifest } from "../core/documents/boards/format.js";
@@ -52,7 +53,12 @@ import type { VersionWarning } from "../core/documents/warnings.js";
 import { getVersion, listVersions, MAX_VERSIONS_PAGE, restoreVersion } from "../core/documents/versions.js";
 import { resolvePlanLinks } from "../core/plans/links.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payload.js";
-import { readablePlanSet } from "../core/plans/set-view.js";
+import {
+  readableOptionSet,
+  readablePlanSet,
+  readableSetInputs,
+  type PlanSetDocumentView,
+} from "../core/plans/set-view.js";
 import { sendWebJson, WebError, type WebDeps } from "./context.js";
 
 export type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payload.js";
@@ -99,15 +105,23 @@ export async function getDocumentJson(
   documentId: string,
   viewer: Viewer,
   anonymous: boolean,
+  contextSetId: string | null = null,
 ): Promise<void> {
-  sendWebJson(res, 200, await documentPayload(deps, documentId, viewer, anonymous));
+  sendWebJson(res, 200, await documentPayload(deps, documentId, viewer, anonymous, contextSetId));
 }
 
 /**
  * What GET /d/api/<id> answers: the document, its current version, the viewer, threads, review and plan. The
  * document page also carries it in its bootstrap, so the app draws its first frame without a request.
  */
-export async function documentPayload(deps: WebDeps, documentId: string, viewer: Viewer, anonymous: boolean) {
+export async function documentPayload(
+  deps: WebDeps,
+  documentId: string,
+  viewer: Viewer,
+  anonymous: boolean,
+  /** The set this page was opened from as an input (`?set=`): its rail is shown when inputContext allows it. */
+  contextSetId: string | null = null,
+) {
   await requireDocumentAccess(deps.db, documentId, viewer, "read");
   const { document, version, content } = await getDocument(deps.db, documentId);
   const me = await describeViewer(deps, documentId, viewer, anonymous);
@@ -116,15 +130,22 @@ export async function documentPayload(deps: WebDeps, documentId: string, viewer:
   const mentionedGuests = await mentionedGuestNames(
     deps.db,
     documentId,
-    threads.flatMap((t) => t.comments.map((c) => c.body)),
+    threads.flatMap((t) => liveComments(t).map((c) => c.body)),
   );
   const member = viewer.kind === "principal";
   const design = document.kind === "design";
-  const review = await getReviewView(deps.db, documentId, viewer);
+  const review = await getReviewView(deps.db, documentId, viewer, deps.cipher);
   const planSet = document.planSetId
     ? await deps.db.planSet.findUnique({ where: { id: document.planSetId }, select: { store: true, agentId: true } })
     : null;
-  const linked = documentLinkSendable(document, planSet);
+  // A repository or plan link, or a native writer (Send to agent starts its native run, agent-loop.ts).
+  const linked = documentLinkSendable(document, planSet) || (await nativeWriterSendable(deps.db, document));
+  // The linked agent's name as stored, for members only: the lock banner says what the lock keeps it from
+  // (Send to agent). Never to a guest or an anonymous visitor.
+  const agentName =
+    member && linked && document.agentId
+      ? ((await deps.db.agent.findUnique({ where: { id: document.agentId }, select: { name: true } }))?.name ?? null)
+      : null;
   const plan = document.planSetId
     ? await planPayload(
         deps,
@@ -133,7 +154,11 @@ export async function documentPayload(deps: WebDeps, documentId: string, viewer:
         viewer,
         content.format === "markdown" ? content.markdown : null,
       )
-    : null;
+    : document.setId
+      ? await optionSetPayload(deps, document.setId, documentId, viewer)
+      : contextSetId
+        ? await inputContext(deps, contextSetId, documentId, viewer)
+        : null;
   return {
     document: {
       id: document.id,
@@ -143,6 +168,7 @@ export async function documentPayload(deps: WebDeps, documentId: string, viewer:
       // Where a linked document lives is for members only.
       ...(member ? { repository: document.repository, path: document.path } : {}),
       canSend: atLeast("document", me.access, "write") && linked && !isLocked(review.state),
+      ...(agentName ? { agentName } : {}),
       // Whether PNG/PDF export is available (a renderer is configured).
       canRender: deps.exports?.renderer != null,
     },
@@ -177,26 +203,11 @@ async function planPayload(
   const set = await readablePlanSet(deps.db, planSetId, viewer);
   if (!set) return null;
   const guest = viewer.kind === "guest";
-  const counted = set.documents.filter((d) => !d.removed);
-  const documents = [...set.documents]
-    .sort((a, b) => Number(a.removed) - Number(b.removed))
-    .map((d) => ({
-      id: d.id,
-      title: d.title,
-      kind: d.kind,
-      reviewState: d.reviewState,
-      path: d.path,
-      removed: d.removed,
-      current: d.id === documentId,
-      versionNumber: d.versionNumber,
-      pagePath: guest ? "" : `/d/${d.id}`,
-    }));
   const planSet: PlanSetPayload = {
+    setId: planSetId,
     number: set.number,
-    approved: counted.filter((d) => d.reviewState === "approved").length,
-    counted: counted.length,
-    documents,
-    ...(guest ? { partial: true } : {}),
+    ...setBar(set.documents, documentId, viewer),
+    ...(await barInputs(deps, set.documents, viewer)),
   };
   if (markdown === null) return { planSet };
   // A guest always sees a partial set; warned versus plain links would tell them which files are in it.
@@ -213,6 +224,109 @@ async function planPayload(
   );
   const readable = new Set(set.documents.map((d) => d.id));
   return { planSet, planLinks: { links: links.filter((l) => readable.has(l.documentId)), unresolved } };
+}
+
+/**
+ * A native option set's bar (doc_create `set` + `option`): the plan bar's payload with `kind: "options"`,
+ * its members' option labels as their paths, and no links (an option set has no plan.md to resolve).
+ */
+async function optionSetPayload(
+  deps: WebDeps,
+  setId: string,
+  documentId: string,
+  viewer: Viewer,
+): Promise<{ planSet: PlanSetPayload } | null> {
+  const set = await readableOptionSet(deps.db, setId, viewer);
+  if (!set) return null;
+  return {
+    planSet: {
+      kind: "options",
+      setId,
+      name: set.name,
+      number: 0,
+      ...setBar(set.documents, documentId, viewer),
+      ...(await barInputs(deps, set.documents, viewer)),
+    },
+  };
+}
+
+/**
+ * The rail of the set an input was opened from (`?set=<id>`, a plan set's or a native set's id), for a document in
+ * no set of its own: shown only when the viewer is no guest, can read the set's documents, and those really link
+ * this document (it is one of the inputs they read). Marked as this page's, read-only (asInput). Anything else
+ * gives no rail, as if the parameter were not there.
+ */
+async function inputContext(
+  deps: WebDeps,
+  setId: string,
+  documentId: string,
+  viewer: Viewer,
+): Promise<{ planSet: PlanSetPayload } | null> {
+  if (viewer.kind === "guest") return null;
+  const plan = await deps.db.planSet.findUnique({ where: { id: setId }, select: { id: true } });
+  // A native set by its own id; a plan's shared set is reached by its plan set's id only.
+  const native = plan
+    ? null
+    : await deps.db.documentSet.findUnique({ where: { id: setId }, select: { planSet: { select: { id: true } } } });
+  const bar = plan
+    ? await planPayload(deps, plan.id, documentId, viewer, null)
+    : native && native.planSet === null
+      ? await optionSetPayload(deps, setId, documentId, viewer)
+      : null;
+  const inputs = bar?.planSet.inputs;
+  if (!bar || !inputs?.some((d) => d.id === documentId)) return null;
+  return {
+    planSet: {
+      ...bar.planSet,
+      asInput: true,
+      inputs: inputs.map((d) => (d.id === documentId ? { ...d, current: true } : d)),
+    },
+  };
+}
+
+/**
+ * The bar's inputs (set-inputs.ts): what the set's open documents this viewer reads link to, kept to those the
+ * viewer reads too. None for a guest, whose view of the set is partial.
+ */
+async function barInputs(
+  deps: WebDeps,
+  members: PlanSetDocumentView[],
+  viewer: Viewer,
+): Promise<Pick<PlanSetPayload, "inputs">> {
+  if (viewer.kind === "guest") return {};
+  const open = members.filter((d) => !d.removed).map((d) => d.id);
+  const inputs = await readableSetInputs(deps.db, open, viewer);
+  return inputs.length ? { inputs: inputs.map((d) => ({ ...d, pagePath: `/d/${d.id}` })) } : {};
+}
+
+/** The bar's documents and count, shared by plans and option sets: removed last; a guest's bar is partial. */
+function setBar(
+  members: PlanSetDocumentView[],
+  documentId: string,
+  viewer: Viewer,
+): Omit<PlanSetPayload, "number" | "kind" | "name"> {
+  const guest = viewer.kind === "guest";
+  const counted = members.filter((d) => !d.removed);
+  const documents = [...members]
+    .sort((a, b) => Number(a.removed) - Number(b.removed))
+    .map((d) => ({
+      id: d.id,
+      title: d.title,
+      kind: d.kind,
+      reviewState: d.reviewState,
+      path: d.path,
+      removed: d.removed,
+      current: d.id === documentId,
+      versionNumber: d.versionNumber,
+      ...(d.option ? { option: d.option } : {}),
+      pagePath: guest ? "" : `/d/${d.id}`,
+    }));
+  return {
+    approved: counted.filter((d) => d.reviewState === "approved").length,
+    counted: counted.length,
+    documents,
+    ...(guest ? { partial: true } : {}),
+  };
 }
 
 /** The `review` payload of the page API. */
@@ -254,6 +368,18 @@ export function reviewJson(view: ReviewView) {
       note: e.note,
       createdAt: e.createdAt.toISOString(),
     })),
+    routing: view.routing
+      ? {
+          router: view.routing.router,
+          jobs: view.routing.jobs.map((j) => ({
+            at: j.at.toISOString(),
+            eventId: j.eventId,
+            outcome: j.outcome,
+            routerName: j.routerName,
+            started: j.started.map((c) => ({ agentName: c.agentName, task: c.task })),
+          })),
+        }
+      : null,
     can: view.can,
   };
 }
@@ -275,10 +401,12 @@ export async function postReview(
       if (!Array.isArray(reviewers) || !reviewers.every((r) => typeof r === "string")) return invalid();
       const fa = body.finalApproverId;
       if (fa !== undefined && fa !== null && typeof fa !== "string") return invalid();
-      view = await submitForReview(deps.db, {
+      if (body.note !== undefined && typeof body.note !== "string") return invalid();
+      view = await submitForReview(deps.db, deps.cipher, {
         documentId,
         viewer,
         reviewers: reviewers,
+        ...(body.note !== undefined ? { note: body.note } : {}),
         ...(fa !== undefined ? { finalApproverId: fa } : {}),
       });
       break;
@@ -333,7 +461,7 @@ export async function postReview(
       break;
     case "archive":
       if (typeof body.archived !== "boolean") return invalid();
-      view = await setArchived(deps.db, { documentId, viewer, archived: body.archived });
+      view = await setArchived(deps.db, { documentId, viewer, archived: body.archived, cipher: deps.cipher });
       break;
     default:
       return invalid();
@@ -352,8 +480,8 @@ export async function getReviewCandidates(
 }
 
 /**
- * POST /d/api/<id>/share-links: the owner makes a comment link from the reviewer picker, for a reviewer
- * with no account. Answers the link's path (the page adds its own origin) once; it is never shown again
+ * POST /d/api/<id>/share-links: a member with write access (the owner included) makes a comment link, from
+ * the Share button or the reviewer picker, for a reader with no account. Answers the link's path (the page adds its own origin) once; it is never shown again
  * and never logged. Comment permission and the default expiry; the MCP tool create_share_link has the options.
  */
 export async function postShareLink(

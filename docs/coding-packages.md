@@ -216,7 +216,9 @@ remove a waiver, send the whole object again without that id.
 
 Upgrade the coding proxy together with the control plane before setting
 `acceptedAdvisories`: an older proxy rejects the unknown policy key and fails
-package requests for that run (it fails closed).
+package requests for that run (it fails closed). The same holds for a `MAL-…`
+id: a proxy older than the [npm security placeholder](#npm-security-placeholders)
+rule rejects the policy and fails that run's package requests.
 
 - Ids are matched exactly as OSV prints them (case-sensitive, for example
   `GHSA-…`, `CVE-…`, `PYSEC-…`) against an advisory's id and its aliases, so
@@ -224,9 +226,9 @@ package requests for that run (it fails closed).
 - The registry serves a version only when **every** advisory blocking it is
   accepted. Otherwise it is still refused with `wardby_version_filtered`, and
   the refusal names only the advisories still blocking.
-- **Malware is never waivable.** `MAL-…` ids are rejected when you set the
-  policy, and an advisory that is malware (a `MAL-…` id or alias, or CWE-506)
-  is still withheld even if its id is listed.
+- **Malware is never waivable**, with one exception below. An advisory that is
+  malware (a `MAL-…` id or alias, or CWE-506) is withheld even if its id is
+  listed, on every version except npm's own empty security placeholder.
 - Each served version that needed a waiver is recorded with the reason
   `accepted advisories: <ids>`. `get_run_packages` shows `acceptedAdvisories`
   per package, and the pull request body gets an **Accepted advisories** section
@@ -238,6 +240,31 @@ To find the id, take the package named in the refusal and look it up at
 after reading it and judging whether the vulnerable code is actually exposed
 (for example, a dependency used only at build time). Remove the entry once a
 fixed version ships, so the waiver does not outlive its reason.
+
+#### npm security placeholders
+
+When npm removes a malicious package it publishes an empty holding package at
+version `0.0.1-security` under the same name (for example `fs`, `crypto`,
+`http`). OSV still lists a `MAL-…` advisory for the name, so a lockfile that
+pins the placeholder (often through a stray `"fs": "*"` dependency) is refused,
+and with a frozen lockfile that stops the whole install.
+
+Listing that `MAL-…` id in `acceptedAdvisories` serves the version only when
+the registry's own packument for it shows npm's placeholder: version
+`0.0.1-security`, published by an npm staff account (an `@npmjs.com` address),
+repository `github.com/npm/security-holder`, no dependencies, no install
+scripts, no binaries, no native build, and at most two files when npm records
+a count. A version from a private registry never qualifies. Any other version
+the advisory affects stays withheld, so the waiver never serves real malware.
+Removing the dependency from the project is still the better fix.
+
+The check relies on the registry's metadata for the version (its publisher,
+repository, scripts and file count), not on reading the tarball's contents, so
+it trusts the public npm registry to describe its own placeholders correctly.
+The tarball itself gets the same checks as every other: it must match the
+integrity hash the packument gives, and it is held to the proxy's size and idle
+limits. If you don't want to rely on npm's metadata, don't list `MAL-…` ids:
+without one, every version the advisory names stays withheld.
 
 ### The quickstart offers a repository's declared packages
 
@@ -320,7 +347,11 @@ with npm 7 or later):
   repeated plan doesn't query again). Too new, or a HIGH/CRITICAL or
   malware advisory: `wardby_version_filtered`. If OSV can't be reached, the whole plan fails
   closed with `503 wardby_audit_unavailable` (unless
-  `REGISTRY_AUDIT_FAIL_OPEN` is set).
+  `REGISTRY_AUDIT_FAIL_OPEN` is set). Every OSV request the proxy makes, for
+  a plan or a single package, goes through one gate: at most 16 at once, and
+  a request that fails, times out or gets 429 or 5xx is tried twice more
+  (after about 250 ms, then 1 s) before the audit counts as unavailable, so
+  a large install's burst of lookups is not refused for one busy moment.
 - **Other sources.** An entry installed from git, a URL or a path is refused
   with `wardby_lockfile_entry_unsupported`; a bundled dependency is part of
   its parent's tarball and needs nothing.
@@ -428,13 +459,13 @@ pnpm and yarn install from the same npm allowlist and the same registry
 route as npm, with the same safeguards. The worker configures each of them
 to reach only the proxy, with the run's registry token:
 
-| Client                  | How the worker points it at the proxy                                                                                                                                                                                                                                                                                                                                            |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| npm                     | `npm_config_registry`, and an npmrc (`npm_config_userconfig`) holding the token. Install scripts, the update notifier, audit and fund are off.                                                                                                                                                                                                                                   |
-| pnpm                    | npm's settings above (pnpm reads the same ones), so install scripts and the update check are off too. The shim puts its store and cache under the workspace's `.cache` (`npm_config_store_dir` and `npm_config_cache_dir`, set for pnpm alone: npm warns about settings it doesn't know).                                                                                        |
-| yarn classic (1.x)      | npm's registry and npmrc. yarn classic sends the token only with `always-auth`, which npm warns about, so the shim sets `npm_config_always_auth` for yarn alone. Install scripts are off with `YARN_IGNORE_SCRIPTS` (yarn classic ignores `npm_config_ignore_scripts`); the shim puts its cache under `.cache` (`npm_config_cache_folder`, for yarn alone).                      |
-| yarn Berry (2 or later) | Berry reads none of npm's settings: `YARN_NPM_REGISTRY_SERVER`, `YARN_NPM_AUTH_TOKEN` with `YARN_NPM_ALWAYS_AUTH`, and the proxy's host in `YARN_UNSAFE_HTTP_WHITELIST` when the proxy is plain HTTP (Berry refuses an `http:` registry otherwise). Telemetry and scripts are off (`YARN_ENABLE_TELEMETRY=0`, `YARN_ENABLE_SCRIPTS=false`); its global folder is under `.cache`. |
-| corepack                | `COREPACK_NPM_REGISTRY` and `COREPACK_NPM_TOKEN`, so it downloads a pinned pnpm or yarn release from the proxy; no download prompt, no `packageManager` pinning, no lookup of the latest release.                                                                                                                                                                                |
+| Client                  | How the worker points it at the proxy                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| npm                     | `npm_config_registry`, and an npmrc (`npm_config_userconfig`) holding the token. Install scripts, the update notifier, audit and fund are off.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| pnpm                    | pnpm 10 and earlier read npm's settings above, so install scripts and the update check are off too, and the shim puts the store and cache under the workspace's `.cache` (`npm_config_store_dir` and `npm_config_cache_dir`, set for pnpm alone: npm warns about settings it doesn't know). pnpm 11 and later read none of npm's settings except the npmrc with the token, so the worker also sets `pnpm_config_registry`, `pnpm_config_ignore_scripts`, `pnpm_config_store_dir` and `pnpm_config_cache_dir` to the same values. pnpm 11.29 and later also send the token with a tarball download only over HTTPS, so they need [the package registry over TLS](coding-proxy-tunnel.md#the-package-registry-over-tls). |
+| yarn classic (1.x)      | npm's registry and npmrc. yarn classic sends the token only with `always-auth`, which npm warns about, so the shim sets `npm_config_always_auth` for yarn alone. Install scripts are off with `YARN_IGNORE_SCRIPTS` (yarn classic ignores `npm_config_ignore_scripts`); the shim puts its cache under `.cache` (`npm_config_cache_folder`, for yarn alone).                                                                                                                                                                                                                                                                                                                                                            |
+| yarn Berry (2 or later) | Berry reads none of npm's settings: `YARN_NPM_REGISTRY_SERVER`, `YARN_NPM_AUTH_TOKEN` with `YARN_NPM_ALWAYS_AUTH`, and the proxy's host in `YARN_UNSAFE_HTTP_WHITELIST` when the proxy is plain HTTP (Berry refuses an `http:` registry otherwise). Telemetry and scripts are off (`YARN_ENABLE_TELEMETRY=0`, `YARN_ENABLE_SCRIPTS=false`); its global folder is under `.cache`.                                                                                                                                                                                                                                                                                                                                       |
+| corepack                | `COREPACK_NPM_REGISTRY` and `COREPACK_NPM_TOKEN`, so it downloads a pinned pnpm or yarn release from the proxy; no download prompt, no `packageManager` pinning, no lookup of the latest release.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Berry's per-project `cacheFolder` is left alone, so a repository that
 commits its cache (zero-install) keeps using it. A service's `testEnv` can't
@@ -690,18 +721,18 @@ and let the mode lapse.
 "Outside the allowlist" means a name that is neither an allowlist entry nor
 allowed for the run as a dependency of one.
 
-| Situation                                                    | Off (default)                      | `audit`                                                                                                   | `full`                                                                         |
-| ------------------------------------------------------------ | ---------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Metadata for a package outside the allowlist                 | `403 wardby_package_not_allowed`   | served; the package is recorded as `top-level` (`unknown` after a failed or partial lockfile plan)        | same as `audit`                                                                |
-| Download of a package outside the allowlist                  | lockfile plan, graph walk, refusal | served with no walk; recorded as `unknown` unless its metadata or a plan said more                        | same as `audit`                                                                |
-| A dependency an audited package declares                     | not applicable                     | allowed for the run; recorded as `transitive`, with the top-level audited package that brought it (`via`) | same as `audit`                                                                |
-| A version outside an allowlist entry's own range (`foo@^1`)  | `wardby_version_filtered`          | unchanged: an entry's range is the owner's explicit restriction                                           | unchanged                                                                      |
-| A high or critical advisory, not accepted                    | withheld                           | withheld                                                                                                  | served, and every blocking advisory recorded (also for an allowlisted package) |
-| An advisory in `packagePolicy.acceptedAdvisories`            | waived, recorded on the served row | same                                                                                                      | same                                                                           |
-| Malware (`MAL-…`, an alias of one, CWE-506)                  | withheld                           | withheld                                                                                                  | withheld                                                                       |
-| Release age (`minReleaseAgeDays`, per file)                  | enforced                           | enforced                                                                                                  | enforced                                                                       |
-| OSV unreachable                                              | `503 wardby_audit_unavailable`     | same                                                                                                      | same                                                                           |
-| Source distributions, size and file limits, integrity, hosts | enforced                           | enforced                                                                                                  | enforced                                                                       |
+| Situation                                                    | Off (default)                                                     | `audit`                                                                                                   | `full`                                                                         |
+| ------------------------------------------------------------ | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Metadata for a package outside the allowlist                 | `403 wardby_package_not_allowed`                                  | served; the package is recorded as `top-level` (`unknown` after a failed or partial lockfile plan)        | same as `audit`                                                                |
+| Download of a package outside the allowlist                  | lockfile plan, graph walk, refusal                                | served with no walk; recorded as `unknown` unless its metadata or a plan said more                        | same as `audit`                                                                |
+| A dependency an audited package declares                     | not applicable                                                    | allowed for the run; recorded as `transitive`, with the top-level audited package that brought it (`via`) | same as `audit`                                                                |
+| A version outside an allowlist entry's own range (`foo@^1`)  | `wardby_version_filtered`                                         | unchanged: an entry's range is the owner's explicit restriction                                           | unchanged                                                                      |
+| A high or critical advisory, not accepted                    | withheld                                                          | withheld                                                                                                  | served, and every blocking advisory recorded (also for an allowlisted package) |
+| An advisory in `packagePolicy.acceptedAdvisories`            | waived, recorded on the served row                                | same                                                                                                      | same                                                                           |
+| Malware (`MAL-…`, an alias of one, CWE-506)                  | withheld (an accepted id serves only an npm security placeholder) | same                                                                                                      | same                                                                           |
+| Release age (`minReleaseAgeDays`, per file)                  | enforced                                                          | enforced                                                                                                  | enforced                                                                       |
+| OSV unreachable                                              | `503 wardby_audit_unavailable`                                    | same                                                                                                      | same                                                                           |
+| Source distributions, size and file limits, integrity, hosts | enforced                                                          | enforced                                                                                                  | enforced                                                                       |
 
 No graph walk runs in an audit-mode run, so `wardby_graph_limit`,
 `wardby_graph_incomplete` and `wardby_package_not_allowed_pending` can't
@@ -1671,6 +1702,12 @@ first fetched them: 200 a page by default, at most 500. Pass the reply's
 
 `hint` says what the refusal code means and what to do about it; it is
 present for the allowlist codes below and omitted for codes without guidance.
+`details` (when present) lists, per refused version, the reason a lockfile
+plan gave: the advisory ids that withheld it (`withheld by advisory GHSA-…`),
+the publish time that made it too new, or the refused package an entry is
+unreachable through (`unreachable: its parent storybook@9.1.20 was refused
+(withheld by advisory GHSA-…)`), at most 5. The same reason leads the hint
+`wardby-packages` prints inside the run.
 `size` is the number of bytes served, or `null` if none was recorded.
 A refusal the run got past is left out of `packageRefusals`, and so out of
 the pull request warning, the status comments and Slack: the registry later

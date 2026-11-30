@@ -6,7 +6,7 @@
  * Access mirrors trigger_agent: stopping a run needs execute on its agent. Runs are visible to anyone
  * with execute on the agent and to the run's triggerer (get_run's rule), so anyone else gets the same
  * 404 as for a missing run; a triggerer whose access to the agent has dropped below execute gets a 403.
- * TEAMS (#639, team-aware access): when team access lands, resolve this through accessFor/actsFor so a team member's execute counts too.
+ * A Team member's execute counts: access resolves through the caller's actsFor.
  */
 import { z } from "zod";
 import { atLeast } from "../../core/grants.js";
@@ -62,7 +62,7 @@ export function registerStopRunTool(mcp: WardbyMcpServer): void {
       const access = await agentAccess(ctx, agent);
       const isTriggerer = run.triggeredById !== null && run.triggeredById === ctx.principal.id;
       // Visible to execute-level readers (own grants, never an everyone grant) and the run's triggerer,
-      // exactly as get_run. TEAMS (#639): team access.
+      // exactly as get_run (a Team member's execute counts).
       const runAccess = (await agentAccessResolver(ctx, ctx.db, { excludeEveryone: true }))(agent);
       if (!atLeast("agent", runAccess, "execute") && !isTriggerer) throw notFound;
       if (!atLeast("agent", access, "execute")) throw insufficientAgentAccess(agent.id, "execute", access);

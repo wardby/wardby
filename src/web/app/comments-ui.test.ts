@@ -9,6 +9,7 @@ const thread = (id: string, status = "open"): ThreadView => ({
   number: Number(id),
   status,
   sentAt: null,
+  startedByMe: true,
   anchor: { type: "text", quote: `q${id}`, prefix: "", suffix: "" },
   comments: [
     {
@@ -120,6 +121,119 @@ describe("CommentsUI with a surface", () => {
     expect(document.querySelector(".cpop")).not.toBeNull();
     document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     expect(document.querySelector(".cpop")).toBeNull();
+  });
+
+  it("offers Send to agent on a reply; ticked, the reply is posted and then the thread is sent", async () => {
+    const { api, payload, ui, handlers } = setup([thread("1"), thread("2", "resolved")]);
+    (payload as { document: { canSend: boolean } }).document.canSend = true;
+    const calls: string[] = [];
+    Object.assign(api, {
+      reply: vi.fn(async (id: string) => void calls.push(`reply ${id}`)),
+      send: vi.fn(async (ids: string[]) => void calls.push(`send ${ids.join(",")}`)),
+    });
+    ui.apply(payload);
+    const sendBox = () => document.querySelector<HTMLLabelElement>(".cpop label:has(input[data-send])");
+    handlers().activate("2");
+    expect(sendBox()?.hidden ?? true).toBe(true); // a resolved thread is not sent
+    handlers().activate("1");
+    expect(sendBox()?.hidden).toBe(false);
+    const pop = document.querySelector(".cpop")!;
+    pop.querySelector("textarea")!.value = "Still too long";
+    pop.querySelector<HTMLInputElement>("input[data-send]")!.checked = true;
+    pop.querySelector<HTMLButtonElement>("button.primary")!.click();
+    await vi.waitFor(() => expect(calls).toEqual(["reply 1", "send 1"]));
+  });
+
+  it("a reply without the box ticked is only a reply; an edit never offers Send to agent", async () => {
+    const { api, payload, ui, handlers } = setup([thread("1")]);
+    (payload as { document: { canSend: boolean } }).document.canSend = true;
+    const reply = vi.fn(async () => undefined);
+    const send = vi.fn(async () => undefined);
+    Object.assign(api, { reply, send, editComment: vi.fn(async () => undefined) });
+    ui.apply(payload);
+    handlers().activate("1");
+    const pop = document.querySelector(".cpop")!;
+    pop.querySelector("textarea")!.value = "Thanks";
+    pop.querySelector<HTMLButtonElement>("button.primary")!.click();
+    await vi.waitFor(() => expect(reply).toHaveBeenCalled());
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("a sent thread reads working until the agent replies, then replied", () => {
+    const sentAt = new Date(Date.now() - 60_000).toISOString();
+    const waiting: ThreadView = { ...thread("1"), sentAt };
+    const answered: ThreadView = {
+      ...thread("2"),
+      sentAt,
+      comments: [
+        ...thread("2").comments,
+        {
+          id: "c2b",
+          author: { kind: "agent", name: "Agent" },
+          body: "Done",
+          createdAt: new Date().toISOString(),
+          editedAt: null,
+          mine: false,
+        },
+      ],
+    };
+    const { ui, handlers } = setup([waiting, answered]);
+    ui.render();
+    const chips = [...document.querySelectorAll(".chip.sent")].map((c) => c.textContent);
+    expect(chips).toEqual(["✦ working", "✦ replied"]);
+    handlers().activate("1");
+    expect(document.querySelector(".cpop .status.sent")?.textContent).toBe("Sent to agent");
+    handlers().activate("2");
+    expect(document.querySelector(".cpop .status.sent")?.textContent).toBe("Agent replied");
+  });
+
+  it("@agent: the @-list offers the agent first, and picking or typing it ticks Send to agent", async () => {
+    const { api, payload, ui, handlers } = setup([thread("1")]);
+    Object.assign(payload.document, { canSend: true, agentName: "epic-writer" });
+    Object.assign(payload.me, { access: "write" });
+    ui.apply(payload);
+    handlers().activate("1");
+    const pop = document.querySelector(".cpop")!;
+    const ta = pop.querySelector("textarea")!;
+    const box = pop.querySelector<HTMLInputElement>("input[data-send]")!;
+    expect(box.closest("label")!.textContent).toBe("Send to agent (or type @agent)");
+    ta.value = "@ag";
+    ta.setSelectionRange(3, 3);
+    ta.dispatchEvent(new Event("input"));
+    const first = pop.querySelector(".suggest [role=option]")!;
+    expect(first.textContent).toContain("agent · epic-writer");
+    first.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(ta.value).toBe("@agent ");
+    expect(box.checked).toBe(true);
+    // Unticking after @agent is the person's choice; typing more does not tick it again.
+    box.checked = false;
+    ta.value = "@agent shorter";
+    ta.dispatchEvent(new Event("input"));
+    expect(box.checked).toBe(false);
+    void api;
+  });
+
+  it("a typed @agent ticks the box; where sending is not possible, the comment posts with a not-sent note", async () => {
+    const sendable = setup([thread("1")]);
+    Object.assign(sendable.payload.document, { canSend: true });
+    sendable.ui.apply(sendable.payload);
+    sendable.handlers().activate("1");
+    let pop = document.querySelector(".cpop")!;
+    pop.querySelector("textarea")!.value = "@agent make it shorter";
+    pop.querySelector("textarea")!.dispatchEvent(new Event("input"));
+    expect(pop.querySelector<HTMLInputElement>("input[data-send]")!.checked).toBe(true);
+
+    const locked = setup([thread("1")]);
+    const reply = vi.fn(async () => undefined);
+    const send = vi.fn(async () => undefined);
+    Object.assign(locked.api, { reply, send });
+    locked.handlers().activate("1");
+    pop = document.querySelector(".cpop")!;
+    pop.querySelector("textarea")!.value = "@agent make it shorter";
+    pop.querySelector<HTMLButtonElement>("button.primary")!.click();
+    await vi.waitFor(() => expect(document.querySelector(".cpop")?.textContent).toContain("not sent to the agent"));
+    expect(reply).toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("finds a thread created before a failed send by its anchor, not its label", async () => {

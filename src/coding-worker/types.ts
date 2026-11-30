@@ -79,6 +79,8 @@ export interface WorkerRunOptions {
   /** Where the input plan files are placed; PLAN_FOLDER_PATH by default (tests override). */
   planRoot?: string;
   proxyBaseUrl: string;
+  /** The proxy's worker port over TLS (WARDBY_REGISTRY_URL), only when it serves the registry that way: npm uses it. */
+  tlsProxyBaseUrl?: string;
   capability: string;
   signal: AbortSignal;
   createClient: WorkerClientFactory;

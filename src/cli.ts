@@ -2,7 +2,7 @@
 /**
  * Minimal CLI.
  *
- *   wardby agent create --name <n> --model <m> --prompt <p> --budget <usd> [--schedule "<cron>"] [--timezone <tz>] [--memory-enabled] [--effort <level>] [--native-execution-mode control-plane|sandbox]
+ *   wardby agent create --name <n> --model <m> --prompt <p> --budget <usd> [--schedule "<cron>"] [--timezone <tz>] [--memory-enabled] [--effort <level>] [--max-output-tokens <n>] [--native-execution-mode control-plane|sandbox]
  *   wardby agent list
  *   wardby agent mode <name> control-plane|sandbox
  *   wardby agent schedule <name> --cron "<expr>" [--timezone <tz>] [--disable]
@@ -50,6 +50,7 @@ import {
   resolveLlmRegistrations,
 } from "./providers/llm/index.js";
 import { startModelCatalog, type CatalogStore } from "./providers/llm/catalog-store.js";
+import { isMaxOutputTokens, MAX_OUTPUT_TOKENS_LIMIT } from "./providers/llm/catalog-types.js";
 import { buildConfiguredExecutor, buildExecutor } from "./providers/executor/index.js";
 import { DeferredExecutor, drainDeferredRuns } from "./providers/executor/deferred.js";
 import { resolveDeferredCodingRun } from "./core/deferred-coding.js";
@@ -219,6 +220,7 @@ async function agentCreate(args: string[]): Promise<void> {
       "max-turns": { type: "string" },
       "memory-enabled": { type: "boolean" },
       effort: { type: "string" },
+      "max-output-tokens": { type: "string" },
       owner: { type: "string" },
       public: { type: "boolean" },
       "native-execution-mode": { type: "string" },
@@ -283,6 +285,10 @@ async function agentCreate(args: string[]): Promise<void> {
     }
   }
   modelCatalog.close();
+  const maxOutputTokens = values["max-output-tokens"] === undefined ? undefined : Number(values["max-output-tokens"]);
+  if (maxOutputTokens !== undefined && !isMaxOutputTokens(maxOutputTokens)) {
+    fail(`--max-output-tokens must be a whole number from 1 to ${MAX_OUTPUT_TOKENS_LIMIT}.`);
+  }
 
   // Owned by --owner or the local operator; never owner-less (resource-
   // sharing grants spec §3.8). --public shares it with everyone at execute.
@@ -304,6 +310,7 @@ async function agentCreate(args: string[]): Promise<void> {
         maxTurns,
         memoryEnabled: values["memory-enabled"] ?? false,
         effort: values.effort ?? null,
+        ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
         ...(nativeExecutionMode ? { nativeExecutionMode } : {}),
         ownerId: ownerId!,
       },

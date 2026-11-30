@@ -45,10 +45,18 @@ interface Packument {
   versions: Record<
     string,
     {
-      dist: { tarball: string; integrity?: string; shasum?: string };
+      dist: { tarball: string; integrity?: string; shasum?: string; fileCount?: number };
       dependencies?: Record<string, string>;
       optionalDependencies?: Record<string, string>;
       peerDependencies?: Record<string, string>;
+      bundleDependencies?: unknown;
+      bundledDependencies?: unknown;
+      scripts?: Record<string, unknown>;
+      bin?: unknown;
+      gypfile?: unknown;
+      hasInstallScript?: unknown;
+      repository?: unknown;
+      _npmUser?: { name?: unknown; email?: unknown };
     }
   >;
 }
@@ -149,6 +157,43 @@ interface NpmRenderData {
   times: Map<string, string>;
 }
 
+/** The version npm publishes as its empty holding package when it removes a malicious one. */
+export const NPM_SECURITY_PLACEHOLDER_VERSION = "0.0.1-security";
+const SECURITY_HOLDER_REPOSITORY = /^(?:git\+)?https:\/\/github\.com\/npm\/security-holder(?:\.git)?$/;
+const NPM_STAFF_EMAIL = /^[^@\s]+@npmjs\.com$/i;
+/** Lifecycle scripts npm runs on install; a placeholder has none. */
+const INSTALL_SCRIPTS = ["preinstall", "install", "postinstall", "prepare", "prepublish"];
+
+const isEmpty = (value: unknown): boolean =>
+  value === undefined ||
+  value === null ||
+  value === false ||
+  (Array.isArray(value) && value.length === 0) ||
+  (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0);
+
+/**
+ * Whether a public npm version is npm's own security placeholder: version
+ * `0.0.1-security`, published by an npm staff account (an `@npmjs.com`
+ * address), pointing at npm's security-holder repository, with no
+ * dependencies, no install scripts, no binaries or native build, and at most
+ * two files (package.json and a README) when npm records a count. Only such a
+ * version may be served past an accepted malware advisory (MAL-…).
+ */
+export function isNpmSecurityPlaceholder(version: string, info: Packument["versions"][string]): boolean {
+  if (version !== NPM_SECURITY_PLACEHOLDER_VERSION) return false;
+  const email = info._npmUser?.email;
+  if (typeof email !== "string" || !NPM_STAFF_EMAIL.test(email)) return false;
+  const repository =
+    typeof info.repository === "string" ? info.repository : (info.repository as { url?: unknown })?.url;
+  if (typeof repository !== "string" || !SECURITY_HOLDER_REPOSITORY.test(repository)) return false;
+  const deps = [info.dependencies, info.optionalDependencies, info.peerDependencies];
+  if (!deps.every(isEmpty) || !isEmpty(info.bundleDependencies) || !isEmpty(info.bundledDependencies)) return false;
+  if (!isEmpty(info.bin) || !isEmpty(info.gypfile) || !isEmpty(info.hasInstallScript)) return false;
+  if (INSTALL_SCRIPTS.some((script) => info.scripts?.[script] !== undefined)) return false;
+  const files = info.dist.fileCount;
+  return files === undefined || (Number.isInteger(files) && files <= 2);
+}
+
 /** Per-version fixed cost, in bytes, of the trimmed form (Map entry,
  *  VersionInfo, FileRef, Date, arrays), used only for the metadata cache's
  *  byte budget. Deliberately generous. */
@@ -160,7 +205,7 @@ const DEPENDENCY_OVERHEAD_BYTES = 80;
  *  dependency specs, publish time, tarball URL and integrity (all the graph
  *  walk, the version filter and downloads read), plus, with `render`, the
  *  data `renderMetadata` serves. */
-function trimPackument(name: string, doc: Packument, render: boolean): PackageMetadata {
+function trimPackument(name: string, doc: Packument, render: boolean, publicName: boolean): PackageMetadata {
   const versions = new Map<string, VersionInfo>();
   const renderData: NpmRenderData | undefined = render
     ? { name: String(doc.name), distTags: { ...(doc["dist-tags"] ?? {}) }, manifests: new Map(), times: new Map() }
@@ -181,7 +226,15 @@ function trimPackument(name: string, doc: Packument, render: boolean): PackageMe
       allowed: true,
       publishedAt: published ? new Date(published) : null,
     };
-    versions.set(version, { version, dependencies, dependencySpecs, files: [file] });
+    // Only the public registry's word counts: a private registry's packument could claim anything.
+    const placeholder = publicName && isNpmSecurityPlaceholder(version, info);
+    versions.set(version, {
+      version,
+      dependencies,
+      dependencySpecs,
+      files: [file],
+      ...(placeholder ? { securityPlaceholder: true as const } : {}),
+    });
     approxBytes += VERSION_OVERHEAD_BYTES + 2 * version.length + file.upstreamUrl.length;
     approxBytes += file.integrity?.hex.length ?? 0;
     for (const spec of dependencySpecs) approxBytes += DEPENDENCY_OVERHEAD_BYTES + spec.name.length + spec.range.length;
@@ -285,7 +338,12 @@ export function createNpmAdapter(jfrog?: JfrogRegistryConfig): RegistryAdapter {
       // The full packument is only ever a local of `trimPackument`: nothing
       // returned from here references it, so it is garbage as soon as the
       // trimmed form is built (a large one is tens of MB parsed).
-      return trimPackument(name, (await response.json()) as Packument, options.render === true);
+      return trimPackument(
+        name,
+        (await response.json()) as Packument,
+        options.render === true,
+        !isPrivateNpmName(name, privateRegistry),
+      );
     },
 
     renderMetadata(meta, keep, keptFiles, proxyBase) {
@@ -339,8 +397,8 @@ export function createNpmAdapter(jfrog?: JfrogRegistryConfig): RegistryAdapter {
       const proxy = new URL(registryUrl);
       return {
         env: {
-          // npm, and pnpm (which reads the same npm_config_* settings and
-          // npmrc). Only settings npm knows: npm warns about any other on
+          // npm, and pnpm 10 and earlier (which read the same npm_config_*
+          // settings and npmrc). Only settings npm knows: npm warns about any other on
           // every command, so pnpm's store and cache and yarn classic's cache
           // folder are set by the shim for that tool alone (npm-shim.mjs),
           // under npm_config_cache.
@@ -351,6 +409,14 @@ export function createNpmAdapter(jfrog?: JfrogRegistryConfig): RegistryAdapter {
           npm_config_audit: "false",
           npm_config_fund: "false",
           npm_config_update_notifier: "false",
+          // pnpm 11 and later read none of the npm_config_* settings above (only
+          // npm_config_userconfig, for the token): their own pnpm_config_* names,
+          // which npm ignores. The same registry, no install scripts, and the
+          // store and cache where the shim puts them for an older pnpm.
+          pnpm_config_registry: registryUrl,
+          pnpm_config_ignore_scripts: "true",
+          pnpm_config_store_dir: `${cacheDir}/pnpm-store`,
+          pnpm_config_cache_dir: `${cacheDir}/pnpm-cache`,
           // yarn classic (1.x): the registry and token from the npm settings
           // above, and its own switch for install scripts. Nothing here is a
           // YARN_ setting yarn Berry would reject as unknown.

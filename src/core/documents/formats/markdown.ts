@@ -1,6 +1,7 @@
 import { redactExactSecretValues } from "../../secret-spans.js";
 import { locateAnchor, parseTextAnchor, type TextAnchor } from "../anchors.js";
 import { kindWarnings } from "../kind-check.js";
+import { linkWarnings } from "../link-check.js";
 import { MAX_CONTEXT_CHARS, MAX_MARKDOWN_BYTES, MAX_QUOTE_CHARS } from "../limits.js";
 import { markdownToPlainText } from "../plain-text.js";
 import type { DocumentFormat } from "./types.js";
@@ -12,7 +13,10 @@ export const markdownFormat: DocumentFormat = {
     if (content.format !== "markdown") throw new Error("document_format_mismatch");
     if (Buffer.byteLength(content.markdown, "utf8") > MAX_MARKDOWN_BYTES) throw new Error("document_too_large");
     const markdown = redactExactSecretValues(content.markdown, secretValues);
-    return { content: { format: "markdown", markdown }, warnings: kindWarnings("document", { markdown }) };
+    return {
+      content: { format: "markdown", markdown },
+      warnings: [...kindWarnings("document", { markdown }), ...linkWarnings(markdown)],
+    };
   },
   outdated(content, threads) {
     if (content.format !== "markdown") throw new Error("document_format_mismatch");

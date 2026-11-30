@@ -8,7 +8,7 @@ import { loadJiraConfig } from "../../config/providers.js";
 import { findReadableRun } from "./run-access.js";
 import { RUN_REPOSITORY_SELECT, publicRunRepository } from "../../coding/run-repositories.js";
 import { publicCodingRunResult, sanitizeDependencyCacheReport } from "../../coding/protocol.js";
-import { countPlanRefusals, summarizeRegistryFetches } from "../../coding/registry/report.js";
+import { countPlanRefusals, planReasonsOf, summarizeRegistryFetches } from "../../coding/registry/report.js";
 import { UNCHECKED_LOCKFILE_LINE } from "../../coding/registry/refusal-wording.js";
 import { summarizePackageAudit } from "../../coding/registry/audit-mode.js";
 import { storedServiceLabels } from "../../coding/services/catalog.js";
@@ -37,7 +37,7 @@ import type { McpRequestContext } from "../context.js";
  * triggerer's and execute-level readers' (the owner included), never every reader's. Anyone with
  * execute on the agent (and the stdio operator) sees every run; a read-only grantee only runs with
  * Run.triggeredById equal to themselves. See run-access.ts canReadRun.
- * TEAMS (#639, team-aware access): when team access lands, resolve this through accessFor/actsFor so a team member's execute counts too.
+ * A Team member's execute counts: access resolves through the caller's actsFor.
  */
 /** A run row with its execution mode in the operator spelling agent tools use; null for coding runs. */
 function withOperatorMode<T extends { nativeExecutionMode?: NativeExecutionMode | null }>(
@@ -209,14 +209,14 @@ async function listRunsAcrossAgents(
 ) {
   const [where, accessOf] = await Promise.all([
     opts.all ? Promise.resolve({}) : readableAgentsWhere(ctx),
-    // Run visibility counts the owner and the caller's own grants, never an everyone grant.
+    // Run visibility counts the owner and the caller's own grants (and its Teams'), never an everyone grant.
     agentAccessResolver(ctx, ctx.db, { excludeEveryone: true }),
   ]);
   const agents = await ctx.db.agent.findMany({
     where,
     select: { id: true, ownerId: true, name: true, budgetUsd: true },
   });
-  // TEAMS (#639): accessOf should reflect team grants once team-aware access lands.
+  // accessOf counts the caller's Teams too (agentAccessResolver uses actsFor).
   const seesAll = (agent: { id: string; ownerId: string | null }) => atLeast("agent", accessOf(agent), "execute");
   const owned = agents.filter((agent) => opts.all || seesAll(agent)).map((agent) => agent.id);
   const others = agents.filter((agent) => !opts.all && !seesAll(agent)).map((agent) => agent.id);
@@ -374,7 +374,7 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
       const runAccess = (await agentAccessResolver(ctx, ctx.db, { excludeEveryone: true }))(agent);
       const readable: Prisma.RunWhereInput = {
         agentId: args.agentId,
-        // Execute (the owner included) sees every run; read only the caller's own. TEAMS (#639): team access.
+        // Execute (the owner included, or through a Team) sees every run; read only the caller's own.
         ...(atLeast("agent", runAccess, "execute") ? {} : { triggeredById: ctx.principal.id }),
       };
       const clauses = [...filters];
@@ -461,7 +461,14 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
       // has no RegistryFetch rows at all, so skip the query entirely.
       const registryFetches = codingRun ? await registryFetchesOf(ctx, run.id) : [];
       // The packages themselves page through get_run_packages: a run can install more than a reply holds.
-      const { packages, packageRefusals } = summarizeRegistryFetches(registryFetches);
+      // The lockfile plan's own reasons (advisory ids, a refused parent) join each refused version.
+      const planRefusals = codingRun
+        ? await ctx.db.registryPlanRefusal.findMany({
+            where: { runId: run.id },
+            select: { ecosystem: true, name: true, version: true, code: true, reason: true },
+          })
+        : [];
+      const { packages, packageRefusals } = summarizeRegistryFetches(registryFetches, planReasonsOf(planRefusals));
       // Lockfile verification (POST /registry/<ecosystem>/-/plan): exact
       // versions approved for the run, and distinct entries it refused. When
       // the run sent a lockfile the plan could not read, the ecosystems (ids

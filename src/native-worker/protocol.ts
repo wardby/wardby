@@ -192,6 +192,7 @@ const PricingSchema = z
     cacheWritePerMTok: z.number(),
     efforts: z.array(z.enum(LLM_EFFORT_LEVELS)),
     thinkingMode: z.string(),
+    maxOutputTokens: z.number().int().positive().optional(),
   })
   .strict();
 
@@ -207,6 +208,7 @@ export const WorkerInputSchema = z
         budgetUsd: z.number().nonnegative(),
         maxTurns: z.number().int().positive(),
         effort: z.enum(LLM_EFFORT_LEVELS).optional(),
+        maxOutputTokens: z.number().int().positive().optional(),
         untrustedContext: z.string().optional(),
       })
       .strict(),

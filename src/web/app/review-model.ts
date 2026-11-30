@@ -1,4 +1,5 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
+import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
 import type { ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
 
 export const STATE_LABEL: Record<ReviewState, string> = {
@@ -14,6 +15,8 @@ export const isLockedState = (s: ReviewState) => s === "approved" || s === "reje
 export const EVENT_LABEL: Record<string, string> = {
   submitted: "submitted for review",
   reviewers_changed: "changed the reviewers",
+  revised: "published a revision",
+  updated: "published a new version in review",
   approved: "approved",
   changes_requested: "requested changes",
   force_approved: "force approved",
@@ -39,6 +42,18 @@ export const REJECTED_NOTE =
 export const REJECT_EXPLAIN =
   "This takes the document out of the plan: it stops counting toward the plan's approval and is not given to a builder. It stays here, read-only, as the record. Reopen brings it back.";
 
+/**
+ * The kind of set the page's bar shows (PlanSetPayload.kind): a plan, or a native writer's option set, where
+ * every open member is an alternative and nothing is built.
+ */
+export type SetKind = "plan" | "options";
+
+/** REJECTED_NOTE and REJECT_EXPLAIN for an option set: no plan, no builder. */
+export const OPTION_REJECTED_NOTE =
+  "Rejected: it is no longer one of the set's options. Someone who can edit it can reopen it.";
+export const OPTION_REJECT_EXPLAIN =
+  "This takes the option out of its set: it stops counting toward the set's approval. It stays here, read-only, as the record. Reopen brings it back.";
+
 const listOf = (items: string[]) =>
   items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 
@@ -62,15 +77,8 @@ export function chooseSummary(input: {
     : `${first} Other documents still need approval before the plan can be built.`;
 }
 
-/**
- * The option family a path names, or null: a prefix, a dash, then a one-letter or one-digit variant ending the name or
- * followed by "-", "." or "/" (option-a/, option-b-cards/, design-2.md share "option-" or "design-"). A word after the
- * dash is not a variant, so api-spec.md and api-client.md are not options of one another.
- */
-export function optionFamily(path: string): string | null {
-  const m = /^(.+?-)[a-z0-9](?:[-./]|$)/i.exec(path);
-  return m ? m[1].toLowerCase() : null;
-}
+/** The option family a path names (core/documents/option-family.ts). */
+export { optionFamily };
 
 /**
  * The alternatives among a plan's open documents: those named in one option family (optionFamily) with at least one
@@ -84,6 +92,27 @@ export function planAlternatives<T extends { path: string }>(docs: T[]): T[] {
     if (f) sizes.set(f, (sizes.get(f) ?? 0) + 1);
   }
   return docs.filter((d) => (sizes.get(optionFamily(d.path) ?? "") ?? 0) >= 2);
+}
+
+/**
+ * The alternatives a bar groups and picks between: a plan's option sets (optionSets), or, for a native set, its
+ * documents' option labels grouped by family (optionGroup: "option-" for labels without one, so Options / Pick an
+ * option), each group with two or more.
+ */
+export function alternativeSets<T extends { path: string; option?: string }>(
+  docs: T[],
+  kind: SetKind = "plan",
+): Array<{ family: string; docs: T[] }> {
+  if (kind === "plan") return optionSets(docs);
+  // A native set: its documents with an option label, grouped by family (wireframes-a, wireframes-b); a group needs
+  // two or more. Documents without one (an epic, its stories) are no one's alternative.
+  const groups = new Map<string, T[]>();
+  for (const d of docs) {
+    if (d.option === undefined) continue;
+    const g = optionGroup(d.option);
+    groups.set(g, [...(groups.get(g) ?? []), d]);
+  }
+  return [...groups].filter(([, list]) => list.length >= 2).map(([family, list]) => ({ family, docs: list }));
 }
 
 /** The plan's option sets (planAlternatives grouped by family), in the order their first document comes. */
@@ -100,20 +129,26 @@ export function optionSets<T extends { path: string }>(docs: T[]): Array<{ famil
 export function optionSetWords(family: string): { title: string; noun: string; pick: string } {
   const noun = family.replace(/-$/, "").toLowerCase();
   if (noun === "option") return { title: "Options", noun, pick: "Pick an option" };
-  const article = /^[aeiou]/.test(noun) ? "an" : "a";
-  return { title: `${noun[0].toUpperCase()}${noun.slice(1)} options`, noun, pick: `Pick ${article} ${noun}` };
+  // A plural name (wireframes-a, wireframes-b) takes no article: "Pick wireframes".
+  const article = /s$/.test(noun) ? "" : /^[aeiou]/.test(noun) ? "an " : "a ";
+  return { title: `${noun[0].toUpperCase()}${noun.slice(1)} options`, noun, pick: `Pick ${article}${noun}` };
 }
 
-/** What a choice did, said after it lands: rejected, and what the plan still waits for (or that it is ready). */
+/**
+ * What a choice did, said after it lands: rejected, and what the plan still waits for (or that it is ready). An
+ * option set is never built, so it says only what is still waiting.
+ */
 export function choiceResult(input: {
   chosenPath: string;
   chosenApproved: boolean;
   rejectedPaths: string[];
   waitingPaths: string[];
+  kind?: SetKind;
 }): string {
   const head = `You chose ${input.chosenPath}. Rejected: ${listOf(input.rejectedPaths)}.`;
   const waiting = [...(input.chosenApproved ? [] : [`${input.chosenPath} (more approvals)`]), ...input.waitingPaths];
-  return waiting.length ? `${head} Still waiting: ${listOf(waiting)}.` : `${head} The plan is ready to build.`;
+  if (waiting.length) return `${head} Still waiting: ${listOf(waiting)}.`;
+  return input.kind === "options" ? head : `${head} The plan is ready to build.`;
 }
 
 /** One document the "Choose this option" checklist offers. */
@@ -122,7 +157,7 @@ export interface ChooseCandidate {
   title: string;
   path: string;
   reviewState: string;
-  /** Ticked at first: named like the chosen one (option-b/ beside option-a/). */
+  /** Ticked at first: named like the chosen one (option-b/ beside option-a/); every other option of an option set. */
   ticked: boolean;
 }
 
@@ -131,7 +166,8 @@ const OPEN_FOR_CHOICE = new Set(["in_review", "changes_requested", "approved"]);
 /**
  * The other documents of the plan a choice can reject: still in the plan, not plan.md, not the chosen one,
  * and in a state Reject takes. Those in the chosen one's option family (optionFamily: option-b-cards/ beside
- * option-a-tree/) start ticked; the rest (shared screens, other parts) start unticked.
+ * option-a-tree/) start ticked; the rest (shared screens, other parts) start unticked. In an option set every
+ * other open member is an alternative, so all start ticked (and no member is a plan.md).
  */
 export function chooseCandidates(
   documents: Array<{
@@ -141,10 +177,28 @@ export function chooseCandidates(
     reviewState: string;
     removed: boolean;
     current: boolean;
+    option?: string;
   }>,
+  kind: SetKind = "plan",
 ): ChooseCandidate[] {
   const chosen = documents.find((d) => d.current);
   if (!chosen) return [];
+  if (kind === "options") {
+    // A native set: only the chosen document's own group of alternatives, every one ticked; nothing else in the set
+    // (an epic beside the options) can be rejected by a choice.
+    if (chosen.option === undefined) return [];
+    const group = optionGroup(chosen.option);
+    return documents
+      .filter(
+        (d) =>
+          !d.current &&
+          !d.removed &&
+          d.option !== undefined &&
+          optionGroup(d.option) === group &&
+          OPEN_FOR_CHOICE.has(d.reviewState),
+      )
+      .map((d) => ({ id: d.id, title: d.title, path: d.path, reviewState: d.reviewState, ticked: true }));
+  }
   const family = optionFamily(chosen.path);
   return documents
     .filter((d) => !d.current && !d.removed && d.path !== "plan.md" && OPEN_FOR_CHOICE.has(d.reviewState))
@@ -157,8 +211,63 @@ export function chooseCandidates(
     }));
 }
 
+/**
+ * Under Approve in a native set: the set's other documents that are not approved yet (an epic's wireframes still in
+ * draft, say), since approving one document approves only it. The current document's own alternatives are left
+ * out (choosing settles those). Null when every other document is approved, or outside a native set.
+ */
+export function approveAloneNote(
+  documents: Array<{ title: string; reviewState: string; removed: boolean; current: boolean; option?: string }>,
+  kind: SetKind,
+): string | null {
+  if (kind !== "options") return null;
+  const current = documents.find((d) => d.current);
+  const group = current?.option !== undefined ? optionGroup(current.option) : null;
+  const open = documents.filter(
+    (d) =>
+      !d.current &&
+      !d.removed &&
+      d.reviewState !== "approved" &&
+      d.reviewState !== "rejected" &&
+      !(group !== null && d.option !== undefined && optionGroup(d.option) === group),
+  );
+  if (open.length === 0) return null;
+  const named = open.map((d) => `${d.title} (${STATE_LABEL[d.reviewState as ReviewState] ?? d.reviewState})`);
+  return `Not approved yet in this set: ${listOf(named)}. Approving approves only this document.`;
+}
+
 /** Shown on an approved document to anyone who can't reopen it (a guest, or a member without write access). */
-export const ASK_TO_REOPEN = "Approved and locked. To change it, ask someone who can edit it to reopen it.";
+const ASK_TO_REOPEN_TAIL = "To change it, ask someone who can edit it to reopen it.";
+export const ASK_TO_REOPEN = `Approved and locked. ${ASK_TO_REOPEN_TAIL}`;
+
+/**
+ * The banner at the top of a locked page (approved, rejected or archived): why it can't be edited and what to do.
+ * `canAct` is whether the viewer may undo the lock (Reopen for review; Unarchive for an archived one): then the
+ * banner's button reads `action.label`, followed by `action.after`. `agentName` (the linked agent the page may name,
+ * or null) is said only to that viewer, who could send it otherwise. Comments stay open, so nothing here says
+ * otherwise. Null while the document is open.
+ */
+export function lockBannerText(i: {
+  state: ReviewState;
+  version: number;
+  canAct: boolean;
+  agentName: string | null;
+}): { text: string; action: { kind: "reopen" | "unarchive"; label: string; after: string } | null } | null {
+  if (!isLockedState(i.state)) return null;
+  const head = `${STATE_LABEL[i.state]} (v${i.version})`;
+  const archived = i.state === "archived";
+  if (!i.canAct)
+    return {
+      text: `${head} and locked. ${archived ? "To change it, ask its owner to unarchive it." : ASK_TO_REOPEN_TAIL}`,
+      action: null,
+    };
+  return {
+    text: `${head}. It's locked, so it can't be edited${i.agentName ? ` or sent to ${i.agentName}` : ""}.`,
+    action: archived
+      ? { kind: "unarchive", label: "Unarchive", after: " to make changes." }
+      : { kind: "reopen", label: "Reopen for review", after: " to make changes." },
+  };
+}
 
 /** The reviewer picker's wording (review-ui.ts). */
 export const PICKER = {
@@ -204,10 +313,11 @@ export const newerNote = (read: number, current: number) =>
 export const raceNote = (verdict: "approve" | "request_changes", current: number) =>
   `v${current} was published just before your ${verdict === "approve" ? "approval" : "request for changes"}, so it wasn't recorded. Here's what changed.`;
 
-export const verdictLabels = (read: number, raced: boolean) =>
-  raced
-    ? { approve: `Approve v${read}`, changes: `Request changes on v${read}` }
-    : { approve: "Approve", changes: "Request changes" };
+/** The verdict buttons name the version they judge: the page follows new versions live, so it is the one shown. */
+export const verdictLabels = (read: number) => ({
+  approve: `Approve v${read}`,
+  changes: `Request changes on v${read}`,
+});
 
 type MyVerdict = ReviewerPayload["verdict"];
 
@@ -215,18 +325,25 @@ type MyVerdict = ReviewerPayload["verdict"];
 export const myCurrentVerdict = (r: ReviewPayload): MyVerdict =>
   r.reviewers.find((x) => x.me && x.current)?.verdict ?? "none";
 
+/** The version the viewer last gave a verdict on, or null when they have given none. */
+export const myVerdictVersion = (r: ReviewPayload): number | null =>
+  r.reviewers.find((x) => x.me && x.verdict !== "none")?.versionNumber ?? null;
+
 /**
  * What a reviewer is offered, as labels (null: not shown). `review` ("Review vN") replaces everything
- * while a newer version than the one read is current. Approved: only Request changes, unless a force
- * approval made it (final: no buttons). In review or
- * changes requested: the verdict the viewer has not already given on the current version, with a
- * status line for the one they have. A repeat verdict would change nothing, so it is never offered.
+ * while a newer version than the one read is current (the page has not shown it: unsaved edits, a
+ * conflict). Approved: only Request changes, unless a force approval made it (final: no buttons). In
+ * review or changes requested: the verdict the viewer has not already given on the current version, with
+ * a status line for the one they have. A repeat verdict would change nothing, so it is never offered.
+ * `since` ("Show changes since vM") sits beside the verdicts when the viewer's last verdict was on an
+ * older version M.
  */
 export interface VerdictControls {
   review: string | null;
   status: string | null;
   approve: string | null;
   changes: string | null;
+  since: string | null;
 }
 
 export function verdictControls(i: {
@@ -237,16 +354,20 @@ export function verdictControls(i: {
   raced: boolean;
   /** The approval is a force approval, which is final: no verdict is offered. */
   forced?: boolean;
+  /** The version of the viewer's last verdict (myVerdictVersion), if any. */
+  earlier?: number | null;
 }): VerdictControls {
-  const out: VerdictControls = { review: null, status: null, approve: null, changes: null };
+  const out: VerdictControls = { review: null, status: null, approve: null, changes: null, since: null };
   if (i.state !== "in_review" && i.state !== "changes_requested" && i.state !== "approved") return out;
   if (i.current !== i.read && !i.raced) return { ...out, review: `Review v${i.current}` };
   if (i.mine === "approved") out.status = `You approved v${i.current}`;
   if (i.mine === "changes_requested") out.status = `You requested changes on v${i.current}`;
   if (i.forced && i.state === "approved") return out;
-  const labels = verdictLabels(i.read, i.raced || i.state === "approved");
+  const labels = verdictLabels(i.read);
   if (i.state !== "approved" && i.mine !== "approved") out.approve = labels.approve;
   if (i.mine !== "changes_requested") out.changes = labels.changes;
+  const earlier = i.earlier ?? null;
+  if (earlier !== null && earlier < i.current) out.since = `Show changes since v${earlier}`;
   return out;
 }
 

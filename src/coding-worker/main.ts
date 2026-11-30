@@ -46,6 +46,8 @@ const writeResult = async (): Promise<void> => {
       workspace: WORKSPACE_PATH,
       reposRoot: REPOS_PATH,
       proxyBaseUrl,
+      // Set by the launcher only when the proxy serves the registry over TLS (registryTls).
+      ...(process.env.WARDBY_REGISTRY_URL ? { tlsProxyBaseUrl: process.env.WARDBY_REGISTRY_URL } : {}),
       capability,
       ...(mcp ? { mcpToken: mcp.token } : {}),
       ...(mcp?.header ? { mcpTokenHeader: mcp.header } : {}),

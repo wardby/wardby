@@ -14,7 +14,7 @@ import { Extension } from "@tiptap/core";
 import { DOMSerializer, type Mark } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { editorBaseExtensions } from "../../core/documents/editor-schema.js";
-import type { PlanLinksPayload } from "../../core/plans/page-payload.js";
+import type { PlanLinksPayload, PlanSetPayload } from "../../core/plans/page-payload.js";
 
 /** Href as written → the page it opens ("/d/<id>", plus "#board-<id>" for a board). */
 export type PlanLinkTargets = ReadonlyMap<string, string>;
@@ -27,6 +27,23 @@ export function planLinkTargets(links: PlanLinksPayload | undefined): PlanLinkTa
       `/d/${encodeURIComponent(l.documentId)}${l.board ? `#board-${encodeURIComponent(l.board)}` : ""}`,
     ]),
   );
+}
+
+/**
+ * The set's inputs as link targets: `/d/<id>` → `/d/<id>?set=<setId>`, so a link in the text to an input opens it
+ * with the set's rail (link-open.ts), as the rail's own Inputs links do. Null when the set has none.
+ */
+export function inputLinkTargets(planSet: PlanSetPayload | undefined): PlanLinkTargets | null {
+  if (!planSet?.setId || !planSet.inputs?.length) return null;
+  const set = encodeURIComponent(planSet.setId);
+  return new Map(planSet.inputs.map((d) => [`/d/${d.id}`, `/d/${encodeURIComponent(d.id)}?set=${set}`]));
+}
+
+/** Both kinds of targets in one map (a plan link's own target wins). */
+export function mergeLinkTargets(...maps: Array<PlanLinkTargets | null>): PlanLinkTargets | null {
+  const present = maps.filter((m): m is PlanLinkTargets => m !== null);
+  if (present.length === 0) return null;
+  return new Map(present.reverse().flatMap((m) => [...m]));
 }
 
 /** A relative link (no scheme, no leading `/`, not `#`-only): the only kind a plan link can be. */

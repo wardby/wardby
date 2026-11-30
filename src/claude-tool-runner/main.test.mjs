@@ -1008,3 +1008,20 @@ test("plan tools: the worker places files before any command, then lists and rea
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("answers a command over 16 KiB with a tool error that says to write in parts, and runs nothing", async () => {
+  const order = [];
+  const module = fakeModule(order);
+  await withRunner({ module }, async ({ connect, workspace }) => {
+    const client = await connect();
+    // Multi-byte text: the limit is in bytes, not characters.
+    const command = `printf '%s' '${"é".repeat(8 * 1024)}' > big.txt`;
+    const response = await callTool(client, "run_command", { command });
+    assert.equal(response.result.isError, true);
+    assert.match(response.result.content[0].text, /^command_too_large: this command is \d+ bytes and was not run/);
+    assert.match(response.result.content[0].text, /at most 16 KiB/);
+    await assert.rejects(stat(join(workspace, "big.txt")));
+    // Nothing ran, so nothing sealed the upload window either.
+    assert.deepEqual(order, []);
+  });
+});

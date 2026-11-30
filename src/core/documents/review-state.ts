@@ -19,6 +19,8 @@ export type Verdict = "none" | "approved" | "changes_requested";
 export const REVIEW_EVENT_KINDS = [
   "submitted",
   "reviewers_changed",
+  "revised",
+  "updated",
   "approved",
   "changes_requested",
   "force_approved",

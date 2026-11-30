@@ -135,6 +135,7 @@ import {
 import { parseStoredEntry } from "../llm/catalog-types.js";
 import { resolveCodingEntry } from "../../core/run-pricing.js";
 import { CODING_PROXY_ALIAS, CODING_PROXY_PORT, isImmutableDockerImage } from "../jobs/docker-isolation.js";
+import { registryTlsState } from "./registry-tls.js";
 import { configuredRegistryAdapters } from "../../coding/registry/adapters.js";
 import { normalizeRegistryLockfiles } from "../../coding/registry/lockfiles.js";
 import { warningRefusals } from "../../coding/registry/report.js";
@@ -2041,7 +2042,9 @@ export interface ContainerExecutorOptions {
   /**
    * The public CA certificate (PEM) the proxy intercepts TLS with (CODING_TUNNEL_TRUST_CA_CERT_FILE), written
    * into each run's job spec and task input so its tools trust it. Ignored without tunnelPort. Never a key.
-   * A function is called at each launch, so a rotated certificate reaches the next run.
+   * A function is called at each launch, so a rotated certificate reaches the next run. One that permits
+   * CODING_PROXY_ALIAS gives each run's spec registryTls: it is the public half of the proxy's intercept CA,
+   * which then serves the worker port over TLS too (worker-tls.ts).
    */
   tunnelCaCert?: string | (() => string);
   pollMinMs?: number;
@@ -5134,6 +5137,9 @@ export class ContainerExecutor implements Executor {
       throw new Error("coding_workspace_disk_exceeds_limit");
     }
     const services = parseStoredServices(run.services);
+    const tunnelCaCert = this.options.tunnelPort && this.options.tunnelCaCert ? this.tunnelCaCert() : undefined;
+    // The same test the proxy makes of its intercept CA (tunnel-intercept.ts), here of the certificate runs trust.
+    const registryTls = registryTlsState(tunnelCaCert).on;
     // Dispatch refuses services this deployment can't start (service_launcher_unsupported, or
     // service_kind_unsupported for a kind the launcher doesn't start); this is the backstop for both.
     if (
@@ -5160,7 +5166,8 @@ export class ContainerExecutor implements Executor {
       ...(options.mcpTools ? { mcpTools: true as const } : {}),
       // Only when the tunnel is on: every other run's spec stays exactly what it was.
       ...(this.options.tunnelPort ? { tunnelPort: this.options.tunnelPort } : {}),
-      ...(this.options.tunnelPort && this.options.tunnelCaCert ? { tunnelCaCert: this.tunnelCaCert()! } : {}),
+      ...(tunnelCaCert !== undefined ? { tunnelCaCert } : {}),
+      ...(registryTls ? { registryTls: true as const } : {}),
       // Claude Code only: the tool runner's per-command limits, capped so no command outlives the run.
       ...(provider === "claude-code"
         ? {

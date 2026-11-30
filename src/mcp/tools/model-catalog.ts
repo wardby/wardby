@@ -39,6 +39,7 @@ import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 import {
+  MAX_OUTPUT_TOKENS_LIMIT,
   MODEL_PROVIDERS,
   THINKING_MODES,
   TOKENIZER_ENCODINGS,
@@ -96,6 +97,7 @@ const SetModelSchema = z
       .array(z.enum(LLM_EFFORT_LEVELS))
       .refine((efforts) => new Set(efforts).size === efforts.length, "efforts must not repeat a level"),
     thinkingMode: z.enum(THINKING_MODES),
+    maxOutputTokens: z.number().int().min(1).max(MAX_OUTPUT_TOKENS_LIMIT).optional(),
     sourceUrl: z
       .string()
       .url()
@@ -257,6 +259,13 @@ const setModelProperties = {
     description:
       '"adaptive" (effort-based), "manual" (fixed budget_tokens, no effort), "level" (Gemini: the effort sets Gemini\'s thinking level), or "none" (no thinking parameter).',
   },
+  maxOutputTokens: {
+    type: "integer",
+    minimum: 1,
+    maximum: MAX_OUTPUT_TOKENS_LIMIT,
+    description:
+      "The most output tokens one native agent reply may have on this model (an agent's own maxOutputTokens wins). Omit for the provider's default (16000 for Claude). Keep it within the model's own output limit: a larger value is refused by the provider and fails the run.",
+  },
   sourceUrl: {
     type: "string",
     description:
@@ -320,7 +329,7 @@ export function registerModelCatalogTools(mcp: WardbyMcpServer, deps: ModelCatal
     name: "set_model",
     permission: "models:admin",
     description:
-      "Model managers (models:admin): add or override a catalog entry. Every field is required — there is no partial update, so the whole entry is always literal and auditable. Refused (409) when the model id belongs to a different provider: a shipped id always belongs to its shipped provider and can never be reassigned; a non-shipped id already claimed by another provider (its row active or disabled) is freed only by reset_model on that id, never by disable_model. Zero rates come back as warnings, not errors.",
+      "Model managers (models:admin): add or override a catalog entry. Every field is required except maxOutputTokens (omitted = the provider's default) — there is no partial update, so the whole entry is always literal and auditable. Refused (409) when the model id belongs to a different provider: a shipped id always belongs to its shipped provider and can never be reassigned; a non-shipped id already claimed by another provider (its row active or disabled) is freed only by reset_model on that id, never by disable_model. Zero rates come back as warnings, not errors.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -370,7 +379,15 @@ export function registerModelCatalogTools(mcp: WardbyMcpServer, deps: ModelCatal
           ? entryOf(shippedEntry)
           : null;
 
-      const data = { ...entry, efforts: [...entry.efforts], enabled: true, sourceUrl, updatedBy: ctx.principal.id };
+      // The whole entry is literal: leaving maxOutputTokens out clears it.
+      const data = {
+        ...entry,
+        efforts: [...entry.efforts],
+        maxOutputTokens: entry.maxOutputTokens ?? null,
+        enabled: true,
+        sourceUrl,
+        updatedBy: ctx.principal.id,
+      };
       const row = await ctx.db.modelCatalogEntry.upsert({
         where: { provider_modelId: { provider: input.provider, modelId: input.modelId } },
         create: data,
