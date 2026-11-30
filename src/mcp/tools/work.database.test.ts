@@ -206,6 +206,20 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect((await (await connect(stranger))("list_documents", { issue: ref(1) })).json.documents).toEqual([]);
   });
 
+  /** The web index's row-action fields (can*, archiveIds) never reach MCP: list_work and get_project are unchanged. */
+  const expectNoRowActions = (rows: any[]) => {
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) {
+      expect(r).not.toHaveProperty("canArchive");
+      expect(r).not.toHaveProperty("archiveIds");
+      for (const d of r.documents) {
+        expect(d).not.toHaveProperty("canApprove");
+        expect(d).not.toHaveProperty("canOpenReview");
+        expect(d).not.toHaveProperty("canChoose");
+      }
+    }
+  };
+
   it("list_work returns only what the caller can read, with titles inside the untrusted block", async () => {
     const asOwner = await connect(owner);
     const mine = await asOwner("list_work", { tab: "active" });
@@ -222,6 +236,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect(mine.json.counts).toBeDefined();
     // The Projects count is not computed for list_work: list_projects carries it (openCount).
     expect(mine.json.counts.projects).toBeNull();
+    // The web page's row-action fields are not part of list_work.
+    expectNoRowActions(mine.json.rows);
 
     expect((await asOwner("list_work", { tab: "active", issue: ref(1) })).json.rows.map((r: any) => r.id)).toEqual([
       setId,
@@ -268,6 +284,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect(got.json.sets.map((r: any) => r.id)).toEqual([setId]);
     const byWork = await asOwner("get_project", { work: setId });
     expect(byWork.isError).toBe(false);
+    expectNoRowActions(got.json.sets);
+    expectNoRowActions(byWork.json.sets);
 
     const theirs = await (await connect(reader))("get_project", { issue: ref(1) });
     expect(theirs.json.sets[0].documents.map((d: any) => d.id)).toEqual([docId]);

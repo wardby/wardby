@@ -20,6 +20,7 @@ const list = (title: string, waiting: number): WorkListView => ({
       documents: [],
       rejectedCount: 0,
       canArchive: false,
+      archiveIds: [],
       working: null,
       ask: null,
       askedAt: null,
@@ -202,6 +203,14 @@ describe("the search box", () => {
     input.dispatchEvent(new Event("input"));
     expect(go).toHaveBeenCalledTimes(2);
 
+    // Escape in the box empties it and clears the search, in every browser (Firefox has no search event).
+    go.mockClear();
+    input.value = "wire";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(input.value).toBe("");
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenLastCalledWith("/d/?tab=active&agent=a1");
+
     // With no search applied, an empty box changes nothing.
     const quiet = vi.fn();
     const other = new WorkIndex(api, { go: quiet, refresh: () => undefined, now: () => Date.now() });
@@ -209,6 +218,7 @@ describe("the search box", () => {
     const box = other.el.querySelector<HTMLInputElement>('input[type="search"]')!;
     box.dispatchEvent(new Event("search"));
     box.dispatchEvent(new Event("input"));
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(quiet).not.toHaveBeenCalled();
   });
 });

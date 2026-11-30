@@ -503,6 +503,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     ],
     rejectedCount: 0,
     canArchive: canArchiveAll([d], principalId),
+    archiveIds: d.state === "archived" ? [] : [d.id],
     working: null,
     ask: IN_REVIEW_STATES.has(d.state) ? r.row.ask : null,
     askedAt: IN_REVIEW_STATES.has(d.state) ? r.row.askedAt : null,
@@ -569,13 +570,16 @@ async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<Project
   return assemble(db, await membership(db, rows), rows);
 }
 
-/** The Projects tab: open projects (or the Done group), newest change first, paged by a cursor on (updatedAt, id). */
-/** The Projects count alone: the open projects `principalId` can see, never filtered (listProjects' `openCount`). */
+/**
+ * The Projects count alone, for the badge on the index's other tabs: the open projects `principalId` can see, never
+ * filtered, counted as listProjects counts its `openCount`.
+ */
 export async function countOpenProjects(db: PrismaClient, principalId: string): Promise<number> {
   const { rows } = await loadWork(db, principalId);
   return (await allProjects(db, rows)).filter((p) => !p.strip.done).length;
 }
 
+/** The Projects tab: open projects (or the Done group), newest change first, paged by a cursor on (updatedAt, id). */
 export async function listProjects(
   db: PrismaClient,
   principalId: string,

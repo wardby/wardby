@@ -1351,6 +1351,7 @@ a.plan-review:hover .plan-state {
 /* Action icons (icons.ts): before the label, in the text colour. */
 .rv-panel button .icon,
 .review-banner button .icon,
+.pill .icon,
 .plan-pick-open .icon {
   flex: none;
   margin-right: 0.25rem;
@@ -1442,7 +1443,8 @@ a.plan-review:hover .plan-state {
 }
 /* Review panel and banner buttons: soft pills (tinted backgrounds, no borders). */
 .rv-panel button:not(.link),
-.review-banner button:not(.link) {
+.review-banner button:not(.link),
+.pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1462,34 +1464,41 @@ a.plan-review:hover .plan-state {
     transform 0.06s;
 }
 .rv-panel button:not(.link):hover:not(:disabled),
-.review-banner button:not(.link):hover:not(:disabled) {
+.review-banner button:not(.link):hover:not(:disabled),
+.pill:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .rv-panel button:not(.link):active:not(:disabled),
-.review-banner button:not(.link):active:not(:disabled) {
+.review-banner button:not(.link):active:not(:disabled),
+.pill:active:not(:disabled) {
   transform: scale(0.98);
 }
 .rv-panel button:not(.link):focus-visible,
-.review-banner button:not(.link):focus-visible {
+.review-banner button:not(.link):focus-visible,
+.pill:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .rv-panel button.primary,
-.review-banner button.primary {
+.review-banner button.primary,
+.pill.primary {
   background: var(--accent);
   color: var(--accent-text);
 }
 .rv-panel button.primary:hover:not(:disabled),
-.review-banner button.primary:hover:not(:disabled) {
+.review-banner button.primary:hover:not(:disabled),
+.pill.primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 88%, black);
 }
 .rv-panel button.neutral,
-.review-banner button.neutral {
+.review-banner button.neutral,
+.pill.neutral {
   background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text);
 }
 .rv-panel button.neutral:hover:not(:disabled),
-.review-banner button.neutral:hover:not(:disabled) {
+.review-banner button.neutral:hover:not(:disabled),
+.pill.neutral:hover:not(:disabled) {
   background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 .rv-panel button.danger,

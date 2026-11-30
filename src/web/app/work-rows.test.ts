@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError, type WorkApi, type WorkRowView } from "./work-api.js";
 import {
   archiveConfirmText,
+  settleStatuses,
   keepFocus,
   renderRow,
   safeHttpUrl,
@@ -29,6 +30,7 @@ const row = (over: Partial<WorkRowView> = {}): WorkRowView => ({
   documents: [],
   rejectedCount: 0,
   canArchive: false,
+  archiveIds: [],
   working: null,
   ask: null,
   askedAt: null,
@@ -225,27 +227,36 @@ describe("row actions: Archive with an in-page confirm", () => {
 
   it("is offered on Active and Gone quiet rows only when the viewer may archive every document", () => {
     const docs = [docView("a"), docView("b")];
-    expect(mount(row({ documents: docs, canArchive: true }), { archive: true }).host.textContent).toContain("Archive");
+    const ids = ["a", "b"];
     expect(
-      mount(row({ documents: docs, canArchive: false }), { archive: true }).host.querySelector(
+      mount(row({ documents: docs, canArchive: true, archiveIds: ids }), { archive: true }).host.textContent,
+    ).toContain("Archive");
+    expect(
+      mount(row({ documents: docs, canArchive: false, archiveIds: ids }), { archive: true }).host.querySelector(
         '[data-focus-key="row:s1:archive"]',
       ),
     ).toBeNull();
     expect(
-      mount(row({ documents: docs, canArchive: false }), { quiet: true }).host.querySelector(
+      mount(row({ documents: docs, canArchive: false, archiveIds: ids }), { quiet: true }).host.querySelector(
         '[data-focus-key="row:s1:archive"]',
       ),
     ).toBeNull();
     // Waiting for me (no archive context): never.
     expect(
-      mount(row({ documents: docs, canArchive: true })).host.querySelector('[data-focus-key="row:s1:archive"]'),
+      mount(row({ documents: docs, canArchive: true, archiveIds: ids })).host.querySelector(
+        '[data-focus-key="row:s1:archive"]',
+      ),
     ).toBeNull();
   });
 
   it("asks in the row: Cancel and Escape put the Archive button back and focus it; no browser dialog", () => {
     const confirmSpy = vi.spyOn(window, "confirm");
     const { host } = mount(
-      row({ documents: [docView("a"), docView("b"), docView("z", { state: "archived" })], canArchive: true }),
+      row({
+        documents: [docView("a"), docView("b"), docView("z", { state: "archived" })],
+        canArchive: true,
+        archiveIds: ["a", "b"],
+      }),
       { archive: true },
     );
     host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive"]')!.click();
@@ -267,20 +278,26 @@ describe("row actions: Archive with an in-page confirm", () => {
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 
-  it("Archive archives each document not archived yet, then refreshes; a failure shows in the row and refreshes", async () => {
+  it("Archive archives exactly the row's archiveIds (a rejected option too), then refreshes; a failure shows and refreshes", async () => {
     const archive = vi.fn().mockResolvedValue({});
+    // The rejected option r is not listed in documents, but Archive takes it.
     const ok = mount(
-      row({ documents: [docView("a"), docView("z", { state: "archived" })], canArchive: true }),
+      row({
+        documents: [docView("a"), docView("z", { state: "archived" })],
+        rejectedCount: 1,
+        canArchive: true,
+        archiveIds: ["a", "r"],
+      }),
       { archive: true },
       { archive },
     );
     ok.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive"]')!.click();
     expect(ok.host.querySelector(".w-actions")?.textContent).toContain(
-      "Archive 1 document? It leaves the index. You can unarchive it from its page.",
+      "Archive 2 documents? They leave the index. You can unarchive them from each document's page.",
     );
     ok.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive-confirm"]')!.click();
     await flush();
-    expect(archive.mock.calls).toEqual([["a"]]);
+    expect(archive.mock.calls).toEqual([["a"], ["r"]]);
     expect(ok.refresh).toHaveBeenCalled();
 
     const failing = vi
@@ -288,7 +305,7 @@ describe("row actions: Archive with an in-page confirm", () => {
       .mockResolvedValueOnce({})
       .mockRejectedValueOnce(new ApiError("document_access_denied", 403));
     const bad = mount(
-      row({ documents: [docView("a"), docView("b")], canArchive: true }),
+      row({ documents: [docView("a"), docView("b")], canArchive: true, archiveIds: ["a", "b"] }),
       { archive: true },
       {
         archive: failing,
@@ -302,5 +319,64 @@ describe("row actions: Archive with an in-page confirm", () => {
     expect(bad.refresh).toHaveBeenCalled();
     expect(bad.host.querySelector(".w-line [role=status]")?.textContent).not.toBe("");
     expect(bad.host.querySelector(".w-confirm")).toBeNull();
+  });
+});
+
+describe("row looks", () => {
+  it("row actions are filled pills; state and version badges are not", () => {
+    const choosing = {
+      summary: "Choosing A · B",
+      tone: "choose",
+      done: false,
+      archived: false,
+      progress: { approved: 0, total: 2 },
+    };
+    const { host } = mount(
+      row({
+        state: choosing as WorkRowView["state"],
+        documents: [docView("a", { canApprove: true, canOpenReview: true, canChoose: true })],
+        canArchive: true,
+        archiveIds: ["a"],
+      }),
+      { quiet: true },
+    );
+    const actions = [
+      ...host.querySelectorAll<HTMLElement>(
+        ".w-approve, .w-open-review, [data-focus-key='row:s1:open'], [data-focus-key='row:s1:choose'], [data-focus-key='row:s1:archive']",
+      ),
+    ];
+    expect(actions).toHaveLength(5);
+    for (const a of actions) expect(a.classList.contains("pill")).toBe(true);
+    host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive"]')!.click();
+    for (const b of host.querySelectorAll(".w-confirm button")) expect(b.classList.contains("pill")).toBe(true);
+    for (const badge of host.querySelectorAll(".badge, .w-doc-state, .w-state"))
+      expect(badge.classList.contains("pill")).toBe(false);
+  });
+});
+
+describe("row status lines", () => {
+  const rows = (version: number) => [row({ documents: [docView("a", { version })] })];
+
+  it("an error stays through the refresh its action made, and clears on the next successful one", () => {
+    const status = new Map<string, import("./work-rows.js").RowStatus>([["s1", { text: "Nope", fresh: true }]]);
+    settleStatuses(status, rows(3));
+    expect(status.get("s1")).toEqual({ text: "Nope", fresh: false });
+    settleStatuses(status, rows(3));
+    expect(status.has("s1")).toBe(false);
+  });
+
+  it("a race note stays while its document shows a newer version than the one approved, else clears", () => {
+    const status = new Map<string, import("./work-rows.js").RowStatus>([
+      ["s1", { race: { documentId: "a", read: 3 }, fresh: true }],
+    ]);
+    settleStatuses(status, rows(4));
+    settleStatuses(status, rows(4));
+    expect(status.has("s1")).toBe(true);
+    settleStatuses(status, rows(3));
+    expect(status.has("s1")).toBe(false);
+    // A row that is gone takes its line with it.
+    status.set("gone", { text: "x", fresh: false });
+    settleStatuses(status, rows(4));
+    expect(status.has("gone")).toBe(false);
   });
 });

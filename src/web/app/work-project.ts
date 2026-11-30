@@ -13,6 +13,7 @@ import {
   keepFocus,
   navClick,
   renderRows,
+  settleStatuses,
   trackerLink,
   trackerName,
   type RowStatus,
@@ -74,6 +75,7 @@ export class WorkProject {
       if (gen !== this.gen) return false;
       this.project = p;
       this.error = null;
+      settleStatuses(this.rowStatus, p.sets);
     } catch (err) {
       if (gen !== this.gen) return false;
       if (err instanceof ApiError && err.code === "work_not_found") {

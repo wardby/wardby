@@ -276,10 +276,17 @@ a.w-issue:hover {
   gap: 0.5rem;
   align-items: center;
 }
-.w-actions a.button,
-.w-actions button:not(.link) {
+.w-actions button:not(.link):not(.pill) {
   font-size: 0.8rem;
   padding: 0.15rem 0.5rem;
+}
+/* Buttons are the document page's filled review pills (styles.css .pill), shorter to fit a row; badges stay
+   outlined (.w-state, .w-issue-key, .badge), so the two never look alike. */
+.pill {
+  height: 26px;
+  padding: 0 11px;
+  font-size: 12.5px;
+  text-decoration: none;
 }
 .w-error {
   color: var(--bad);
@@ -580,13 +587,6 @@ a.c-link:hover .c-title {
   align-items: baseline;
   gap: 0.2rem 0.6rem;
   margin-left: 0.3rem;
-}
-.w-doc-actions button {
-  font-size: 0.78rem;
-  padding: 0.1rem 0.45rem;
-}
-.w-open-review {
-  font-size: 0.8rem;
 }
 .w-confirm {
   display: flex;

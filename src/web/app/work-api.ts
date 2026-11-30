@@ -57,8 +57,10 @@ export interface WorkRowView {
     canChoose: boolean;
   }[];
   rejectedCount: number;
-  /** Archive: the viewer owns every listed document not archived yet. */
+  /** Archive: the viewer owns every member not archived yet (a rejected option included). */
   canArchive: boolean;
+  /** The documents Archive archives: every member not archived yet, rejected ones included. */
+  archiveIds: string[];
   working: WorkingView | null;
   ask: "review" | "choose" | null;
   askedAt: string | null;

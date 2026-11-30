@@ -7,6 +7,7 @@
  */
 import { relativeTime } from "./comments.js";
 import { append, clear, h, trapFocus } from "./dom.js";
+import { icon } from "./icons.js";
 import { raceNote, verdictLabels } from "./review-model.js";
 import {
   ApiError,
@@ -235,8 +236,36 @@ const DOC_STATE: Record<WorkRowView["documents"][number]["state"], string> = {
   archived: "Archived",
 };
 
-/** What a row's status line says after an action, kept across refetches: an error, or a lost approval race. */
-export type RowStatus = { text: string } | { race: { documentId: string; read: number } };
+/**
+ * What a row's status line says after an action, kept across refetches: an error, or a lost approval race. `fresh`
+ * is true until the refresh its own action asked for has landed (settleStatuses).
+ */
+export type RowStatus = ({ text: string } | { race: { documentId: string; read: number } }) & { fresh?: boolean };
+
+/**
+ * After a successful refresh of `rows`: a line set by an action stays through the refresh that action made, then an
+ * error clears; a race note stays only while its document still shows a newer version than the one approved. A row
+ * that is gone takes its line with it.
+ */
+export function settleStatuses(status: Map<string, RowStatus>, rows: readonly WorkRowView[]): void {
+  for (const [id, st] of [...status]) {
+    const row = rows.find((r) => r.id === id);
+    if (!row) {
+      status.delete(id);
+      continue;
+    }
+    if (st.fresh) {
+      st.fresh = false;
+      continue;
+    }
+    if ("text" in st) {
+      status.delete(id);
+      continue;
+    }
+    const d = row.documents.find((x) => x.id === st.race.documentId);
+    if (!d || d.version <= st.race.read) status.delete(id);
+  }
+}
 
 export interface RowContext {
   api: WorkApi;
@@ -297,7 +326,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   const statuses = ctx.status ?? new Map<string, RowStatus>();
   const status = h("span", { class: "w-error", role: "status" });
   const showStatus = (next: RowStatus | null) => {
-    if (next) statuses.set(row.id, next);
+    if (next) statuses.set(row.id, { ...next, fresh: true });
     else statuses.delete(row.id);
     drawStatus();
   };
@@ -340,7 +369,13 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     if (d.canApprove) {
       const btn: HTMLButtonElement = h(
         "button",
-        { type: "button", class: "w-approve", data: key(`approve-${d.id}`), onClick: () => approve(d, btn) },
+        {
+          type: "button",
+          class: "w-approve pill primary",
+          data: key(`approve-${d.id}`),
+          onClick: () => approve(d, btn),
+        },
+        icon("approve"),
         verdictLabels(d.version).approve,
       );
       out.push(btn);
@@ -350,10 +385,11 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         h(
           "a",
           {
-            class: "w-open-review",
+            class: "w-open-review pill neutral",
             attrs: { href: withParam(d.pagePath, "tab", "review") },
             data: key(`review-${d.id}`),
           },
+          icon("reviewers"),
           "Open to review",
         ),
       );
@@ -404,8 +440,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     relativeTime(row.updatedAt, ctx.nav.now()),
   ].filter((x): x is string => !!x);
   const actions = h("div", { class: "w-actions" });
-  // The documents Archive takes: every listed one not archived yet.
-  const toArchive = row.documents.filter((d) => d.state !== "archived");
+  // The documents Archive takes: every member not archived yet, a rejected option included (the server lists them).
+  const toArchive = row.archiveIds;
   const archivable = (ctx.archive || ctx.quiet) && row.canArchive && toArchive.length > 0;
 
   /** The row's own buttons (or, while its Archive confirm is open, the confirm in their place). */
@@ -418,7 +454,10 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     if (ctx.quiet) {
       const first = row.documents[0];
       if (first)
-        append(actions, h("a", { class: "button", attrs: { href: first.pagePath }, data: key("open") }, "Open"));
+        append(
+          actions,
+          h("a", { class: "pill neutral", attrs: { href: first.pagePath }, data: key("open") }, icon("page"), "Open"),
+        );
     }
     // Choose…: the first option the viewer may choose, its page opened on the choice step.
     const choice = row.state.tone === "choose" ? row.documents.find((d) => d.canChoose) : undefined;
@@ -427,7 +466,12 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         actions,
         h(
           "a",
-          { class: "button", attrs: { href: withParam(choice.pagePath, "step", "choose") }, data: key("choose") },
+          {
+            class: "pill primary",
+            attrs: { href: withParam(choice.pagePath, "step", "choose") },
+            data: key("choose"),
+          },
+          icon("choose"),
           "Choose…",
         ),
       );
@@ -438,6 +482,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           "button",
           {
             type: "button",
+            class: "pill neutral",
             data: key("archive"),
             onClick: () => {
               confirming.add(row.id);
@@ -445,6 +490,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
               actions.querySelector<HTMLElement>('[data-focus-key$=":archive-cancel"]')?.focus();
             },
           },
+          icon("archive"),
           "Archive",
         ),
       );
@@ -489,7 +535,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       "button",
       {
         type: "button",
-        class: "primary",
+        class: "pill primary",
         data: key("archive-confirm"),
         onClick: () => {
           yes.disabled = true;
@@ -497,7 +543,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           showStatus(null);
           void (async () => {
             try {
-              for (const d of toArchive) await ctx.api.archive(d.id);
+              for (const id of toArchive) await ctx.api.archive(id);
             } catch (err) {
               // Some may have archived: say why the rest did not, and show what is left.
               showStatus({ text: workErrorMessage(err) });
@@ -507,11 +553,12 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           })();
         },
       },
+      icon("archive"),
       "Archive",
     );
     const no: HTMLButtonElement = h(
       "button",
-      { type: "button", data: key("archive-cancel"), onClick: cancel },
+      { type: "button", class: "pill neutral", data: key("archive-cancel"), onClick: cancel },
       "Cancel",
     );
     const box = h(

@@ -2,7 +2,14 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
-import { forceApprove, getReviewView, reviewDocument, submitForReview } from "../documents/review.js";
+import {
+  forceApprove,
+  getReviewView,
+  rejectDocument,
+  reviewDocument,
+  setArchived,
+  submitForReview,
+} from "../documents/review.js";
 import { createDocument } from "../documents/service.js";
 import { listWork, type WorkList } from "./rows.js";
 
@@ -156,12 +163,20 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(owner.rows.map((r) => r.id)).not.toContain(choiceSet);
   });
 
-  it("the row actions' booleans follow the document page's rules: reviewer, owner and outsider", async () => {
+  it("the row actions' booleans follow the document page's rules: reviewer, owner, outsider, final approver, read-only reviewer", async () => {
     const outsiderId = (await db.principal.create({ data: { subject: `wr-outsider-${s}` } })).id;
-    principals.push(outsiderId);
+    // A final approver who is not one of the reviewers (Reject is theirs), and a reviewer whose grant is only read.
+    const approverId = (await db.principal.create({ data: { subject: `wr-approver-${s}` } })).id;
+    const readerId = (await db.principal.create({ data: { subject: `wr-readonly-${s}` } })).id;
+    principals.push(outsiderId, approverId, readerId);
     const as = (principalId: string) => ({ kind: "principal" as const, principalId });
     const submit = (documentId: string) =>
-      submitForReview(db, cipher, { documentId, viewer: as(ownerId), reviewers: [viewerId] });
+      submitForReview(db, cipher, {
+        documentId,
+        viewer: as(ownerId),
+        reviewers: [viewerId, readerId],
+        finalApproverId: approverId,
+      });
     const verdict = (documentId: string, v: "approve" | "request_changes") =>
       reviewDocument(db, cipher, { documentId, viewer: as(viewerId), verdict: v, versionNumber: 1 });
 
@@ -176,10 +191,19 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     const forced = await doc("Flag forced", { setId: mixed });
     // A lone document waiting on the viewer (no set: nothing to reject).
     const lone = await doc("Flag lone");
-    for (const id of [optA, optB, approvedByMe, changesByMe, forced, lone]) {
+    // A rejected document in the mixed set: Archive takes it too.
+    const rejected = await doc("Flag rejected", { setId: mixed });
+    for (const id of [optA, optB, approvedByMe, changesByMe, forced, lone, rejected]) {
       await submit(id);
       await grant(id, outsiderId, "read");
+      await grant(id, approverId, "comment").catch(() => undefined);
     }
+    await rejectDocument(db, cipher, { documentId: rejected, viewer: as(ownerId), note: "not this one" });
+    // The read-only reviewer: still listed, but their grant is read (no verdicts on the page).
+    await db.resourceGrant.updateMany({
+      where: { resourceType: "document", granteePrincipalId: readerId },
+      data: { level: "read" },
+    });
     await verdict(approvedByMe, "approve");
     await verdict(changesByMe, "request_changes");
     await forceApprove(db, cipher, { documentId: forced, viewer: as(ownerId), note: "ship it" });
@@ -202,15 +226,17 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       ]);
       return [...active.rows, ...(active.quiet ?? []), ...approved.rows];
     };
-    for (const who of [viewerId, ownerId, outsiderId]) {
+    for (const who of [viewerId, ownerId, outsiderId, approverId, readerId]) {
       const rows = await rowsOf(who);
       for (const rowId of [choice, mixed, lone]) {
         const row = rows.find((r) => r.id === rowId);
         expect(row, `${who} sees ${rowId}`).toBeDefined();
+        // Archive covers every member not archived, a rejected one included.
         const archive: boolean[] = [];
+        for (const id of row!.archiveIds) archive.push((await pageFlags(id, who)).archive);
+        if (rowId === mixed) expect(row!.archiveIds).toContain(rejected);
         for (const d of row!.documents) {
           const page = await pageFlags(d.id, who);
-          archive.push(page.archive);
           expect(d).toMatchObject({
             id: d.id,
             canApprove: page.canApprove,
@@ -240,6 +266,29 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     for (const d of outsiderRows.flatMap((r) => r.documents))
       expect(d).toMatchObject({ canApprove: false, canOpenReview: false, canChoose: false });
     expect(outsiderRows.find((r) => r.id === mixed)?.canArchive).toBe(false);
+    // The final approver may reject (Open to review) but gives no verdict; the read-only reviewer gets neither.
+    const approverFlags = (await rowsOf(approverId)).flatMap((r) => r.documents).find((d) => d.id === changesByMe)!;
+    expect(approverFlags).toMatchObject({ canApprove: false, canOpenReview: true });
+    for (const d of (await rowsOf(readerId)).flatMap((r) => r.documents))
+      expect(d).toMatchObject({ canApprove: false, canOpenReview: false, canChoose: false });
+  });
+
+  it("Archive takes a set's rejected option too: archiving archiveIds takes the row off the index", async () => {
+    const as = { kind: "principal" as const, principalId: ownerId };
+    const setId = await newSet("Options to drop");
+    const a = await doc("Drop opt A", { setId, option: "drop-a" });
+    const b = await doc("Drop opt B", { setId, option: "drop-b" });
+    for (const id of [a, b]) await submitForReview(db, cipher, { documentId: id, viewer: as, reviewers: [viewerId] });
+    await rejectDocument(db, cipher, { documentId: b, viewer: as, note: "no" });
+    const row = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId)!;
+    expect(row.documents.map((d) => d.id)).toEqual([a]);
+    expect([...row.archiveIds].sort()).toEqual([a, b].sort());
+    expect(row.canArchive).toBe(true);
+    for (const id of row.archiveIds) await setArchived(db, { documentId: id, viewer: as, archived: true });
+    for (const tab of ["active", "approved", "waiting"] as const) {
+      const res = await list(ownerId, { tab });
+      expect([...res.rows, ...(res.quiet ?? [])].some((r) => r.id === setId)).toBe(false);
+    }
   });
 
   it("Active excludes rows unchanged for 15 days: they are in quiet", async () => {

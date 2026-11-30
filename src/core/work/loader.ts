@@ -10,6 +10,7 @@ import { documentAccess, type DocumentAccess } from "../documents/access.js";
 import { principalNames } from "../documents/comments.js";
 import { listDocumentsFor } from "../documents/list.js";
 import { optionGroup } from "../documents/option-family.js";
+import { rejectablePlacement } from "../documents/review.js";
 import { isReviewState } from "../documents/review-state.js";
 import { setState, type DocState, type SetState, type WorkDoc } from "./state.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
@@ -51,8 +52,12 @@ export interface WorkRow {
     canChoose: boolean;
   }[];
   rejectedCount: number;
-  /** The viewer owns every listed document not archived yet (there is at least one): Archive on the row. */
+  /**
+   * Archive on the row: the viewer owns every member not archived yet (a rejected one included; there is at least
+   * one). `archiveIds` are those members, the documents Archive archives: ids only.
+   */
   canArchive: boolean;
+  archiveIds: string[];
   working: WorkingMark | null;
   ask: "review" | "choose" | null;
   askedAt: Date | null;
@@ -145,22 +150,17 @@ export function documentCan(
   access: DocumentAccess,
   forced = false,
 ): DocumentCan {
-  const rejectablePlacement = doc.removedFromPlan
-    ? false
-    : doc.planSetId !== null
-      ? doc.planPath !== null && doc.planPath !== "plan.md"
-      : doc.setId !== null;
   const comment = atLeast("document", access, "comment");
   const review = listed && REVIEWABLE.has(doc.state) && !(doc.state === "approved" && forced) && comment;
   const reject =
-    rejectablePlacement &&
+    rejectablePlacement(doc) &&
     REJECTABLE.has(doc.state) &&
     (access === "owner" || ((listed || doc.finalApproverId === principalId) && comment));
   return { review, reject, choose: reject && (doc.state === "approved" || review) };
 }
 
 /**
- * Archive on a row: the viewer owns every listed document that is not archived yet, and there is one (review.ts
+ * Archive on a row: the viewer owns every member that is not archived yet (rejected ones too), and there is one (review.ts
  * reviewView's can.archive is owner-only; a member's web session is never an operator).
  */
 export function canArchiveAll(docs: readonly Pick<LoadedDoc, "ownerId" | "state">[], principalId: string): boolean {
@@ -495,7 +495,8 @@ export async function loadWork(
           ...actionsOf(d),
         })),
       rejectedCount: members.length - visible.length,
-      canArchive: canArchiveAll(visible, principalId),
+      canArchive: canArchiveAll(members, principalId),
+      archiveIds: members.filter((d) => d.state !== "archived").map((d) => d.id),
       working: setId ? (working.get(setId) ?? null) : null,
       ask,
       askedAt,

@@ -86,6 +86,8 @@ function main(): void {
   let route = routeOf(location);
   const nav: WorkNav = {
     go: (href) => {
+      // The entry being left keeps where it was scrolled to, for Back.
+      markEntry();
       history.pushState(null, "", href);
       void show();
     },
@@ -140,13 +142,51 @@ function main(): void {
     if (route.kind !== "index" || pendingScroll !== null) return;
     writeSaved(storage, { ...index.snapshot(), scrollY: Math.round(window.scrollY) });
   };
+  /**
+   * Each history entry of the page (an index tab, an issue view) keeps its own scroll position in its state, so Back
+   * and Forward inside the page land where that entry was.
+   */
+  function markEntry(): void {
+    if (pendingScroll !== null) return;
+    try {
+      const state: unknown = history.state;
+      const base = state && typeof state === "object" ? (state as Record<string, unknown>) : {};
+      history.replaceState({ ...base, workScroll: Math.round(window.scrollY) }, "", location.href);
+    } catch {
+      /* the entry keeps no scroll */
+    }
+  }
+  const entryScroll = (): number | null => {
+    const state: unknown = history.state;
+    const y = state && typeof state === "object" ? (state as { workScroll?: unknown }).workScroll : undefined;
+    return typeof y === "number" && Number.isFinite(y) ? y : null;
+  };
+  /** After a view has drawn: put back the scroll waiting for it, then record where things are. */
+  const settleScroll = () => {
+    const y = pendingScroll;
+    if (y === null) {
+      markEntry();
+      save();
+      return;
+    }
+    requestAnimationFrame(() => {
+      window.scrollTo(0, y);
+      pendingScroll = null;
+      markEntry();
+      save();
+    });
+  };
   let scrollTimer: ReturnType<typeof setTimeout> | undefined;
   window.addEventListener(
     "scroll",
     () => {
       if (scrollTimer !== undefined) return;
+      // Recorded only into the entry it was scrolled on: Back or Forward meanwhile drops it.
+      const href = location.href;
       scrollTimer = setTimeout(() => {
         scrollTimer = undefined;
+        if (location.href !== href) return;
+        markEntry();
         save();
       }, 250);
     },
@@ -168,7 +208,10 @@ function main(): void {
   };
 
   async function show(fromHistory = false): Promise<void> {
+    // Back or Forward to an entry that recorded its scroll: that position, over any remembered view's.
+    const fromEntry = fromHistory ? entryScroll() : null;
     if (routeOf(location).kind === "index") restore(fromHistory);
+    if (fromEntry !== null) pendingScroll = fromEntry;
     route = routeOf(location);
     drawCrumbs(null);
     setIcon(index.waiting);
@@ -177,25 +220,22 @@ function main(): void {
         document.title = "Work · Wardby";
         mount(index.el);
         await index.show(isTab(route.tab) ? route.tab : null, route.query);
-        const y = pendingScroll;
-        if (y !== null)
-          requestAnimationFrame(() => {
-            window.scrollTo(0, y);
-            pendingScroll = null;
-            save();
-          });
-        else save();
       } else {
         mount(project.el);
         await project.show(route.ref);
-        project.scrollToHash();
+        if (pendingScroll === null) project.scrollToHash();
       }
+      settleScroll();
     } catch {
       /* the views show their own errors; an ended session has already gone to sign in */
       pendingScroll = null;
     }
   }
-  window.addEventListener("popstate", () => void show(true));
+  window.addEventListener("popstate", () => {
+    clearTimeout(scrollTimer);
+    scrollTimer = undefined;
+    void show(true);
+  });
 
   // Live changes, reconnects and the rows' own actions (attach, detach, archive) all refetch through here.
   const refresh = coalesce(() => (route.kind === "index" ? index.refresh() : project.refresh()));

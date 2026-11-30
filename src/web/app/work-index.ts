@@ -21,7 +21,15 @@ import {
   type WorkRowView,
 } from "./work-api.js";
 import { indexHref, keepExisting, NO_QUERY, type SavedView } from "./work-view-state.js";
-import { keepFocus, renderProjectRow, renderRows, type RowContext, type RowStatus, type WorkNav } from "./work-rows.js";
+import {
+  keepFocus,
+  renderProjectRow,
+  renderRows,
+  settleStatuses,
+  type RowContext,
+  type RowStatus,
+  type WorkNav,
+} from "./work-rows.js";
 
 /** The tabs in order, each in its group: Documents (Waiting for me, Active, Approved), then Projects. */
 export const TABS: readonly { id: Tab; label: string; group: "documents" | "projects" }[] = [
@@ -163,6 +171,13 @@ export class WorkIndex {
     };
     this.searchInput.addEventListener("input", cleared);
     this.searchInput.addEventListener("search", cleared);
+    // Escape empties the box and clears, in every browser (Firefox fires no search event for it).
+    this.searchInput.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || this.searchInput.value === "") return;
+      e.preventDefault();
+      this.searchInput.value = "";
+      cleared();
+    });
     const select = (label: string, id: string, onPick: (v: string) => void) => {
       const el: HTMLSelectElement = h("select", { attrs: { id }, onChange: () => onPick(el.value) });
       return { el, field: h("label", { class: "work-filter" }, h("span", { class: "muted" }, label), el) };
@@ -434,6 +449,7 @@ export class WorkIndex {
       if (r) {
         this.list = r;
         this.listTab = tab;
+        settleStatuses(this.rowStatus, [...r.rows, ...(r.quiet ?? [])]);
       }
     } else if (tab === "approved") {
       // Keep as many rows as were loaded (a live refresh must not drop the pages scrolled to).
@@ -452,7 +468,10 @@ export class WorkIndex {
         rows.push(...r.rows);
         next = r.next;
       } while (next && rows.length < want);
-      if (!failed) this.approved = { rows, next };
+      if (!failed) {
+        this.approved = { rows, next };
+        settleStatuses(this.rowStatus, rows);
+      }
     } else {
       const counts = this.api.list("active", {}).catch(() => null);
       let openCount: number | undefined;

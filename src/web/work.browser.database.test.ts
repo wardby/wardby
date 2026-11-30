@@ -682,6 +682,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.evaluate("document.querySelector('input[type=search]').dispatchEvent(new Event('search'))");
     await expect.poll(() => rowTitles(p)).toEqual(expect.arrayContaining(["Alpha work", "Beta work"]));
     expect(new URL(p.url()).searchParams.get("q")).toBeNull();
+    // Escape in the box clears an applied search too.
+    await box.fill("Beta");
+    await box.press("Enter");
+    await expect.poll(() => rowTitles(p)).toEqual(["Beta work"]);
+    await box.press("Escape");
+    await expect.poll(() => rowTitles(p)).toEqual(expect.arrayContaining(["Alpha work", "Beta work"]));
+    expect(new URL(p.url()).searchParams.get("q")).toBeNull();
     await p.context().close();
   }, 90_000);
 
@@ -737,6 +744,78 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // An address that names a tab wins over what was remembered.
     await p.goto(`${server.origin}/d/?tab=approved`);
     await expect.poll(() => selectedTab(p)).toMatch(/^Approved/);
+    await context.close();
+  }, 120_000);
+
+  it("Archive on a set with a rejected option archives every member, and the set leaves the index", async () => {
+    const me = await person("Opal Optioner");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Options gone");
+    const ids: string[] = [];
+    for (const letter of ["a", "b"])
+      ids.push(
+        (
+          await createDocument(server.db, TEST_CIPHER, {
+            ownerId: me.principalId,
+            title: `Opt ${letter}`,
+            markdown: `# Opt ${letter}\n`,
+            agentId: a.id,
+            setId: s,
+            option: `opt-${letter}`,
+          })
+        ).id,
+      );
+    await server.db.document.update({ where: { id: ids[1] }, data: { reviewState: "rejected" } });
+    const p = await open(me.cookie, "/d/?tab=active");
+    const row = p.locator(".w-row", { hasText: "Options gone" });
+    await row.getByRole("button", { name: "Archive" }).click();
+    expect(await row.locator(".w-confirm").textContent()).toContain("Archive 2 documents?");
+    await row.locator(".w-confirm").getByRole("button", { name: "Archive" }).click();
+    await expect.poll(() => rowTitles(p)).not.toContain("Options gone");
+    for (const id of ids)
+      expect((await server.db.document.findUnique({ where: { id } }))?.reviewState).toBe("archived");
+    await p.context().close();
+  }, 90_000);
+
+  it("Back and Forward inside the page land where each entry was scrolled to (index tab and issue view)", async () => {
+    const me = await person("Sol Scroller");
+    const a = await agent(me.principalId);
+    const epic = await issue(77, "Tall project");
+    for (let i = 0; i < 14; i++) {
+      const s = await set(me.principalId, a.id, `Scroll ${String(i).padStart(2, "0")}`);
+      await doc(me.principalId, `Scroll doc ${i}`, { agentId: a.id, setId: s });
+      await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+    }
+    const context = await browser.newContext({ viewport: { width: 1000, height: 400 } });
+    await context.addCookies([me.cookie]);
+    const p = await context.newPage();
+    const scrollY = () => p.evaluate<number>("window.scrollY");
+    const near = async (want: number) => {
+      await expect.poll(scrollY).toBeGreaterThan(want - 60);
+      expect(await scrollY()).toBeLessThan(want + 60);
+    };
+    await p.goto(`${server.origin}/d/?tab=active`);
+    await expect.poll(() => rowTitles(p).then((t) => t.length)).toBe(14);
+    await p.evaluate("window.scrollTo(0, 280)");
+    await p.waitForTimeout(500);
+    const indexY = await scrollY();
+    expect(indexY).toBeGreaterThan(150);
+
+    // To the issue view (in the page), scroll it, then Back to the index and Forward to the issue view.
+    // A click that does not scroll the link into view first (the row may be above the fold).
+    await p.locator(".w-row", { hasText: "Scroll 13" }).locator(".w-issue").dispatchEvent("click");
+    await p.locator(".project-view").waitFor();
+    await expect.poll(() => p.locator(".project-view .w-row").count()).toBe(14);
+    await p.evaluate("window.scrollTo(0, 120)");
+    await p.waitForTimeout(500);
+    const issueY = await scrollY();
+    expect(issueY).toBeGreaterThan(60);
+    await p.goBack();
+    await expect.poll(() => selectedTab(p)).toMatch(/^Active/);
+    await near(indexY);
+    await p.goForward();
+    await p.locator(".project-view").waitFor();
+    await near(issueY);
     await context.close();
   }, 120_000);
 });
