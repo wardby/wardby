@@ -1,0 +1,310 @@
+/**
+ * Issue links against real PostgreSQL (work index spec §1, rules 1, 3 and 5): a set or document a run creates links
+ * to the run's issue, the Inputs chain carries a set's issue back to the sets it builds on, and people attach and
+ * detach by hand. Skipped without DATABASE_URL.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPrismaClient } from "../db.js";
+import { createDocument } from "../documents/service.js";
+import { ensureNamedSet } from "../documents/sets.js";
+import {
+  attachIssue,
+  detachIssue,
+  issueOfRun,
+  issueOfSet,
+  issuesOfDocument,
+  joinInputsChain,
+  linkCreatedWork,
+  linkFromRun,
+  linkWork,
+} from "./issue-links.js";
+
+describe.skipIf(!process.env.DATABASE_URL)("issue links (database)", { timeout: 60_000 }, () => {
+  const db = createPrismaClient();
+  const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
+  const s = randomUUID();
+  const project = `WL${s
+    .slice(0, 6)
+    .toUpperCase()
+    .replace(/[^A-Z]/g, "X")}`;
+  const untracked = `WZ${s
+    .slice(0, 6)
+    .toUpperCase()
+    .replace(/[^A-Z]/g, "X")}`;
+  const repository = `wl-${s.slice(0, 8)}/repo`;
+  const key = (n: number) => `${project}-${n}`;
+  let ownerId: string;
+  let patId: string;
+  let outsiderId: string;
+  const writer = `wl-writer-${s}`;
+  const router = `wl-router-${s}`;
+  const otherRouter = `wl-router2-${s}`;
+  const workItems: string[] = [];
+
+  beforeAll(async () => {
+    ownerId = (await db.principal.create({ data: { subject: `wl-owner-${s}` } })).id;
+    patId = (await db.principal.create({ data: { subject: `wl-pat-${s}` } })).id;
+    outsiderId = (await db.principal.create({ data: { subject: `wl-out-${s}` } })).id;
+    for (const [id, isRouter] of [
+      [writer, false],
+      [router, true],
+      [otherRouter, true],
+    ] as const) {
+      await db.agent.create({
+        data: { id, name: id, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId, router: isRouter },
+      });
+    }
+    await db.agentIssueProject.create({
+      data: { agentId: writer, provider: "jira", projectKey: project, access: "read", authorizedById: ownerId },
+    });
+    await db.agentRepository.create({
+      data: {
+        agentId: writer,
+        provider: "github",
+        repository,
+        access: "read",
+        name: `github:${repository}`,
+        authorizedVia: "admin",
+      },
+    });
+  });
+
+  afterAll(async () => {
+    const agents = [writer, router, otherRouter];
+    await db.document.deleteMany({ where: { ownerId } });
+    await db.documentSet.deleteMany({ where: { agentId: { in: agents } } });
+    await db.run.deleteMany({ where: { agentId: { in: agents } } });
+    await db.workItem.deleteMany({
+      where: { OR: [{ id: { in: workItems } }, { scopeKey: { in: [project, repository] } }] },
+    });
+    await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: [patId, outsiderId] } } });
+    await db.agent.deleteMany({ where: { id: { in: agents } } });
+    await db.principal.deleteMany({ where: { id: { in: [ownerId, patId, outsiderId] } } });
+    await db.$disconnect();
+  });
+
+  const item = async (n: number): Promise<string> => {
+    const row = await db.workItem.create({ data: { provider: "jira", key: key(n), scopeKey: project } });
+    workItems.push(row.id);
+    return row.id;
+  };
+  let nextKey = 100;
+  const freshItem = () => item(nextKey++);
+
+  const run = async (workItemId?: string, agentId = writer): Promise<string> => {
+    const r = await db.run.create({ data: { agentId, status: "running", trigger: "manual" } });
+    if (workItemId) await db.runAttribution.create({ data: { runId: r.id, workItemId, source: "issue_event" } });
+    return r.id;
+  };
+
+  const set = (routerAgentId: string | null = router) =>
+    db.documentSet
+      .create({ data: { agentId: writer, ownerId, routerAgentId }, select: { id: true } })
+      .then((r) => r.id);
+
+  const doc = async (setId: string | null, markdown = "# Doc\n") =>
+    (await createDocument(db, cipher, { ownerId, title: "Doc", markdown, ...(setId ? { setId } : {}) })).id;
+
+  const links = (where: { setId?: string; documentId?: string }) =>
+    db.workIssueLink.findMany({ where, orderBy: { createdAt: "asc" } });
+
+  const grantWrite = (documentId: string, principalId: string) =>
+    db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: documentId,
+        granteeKind: "principal",
+        granteePrincipalId: principalId,
+        granteeKey: `principal:${principalId}`,
+        level: "write",
+      },
+    });
+
+  it("a set created by a run with an attribution is linked to its WorkItem with source run", async () => {
+    const workItemId = await freshItem();
+    const runId = await run(workItemId);
+    expect(await issueOfRun(db, runId)).toBe(workItemId);
+    const setId = await ensureNamedSet(db, { agentId: writer, ownerId, runId, name: "options" });
+    const rows = await links({ setId });
+    expect(rows.map((r) => [r.workItemId, r.source, r.createdByRunId, r.detachedAt])).toEqual([
+      [workItemId, "run", runId, null],
+    ]);
+    expect(await issueOfSet(db, setId)).toBe(workItemId);
+  });
+
+  it("a lone document created by such a run is linked at document level", async () => {
+    const workItemId = await freshItem();
+    const runId = await run(workItemId);
+    const { id } = await createDocument(db, cipher, {
+      ownerId,
+      title: "Lone",
+      markdown: "# Lone\n",
+      agentId: writer,
+      via: "agent",
+      runId,
+    });
+    const rows = await links({ documentId: id });
+    expect(rows.map((r) => [r.workItemId, r.source, r.setId])).toEqual([[workItemId, "run", null]]);
+    expect(await issuesOfDocument(db, id)).toEqual([workItemId]);
+  });
+
+  it("a run with no attribution links nothing", async () => {
+    const runId = await run();
+    expect(await issueOfRun(db, runId)).toBeNull();
+    const setId = await ensureNamedSet(db, { agentId: writer, ownerId, runId, name: "unlinked" });
+    const { id } = await createDocument(db, cipher, {
+      ownerId,
+      title: "Lone",
+      markdown: "# Lone\n",
+      agentId: writer,
+      via: "agent",
+      runId,
+    });
+    expect(await links({ setId })).toEqual([]);
+    expect(await links({ documentId: id })).toEqual([]);
+    expect(await issueOfSet(db, setId)).toBeNull();
+  });
+
+  it("the Inputs chain: a concept set of the same router with no issue joins; another router's glossary does not", async () => {
+    const epicItem = await freshItem();
+    const otherItem = await freshItem();
+    const conceptSet = await set(router);
+    const conceptDoc = await doc(conceptSet);
+    const glossarySet = await set(otherRouter);
+    const glossaryDoc = await doc(glossarySet);
+    const claimedSet = await set(router);
+    const claimedDoc = await doc(claimedSet);
+    await linkWork(db, { setId: claimedSet }, otherItem, "person", { principalId: ownerId });
+    const epicSet = await set(router);
+    await doc(
+      epicSet,
+      `# Epic\n\nSee [concept](/d/${conceptDoc}), [glossary](/d/${glossaryDoc}), [x](/d/${claimedDoc}).\n`,
+    );
+    const runId = await run(epicItem, router);
+    await linkFromRun(db, { setId: epicSet }, runId);
+    expect((await links({ setId: epicSet })).map((r) => [r.workItemId, r.source])).toEqual([[epicItem, "run"]]);
+    expect((await links({ setId: conceptSet })).map((r) => [r.workItemId, r.source])).toEqual([
+      [epicItem, "inputs_chain"],
+    ]);
+    expect(await links({ setId: glossarySet })).toEqual([]);
+    expect((await links({ setId: claimedSet })).map((r) => [r.workItemId, r.source])).toEqual([[otherItem, "person"]]);
+  });
+
+  it("the Inputs chain walk stops at depth 10", async () => {
+    const workItemId = await freshItem();
+    const sets: string[] = [];
+    let previousDoc: string | null = null;
+    // Built from the far end: set i's document links set i+1's.
+    for (let i = 11; i >= 0; i--) {
+      const setId = await set(router);
+      previousDoc = await doc(setId, previousDoc ? `# Step ${i}\n\n[next](/d/${previousDoc})\n` : `# Step ${i}\n`);
+      sets.unshift(setId);
+    }
+    expect((await linkWork(db, { setId: sets[0] }, workItemId, "run")) === "linked").toBe(true);
+    const joined = await joinInputsChain(db, sets[0], workItemId);
+    expect(joined).toEqual(sets.slice(1, 11));
+    expect(await issueOfSet(db, sets[10])).toBe(workItemId);
+    expect(await issueOfSet(db, sets[11])).toBeNull();
+  });
+
+  it("attachIssue: write on one of the set's documents links with person; no write is refused; an untracked key is refused", async () => {
+    const setId = await set(null);
+    await doc(setId);
+    const second = await doc(setId);
+    await grantWrite(second, patId);
+    const { workItemId } = await attachIssue(db, undefined, {
+      target: { setId },
+      provider: "jira",
+      key: ` ${key(7).toLowerCase()} `,
+      principalId: patId,
+    });
+    const row = await db.workItem.findUniqueOrThrow({ where: { id: workItemId } });
+    expect([row.provider, row.key]).toEqual(["jira", key(7)]);
+    expect((await links({ setId })).map((r) => [r.workItemId, r.source, r.createdById])).toEqual([
+      [workItemId, "person", patId],
+    ]);
+    await expect(
+      attachIssue(db, undefined, { target: { setId }, provider: "jira", key: key(8), principalId: outsiderId }),
+    ).rejects.toThrow("document_access_denied");
+    await expect(
+      attachIssue(db, undefined, { target: { setId }, provider: "jira", key: `${untracked}-1`, principalId: patId }),
+    ).rejects.toThrow("issue_not_tracked");
+    await expect(
+      attachIssue(db, undefined, { target: { setId }, provider: "github", key: "nobody/else#3", principalId: patId }),
+    ).rejects.toThrow("issue_not_tracked");
+    const lone = await doc(null);
+    await grantWrite(lone, patId);
+    const github = await attachIssue(db, undefined, {
+      target: { documentId: lone },
+      provider: "github",
+      key: `${repository}#3`,
+      principalId: patId,
+    });
+    expect(await issuesOfDocument(db, lone)).toEqual([github.workItemId]);
+  });
+
+  it("detachIssue tombstones the link; a later linkFromRun for the same set and item leaves it detached", async () => {
+    const workItemId = await freshItem();
+    const runId = await run(workItemId);
+    const setId = await ensureNamedSet(db, { agentId: writer, ownerId, runId, name: "detach-me" });
+    await doc(setId);
+    await detachIssue(db, { target: { setId }, workItemId, principalId: ownerId });
+    const [row] = await links({ setId });
+    expect(row.detachedAt).not.toBeNull();
+    expect(row.createdById).toBe(ownerId);
+    expect(await linkFromRun(db, { setId }, runId)).toBe("tombstoned");
+    expect((await links({ setId }))[0].detachedAt).not.toBeNull();
+    expect(await issueOfSet(db, setId)).toBeNull();
+  });
+
+  it("a person link is never replaced by an automatic one; only a person moves a set's issue", async () => {
+    const first = await freshItem();
+    const second = await freshItem();
+    const setId = await set(router);
+    expect(await linkWork(db, { setId }, first, "person", { principalId: patId })).toBe("linked");
+    expect(await linkWork(db, { setId }, second, "run")).toBe("exists");
+    expect(await linkWork(db, { setId }, second, "inputs_chain")).toBe("exists");
+    expect(await linkWork(db, { setId }, first, "run")).toBe("exists");
+    expect((await links({ setId })).map((r) => [r.workItemId, r.source, r.detachedAt])).toEqual([
+      [first, "person", null],
+    ]);
+    expect(await linkWork(db, { setId }, second, "person", { principalId: patId })).toBe("linked");
+    const rows = await links({ setId });
+    expect(rows.find((r) => r.workItemId === first)?.detachedAt).not.toBeNull();
+    expect(rows.find((r) => r.workItemId === second)).toMatchObject({ source: "person", detachedAt: null });
+    expect(await issueOfSet(db, setId)).toBe(second);
+  });
+
+  it("attachIssue on a set walks its Inputs chain", async () => {
+    const conceptSet = await set(router);
+    const conceptDoc = await doc(conceptSet);
+    const epicSet = await set(router);
+    await doc(epicSet, `# Epic\n\n[concept](/d/${conceptDoc})\n`);
+    const { workItemId } = await attachIssue(db, undefined, {
+      target: { setId: epicSet },
+      provider: "jira",
+      key: key(9),
+      principalId: ownerId,
+    });
+    expect((await links({ setId: conceptSet })).map((r) => [r.workItemId, r.source])).toEqual([
+      [workItemId, "inputs_chain"],
+    ]);
+  });
+
+  it("a create path's link never throws: a target that is gone is logged and skipped", async () => {
+    const runId = await run(await freshItem());
+    await expect(linkFromRun(db, { setId: "cgonegonegonegonegonegone" }, runId)).rejects.toThrow("document_not_found");
+    await expect(linkCreatedWork(db, { setId: "cgonegonegonegonegonegone" }, runId)).resolves.toBeUndefined();
+  });
+
+  it("issuesOfDocument: the set's live link first, then the document's own", async () => {
+    const setItem = await freshItem();
+    const docItem = await freshItem();
+    const setId = await set(router);
+    const documentId = await doc(setId);
+    await linkWork(db, { documentId }, docItem, "created_ticket");
+    await linkWork(db, { setId }, setItem, "run");
+    expect(await issuesOfDocument(db, documentId)).toEqual([setItem, docItem]);
+  });
+});

@@ -1,0 +1,375 @@
+/**
+ * Which issue a piece of work belongs to (work index spec §1). A set, or a document outside a set, has at most one
+ * live issue; a document in a set may also have its own (a story doc and its child ticket). Rules here: 1 (from the
+ * creating run's attribution), 3 (the Inputs chain) and 5 (attach and detach by hand). A `person` link wins over
+ * automatic ones and is never undone by them; a detach leaves a tombstone (detachedAt) that automatic rules respect.
+ * Ids and codes only: nothing here logs or returns titles or bodies.
+ */
+import { Prisma, type PrismaClient } from "#prisma";
+import {
+  GITHUB_ISSUE_KEY,
+  ISSUE_KEY,
+  projectOf,
+  type IssueTrackerRegistry,
+} from "../../providers/issue-tracker/types.js";
+import { RESPONSE_PATH_SNAPSHOT_BUDGET, resolveWorkItem, upsertWorkItemFor } from "../attribution.js";
+import { requireDocumentAccess } from "../documents/access.js";
+import { setInputIds } from "../documents/set-inputs.js";
+import { causeCodeOf } from "../error-code.js";
+import { logger } from "../logger.js";
+import { requestBlockWrite } from "./block-writer.js";
+
+const log = logger.child({ module: "work-issue-links" });
+
+export type LinkSource = "run" | "created_ticket" | "inputs_chain" | "routed" | "person";
+export type WorkTarget = { setId: string } | { documentId: string };
+export type LinkResult = "linked" | "exists" | "tombstoned";
+
+/** The Inputs chain walk's bounds (spec §1 rule 3). */
+export const CHAIN_DEPTH = 10;
+export const CHAIN_SETS = 50;
+
+type Tx = Prisma.TransactionClient;
+
+/** The issue a run counts toward (its RunAttribution), or null. */
+export async function issueOfRun(db: Pick<PrismaClient, "runAttribution">, runId: string): Promise<string | null> {
+  const row = await db.runAttribution.findUnique({ where: { runId }, select: { workItemId: true } });
+  return row?.workItemId ?? null;
+}
+
+/**
+ * Locks the target's row and says whether it holds at most one live issue: a set always, a document only when it is
+ * outside a set. Throws document_not_found when the target is gone.
+ */
+async function lockTarget(tx: Tx, target: WorkTarget): Promise<{ single: boolean }> {
+  if ("setId" in target) {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "DocumentSet" WHERE "id" = ${target.setId} FOR UPDATE`;
+    if (rows.length === 0) throw new Error("document_not_found");
+    return { single: true };
+  }
+  const rows = await tx.$queryRaw<{ setId: string | null }[]>`
+    SELECT "setId" FROM "Document" WHERE "id" = ${target.documentId} FOR UPDATE`;
+  if (rows.length === 0) throw new Error("document_not_found");
+  return { single: rows[0].setId === null };
+}
+
+const whereTarget = (target: WorkTarget) =>
+  "setId" in target ? { setId: target.setId } : { documentId: target.documentId };
+
+/** Every new live link asks for the issue's documents block to be rewritten (Task 13 fills the writer in). */
+async function onWorkLinked(db: PrismaClient, workItemId: string): Promise<void> {
+  await requestBlockWrite(db, workItemId);
+}
+
+/**
+ * Links the target to the issue. "tombstoned": a person detached this issue from it, and only a person re-attaches
+ * it. "exists": already linked, or (a set, or a document outside a set) another issue is live and the source is not
+ * `person`. A `person` link to a new issue moves the target's live link (the old one is detached).
+ */
+export async function linkWork(
+  db: PrismaClient,
+  target: WorkTarget,
+  workItemId: string,
+  source: LinkSource,
+  by: { runId?: string; principalId?: string } = {},
+): Promise<LinkResult> {
+  const where = whereTarget(target);
+  let result: LinkResult;
+  try {
+    result = await db.$transaction(async (tx) => {
+      const { single } = await lockTarget(tx, target);
+      const same = await tx.workIssueLink.findFirst({ where: { ...where, workItemId } });
+      if (same?.detachedAt && source !== "person") return "tombstoned";
+      if (same && !same.detachedAt) {
+        // A person attaching an issue that is already linked makes the link theirs, so no rule can move it.
+        if (source === "person" && same.source !== "person") {
+          await tx.workIssueLink.update({
+            where: { id: same.id },
+            data: { source, createdById: by.principalId ?? null },
+          });
+        }
+        return "exists";
+      }
+      if (single) {
+        const live = await tx.workIssueLink.findFirst({ where: { ...where, detachedAt: null } });
+        if (live && source !== "person") return "exists";
+        if (live) {
+          await tx.workIssueLink.update({
+            where: { id: live.id },
+            data: { detachedAt: new Date(), createdById: by.principalId ?? null },
+          });
+        }
+      }
+      if (same) {
+        await tx.workIssueLink.update({
+          where: { id: same.id },
+          data: { detachedAt: null, source, createdById: by.principalId ?? null },
+        });
+      } else {
+        await tx.workIssueLink.create({
+          data: {
+            ...where,
+            workItemId,
+            source,
+            createdByRunId: by.runId ?? null,
+            createdById: by.principalId ?? null,
+          },
+        });
+      }
+      return "linked";
+    });
+  } catch (err) {
+    // A concurrent link of the same issue won the insert.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return "exists";
+    throw err;
+  }
+  if (result === "linked") await onWorkLinked(db, workItemId);
+  return result;
+}
+
+/**
+ * Rule 1: links what a run created to the run's issue, then (a set) carries it along the set's Inputs (rule 3).
+ * Null when the run has no attribution (or there is no run).
+ */
+export async function linkFromRun(
+  db: PrismaClient,
+  target: WorkTarget,
+  runId: string | null,
+): Promise<LinkResult | null> {
+  if (!runId) return null;
+  const workItemId = await issueOfRun(db, runId);
+  if (!workItemId) return null;
+  const result = await linkWork(db, target, workItemId, "run", { runId });
+  if (result === "linked" && "setId" in target) await joinInputsChain(db, target.setId, workItemId);
+  return result;
+}
+
+/** The code a failed link is logged with: a Prisma code or a wardby code, never an error's text. */
+function codeOf(err: unknown): string {
+  if (err instanceof Prisma.PrismaClientKnownRequestError) return err.code;
+  return causeCodeOf(err) ?? "unexpected";
+}
+
+/**
+ * linkFromRun for a create path: never throws, so a link never fails the create. Call it after the creating
+ * transaction has committed. A failure is logged by the target's id and a code only.
+ */
+export async function linkCreatedWork(db: PrismaClient, target: WorkTarget, runId: string | null): Promise<void> {
+  try {
+    await linkFromRun(db, target, runId);
+  } catch (err) {
+    log.warn({ ...whereTarget(target), runId, code: codeOf(err) }, "work issue link not recorded");
+  }
+}
+
+/**
+ * A new plan set's link (rule 1): the issue the plan answers (PlanSet.issueProvider/issueKey), else the planner run's
+ * attribution. Never throws; call it after the plan set's transaction has committed.
+ */
+export async function linkPlanSet(
+  db: PrismaClient,
+  setId: string,
+  runId: string,
+  issue: { provider: string | null; key: string | null },
+): Promise<void> {
+  try {
+    if (!issue.provider || !issue.key) {
+      await linkFromRun(db, { setId }, runId);
+      return;
+    }
+    // Key only: the publish runs at a run's end and never waits on the tracker.
+    const item = await resolveWorkItem(db, undefined, issue.provider, issue.key);
+    const workItemId = await db.$transaction((tx) => upsertWorkItemFor(tx, item, new Date()));
+    if ((await linkWork(db, { setId }, workItemId, "run", { runId })) === "linked") {
+      await joinInputsChain(db, setId, workItemId);
+    }
+  } catch (err) {
+    log.warn({ setId, runId, code: codeOf(err) }, "work issue link not recorded");
+  }
+}
+
+/**
+ * Rule 3: walks the set's Inputs back, breadth first. An input document's set joins the issue when it has no live
+ * issue and was made by the same router's work (DocumentSet.routerAgentId equal, both set); a plan's shared set
+ * never joins, nor does a set an earlier set already reached. The walk goes on only from sets that joined, at most
+ * CHAIN_DEPTH levels and CHAIN_SETS joined sets. Returns the joined set ids, nearest first.
+ */
+export async function joinInputsChain(db: PrismaClient, setId: string, workItemId: string): Promise<string[]> {
+  const start = await db.documentSet.findUnique({ where: { id: setId }, select: { routerAgentId: true } });
+  const routerAgentId = start?.routerAgentId;
+  if (!routerAgentId) return [];
+  const joined: string[] = [];
+  const seen = new Set([setId]);
+  let level = [setId];
+  for (let depth = 0; depth < CHAIN_DEPTH && level.length > 0 && joined.length < CHAIN_SETS; depth++) {
+    const next: string[] = [];
+    for (const current of level) {
+      if (joined.length >= CHAIN_SETS) break;
+      const members = await db.document.findMany({ where: { setId: current }, select: { id: true } });
+      const inputs = await setInputIds(
+        db,
+        members.map((m) => m.id),
+      );
+      if (inputs.length === 0) continue;
+      const inputDocs = await db.document.findMany({
+        where: { id: { in: inputs } },
+        select: { id: true, setId: true },
+      });
+      const setOf = new Map(inputDocs.map((d) => [d.id, d.setId]));
+      const candidates: string[] = [];
+      for (const id of inputs) {
+        const candidate = setOf.get(id);
+        if (candidate && !seen.has(candidate)) {
+          seen.add(candidate);
+          candidates.push(candidate);
+        }
+      }
+      if (candidates.length === 0) continue;
+      const eligible = new Set(
+        (
+          await db.documentSet.findMany({
+            where: {
+              id: { in: candidates },
+              routerAgentId,
+              planSet: { is: null },
+              workIssueLinks: { none: { detachedAt: null } },
+            },
+            select: { id: true },
+          })
+        ).map((r) => r.id),
+      );
+      for (const candidate of candidates) {
+        if (joined.length >= CHAIN_SETS) break;
+        if (!eligible.has(candidate)) continue;
+        if ((await linkWork(db, { setId: candidate }, workItemId, "inputs_chain")) === "linked") {
+          joined.push(candidate);
+          next.push(candidate);
+        }
+      }
+    }
+    level = next;
+  }
+  return joined;
+}
+
+/** Codes a document access check refuses with; anything else is a real failure and is rethrown. */
+const ACCESS_REFUSALS = new Set(["document_not_found", "document_access_denied"]);
+
+/**
+ * The person needs write on the lone document, or on at least one of the set's documents (document_access_denied
+ * when on none).
+ */
+async function requireWorkWrite(db: PrismaClient, target: WorkTarget, principalId: string): Promise<void> {
+  const viewer = { kind: "principal" as const, principalId };
+  if ("documentId" in target) {
+    await requireDocumentAccess(db, target.documentId, viewer, "write");
+    return;
+  }
+  const docs = await db.document.findMany({
+    where: { setId: target.setId },
+    select: { id: true },
+    orderBy: { createdAt: "asc" },
+  });
+  for (const d of docs) {
+    try {
+      await requireDocumentAccess(db, d.id, viewer, "write");
+      return;
+    } catch (err) {
+      if (!(err instanceof Error && ACCESS_REFUSALS.has(err.message))) throw err;
+    }
+  }
+  throw new Error("document_access_denied");
+}
+
+/**
+ * The key as stored, when the deployment tracks it: a Jira key in a project some agent links (AgentIssueProject), a
+ * GitHub issue in a repository some agent links with an authorized link (AgentRepository). Else issue_not_tracked.
+ */
+async function trackedKey(db: PrismaClient, provider: string, rawKey: string): Promise<string> {
+  if (provider === "jira") {
+    const key = rawKey.trim().toUpperCase();
+    if (ISSUE_KEY.test(key)) {
+      const link = await db.agentIssueProject.findFirst({
+        where: { provider: "jira", projectKey: projectOf(key) },
+        select: { id: true },
+      });
+      if (link) return key;
+    }
+  } else if (provider === "github") {
+    const key = rawKey.trim().toLowerCase();
+    if (GITHUB_ISSUE_KEY.test(key)) {
+      const link = await db.agentRepository.findFirst({
+        where: { provider: "github", repository: projectOf(key), authorizedVia: { not: null } },
+        select: { id: true },
+      });
+      if (link) return key;
+    }
+  }
+  throw new Error("issue_not_tracked");
+}
+
+/**
+ * Rule 5: a person attaches the target to an issue the deployment tracks. Needs write on the target's documents
+ * (document_access_denied); the key must be tracked (issue_not_tracked). The link is `person`: it moves a set's
+ * live issue and no automatic rule undoes it. A set that is linked walks its Inputs chain (rule 3).
+ */
+export async function attachIssue(
+  db: PrismaClient,
+  trackers: IssueTrackerRegistry | undefined,
+  input: { target: WorkTarget; provider: string; key: string; principalId: string },
+): Promise<{ workItemId: string }> {
+  await requireWorkWrite(db, input.target, input.principalId);
+  const key = await trackedKey(db, input.provider, input.key);
+  const item = await resolveWorkItem(db, trackers, input.provider, key, RESPONSE_PATH_SNAPSHOT_BUDGET);
+  const workItemId = await db.$transaction((tx) => upsertWorkItemFor(tx, item, new Date()));
+  const result = await linkWork(db, input.target, workItemId, "person", { principalId: input.principalId });
+  // A set that gets an issue carries it along its Inputs (rule 3), whichever rule gave it.
+  if (result === "linked" && "setId" in input.target) await joinInputsChain(db, input.target.setId, workItemId);
+  return { workItemId };
+}
+
+/** Rule 5: a person detaches the issue; the tombstone keeps rules 1–4 from adding it back. Same write check. */
+export async function detachIssue(
+  db: PrismaClient,
+  input: { target: WorkTarget; workItemId: string; principalId: string },
+): Promise<void> {
+  await requireWorkWrite(db, input.target, input.principalId);
+  const { count } = await db.workIssueLink.updateMany({
+    where: { ...whereTarget(input.target), workItemId: input.workItemId, detachedAt: null },
+    data: { detachedAt: new Date(), createdById: input.principalId },
+  });
+  // The block drops the work.
+  if (count > 0) await requestBlockWrite(db, input.workItemId);
+}
+
+/** The set's live issue, or null. */
+export async function issueOfSet(db: Pick<PrismaClient, "workIssueLink">, setId: string): Promise<string | null> {
+  const row = await db.workIssueLink.findFirst({
+    where: { setId, detachedAt: null },
+    orderBy: { createdAt: "asc" },
+    select: { workItemId: true },
+  });
+  return row?.workItemId ?? null;
+}
+
+/** A document's live issues: its set's first, then its own, without repeats. */
+export async function issuesOfDocument(
+  db: Pick<PrismaClient, "document" | "workIssueLink">,
+  documentId: string,
+): Promise<string[]> {
+  const doc = await db.document.findUnique({ where: { id: documentId }, select: { setId: true } });
+  if (!doc) return [];
+  const ids: string[] = [];
+  if (doc.setId) {
+    const fromSet = await issueOfSet(db, doc.setId);
+    if (fromSet) ids.push(fromSet);
+  }
+  const own = await db.workIssueLink.findMany({
+    where: { documentId, detachedAt: null },
+    orderBy: { createdAt: "asc" },
+    select: { workItemId: true },
+  });
+  for (const { workItemId } of own) if (!ids.includes(workItemId)) ids.push(workItemId);
+  return ids;
+}

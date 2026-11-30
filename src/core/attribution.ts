@@ -95,7 +95,7 @@ export type AttributionTx = Pick<
 
 /** Upserts the item (and its parent) and returns the item's id and the parent to freeze. A key-only result never clobbers stored fields. */
 async function upsertWorkItem(
-  tx: AttributionTx,
+  tx: Pick<AttributionTx, "workItem">,
   item: ResolvedWorkItem,
   now: Date,
 ): Promise<{ id: string; parentKey: string | null }> {
@@ -132,6 +132,18 @@ async function upsertWorkItem(
     select: { id: true, parentKey: true },
   });
   return row;
+}
+
+/**
+ * The WorkItem a resolved item names, upserted exactly as attributeRun does (its parent too); returns its id. For
+ * callers that link work to an issue outside dispatch (work/issue-links.ts).
+ */
+export async function upsertWorkItemFor(
+  tx: Pick<Prisma.TransactionClient, "workItem">,
+  item: ResolvedWorkItem,
+  now: Date,
+): Promise<string> {
+  return (await upsertWorkItem(tx, item, now)).id;
 }
 
 /**

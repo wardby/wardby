@@ -341,6 +341,20 @@ describe.skipIf(!process.env.DATABASE_URL)("publishing a plan set (database)", (
     expect(await db.documentSet.count({ where: { agentId } })).toBe(1);
   });
 
+  it("work index rule 1: a new plan's shared set links to the issue the plan answers, once", async () => {
+    const agentId = await planner();
+    const runId = await makeRun(agentId, [{ path: "plan.md", content: "# P" }]);
+    const plan = published(await publishPlanFromRun(db, deps, runId));
+    const { setId } = await db.planSet.findUniqueOrThrow({ where: { id: plan.planSetId } });
+    const links = await db.workIssueLink.findMany({ where: { setId }, include: { workItem: true } });
+    expect(links.map((l) => [l.workItem.provider, l.workItem.key, l.source, l.createdByRunId, l.detachedAt])).toEqual([
+      ["github", "o/r#12", "run", runId, null],
+    ]);
+    // A later run reuses the set and adds no link.
+    published(await publishPlanFromRun(db, deps, await makeRun(agentId, [{ path: "plan.md", content: "# P2" }])));
+    expect(await db.workIssueLink.count({ where: { setId } })).toBe(1);
+  });
+
   it("no document version holds a secret value: the stored marker stays, and the publish redacts again", async () => {
     const agentId = await planner();
     const name = `PLAN_KEY_${s}`;
