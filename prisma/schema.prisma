@@ -107,6 +107,9 @@ model Agent {
   /// The owner's run steps level for this agent's runs; null = unset (summary). A run records
   /// min(WARDBY_RUN_STEPS, this), fixed at dispatch (Run.runStepsLevel). Owner-only.
   runSteps            RunStepsLevel?
+  /// Soft delete: set by delete_agent when the agent has runs (Run.agentId keeps the cost record).
+  /// A non-null value means the agent does not exist for any caller; see src/core/live-agent.ts.
+  deletedAt           DateTime?
 
   /// Un-phased: sub-agent composition edges (see AgentSubAgent below). An
   /// agent can be a parent (has children it can delegate to) and/or a
@@ -482,6 +485,8 @@ model Run {
   nativeGatewaySession NativeGatewaySession?
   /// The warm pool worker this sandbox-mode run claimed (native sandbox phase 6).
   nativeWarmWorker     NativeWarmWorker?
+  /// Badges the run's agent set on it (set_run_badge).
+  badges               RunBadge[]
   /// Set when a process that may not start runs itself (the native sandbox
   /// gateway, which holds no executor) dispatched this run: the scheduler
   /// leader starts it through the server's executor and clears this.
@@ -2286,6 +2291,18 @@ model AgentSkill {
 
   @@id([agentId, skillId])
   @@index([skillId])
+}
+
+/// A short key/value label a run's own agent set with the set_run_badge built-in tool (for example
+/// repository: owner/name). Checked for attached secret values before it is stored.
+model RunBadge {
+  runId     String
+  run       Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  key       String
+  value     String
+  createdAt DateTime @default(now())
+
+  @@id([runId, key])
 }
 
 /// Dedupe record: an issue wardby created for a fingerprint (several over time — regressions).

@@ -39,10 +39,16 @@ function fakeDbWithAgents(agents: FakeAgentRow[], grants: FakeGrantSeed[] = []) 
   return {
     resourceGrant: fakeResourceGrants(grants),
     agent: {
-      findMany: async ({ where }: { where: AgentWhere | { OR: AgentWhere[] } | Record<string, never> }) => {
-        if ("OR" in where) return agents.filter((a) => where.OR.some((c) => matches(a, c)));
+      findMany: async ({
+        where: raw,
+      }: {
+        where: (AgentWhere | { OR: AgentWhere[] } | Record<string, never>) & { deletedAt?: null };
+      }) => {
+        // The live-agent filter: these fake rows are all live, so drop it before matching.
+        const { deletedAt: _live, ...where } = raw as Record<string, unknown> & { deletedAt?: null };
+        if ("OR" in where) return agents.filter((a) => (where.OR as AgentWhere[]).some((c) => matches(a, c)));
         if (Object.keys(where).length === 0) return agents;
-        return agents.filter((a) => matches(a, where as AgentWhere));
+        return agents.filter((a) => matches(a, where as unknown as AgentWhere));
       },
     },
   } as unknown as import("#prisma").PrismaClient;

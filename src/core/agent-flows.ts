@@ -19,6 +19,8 @@ export interface IssueLinkFact {
   triggers: string[];
   /** With the "transitioned" trigger: the statuses that start the agent. */
   triggerStatuses: string[];
+  /** With the "labeled" trigger: the labels whose addition starts the agent (matched exactly). */
+  triggerLabels: string[];
   /** Statuses the agent may move a ticket to. */
   allowedTransitions: string[];
   /** Statuses the control plane moves the ticket to when the agent's pull request opens or merges. */
@@ -102,6 +104,25 @@ export function issueKey(provider: string, projectKey: string): string {
 }
 
 const sameStatus = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * The triggers two links on the same issue project share, as issue-events.ts matches them: "transitioned:<status>"
+ * (statuses compared case-insensitively), "labeled:<label>" (exact), or the bare kind for created / assigned /
+ * mention. [] for links on different projects.
+ */
+export function sharedIssueTriggers(a: IssueLinkFact, b: IssueLinkFact): string[] {
+  if (issueKey(a.provider, a.projectKey) !== issueKey(b.provider, b.projectKey)) return [];
+  const out: string[] = [];
+  for (const kind of a.triggers.filter((t) => b.triggers.includes(t))) {
+    if (kind === "transitioned") {
+      for (const s of a.triggerStatuses)
+        if (b.triggerStatuses.some((t) => sameStatus(s, t))) out.push(`transitioned:${s}`);
+    } else if (kind === "labeled") {
+      for (const l of a.triggerLabels) if (b.triggerLabels.includes(l)) out.push(`labeled:${l}`);
+    } else out.push(kind);
+  }
+  return out;
+}
 
 /** Statuses an agent can put a ticket of this project in: its allowed transitions and its pull request moves. */
 function movesOf(link: IssueLinkFact): string[] {

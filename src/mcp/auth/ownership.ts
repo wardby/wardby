@@ -26,6 +26,7 @@ import {
 } from "../../core/grants.js";
 import { actsForOf } from "./access.js";
 import { isOwnerAll } from "./resource-server.js";
+import { LIVE_AGENT } from "../../core/live-agent.js";
 
 /** The caller bypasses per-owner checks: an owner-all caller (owner:all scope + wardby_owner role). */
 type OwnerAllCtx = Pick<McpRequestContext, "scopes" | "roles">;
@@ -217,7 +218,10 @@ export async function requireWebhookAccess(
   need: Level<"webhook"> | "owner",
   db: Pick<PrismaClient, "webhook" | "resourceGrant"> = ctx.db,
 ) {
-  const webhook = await db.webhook.findUnique({ where: { id }, include: { agent: { select: { ownerId: true } } } });
+  const webhook = await db.webhook.findUnique({
+    where: { id, agent: LIVE_AGENT },
+    include: { agent: { select: { ownerId: true } } },
+  });
   const access = webhook ? await ownedAccess(ctx, "webhook", webhook, db, webhook.agent.ownerId, false) : "none";
   requireAccess(access, "webhook", need, "Webhook", id);
   return webhook!;

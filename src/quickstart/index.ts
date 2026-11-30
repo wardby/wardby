@@ -36,6 +36,7 @@ import {
   REGISTRY_FAILURE_MESSAGE,
   runPrismaMigrateInvocation,
 } from "./migrate.js";
+import { liveAgentWhere } from "../core/live-agent.js";
 
 const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
 const wardbyBin = join(packageRoot, "bin/wardby.js");
@@ -297,7 +298,7 @@ async function seedDemo(paths: QuickstartPaths, state: QuickstartState, budget: 
     // The demo agent belongs to the local operator (LOCAL_PRINCIPAL) and is
     // private: agents are never owner-less (resource-sharing grants).
     const owner = await resolvePrincipal(env.LOCAL_PRINCIPAL || "local", db);
-    const existing = await db.agent.findUnique({ where: { name: DEMO_AGENT } });
+    const existing = await db.agent.findUnique({ where: liveAgentWhere({ name: DEMO_AGENT }) });
     if (existing && existing.systemPrompt !== DEMO_PROMPT) {
       throw new Error(
         `An agent named "${DEMO_AGENT}" already exists and was not created by quickstart; rename it or use --skip-demo.`,

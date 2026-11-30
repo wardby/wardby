@@ -15,6 +15,7 @@ import { agentAccess, agentAccessResolver, insufficientAgentAccess } from "../au
 import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 const StopRunSchema = z
   .object({
@@ -57,7 +58,10 @@ export function registerStopRunTool(mcp: WardbyMcpServer): void {
         select: { id: true, agentId: true, triggeredById: true },
       });
       if (!run) throw notFound;
-      const agent = await ctx.db.agent.findUnique({ where: { id: run.agentId }, select: { id: true, ownerId: true } });
+      const agent = await ctx.db.agent.findUnique({
+        where: liveAgentWhere({ id: run.agentId }),
+        select: { id: true, ownerId: true },
+      });
       if (!agent) throw notFound;
       const access = await agentAccess(ctx, agent);
       const isTriggerer = run.triggeredById !== null && run.triggeredById === ctx.principal.id;

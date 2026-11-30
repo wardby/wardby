@@ -9,6 +9,7 @@ import {
   type Acting,
 } from "../grants.js";
 import { parseStoredDocumentTools } from "./tools-setting.js";
+import { liveAgentWhere } from "../live-agent.js";
 import { routerForRun } from "../review-routing/lineage.js";
 
 /**
@@ -102,7 +103,7 @@ export async function agentDocumentAccess(
   runId?: string,
 ): Promise<DocumentAccess> {
   const agent = await db.agent.findUnique({
-    where: { id: agentId },
+    where: liveAgentWhere({ id: agentId }),
     select: { id: true, ownerId: true, kind: true, documentTools: true },
   });
   const setting = agent?.kind === "native" ? parseStoredDocumentTools(agent.documentTools) : null;
@@ -146,7 +147,7 @@ export async function agentDocumentAccess(
   // A named planner counts only while the agent's current owner holds execute on it.
   if (full.planSet && setting.plans.includes(full.planSet.agentId) && agent.ownerId) {
     const planner = await db.agent.findUnique({
-      where: { id: full.planSet.agentId },
+      where: liveAgentWhere({ id: full.planSet.agentId }),
       select: { id: true, ownerId: true },
     });
     if (planner && (await canExecute(db, planner, agent.ownerId))) best = higher(best, "comment");

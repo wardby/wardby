@@ -86,6 +86,8 @@ interface FakeRunRow {
   sessionTunnelHosts?: string[];
   budgetEvents?: Array<{ kind: string; limit: string; at: Date; details: unknown }>;
   localPullRequest?: Record<string, unknown> | null;
+  /** RunBadge rows, in insertion order. */
+  badges?: Array<{ key: string; value: string }>;
   /** What a select of parentRunId + agent (name, budget, group) sees. */
   parentRunId?: string | null;
   budgetAgent?: { name: string; budgetUsd: number; budgetGroup: { name: string } | null } | null;
@@ -106,6 +108,7 @@ function fakeDb(agents: FakeAgentRow[], runs: FakeRunRow[], grants: FakeGrantSee
       parentRunId: _parentRunId,
       budgetAgent: _budgetAgent,
       auditRecords: _audits,
+      badges: _badges,
       ...row
     } = run;
     return row;
@@ -149,6 +152,9 @@ function fakeDb(agents: FakeAgentRow[], runs: FakeRunRow[], grants: FakeGrantSee
     },
     runBudgetEvent: {
       findMany: async ({ where }: { where: { runId: string } }) => runRows.get(where.runId)?.budgetEvents ?? [],
+    },
+    runBadge: {
+      findMany: async ({ where }: { where: { runId: string } }) => runRows.get(where.runId)?.badges ?? [],
     },
     registryApprovedVersion: {
       count: async ({ where }: { where: { runId: string } }) => runRows.get(where.runId)?.approvedVersions ?? 0,
@@ -236,6 +242,45 @@ describe("run observability tools", () => {
     expect(body.turns).toBe(3);
     expect(body.costUsd).toBe(0.01);
     expect(body.finalText).toBe("the answer");
+    expect(body).not.toHaveProperty("badges");
+    await client.close();
+  });
+
+  it("get_run returns the badges the run's agent set", async () => {
+    const now = new Date();
+    const badges = [
+      { key: "repository", value: "your-org/your-repo" },
+      { key: "jira", value: "PROJ-1" },
+    ];
+    const db = fakeDb(
+      [{ id: "a1", ownerId: "p1" }],
+      [
+        {
+          id: "r1",
+          agentId: "a1",
+          status: "succeeded",
+          trigger: "manual",
+          turns: 1,
+          tokensIn: 1,
+          tokensOut: 1,
+          costUsd: 0,
+          finalText: "ok",
+          error: null,
+          startedAt: now,
+          finishedAt: now,
+          badges,
+        },
+      ],
+    );
+    const mcp = buildMcpServer({ providers: fakeProviders, db, config: { canonicalUri: CANONICAL_URI } });
+    mcp.setFixedContext(fakeCtx(db, "p1", ["agents:read"]));
+    registerRunTools(mcp);
+    const client = await connectClient(mcp);
+
+    const body = parseText((await client.callTool({ name: "get_run", arguments: { runId: "r1" } })) as never) as {
+      badges: unknown;
+    };
+    expect(body.badges).toEqual(badges);
     await client.close();
   });
 

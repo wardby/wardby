@@ -73,6 +73,7 @@ import { REVIEW_STATES, type ReviewState } from "../../core/documents/review-sta
 import { MAX_REVIEWERS, MAX_REVIEW_NOTE_CHARS } from "../../core/documents/limits.js";
 import { LINK_NOTE } from "../../core/documents/link-check.js";
 import type { McpRequestContext } from "../context.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 /** Codes whose status no suffix rule gives. */
 const EXACT_STATUS: Record<string, number> = {
@@ -512,7 +513,7 @@ async function checkedLink(
   }
   if (input.agentId !== undefined) {
     const row = await ctx.db.agent.findUnique({
-      where: { id: input.agentId },
+      where: liveAgentWhere({ id: input.agentId }),
       include: {
         codingProfile: {
           select: { allowWebhookTaskOverride: true, repository: true, repositoryAuthorizedVia: true },
@@ -546,7 +547,10 @@ async function checkedNativeWriter(
   input: { agentId?: string; repository?: string; path?: string; baseRef?: string },
 ): Promise<boolean> {
   if (input.agentId === undefined) return false;
-  const target = await ctx.db.agent.findUnique({ where: { id: input.agentId }, select: { kind: true } });
+  const target = await ctx.db.agent.findUnique({
+    where: liveAgentWhere({ id: input.agentId }),
+    select: { kind: true },
+  });
   if (target?.kind !== "native") return false;
   if (input.repository !== undefined || input.path !== undefined || input.baseRef !== undefined) {
     throw new McpError(400, "document_repo_link_invalid");
@@ -673,7 +677,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       }
       if (input.routerAgentId) {
         const router = await ctx.db.agent.findUnique({
-          where: { id: input.routerAgentId },
+          where: liveAgentWhere({ id: input.routerAgentId }),
           select: { id: true, ownerId: true, router: true },
         });
         if (!router?.router || !(await canExecute(ctx.db, router, ctx.principal.id))) {

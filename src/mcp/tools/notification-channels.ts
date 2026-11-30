@@ -24,6 +24,7 @@ import { PROJECT_KEY } from "../../providers/issue-tracker/types.js";
 import { ChatError, type ChatProviderName } from "../../providers/chat/types.js";
 import { WORKFLOW_EVENT_KINDS, type WorkflowEventKind } from "../../core/workflow-events.js";
 import { textResult } from "./text-result.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 const CHAT_PROVIDERS = ["slack"] as const;
 /** Slack channel id: C… (public) or G… (private), case-insensitive, normalized upper-case. */
@@ -107,7 +108,7 @@ export function registerNotificationChannelTools(mcp: WardbyMcpServer): void {
         projectKey = normalizeProjectKey(args.projectKey as string);
       } else {
         agentId = args.agentId as string;
-        const agent = await ctx.db.agent.findUnique({ where: { id: agentId } });
+        const agent = await ctx.db.agent.findUnique({ where: liveAgentWhere({ id: agentId }) });
         if (!agent) throw new McpError(404, `Agent "${agentId}" not found.`);
       }
       const channelId = normalizeChannelId(args.channel);

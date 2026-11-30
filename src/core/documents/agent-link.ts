@@ -5,6 +5,7 @@ import { codingOverrideAllowed, type CodingOverrideAgent } from "../coding-overr
 import { atLeast, accessFor } from "../grants.js";
 import type { PrismaClient } from "#prisma";
 import { parseStoredDocumentTools } from "./tools-setting.js";
+import { liveAgentWhere } from "../live-agent.js";
 
 /** The longest repository path a document may be linked to. */
 export const MAX_DOCUMENT_PATH_CHARS = 256;
@@ -154,7 +155,7 @@ export async function assertNativeWriter(
   agentId: string,
 ): Promise<void> {
   const agent = await db.agent.findUnique({
-    where: { id: agentId },
+    where: liveAgentWhere({ id: agentId }),
     select: { id: true, ownerId: true, kind: true, documentTools: true },
   });
   const setting = agent?.kind === "native" ? parseStoredDocumentTools(agent.documentTools) : null;

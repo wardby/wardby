@@ -30,6 +30,7 @@ import { dispatchRun } from "./dispatch.js";
 import { PlanRefusedError, type PlanRefusalCode } from "./plans/refusal.js";
 import { atLeast, accessFor } from "./grants.js";
 import { resolveStanding } from "./teams/standing.js";
+import { liveAgentWhere } from "./live-agent.js";
 
 export type WebhookMetadata = Pick<Webhook, "id" | "agentId" | "status" | "ownerId" | "createdAt" | "lastFiredAt">;
 
@@ -132,7 +133,10 @@ export async function resolveWebhookRun(
   if (!secretMatches(presentedSecret, webhook.secretHash)) return { ok: false, reason: "invalid_secret" };
   if (webhook.status !== "enabled") return { ok: false, reason: "disabled" };
 
-  const agent = await db.agent.findUnique({ where: { id: webhook.agentId }, include: { codingProfile: true } });
+  const agent = await db.agent.findUnique({
+    where: liveAgentWhere({ id: webhook.agentId }),
+    include: { codingProfile: true },
+  });
   if (!agent) return { ok: false, reason: "not_found" };
   if (codingTask !== undefined && !taskAllowed(agent.kind, agent.codingProfile)) {
     return { ok: false, reason: "disabled" };

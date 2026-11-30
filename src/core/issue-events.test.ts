@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { IssueEvent, IssueTracker } from "../providers/issue-tracker/types.js";
-import { issueTaskText, routeIssueEvent } from "./issue-events.js";
+import { issueLinkBlocker, issueTaskText, routeIssueEvent } from "./issue-events.js";
 import { MAX_UNTRUSTED_BODY_CHARS, splitTaskOverride } from "./untrusted-content.js";
 import { setWorkflowEventSink, type WorkflowEventInput } from "./workflow-events.js";
 import { PlanRefusedError } from "./plans/refusal.js";
@@ -383,5 +383,15 @@ describe("open PR continuation hint", () => {
           `[… cut at 65,536 of 70,000 characters of this Jira issue's description; the whole text is at ${URL}]`,
       );
     });
+  });
+});
+
+describe("issueLinkBlocker", () => {
+  it("names why a link never starts a run, and null when it can", () => {
+    const owned = { ownerId: "u1", kind: "native" };
+    expect(issueLinkBlocker({ access: "read" }, owned)).toBe("read_access");
+    expect(issueLinkBlocker({ access: "write" }, { ownerId: null, kind: "native" })).toBe("no_owner");
+    expect(issueLinkBlocker({ access: "write" }, { ownerId: "u1", kind: "coding" })).toBe("coding_agent");
+    expect(issueLinkBlocker({ access: "write" }, owned)).toBeNull();
   });
 });

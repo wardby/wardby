@@ -266,6 +266,11 @@ toolchain, limits), a native agent's `allowTaskOverride`, changing its kind, its
 detaching sub-agents, reading or writing its memory and datastore contents,
 and granting capabilities to a tool attachment.
 
+Deleting an agent that has run history keeps its row only as the owner of its
+runs' cost: it disappears from every tool, page, schedule and trigger, its
+links, attachments and grants are removed, and its past spend still counts
+toward its budget group and cost reports.
+
 **What execute hands over.** An execute-grantee runs your agent with your
 tools, secrets, datastores and repository, and every run shares the agent's
 memory. A non-owner supplies no instructions of their own unless you allow it:

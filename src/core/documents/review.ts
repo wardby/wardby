@@ -50,6 +50,7 @@ import {
   type RuleInput,
   type Verdict,
 } from "./review-state.js";
+import { liveAgentWhere } from "../live-agent.js";
 
 export type Cipher = Parameters<typeof loadAgentSecretValues>[1];
 type Tx = Prisma.TransactionClient;
@@ -372,7 +373,10 @@ export async function submitForReview(
       // An agent submits only its own owner's documents: the reviewer grants it makes act on the owner's behalf,
       // so a document someone else owns (one they linked to the agent) is never shared by it.
       if (input.viewer.kind === "agent") {
-        const agent = await tx.agent.findUnique({ where: { id: input.viewer.agentId }, select: { ownerId: true } });
+        const agent = await tx.agent.findUnique({
+          where: liveAgentWhere({ id: input.viewer.agentId }),
+          select: { ownerId: true },
+        });
         if (!agent?.ownerId || agent.ownerId !== doc.ownerId) throw new Error("document_review_forbidden");
       }
       if (!SUBMITTABLE.has(doc.reviewState)) invalid();
@@ -978,7 +982,7 @@ async function routingView(
         },
   );
   const router = routerId
-    ? await db.agent.findUnique({ where: { id: routerId }, select: { id: true, name: true } })
+    ? await db.agent.findUnique({ where: liveAgentWhere({ id: routerId }), select: { id: true, name: true } })
     : null;
   const jobs = await db.reviewJob.findMany({
     where: set ? { OR: [{ documentId }, { setId: set.id }] } : { documentId },
@@ -1009,7 +1013,10 @@ async function routingView(
   const routerIds = [...new Set(jobs.map((j) => j.routerAgentId))];
   const routers = new Map(
     (
-      await db.agent.findMany({ where: { id: { in: routerIds } }, select: { id: true, name: true, ownerId: true } })
+      await db.agent.findMany({
+        where: liveAgentWhere({ id: { in: routerIds } }),
+        select: { id: true, name: true, ownerId: true },
+      })
     ).map((a) => [a.id, a]),
   );
   // Task text: the document's owner, or a person who can execute that job's router.

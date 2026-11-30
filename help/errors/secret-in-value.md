@@ -1,19 +1,30 @@
 ---
 id: errors/secret-in-value
 title: A value was not stored because it contains a secret (secret_in_value)
-summary: A datastore or agent memory write was refused because the value contains the value of a secret attached to the agent; store the secret's name and read it when needed.
+summary: A datastore, agent memory or run badge write was refused because the value contains the value of a secret attached to the agent; store the secret's name and read it when needed.
 audience: operator
-tags: [error, secrets, datastore, memory, secret_in_value, secret_check_unavailable, datastore set, memory set]
+tags:
+  [
+    error,
+    secrets,
+    datastore,
+    memory,
+    secret_in_value,
+    secret_check_unavailable,
+    datastore set,
+    memory set,
+    set_run_badge,
+  ]
 appliesTo: ">=0.7.0"
 ---
 
 # A value was not stored because it contains a secret (secret_in_value)
 
-`secret_in_value` means a write to a datastore or agent memory contained the
+`secret_in_value` means a write to a datastore, agent memory or a run badge contained the
 value of a secret attached to the agent, in the value or in the key. The write
 came from a tool's `datastore.set` (or a shared datastore's `set`), from the
-`memory_set` tool, from the `datastore_set` or `set_agent_memory` MCP tools, or
-from a bundle import. The error names the secret. Nothing was stored.
+`memory_set` or `set_run_badge` tool, from the `datastore_set` or
+`set_agent_memory` MCP tools, or from a bundle import. The error names the secret. Nothing was stored.
 
 Secret values are never stored in datastores or agent memory, because anything
 stored there can be read back by other tools and later runs that were never

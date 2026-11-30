@@ -10,6 +10,7 @@ import type { McpRequestContext } from "../context.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 import { requireTriggerable } from "./trigger.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 /** The most router names a no-match answer lists. */
 const MAX_YOURS = 20;
@@ -19,7 +20,7 @@ const INVALID_ROUTER = "review_router_invalid: router must name a router agent y
 async function runnableRouters(ctx: McpRequestContext) {
   const [rows, accessOf] = await Promise.all([
     ctx.db.agent.findMany({
-      where: { router: true, kind: "native" },
+      where: liveAgentWhere({ router: true, kind: "native" }),
       select: {
         id: true,
         name: true,
@@ -94,7 +95,10 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
       }
 
       const routerId = args.router;
-      const row = await ctx.db.agent.findUnique({ where: { id: routerId }, include: { codingProfile: true } });
+      const row = await ctx.db.agent.findUnique({
+        where: liveAgentWhere({ id: routerId }),
+        include: { codingProfile: true },
+      });
       // Same access answer as trigger_agent (404 below read, 403 below execute); no task override applies.
       const agent = await requireTriggerable(ctx, row, routerId, {});
       if (!agent.router || agent.kind !== "native") throw new McpError(400, INVALID_ROUTER);

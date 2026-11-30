@@ -24,6 +24,7 @@ import {
 import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
+import { LIVE_AGENT, liveAgentWhere } from "../../core/live-agent.js";
 
 type SubAgentDb = Pick<PrismaClient, "agentSubAgent">;
 
@@ -130,8 +131,8 @@ export function registerSubAgentTools(mcp: WardbyMcpServer): void {
       // child's owner can always take its agent back out of someone else's
       // composition.
       const [parent, child] = await Promise.all([
-        ctx.db.agent.findUnique({ where: { id: args.parentAgentId } }),
-        ctx.db.agent.findUnique({ where: { id: args.childAgentId } }),
+        ctx.db.agent.findUnique({ where: liveAgentWhere({ id: args.parentAgentId }) }),
+        ctx.db.agent.findUnique({ where: liveAgentWhere({ id: args.childAgentId }) }),
       ]);
       const parentAccess = parent ? await agentAccess(ctx, parent) : "none";
       const childAccess = child ? await agentAccess(ctx, child) : "none";
@@ -160,11 +161,11 @@ export function registerSubAgentTools(mcp: WardbyMcpServer): void {
       const accessOf = await agentAccessResolver(ctx);
       const [asParent, asChild] = await Promise.all([
         ctx.db.agentSubAgent.findMany({
-          where: { parentAgentId: args.agentId },
+          where: { parentAgentId: args.agentId, child: LIVE_AGENT },
           include: { child: { select: { id: true, name: true, ownerId: true } } },
         }),
         ctx.db.agentSubAgent.findMany({
-          where: { childAgentId: args.agentId },
+          where: { childAgentId: args.agentId, parent: LIVE_AGENT },
           include: { parent: { select: { id: true, name: true, ownerId: true } } },
         }),
       ]);

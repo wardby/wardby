@@ -36,6 +36,7 @@ import { authorize } from "../auth/resource-server.js";
 import { McpError, uniqueFields } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 const PROVIDERS = ["github", "local"] as const;
 const TRIGGERS = ["pull_request", "mention", "push", "review_fix"] as const;
@@ -256,14 +257,14 @@ export function registerRepositoryTools(mcp: WardbyMcpServer): void {
       if (args.adminOverride === true) {
         authorize(ctx, "agents:admin");
         agent = await ctx.db.agent.findUnique({
-          where: { id: args.agentId },
+          where: liveAgentWhere({ id: args.agentId }),
           include: { codingProfile: { select: { repository: true } } },
         });
         if (!agent) throw new McpError(404, `Agent "${args.agentId}" not found.`);
         await requireNotPublicWritable(agent, ctx.db);
       } else {
         const row = await ctx.db.agent.findUnique({
-          where: { id: args.agentId },
+          where: liveAgentWhere({ id: args.agentId }),
           include: { codingProfile: { select: { repository: true } } },
         });
         agent = (await assertAgentAccess(ctx, row, args.agentId, "read")).agent;

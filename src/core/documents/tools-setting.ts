@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { atLeast, accessFor } from "../grants.js";
 import { checkReviewersCanReadAgent, type PlanSettingsDb } from "../plans/settings.js";
+import { liveAgentWhere } from "../live-agent.js";
 
 export const DOCUMENT_TOOL_PREFIX = "doc_";
 const Id = z.string().min(1).max(128);
@@ -48,7 +49,7 @@ export async function checkDocumentToolsSetting(
   const plans = [...new Set(input.plans ?? [])];
   for (const plannerId of plans) {
     const planner = await db.agent.findUnique({
-      where: { id: plannerId },
+      where: liveAgentWhere({ id: plannerId }),
       select: { id: true, ownerId: true, codingProfile: { select: { planDocument: true } } },
     });
     if (!planner?.codingProfile?.planDocument) return invalid("plans");

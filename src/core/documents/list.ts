@@ -3,6 +3,7 @@ import { agentGranteeKey, grantedIds, ownedByWhere, type Acting } from "../grant
 import { agentDocumentAccess } from "./access.js";
 import { parseStoredDocumentTools } from "./tools-setting.js";
 import { isReviewState, type ReviewState } from "./review-state.js";
+import { liveAgentWhere } from "../live-agent.js";
 
 export interface ListedDocument {
   id: string;
@@ -103,7 +104,10 @@ export async function listDocumentsForAgent(
   agentId: string,
   opts: { limit: number; set?: string },
 ): Promise<{ rows: AgentListedDocument[]; truncated: boolean }> {
-  const agent = await db.agent.findUnique({ where: { id: agentId }, select: { kind: true, documentTools: true } });
+  const agent = await db.agent.findUnique({
+    where: liveAgentWhere({ id: agentId }),
+    select: { kind: true, documentTools: true },
+  });
   const setting = agent?.kind === "native" ? parseStoredDocumentTools(agent.documentTools) : null;
   if (!setting) return { rows: [], truncated: false };
   const grants = await db.resourceGrant.findMany({

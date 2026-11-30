@@ -1,4 +1,5 @@
 import type { PrismaClient } from "#prisma";
+import { LIVE_AGENT } from "../core/live-agent.js";
 
 /**
  * `wardby mcp` serves the MCP surface and launches the executor, but the
@@ -13,7 +14,7 @@ import type { PrismaClient } from "#prisma";
 
 /** Same predicate the scheduler uses to find candidates (core/scheduler.ts). */
 export async function countUnattendedSchedules(db: Pick<PrismaClient, "agent">): Promise<number> {
-  return db.agent.count({ where: { scheduleEnabled: true, schedule: { not: null } } });
+  return db.agent.count({ where: { ...LIVE_AGENT, scheduleEnabled: true, schedule: { not: null } } });
 }
 
 /** The warning to log for `count` unattended schedules, or null when there is nothing to warn about. */

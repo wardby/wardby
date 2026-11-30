@@ -37,5 +37,9 @@ describe.skipIf(!process.env.DATABASE_URL)("countUnattendedSchedules (database)"
 
     await db.agent.update({ where: { name: enabled }, data: { scheduleEnabled: false } });
     expect(await countUnattendedSchedules(db)).toBe(baseline);
+
+    // A soft-deleted agent never counts, even with its schedule still on.
+    await db.agent.update({ where: { name: enabled }, data: { scheduleEnabled: true, deletedAt: new Date() } });
+    expect(await countUnattendedSchedules(db)).toBe(baseline);
   });
 });

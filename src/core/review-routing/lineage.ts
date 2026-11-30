@@ -6,6 +6,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { canExecute, type DocumentDb } from "../documents/access.js";
+import { liveAgentWhere } from "../live-agent.js";
 
 const MAX_DEPTH = 32;
 
@@ -28,7 +29,10 @@ async function stillRouter(
   agentId: string | null | undefined,
 ): Promise<{ id: string; ownerId: string | null } | null> {
   if (!agentId) return null;
-  const row = await db.agent.findUnique({ where: { id: agentId }, select: { id: true, ownerId: true, router: true } });
+  const row = await db.agent.findUnique({
+    where: liveAgentWhere({ id: agentId }),
+    select: { id: true, ownerId: true, router: true },
+  });
   return row?.router ? { id: row.id, ownerId: row.ownerId } : null;
 }
 
@@ -65,7 +69,7 @@ export async function resolveRouter(
   }
   if (!target.writerAgentId) return null;
   const writer = await db.agent.findUnique({
-    where: { id: target.writerAgentId },
+    where: liveAgentWhere({ id: target.writerAgentId }),
     select: { reviewRouterId: true, ownerId: true },
   });
   const fallback = await stillRouter(db, writer?.reviewRouterId);

@@ -22,6 +22,7 @@ import type { loadAgentSecretValues } from "../secret-guard.js";
 import { createPlanDocumentSet } from "../documents/sets.js";
 import { planSetChanged } from "./approval.js";
 import { parsePlanLayout, type PlanLayoutDocument } from "./layout.js";
+import { liveAgentWhere } from "../live-agent.js";
 
 export type SecretCipher = Parameters<typeof loadAgentSecretValues>[1];
 
@@ -251,7 +252,7 @@ export async function reviewersWithAccess(
 async function approverHasAccess(db: PrismaClient, agentId: string, principalId: string): Promise<boolean> {
   const [principal, agent] = await Promise.all([
     db.principal.findUnique({ where: { id: principalId }, select: { id: true } }),
-    db.agent.findUnique({ where: { id: agentId }, select: { id: true, ownerId: true } }),
+    db.agent.findUnique({ where: liveAgentWhere({ id: agentId }), select: { id: true, ownerId: true } }),
   ]);
   if (!principal || !agent) return false;
   return atLeast("agent", await accessFor(db, "agent", agent, principalId), "read");

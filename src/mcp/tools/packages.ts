@@ -24,6 +24,7 @@ import { authorizeAny } from "../auth/resource-server.js";
 import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 const packagesLog = logger.child({ module: "mcp-packages" });
 
@@ -81,7 +82,7 @@ export function registerPackageTools(mcp: WardbyMcpServer): void {
       });
       if (!run) throw notFound;
       if (run.triggeredById !== ctx.principal.id) {
-        const agent = await ctx.db.agent.findUnique({ where: { id: run.agentId } });
+        const agent = await ctx.db.agent.findUnique({ where: liveAgentWhere({ id: run.agentId }) });
         if (!agent || (await agentAccess(ctx, agent)) !== "owner") throw notFound;
       }
 
@@ -136,7 +137,10 @@ export function registerPackageTools(mcp: WardbyMcpServer): void {
         async (tx) => {
           const planned: AgentResult[] = [];
           for (const [agentId, ecosystems] of byAgent) {
-            const agent = await tx.agent.findUnique({ where: { id: agentId }, include: { codingProfile: true } });
+            const agent = await tx.agent.findUnique({
+              where: liveAgentWhere({ id: agentId }),
+              include: { codingProfile: true },
+            });
             if (!agent?.codingProfile || agent.kind !== "coding") {
               throw new McpError(400, `Agent "${agentId}" is not a coding agent.`);
             }

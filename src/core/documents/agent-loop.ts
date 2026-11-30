@@ -79,6 +79,7 @@ import { isLocked, type LockedState } from "./review-state.js";
 import { getDocument, publishVersion } from "./service.js";
 import { withHtmlEscapedForms } from "./formats/boards.js";
 import { formatFor, type DocumentFormat } from "./formats/index.js";
+import { liveAgentWhere } from "../live-agent.js";
 
 export { currentDocumentHeading, MAX_SEND_MARKDOWN_CHARS, REPLIES_FENCE } from "./agent-formats.js";
 
@@ -300,7 +301,7 @@ async function sendableLink(db: PrismaClient, documentId: string, viewer: Viewer
   // A revision is the set's planner's run: a document linked to any other agent is not sendable.
   if (plan && doc.agentId !== plan.agentId) throw new Error("document_not_agent_linked");
   const agent = await db.agent.findUnique({
-    where: { id: doc.agentId },
+    where: liveAgentWhere({ id: doc.agentId }),
     select: {
       id: true,
       kind: true,
@@ -351,7 +352,10 @@ async function nativeSendableLink(
   agentId: string,
   senderId: string,
 ): Promise<NativeSendableLink | null> {
-  const agent = await db.agent.findUnique({ where: { id: agentId }, select: { kind: true, documentTools: true } });
+  const agent = await db.agent.findUnique({
+    where: liveAgentWhere({ id: agentId }),
+    select: { kind: true, documentTools: true },
+  });
   if (agent?.kind !== "native") return null;
   if (doc.planSetId || agent.documentTools === null) throw new Error("document_not_agent_linked");
   await assertNativeWriter(db, doc.ownerId, agentId);

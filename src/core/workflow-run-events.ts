@@ -16,6 +16,7 @@ import { planChainHook } from "./plans/chain-hook.js";
 import { blockingRefusals, collectPackageAudit, collectRunOutcome, isBlockedByRefusals } from "./host-status.js";
 import { logger } from "./logger.js";
 import { dedupeKeys, emitWorkflowEvent, RUN_END_STATUSES, shortReason, type RunEndStatus } from "./workflow-events.js";
+import { liveAgentWhere } from "./live-agent.js";
 
 const log = logger.child({ module: "workflow-run-events" });
 const FAILED = new Set(["failed", "budget_exhausted", "cancelled", "lost", "refused"]);
@@ -140,7 +141,8 @@ export async function emitRunFinishedEvents(
   await logRunFinished(db, run.id);
   try {
     const agentName =
-      (await db.agent.findUnique({ where: { id: run.agentId }, select: { name: true } }))?.name ?? run.agentId;
+      (await db.agent.findUnique({ where: liveAgentWhere({ id: run.agentId }), select: { name: true } }))?.name ??
+      run.agentId;
     if (!run.parentRunId) {
       try {
         // Only a succeeded run can be blocked (isBlockedByRefusals), so only it needs its children read.

@@ -65,6 +65,7 @@ import {
   WorkflowArgsSchema,
 } from "../../coding/workflow-args.js";
 import { codingOverrideAllowed, type CodingOverrideAgent } from "../../core/coding-override.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 const DEFAULT_TASK_TTL_MS = 24 * 60 * 60 * 1000;
 export { MAX_WORKFLOW_ARGS_BYTES } from "../../coding/workflow-args.js";
@@ -265,7 +266,10 @@ async function checkContinuePriorRun(
   if (!prior) return refuse("unknown_run");
   if (prior.agentId !== agent.id) {
     // Only a caller who can read the other agent learns that the run exists.
-    const other = await ctx.db.agent.findUnique({ where: { id: prior.agentId }, select: { id: true, ownerId: true } });
+    const other = await ctx.db.agent.findUnique({
+      where: liveAgentWhere({ id: prior.agentId }),
+      select: { id: true, ownerId: true },
+    });
     const readable = other !== null && atLeast("agent", await agentAccess(ctx, other), "read");
     return refuse(readable ? "other_agent_run" : "unknown_run");
   }
@@ -359,7 +363,10 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
       const args = parseTriggerArgs(rawArgs);
       const agent = await requireTriggerable(
         ctx,
-        await ctx.db.agent.findUnique({ where: { id: args.agentId }, include: { codingProfile: true } }),
+        await ctx.db.agent.findUnique({
+          where: liveAgentWhere({ id: args.agentId }),
+          include: { codingProfile: true },
+        }),
         args.agentId,
         args,
       );
@@ -436,7 +443,7 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
       const reviewRouterId = (agent as { reviewRouterId?: string | null }).reviewRouterId ?? null;
       const routerRow = reviewRouterId
         ? await ctx.db.agent.findUnique({
-            where: { id: reviewRouterId },
+            where: liveAgentWhere({ id: reviewRouterId }),
             select: { id: true, name: true, ownerId: true, router: true },
           })
         : null;

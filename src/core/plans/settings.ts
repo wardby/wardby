@@ -2,6 +2,7 @@ import type { PrismaClient } from "#prisma";
 import { codingOverrideAllowed } from "../coding-override.js";
 import { atLeast, accessFor } from "../grants.js";
 import type { PlanDocument, PlanDocumentInput } from "../../coding/profile.js";
+import { liveAgentWhere } from "../live-agent.js";
 
 export type PlanSettingsDb = Pick<PrismaClient, "principal" | "agent" | "resourceGrant">;
 
@@ -45,7 +46,7 @@ export async function checkPlanDocumentSetting(
   }
   if (setting.onApproved === "build") {
     const builder = await db.agent.findUnique({
-      where: { id: setting.builderAgentId! },
+      where: liveAgentWhere({ id: setting.builderAgentId! }),
       include: { codingProfile: { select: { buildFromPlan: true, allowWebhookTaskOverride: true } } },
     });
     if (!builder || builder.kind !== "coding" || !builder.codingProfile?.buildFromPlan) {

@@ -16,6 +16,7 @@ import type { McpRequestContext } from "../context.js";
 import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 
 const IdSchema = z.object({ id: z.string().min(1).max(128) }).strict();
 const CreateSchema = z
@@ -109,7 +110,7 @@ async function resolveMembers(
   const add = (type: SolutionMemberType, key: string, name: string) => out.push({ type, key, name });
 
   const agents = await ctx.db.agent.findMany({
-    where: { id: { in: keys("agent") } },
+    where: liveAgentWhere({ id: { in: keys("agent") } }),
     select: { id: true, name: true, ownerId: true },
   });
   const agentAccess = await agentAccessResolver(ctx);
