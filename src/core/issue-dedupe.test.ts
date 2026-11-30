@@ -107,6 +107,8 @@ function fakeTracker(over: Partial<IssueTracker> = {}): IssueTracker {
     ]),
     linkIssues: vi.fn(async () => undefined),
     addRemoteLink: vi.fn(),
+    getDescription: vi.fn(),
+    setDescription: vi.fn(),
     getProperty: vi.fn(),
     setProperty: vi.fn(),
     createMeta: vi.fn(),

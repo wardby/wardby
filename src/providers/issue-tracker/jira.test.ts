@@ -3,7 +3,7 @@ import { toJiraMarkdown } from "../../core/issue-status.js";
 import { markdownToAdf } from "./adf.js";
 import { JiraClient } from "./jira-client.js";
 import { isStatusComment, JiraIssueTracker } from "./jira.js";
-import { IssueTrackerError } from "./types.js";
+import { isDescriptionEditRefused, IssueTrackerError } from "./types.js";
 
 const SITE = "https://your-site.atlassian.net";
 type Call = {
@@ -559,6 +559,63 @@ describe("JiraIssueTracker", () => {
         tracker.linkIssues({ type: "Blocks", inwardKey: "PROJ-2", outwardKey: "PROJ-1" }),
       ).resolves.toBeUndefined();
     });
+  });
+});
+
+describe("JiraIssueTracker descriptions (the issue documents block)", () => {
+  const adf = { type: "doc", version: 1, content: [{ type: "rule" }] };
+
+  it("reads the raw ADF description with fields=description", async () => {
+    const { tracker, calls } = fake((c) =>
+      c.path === "/rest/api/3/issue/PROJ-1?fields=description" ? json({ fields: { description: adf } }) : undefined,
+    );
+    expect(await tracker.getDescription("PROJ-1")).toEqual(adf);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /rest/api/3/issue/PROJ-1?fields=description"]);
+  });
+
+  it("returns null for an empty description and rejects one that is not ADF", async () => {
+    const empty = fake((c) =>
+      c.path.startsWith("/rest/api/3/issue/") ? json({ fields: { description: null } }) : undefined,
+    );
+    expect(await empty.tracker.getDescription("PROJ-1")).toBeNull();
+    const text = fake((c) =>
+      c.path.startsWith("/rest/api/3/issue/") ? json({ fields: { description: "wiki" } }) : undefined,
+    );
+    await expect(text.tracker.getDescription("PROJ-1")).rejects.toMatchObject({ code: "tracker_invalid_response" });
+  });
+
+  it("writes the description with PUT { fields: { description } }", async () => {
+    const { tracker, calls } = fake((c) =>
+      c.method === "PUT" && c.path === "/rest/api/3/issue/PROJ-1" ? new Response(null, { status: 204 }) : undefined,
+    );
+    await tracker.setDescription("PROJ-1", adf);
+    expect(calls).toMatchObject([
+      { method: "PUT", path: "/rest/api/3/issue/PROJ-1", body: { fields: { description: adf } } },
+    ]);
+  });
+
+  it.each([
+    [400, "tracker_invalid_request"],
+    [403, "tracker_permission_denied"],
+  ])(
+    "a refused edit (HTTP %i) is %s, refused by isDescriptionEditRefused, with no response body in the message",
+    async (status, code) => {
+      const leak = "FIELD-NOT-ON-SCREEN sk-fake-secret-body";
+      const { tracker } = fake((c) =>
+        c.method === "PUT" ? new Response(JSON.stringify({ errors: { description: leak } }), { status }) : undefined,
+      );
+      const err = await tracker.setDescription("PROJ-1", adf).catch((e: unknown) => e);
+      expect(err).toMatchObject({ code });
+      expect(isDescriptionEditRefused(err)).toBe(true);
+      expect(String((err as Error).message)).not.toContain(leak);
+    },
+  );
+
+  it("a server error is not a refusal", async () => {
+    const { tracker } = fake((c) => (c.method === "PUT" ? new Response("{}", { status: 500 }) : undefined));
+    const err = await tracker.setDescription("PROJ-1", adf).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "tracker_api_error" });
+    expect(isDescriptionEditRefused(err)).toBe(false);
   });
 });
 

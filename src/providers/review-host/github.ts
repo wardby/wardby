@@ -13,6 +13,7 @@ import { MAX_CI_CHECKS, summarizeCi } from "./ci.js";
 import { partitionComments } from "./diff-lines.js";
 import { pagePatches, type PatchSource } from "./patch-pages.js";
 import { appMarkerRunId } from "./github-events.js";
+import { replaceGithubSection } from "../../core/work/block-render.js";
 import {
   findingMarker,
   hasFindingMarker,
@@ -87,6 +88,8 @@ const STATUSES_READ = { statuses: "read" } as const;
 /** repo_issue_read: an issue and its comments, nothing else. */
 const ISSUES_READ = { issues: "read" } as const;
 const MAX_ISSUE_COMMENT_CHARS = 4_000;
+/** An issue the App may not read or edit (forbidden, not visible, deleted): the documents block falls back to a comment. */
+const ISSUE_EDIT_REFUSED = [403, 404, 410];
 const MAX_ISSUE_COMMENTS = 30;
 const MARK_READY_MUTATION = `mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } } }`;
 /** readOwnChecks's own name cap: a handful of fixed check names, never agent/user input. */
@@ -401,6 +404,35 @@ export class GitHubReviewHost implements CodeReviewHost {
       if (next === body) return "unchanged";
       await get(`${base}/pulls/${prNumber}`, { method: "PATCH", body: JSON.stringify({ body: next }) }, [200]);
       return "updated";
+    });
+  }
+
+  /**
+   * The issue documents block (work index spec §3): one read and one write, the body edited only between the
+   * markers (replaceGithubSection). The body read here is never logged or returned.
+   */
+  async replaceIssueSection(
+    repository: string,
+    number: number,
+    input: { block: string; wroteBefore: boolean },
+  ): Promise<"updated" | "unchanged" | "removed" | "refused"> {
+    const path = `${repoPath(repository)}/issues/${number}`;
+    return this.withToken(repository, COMMENT_WRITE, async (get) => {
+      const read = await get(path, {}, [200, ...ISSUE_EDIT_REFUSED]);
+      if (read.status !== 200) return "refused";
+      const issue = record(await read.json());
+      const body = typeof issue.body === "string" ? issue.body : "";
+      const result = replaceGithubSection(body, escapeHtmlComments(input.block), input.wroteBefore);
+      if ("refused" in result) return "refused";
+      if ("removed" in result) return "removed";
+      if ("unchanged" in result) return "unchanged";
+      if (result.body.length > MAX_PULL_REQUEST_BODY_CHARS) return "refused";
+      const write = await get(path, { method: "PATCH", body: JSON.stringify({ body: result.body }) }, [
+        200,
+        ...ISSUE_EDIT_REFUSED,
+        422,
+      ]);
+      return write.status === 200 ? "updated" : "refused";
     });
   }
 

@@ -3,6 +3,8 @@
  * first implementation (./jira.ts). The control plane holds the credential;
  * no method takes a token. See docs/private/2026-09-30-jira-issue-tracker-design.md.
  */
+import type { AdfNode } from "./adf.js";
+
 export type IssueTrackerProvider = "jira";
 export const ISSUE_TRACKER_PROVIDERS: readonly IssueTrackerProvider[] = ["jira"];
 /** The product name shown to people (e.g. in a pull request's "Resolves Jira issue …" line). */
@@ -183,6 +185,17 @@ export interface IssueTracker {
     key: string,
     input: { globalId: string; url: string; title: string; status?: { resolved: boolean } },
   ): Promise<void>;
+  /**
+   * The issue's description as raw ADF (GET ?fields=description), or null when it is empty. Not shown to a model:
+   * only for rewriting wardby's own tail (the issue documents block). Throws IssueTrackerError.
+   */
+  getDescription(key: string, opts?: TrackerCallOptions): Promise<AdfNode | null>;
+  /**
+   * Replaces the issue's description (PUT { fields: { description } }). A refused edit (no permission, the issue not
+   * editable, the description not on the edit screen) throws tracker_permission_denied (401/403) or
+   * tracker_invalid_request (400); see isDescriptionEditRefused.
+   */
+  setDescription(key: string, adf: AdfNode): Promise<void>;
   /** The property's JSON value, or null when it does not exist. */
   getProperty(key: string, property: string): Promise<unknown>;
   setProperty(key: string, property: string, value: unknown): Promise<void>;
@@ -215,6 +228,17 @@ export class IssueTrackerError extends Error {
     super(message);
     this.name = "IssueTrackerError";
   }
+}
+
+/**
+ * Whether a setDescription failure means the tracker refused the edit (permission, not editable, the field not on the
+ * edit screen) rather than failing: the issue documents block then falls back to a comment.
+ */
+export function isDescriptionEditRefused(err: unknown): boolean {
+  return (
+    err instanceof IssueTrackerError &&
+    (err.code === "tracker_permission_denied" || err.code === "tracker_invalid_request")
+  );
 }
 
 export type IssueTrackerRegistry = Partial<Record<IssueTrackerProvider, IssueTracker>>;

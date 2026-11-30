@@ -4,6 +4,7 @@ import { RELATED_SECTION_END, RELATED_SECTION_START, type GitHubAppClient } from
 import { GitHubReviewHost, MAX_REVIEW_DESCRIPTION_PROPOSAL_BYTES } from "./github.js";
 import { APP_ID, BY_APP, fakeGitHub, json, OLD_SHA, PATCH, PR, REPO, SHA } from "./github.test-support.js";
 import { reviewMarker } from "./review-format.js";
+import { GITHUB_END, GITHUB_START } from "../../core/work/block-render.js";
 import { descriptionAppliedComment, descriptionFallbackComment } from "../vcs/pr-description.js";
 
 const BASE = "/repos/chfields/knock-knock-jokes";
@@ -1628,5 +1629,73 @@ describe("GitHubReviewHost.readPullRequest descriptionProposal", () => {
     expect((await view).descriptionProposal).toBeUndefined();
     // Only the lastReviewedSha read touches the comments.
     expect(calls.filter((call) => call.path.includes("/issues/7/comments"))).toHaveLength(1);
+  });
+});
+
+describe("GitHubReviewHost.replaceIssueSection", () => {
+  const block = "### Wardby documents\n\n- Plan — Draft";
+  const section = (b: string) => `---\n${GITHUB_START}\n${b}\n${GITHUB_END}`;
+  const host = (body: string | null, patchStatus = 200, getStatus = 200) => {
+    const fake = fakeGitHub(({ method, path }) => {
+      if (method === "GET" && path === `${BASE}/issues/12`) return json({ number: 12, body }, getStatus);
+      if (method === "PATCH" && path === `${BASE}/issues/12`) return json({}, patchStatus);
+      return undefined;
+    });
+    return { ...fake, host: new GitHubReviewHost(fake.client) };
+  };
+
+  it("appends the block with an issues-write token, keeping the body before it", async () => {
+    const { host: h, calls, grants } = host("Story text\r\n");
+    await expect(h.replaceIssueSection(REPO, 12, { block, wroteBefore: false })).resolves.toBe("updated");
+    expect(grants).toEqual([{ issues: "write", pull_requests: "write" }]);
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ body: `Story text\n\n${section(block)}` });
+  });
+
+  it("replaces only between the markers", async () => {
+    const before = "Intro\r\n\r\n";
+    const after = "\r\nA person's note";
+    const { host: h, calls } = host(`${before}${GITHUB_START}\nold\n${GITHUB_END}${after}`);
+    await expect(h.replaceIssueSection(REPO, 12, { block, wroteBefore: true })).resolves.toBe("updated");
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+      body: `${before}${GITHUB_START}\n${block}\n${GITHUB_END}${after}`,
+    });
+  });
+
+  it("makes no write when the block is already current", async () => {
+    const { host: h, calls } = host(`Story\n\n${section(block)}`);
+    await expect(h.replaceIssueSection(REPO, 12, { block, wroteBefore: true })).resolves.toBe("unchanged");
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+  });
+
+  it("reports removal, without a write, when wardby wrote before and the markers are gone", async () => {
+    const { host: h, calls } = host("Story only");
+    await expect(h.replaceIssueSection(REPO, 12, { block, wroteBefore: true })).resolves.toBe("removed");
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+  });
+
+  it.each([
+    ["malformed markers", `x\n${GITHUB_START}\nold`, 200, 200],
+    ["too long", "x".repeat(65_536), 200, 200],
+    ["not visible to the App (404)", "x", 200, 404],
+    ["forbidden to read (403)", "x", 200, 403],
+    ["gone (410)", "x", 200, 410],
+  ])("refuses an issue that is %s, without a write", async (_label, body, patchStatus, getStatus) => {
+    const { host: h, calls } = host(body, patchStatus, getStatus);
+    await expect(h.replaceIssueSection(REPO, 12, { block, wroteBefore: false })).resolves.toBe("refused");
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+  });
+
+  it.each([403, 404, 410, 422])("refuses when GitHub rejects the edit (%i)", async (status) => {
+    const { host: h } = host("Story", status);
+    await expect(h.replaceIssueSection(REPO, 12, { block, wroteBefore: false })).resolves.toBe("refused");
+  });
+
+  it("escapes a wardby marker opener smuggled into the block", async () => {
+    const { host: h, calls } = host(null);
+    await expect(
+      h.replaceIssueSection(REPO, 12, { block: "a <!-- wardby:run_9 --> b", wroteBefore: false }),
+    ).resolves.toBe("updated");
+    const written = (calls.find((c) => c.method === "PATCH")?.body as { body: string }).body;
+    expect(written).toBe(section("a &lt;!-- wardby:run_9 --> b"));
   });
 });

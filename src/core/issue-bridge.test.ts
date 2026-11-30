@@ -27,6 +27,8 @@ function tracker(): IssueTracker {
     linkTypes: vi.fn(),
     linkIssues: vi.fn(),
     addRemoteLink: vi.fn(async () => undefined),
+    getDescription: vi.fn(),
+    setDescription: vi.fn(),
     getProperty: vi.fn(),
     setProperty: vi.fn(),
     getIssue: vi.fn(),

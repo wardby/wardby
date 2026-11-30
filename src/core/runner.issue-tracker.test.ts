@@ -67,6 +67,8 @@ function fakeTracker(): IssueTracker {
     linkTypes: vi.fn(),
     linkIssues: vi.fn(),
     addRemoteLink: vi.fn(),
+    getDescription: vi.fn(),
+    setDescription: vi.fn(),
     getProperty: vi.fn(),
     setProperty: vi.fn(),
     getIssue: vi.fn(),
