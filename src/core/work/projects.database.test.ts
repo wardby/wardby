@@ -203,6 +203,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     await linkSet(epic, stories);
     await linkDoc(child, story);
     await db.workItem.update({ where: { id: child }, data: { url: "https://jira.example.invalid/browse/X" } });
+    // The story was written by another agent than the set's: the lone row names that agent, id and name alike.
+    await db.document.update({ where: { id: story }, data: { agentId: router } });
 
     const view = await getProject(db, owner, { issue: { provider: "jira", key: key(21) } });
     expect(view).toMatchObject({
@@ -214,6 +216,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     });
     expect(view?.sets.map((r) => [r.id, r.kind, r.title])).toEqual([[story, "document", "Story: doc-only"]]);
     expect(view?.sets[0].issue).toMatchObject({ workItemId: child, key: key(21) });
+    expect(view?.sets[0]).toMatchObject({ agentId: router, agentName: router });
     expect(view?.sets[0].documents.map((d) => d.pagePath)).toEqual([`/d/${story}`]);
     expect(JSON.stringify(view)).not.toContain(other);
     expect(view?.strip.stages.map((st) => [st.label, st.mark, st.here])).toEqual([

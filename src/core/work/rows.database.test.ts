@@ -259,14 +259,56 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
         repository: "acme/unseen",
       });
       await grant(seen.id, filterer, "read");
+      // A set of the writer's holding a readable document by a helper agent, in its own repository: the filters
+      // offer everything the match uses (every readable member's agent and repository), not only the row's owner.
+      const helper = `wr-helper-${s}`;
+      await db.agent.create({
+        data: { id: helper, name: helper, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId },
+      });
+      const mixed = await newSet("Mixed set");
+      const byHelper = await createDocument(db, cipher, {
+        ownerId,
+        title: "By helper",
+        markdown: "# By helper\n",
+        agentId: helper,
+        setId: mixed,
+        repository: "acme/helper",
+      });
+      // A member of the same set the filterer cannot read: its agent and repository stay out.
+      await createDocument(db, cipher, {
+        ownerId,
+        title: "Hidden member",
+        markdown: "# Hidden member\n",
+        agentId: hidden,
+        setId: mixed,
+        repository: "acme/unseen",
+      });
+      await grant(byHelper.id, filterer, "read");
       const res = await list(filterer, { tab: "active" });
-      expect(res.filters).toEqual({ agents: [{ id: writer, name: writer }], repositories: ["acme/seen"] });
-      expect(res.rows.map((r) => [r.agentId, r.repository])).toEqual([[writer, "acme/seen"]]);
+      expect(res.filters).toEqual({
+        agents: [
+          { id: helper, name: helper },
+          { id: writer, name: writer },
+        ].sort((a, b) => a.name.localeCompare(b.name)),
+        repositories: ["acme/helper", "acme/seen"],
+      });
+      expect(res.rows.map((r) => [r.title, r.agentId, r.repository]).sort()).toEqual([
+        ["Mixed set", writer, "acme/helper"],
+        ["Seen", writer, "acme/seen"],
+      ]);
       expect(JSON.stringify(res)).not.toContain(hidden);
+      expect(JSON.stringify(res)).not.toContain("acme/unseen");
+      // Every offered choice matches: the helper agent finds the set it wrote a document in.
+      const byHelperAgent = await list(filterer, { tab: "active", agentId: helper });
+      expect(byHelperAgent.rows.map((r) => r.id)).toEqual([mixed]);
+      const byHelperRepo = await list(filterer, { tab: "active", repository: "acme/helper" });
+      expect(byHelperRepo.rows.map((r) => r.id)).toEqual([mixed]);
       // Filtering narrows the rows, never the choices.
       const none = await list(filterer, { tab: "active", repository: "acme/other" });
       expect(none.rows).toEqual([]);
-      expect(none.filters.repositories).toEqual(["acme/seen"]);
+      expect(none.filters.repositories).toEqual(["acme/helper", "acme/seen"]);
+      await db.document.deleteMany({ where: { agentId: helper } });
+      await db.agent.deleteMany({ where: { id: helper } });
     } finally {
       await db.document.deleteMany({ where: { agentId: hidden } });
       await db.agent.deleteMany({ where: { id: hidden } });

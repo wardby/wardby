@@ -25,13 +25,16 @@ export interface WorkFilters {
   repositories: string[];
 }
 
-/** The owning agents and repositories of these rows, sorted by name. */
-export function filtersOf(rows: readonly WorkRow[]): WorkFilters {
+/**
+ * Every agent and repository the filters match on (rows.ts listWork: a row's `agentIds` and `repositories`, all of
+ * its readable members), from these rows only, sorted by name.
+ */
+export function filtersOf(rows: readonly Pick<LoadedRow, "agents" | "repositories">[]): WorkFilters {
   const agents = new Map<string, string>();
   const repositories = new Set<string>();
   for (const r of rows) {
-    if (r.agentId && r.agentName) agents.set(r.agentId, r.agentName);
-    if (r.repository) repositories.add(r.repository);
+    for (const a of r.agents) agents.set(a.id, a.name);
+    for (const repo of r.repositories) repositories.add(repo);
   }
   return {
     agents: [...agents]
@@ -125,7 +128,7 @@ export async function listWork(
     projects: await countOpenProjects(db, loaded.rows),
     approved: approved.length,
   };
-  const filters = filtersOf(loaded.rows.map((l) => l.row));
+  const filters = filtersOf(loaded.rows);
   if (opts.tab === "waiting") return { rows: waiting, next: null, counts, filters };
   if (opts.tab === "active") return { rows: active, quiet, next: null, counts, filters };
   const { page, next } = pageByTime(

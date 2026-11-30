@@ -93,6 +93,8 @@ export interface LoadedRow {
   /** Its first readable document's creation: work order on the issue view. */
   firstDocCreatedAt: Date;
   agentIds: string[];
+  /** The agents of `agentIds` with their names (the set's agent, and each readable document's own). */
+  agents: { id: string; name: string }[];
   repositories: string[];
 }
 
@@ -427,6 +429,15 @@ export async function loadWork(
       agentIds: [
         ...new Set([...(set ? [set.agent.id] : []), ...members.flatMap((d) => (d.agentId ? [d.agentId] : []))]),
       ],
+      agents: [
+        ...new Map([
+          ...(set ? [[set.agent.id, set.agent.name] as const] : []),
+          ...members.flatMap((d) => {
+            const name = d.agentId ? agentNameOf.get(d.id) : null;
+            return d.agentId && name ? [[d.agentId, name] as const] : [];
+          }),
+        ]),
+      ].map(([id, name]) => ({ id, name })),
       repositories: [
         ...new Set([
           ...(set?.planSet ? [set.planSet.repository] : []),

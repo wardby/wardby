@@ -439,8 +439,9 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
       title: issue.title,
       url: issue.url ?? null,
     },
+    // The document's own agent when it has one (id and name of the same agent), else the row's.
     agentId: d.agentId ?? r.row.agentId,
-    agentName: r.row.agentName,
+    agentName: d.agentId ? (r.agents.find((a) => a.id === d.agentId)?.name ?? null) : r.row.agentName,
     repository: d.repository ?? r.row.repository,
     state,
     waitingOn,

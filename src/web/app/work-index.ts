@@ -61,6 +61,9 @@ const narrowed = (q: WorkQuery) => !!(q.q || q.agent || q.repo);
 
 type MoreKind = "approved" | "projects" | "done";
 
+/** A list request's outcome, applied only while its load is current. */
+type ListResult = { list: WorkListView } | { redirect: string } | { error: string };
+
 /** A fold (Gone quiet, Done): its toggle stays in place; only its body is redrawn. */
 interface Fold {
   el: HTMLElement;
@@ -238,15 +241,20 @@ export class WorkIndex {
     if (tab === null) {
       if (!this.counts || !this.list) {
         const gen = ++this.gen;
-        const waiting = await this.fetchList("waiting");
-        if (!waiting || gen !== this.gen) return;
+        const res = await this.fetchList("waiting");
+        if (gen !== this.gen) return;
+        const waiting = this.applyList(res);
+        if (!waiting) return;
         this.list = waiting;
         this.listTab = "waiting";
       }
       tab = (this.counts?.waiting ?? 0) > 0 ? "waiting" : "active";
     }
+    const switched = tab !== this.tab;
     this.tab = tab;
-    if (!this.hasData(tab)) {
+    // A tab never seen shows Loading…; a tab seen before shows what it had while it refetches (another tab's data
+    // is not kept live: only the visible tab follows live changes).
+    if (!this.hasData(tab) || switched) {
       this.redraw();
       await this.load();
     }
@@ -264,22 +272,33 @@ export class WorkIndex {
     return this.list !== null && this.listTab === tab;
   }
 
-  /** One list request; errors become the panel's message (web_session_required has already sent the page to sign in). */
-  private async fetchList(tab: "waiting" | "active" | "approved", cursor?: string): Promise<WorkListView | null> {
+  /**
+   * One list request, with no side effects: the caller checks its generation first and only then applies the
+   * result (applyList). web_session_required has already sent the page to sign in (WorkApi).
+   */
+  private async fetchList(tab: "waiting" | "active" | "approved", cursor?: string): Promise<ListResult> {
     try {
       const r = await this.api.list(tab, { ...this.query, ...(cursor ? { cursor } : {}) });
-      if ("redirect" in r) {
-        this.nav.go(r.redirect);
-        return null;
-      }
-      this.counts = r.counts;
-      this.filters = r.filters;
-      this.error = null;
-      return r;
+      return "redirect" in r ? { redirect: r.redirect } : { list: r };
     } catch (err) {
-      this.error = workErrorMessage(err);
+      return { error: workErrorMessage(err) };
+    }
+  }
+
+  /** A current result's effects: counts, filter choices and the error line; a bare-key search opens its issue. */
+  private applyList(res: ListResult): WorkListView | null {
+    if ("redirect" in res) {
+      this.nav.go(res.redirect);
       return null;
     }
+    if ("error" in res) {
+      this.error = res.error;
+      return null;
+    }
+    this.counts = res.list.counts;
+    this.filters = res.list.filters;
+    this.error = null;
+    return res.list;
   }
 
   /** Loads the visible tab; false when a newer load started meanwhile (its result is dropped). */
@@ -289,8 +308,9 @@ export class WorkIndex {
     const tab = this.tab;
     const recent = this.api.recent().catch(() => null);
     if (tab === "waiting" || tab === "active") {
-      const r = await this.fetchList(tab);
+      const res = await this.fetchList(tab);
       if (!current()) return false;
+      const r = this.applyList(res);
       if (r) {
         this.list = r;
         this.listTab = tab;
@@ -302,8 +322,9 @@ export class WorkIndex {
       let next: string | null = null;
       let failed = false;
       do {
-        const r: WorkListView | null = await this.fetchList("approved", next ?? undefined);
+        const res = await this.fetchList("approved", next ?? undefined);
         if (!current()) return false;
+        const r = this.applyList(res);
         if (!r) {
           failed = true;
           break;
@@ -356,8 +377,9 @@ export class WorkIndex {
     this.moreLoading = true;
     try {
       if (kind === "approved") {
-        const r = await this.fetchList("approved", cursor);
-        if (r && gen === this.gen) this.approved = { rows: [...(this.approved?.rows ?? []), ...r.rows], next: r.next };
+        const res = await this.fetchList("approved", cursor);
+        const r = gen === this.gen ? this.applyList(res) : null;
+        if (r) this.approved = { rows: [...(this.approved?.rows ?? []), ...r.rows], next: r.next };
       } else {
         const r = await this.api.projects(kind === "done", cursor);
         if (gen === this.gen) {

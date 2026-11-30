@@ -469,4 +469,31 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect.poll(() => new URL(p.url()).pathname, { timeout: 10_000 }).toBe("/web/login");
     await p.context().close();
   }, 90_000);
+
+  it("switching back to a tab (by click or Back) refetches it: changes made while away show", async () => {
+    const me = await person("Tab Returner");
+    const a = await agent(me.principalId);
+    await doc(me.principalId, "First active");
+    const p = await open(me.cookie, "/d/?tab=active");
+    expect(await rowTitles(p)).toEqual(["First active"]);
+    await p.getByRole("tab", { name: /^Approved/ }).click();
+    await p.locator(".work-panel .empty").waitFor();
+    await doc(me.principalId, "Made while away");
+    await p.getByRole("tab", { name: /^Active/ }).click();
+    await expect.poll(async () => (await rowTitles(p)).sort()).toEqual(["First active", "Made while away"]);
+
+    // Projects: a project added while on another tab shows on return through Back.
+    await p.getByRole("tab", { name: /^Projects/ }).click();
+    await p.locator(".work-panel .empty").waitFor();
+    await p.getByRole("tab", { name: /^Approved/ }).click();
+    await expect.poll(() => selectedTab(p)).toMatch(/^Approved/);
+    const item = await issue(40, "Added while away");
+    const s = await set(me.principalId, a.id, "Away set");
+    await doc(me.principalId, "Away doc", { agentId: a.id, setId: s });
+    await server.db.workIssueLink.create({ data: { workItemId: item.id, setId: s, source: "person" } });
+    await p.goBack();
+    await expect.poll(() => selectedTab(p)).toMatch(/^Projects/);
+    await expect.poll(() => p.locator(".work-panel .p-name").allTextContents()).toEqual(["Added while away"]);
+    await p.context().close();
+  }, 90_000);
 });
