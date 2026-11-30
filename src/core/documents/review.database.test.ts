@@ -726,16 +726,16 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     });
     try {
       const view = await getReviewView(db, id, as(owner), cipher);
-      expect(view.routing.jobs[0].started).toEqual([
+      expect(view.routing!.jobs[0].started).toEqual([
         { agentName: "Secret child", task: "Use [REDACTED] and [REDACTED] to deploy" },
       ]);
       // Fail closed: no cipher, or a cipher that cannot read the values, shows no task text.
-      expect((await getReviewView(db, id, as(owner))).routing.jobs[0].started).toEqual([
+      expect((await getReviewView(db, id, as(owner))).routing!.jobs[0].started).toEqual([
         { agentName: "Secret child", task: null },
       ]);
       const broken = { ...cipher, decrypt: async () => Promise.reject(new Error("no key")) };
       const failed = await getReviewView(db, id, as(owner), broken);
-      expect(failed.routing.jobs[0].started).toEqual([{ agentName: "Secret child", task: null }]);
+      expect(failed.routing!.jobs[0].started).toEqual([{ agentName: "Secret child", task: null }]);
       expect(JSON.stringify([view, failed])).not.toContain(ROUTER_SECRET);
     } finally {
       await db.reviewJob.deleteMany({ where: { documentId: id } });
@@ -785,7 +785,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       };
       await jobWith(60, t0);
       await jobWith(2, t0 + 600_000);
-      const jobs = (await getReviewView(db, id, as(owner), cipher)).routing.jobs;
+      const jobs = (await getReviewView(db, id, as(owner), cipher)).routing!.jobs;
       expect(jobs.map((j) => j.started.length)).toEqual([2, 10]);
       expect(jobs[0].started.map((c) => c.task)).toEqual(["task 1", "task 0"]);
       expect(jobs[1].started[0].task).toBe("task 59");
@@ -858,18 +858,27 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
         },
       });
       const view = await getReviewView(db, id, as(ann));
-      expect(view.routing.router).toEqual({ id: routerId, name: "Release router" });
-      expect(view.routing.jobs).toHaveLength(2);
-      const started = view.routing.jobs.find((j) => j.outcome === "started")!;
+      expect(view.routing!.router).toEqual({ id: routerId, name: "Release router" });
+      expect(view.routing!.jobs).toHaveLength(2);
+      const started = view.routing!.jobs.find((j) => j.outcome === "started")!;
       expect(started.eventId).toBe(event.id);
       // A read-only viewer sees the names and the outcome, not the task; the owner sees the task's first line.
       expect(started.started).toEqual([{ agentName: "Builder bee", task: null }]);
       expect(started.routerName).toBe("Release router");
-      const ownerJob = (await getReviewView(db, id, as(owner), cipher)).routing.jobs.find(
+      const ownerJob = (await getReviewView(db, id, as(owner), cipher)).routing!.jobs.find(
         (j) => j.outcome === "started",
       )!;
       expect(ownerJob.started).toEqual([{ agentName: "Builder bee", task: "Build it now" }]);
-      expect(view.routing.jobs.find((j) => j.outcome === "review_route_limit")!.started).toEqual([]);
+      expect(view.routing!.jobs.find((j) => j.outcome === "review_route_limit")!.started).toEqual([]);
+      // A share-link guest, named or anonymous, is outside the instance: no router or agent names at all.
+      const link = await createShareLink(db, { documentId: id, viewer: as(owner), permission: "comment" });
+      const { guestId } = await registerGuest(db, { shareLinkId: link.id, name: "Gail" });
+      for (const guest of [
+        { kind: "guest" as const, guestId, shareLinkId: link.id, permission: "comment" as const },
+        { kind: "guest" as const, guestId: "", shareLinkId: link.id, permission: "comment" as const },
+      ]) {
+        expect((await getReviewView(db, id, guest, cipher)).routing).toBeNull();
+      }
       // Someone who can execute the router (not the document's owner) sees the task line too.
       await db.resourceGrant.create({
         data: {
@@ -881,11 +890,11 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
           level: "execute",
         },
       });
-      const annJob = (await getReviewView(db, id, as(ann), cipher)).routing.jobs.find((j) => j.outcome === "started")!;
+      const annJob = (await getReviewView(db, id, as(ann), cipher)).routing!.jobs.find((j) => j.outcome === "started")!;
       expect(annJob.started).toEqual([{ agentName: "Builder bee", task: "Build it now" }]);
       // A router turned off is no longer what would happen now; its jobs stay listed.
       await db.agent.update({ where: { id: routerId }, data: { router: false } });
-      expect((await getReviewView(db, id, as(owner))).routing.router).toBeNull();
+      expect((await getReviewView(db, id, as(owner))).routing!.router).toBeNull();
       await expect(getReviewView(db, id, as(outsider))).rejects.toThrow("document_not_found");
     } finally {
       await db.reviewJob.deleteMany({ where: { documentId: id } });

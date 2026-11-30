@@ -128,6 +128,7 @@ export interface ReviewPayload {
   finalApprover: { name: string; me: boolean; ref?: string } | null;
   forced: { byName: string; versionNumber: number; notes: string[] } | null;
   events: ReviewEventPayload[];
+  /** Null for a share-link guest: no Routing section. */
   routing: {
     router: { id: string; name: string } | null;
     jobs: {
@@ -137,7 +138,7 @@ export interface ReviewPayload {
       routerName: string;
       started: { agentName: string; task: string | null }[];
     }[];
-  };
+  } | null;
   can: {
     submit: boolean;
     review: boolean;

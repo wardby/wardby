@@ -368,16 +368,18 @@ export function reviewJson(view: ReviewView) {
       note: e.note,
       createdAt: e.createdAt.toISOString(),
     })),
-    routing: {
-      router: view.routing.router,
-      jobs: view.routing.jobs.map((j) => ({
-        at: j.at.toISOString(),
-        eventId: j.eventId,
-        outcome: j.outcome,
-        routerName: j.routerName,
-        started: j.started.map((c) => ({ agentName: c.agentName, task: c.task })),
-      })),
-    },
+    routing: view.routing
+      ? {
+          router: view.routing.router,
+          jobs: view.routing.jobs.map((j) => ({
+            at: j.at.toISOString(),
+            eventId: j.eventId,
+            outcome: j.outcome,
+            routerName: j.routerName,
+            started: j.started.map((c) => ({ agentName: c.agentName, task: c.task })),
+          })),
+        }
+      : null,
     can: view.can,
   };
 }

@@ -57,12 +57,44 @@ export async function reserveRouterSlot(
 }
 
 /**
+ * Settles reservations left "starting" past STARTING_TTL_MS (a crash between reserving and recording the outcome),
+ * so no action is silently never routed. A router start records its run on the job in the run's own transaction
+ * (start.ts), so one with a run did start: "started". One without never started: "route_failed", with the jobs
+ * combined into it. Its task was never stored, so it is not retried; the Routing section shows the failure.
+ */
+export async function settleStaleStartingJobs(db: QueueDb): Promise<number> {
+  const cutoff = new Date(Date.now() - STARTING_TTL_MS);
+  const stale = await db.reviewJob.findMany({
+    where: { outcome: "starting", updatedAt: { lt: cutoff } },
+    select: { id: true, routerRunId: true },
+    take: 500,
+  });
+  for (const job of stale) {
+    if (job.routerRunId) {
+      await db.reviewJob.updateMany({ where: { id: job.id, outcome: "starting" }, data: { outcome: "started" } });
+      continue;
+    }
+    await db.$transaction([
+      db.reviewJob.updateMany({ where: { id: job.id, outcome: "starting" }, data: { outcome: "route_failed" } }),
+      db.reviewJob.updateMany({
+        where: { combinedIntoId: job.id, outcome: "combined" },
+        data: { outcome: "route_failed" },
+      }),
+    ]);
+    log.warn({ jobId: job.id }, "a review router start never finished; its action is recorded route_failed");
+  }
+  return stale.length;
+}
+
+/**
  * Starts one router run for each piece of work with queued actions and no router run starting or running (the
- * scheduler leader's tick). Returns the number of router runs started. Never throws.
+ * scheduler leader's tick), after settling stale reservations. Returns the number of router runs started. Never
+ * throws.
  */
 export async function drainQueuedReviewJobs(db: QueueDb, startRouter: StartRouter): Promise<number> {
   let started = 0;
   try {
+    await settleStaleStartingJobs(db);
     const queued = await db.reviewJob.findMany({
       where: { outcome: "queued" },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],

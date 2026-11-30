@@ -491,6 +491,48 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(await db.reviewJob.count({ where: { setId, outcome: "queued" } })).toBe(1);
   });
 
+  it("a reservation left starting past its TTL is settled: started if its run exists, route_failed if not", async () => {
+    install();
+    const id = await doc();
+    const event = () =>
+      db.documentReviewEvent.create({
+        data: { documentId: id, kind: "approved", fromState: "in_review", toState: "approved", versionNumber: 1 },
+      });
+    const run = await db.run.create({ data: { agentId: router } });
+    const ran = await db.reviewJob.create({
+      data: {
+        reviewEventId: (await event()).id,
+        documentId: id,
+        routerAgentId: router,
+        routerRunId: run.id,
+        outcome: "starting",
+      },
+    });
+    const lost = await db.reviewJob.create({
+      data: { reviewEventId: (await event()).id, documentId: id, routerAgentId: router, outcome: "starting" },
+    });
+    const rider = await db.reviewJob.create({
+      data: {
+        reviewEventId: (await event()).id,
+        documentId: id,
+        routerAgentId: router,
+        outcome: "combined",
+        combinedIntoId: lost.id,
+      },
+    });
+    const fresh = await db.reviewJob.create({
+      data: { reviewEventId: (await event()).id, documentId: id, routerAgentId: router, outcome: "starting" },
+    });
+    await db.$executeRaw`UPDATE "ReviewJob" SET "updatedAt" = now() - interval '10 minutes' WHERE "id" IN (${ran.id}, ${lost.id})`;
+    await drainQueuedRouting(db);
+    const outcome = async (jobId: string) => (await db.reviewJob.findUniqueOrThrow({ where: { id: jobId } })).outcome;
+    expect(await outcome(ran.id)).toBe("started");
+    expect(await outcome(lost.id)).toBe("route_failed");
+    expect(await outcome(rider.id)).toBe("route_failed");
+    // A reservation inside its TTL is still starting.
+    expect(await outcome(fresh.id)).toBe("starting");
+  });
+
   it("an agent's own action under a router run continues that job (rootJobId)", async () => {
     install();
     const first = await doc();

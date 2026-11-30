@@ -26,4 +26,13 @@ describe("emptiedBoardProblems", () => {
     ).toEqual([]);
     expect(boardHasContent(board("text only"))).toBe(true);
   });
+
+  it("reads whitespace and comments as empty, as an HTML parser does, and anything after them as content", () => {
+    expect(boardHasContent(board(" \n<!-- a --> <!--b-->\t"))).toBe(false);
+    // An unclosed comment runs to the end of the body.
+    expect(boardHasContent(board("<!-- unchanged"))).toBe(false);
+    expect(boardHasContent(board("<!-- a --><p>x</p>"))).toBe(true);
+    expect(boardHasContent(board("<!-- a -->x<!-- b -->"))).toBe(true);
+    expect(boardHasContent("<p>no body tag</p>")).toBe(false);
+  });
 });

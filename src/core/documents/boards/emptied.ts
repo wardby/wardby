@@ -6,10 +6,25 @@
  */
 const BODY = /<body\b[^>]*>([\s\S]*?)<\/body\s*>/i;
 
-/** Whether a board file's body has anything in it beyond whitespace and comments. */
+/**
+ * Whether a board file's body has anything in it beyond whitespace and comments. A scan, not a strip: the body is
+ * only tested, never rewritten or rendered. An unclosed comment runs to the end, as an HTML parser reads it.
+ */
 export function boardHasContent(html: string): boolean {
   const body = BODY.exec(html)?.[1] ?? "";
-  return body.replace(/<!--[\s\S]*?-->/g, "").trim() !== "";
+  let at = 0;
+  while (at < body.length) {
+    if (/\s/.test(body[at])) {
+      at += 1;
+    } else if (body.startsWith("<!--", at)) {
+      const end = body.indexOf("-->", at + 4);
+      if (end === -1) return false;
+      at = end + 3;
+    } else {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** The problems for boards that had content `before` and are sent empty `after` (paths both versions have). */

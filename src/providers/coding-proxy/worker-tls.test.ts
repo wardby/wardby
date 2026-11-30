@@ -24,7 +24,9 @@ async function start(ca: InterceptCa, firstByteMs = 2_000): Promise<number> {
     request.on("data", (chunk: Buffer) => (size += chunk.length));
     request.on("end", () => {
       const secure = (request.socket as { encrypted?: boolean }).encrypted === true;
-      response.end(`${secure ? "tls" : "plain"} ${request.method} ${request.url} ${size}`);
+      // Fixed words and a count only, as plain text: nothing from the request is echoed back.
+      response.setHeader("content-type", "text/plain");
+      response.end(`${secure ? "tls" : "plain"} ${request.method === "POST" ? "POST" : "GET"} ${size}`);
     });
   });
   serveWorkerTls(server, ca, firstByteMs);
@@ -58,14 +60,12 @@ describe("serveWorkerTls", () => {
   it("answers plain HTTP and TLS on one port, the TLS one with a leaf for the proxy's name", async () => {
     const { ca, certificatePem } = await proxyCa();
     const port = await start(ca);
-    expect(await call(port)).toBe("plain GET /registry/npm/x 0");
-    expect(await call(port, { tls: { ca: certificatePem, servername: "wardby-proxy" } })).toBe(
-      "tls GET /registry/npm/x 0",
-    );
+    expect(await call(port)).toBe("plain GET 0");
+    expect(await call(port, { tls: { ca: certificatePem, servername: "wardby-proxy" } })).toBe("tls GET 0");
     // A large body crosses the replayed first chunk and the relay intact.
     const body = "y".repeat(300_000);
     expect(await call(port, { tls: { ca: certificatePem, servername: "wardby-proxy" }, method: "POST", body })).toBe(
-      "tls POST /registry/npm/x 300000",
+      "tls POST 300000",
     );
   });
 
@@ -74,7 +74,7 @@ describe("serveWorkerTls", () => {
     const port = await start(ca);
     await expect(call(port, { tls: { ca: certificatePem, servername: "registry.example.com" } })).rejects.toThrow();
     await expect(call(port, { tls: { ca: certificatePem, servername: "elsewhere.example" } })).rejects.toThrow();
-    expect(await call(port)).toBe("plain GET /registry/npm/x 0");
+    expect(await call(port)).toBe("plain GET 0");
   });
 
   it("closes a connection that says nothing", async () => {

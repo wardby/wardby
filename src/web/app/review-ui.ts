@@ -304,6 +304,8 @@ export class ReviewPanel {
 
   /** Where review actions go: the router now, and for each recent action what it started or why it did not. */
   private routingSection(panel: HTMLElement): void {
+    // None for a share-link guest: router and agent names stay inside the instance.
+    if (!this.review.routing) return;
     const { router, jobs } = this.review.routing;
     panel.append(
       h("h3", {}, "Routing"),

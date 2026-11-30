@@ -819,6 +819,11 @@ starts one router run for every action that waited, its task listing each of
 them oldest first (up to 20), so five submits in a row cost two router runs,
 not five, and two runs never act on the same work at once. Archiving documents
 of a set routes once for the set, until another kind of action happens in it.
+A router start that never finishes (the control plane stopped between reserving
+the slot and recording the outcome) is settled after five minutes: as started
+when its run exists, otherwise as `route_failed`, together with the actions
+that were waiting on it, so the work is never stuck and the Routing section says
+so. Such an action is not retried; act on the document again to route it.
 
 **Sets made by native agents.** A native writer starts a set with
 `doc_create` `set` (a name): one piece of work, such as a concept, its epic,
@@ -899,7 +904,9 @@ action) and the first line of their task, with secret values removed, and a
 sentence when a start was refused (`route_failed`, `run_refused`, `run_failed`,
 `review_router_invalid`, `review_route_limit`). On the tab, task text is shown
 only to the document's owner and people who can run that router; the person who
-started an action can still open its runs with `get_run`. An action whose
+started an action can still open its runs with `get_run`. A share-link guest,
+named or anonymous, sees no Routing section: router and agent names stay inside
+your instance. An action whose
 router run already started agents keeps showing them when a later start is
 refused (the router gets the refusal as its tool result).
 

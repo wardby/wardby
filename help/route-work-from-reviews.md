@@ -58,7 +58,7 @@ A plan routes as one piece of work: the plan entering review once per round (its
 
 A set made by native agents (`doc_create` `set`) is a piece of work whose documents are reviewed one at a time: each action on one of its documents routes on its own (approving the epic routes that approval, whatever the wireframes' state), named with the set. Its groups of alternatives (option labels of one family) act as the set: a group enters review once per round, and a choice between them routes once. Each action routes once: a repeated click or a retried hook starts nothing more.
 
-One router run at a time per piece of work: while a set's (or a lone document's) router run is starting or running, a new action on it waits, shown as "Waiting" in the Routing section. When that run ends, one router run takes every action that waited (up to 20), with each action listed in its task, oldest first, and the document states as they were then, so the router reads them again. Five submits in a row cost two router runs, and two runs never decide the same work at once; a prompt rule cannot close that race, because each run checks before the others have acted. Archiving documents of a set routes once for the set, until another kind of action happens in it.
+One router run at a time per piece of work: while a set's (or a lone document's) router run is starting or running, a new action on it waits, shown as "Waiting" in the Routing section. When that run ends, one router run takes every action that waited (up to 20), with each action listed in its task, oldest first, and the document states as they were then, so the router reads them again. Five submits in a row cost two router runs, and two runs never decide the same work at once; a prompt rule cannot close that race, because each run checks before the others have acted. Archiving documents of a set routes once for the set, until another kind of action happens in it. A router start the control plane never finished (it stopped mid-start) is settled after five minutes: started if its run exists, otherwise `route_failed`, with the actions waiting on it; act on the document again to route it.
 
 A person can add a `note` to `submit_for_review`, an approval, a choice or a request for changes. It reaches the router labelled as that person's.
 
@@ -91,7 +91,7 @@ To restart one step yourself, start that agent with `trigger_agent` and a `task`
 
 ## See what happened
 
-The document's **Review** tab has a **Routing** section: the router (or "No router: review actions start nothing."), each action's outcome, the agents started (the 10 newest per action) and the first line of their task with secret values removed, and a plain sentence when a start was refused. On the tab, the task text is shown only to the document's owner and people who can run that router; the person who started an action can still open its runs with `get_run`.
+The document's **Review** tab has a **Routing** section: the router (or "No router: review actions start nothing."), each action's outcome, the agents started (the 10 newest per action) and the first line of their task with secret values removed, and a plain sentence when a start was refused. On the tab, the task text is shown only to the document's owner and people who can run that router; the person who started an action can still open its runs with `get_run`. A share-link guest, named or anonymous, sees no Routing section.
 
 ## A starting system prompt for a router
 

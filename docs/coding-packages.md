@@ -258,6 +258,14 @@ a count. A version from a private registry never qualifies. Any other version
 the advisory affects stays withheld, so the waiver never serves real malware.
 Removing the dependency from the project is still the better fix.
 
+The check relies on the registry's metadata for the version (its publisher,
+repository, scripts and file count), not on reading the tarball's contents, so
+it trusts the public npm registry to describe its own placeholders correctly.
+The tarball itself gets the same checks as every other: it must match the
+integrity hash the packument gives, and it is held to the proxy's size and idle
+limits. If you don't want to rely on npm's metadata, don't list `MAL-…` ids:
+without one, every version the advisory names stays withheld.
+
 ### The quickstart offers a repository's declared packages
 
 The quickstart's coding step (see

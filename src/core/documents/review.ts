@@ -113,7 +113,8 @@ export interface ReviewView {
   /** Newest first, at most MAX_REVIEW_EVENTS. */
   events: ReviewEventView[];
   /** Where review actions go now and where the newest went (names are stored, redacted text). */
-  routing: ReviewRoutingView;
+  /** Null for a share-link guest (named or anonymous): the page shows them no Routing section. */
+  routing: ReviewRoutingView | null;
   can: ReviewCan;
 }
 
@@ -940,7 +941,9 @@ async function routingView(
   viewer: Viewer,
   owner: boolean,
   cipher: Cipher | undefined,
-): Promise<ReviewRoutingView> {
+): Promise<ReviewRoutingView | null> {
+  // A share-link guest (named or anonymous) is outside the instance: no router or agent names, as the lock banner.
+  if (viewer.kind === "guest") return null;
   const setSelect = {
     select: { id: true, agentId: true, ownerId: true, routerAgentId: true, createdByRunId: true },
   } as const;
@@ -984,23 +987,25 @@ async function routingView(
     select: { createdAt: true, reviewEventId: true, outcome: true, routerRunId: true, routerAgentId: true },
   });
   const runIds = [...new Set(jobs.flatMap((j) => (j.routerRunId ? [j.routerRunId] : [])))];
-  // Each job's newest started agents, capped per job, so a busy older job never hides a newer one's.
-  const childrenOf = new Map(
-    await Promise.all(
-      runIds.map(
-        async (runId) =>
-          [
-            runId,
-            await db.run.findMany({
-              where: { parentRunId: runId },
-              orderBy: [{ startedAt: "desc" }, { id: "desc" }],
-              take: MAX_ROUTING_CHILDREN_PER_JOB,
-              select: { id: true, agentId: true, taskOverride: true, agent: { select: { name: true } } },
-            }),
-          ] as const,
-      ),
-    ),
-  );
+  // Each job's newest started agents, capped per job, so a busy older job never hides a newer one's. One query for
+  // every job: a router run starts at most maxDelegationsPerRun (at most 20) agents, over at most MAX_ROUTING_JOBS.
+  const childrenOf = new Map<
+    string,
+    { id: string; agentId: string; taskOverride: string | null; agent: { name: string } }[]
+  >();
+  if (runIds.length > 0) {
+    const children = await db.run.findMany({
+      where: { parentRunId: { in: runIds } },
+      orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+      select: { id: true, parentRunId: true, agentId: true, taskOverride: true, agent: { select: { name: true } } },
+    });
+    for (const { parentRunId, ...child } of children) {
+      if (!parentRunId) continue;
+      const list = childrenOf.get(parentRunId) ?? [];
+      if (list.length < MAX_ROUTING_CHILDREN_PER_JOB) list.push(child);
+      childrenOf.set(parentRunId, list);
+    }
+  }
   const routerIds = [...new Set(jobs.map((j) => j.routerAgentId))];
   const routers = new Map(
     (
