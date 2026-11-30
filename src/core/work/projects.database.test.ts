@@ -1,0 +1,191 @@
+/** Projects and their strips (spec §2a) against real PostgreSQL: an epic with child tickets, an issue-less chain. */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPrismaClient } from "../db.js";
+import { createDocument } from "../documents/service.js";
+import { getProject, listProjects } from "./projects.js";
+import { listWork, type WorkList } from "./rows.js";
+
+describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout: 120_000 }, () => {
+  const db = createPrismaClient();
+  const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
+  const s = randomUUID();
+  const writer = `wp-writer-${s}`;
+  const router = `wp-router-${s}`;
+  const project = `WP${s
+    .slice(0, 6)
+    .toUpperCase()
+    .replace(/[^A-Z]/g, "X")}`;
+  const key = (n: number) => `${project}-${n}`;
+  const principals: string[] = [];
+  const fresh = async (tag: string) => {
+    const id = (await db.principal.create({ data: { subject: `wp-${tag}-${s}` } })).id;
+    principals.push(id);
+    return id;
+  };
+
+  beforeAll(async () => {
+    const ownerId = await fresh("agents");
+    await db.agent.create({ data: { id: writer, name: writer, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId } });
+    await db.agent.create({
+      data: { id: router, name: router, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId, router: true },
+    });
+  });
+
+  afterAll(async () => {
+    await db.document.deleteMany({ where: { ownerId: { in: principals } } });
+    await db.documentSet.deleteMany({ where: { agentId: writer } });
+    await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: principals } } });
+    await db.issuePullRequest.deleteMany({ where: { issueKey: { startsWith: project } } });
+    await db.workItem.deleteMany({ where: { scopeKey: project } });
+    await db.agent.deleteMany({ where: { id: { in: [writer, router] } } });
+    await db.principal.deleteMany({ where: { id: { in: principals } } });
+    await db.$disconnect();
+  });
+
+  const newSet = async (ownerId: string, name: string, routed = false) =>
+    (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId, name, routerAgentId: routed ? router : null },
+        select: { id: true },
+      })
+    ).id;
+  const doc = async (ownerId: string, title: string, setId?: string, markdown?: string) =>
+    (
+      await createDocument(db, cipher, {
+        ownerId,
+        title,
+        markdown: markdown ?? `# ${title}\n`,
+        agentId: writer,
+        ...(setId ? { setId } : {}),
+      })
+    ).id;
+  const item = async (n: number, title: string, parent?: number) =>
+    (
+      await db.workItem.create({
+        data: { provider: "jira", key: key(n), scopeKey: project, title, parentKey: parent ? key(parent) : null },
+      })
+    ).id;
+  const linkSet = (workItemId: string, setId: string) =>
+    db.workIssueLink.create({ data: { workItemId, setId, source: "person" } });
+  const linkDoc = (workItemId: string, documentId: string) =>
+    db.workIssueLink.create({ data: { workItemId, documentId, source: "created_ticket" } });
+  const approve = (id: string) => db.document.update({ where: { id }, data: { reviewState: "approved" } });
+
+  it("an epic groups its sets and its child tickets; a child opens its own view", async () => {
+    const owner = await fresh("epic-owner");
+    const reader = await fresh("epic-reader");
+    const epic = await item(1, "Lead-to-cash");
+    const child = await item(2, "Quote to order", 1);
+    const concepts = await newSet(owner, "Concepts");
+    const concept = await doc(owner, "Concept A", concepts);
+    await approve(concept);
+    const stories = await newSet(owner, "Stories");
+    const story = await doc(owner, "Story: quote to order", stories, `# Story\n\nFrom [concept](/d/${concept}).\n`);
+    await approve(story);
+    await linkSet(epic, concepts);
+    await linkSet(epic, stories);
+    await linkDoc(child, story);
+    const plan = await newSet(owner, "Plan for quote");
+    await doc(owner, "Plan doc", plan);
+    await linkSet(child, plan);
+    await db.issuePullRequest.create({
+      data: {
+        issueProvider: "jira",
+        issueKey: key(2),
+        codeProvider: "github",
+        repository: "o/r",
+        number: 7,
+        url: "https://example.invalid/7",
+        agentId: writer,
+        openedByRunId: "r",
+        state: "open",
+      },
+    });
+
+    const { rows } = await listProjects(db, owner, { done: false });
+    expect(rows).toHaveLength(1);
+    const p = rows[0];
+    expect(p).toMatchObject({
+      id: epic,
+      name: "Lead-to-cash",
+      issue: { provider: "jira", key: key(1), title: "Lead-to-cash" },
+      href: `/d/?issue=jira:${key(1)}`,
+    });
+    expect(p.strip.stages.map((st) => st.label)).toEqual(["Concepts", "Stories", "Children"]);
+    expect(p.strip.stages[1].href).toBe(`/d/?issue=jira:${key(1)}#stage-${stories}`);
+    expect(p.strip.children).toEqual([
+      expect.objectContaining({
+        key: key(2),
+        title: "Quote to order",
+        coarse: "pr_open",
+        href: `/d/?issue=jira:${key(2)}`,
+      }),
+    ]);
+    expect(p.strip.stages[2].here).toBe(true);
+
+    const view = await getProject(db, owner, { issue: { provider: "jira", key: key(1) } });
+    expect(view?.sets.map((r) => r.id)).toEqual([concepts, stories, plan]);
+    expect(view?.children[0].strip.map((st) => st.label)).toEqual(["Plan for quote"]);
+
+    const childView = await getProject(db, owner, { issue: { provider: "jira", key: key(2) } });
+    expect(childView).toMatchObject({ id: child, name: "Quote to order" });
+    expect(childView?.strip.stages.map((st) => st.label)).toEqual(["Plan for quote"]);
+
+    // A reader of the stories only: the project shows, the Concepts stage keeps its mark without its name or link.
+    const storyGrant = { resourceType: "document", resourceId: story, granteeKind: "principal" };
+    await db.resourceGrant.create({
+      data: { ...storyGrant, granteePrincipalId: reader, granteeKey: `principal:${reader}`, level: "read" },
+    });
+    const seen = (await listProjects(db, reader, { done: false })).rows;
+    expect(seen).toHaveLength(1);
+    expect(seen[0].strip.stages[0]).toMatchObject({ label: null, href: null, mark: "done" });
+    expect(seen[0].strip.stages[1].label).toBe("Stories");
+    expect(seen[0].strip.children[0]).toMatchObject({ key: key(2), title: "Quote to order" });
+    expect(JSON.stringify(seen)).not.toContain("Concepts");
+    // Someone who reads none of it sees no project.
+    expect((await listProjects(db, await fresh("nobody"), { done: false })).rows).toEqual([]);
+    expect(await getProject(db, await fresh("nobody2"), { issue: { provider: "jira", key: key(1) } })).toBeNull();
+
+    // listWork counts the open projects.
+    expect(((await listWork(db, owner, { tab: "active" })) as WorkList).counts.projects).toBe(1);
+  });
+
+  it("issue-less work groups by its Inputs chain, named after the first set; it moves under the issue once linked", async () => {
+    const owner = await fresh("chain-owner");
+    const first = await newSet(owner, "Concepts round", true);
+    const a = await doc(owner, "Concept", first);
+    const second = await newSet(owner, "Wireframes round", true);
+    await doc(owner, "Wire", second, `# Wire\n\nBuilds on [concept](/d/${a}).\n`);
+    // Another router's set linking the same document is its own project.
+    const stray = await newSet(owner, "Unrelated", false);
+    await doc(owner, "Stray", stray, `# Stray\n\nSee [concept](/d/${a}).\n`);
+
+    const { rows } = await listProjects(db, owner, { done: false });
+    const chain = rows.find((r) => r.id === first);
+    expect(chain).toMatchObject({ name: "Concepts round", issue: null, href: `/d/?work=${first}` });
+    expect(chain?.strip.stages.map((st) => st.setId)).toEqual([first, second]);
+    expect(chain?.strip.stages[1].href).toBe(`/d/?work=${first}#stage-${second}`);
+    expect(rows.find((r) => r.id === stray)?.strip.stages.map((st) => st.setId)).toEqual([stray]);
+    expect((await getProject(db, owner, { work: second }))?.id).toBe(first);
+
+    // The first set gets an issue: the chain is that issue's project, nothing duplicated.
+    const issue = await item(10, "Chain epic");
+    await linkSet(issue, first);
+    const after = (await listProjects(db, owner, { done: false })).rows;
+    expect(after.find((r) => r.id === first)).toBeUndefined();
+    const issued = after.find((r) => r.id === issue);
+    expect(issued?.strip.stages.map((st) => st.setId).sort()).toEqual([first, second].sort());
+    expect((await getProject(db, owner, { work: second }))?.id).toBe(issue);
+  });
+
+  it("a finished project moves to the Done group", async () => {
+    const owner = await fresh("done-owner");
+    const setId = await newSet(owner, "Only set");
+    await approve(await doc(owner, "Finished", setId));
+    expect((await listProjects(db, owner, { done: false })).rows).toEqual([]);
+    const done = await listProjects(db, owner, { done: true });
+    expect(done.rows.map((r) => r.id)).toEqual([setId]);
+    expect(done.rows[0].strip.done).toBe(true);
+  });
+});

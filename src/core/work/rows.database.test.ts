@@ -1,0 +1,229 @@
+/** The work index rows (spec §2) against real PostgreSQL: readable rows only, tabs, paging and search. */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPrismaClient } from "../db.js";
+import { createDocument } from "../documents/service.js";
+import { listWork, type WorkList } from "./rows.js";
+
+describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 120_000 }, () => {
+  const db = createPrismaClient();
+  const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
+  const s = randomUUID();
+  const writer = `wr-writer-${s}`;
+  const project = `WR${s
+    .slice(0, 6)
+    .toUpperCase()
+    .replace(/[^A-Z]/g, "X")}`;
+  let ownerId: string;
+  let viewerId: string;
+  let pagerId: string;
+  const principals: string[] = [];
+
+  beforeAll(async () => {
+    ownerId = (await db.principal.create({ data: { subject: `wr-owner-${s}` } })).id;
+    viewerId = (await db.principal.create({ data: { subject: `wr-viewer-${s}` } })).id;
+    pagerId = (await db.principal.create({ data: { subject: `wr-pager-${s}` } })).id;
+    principals.push(ownerId, viewerId, pagerId);
+    await db.agent.create({
+      data: { id: writer, name: writer, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId },
+    });
+  });
+
+  afterAll(async () => {
+    await db.document.deleteMany({ where: { ownerId: { in: principals } } });
+    await db.documentSet.deleteMany({ where: { agentId: writer } });
+    await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: principals } } });
+    await db.workItem.deleteMany({ where: { scopeKey: project } });
+    await db.agent.deleteMany({ where: { id: writer } });
+    await db.principal.deleteMany({ where: { id: { in: principals } } });
+    await db.$disconnect();
+  });
+
+  const newSet = async (name: string, owner = ownerId) =>
+    (await db.documentSet.create({ data: { agentId: writer, ownerId: owner, name }, select: { id: true } })).id;
+  const doc = async (title: string, opts: { setId?: string; option?: string; owner?: string } = {}) =>
+    (
+      await createDocument(db, cipher, {
+        ownerId: opts.owner ?? ownerId,
+        title,
+        markdown: `# ${title}\n`,
+        agentId: writer,
+        ...(opts.setId ? { setId: opts.setId } : {}),
+        ...(opts.option ? { option: opts.option } : {}),
+      })
+    ).id;
+  const grant = (documentId: string, principalId: string, level: "read" | "comment") =>
+    db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: documentId,
+        granteeKind: "principal",
+        granteePrincipalId: principalId,
+        granteeKey: `principal:${principalId}`,
+        level,
+      },
+    });
+  const setReview = (id: string, reviewState: string) => db.document.update({ where: { id }, data: { reviewState } });
+  const reviewer = (
+    documentId: string,
+    principalId: string,
+    extra: { verdict?: string; versionNumber?: number } = {},
+  ) =>
+    db.documentReviewer.create({
+      data: {
+        documentId,
+        principalId,
+        verdict: extra.verdict ?? "none",
+        versionNumber: extra.versionNumber ?? null,
+        verdictAt: extra.verdict && extra.verdict !== "none" ? new Date() : null,
+      },
+    });
+  const age = async (id: string, days: number, setId?: string) => {
+    const at = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    await db.$executeRaw`UPDATE "Document" SET "updatedAt" = ${at} WHERE "id" = ${id}`;
+    if (setId) await db.$executeRaw`UPDATE "DocumentSet" SET "updatedAt" = ${at} WHERE "id" = ${setId}`;
+  };
+  const list = async (principalId: string, opts: Parameters<typeof listWork>[2]) =>
+    (await listWork(db, principalId, opts)) as WorkList;
+
+  it("a viewer sees only rows and documents they can read; a set with an unreadable document shows the rest", async () => {
+    const setId = await newSet("Mixed set");
+    const a = await doc("Readable A", { setId });
+    await doc("Hidden B", { setId });
+    const lone = await doc("Hidden lone");
+    await grant(a, viewerId, "read");
+
+    const mine = await list(viewerId, { tab: "active" });
+    const row = mine.rows.find((r) => r.id === setId);
+    expect(row).toMatchObject({ kind: "set", title: "Mixed set", agentName: writer });
+    expect(row?.documents.map((d) => d.id)).toEqual([a]);
+    expect(row?.documents[0]).toMatchObject({ pagePath: `/d/${a}`, version: 1, state: "draft" });
+    expect(mine.rows.some((r) => r.id === lone)).toBe(false);
+    expect(JSON.stringify(mine)).not.toContain("Hidden");
+
+    // The owner sees both documents of the set, and the lone document as its own row.
+    const owner = await list(ownerId, { tab: "active" });
+    expect(owner.rows.find((r) => r.id === setId)?.documents).toHaveLength(2);
+    expect(owner.rows.find((r) => r.id === lone)).toMatchObject({ kind: "document", title: "Hidden lone" });
+  });
+
+  it("Waiting holds a pending review and an open choice, not a reviewer who already gave a current verdict", async () => {
+    const pending = await doc("Waiting review");
+    await setReview(pending, "in_review");
+    await grant(pending, viewerId, "comment");
+    await reviewer(pending, viewerId);
+
+    const done = await doc("Already reviewed");
+    await setReview(done, "in_review");
+    await grant(done, viewerId, "comment");
+    await reviewer(done, viewerId, { verdict: "approved", versionNumber: 1 });
+
+    // An older verdict (on v0) counts as pending again.
+    const stale = await doc("Stale verdict");
+    await setReview(stale, "changes_requested");
+    await grant(stale, viewerId, "comment");
+    await reviewer(stale, viewerId, { verdict: "changes_requested", versionNumber: 0 });
+
+    const choiceSet = await newSet("Wireframes");
+    const optA = await doc("Wire A", { setId: choiceSet, option: "wireframes-a" });
+    const optB = await doc("Wire B", { setId: choiceSet, option: "wireframes-b" });
+    for (const id of [optA, optB]) {
+      await setReview(id, "in_review");
+      await grant(id, viewerId, "comment");
+      await reviewer(id, viewerId, { verdict: "approved", versionNumber: 1 });
+    }
+    // The viewer asked first on the choice: it is the oldest request.
+    await db.documentReviewer.updateMany({
+      where: { documentId: { in: [optA, optB] } },
+      data: { createdAt: new Date(Date.now() - 60 * 60 * 1000) },
+    });
+
+    const waiting = await list(viewerId, { tab: "waiting" });
+    const ids = waiting.rows.map((r) => r.id);
+    expect(ids).toContain(pending);
+    expect(ids).toContain(stale);
+    expect(ids).toContain(choiceSet);
+    expect(ids).not.toContain(done);
+    expect(waiting.rows.find((r) => r.id === pending)).toMatchObject({ ask: "review" });
+    expect(waiting.rows.find((r) => r.id === choiceSet)).toMatchObject({ ask: "choose" });
+    expect(waiting.rows.find((r) => r.id === choiceSet)?.state.summary).toBe("Choosing A · B");
+    expect(ids.indexOf(choiceSet)).toBeLessThan(ids.indexOf(pending));
+    expect(waiting.counts.waiting).toBe(waiting.rows.length);
+
+    // Read access only: no choosing (can.choose needs comment), and the owner who is no reviewer is not asked.
+    const owner = await list(ownerId, { tab: "waiting" });
+    expect(owner.rows.map((r) => r.id)).not.toContain(choiceSet);
+  });
+
+  it("Active excludes rows unchanged for 15 days: they are in quiet", async () => {
+    const fresh = await doc("Fresh work");
+    const oldSet = await newSet("Old set");
+    const old = await doc("Old work", { setId: oldSet });
+    await age(old, 15, oldSet);
+    const res = await list(ownerId, { tab: "active" });
+    expect(res.rows.map((r) => r.id)).toContain(fresh);
+    expect(res.rows.map((r) => r.id)).not.toContain(oldSet);
+    expect(res.quiet?.map((r) => r.id)).toContain(oldSet);
+    expect(res.counts.active).toBe(res.rows.length);
+  });
+
+  it("Approved pages 25 rows with a cursor across 30, newest approval first", async () => {
+    const base = Date.now() - 10 * 24 * 60 * 60 * 1000;
+    const ids: string[] = [];
+    for (let i = 0; i < 30; i++) {
+      const id = await doc(`Approved ${i}`, { owner: pagerId });
+      await setReview(id, "approved");
+      await db.documentReviewEvent.create({
+        data: {
+          documentId: id,
+          kind: "approved",
+          fromState: "in_review",
+          toState: "approved",
+          versionNumber: 1,
+          createdAt: new Date(base + i * 60_000),
+        },
+      });
+      ids.push(id);
+    }
+    const first = await list(pagerId, { tab: "approved" });
+    expect(first.rows).toHaveLength(25);
+    expect(first.rows[0].id).toBe(ids[29]);
+    expect(first.rows[0].approvedAt?.getTime()).toBe(base + 29 * 60_000);
+    expect(first.next).not.toBeNull();
+    expect(first.counts.approved).toBe(30);
+    const second = await list(pagerId, { tab: "approved", cursor: first.next! });
+    expect(second.rows.map((r) => r.id)).toEqual([ids[4], ids[3], ids[2], ids[1], ids[0]]);
+    expect(second.next).toBeNull();
+  });
+
+  it("search matches titles and set names; a bare issue key redirects to its view", async () => {
+    const setId = await newSet("Lead-to-cash concepts");
+    await doc("Concept Zebra", { setId });
+    const other = await doc("Unrelated note");
+
+    const byTitle = await list(ownerId, { tab: "active", q: "zEbRa" });
+    expect(byTitle.rows.map((r) => r.id)).toEqual([setId]);
+    const byName = await list(ownerId, { tab: "active", q: "lead-to-CASH" });
+    expect(byName.rows.map((r) => r.id)).toEqual([setId]);
+    expect(byName.rows.map((r) => r.id)).not.toContain(other);
+
+    expect(await listWork(db, ownerId, { tab: "active", q: "PROJ-123" })).toEqual({
+      redirect: "/d/?issue=jira:PROJ-123",
+    });
+    expect(await listWork(db, ownerId, { tab: "active", q: "Owner/Repo#12" })).toEqual({
+      redirect: "/d/?issue=github:owner%2Frepo%2312",
+    });
+  });
+
+  it("a set's issue shows on its row and filters by issue", async () => {
+    const setId = await newSet("Linked set");
+    await doc("Linked doc", { setId });
+    const item = await db.workItem.create({
+      data: { provider: "jira", key: `${project}-1`, scopeKey: project, title: "Lead-to-cash" },
+    });
+    await db.workIssueLink.create({ data: { workItemId: item.id, setId, source: "person" } });
+    const res = await list(ownerId, { tab: "active", issue: { provider: "jira", key: `${project}-1` } });
+    expect(res.rows.map((r) => r.id)).toEqual([setId]);
+    expect(res.rows[0].issue).toEqual({ provider: "jira", key: `${project}-1`, title: "Lead-to-cash" });
+  });
+});
