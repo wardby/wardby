@@ -21,6 +21,7 @@ const payload = (currentVersion: number): ReviewPayload => ({
   ],
   finalApprover: null,
   forced: null,
+  routing: { router: null, jobs: [] },
   events: [],
   can: { submit: false, review: true, force: false, reopen: false, archive: false, unarchive: false },
 });
@@ -53,7 +54,8 @@ function setup(latest: number | null) {
   return { banner, panel, host };
 }
 
-const approve = (panel: HTMLElement) => [...panel.querySelectorAll("button")].find((b) => b.textContent === "Approve")!;
+const approve = (panel: HTMLElement) =>
+  [...panel.querySelectorAll("button")].find((b) => /^Approve v\d+$/.test(b.textContent ?? ""))!;
 
 describe("ReviewPanel: a verdict that lost the race", () => {
   it("shows the changes and names the newer version once the refetch finds it", async () => {
@@ -117,10 +119,47 @@ describe("ReviewPanel: the verdicts offered", () => {
   it("in review: hides the verdict the viewer already gave on this version", () => {
     const { host, panel } = setup(null);
     const p = new ReviewPanel(host, { ...payload(2), reviewers: mine("approved") }, 2);
-    expect(buttons(panel)).toEqual(["Request changes"]);
+    expect(buttons(panel)).toEqual(["Request changes on v2"]);
     p.apply({ ...payload(2), state: "changes_requested", reviewers: mine("changes_requested") });
-    expect(buttons(panel)).toEqual(["Approve"]);
+    expect(buttons(panel)).toEqual(["Approve v2"]);
     expect(panel.querySelector(".rv-verdict")?.textContent).toContain("You requested changes on v2");
+  });
+});
+
+describe("ReviewPanel: the version the page shows", () => {
+  const buttons = (el: HTMLElement) => [...el.querySelectorAll(".rv-verdict button")].map((b) => b.textContent);
+  const asked = (n: number): ReviewPayload => ({
+    ...payload(n),
+    state: "changes_requested",
+    reviewers: [{ ...payload(n).reviewers[0], verdict: "changes_requested", versionNumber: 1, current: false }],
+  });
+
+  it("a newer version the page shows counts as read: verdicts on it, and Show changes since the viewer's last", () => {
+    const { host, panel, banner } = setup(null);
+    const p = new ReviewPanel(host, asked(1), 1);
+    p.apply(asked(2));
+    p.showing(2);
+    expect(buttons(panel)).toEqual(["Approve v2", "Request changes on v2", "Show changes since v1"]);
+    expect(banner.textContent).not.toContain("was published while you were reviewing");
+    [...panel.querySelectorAll("button")].find((b) => b.textContent === "Show changes since v1")!.click();
+    expect(host.showChanges).toHaveBeenCalledWith(1, 2);
+    expect(host.loadLatest).not.toHaveBeenCalled();
+  });
+
+  it("a newer version the page did not show (unsaved edits, a conflict) keeps the Review vN gate", () => {
+    const { host, panel, banner } = setup(null);
+    const p = new ReviewPanel(host, asked(1), 1);
+    p.apply(asked(2));
+    expect(buttons(panel)).toEqual(["Review v2"]);
+    expect(banner.textContent).toContain("v2 was published while you were reviewing v1");
+  });
+
+  it("no earlier verdict: no changes link", () => {
+    const { host, panel } = setup(null);
+    const p = new ReviewPanel(host, payload(1), 1);
+    p.apply(payload(2));
+    p.showing(2);
+    expect(buttons(panel)).toEqual(["Approve v2", "Request changes on v2"]);
   });
 });
 
@@ -446,7 +485,7 @@ describe("ReviewPanel: Choose this option", () => {
     button(panel, "Choose this option")!.click();
     // A focused step: none of the other actions beside it.
     expect(button(panel, "Choose this option")).toBeUndefined();
-    expect(button(panel, "Approve")).toBeUndefined();
+    expect(button(panel, /^Approve v/)).toBeUndefined();
     expect(panel.querySelector("h3")?.textContent).toBe("Choose option-a-tree/");
     const rows = [...panel.querySelectorAll<HTMLLabelElement>(".rv-choose label")].map((l) => [
       l.querySelector("input")!.checked,
@@ -514,6 +553,87 @@ describe("ReviewPanel: Choose this option", () => {
   });
 });
 
+describe("ReviewPanel: Choose this option in a native set", () => {
+  const can = (over: Partial<ReviewPayload["can"]>): ReviewPayload["can"] => ({
+    submit: false,
+    review: false,
+    force: false,
+    reopen: false,
+    archive: false,
+    unarchive: false,
+    ...over,
+  });
+  const opt = (id: string, option: string, reviewState = "in_review", current = false) => ({
+    id,
+    title: `Title of ${option}`,
+    kind: "document" as const,
+    reviewState,
+    path: option,
+    option,
+    removed: false,
+    current,
+    pagePath: `/d/${id}`,
+  });
+  function mount(review: ReviewPayload, documents: ReturnType<typeof opt>[]) {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    const reviewCall = vi.fn((_body: unknown) =>
+      Promise.resolve({ review: { ...review, state: "approved" as const } }),
+    );
+    const host: ReviewHost = {
+      api: { review: reviewCall } as unknown as Api,
+      banner,
+      panel,
+      showReviewTab: vi.fn(),
+      showChanges: vi.fn(),
+      loadLatest: vi.fn(() => Promise.resolve()),
+      onLock: vi.fn(),
+      onState: vi.fn(),
+      planDocuments: () => documents,
+      planKind: () => "options",
+    };
+    new ReviewPanel(host, review, review.currentVersion);
+    return { panel, reviewCall };
+  }
+  const button = (panel: HTMLElement, label: string | RegExp) =>
+    [...panel.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      typeof label === "string" ? b.textContent === label : label.test(b.textContent ?? ""),
+    );
+
+  it("treats labels in no option family as one group of alternatives, ticks them all, and words the result without a plan", async () => {
+    // Labels in no option family: one group ("option-"), alternatives of one another.
+    const docs = [opt("a", "go", "in_review", true), opt("b", "no-go"), opt("c", "maybe")];
+    const { panel, reviewCall } = mount({ ...payload(1), can: can({ choose: true, review: true }) }, docs);
+    expect(panel.textContent).toContain("Pick this option, or give your review.");
+    expect(panel.textContent).not.toContain("for the plan");
+    button(panel, "Choose this option")!.click();
+    expect(panel.querySelector("h3")?.textContent).toBe("Choose go");
+    const rows = [...panel.querySelectorAll<HTMLInputElement>(".rv-choose input")].map((b) => b.checked);
+    expect(rows).toEqual([true, true]);
+    expect(panel.querySelector(".ch-summary")!.textContent).toBe("This approves go and rejects no-go and maybe.");
+    const box = panel.querySelectorAll<HTMLInputElement>(".rv-choose input")[1];
+    box.checked = false;
+    box.dispatchEvent(new Event("change"));
+    expect(panel.querySelector(".ch-keep:not([hidden])")?.textContent).toBe("stays in the set");
+    box.checked = true;
+    box.dispatchEvent(new Event("change"));
+    button(panel, /^Approve and reject/)!.click();
+    await vi.waitFor(() => expect(reviewCall).toHaveBeenCalled());
+    expect(reviewCall.mock.calls[0][0]).toEqual({ action: "choose", versionNumber: 1, reject: ["b", "c"] });
+    await vi.waitFor(() => expect(panel.textContent).toContain("You chose go. Rejected: no-go and maybe."));
+    expect(panel.textContent).not.toContain("ready to build");
+  });
+
+  it("says a rejected option is out of the set, with no builder", () => {
+    const { panel } = mount({ ...payload(1), state: "rejected", can: can({}) }, [opt("a", "go", "rejected", true)]);
+    expect(panel.textContent).toContain("Out of the set");
+    expect(panel.textContent).toContain("no longer one of the set's options");
+    expect(panel.textContent).not.toContain("builder");
+  });
+});
+
 describe("ReviewPanel: steps have the panel to themselves", () => {
   const can = (over: Partial<ReviewPayload["can"]>): ReviewPayload["can"] => ({
     submit: false,
@@ -559,4 +679,20 @@ describe("ReviewPanel: steps have the panel to themselves", () => {
       expect(labels(panel)).toEqual(before);
     });
   }
+});
+
+describe("ReviewPanel: the Routing section", () => {
+  const headings = (el: HTMLElement) => [...el.querySelectorAll("h3")].map((h) => h.textContent);
+
+  it("shows the router to a member and nothing at all to a share-link guest (routing null)", () => {
+    const member = setup(null);
+    new ReviewPanel(member.host, payload(2), 2);
+    expect(headings(member.panel)).toContain("Routing");
+    expect(member.panel.textContent).toContain("No router: review actions start nothing.");
+
+    const guest = setup(null);
+    new ReviewPanel(guest.host, { ...payload(2), routing: null }, 2);
+    expect(headings(guest.panel)).not.toContain("Routing");
+    expect(guest.panel.textContent).not.toContain("No router");
+  });
 });

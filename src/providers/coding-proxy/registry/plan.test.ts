@@ -118,6 +118,9 @@ function setup(
 type PlanBody = { approved: number; refused: { name: string; version: string; code: string }[] };
 const refusedOf = (json: PlanBody) =>
   Object.fromEntries(json.refused.map((refusal) => [`${refusal.name}@${refusal.version}`, refusal.code]));
+/** The run's plan refusals that answer downloads (verdicts about the version itself). */
+const answering = (store: MemoryRegistryStore) =>
+  [...store.planRefusals.values()].filter((refusal) => refusal.answers !== false);
 const approvedOf = (store: MemoryRegistryStore) =>
   [...store.approvals.values()].map((approval) => `${approval.name}@${approval.version}`).sort();
 
@@ -633,9 +636,7 @@ describe("downloads of approved versions", () => {
     const { plan, service, store, calls } = setup(registry);
     const { json } = await plan(chainLock);
     expect(refusedOf(json)).toEqual({ "b@1.1.0": "wardby_version_filtered", "c@2.0.3": "wardby_package_not_allowed" });
-    expect([...store.planRefusals.values()].map((refusal) => `${refusal.name}@${refusal.version}`)).toEqual([
-      "b@1.1.0",
-    ]);
+    expect(answering(store).map((refusal) => `${refusal.name}@${refusal.version}`)).toEqual(["b@1.1.0"]);
     calls.length = 0;
     // c was refused only because the lockfile reaches it through b: the
     // walk decides it (and, b being too new, refuses it too).
@@ -663,7 +664,7 @@ describe("downloads of approved versions", () => {
     const { plan, service, store } = setup(registry);
     const { json } = await plan(JSON.stringify(lock));
     expect(refusedOf(json)).toEqual({ "c@3.0.0": "wardby_package_not_allowed" });
-    expect(store.planRefusals.size).toBe(0);
+    expect(answering(store).length).toBe(0);
     const response = await service.handle(download("c", "3.0.0"));
     expect([response.status, await drain(response)]).toEqual([200, "tarball c@3.0.0"]);
   });
@@ -681,7 +682,7 @@ describe("downloads of approved versions", () => {
     const { json } = await plan(JSON.stringify(lock));
     // react is allowlisted, so the forged entry is a start and its forged integrity is caught.
     expect(refusedOf(json)["react@18.3.1"]).toBe("wardby_lockfile_integrity_mismatch");
-    expect(store.planRefusals.size).toBe(0);
+    expect(answering(store).length).toBe(0);
     const response = await service.handle(download("react", "18.3.1"));
     expect([response.status, await drain(response)]).toEqual([200, "tarball react@18.3.1"]);
   });
@@ -694,9 +695,7 @@ describe("downloads of approved versions", () => {
     await plan(chainLock);
     const advisory = await service.handle(download("b", "1.1.0"));
     expect([advisory.status, await drain(advisory)]).toEqual([403, expect.stringContaining("GHSA-high")]);
-    expect([...store.planRefusals.values()].map((refusal) => `${refusal.name}:${refusal.code}`)).toEqual([
-      "b:wardby_version_filtered",
-    ]);
+    expect(answering(store).map((refusal) => `${refusal.name}:${refusal.code}`)).toEqual(["b:wardby_version_filtered"]);
   });
 
   it("never downloads an approved version from outside the adapter's hosts", async () => {
@@ -725,7 +724,7 @@ describe("downloads of approved versions", () => {
   it("an approval of a version wins over a plan refusal of it", async () => {
     const { plan, service, store } = setup(chain, { withheld: { "c@2.0.3": ["GHSA-was-high"] } });
     await plan(chainLock);
-    expect(store.planRefusals.size).toBe(1);
+    expect(answering(store).length).toBe(1);
     // A later plan approves it (the advisory was withdrawn).
     await setup(chain, { store }).plan(chainLock);
     const response = await service.handle(download("c", "2.0.3"));
@@ -774,7 +773,7 @@ describe("lockfile plans and accepted advisories (packagePolicy.acceptedAdvisori
     });
     const { json } = await plan(chainLock);
     expect(json).toEqual({ approved: 3, refused: [] });
-    expect(store.planRefusals.size).toBe(0);
+    expect(answering(store).length).toBe(0);
     expect([...store.approvals.values()].find((approval) => approval.name === "c")).toMatchObject({
       acceptedAdvisories: ["GHSA-high"],
     });
@@ -1386,5 +1385,120 @@ describe("lockfile plans in package audit mode", () => {
     const { plan, store } = setup(registry, { packageAudit: "audit", dependencyCache: true });
     expect((await plan(allowed)).json).toEqual({ approved: 1, refused: [], audited: 0 });
     expect(store.cacheSessions.get("run-1")?.lockHashes).toHaveLength(1);
+  });
+});
+
+describe("lockfile plans: npm security placeholders, and why a version was refused", () => {
+  const NPM = "https://registry.npmjs.org";
+  const placeholderRegistry: FakeRegistry = {
+    a: { "1.0.0": { deps: { fs: "0.0.1-security" } } },
+    fs: { "0.0.1-security": {} },
+  };
+  const placeholderLock = lockfileOf(
+    { a: "^1.0.0" },
+    {
+      "node_modules/a": locked("a", "1.0.0", { dependencies: { fs: "0.0.1-security" } }),
+      "node_modules/fs": locked("fs", "0.0.1-security"),
+    },
+  );
+  // npm's real holding package fields (fs@0.0.1-security), added to the fake packument.
+  const holderFields = {
+    repository: { type: "git", url: "git+https://github.com/npm/security-holder.git" },
+    _npmUser: { name: "npm-staff", email: "staff@npmjs.com" },
+  };
+  const withHolderFields = (fields: Record<string, unknown>): UpstreamFetch => {
+    const base = fakeNpm(placeholderRegistry).upstream;
+    return async (url, init) => {
+      const response = await base(url, init);
+      if (url !== `${NPM}/fs` || !response.ok) return response;
+      const doc = (await response.json()) as { versions: Record<string, Record<string, unknown>> };
+      Object.assign(doc.versions["0.0.1-security"], fields);
+      return Response.json(doc);
+    };
+  };
+  const malware = { "fs@0.0.1-security": [{ id: "MAL-2025-21003", malware: true, aliases: [] }] };
+  const download = (name: string, version: string) => ({
+    method: "GET",
+    ecosystem: "npm",
+    subpath: `${name}/-/${name}-${version}.tgz`,
+    token: "rrg_token",
+    signal: new AbortController().signal,
+  });
+
+  it("approves npm's placeholder past an accepted MAL- id, and serves it", async () => {
+    const { plan, service, store } = setup(placeholderRegistry, {
+      upstream: withHolderFields(holderFields),
+      advisories: malware,
+      policy: { acceptedAdvisories: ["MAL-2025-21003"] },
+    });
+    const { json } = await plan(placeholderLock);
+    expect(json).toEqual({ approved: 2, refused: [] });
+    expect([...store.approvals.values()].find((approval) => approval.name === "fs")).toMatchObject({
+      acceptedAdvisories: ["MAL-2025-21003"],
+    });
+    const response = await service.handle(download("fs", "0.0.1-security"));
+    expect([response.status, await drain(response)]).toEqual([200, "tarball fs@0.0.1-security"]);
+  });
+
+  it("still refuses it without the accepted id, and refuses a non-placeholder even with it", async () => {
+    const unaccepted = await setup(placeholderRegistry, {
+      upstream: withHolderFields(holderFields),
+      advisories: malware,
+    }).plan(placeholderLock);
+    expect(refusedOf(unaccepted.json)).toEqual({ "fs@0.0.1-security": "wardby_version_filtered" });
+
+    const impostor = await setup(placeholderRegistry, {
+      upstream: withHolderFields({ ...holderFields, _npmUser: { name: "x", email: "x@example.com" } }),
+      advisories: malware,
+      policy: { acceptedAdvisories: ["MAL-2025-21003"] },
+    }).plan(placeholderLock);
+    expect(refusedOf(impostor.json)).toEqual({ "fs@0.0.1-security": "wardby_version_filtered" });
+  });
+
+  it("names the refused parent of an entry unreachable only through it", async () => {
+    const registry: FakeRegistry = {
+      a: { "1.0.0": { deps: { b: "^1", d: "^1" } } },
+      b: { "1.0.0": { deps: { onlyb: "^1" } } },
+      d: { "1.0.0": {} },
+      onlyb: { "1.0.0": { deps: { deep: "^1" } } },
+      deep: { "1.0.0": {} },
+      stray: { "1.0.0": {} },
+    };
+    const names = ["a", "b", "d", "onlyb", "deep", "stray"];
+    const lock = lockfileOf(
+      { a: "^1" },
+      Object.fromEntries(names.map((name) => [`node_modules/${name}`, locked(name, "1.0.0")])),
+    );
+    const { json } = await setup(registry, { withheld: { "b@1.0.0": ["GHSA-high"] } }).plan(lock);
+    const reasonOf = (name: string) =>
+      (json.refused as { name: string; reason: string }[]).find((refusal) => refusal.name === name)?.reason;
+    const parent = "unreachable: its parent b@1.0.0 was refused (withheld by advisory GHSA-high";
+    expect(reasonOf("onlyb")).toContain(parent);
+    // Nearest refused ancestor, at any depth.
+    expect(reasonOf("deep")).toContain(parent);
+    // Nothing refused pulls it in: the plain reason.
+    expect(reasonOf("stray")).toBe(
+      "not reachable from this agent's allowlist through dependencies the registry confirms",
+    );
+  });
+
+  it("lists a refused download with the plan's reason as its hint", async () => {
+    const { plan, service } = setup(chain, { withheld: { "b@1.1.0": ["GHSA-high"] } });
+    await plan(chainLock);
+    for (const [name, version] of [
+      ["b", "1.1.0"],
+      ["c", "2.0.3"],
+    ]) {
+      const response = await service.handle(download(name, version));
+      await drain(response);
+    }
+    const listed = JSON.parse(((await service.refusals({ token: "rrg_token" })) as { body: string }).body) as {
+      refusals: { name: string; code: string; hint?: string }[];
+    };
+    const hintOf = (name: string) => listed.refusals.find((refusal) => refusal.name === name)?.hint ?? "";
+    expect(hintOf("b")).toMatch(/^Withheld by advisory GHSA-high/);
+    expect(hintOf("c")).toMatch(/^Unreachable: its parent b@1\.1\.0 was refused \(withheld by advisory GHSA-high/);
+    expect(hintOf("c")).toContain("Allowlisting this package will not help");
+    for (const refusal of listed.refusals) expect((refusal.hint ?? "").length).toBeLessThanOrEqual(400);
   });
 });

@@ -10,6 +10,8 @@ import { createPrismaClient } from "../db.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import { documentAccess, type Viewer } from "./access.js";
 import { createDocumentEventBus, type DocumentEvent } from "./events.js";
+import { MAX_REVIEW_NOTE_CHARS } from "./limits.js";
+import { setReviewActionHook } from "./review-hooks.js";
 import { createDocument, publishVersion } from "./service.js";
 import { createShareLink, registerGuest } from "./share-links.js";
 import { restoreVersion } from "./versions.js";
@@ -87,13 +89,13 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
   it("new documents are drafts; only the owner submits, with at least one reviewer", async () => {
     const id = await doc();
     expect(await stateOf(id)).toBe("draft");
-    await expect(submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [] })).rejects.toThrow(
+    await expect(submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [] })).rejects.toThrow(
       "document_review_state_invalid",
     );
-    await expect(submitForReview(db, { documentId: id, viewer: as(ann), reviewers: [ann.id] })).rejects.toThrow(
+    await expect(submitForReview(db, cipher, { documentId: id, viewer: as(ann), reviewers: [ann.id] })).rejects.toThrow(
       "document_not_found",
     );
-    const view = await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    const view = await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
     expect(view.state).toBe("in_review");
     expect(view.progress).toEqual({ approved: 0, total: 2 });
     expect(view.reviewers.map((r) => [r.name, r.verdict])).toEqual([
@@ -117,7 +119,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
         level: "write",
       },
     });
-    await submitForReview(db, {
+    await submitForReview(db, cipher, {
       documentId: id,
       viewer: as(owner),
       reviewers: [ann.id, ben.id],
@@ -156,7 +158,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       },
     });
     try {
-      await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+      await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
       expect(await db.resourceGrant.count({ where: { resourceType: "document", resourceId: id } })).toBe(0);
       expect(await documentAccess(db, id, as(ann))).toBe("comment");
       await db.resourceGrant.delete({ where: { id: grant.id } });
@@ -185,7 +187,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       [`guest:${viewer.guestId}`],
       Array.from({ length: 51 }, (_, i) => `p${i}`),
     ]) {
-      await expect(submitForReview(db, { documentId: id, viewer: as(owner), reviewers })).rejects.toThrow(
+      await expect(submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers })).rejects.toThrow(
         "document_review_state_invalid",
       );
     }
@@ -193,7 +195,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("approves once every reviewer approved the current version; changes requested wins", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
     let v = await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 1 });
     expect([v.state, v.progress.approved]).toEqual(["in_review", 1]);
     v = await reviewDocument(db, cipher, {
@@ -216,7 +218,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("a repeat of the verdict that counts now changes nothing and writes no event", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
     const approve = (p: Principal, note?: string) =>
       reviewDocument(db, cipher, {
         documentId: id,
@@ -245,7 +247,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     expect((await eventsOf(id)).map((e) => e.kind)).toEqual(["submitted", "approved", "approved", "changes_requested"]);
     // A reopen starts a new version, so the same verdict after it (on that version) is recorded.
     const id2 = await doc();
-    await submitForReview(db, { documentId: id2, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id2, viewer: as(owner), reviewers: [ann.id] });
     await reviewDocument(db, cipher, { documentId: id2, viewer: as(ann), verdict: "approve", versionNumber: 1 });
     await reopenDocument(db, cipher, { documentId: id2, viewer: as(owner) });
     await reviewDocument(db, cipher, { documentId: id2, viewer: as(ann), verdict: "approve", versionNumber: 2 });
@@ -257,7 +259,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     await expect(
       reviewDocument(db, cipher, { documentId: id, viewer: as(owner), verdict: "approve", versionNumber: 1 }),
     ).rejects.toThrow("document_review_forbidden");
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     await expect(
       reviewDocument(db, cipher, { documentId: id, viewer: as(owner), verdict: "approve", versionNumber: 1 }),
     ).rejects.toThrow("document_review_forbidden");
@@ -284,7 +286,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("a reviewer who lost access cannot act until the grant is back", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     await db.resourceGrant.deleteMany({ where: { resourceId: id, granteePrincipalId: ann.id } });
     await expect(
       reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 1 }),
@@ -300,7 +302,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     const cands = await reviewCandidates(db, id, as(owner));
     expect(cands.guests).toEqual([{ guestId, name: "Gail" }]);
     await expect(reviewCandidates(db, id, as(ann))).rejects.toThrow();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [`guest:${guestId}`] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [`guest:${guestId}`] });
     const v = await reviewDocument(db, cipher, { documentId: id, viewer: guest, verdict: "approve", versionNumber: 1 });
     expect(v.state).toBe("approved");
     expect(v.reviewers[0]).toMatchObject({ kind: "guest", name: "Gail (guest)", ref: `guest:${guestId}`, me: true });
@@ -322,7 +324,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     expect((await reviewCandidates(db, id, as(owner))).guests).toEqual([]);
     for (const guestId of [gone.guestId, late.guestId]) {
       await expect(
-        submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [`guest:${guestId}`] }),
+        submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [`guest:${guestId}`] }),
       ).rejects.toThrow("document_review_state_invalid");
     }
     expect(await stateOf(id)).toBe("draft");
@@ -344,7 +346,12 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       };
     };
     const id = await doc(true);
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id], finalApproverId: cat.id });
+    await submitForReview(db, cipher, {
+      documentId: id,
+      viewer: as(owner),
+      reviewers: [ann.id],
+      finalApproverId: cat.id,
+    });
     await expect(
       reviewDocument(db, revokingCipher(ann.id, id), {
         documentId: id,
@@ -380,7 +387,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       };
     };
     const id = await doc(true);
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     await expect(
       forceApprove(db, transferringCipher(id), { documentId: id, viewer: as(owner), note: "Deadline" }),
     ).rejects.toThrow("document_not_found");
@@ -394,7 +401,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("force approve on a document deleted after the access check says document_not_found", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     // Deletes the document just before force approve reads its final approver (after the access check).
     const racing = new Proxy(db, {
       get(target, prop, receiver) {
@@ -418,7 +425,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("two concurrent approvals move the document to approved exactly once", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
     await Promise.all([
       reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 1 }),
       reviewDocument(db, cipher, { documentId: id, viewer: as(ben), verdict: "approve", versionNumber: 1 }),
@@ -430,7 +437,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("force approves over missing and changes-requested verdicts, with a required note, and records who it overrode", async () => {
     const id = await doc();
-    await submitForReview(db, {
+    await submitForReview(db, cipher, {
       documentId: id,
       viewer: as(owner),
       reviewers: [ann.id, ben.id],
@@ -463,9 +470,9 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("a removed reviewer is recomputed out: the rest decide", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
     await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 1 });
-    const v = await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    const v = await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     expect(v.state).toBe("approved");
     expect((await eventsOf(id)).at(-1)).toMatchObject({
       kind: "reviewers_changed",
@@ -476,7 +483,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("reopen (writers only, approved only) then publish and re-approve", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     await expect(reopenDocument(db, cipher, { documentId: id, viewer: as(owner) })).rejects.toThrow(
       "document_review_state_invalid",
     );
@@ -521,7 +528,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       anchor: { type: "text", quote: "second", prefix: "", suffix: "" },
       body: "Still open",
     });
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
     await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 2 });
     await forceApprove(db, cipher, { documentId: id, viewer: as(owner), note: "Ship" });
     const view = await reopenDocument(db, cipher, { documentId: id, viewer: as(owner) });
@@ -553,7 +560,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       ["reopened", 3, "approved", "in_review"],
     ]);
     // The next review action recomputes on v3: nothing given on v2 counts, so it stays in review.
-    const after = await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    const after = await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
     expect(after.state).toBe("in_review");
   });
 
@@ -567,7 +574,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       ),
     };
     const design = await createDocument(db, cipher, { kind: "design", ownerId: owner.id, title: "Coffee", files });
-    await submitForReview(db, { documentId: design.id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: design.id, viewer: as(owner), reviewers: [ann.id] });
     await reviewDocument(db, cipher, { documentId: design.id, viewer: as(ann), verdict: "approve", versionNumber: 1 });
     const texts = await db.documentContent.count({ where: { documentId: design.id } });
     const { getDocument } = await import("./service.js");
@@ -591,7 +598,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("a publish racing a reopen never lands on the approved version", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 1 });
     const [reopen, publish] = await Promise.allSettled([
       reopenDocument(db, cipher, { documentId: id, viewer: as(owner) }),
@@ -610,7 +617,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("a verdict on the approved version after a reopen is stale; one on the new version counts", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 1 });
     await reopenDocument(db, cipher, { documentId: id, viewer: as(owner) });
     await expect(
@@ -628,7 +635,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("the force banner does not report changes requested before a reopen as an overridden objection", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
     await forceApprove(db, cipher, { documentId: id, viewer: as(owner), note: "First" });
     await reopenDocument(db, cipher, { documentId: id, viewer: as(owner) });
@@ -638,7 +645,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("a force approval is final: a reviewer cannot request changes, and can.review is false", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
     await forceApprove(db, cipher, { documentId: id, viewer: as(owner), note: "Ship" });
     await expect(
       reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 }),
@@ -651,7 +658,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("an approval by every reviewer is not final: a reviewer may still request changes, which unlocks it", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 1 });
     expect(await stateOf(id)).toBe("approved");
     expect((await getReviewView(db, id, as(ann))).can.review).toBe(true);
@@ -666,7 +673,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("archive and unarchive (owner only) return to the state before", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
     await expect(setArchived(db, { documentId: id, viewer: as(ann), archived: true })).rejects.toThrow(
       "document_access_denied",
@@ -686,9 +693,225 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     expect(await db.documentVersion.count({ where: { documentId: id } })).toBe(1);
   });
 
+  it("a started agent's task line is redacted against the router's and the agent's secret values; no cipher or a failed load shows none", async () => {
+    const id = await doc();
+    const routerId = `rv-rrouter-${s}`;
+    const childAgent = `rv-rchild-${s}`;
+    const base = { systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner.id };
+    await db.agent.create({ data: { id: routerId, name: "Secret router", router: true, ...base } });
+    await db.agent.create({ data: { id: childAgent, name: "Secret child", ...base } });
+    const ROUTER_SECRET = "fake-router-secret-9911";
+    await createSecret(`RV_RKEY_${s.slice(0, 8)}`, ROUTER_SECRET, owner.id, cipher, db);
+    await attachSecret(routerId, `RV_RKEY_${s.slice(0, 8)}`, owner.id, db);
+    await attachSecret(childAgent, `RV_KEY_${s.slice(0, 8)}`, owner.id, db);
+    const event = await db.documentReviewEvent.create({
+      data: { documentId: id, kind: "approved", fromState: "in_review", toState: "approved", versionNumber: 1 },
+    });
+    const routerRun = await db.run.create({ data: { agentId: routerId } });
+    await db.run.create({
+      data: {
+        agentId: childAgent,
+        parentRunId: routerRun.id,
+        taskOverride: `Use ${ROUTER_SECRET} and ${SECRET} to deploy\nmore`,
+      },
+    });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: event.id,
+        documentId: id,
+        routerAgentId: routerId,
+        routerRunId: routerRun.id,
+        outcome: "started",
+      },
+    });
+    try {
+      const view = await getReviewView(db, id, as(owner), cipher);
+      expect(view.routing!.jobs[0].started).toEqual([
+        { agentName: "Secret child", task: "Use [REDACTED] and [REDACTED] to deploy" },
+      ]);
+      // Fail closed: no cipher, or a cipher that cannot read the values, shows no task text.
+      expect((await getReviewView(db, id, as(owner))).routing!.jobs[0].started).toEqual([
+        { agentName: "Secret child", task: null },
+      ]);
+      const broken = { ...cipher, decrypt: async () => Promise.reject(new Error("no key")) };
+      const failed = await getReviewView(db, id, as(owner), broken);
+      expect(failed.routing!.jobs[0].started).toEqual([{ agentName: "Secret child", task: null }]);
+      expect(JSON.stringify([view, failed])).not.toContain(ROUTER_SECRET);
+    } finally {
+      await db.reviewJob.deleteMany({ where: { documentId: id } });
+      await db.run.deleteMany({ where: { agentId: childAgent } });
+      await db.run.deleteMany({ where: { agentId: routerId } });
+      await db.agentSecret.deleteMany({ where: { agentId: { in: [routerId, childAgent] } } });
+      await db.secret.deleteMany({ where: { name: `RV_RKEY_${s.slice(0, 8)}` } });
+      await db.agent.deleteMany({ where: { id: { in: [routerId, childAgent] } } });
+    }
+  });
+
+  it("each job keeps its own newest started agents (a per-job cap), newest first", async () => {
+    const id = await doc();
+    const routerId = `rv-crouter-${s}`;
+    const childAgent = `rv-cchild-${s}`;
+    const base = { systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner.id };
+    await db.agent.create({ data: { id: routerId, name: "Cap router", router: true, ...base } });
+    await db.agent.create({ data: { id: childAgent, name: "Cap child", ...base } });
+    try {
+      const t0 = Date.now() - 3_600_000;
+      // An older job whose router started 60 agents, and a newer one that started 2.
+      const jobWith = async (n: number, at: number) => {
+        const event = await db.documentReviewEvent.create({
+          data: { documentId: id, kind: "approved", fromState: "in_review", toState: "approved", versionNumber: 1 },
+        });
+        const run = await db.run.create({ data: { agentId: routerId } });
+        for (let i = 0; i < n; i++) {
+          await db.run.create({
+            data: {
+              agentId: childAgent,
+              parentRunId: run.id,
+              taskOverride: `task ${i}`,
+              startedAt: new Date(at + i * 1000),
+            },
+          });
+        }
+        await db.reviewJob.create({
+          data: {
+            reviewEventId: event.id,
+            documentId: id,
+            routerAgentId: routerId,
+            routerRunId: run.id,
+            outcome: "started",
+            createdAt: new Date(at),
+          },
+        });
+      };
+      await jobWith(60, t0);
+      await jobWith(2, t0 + 600_000);
+      const jobs = (await getReviewView(db, id, as(owner), cipher)).routing!.jobs;
+      expect(jobs.map((j) => j.started.length)).toEqual([2, 10]);
+      expect(jobs[0].started.map((c) => c.task)).toEqual(["task 1", "task 0"]);
+      expect(jobs[1].started[0].task).toBe("task 59");
+    } finally {
+      await db.reviewJob.deleteMany({ where: { documentId: id } });
+      await db.run.deleteMany({ where: { agentId: childAgent } });
+      await db.run.deleteMany({ where: { agentId: routerId } });
+      await db.agent.deleteMany({ where: { id: { in: [routerId, childAgent] } } });
+    }
+  });
+
+  it("the view shows the routing: the router now, each job's outcome, and the agents it started with their task's first line", async () => {
+    const id = await doc();
+    const none = await getReviewView(db, id, as(owner));
+    expect(none.routing).toEqual({ router: null, jobs: [] });
+
+    const routerId = `rv-router-${s}`;
+    const childAgent = `rv-child-${s}`;
+    await db.agent.create({
+      data: {
+        id: routerId,
+        name: "Release router",
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId: owner.id,
+        router: true,
+      },
+    });
+    await db.agent.create({
+      data: { id: childAgent, name: "Builder bee", systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner.id },
+    });
+    await db.document.update({ where: { id }, data: { routerAgentId: routerId } });
+    const event = await db.documentReviewEvent.create({
+      data: { documentId: id, kind: "approved", fromState: "in_review", toState: "approved", versionNumber: 1 },
+    });
+    const event2 = await db.documentReviewEvent.create({
+      data: { documentId: id, kind: "approved", fromState: "in_review", toState: "approved", versionNumber: 1 },
+    });
+    const routerRun = await db.run.create({ data: { agentId: routerId } });
+    await db.run.create({
+      data: {
+        agentId: childAgent,
+        parentRunId: routerRun.id,
+        taskOverride: `Build it now\nsecond line ${"x".repeat(300)}`,
+      },
+    });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: event.id,
+        documentId: id,
+        routerAgentId: routerId,
+        routerRunId: routerRun.id,
+        outcome: "started",
+      },
+    });
+    await db.reviewJob.create({
+      data: { reviewEventId: event2.id, documentId: id, routerAgentId: routerId, outcome: "review_route_limit" },
+    });
+    try {
+      // A viewer who only reads (no access to the router agent) sees the same names.
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: id,
+          granteeKind: "principal",
+          granteePrincipalId: ann.id,
+          granteeKey: `principal:${ann.id}`,
+          level: "read",
+        },
+      });
+      const view = await getReviewView(db, id, as(ann));
+      expect(view.routing!.router).toEqual({ id: routerId, name: "Release router" });
+      expect(view.routing!.jobs).toHaveLength(2);
+      const started = view.routing!.jobs.find((j) => j.outcome === "started")!;
+      expect(started.eventId).toBe(event.id);
+      // A read-only viewer sees the names and the outcome, not the task; the owner sees the task's first line.
+      expect(started.started).toEqual([{ agentName: "Builder bee", task: null }]);
+      expect(started.routerName).toBe("Release router");
+      const ownerJob = (await getReviewView(db, id, as(owner), cipher)).routing!.jobs.find(
+        (j) => j.outcome === "started",
+      )!;
+      expect(ownerJob.started).toEqual([{ agentName: "Builder bee", task: "Build it now" }]);
+      expect(view.routing!.jobs.find((j) => j.outcome === "review_route_limit")!.started).toEqual([]);
+      // A share-link guest, named or anonymous, is outside the instance: no router or agent names at all.
+      const link = await createShareLink(db, { documentId: id, viewer: as(owner), permission: "comment" });
+      const { guestId } = await registerGuest(db, { shareLinkId: link.id, name: "Gail" });
+      for (const guest of [
+        { kind: "guest" as const, guestId, shareLinkId: link.id, permission: "comment" as const },
+        { kind: "guest" as const, guestId: "", shareLinkId: link.id, permission: "comment" as const },
+      ]) {
+        expect((await getReviewView(db, id, guest, cipher)).routing).toBeNull();
+      }
+      // Someone who can execute the router (not the document's owner) sees the task line too.
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "agent",
+          resourceId: routerId,
+          granteeKind: "principal",
+          granteePrincipalId: ann.id,
+          granteeKey: `principal:${ann.id}`,
+          level: "execute",
+        },
+      });
+      const annJob = (await getReviewView(db, id, as(ann), cipher)).routing!.jobs.find((j) => j.outcome === "started")!;
+      expect(annJob.started).toEqual([{ agentName: "Builder bee", task: "Build it now" }]);
+      // A router turned off is no longer what would happen now; its jobs stay listed.
+      await db.agent.update({ where: { id: routerId }, data: { router: false } });
+      expect((await getReviewView(db, id, as(owner))).routing!.router).toBeNull();
+      await expect(getReviewView(db, id, as(outsider))).rejects.toThrow("document_not_found");
+    } finally {
+      await db.reviewJob.deleteMany({ where: { documentId: id } });
+      await db.run.deleteMany({ where: { agentId: childAgent } });
+      await db.run.deleteMany({ where: { agentId: routerId } });
+      await db.agent.deleteMany({ where: { id: { in: [routerId, childAgent] } } });
+    }
+  });
+
   it("a view's permissions follow the viewer", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id], finalApproverId: cat.id });
+    await submitForReview(db, cipher, {
+      documentId: id,
+      viewer: as(owner),
+      reviewers: [ann.id],
+      finalApproverId: cat.id,
+    });
     expect((await getReviewView(db, id, as(owner))).can).toEqual({
       submit: true,
       review: false,
@@ -714,9 +937,67 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     await expect(getReviewView(db, id, as(outsider))).rejects.toThrow("document_not_found");
   });
 
+  it("a submit note is stored redacted on the submit event, and the action hook gets that event's id", async () => {
+    const id = await doc(true);
+    const seen: string[][] = [];
+    setReviewActionHook(async (_db, action) => void seen.push(action.eventIds));
+    try {
+      await submitForReview(db, cipher, {
+        documentId: id,
+        viewer: as(owner),
+        reviewers: [ann.id],
+        note: `please look ${SECRET}`,
+      });
+    } finally {
+      setReviewActionHook(undefined);
+    }
+    const [event] = await eventsOf(id);
+    expect(event?.note).toBe("please look [REDACTED]");
+    expect(seen).toEqual([[event?.id]]);
+    await expect(
+      submitForReview(db, cipher, {
+        documentId: id,
+        viewer: as(owner),
+        reviewers: [ann.id],
+        note: "x".repeat(MAX_REVIEW_NOTE_CHARS + 1),
+      }),
+    ).rejects.toThrow("comment_too_long");
+  });
+
+  it("a serialization retry reports only the committed attempt's event ids, once", async () => {
+    const id = await doc();
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    // The first transaction runs its whole callback (writing its event), then aborts as a serialization conflict.
+    let aborted = 0;
+    const flaky = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop !== "$transaction") return Reflect.get(target, prop, receiver);
+        return (fn: (tx: unknown) => Promise<unknown>, options: unknown) =>
+          (target.$transaction as (f: unknown, o: unknown) => Promise<unknown>)(async (tx: unknown) => {
+            const out = await fn(tx);
+            if (aborted++ === 0) throw Object.assign(new Error("conflict"), { code: "P2034" });
+            return out;
+          }, options);
+      },
+    });
+    const seen: string[][] = [];
+    setReviewActionHook(async (_db, action) => void seen.push(action.eventIds));
+    try {
+      await reviewDocument(flaky, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 1 });
+    } finally {
+      setReviewActionHook(undefined);
+    }
+    expect(aborted).toBeGreaterThanOrEqual(2);
+    expect(seen).toHaveLength(1);
+    const ids = new Set((await eventsOf(id)).map((e) => e.id));
+    expect(new Set(seen[0]).size).toBe(seen[0]?.length);
+    expect(seen[0]).toHaveLength(1);
+    for (const eventId of seen[0] ?? []) expect(ids.has(eventId)).toBe(true);
+  });
+
   it("redacts the agent's secret values from notes before they are stored; events carry no content", async () => {
     const id = await doc(true);
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
     await reviewDocument(db, cipher, {
       documentId: id,
       viewer: as(ann),
@@ -739,7 +1020,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       await createDocument(db, cipher, { ownerId: owner.id, title: "Plan", markdown: `# Plan\n\nkey ${SECRET} end` })
     ).id;
     await db.document.update({ where: { id }, data: { agentId } });
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 1 });
     await reopenDocument(db, cipher, { documentId: id, viewer: as(owner) });
     const versions = await db.documentVersion.findMany({ where: { documentId: id }, orderBy: { number: "asc" } });
@@ -759,7 +1040,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     });
     try {
       await live;
-      await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+      await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
       await expect.poll(() => seen.map((e) => e.kind)).toContain("review");
       // A reopen writes a version too: open pages load it.
       await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 1 });
@@ -776,7 +1057,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
   it("an approved or archived document takes no new version: publish and restore are refused", async () => {
     const id = await doc();
     await publishVersion(db, cipher, { documentId: id, markdown: "v2", via: "mcp" });
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 2 });
     for (const attempt of [
       () => publishVersion(db, cipher, { documentId: id, markdown: "v3", via: "editor", expectedNumber: 2 }),
@@ -818,7 +1099,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       title: "Coffee",
       files: all(),
     });
-    await submitForReview(db, { documentId: design.id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: design.id, viewer: as(owner), reviewers: [ann.id] });
     await reviewDocument(db, cipher, { documentId: design.id, viewer: as(ann), verdict: "approve", versionNumber: 1 });
     const before = await db.documentContent.count({ where: { documentId: design.id } });
     await expect(
@@ -834,7 +1115,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("a publish while in review recomputes: changes requested on v1 becomes in_review on v2", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
     expect(await stateOf(id)).toBe("changes_requested");
     await publishVersion(db, cipher, { documentId: id, markdown: "fixed", via: "mcp" });
@@ -847,7 +1128,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     // A cipher that approves while the agent's secret values are read (after the early check, before
     // the transaction), so only the check inside the transaction can refuse the publish.
     const id = await doc(true);
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     let approved = false;
     const approvingCipher = {
       ...cipher,
@@ -869,7 +1150,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
 
   it("an approval racing a publish: exactly one wins", async () => {
     const id = await doc();
-    await submitForReview(db, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
     const results = await Promise.allSettled([
       reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 1 }),
       publishVersion(db, cipher, { documentId: id, markdown: "racing", via: "mcp", expectedNumber: 1 }),

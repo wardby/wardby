@@ -624,11 +624,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await pickBoard(page, "Menu");
     await expect.poll(() => tipInside(pin1, h1), { timeout: 10_000 }).toBe(true);
     expect(await outdated("Make the prices bigger").count()).toBe(0);
-    // Resolve from the ⋯ menu: the pin hides; selecting the thread in the panel shows it again.
+    // Resolve from the thread's header, beside ⋯ (no longer in the menu): the pin hides; selecting the thread in
+    // the panel shows it again.
     await pin1.click();
     await expect.poll(() => head.textContent()).toContain("#1 on");
     await page.locator(".cpop [data-act=menu]").click();
-    await page.getByRole("menuitem", { name: "✓ Resolve" }).click();
+    expect(await page.getByRole("menuitem", { name: "✓ Resolve" }).count()).toBe(0);
+    await page.locator(".cpop [data-act=menu]").click();
+    await page.locator(".cpop").getByRole("button", { name: "✓ Resolve" }).click();
     await expect.poll(() => pin1.count()).toBe(0);
     await expect.poll(() => count("Menu").count()).toBe(0);
     await page.getByRole("tab", { name: /^Resolved/ }).click();
@@ -921,7 +924,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect.poll(() => page.locator(".tp-row").count()).toBe(1);
     await page.locator('.tp-row[data-version="1"]').click();
     await expect.poll(() => page.locator(".overlay.version-view").isVisible()).toBe(true);
-    expect(await page.getByRole("button", { name: "Back to latest" }).count()).toBe(1);
+    // v1 is the latest: nothing to go back to, so the bar offers Done, and no Restore.
+    expect(await page.locator(".vbar").textContent()).toContain("Viewing v1 (latest)");
+    expect(await page.getByRole("button", { name: "Done" }).count()).toBe(1);
+    expect(await page.getByRole("button", { name: "Restore this version" }).count()).toBe(0);
     await context.close();
   }, 60_000);
 });
@@ -1222,7 +1228,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
       // The other document is approved: the bar follows without a reload.
       const viewer = { kind: "principal" as const, principalId: owner };
-      await submitForReview(server.db, { documentId: api, viewer, reviewers: [plan.principalIds.second] });
+      await submitForReview(server.db, TEST_CIPHER, { documentId: api, viewer, reviewers: [plan.principalIds.second] });
       await forceApprove(server.db, TEST_CIPHER, { documentId: api, viewer, note: "ok" });
       await expect
         .poll(() => bar.locator(".plan-count").textContent(), { timeout: 20_000 })

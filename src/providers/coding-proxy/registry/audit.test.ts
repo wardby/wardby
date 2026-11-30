@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { loadJfrogRegistryConfig } from "../../../coding/registry/jfrog.js";
 import { createNpmAdapter, npmAdapter } from "../../../coding/registry/npm.js";
 import { pypiAdapter } from "../../../coding/registry/pypi.js";
-import { inOsvRange, isWaived, OsvAudit, splitWaived, versionKey } from "./audit.js";
+import { gatedOsvFetch, inOsvRange, isWaived, OsvAudit, splitWaived, versionKey } from "./audit.js";
 
 /** Trimmed real `POST /v1/query` responses from api.osv.dev (2026-09-25):
  *  `details` and `references` dropped, everything else as served. */
@@ -201,7 +201,7 @@ describe("OsvAudit cache bounds and single-flight", () => {
   it("does not cache a failed query: the next audit queries again", async () => {
     let fail = true;
     const fetch = vi.fn(async () => (fail ? new Response("busy", { status: 429 }) : Response.json({ vulns: [] })));
-    const audit = new OsvAudit({ fetch, failOpen: false });
+    const audit = new OsvAudit({ fetch, failOpen: false, retryDelaysMs: [] });
     await expect(audit.audit(npmAdapter, "a")).rejects.toMatchObject({ code: "wardby_audit_unavailable" });
     fail = false;
     await expect(audit.audit(npmAdapter, "a")).resolves.toBeDefined();
@@ -469,6 +469,22 @@ describe("accepted advisories", () => {
     for (const id of everything) expect(index.withheld("1.0.0", new Set([id]))).toEqual(malwareIds);
   });
 
+  it("waives accepted malware only on a verified placeholder version", async () => {
+    const index = await new OsvAudit({ fetch: malwareFetch(), failOpen: false }).audit(npmAdapter, "evil");
+    expect(index.withheld("1.0.0", everything, false, true)).toEqual([]);
+    expect(index.waived("1.0.0", everything, true)).toEqual(malwareIds);
+    expect(index.withheld("1.0.0", new Set(), false, true)).toEqual(malwareIds);
+    expect(index.withheld("1.0.0", everything, true, false)).toEqual(malwareIds);
+  });
+
+  it("isWaived waives an accepted MAL- id on a placeholder, and nothing unaccepted", () => {
+    const accepted = new Set(["MAL-2026-9"]);
+    expect(isWaived({ id: "MAL-2026-9", malware: true, aliases: [] }, accepted, true)).toBe(true);
+    expect(isWaived({ id: "GHSA-x-mal", malware: false, aliases: ["MAL-2026-9"] }, accepted, true)).toBe(true);
+    expect(isWaived({ id: "MAL-2026-8", malware: true, aliases: [] }, accepted, true)).toBe(false);
+    expect(isWaived({ id: "MAL-2026-9", malware: true, aliases: [] }, undefined, true)).toBe(false);
+  });
+
   it("isWaived refuses a MAL- id or alias even on an entry not flagged as malware", () => {
     const accepted = new Set(["MAL-2026-9", "GHSA-x-mal", "CVE-2026-0009"]);
     expect(isWaived({ id: "MAL-2026-9", malware: false, aliases: [] }, accepted)).toBe(false);
@@ -661,5 +677,77 @@ describe("package audit mode (full): the audited bucket", () => {
     expect(withheld.get("a@1.0.0")).toEqual([
       { id: "GHSA-high", malware: false, aliases: [], severity: "CRITICAL", summary: "Prototype pollution" },
     ]);
+  });
+});
+
+describe("gatedOsvFetch", () => {
+  it("retries a burst OSV turned away (429, 5xx, a failed connection), then answers", async () => {
+    const answers: (() => Response)[] = [
+      () => new Response("busy", { status: 429 }),
+      () => {
+        throw new Error("reset");
+      },
+      () => Response.json({ vulns: [] }),
+    ];
+    const fetch = vi.fn(async () => answers.shift()!());
+    const audit = new OsvAudit({ fetch, failOpen: false, retryDelaysMs: [1, 1] });
+    await expect(audit.audit(npmAdapter, "a")).resolves.toBeDefined();
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("gives up after its retries and fails closed, and never retries a 4xx other than 429", async () => {
+    const down = vi.fn(async () => new Response("", { status: 503 }));
+    await expect(
+      new OsvAudit({ fetch: down, failOpen: false, retryDelaysMs: [1, 1] }).audit(npmAdapter, "a"),
+    ).rejects.toMatchObject({ code: "wardby_audit_unavailable" });
+    expect(down).toHaveBeenCalledTimes(3);
+    const bad = vi.fn(async () => new Response("", { status: 400 }));
+    await expect(
+      new OsvAudit({ fetch: bad, failOpen: false, retryDelaysMs: [1, 1] }).audit(npmAdapter, "a"),
+    ).rejects.toMatchObject({ code: "wardby_audit_unavailable" });
+    expect(bad).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps at most maxConcurrent OSV requests in flight, however many audits ask at once", async () => {
+    let active = 0;
+    let peak = 0;
+    const fetch = vi.fn(async () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active -= 1;
+      return Response.json({ vulns: [] });
+    });
+    const audit = new OsvAudit({ fetch, failOpen: false, maxConcurrent: 3 });
+    await Promise.all(Array.from({ length: 20 }, (_, n) => audit.audit(npmAdapter, `p${n}`)));
+    expect(fetch).toHaveBeenCalledTimes(20);
+    expect(peak).toBe(3);
+  });
+
+  it("frees its slot while a failed request waits to retry", async () => {
+    let calls = 0;
+    const fetch = vi.fn(async (url: string) => {
+      calls += 1;
+      return url.endsWith("slow") && calls === 1 ? new Response("", { status: 503 }) : Response.json({});
+    });
+    const gated = gatedOsvFetch(fetch, { maxConcurrent: 1, retryDelaysMs: [200] });
+    const slow = gated("https://api.osv.dev/slow");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const started = Date.now();
+    await gated("https://api.osv.dev/fast");
+    // The fast request ran during the slow one's 200 ms wait, not after it.
+    expect(Date.now() - started).toBeLessThan(150);
+    await slow;
+  });
+
+  it("does not retry once the caller has aborted", async () => {
+    const controller = new AbortController();
+    const fetch = vi.fn(async () => {
+      controller.abort(new Error("gone"));
+      throw new Error("aborted");
+    });
+    const gated = gatedOsvFetch(fetch, { retryDelaysMs: [1, 1] });
+    await expect(gated("https://api.osv.dev/v1/query", { signal: controller.signal })).rejects.toThrow("aborted");
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

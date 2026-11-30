@@ -904,3 +904,52 @@ describe("logProxyAudit", () => {
     );
   });
 });
+
+describe("coding proxy worker port over TLS", () => {
+  it("serves the registry over TLS and plain HTTP on one port, telling the registry which one", async () => {
+    const { generateInterceptCa, loadInterceptCa } = await import("./tunnel-ca.js");
+    const { request: httpsRequest } = await import("node:https");
+    const pair = await generateInterceptCa({ hosts: ["registry.example.com", "wardby-proxy"] });
+    const ca = await loadInterceptCa({ ...pair, hosts: ["registry.example.com"], proxyHosts: ["wardby-proxy"] });
+    const seen: Array<{ host?: string; secure?: true }> = [];
+    const server = await startCodingProxyServer(fakeProxy(), {
+      host: "127.0.0.1",
+      port: 0,
+      expectedHosts: ["wardby-proxy:8787"],
+      registry: {
+        handle: async (request) => {
+          seen.push({ host: request.host, ...(request.secure ? { secure: request.secure } : {}) });
+          return { status: 200, contentType: "application/json", body: "{}" };
+        },
+      },
+      tls: ca,
+    });
+    try {
+      const get = (secure: boolean) =>
+        new Promise<number>((resolve, reject) => {
+          const options = {
+            host: "127.0.0.1",
+            port: server.port,
+            path: "/registry/npm/left-pad",
+            headers: { host: "wardby-proxy:8787", authorization: "Bearer rrg_fake" },
+          };
+          const outgoing = secure
+            ? httpsRequest({ ...options, servername: "wardby-proxy", ca: pair.certificatePem }, (r) => {
+                r.resume();
+                resolve(r.statusCode ?? 0);
+              })
+            : http.request(options, (r) => {
+                r.resume();
+                resolve(r.statusCode ?? 0);
+              });
+          outgoing.on("error", reject);
+          outgoing.end();
+        });
+      expect(await get(true)).toBe(200);
+      expect(await get(false)).toBe(200);
+      expect(seen).toEqual([{ host: "wardby-proxy:8787", secure: true }, { host: "wardby-proxy:8787" }]);
+    } finally {
+      await server.close();
+    }
+  });
+});

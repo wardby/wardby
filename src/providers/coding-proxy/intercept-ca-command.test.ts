@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { interceptCaCommand } from "./intercept-ca-command.js";
-import { loadInterceptCa } from "./tunnel-ca.js";
+import { caPermitsHost, loadInterceptCa } from "./tunnel-ca.js";
 
 describe("wardby coding intercept-ca", () => {
   let directory: string;
@@ -31,8 +31,14 @@ describe("wardby coding intercept-ca", () => {
       certificatePem,
       privateKeyPem,
       hosts: ["registry.example.com", "other.example.com"],
+      proxyHosts: ["wardby-proxy", "elsewhere.example.net"],
     });
     expect(ca.hosts).toEqual(["registry.example.com", "other.example.com"]);
+    // It also names the proxy, so the proxy serves its registry over TLS; nothing else.
+    expect(ca.proxyHosts).toEqual(["wardby-proxy"]);
+    expect(caPermitsHost(certificatePem, "wardby-proxy")).toBe(true);
+    expect(caPermitsHost(certificatePem, "elsewhere.example.net")).toBe(false);
+    expect(output).toContain("also names wardby-proxy");
     expect(output).toContain(join(out, "ca.crt"));
     expect(output).not.toContain("PRIVATE KEY");
     expect(output).not.toContain("BEGIN CERTIFICATE");

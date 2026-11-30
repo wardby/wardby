@@ -12,11 +12,14 @@ import { contentHash, type VersionContent } from "../documents/content.js";
 import { loadContent } from "../documents/files.js";
 import { formatFor } from "../documents/formats/index.js";
 import { documentSecretValues } from "../documents/redact.js";
+import { redactExactSecretValues } from "../secret-spans.js";
 import { submitForReview } from "../documents/review.js";
+import { runReviewActionHook } from "../documents/review-hooks.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { atLeast, effectiveAccess } from "../grants.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
+import { createPlanDocumentSet } from "../documents/sets.js";
 import { planSetChanged } from "./approval.js";
 import { parsePlanLayout, type PlanLayoutDocument } from "./layout.js";
 
@@ -353,31 +356,36 @@ function keptChange(reviewState: string): PlanDocumentChange {
 const asKind = (kind: string): "document" | "design" => (kind === "design" ? "design" : "document");
 
 type PlannerRun = NonNullable<Awaited<ReturnType<typeof readPlannerRun>>>;
-type PlanSetRef = { id: string; accessAgentId: string | null };
+type PlanSetRef = { id: string; accessAgentId: string | null; setId: string | null };
 
 /** The run's plan set, made on the first run; a concurrent first publish's set is used when it won the insert. */
 async function findOrCreateSet(db: PrismaClient, runId: string, planner: PlannerRun): Promise<PlanSetRef> {
   const { coding, number } = planner;
   const agentId = coding.run.agentId;
   const where = { agentId_repository_number: { agentId, repository: coding.repository, number } };
-  const select = { id: true, accessAgentId: true } as const;
+  const select = { id: true, accessAgentId: true, setId: true } as const;
   const existing = await db.planSet.findUnique({ where, select });
   if (existing) return existing;
   const accessAgentId = (await topRunAgent(db, coding.run.parentRunId)) ?? agentId;
   try {
-    return await db.planSet.create({
-      data: {
-        agentId,
-        repository: coding.repository,
-        number,
-        // The store this run wrote to (B4 sets planRepositoryPath only for store "repository").
-        store: coding.planRepositoryPath ? "repository" : "wardby",
-        accessAgentId,
-        createdByRunId: runId,
-        issueProvider: coding.issueProvider,
-        issueKey: coding.issueKey,
-      },
-      select,
+    // The plan's shared set (documents/sets.ts) is made with it: it records the router of the run's tree.
+    return await db.$transaction(async (tx) => {
+      const setId = await createPlanDocumentSet(tx, { agentId, ownerId: planner.ownerId, runId });
+      return tx.planSet.create({
+        data: {
+          setId,
+          agentId,
+          repository: coding.repository,
+          number,
+          // The store this run wrote to (B4 sets planRepositoryPath only for store "repository").
+          store: coding.planRepositoryPath ? "repository" : "wardby",
+          accessAgentId,
+          createdByRunId: runId,
+          issueProvider: coding.issueProvider,
+          issueKey: coding.issueKey,
+        },
+        select,
+      });
     });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -488,12 +496,15 @@ async function publishSet(
     },
   });
   const review = await planReviewers(db, { id: agentId, ownerId }, set.accessAgentId ?? agentId, setting);
+  // Every submit's and revision's events: routed once, after the last (#646), so the router starts once for the set.
+  const submitted: string[] = [];
   const submit = (documentId: string) =>
-    submitForReview(db, {
+    submitForReview(db, deps.cipher, {
       documentId,
       viewer: { kind: "principal", principalId: ownerId },
       reviewers: review.reviewers.length ? review.reviewers : [ownerId],
       ...(review.finalApproverId ? { finalApproverId: review.finalApproverId } : {}),
+      deferRouting: { eventIds: submitted },
     });
   // Store repository: a document that gets a version from this run links to this run's plan folder and branch.
   const linkToRun = async (documentId: string, path: string) => {
@@ -528,7 +539,16 @@ async function publishSet(
           : {}),
       });
       await db.$transaction([
-        db.document.update({ where: { id: created.id }, data: { planSetId: set.id, planPath: doc.path } }),
+        db.document.update({
+          where: { id: created.id },
+          // The option label is shown to people and routers: redacted like a native writer's label.
+          data: {
+            planSetId: set.id,
+            planPath: doc.path,
+            setId: set.setId,
+            option: redactExactSecretValues(doc.path, secrets),
+          },
+        }),
         // Version 1 records the run that wrote it, like every later version (R11, planSummaryForRun).
         db.documentVersion.update({ where: { id: created.versionId }, data: { runId } }),
       ]);
@@ -610,6 +630,8 @@ async function publishSet(
         runId,
         summary: `Plan ${number}: updated by run ${runId}`,
         expectedNumber: existing.currentVersion?.number ?? 0,
+        // A revision answering requested changes routes with the publish's submits, once at the end.
+        deferRouting: { eventIds: submitted },
       });
     } catch (err) {
       // A newer version (a person's edit) is never overwritten: reported as not updated.
@@ -660,6 +682,22 @@ async function publishSet(
       await report(gone.id, { kind: asKind(gone.kind), path: gone.planPath! }, "removed");
     } catch (err) {
       failure ??= asError(err);
+    }
+  }
+  // One review action for the router: every document this publish submitted or revised, made as the owner for this run, so
+  // it continues the run's job. Before a failure is thrown, so what was submitted still routes. Never throws.
+  const [firstEvent] = submitted;
+  if (firstEvent) {
+    const first = await db.documentReviewEvent
+      .findUnique({ where: { id: firstEvent }, select: { documentId: true } })
+      .catch(() => null);
+    if (first) {
+      await runReviewActionHook(db, {
+        documentId: first.documentId,
+        eventIds: [...submitted],
+        actorId: ownerId,
+        actorRunId: runId,
+      });
     }
   }
   if (failure) throw failure;

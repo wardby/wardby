@@ -39,7 +39,17 @@ export interface CommentView {
   createdAt: string;
   editedAt: string | null;
   mine: boolean;
+  deleted?: false;
 }
+
+/** A deleted comment with a live comment after it: shown as "Comment deleted", with no text or author. */
+export interface DeletedCommentView {
+  id: string;
+  deleted: true;
+  createdAt: string;
+}
+
+export type ThreadCommentView = CommentView | DeletedCommentView;
 
 export interface ThreadView {
   id: string;
@@ -47,7 +57,14 @@ export interface ThreadView {
   status: string;
   anchor: Anchor;
   sentAt: string | null;
-  comments: CommentView[];
+  /** Whether the viewer wrote the thread's first comment, deleted or not. */
+  startedByMe: boolean;
+  comments: ThreadCommentView[];
+}
+
+/** A thread's live comments (no placeholders). */
+export function liveComments(t: Pick<ThreadView, "comments">): CommentView[] {
+  return t.comments.filter((c): c is CommentView => !c.deleted);
 }
 
 export interface DocumentPayload {
@@ -58,6 +75,8 @@ export interface DocumentPayload {
     repository?: string | null;
     path?: string | null;
     canSend: boolean;
+    /** The linked agent's name (members only, on a document Send to agent could reach): the lock banner names it. */
+    agentName?: string;
     /** Whether PNG and PDF export is available on this server (a renderer is set up). */
     canRender?: boolean;
   };
@@ -109,6 +128,17 @@ export interface ReviewPayload {
   finalApprover: { name: string; me: boolean; ref?: string } | null;
   forced: { byName: string; versionNumber: number; notes: string[] } | null;
   events: ReviewEventPayload[];
+  /** Null for a share-link guest: no Routing section. */
+  routing: {
+    router: { id: string; name: string } | null;
+    jobs: {
+      at: string;
+      eventId: string;
+      outcome: string | null;
+      routerName: string;
+      started: { agentName: string; task: string | null }[];
+    }[];
+  } | null;
   can: {
     submit: boolean;
     review: boolean;
@@ -246,8 +276,10 @@ export class Api {
     return `/d/api/${encodeURIComponent(this.boot.documentId)}${sub}`;
   }
 
+  /** The document, with the rail of the set it was opened from as an input when the address carries `?set=`. */
   load(): Promise<DocumentPayload> {
-    return this.request("GET", this.doc());
+    const set = new URLSearchParams(location.search).get("set");
+    return this.request("GET", this.doc(set ? `?set=${encodeURIComponent(set)}` : ""));
   }
 
   mentions(): Promise<{ candidates: MentionEntry[] }> {
@@ -343,7 +375,7 @@ export class Api {
     return this.request("GET", this.doc("/review-candidates"));
   }
 
-  /** Owner: a new comment link for this document. Its path (/s/<token>) is answered once, never again. */
+  /** A member with write access: a new comment link for this document. Its path (/s/<token>) is answered once, never again. */
   createCommentLink(): Promise<{ id: string; path: string; expiresAt: string }> {
     return this.request("POST", this.doc("/share-links"), {});
   }
@@ -425,6 +457,8 @@ const MESSAGES: Record<string, string> = {
     "This document is approved, rejected or archived, so it can't be changed. Reopen it for review first.",
   document_review_forbidden: "You can't do that in this review.",
   document_reject_not_plan_document: "Only a document of a plan can be rejected, and never its plan.md.",
+  document_choice_not_alternative:
+    "A choice is between alternatives of one group: only those documents can be rejected by it.",
   document_review_state_invalid: "That can't be done in the document's current review state. Reload to see it.",
   network_error: "Can't reach the server. Check your connection.",
 };

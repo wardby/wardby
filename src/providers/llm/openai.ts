@@ -212,11 +212,13 @@ export class OpenAiLlmProvider implements CatalogLlmAdapter {
           break;
         case "response.completed":
         case "response.incomplete": {
-          const stopReason = sawToolCall
-            ? "tool_calls"
-            : event.response.incomplete_details?.reason === "max_output_tokens"
+          // Cut off at the output limit wins over calls made before it: the engine must not take the reply as finished.
+          const stopReason =
+            event.response.incomplete_details?.reason === "max_output_tokens"
               ? "length"
-              : "stop";
+              : sawToolCall
+                ? "tool_calls"
+                : "stop";
           yield { type: "done", stopReason, usage: this.toUsage(req.model, event.response.usage) };
           break;
         }

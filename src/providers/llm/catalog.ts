@@ -130,6 +130,7 @@ export function buildCatalog(
       cacheWritePerMTok: row.cacheWritePerMTok,
       efforts: [...row.efforts],
       thinkingMode: row.thinkingMode,
+      ...(row.maxOutputTokens !== undefined ? { maxOutputTokens: row.maxOutputTokens } : {}),
       origin: "override",
       priceVersion: row.updatedAt.toISOString(),
       ...(shippedEntry ? { shippedDiffers: !sameEntry(shippedEntry, row) } : {}),

@@ -60,6 +60,7 @@ import {
   CODING_WORKER_UID,
   WORKER_STOP_GRACE_SECONDS,
   claudeToolLimits,
+  codexRegistryUrlEnv,
   isRepositoryDigest,
 } from "./docker-isolation.js";
 import {
@@ -848,6 +849,11 @@ export function buildRunPod(spec: JobSpec, options: RunPodOptions): V1Pod {
     env: [
       { name: "WARDBY_PROXY_URL", value: `http://${CODING_PROXY_ALIAS}:${CODING_PROXY_PORT}` },
       { name: "WARDBY_RUN_CAPABILITY", valueFrom: { secretKeyRef: { name: names.secret, key: "capability" } } },
+      // Codex with registryTls only: its npm clients reach the registry over TLS (docker-isolation.ts).
+      ...codexRegistryUrlEnv(spec).map((entry) => {
+        const at = entry.indexOf("=");
+        return { name: entry.slice(0, at), value: entry.slice(at + 1) };
+      }),
       // A run with MCP tools only: the agent's bearer for the proxy's /mcp route. Never the tool runner's.
       ...(spec.mcpTools
         ? [{ name: MCP_TOKEN_ENV, valueFrom: { secretKeyRef: { name: names.secret, key: MCP_TOKEN_SECRET_KEY } } }]

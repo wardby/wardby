@@ -257,6 +257,24 @@ describe("mapGeminiStream", () => {
     ]);
   });
 
+  it("maps MAX_TOKENS to length even after a function call: the reply was cut off", async () => {
+    const chunks = parseGeminiSse(
+      bytes(
+        sse({
+          candidates: [
+            {
+              content: { parts: [{ functionCall: { id: "call_1", name: "t", args: {} } }] },
+              finishReason: "MAX_TOKENS",
+            },
+          ],
+          usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 },
+        }),
+      ),
+    );
+    const events = await collect(mapGeminiStream(chunks, () => 0));
+    expect(events.at(-1)).toMatchObject({ type: "done", stopReason: "length" });
+  });
+
   it("adds toolUsePromptTokenCount to inputTokens and prices it", async () => {
     const chunks = parseGeminiSse(
       bytes(

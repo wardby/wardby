@@ -160,7 +160,7 @@ function parseTriggerArgs(args: unknown): z.infer<typeof TriggerAgentSchema> {
  */
 function assertOverrideAllowed(
   principalId: string,
-  agent: { id: string } & CodingOverrideAgent,
+  agent: { id: string; kind?: string; allowTaskOverride?: boolean } & CodingOverrideAgent,
   args: {
     task?: string;
     baseRef?: string;
@@ -181,6 +181,18 @@ function assertOverrideAllowed(
   ) {
     return;
   }
+  // A native agent's task text (appended to its instructions for the run) is its owner's, or anyone's who can run
+  // it once the owner allows it (allowTaskOverride). Its other overrides are refused later: coding agents only.
+  if (agent.kind === "native") {
+    const isOwner = agent.ownerId !== null && agent.ownerId === principalId;
+    if (args.task !== undefined && !isOwner && agent.allowTaskOverride !== true) {
+      throw new McpError(
+        403,
+        `Agent "${agent.id}": only its owner can pass a task, unless the owner allows it (allowTaskOverride). Trigger it without one, or ask the owner. See help article "mcp".`,
+      );
+    }
+    return;
+  }
   if (!codingOverrideAllowed(principalId, agent)) {
     throw new McpError(
       403,
@@ -192,11 +204,13 @@ function assertOverrideAllowed(
 type TriggerableAgent = {
   id: string;
   ownerId: string | null;
+  kind?: string;
+  allowTaskOverride?: boolean;
   codingProfile: { allowWebhookTaskOverride: boolean } | null;
 };
 
 /** execute on the agent, plus the override rule; `db` is the transaction when re-checking. */
-async function requireTriggerable<A extends TriggerableAgent>(
+export async function requireTriggerable<A extends TriggerableAgent>(
   ctx: McpRequestContext,
   row: A | null,
   id: string,
@@ -277,7 +291,11 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
       additionalProperties: false,
       properties: {
         agentId: { type: "string" },
-        task: { type: "string" },
+        task: {
+          type: "string",
+          description:
+            "The run's task text. Coding agents: replaces the default task. Native agents: appended to the agent's instructions for this run. Only the agent's owner may pass it, unless the owner allows it (coding: codingProfile.allowWebhookTaskOverride; native: allowTaskOverride).",
+        },
         workflowArgs: {
           type: "object",
           description:
@@ -359,15 +377,20 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
       }
       if (
         agent.kind !== "coding" &&
-        (args.task !== undefined ||
-          args.baseRef !== undefined ||
+        (args.baseRef !== undefined ||
           args.branch !== undefined ||
           args.repository !== undefined ||
           args.repositories !== undefined)
       ) {
         throw new McpError(
           400,
-          "Task, baseRef, branch, repository and repositories overrides are only valid for coding agents.",
+          "baseRef, branch, repository and repositories overrides are only valid for coding agents.",
+        );
+      }
+      if (agent.kind === "native" && args.task !== undefined && args.review !== undefined) {
+        throw new McpError(
+          400,
+          "Invalid trigger_agent arguments: task: a manual review writes its own task; leave task out.",
         );
       }
 
@@ -409,7 +432,23 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
           throw err;
         }
       }
-      const withWarnings = <T extends object>(result: T) => (warnings.length > 0 ? { ...result, warnings } : result);
+      // A writer or planner with a review router: say where its documents' reviews go (#646).
+      const reviewRouterId = (agent as { reviewRouterId?: string | null }).reviewRouterId ?? null;
+      const routerRow = reviewRouterId
+        ? await ctx.db.agent.findUnique({
+            where: { id: reviewRouterId },
+            select: { id: true, name: true, ownerId: true, router: true },
+          })
+        : null;
+      // Named only while it is still a router (routing ignores it otherwise), and only to a caller who can run it.
+      const reviewsGoTo =
+        routerRow?.router && atLeast("agent", await agentAccess(ctx, routerRow), "execute")
+          ? { id: routerRow.id, name: routerRow.name }
+          : null;
+      const withWarnings = <T extends object>(result: T) => {
+        const out = warnings.length > 0 ? { ...result, warnings } : result;
+        return reviewsGoTo ? { ...out, reviewsGoTo } : out;
+      };
 
       // Refused before any run exists: an invalid or unlinked issue is never
       // silently dropped into an unattributed run.
@@ -445,7 +484,9 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
           selfDefects: { db: ctx.db, issueTrackers: ctx.providers.issueTrackers },
           agentId: agent.id,
           trigger: "manual",
-          codingTask: args.task,
+          codingTask: agent.kind === "coding" ? args.task : undefined,
+          // A native agent's task text, appended to its instructions for this run (allowTaskOverride for others).
+          ...(agent.kind === "native" && args.task !== undefined ? { taskOverride: args.task } : {}),
           ...(args.workflowArgs !== undefined ? { codingWorkflowArgs: args.workflowArgs } : {}),
           codingBaseRef: args.baseRef,
           codingBranch: args.branch,

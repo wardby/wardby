@@ -81,6 +81,10 @@ export function claudeToolSetup(spec: JobSpec, capability: string, options: Clau
   if (spec.provider !== "claude-code") throw new Error("claude_tool_setup_provider");
   const registry = registryWorkerSetup({
     proxyBaseUrl: options.proxyBaseUrl ?? `http://${CODING_PROXY_ALIAS}:${CODING_PROXY_PORT}`,
+    // Only on Docker and Kubernetes (the alias); the run's tools trust the CA through tunnelTrustEnv below.
+    ...(spec.registryTls && spec.tunnelCaCert && !options.proxyBaseUrl
+      ? { tlsProxyBaseUrl: `https://${CODING_PROXY_ALIAS}:${CODING_PROXY_PORT}` }
+      : {}),
     token: deriveRegistryToken(capability),
     cacheRoot: `${TOOL_WORKSPACE}/.cache`,
     // Only the non-secret JFrog settings are read; the upstream credential is the proxy's alone.

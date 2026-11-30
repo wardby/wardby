@@ -8,6 +8,8 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import type * as Y from "yjs";
 import { Markdown } from "@tiptap/markdown";
+import { keepPlainText } from "../../core/documents/markdown-text.js";
+import { linkOpening } from "./link-open.js";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { documentExtensions, type PlanLinkTargets } from "./extensions.js";
@@ -108,13 +110,14 @@ export function createEditor(
   planLinks?: () => PlanLinkTargets | null,
   collab?: CollabOptions,
 ): Editor {
-  return new Editor({
+  const editor = new Editor({
     element,
     // The page's CSP allows no inline <style>; the editor's base styles are in styles.css.
     injectCSS: false,
     editable,
     extensions: [
       ...documentExtensions(planLinks, { collab: Boolean(collab) }),
+      linkOpening(planLinks ?? (() => null)),
       Markdown,
       CommentHighlights,
       ...(collab
@@ -131,6 +134,9 @@ export function createEditor(
     ],
     ...(collab ? {} : { content: markdown, contentType: "markdown" as const }),
   });
+  // Saves write "&" as "&", not "&amp;" (markdown-text.ts); the server's live documents do the same.
+  if (editor.markdown) keepPlainText(editor.markdown);
+  return editor;
 }
 
 export function getHighlights(editor: Editor): Highlight[] {
@@ -197,7 +203,7 @@ export function createVersionViewer(element: HTMLElement, markdown: string, befo
     element,
     injectCSS: false,
     editable: false,
-    extensions: [...documentExtensions(), Markdown, DiffMarksExt],
+    extensions: [...documentExtensions(), linkOpening(() => null), Markdown, DiffMarksExt],
     content: markdown,
     contentType: "markdown",
   });

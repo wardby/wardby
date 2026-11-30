@@ -287,6 +287,35 @@ a {
   font-weight: 600;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
 }
+/* The card under a link with the cursor in it (link-open.ts). */
+.link-card {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: min(32rem, calc(100vw - 16px));
+  padding: 0.35rem 0.6rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  font-size: 0.85rem;
+}
+.link-card-href {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.link-card-open {
+  font-weight: 600;
+  flex: none;
+}
+.link-card .muted {
+  flex: none;
+}
 .fatal {
   max-width: 560px;
   margin: 15vh auto;
@@ -455,6 +484,18 @@ img.ProseMirror-separator {
   border-radius: 6px;
   color: var(--muted);
 }
+.cpop .resolvebtn {
+  border: 1px solid var(--border);
+  background: transparent;
+  padding: 0.1rem 0.5rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  color: var(--text);
+  white-space: nowrap;
+}
+.cpop .resolvebtn:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
 .cpop .iconbtn:hover {
   background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--text);
@@ -507,6 +548,15 @@ img.ProseMirror-separator {
 }
 .av.av-agent {
   background: #1d2330;
+}
+.av.av-deleted {
+  background: transparent;
+  color: var(--muted);
+  border: 1px dashed var(--border);
+}
+.cpop .deleted .body {
+  color: var(--muted);
+  font-style: italic;
 }
 .cpop .who {
   font-weight: 600;
@@ -1142,6 +1192,17 @@ a.plan-review:hover .plan-state {
 .plan-rail .plan-pick-open {
   font-size: 0.78rem;
   padding: 0.15rem 0.5rem;
+  white-space: nowrap;
+}
+/* A narrow rail (the document page's) keeps the head on one line: the button never wraps, the title gives way. */
+.plan-group-head .plan-pick-slot {
+  flex: none;
+}
+.plan-group-head h3 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .plan-rail .plan-pick {
   max-width: none;
@@ -1486,7 +1547,8 @@ a.plan-review:hover .plan-state {
 .topbar .page-actions {
   position: relative;
 }
-.btn-hint {
+.btn-hint,
+.share-note {
   position: absolute;
   top: calc(100% + 0.45rem);
   right: 0;
@@ -1498,6 +1560,26 @@ a.plan-review:hover .plan-state {
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+}
+
+/* Share (share-ui.ts): the note or the link box drops down under the button. */
+.share-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.share-wrap[hidden] {
+  display: none;
+}
+.share-note p {
+  margin: 0 0 0.4rem;
+}
+.share-note .share-row {
+  display: flex;
+  gap: 0.35rem;
+}
+.share-note .share-link {
+  flex: 1;
+  min-width: 0;
 }
 
 .rb-status .rb-more {
@@ -1600,4 +1682,9 @@ button.bubble .icon {
 }
 .collab-selection {
   background: rgba(25, 113, 194, 0.18);
+}
+/* Under Approve in a native set: what else in it is still open (review-model.ts approveAloneNote). */
+.rv-set-note {
+  margin: 0.4rem 0 0;
+  font-size: 0.82rem;
 }

@@ -14,8 +14,17 @@ export function registryUrlFor(proxyBaseUrl: string, ecosystem: string): string 
   return `${proxyBaseUrl.replace(/\/$/, "")}/registry/${ecosystem}/`;
 }
 
+/**
+ * The ecosystems whose clients reach the registry over TLS when the proxy serves it (`tlsProxyBaseUrl`):
+ * npm's, because pnpm 11.29 and later send the token only over HTTPS or loopback HTTP. The others stay
+ * on plain HTTP, where every one of their clients works.
+ */
+export const TLS_REGISTRY_ECOSYSTEMS: ReadonlySet<EcosystemId> = new Set(["npm"]);
+
 export function registryWorkerSetup(input: {
   proxyBaseUrl: string;
+  /** The proxy's worker port over TLS (`https://<proxy host>:<port>`), when it serves TLS; npm uses it. */
+  tlsProxyBaseUrl?: string;
   token: string;
   cacheRoot: string;
   /** Default: the public registries' adapters. */
@@ -29,7 +38,10 @@ export function registryWorkerSetup(input: {
   const files: { path: string; content: string; mode: number }[] = [];
   for (const adapter of (input.adapters ?? REGISTRY_ADAPTERS).values()) {
     const config = adapter.workerConfig({
-      registryUrl: registryUrlFor(input.proxyBaseUrl, adapter.id),
+      registryUrl: registryUrlFor(
+        input.tlsProxyBaseUrl && TLS_REGISTRY_ECOSYSTEMS.has(adapter.id) ? input.tlsProxyBaseUrl : input.proxyBaseUrl,
+        adapter.id,
+      ),
       token,
       cacheDir: `${input.cacheRoot}/${adapter.id}`,
     });

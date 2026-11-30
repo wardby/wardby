@@ -36,6 +36,9 @@ import {
   type PlanApprovalDeps,
 } from "../../core/plans/approval.js";
 import { refusalOf } from "../../core/plans/refusal.js";
+import { setReviewActionHook } from "../../core/documents/review-hooks.js";
+import { createReviewRouterHook, type StartRouter } from "../../core/review-routing/hook.js";
+import { startRouterRun } from "../../core/review-routing/start.js";
 import { dispatchRun } from "../../core/dispatch.js";
 import { RepositorySetRefusedError } from "../../core/coding-repository-set.js";
 import { RESPONSE_PATH_SNAPSHOT_BUDGET, resolveWorkItem } from "../../core/attribution.js";
@@ -80,6 +83,7 @@ import { loadAgentSecretValues } from "../../core/secret-guard.js";
 import { agentSecretVersions } from "../../core/secret-versions.js";
 import { createBlobStore } from "../storage/index.js";
 import { ContainerExecutor, PrismaContainerExecutionStore, RunCapabilityVault } from "./container.js";
+import { registryTlsState } from "./registry-tls.js";
 import { loadMcpToolPins } from "../../core/mcp-tools.js";
 import { loadNativeToolPins } from "../../core/coding-native-tools.js";
 import { loadTunnelHostPins } from "../../core/coding-tunnel-hosts.js";
@@ -358,6 +362,48 @@ export function planTicketStarter(deps: {
 }
 
 /**
+ * Starts a review action's router run (#646, spec §3.6): a `review_action` run of the router with Wardby's fixed
+ * task, visible to the job's person. The persist transaction re-checks that the agent is still a router
+ * (review_router_invalid otherwise, and no run is made), then records the run on the job and grants it read on
+ * exactly the action's documents, so the run never exists without them. Refusals are codes only.
+ */
+export function reviewRouterStarter(deps: {
+  db: PrismaClient;
+  executor: () => Executor;
+  cipher?: ConfiguredExecutorOptions["secretCipher"];
+  dispatch?: typeof dispatchRun;
+}): StartRouter {
+  return async ({ routerAgentId, task, triggeredById, jobId, documentIds }) => {
+    // A throw reaches the review hook's own catch, which records route_failed.
+    return startRouterRun(
+      {
+        db: deps.db,
+        executor: deps.executor(),
+        ...(deps.cipher ? { cipher: deps.cipher } : {}),
+        ...(deps.dispatch ? { dispatch: deps.dispatch } : {}),
+      },
+      { routerAgentId, task, triggeredById, jobId, documentIds, trigger: "review_action" },
+    );
+  };
+}
+
+/**
+ * Spec §3 (#646): a review action starts its document's (or set's) router. Wired only with the cipher, as the
+ * plan hook is; startRouter reads the executor only when it is called, after buildConfiguredExecutor returns.
+ */
+function wireReviewRouterHook(options: ConfiguredExecutorOptions, executor: () => Executor): void {
+  const cipher = options.secretCipher;
+  setReviewActionHook(
+    cipher
+      ? createReviewRouterHook({
+          startRouter: reviewRouterStarter({ db: options.db, executor, cipher }),
+          secretValues: (agentId) => documentSecretValues(options.db, cipher, agentId),
+        })
+      : undefined,
+  );
+}
+
+/**
  * Builds container execution only when Docker, Kubernetes or Substrate is explicitly
  * selected, and native sandbox routing whenever a sandbox executor is given.
  */
@@ -365,15 +411,21 @@ export function buildConfiguredExecutor(options: ConfiguredExecutorOptions): Exe
   const env = options.env ?? process.env;
   const providerConfig = options.providerConfig ?? loadProviderConfig(env);
   if (providerConfig.jobs !== "docker" && providerConfig.jobs !== "kubernetes" && providerConfig.jobs !== "substrate") {
-    if (!options.nativeSandbox) return options.native;
+    // Routers are native agents and need no container, so review actions reach one here too.
+    if (!options.nativeSandbox) {
+      wireReviewRouterHook(options, () => options.native);
+      return options.native;
+    }
     // No coding launcher: coding runs reach the native executor, whose runner fails them with
     // the "needs a container executor" explanation, exactly as without this wrapper.
-    return new RoutingExecutor(
+    const routed: Executor = new RoutingExecutor(
       new PrismaExecutionKindResolver(options.db),
       options.native,
       options.native,
       options.nativeSandbox,
     );
+    wireReviewRouterHook(options, () => routed);
+    return routed;
   }
 
   const github = loadGitHubVcsConfig(env);
@@ -497,6 +549,7 @@ export function buildConfiguredExecutor(options: ConfiguredExecutorOptions): Exe
   setPlanReviewHook(cipher ? createPlanReviewHook(planDeps) : undefined);
   // The build chain (C3): a merged ticket PR starts the next ticket; a failed ticket run stops it.
   setPlanChainHook(cipher ? createPlanChainHook(planDeps) : undefined);
+  wireReviewRouterHook(options, () => composed);
   const transcripts = new RunTranscriptRecorder({
     db: options.db,
     blobs: blobStoreConfig && cipher ? createBlobStore(blobStoreConfig) : undefined,
@@ -530,6 +583,17 @@ export function buildConfiguredExecutor(options: ConfiguredExecutorOptions): Exe
           compositionLog.warn({ event: "tunnel_ca.reload_failed", code }, "tunnel CA certificate reload failed"),
         )
       : undefined;
+  // Said once here, with the reason, so a CA that leaves out the proxy isn't left for a run to find as a
+  // pnpm 401. Only where runs could trust an intercept CA at all: a trust certificate, or the proxy's rules.
+  if (tunnel && (tunnelCaCert || tunnel.intercept)) {
+    const state = registryTlsState(typeof tunnelCaCert === "function" ? tunnelCaCert() : tunnelCaCert);
+    if (state.on) compositionLog.info({ event: "coding.registry_tls_on" }, "runs get the package registry over TLS");
+    else
+      compositionLog.warn(
+        { event: "coding.registry_tls_off", reason: state.reason },
+        "runs get the package registry over plain HTTP (pnpm 11.29 and later cannot download)",
+      );
+  }
   const coding = new ContainerExecutor({
     ...(tunnel ? { tunnelPort: tunnel.port } : {}),
     ...(tunnelCaCert ? { tunnelCaCert } : {}),

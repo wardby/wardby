@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
-import { renderPlanBar, requestedTab, setPlanBarChooser, setPlanBarTab } from "./plan-bar.js";
+import { planDocumentsOf, renderPlanBar, requestedTab, setPlanBarChooser, setPlanBarTab } from "./plan-bar.js";
 
 const doc = (path: string, reviewState: string, removed = false): PlanSetPayload["documents"][number] => ({
   id: path,
@@ -301,5 +301,175 @@ describe("several option sets", () => {
       .click();
     await vi.waitFor(() => expect(chooser).toHaveBeenCalled());
     expect(chooser).toHaveBeenCalledWith("cb", { action: "choose", versionNumber: 2, reject: ["ca"] });
+  });
+});
+
+describe("a native set's bar", () => {
+  const opt = (id: string, option: string, reviewState = "in_review", removed = false) => ({
+    id,
+    title: `Title of ${option}`,
+    kind: "document" as const,
+    reviewState,
+    path: option,
+    option,
+    removed,
+    current: id === "a",
+    versionNumber: 2,
+    pagePath: `/d/${id}`,
+  });
+  const SET: PlanSetPayload = {
+    kind: "options",
+    name: "landing",
+    number: 0,
+    approved: 0,
+    counted: 2,
+    documents: [opt("a", "concept-a"), opt("b", "concept-b")],
+  };
+  const button = (host: HTMLElement, label: string | RegExp) =>
+    [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      typeof label === "string" ? b.textContent === label : label.test(b.textContent ?? ""),
+    );
+
+  it("is titled by the set's name and lists each option by its label", () => {
+    const host = document.createElement("nav");
+    renderPlanBar(host, { ...SET, documents: [...SET.documents, opt("c", "concept-c", "rejected", true)] });
+    expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 approved");
+    expect([...host.querySelectorAll(".plan-group-head h3")].map((x) => x.textContent)).toEqual(["Concept options"]);
+    expect([...host.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual([
+      "concept-a",
+      "concept-b",
+      "concept-c",
+    ]);
+    expect(host.querySelector(".plan-out summary")?.textContent).toBe("Out of the set (1)");
+    expect(host.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe("/d/a");
+    // A guest's partial bar: the name only.
+    renderPlanBar(host, { ...SET, partial: true });
+    expect(host.querySelector(".plan-count")?.textContent).toBe("landing");
+  });
+
+  it("lists the set's inputs under their own title, by title and state, uncounted and never picked", () => {
+    const host = document.createElement("nav");
+    setPlanBarChooser(host, async () => undefined);
+    renderPlanBar(host, {
+      ...SET,
+      inputs: [
+        { id: "brief", title: "Feature brief", kind: "document", reviewState: "approved", pagePath: "/d/brief" },
+        { id: "tokens", title: "Design tokens", kind: "design", reviewState: "draft", pagePath: "/d/tokens" },
+      ],
+    });
+    expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 approved");
+    const inputs = [...host.querySelectorAll(".plan-group")].find(
+      (g) => g.querySelector("h3")?.textContent === "Inputs",
+    )!;
+    expect([...inputs.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual([
+      "Feature brief",
+      "Design tokens",
+    ]);
+    expect([...inputs.querySelectorAll(".plan-state")].map((t) => t.textContent)).toEqual(["Approved", "Draft"]);
+    expect(inputs.querySelector("a.plan-chip")?.getAttribute("href")).toBe("/d/brief");
+    expect(inputs.querySelector("button")).toBeNull();
+    // Opened with the set: the input's page keeps this rail.
+    renderPlanBar(host, {
+      ...SET,
+      setId: "set1",
+      inputs: [
+        { id: "brief", title: "Feature brief", kind: "document", reviewState: "approved", pagePath: "/d/brief" },
+      ],
+    });
+    expect(host.querySelector(".plan-group:last-child a.plan-chip")?.getAttribute("href")).toBe("/d/brief?set=set1");
+    // No inputs: no section.
+    renderPlanBar(host, SET);
+    expect([...host.querySelectorAll(".plan-group h3")].map((x) => x.textContent)).not.toContain("Inputs");
+  });
+
+  it("on an input's own page, shows the set read-only: the input marked, no Pick, and no siblings for Review", () => {
+    const host = document.createElement("nav");
+    setPlanBarChooser(host, async () => undefined);
+    const asInput: PlanSetPayload = {
+      ...SET,
+      documents: SET.documents.map((d) => ({ ...d, current: false, reviewState: "in_review" })),
+      setId: "set1",
+      asInput: true,
+      inputs: [
+        {
+          id: "brief",
+          title: "Feature brief",
+          kind: "document",
+          reviewState: "approved",
+          pagePath: "/d/brief",
+          current: true,
+        },
+      ],
+    };
+    renderPlanBar(host, asInput);
+    expect(host.querySelector('[aria-current="page"] .plan-title')?.textContent).toBe("Feature brief");
+    expect(host.querySelector(".plan-pick-open")).toBeNull();
+    expect(planDocumentsOf(host)).toEqual([]);
+    // The same set on a member's page offers Pick.
+    renderPlanBar(host, { ...asInput, asInput: false });
+    expect(host.querySelector(".plan-pick-open")).not.toBeNull();
+  });
+
+  it("picks between a group's open options, ticks the others, and says what the choice did", async () => {
+    const host = document.createElement("nav");
+    document.body.replaceChildren(host);
+    const chooser = vi.fn(() => Promise.resolve({ review: { state: "approved" } }));
+    setPlanBarChooser(host, chooser);
+    renderPlanBar(host, SET);
+    button(host, "Pick a concept")!.click();
+    expect(host.querySelector(".plan-pick h3")?.textContent).toBe("Which concept should be kept?");
+    const radios = [...host.querySelectorAll<HTMLInputElement>('.plan-pick input[type="radio"]')];
+    expect(radios.map((r) => r.parentElement!.querySelector("span")!.textContent)).toEqual(["concept-a", "concept-b"]);
+    radios[1].checked = true;
+    radios[1].dispatchEvent(new Event("change"));
+    const ticks = [...host.querySelectorAll<HTMLInputElement>('.plan-pick input[type="checkbox"]')].map((b) => [
+      b.parentElement!.querySelector("span")!.textContent,
+      b.checked,
+    ]);
+    expect(ticks).toEqual([["concept-a", true]]);
+    // An option set is never built: no "ready to build" sentence.
+    expect(host.querySelector(".ch-summary")!.textContent).toBe("This approves concept-b and rejects concept-a.");
+    button(host, /^Approve and reject/)!.click();
+    await vi.waitFor(() => expect(host.querySelector(".plan-result")).not.toBeNull());
+    expect(chooser).toHaveBeenCalledWith("b", { action: "choose", versionNumber: 2, reject: ["a"] });
+    expect(host.querySelector(".plan-result span")!.textContent).toBe("You chose concept-b. Rejected: concept-a.");
+  });
+
+  it("lists a work set's own documents beside its groups of alternatives", () => {
+    const host = document.createElement("nav");
+    const own = (id: string, title: string, reviewState: string) => ({
+      id,
+      title,
+      kind: "document" as const,
+      reviewState,
+      path: title,
+      removed: false,
+      current: false,
+      versionNumber: 1,
+      pagePath: `/d/${id}`,
+    });
+    renderPlanBar(host, {
+      ...SET,
+      name: "Coffee Shop Loyalty",
+      documents: [
+        own("e", "Epic", "approved"),
+        opt("a", "wireframes-a"),
+        opt("b", "wireframes-b"),
+        own("s", "Stories", "draft"),
+      ],
+    });
+    expect([...host.querySelectorAll(".plan-group-head h3")].map((x) => x.textContent)).toEqual([
+      "Wireframes options",
+      "Other documents",
+    ]);
+    expect([...host.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual([
+      "wireframes-a",
+      "wireframes-b",
+      "Epic",
+      "Stories",
+    ]);
+    // With no alternatives, its documents are just Documents.
+    renderPlanBar(host, { ...SET, documents: [own("e", "Epic", "approved"), own("s", "Stories", "draft")] });
+    expect([...host.querySelectorAll(".plan-group-head h3")].map((x) => x.textContent)).toEqual(["Documents"]);
   });
 });

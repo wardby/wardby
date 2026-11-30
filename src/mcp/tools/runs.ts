@@ -8,7 +8,7 @@ import { loadJiraConfig } from "../../config/providers.js";
 import { findReadableRun } from "./run-access.js";
 import { RUN_REPOSITORY_SELECT, publicRunRepository } from "../../coding/run-repositories.js";
 import { publicCodingRunResult, sanitizeDependencyCacheReport } from "../../coding/protocol.js";
-import { countPlanRefusals, summarizeRegistryFetches } from "../../coding/registry/report.js";
+import { countPlanRefusals, planReasonsOf, summarizeRegistryFetches } from "../../coding/registry/report.js";
 import { UNCHECKED_LOCKFILE_LINE } from "../../coding/registry/refusal-wording.js";
 import { summarizePackageAudit } from "../../coding/registry/audit-mode.js";
 import { storedServiceLabels } from "../../coding/services/catalog.js";
@@ -461,7 +461,14 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
       // has no RegistryFetch rows at all, so skip the query entirely.
       const registryFetches = codingRun ? await registryFetchesOf(ctx, run.id) : [];
       // The packages themselves page through get_run_packages: a run can install more than a reply holds.
-      const { packages, packageRefusals } = summarizeRegistryFetches(registryFetches);
+      // The lockfile plan's own reasons (advisory ids, a refused parent) join each refused version.
+      const planRefusals = codingRun
+        ? await ctx.db.registryPlanRefusal.findMany({
+            where: { runId: run.id },
+            select: { ecosystem: true, name: true, version: true, code: true, reason: true },
+          })
+        : [];
+      const { packages, packageRefusals } = summarizeRegistryFetches(registryFetches, planReasonsOf(planRefusals));
       // Lockfile verification (POST /registry/<ecosystem>/-/plan): exact
       // versions approved for the run, and distinct entries it refused. When
       // the run sent a lockfile the plan could not read, the ecosystems (ids

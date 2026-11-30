@@ -1,3 +1,4 @@
+import { faviconLink } from "./favicon.js";
 import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { escapeHtml, scriptJson } from "../core/html-escape.js";
@@ -79,6 +80,7 @@ export function sendDocumentPage(
     '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     `<title>${escapeHtml(input.title)} · Wardby</title>` +
+    faviconLink(bundle === "designs" ? "design" : "document") +
     (css ? `<link rel="stylesheet" href="${STATIC_PREFIX}${escapeHtml(css)}"${sri(cssDigest)}>` : "") +
     `<script nonce="${nonce}">window.__WARDBY__ = ${scriptJson(input.bootstrap)};</script>` +
     // In the head, deferred and render-blocking: the first paint waits until the app has drawn #app (from the

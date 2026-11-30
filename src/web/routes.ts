@@ -176,7 +176,7 @@ export async function handleWebRequest(
     return true;
   }
   if (method === "GET" && (m = DOC_PAGE.exec(path))) {
-    await guardPage(res, () => documentPage(req, res, m![1], deps));
+    await guardPage(res, () => documentPage(req, res, m![1], deps, contextSet(url)));
     return true;
   }
   if (method === "GET" && (m = SHARE_PAGE.exec(path))) {
@@ -259,7 +259,20 @@ const pageKind = (kind: string) =>
     ? ({ kind: "design", bundle: "designs" } as const)
     : ({ kind: "document", bundle: "documents" } as const);
 
-async function documentPage(req: IncomingMessage, res: ServerResponse, id: string, deps: WebDeps): Promise<void> {
+/** The set a page was opened from as an input (`?set=<id>`, plan-bar.ts); anything not an id is ignored. */
+function contextSet(url: URL): string | null {
+  const set = url.searchParams.get("set");
+  return set && ID_ONLY.test(set) ? set : null;
+}
+const ID_ONLY = new RegExp(`^${ID}$`);
+
+async function documentPage(
+  req: IncomingMessage,
+  res: ServerResponse,
+  id: string,
+  deps: WebDeps,
+  contextSetId: string | null = null,
+): Promise<void> {
   const ctx = await resolveContext(req, deps);
   if (ctx.kind === "none") return redirect(res, loginUrl(`/d/${id}`));
   if ((await documentAccess(deps.db, id, ctx.viewer)) === "none") throw new Error("document_not_found");
@@ -276,7 +289,7 @@ async function documentPage(req: IncomingMessage, res: ServerResponse, id: strin
   };
   // The document itself, for the first frame; if building it fails, the page fetches it as before.
   try {
-    bootstrap.initial = await documentPayload(deps, id, ctx.viewer, false);
+    bootstrap.initial = await documentPayload(deps, id, ctx.viewer, false, contextSetId);
   } catch (err) {
     // The page still works (it fetches the document); say why the first frame needs a request. Names and fixed
     // codes only, never a message that could carry content.
@@ -525,7 +538,7 @@ function matchApi(res: ServerResponse, url: URL, method: string, deps: WebDeps):
   if ((m = API_DOC.exec(path))) {
     const [, id, sub] = m;
     if (!sub && method === "GET") {
-      return { write: false, shareReadable: id, run: (v, a) => getDocumentJson(res, deps, id, v, a) };
+      return { write: false, shareReadable: id, run: (v, a) => getDocumentJson(res, deps, id, v, a, contextSet(url)) };
     }
     if (sub === "mentions" && method === "GET") return { write: false, run: (v) => getMentions(res, deps, id, v) };
     if (sub === "content" && method === "PUT")

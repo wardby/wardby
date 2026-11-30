@@ -67,9 +67,7 @@ describe("resolvePolicy", () => {
     expect(() => resolvePolicy({ acceptedAdvisories: many })).toThrow();
   });
 
-  it("never accepts malware advisories", () => {
-    expect(() => resolvePolicy({ acceptedAdvisories: ["MAL-2026-1"] })).toThrow(
-      "acceptedAdvisories: malware advisories (MAL-…) can never be accepted.",
-    );
+  it("accepts a malware id (it waives only a verified registry placeholder; audit.ts isWaived)", () => {
+    expect(resolvePolicy({ acceptedAdvisories: ["MAL-2025-21003"] }).acceptedAdvisories).toEqual(["MAL-2025-21003"]);
   });
 });

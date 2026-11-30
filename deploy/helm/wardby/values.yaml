@@ -419,7 +419,8 @@ codingProxy:
       # the Secret, so a renewed CA reaches the proxy and new runs without a restart. Empty uses the `extraEnv` variables.
       caSecret: ""
       # Or have the chart issue the CA from cert-manager (which must be installed, with name constraints supported):
-      # a self-signed ECDSA P-256 CA whose critical name constraint permits exactly the `rules` hosts, mounted as
+      # a self-signed ECDSA P-256 CA whose critical name constraint permits exactly the `rules` hosts and `wardby-proxy` (so the
+      # proxy also serves its package registry over TLS), mounted as
       # `caSecret` would be (Secret `wardby-coding-proxy-intercept-ca`). Its common name ends in a hash of the rest of
       # the Certificate's spec, so adding or removing a rule host (or changing the settings below) has cert-manager
       # reissue the CA into the same Secret, which it does not do for a changed name constraint alone. A run already

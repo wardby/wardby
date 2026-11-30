@@ -118,7 +118,23 @@ export type RegistryRefusalSummary = {
   listingOnly?: true;
   /** Every row behind it was a lockfile plan's (PLAN_REFUSAL_FILENAME); absent otherwise. Never blocks. */
   planOnly?: true;
+  /** Why, per refused version, from the run's lockfile plan (the advisory ids, a refused parent); at most
+   *  MAX_REFUSAL_DETAILS, distinct. Absent when no plan said. */
+  details?: string[];
 };
+
+/** The most plan reasons one refusal summary lists. */
+export const MAX_REFUSAL_DETAILS = 5;
+
+/** A run's lockfile plan refusals (RegistryPlanRefusal) keyed for summarizeRegistryFetches. */
+export function planReasonsOf(
+  rows: readonly { ecosystem: string; name: string; version: string; code: string; reason: string }[],
+): Map<string, string> {
+  return new Map(rows.map((row) => [planReasonKey(row.ecosystem, row.name, row.version, row.code), row.reason]));
+}
+
+const planReasonKey = (ecosystem: string, name: string, version: string, code: string) =>
+  `${ecosystem}\0${name}\0${version}\0${code}`;
 
 /**
  * Rows must be in the order they were recorded (createdAt ascending): a
@@ -141,7 +157,11 @@ export type RegistryRefusalSummary = {
  * a PyPI release clears a refused file of that release (another platform's
  * too-new wheel).
  */
-export function summarizeRegistryFetches(rows: readonly RegistryFetchRow[]): {
+export function summarizeRegistryFetches(
+  rows: readonly RegistryFetchRow[],
+  /** The run's plan refusal reasons (planReasonsOf): each refused version's own reason joins its summary. */
+  planReasons?: ReadonlyMap<string, string>,
+): {
   packages: RegistryPackageSummary[];
   packageRefusals: RegistryRefusalSummary[];
 } {
@@ -185,6 +205,14 @@ export function summarizeRegistryFetches(rows: readonly RegistryFetchRow[]): {
         refusals.set(key, refusal);
       }
       refusal.versions.add(`${row.runId ?? ""}\0${row.version ?? ""}`);
+      const detail = row.version
+        ? planReasons?.get(planReasonKey(row.ecosystem, row.name, row.version, reason))
+        : undefined;
+      if (detail) {
+        const details = refusal.summary.details ?? [];
+        if (!details.includes(detail) && details.length < MAX_REFUSAL_DETAILS)
+          refusal.summary.details = [...details, detail];
+      }
       refusal.listing &&= row.filename === LISTING_REFUSAL_FILENAME;
       refusal.plan &&= row.filename === PLAN_REFUSAL_FILENAME;
     }

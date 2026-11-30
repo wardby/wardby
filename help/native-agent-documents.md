@@ -69,20 +69,56 @@ it, and detach the old one.
 
 ## The tools
 
-| Tool                    | Needs   | What it does                                                                                                 |
-| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
-| `doc_list`              | read    | The documents and designs the agent can reach, with access, review state and latest version (`limit` 1-100). |
-| `doc_get`               | read    | One document or design: content (Markdown, or files by path), review state, reviewers' verdicts and notes.   |
-| `doc_list_threads`      | read    | A document's comment threads (`open`, `resolved` or `all`).                                                  |
-| `doc_get_thread`        | read    | One thread with all its comments.                                                                            |
-| `doc_create`            | write   | A new document or design linked to the agent, first version, in draft.                                       |
-| `doc_publish_version`   | write   | A new version of a document the agent can write. Needs `baseNumber`.                                         |
-| `doc_reply_to_thread`   | comment | A reply to a thread on a document the agent can comment on.                                                  |
-| `doc_resolve_thread`    | write   | Marks a thread resolved.                                                                                     |
-| `doc_submit_for_review` | write   | Submits a document the agent can write to the setting's reviewers.                                           |
+| Tool                    | Needs   | What it does                                                                                                                                                                                                                    |
+| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doc_list`              | read    | The documents and designs the agent can reach (for a router, also those the agents it started made), with access, review state, latest version, set and option label (`limit` 1-100; `set`, a set's name or id, keeps one set). |
+| `doc_get`               | read    | One document or design: content (Markdown, or files by path; `paths` for a few files of a design), review state, reviewers' verdicts and notes.                                                                                 |
+| `doc_list_threads`      | read    | A document's comment threads (`open`, `resolved` or `all`).                                                                                                                                                                     |
+| `doc_get_thread`        | read    | One thread with all its comments.                                                                                                                                                                                               |
+| `doc_create`            | write   | A new document or design linked to the agent, first version, in draft.                                                                                                                                                          |
+| `doc_publish_version`   | write   | A new version of a document the agent can write. Needs `baseNumber`; `merge` sends only a design's changed files.                                                                                                               |
+| `doc_reply_to_thread`   | comment | A reply to a thread on a document the agent can comment on.                                                                                                                                                                     |
+| `doc_resolve_thread`    | write   | Marks a thread resolved.                                                                                                                                                                                                        |
+| `doc_submit_for_review` | write   | Submits a document the agent can write to the setting's reviewers.                                                                                                                                                              |
 
 Document and comment text reaches the model as untrusted data, never as
 instructions.
+
+## Sets
+
+`doc_create` `set` (a name) starts a set: one piece of work whose documents are
+each reviewed on their own, such as a concept, its epic, wireframes and
+stories. A document an agent creates while working on a document of a set (its
+comment threads were sent to the run, or the run was started for it by a
+router) joins that set without `set`, or when `set` names it. A `set` with
+another name starts that set instead: a router's next stage, started from an
+approval in one set (the concepts), makes its own (the epic), with the
+documents it links as its inputs. `doc_create` returns the set the document is
+in (`set.id`, `set.name`). `option` makes a document one of a group
+of alternatives (`wireframes-a`, `wireframes-b`) that a person chooses between.
+An agent that writes one document of a set reads its other documents, and
+`doc_get` returns the set: its name and the other documents with their
+`option`, `reviewState` and `pagePath`. See
+[Document review](document-review.md#sets-made-by-native-agents).
+
+`doc_list`, `doc_get` and `doc_create` return each document's `pagePath`
+(`/d/<id>`). An agent links one document to another with it, as
+`[Wireframes](/d/<id>)`, so a link works on whatever host serves Wardby.
+Linking the documents a set's work was based on (a brief, a source plan,
+research) by page path makes them the set's **inputs**: the set's rail lists
+them, and its router reads them (see
+[Document review](document-review.md#sets-made-by-native-agents)).
+
+`doc_create` and `doc_publish_version` describe the
+[board format](design-boards-format.md) a design's files must follow. When a
+design's files break it, the result is `board_format_invalid` with the first
+10 `problems`, so the agent can fix them and try again.
+
+In `doc_list_threads` and `doc_get_thread`, a deleted comment that has replies
+after it appears in its place as `{ "id", "deleted": true, "createdAt" }`, with
+no body or author. A thread whose comments were all deleted is left out, and
+`doc_get_thread`, `doc_reply_to_thread` and `doc_resolve_thread` answer
+`document_not_found` for it, as for an unknown thread.
 
 ## Which documents the agent can touch
 
@@ -130,9 +166,19 @@ id or email.
 
 ## Limits and errors
 
-- `doc_get` refuses a document or design over 60,000 characters with
-  [`document_too_large_for_agent`](errors/document-too-large-for-agent.md), the
-  same cap as send to agent. Read it in smaller pieces by splitting the document.
+- `doc_get` reads a document of up to 60,000 characters (the same cap as send
+  to agent) and a design of up to 200,000 characters (all its files together)
+  in one call. Over that it refuses with
+  [`document_too_large_for_agent`](errors/document-too-large-for-agent.md); for a
+  design the error lists every file and its size, and `doc_get` `paths`
+  (`["manifest.json", "boards/flow-3.html"]`) reads a few files at a time. A
+  document that large is split into smaller documents.
+- `doc_create` and `doc_publish_version` warn when a design is over 200,000
+  characters, so the writer knows readers will need `paths`.
+- `doc_publish_version` `merge: true` (designs) takes only the files that
+  changed, `manifest.json` too when boards are added or removed; every other
+  file is kept from `baseNumber`, and a board the manifest no longer lists is
+  deleted. Use it to revise a design too large to read or send whole.
 - `doc_create` stops after `maxNewPerRun` documents in a run with
   [`document_run_limit`](errors/document-run-limit.md). The count survives a
   resumed run. The usual size limits of [documents](documents.md) apply.
@@ -167,4 +213,4 @@ setting is no longer `write` or the document's owner lost `execute` on it.
 
 ## Related
 
-[Documents](documents.md) · [Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · [Use native agents, tools, and data](native-capabilities.md) · [Send comment threads to a coding agent](comment-threads-and-agents.md)
+[Documents](documents.md) · [Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · [Use native agents, tools, and data](native-capabilities.md) · [Send comment threads to a coding agent](comment-threads-and-agents.md) · [The output limit of a reply](native-output-limit.md)

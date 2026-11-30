@@ -6,6 +6,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "../documents/access.js";
+import { setInputIds } from "../documents/set-inputs.js";
 
 export interface PlanSetDocumentView {
   id: string;
@@ -15,6 +16,8 @@ export interface PlanSetDocumentView {
   reviewState: string;
   versionNumber: number;
   removed: boolean;
+  /** A native set member's option label (its group of alternatives); absent when it has none, and in plans. */
+  option?: string;
 }
 
 export async function readablePlanSet(
@@ -41,18 +44,115 @@ export async function readablePlanSet(
     },
   });
   if (!set) return null;
+  return {
+    number: set.number,
+    documents: await readableMembers(
+      db,
+      set.documents.map((d) => ({ ...d, path: d.planPath ?? "" })),
+      viewer,
+    ),
+  };
+}
+
+/**
+ * A native option set as one viewer sees it: its name and the members that viewer can read, each with its
+ * option label as its path (the title when it has none), in label order.
+ */
+export async function readableOptionSet(
+  db: PrismaClient,
+  setId: string,
+  viewer: Viewer,
+): Promise<{ name: string | null; documents: PlanSetDocumentView[] } | null> {
+  const set = await db.documentSet.findUnique({
+    where: { id: setId },
+    select: {
+      name: true,
+      documents: {
+        orderBy: [{ option: "asc" }, { createdAt: "asc" }],
+        select: {
+          id: true,
+          title: true,
+          kind: true,
+          option: true,
+          reviewState: true,
+          removedFromPlan: true,
+          currentVersion: { select: { number: true } },
+        },
+      },
+    },
+  });
+  if (!set) return null;
+  return {
+    name: set.name,
+    documents: await readableMembers(
+      db,
+      set.documents.map((d) => ({ ...d, path: d.option ?? d.title })),
+      viewer,
+    ),
+  };
+}
+
+/** The members `viewer` can read (documentAccess per document), as the set views list them. */
+async function readableMembers(
+  db: PrismaClient,
+  members: Array<{
+    id: string;
+    title: string;
+    kind: string;
+    path: string;
+    reviewState: string;
+    removedFromPlan: boolean;
+    currentVersion: { number: number } | null;
+    option?: string | null;
+  }>,
+  viewer: Viewer,
+): Promise<PlanSetDocumentView[]> {
   const documents: PlanSetDocumentView[] = [];
-  for (const d of set.documents) {
+  for (const d of members) {
     if ((await documentAccess(db, d.id, viewer)) === "none") continue;
     documents.push({
       id: d.id,
       title: d.title,
       kind: d.kind === "design" ? "design" : "document",
-      path: d.planPath ?? "",
+      path: d.path,
       reviewState: d.reviewState,
       versionNumber: d.currentVersion?.number ?? 0,
       removed: d.removedFromPlan,
+      ...(d.option ? { option: d.option } : {}),
     });
   }
-  return { number: set.number, documents };
+  return documents;
+}
+
+/** A set's input as one viewer sees it (set-inputs.ts): a document its documents link to, outside the set. */
+export interface SetInputView {
+  id: string;
+  title: string;
+  kind: "document" | "design";
+  reviewState: string;
+}
+
+/**
+ * The inputs of a set (the documents its open members link to by page path) that `viewer` can read, in
+ * first-linked order. The caller leaves a share-link guest out: their view of the set is partial.
+ */
+export async function readableSetInputs(
+  db: PrismaClient,
+  memberIds: readonly string[],
+  viewer: Viewer,
+): Promise<SetInputView[]> {
+  const ids = await setInputIds(db, memberIds);
+  if (ids.length === 0) return [];
+  const rows = await db.document.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, title: true, kind: true, reviewState: true },
+  });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const out: SetInputView[] = [];
+  for (const id of ids) {
+    const d = byId.get(id);
+    if (!d || (await documentAccess(db, id, viewer)) === "none") continue;
+    out.push({ id, title: d.title, kind: d.kind === "design" ? "design" : "document", reviewState: d.reviewState });
+  }
+  return out;
 }

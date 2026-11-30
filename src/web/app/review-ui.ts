@@ -1,9 +1,11 @@
 /**
  * The review banner (under the title) and the Review tab, shared by the Markdown page and the design
  * page. Names and notes are set as text (dom.ts). Actions are shown only to those allowed (`can`, from
- * the server). The newer-version flow (spec "Page"): the panel remembers the version the viewer read;
- * when a newer one is current the verdict buttons become "Review vN"; when a verdict loses the race
- * the page says so inline, keeps the typed note, shows the changes and relabels the buttons.
+ * the server). The newer-version flow (spec "Page"): the panel remembers the version the viewer read,
+ * which follows the version the page shows (live updates show a newer one in place); when a newer one
+ * is current but not shown (unsaved edits, a conflict) the verdict buttons become "Review vN"; when a
+ * verdict loses the race the page says so inline, keeps the typed note, shows the changes and relabels
+ * the buttons.
  */
 import { ApiError, errorMessage, type Api, type ReviewAction, type ReviewPayload, type ReviewState } from "./api.js";
 import { relativeTime } from "./comments.js";
@@ -17,14 +19,20 @@ import {
   ASK_TO_REOPEN,
   REJECT_EXPLAIN,
   REJECTED_NOTE,
+  OPTION_REJECT_EXPLAIN,
+  OPTION_REJECTED_NOTE,
+  alternativeSets,
+  approveAloneNote,
   chooseCandidates,
-  planAlternatives,
   choiceResult,
   type ChooseCandidate,
+  type SetKind,
   isLockedState,
   isReopenCopy,
+  lockBannerText,
   matchesQuery,
   myCurrentVerdict,
+  myVerdictVersion,
   newerNote,
   PICKER,
   pendingLines,
@@ -33,6 +41,21 @@ import {
   STATE_LABEL,
   verdictControls,
 } from "./review-model.js";
+
+/** A job's refusal code in plain words. */
+const ROUTING_REFUSAL: Record<string, string> = {
+  review_route_limit: "Stopped: this decision started the most agents its router allows.",
+  review_router_invalid: "Not routed: the router is no longer a router.",
+  run_refused: "Not routed: the router's run was refused (budget).",
+  run_failed: "Not routed: the router's run failed to start.",
+  route_failed: "Not routed: something went wrong starting the router.",
+};
+
+/** A job waiting for, or taken by, the work's one router run at a time (review-routing/queue.ts). */
+const ROUTING_WAIT: Record<string, string> = {
+  queued: "Waiting: the router is still working on this; it will take this next.",
+  combined: "Routed together with the other actions that waited.",
+};
 
 /** The review panel's button styles (styles.css, under .rv-panel / .review-banner). */
 type ButtonVariant = "primary" | "tonal" | "neutral" | "danger";
@@ -52,6 +75,12 @@ export interface ReviewHost {
   onState(state: ReviewState): void;
   /** The plan's documents (the plan bar's), for "Choose this option"; none outside a plan. */
   planDocuments?(): PlanSetPayload["documents"];
+  /** The kind of set the plan bar shows (a native option set's "options"); "plan" when absent. */
+  planKind?(): SetKind;
+  /** The banner at the top of the page, shown while the document is locked (lockBannerText); hidden otherwise. */
+  lockBanner?: HTMLElement;
+  /** The linked agent's name the page may show (DocumentPayload.document.agentName), or null. */
+  agentName?(): string | null;
 }
 
 type Form = "none" | "submit" | "force" | "reject" | "choose" | "reopen" | "archive";
@@ -118,9 +147,60 @@ export class ReviewPanel {
     this.render();
   }
 
+  /** The page now shows this version (a live update loaded it in place): it counts as read. */
+  showing(n: number): void {
+    if (n === this.read) return;
+    this.read = n;
+    this.render();
+  }
+
   private render(): void {
     this.renderBanner();
+    this.renderLockBanner();
     this.renderPanel();
+  }
+
+  /**
+   * Why a locked page can't be edited, at the top of the page, and the way out when the viewer has one: Reopen
+   * for review opens the Review tab's confirm step (never a reopen in one click); Unarchive is the same action as
+   * the Archived card's.
+   */
+  private renderLockBanner(): void {
+    const el = this.host.lockBanner;
+    if (!el) return;
+    const r = this.review;
+    const b = lockBannerText({
+      state: r.state,
+      version: r.currentVersion,
+      canAct: r.state === "archived" ? r.can.unarchive : r.can.reopen,
+      agentName: this.host.agentName?.() ?? null,
+    });
+    clear(el);
+    el.hidden = b === null;
+    if (!b) return;
+    el.append(b.text);
+    if (!b.action) return;
+    const action = b.action;
+    el.append(
+      " ",
+      h(
+        "button",
+        {
+          type: "button",
+          disabled: this.busy,
+          onClick: () =>
+            action.kind === "reopen" ? this.startReopen() : void this.act({ action: "archive", archived: false }),
+        },
+        action.label,
+      ),
+      action.after,
+    );
+  }
+
+  /** Opens the Review tab on the Reopen for review confirm step (the lock banner's button). */
+  startReopen(): void {
+    this.host.showReviewTab();
+    this.open("reopen");
   }
 
   private renderBanner(): void {
@@ -219,6 +299,43 @@ export class ReviewPanel {
         ),
       );
     }
+    this.routingSection(panel);
+  }
+
+  /** Where review actions go: the router now, and for each recent action what it started or why it did not. */
+  private routingSection(panel: HTMLElement): void {
+    // None for a share-link guest: router and agent names stay inside the instance.
+    if (!this.review.routing) return;
+    const { router, jobs } = this.review.routing;
+    panel.append(
+      h("h3", {}, "Routing"),
+      h("div", { class: "rv-final" }, router ? `Routed to ${router.name}` : "No router: review actions start nothing."),
+    );
+    if (!jobs.length) return;
+    panel.append(
+      h(
+        "ul",
+        { class: "rv-events" },
+        ...jobs.map((j) =>
+          h(
+            "li",
+            {},
+            h("span", { class: "rv-when", title: j.at }, relativeTime(j.at)),
+            j.outcome === null || j.outcome === "starting"
+              ? " Routing…"
+              : j.outcome in ROUTING_WAIT
+                ? ` ${ROUTING_WAIT[j.outcome]}`
+                : j.outcome === "started"
+                  ? j.started.length
+                    ? j.started
+                        .map((c) => ` ${j.routerName} started: ${c.agentName}${c.task ? ` — ${c.task}` : ""}`)
+                        .join(";")
+                    : " Routed; no agent started."
+                  : ` ${ROUTING_REFUSAL[j.outcome] ?? "Not routed."}`,
+          ),
+        ),
+      ),
+    );
   }
 
   /** The note and verdict buttons; with `choose`, "Choose this option" is the primary action and the verdicts plain. */
@@ -232,6 +349,7 @@ export class ReviewPanel {
       current: r.currentVersion,
       raced: this.raced !== null,
       forced: r.forced !== null,
+      earlier: myVerdictVersion(r),
     });
     if (c.status) box.append(h("div", { class: "rv-mine", role: "status" }, c.status));
     if (!c.review && !c.approve && !c.changes) return box;
@@ -253,7 +371,22 @@ export class ReviewPanel {
     if (c.approve)
       row.append(this.button(c.approve, () => void this.verdict("approve"), choose ? "neutral" : "primary", "approve"));
     if (c.changes) row.append(this.button(c.changes, () => void this.verdict("request_changes"), "neutral", "changes"));
+    // In a native set, say what else in it is still open: approving this approves only this document.
+    const alone = c.approve
+      ? approveAloneNote(this.host.planDocuments?.() ?? [], this.host.planKind?.() ?? "plan")
+      : null;
+    // Secondary: what changed since the viewer's last verdict, in History.
+    const earlier = myVerdictVersion(r);
+    if (c.since && earlier !== null)
+      row.append(
+        h(
+          "button",
+          { type: "button", class: "link", onClick: () => this.host.showChanges(earlier, r.currentVersion) },
+          c.since,
+        ),
+      );
     box.append(row);
+    if (alone) box.append(h("p", { class: "rv-set-note muted" }, alone));
     return box;
   }
 
@@ -314,9 +447,9 @@ export class ReviewPanel {
         const ev = r.events.find((e) => e.kind === "rejected");
         return card(
           "out",
-          "Out of the plan",
+          this.options() ? "Out of the set" : "Out of the plan",
           text(ev?.note ? `Rejected: “${ev.note}”` : "Rejected."),
-          can.reopen ? null : text(REJECTED_NOTE),
+          can.reopen ? null : text(this.options() ? OPTION_REJECTED_NOTE : REJECTED_NOTE),
         );
       }
       case "archived":
@@ -335,7 +468,11 @@ export class ReviewPanel {
         );
       default: {
         if (can.review) {
-          const prompt = choosable ? "Pick this option for the plan, or give your review." : "Give your review.";
+          const prompt = !choosable
+            ? "Give your review."
+            : this.options()
+              ? "Pick this option, or give your review."
+              : "Pick this option for the plan, or give your review.";
           return card("todo", "Your next step", text(prompt), this.verdictBox(choosable));
         }
         const waiting = r.reviewers.filter((x) => !(x.verdict === "approved" && x.current)).map((x) => x.name);
@@ -364,7 +501,7 @@ export class ReviewPanel {
     if (can.choose && r.state === "approved" && this.chooseOptions().length > 0)
       plan.push(this.button("Choose this option", () => this.open("choose"), "neutral", "choose"));
     if (can.reject) plan.push(this.button("Reject", () => this.open("reject"), "neutral", "reject"));
-    section("Plan", plan);
+    section(this.options() ? "Options" : "Plan", plan);
     const manage: HTMLElement[] = [];
     if (can.submit && r.state !== "draft")
       manage.push(this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"));
@@ -597,16 +734,25 @@ export class ReviewPanel {
     return form;
   }
 
+  /** Whether the bar shows a native option set (every open member an alternative, nothing built). */
+  private options(): boolean {
+    return this.host.planKind?.() === "options";
+  }
+
   /** The documents a choice may reject now (see chooseCandidates). */
   private chooseOptions(): ChooseCandidate[] {
     const documents = this.host.planDocuments?.() ?? [];
-    // Only an alternative is chosen (option-b/ among option-a/, option-c/), never a shared part such as screens/.
+    const kind = this.host.planKind?.() ?? "plan";
+    // Only an alternative is chosen (option-b/ among option-a/, option-c/), never a shared part such as screens/;
+    // in an option set every open member is one.
     const open = documents.filter(
       (d) =>
-        !d.removed && d.path !== "plan.md" && ["in_review", "changes_requested", "approved"].includes(d.reviewState),
+        !d.removed &&
+        (kind === "options" || d.path !== "plan.md") &&
+        ["in_review", "changes_requested", "approved"].includes(d.reviewState),
     );
-    if (!planAlternatives(open).some((d) => d.current)) return [];
-    return chooseCandidates(documents);
+    if (!alternativeSets(open, kind).some((s) => s.docs.some((d) => d.current))) return [];
+    return chooseCandidates(documents, kind);
   }
 
   private chooseForm(): HTMLElement {
@@ -623,9 +769,13 @@ export class ReviewPanel {
         chosenPath: path,
         chosenApproved: approved,
         candidates: this.chooseOptions(),
+        // An option set is never built: no "ready to build" sentence.
         readyAfter: (rejectIds) =>
-          chosenEndsApproved &&
-          documents.every((d) => d.current || d.removed || rejectIds.has(d.id) || d.reviewState === "approved"),
+          this.options()
+            ? null
+            : chosenEndsApproved &&
+              documents.every((d) => d.current || d.removed || rejectIds.has(d.id) || d.reviewState === "approved"),
+        ...(this.options() ? { keepText: "stays in the set" } : {}),
         state: this.chooseState,
         busy: this.busy,
         onConfirm: (reject, note) => void this.choose(reject, note),
@@ -653,13 +803,17 @@ export class ReviewPanel {
       chosenApproved: this.review.state === "approved",
       rejectedPaths: documents.filter((d) => ids.has(d.id)).map((d) => d.path),
       waitingPaths: waiting,
+      kind: this.host.planKind?.() ?? "plan",
     });
     this.render();
   }
 
   private rejectForm(): HTMLElement {
     const form = h("div", { class: "rv-form", role: "group", aria: { label: "Reject" } });
-    form.append(h("h3", {}, "Reject this document"), h("p", {}, REJECT_EXPLAIN));
+    form.append(
+      h("h3", {}, "Reject this document"),
+      h("p", {}, this.options() ? OPTION_REJECT_EXPLAIN : REJECT_EXPLAIN),
+    );
     const note = h("textarea", {
       attrs: { placeholder: "Why (required), for example: Option B was chosen", rows: "3" },
       aria: { label: "Reject note" },

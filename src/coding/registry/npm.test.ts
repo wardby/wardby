@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { npmAdapter } from "./npm.js";
+import { createNpmAdapter, npmAdapter } from "./npm.js";
 
 const fixture = async () =>
   JSON.parse(await readFile(new URL("./fixtures/npm-left-pad.json", import.meta.url), "utf8"));
@@ -143,6 +143,17 @@ describe("npmAdapter worker config for pnpm, yarn and corepack", () => {
     ];
     const npmSettings = Object.keys(config.env).filter((name) => name.toLowerCase().startsWith("npm_config_"));
     expect(npmSettings.sort()).toEqual([...NPM_KNOWN].sort());
+  });
+
+  it("gives pnpm 11, which reads no npm_config_* setting but the npmrc, the same registry, scripts, store and cache", () => {
+    expect(config.env).toMatchObject({
+      pnpm_config_registry: "http://wardby-proxy:8787/registry/npm/",
+      pnpm_config_ignore_scripts: "true",
+      pnpm_config_store_dir: "/workspace/.cache/npm/pnpm-store",
+      pnpm_config_cache_dir: "/workspace/.cache/npm/pnpm-cache",
+      // pnpm 11 still reads the token from the npmrc npm_config_userconfig names.
+      npm_config_userconfig: "/workspace/.cache/npm/npmrc",
+    });
   });
 
   it("turns yarn classic's install scripts off with its own switch", () => {
@@ -429,5 +440,55 @@ describe("npmAdapter dependency ranges", () => {
       { name: "plain", range: ">=1" },
     ]);
     expect(meta.versions.get("1.0.0")?.dependencies).toEqual(["plain", "string-width", "strip-ansi", "tag", "empty"]);
+  });
+});
+
+describe("npmAdapter security placeholders", () => {
+  // The shape of npm's real holding packages (fs@0.0.1-security, http@0.0.1-security).
+  const holder = {
+    name: "fs",
+    version: "0.0.1-security",
+    description: "security holding package",
+    repository: { type: "git", url: "git+https://github.com/npm/security-holder.git" },
+    scripts: { test: 'echo "Error: no test specified" && exit 1' },
+    _npmUser: { name: "npm-staff", email: "staff@npmjs.com" },
+    dist: { tarball: "https://registry.npmjs.org/fs/-/fs-0.0.1-security.tgz", fileCount: 2 },
+  };
+  const placeholderOf = async (version: Record<string, unknown>, adapter = npmAdapter, name = "fs") => {
+    const v = String(version.version);
+    const meta = await adapter.fetchMetadata(name, async () =>
+      Response.json({ name, time: { [v]: "2016-01-01T00:00:00.000Z" }, versions: { [v]: version } }),
+    );
+    return meta.versions.get(v)?.securityPlaceholder === true;
+  };
+
+  it("marks npm's own holding package", async () => {
+    expect(await placeholderOf(holder)).toBe(true);
+    const { fileCount: _omitted, ...dist } = holder.dist;
+    expect(await placeholderOf({ ...holder, dist })).toBe(true);
+  });
+
+  it.each([
+    ["another version", { version: "0.0.2-security" }],
+    ["a publisher outside npm", { _npmUser: { name: "x", email: "x@example.com" } }],
+    ["a look-alike npm address", { _npmUser: { name: "x", email: "x@npmjs.com.evil.test" } }],
+    ["another repository", { repository: { url: "git+https://github.com/someone/security-holder.git" } }],
+    ["a dependency", { dependencies: { "left-pad": "1.0.0" } }],
+    ["an install script", { scripts: { postinstall: "node x.js" } }],
+    ["a native build", { gypfile: true }],
+    ["a binary", { bin: { fs: "x.js" } }],
+    ["more files", { dist: { ...holder.dist, fileCount: 3 } }],
+  ])("does not mark a version with %s", async (_label, change) => {
+    expect(await placeholderOf({ ...holder, ...change })).toBe(false);
+  });
+
+  it("never marks a version served by a private registry", async () => {
+    const jfrog = {
+      url: "https://acme.jfrog.io/artifactory",
+      host: "acme.jfrog.io",
+      npm: { repo: "npm", scopes: ["@acme"] },
+    };
+    const version = { ...holder, name: "@acme/fs", dist: { ...holder.dist, tarball: "https://acme.jfrog.io/x.tgz" } };
+    expect(await placeholderOf(version, createNpmAdapter(jfrog), "@acme/fs")).toBe(false);
   });
 });

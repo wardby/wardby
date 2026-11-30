@@ -1720,6 +1720,77 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect([back.state, back.currentVersion]).toEqual(["in_review", 2]);
     });
 
+    it("names the linked agent to members only, also while locked, and never on an unlinked document", async () => {
+      const writer = await db.agent.create({
+        data: {
+          name: `rv-web-named-${s}`,
+          systemPrompt: "p",
+          model: "m",
+          budgetUsd: 1,
+          ownerId: owner.id,
+          kind: "native",
+          documentTools: { access: "write", reviewers: [owner.id], finalApproverId: null, maxNewPerRun: 5, plans: [] },
+        },
+      });
+      try {
+        const doc = await newDoc();
+        const o = await session(owner.id);
+        const load = async (jar: Jar) => ((await (await call(`/d/api/${doc}`, { jar })).json()) as any).document;
+        expect(await load(o.jar)).not.toHaveProperty("agentName");
+        await db.document.update({ where: { id: doc }, data: { agentId: writer.id } });
+        expect((await load(o.jar)).agentName).toBe(writer.name);
+        // Locked: Send is off, but the name stays, so the page can say what the lock keeps it from.
+        await submitAs(doc, o, owner.id);
+        await post(doc, o, { action: "verdict", verdict: "approve", versionNumber: 1 });
+        const locked = await load(o.jar);
+        expect([locked.canSend, locked.agentName]).toEqual([false, writer.name]);
+        // A visitor on a comment link is never told the agent's name.
+        const share = await createShareLink(db, {
+          documentId: doc,
+          viewer: { kind: "principal", principalId: owner.id },
+          permission: "comment",
+        });
+        const anon = (await (
+          await call(`/d/api/${doc}`, { headers: { "x-wardby-share": share.token } })
+        ).json()) as any;
+        expect(anon.document).not.toHaveProperty("agentName");
+        await db.document.delete({ where: { id: doc } });
+      } finally {
+        await db.agent.delete({ where: { id: writer.id } });
+      }
+    });
+
+    it("offers send on a native writer's document while the writer can still write it", async () => {
+      const writer = await db.agent.create({
+        data: {
+          name: `rv-web-native-${s}`,
+          systemPrompt: "p",
+          model: "m",
+          budgetUsd: 1,
+          ownerId: owner.id,
+          kind: "native",
+          documentTools: { access: "write", reviewers: [owner.id], finalApproverId: null, maxNewPerRun: 5, plans: [] },
+        },
+      });
+      try {
+        const doc = await newDoc();
+        await db.document.update({ where: { id: doc }, data: { agentId: writer.id } });
+        const o = await session(owner.id);
+        const canSend = async () =>
+          ((await (await call(`/d/api/${doc}`, { jar: o.jar })).json()) as any).document.canSend;
+        expect(await canSend()).toBe(true);
+        // A writer turned down to read access can no longer revise it: no offer.
+        await db.agent.update({
+          where: { id: writer.id },
+          data: { documentTools: { access: "read", reviewers: [], finalApproverId: null, maxNewPerRun: 0, plans: [] } },
+        });
+        expect(await canSend()).toBe(false);
+        await db.document.delete({ where: { id: doc } });
+      } finally {
+        await db.agent.delete({ where: { id: writer.id } });
+      }
+    });
+
     it("offers send on a wardby plan document and design, but not when removed, locked or to a commenter", async () => {
       const planner = await db.agent.create({
         data: {
@@ -1786,7 +1857,7 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(JSON.stringify(review)).not.toContain(member.id);
     });
 
-    it("lets only the owner make a comment link from the page; its path is answered once and works", async () => {
+    it("lets the owner make a comment link from the page; its path is answered once and works", async () => {
       const id = await newDoc();
       const o = await session(owner.id);
       const m = await session(member.id);
@@ -1799,7 +1870,7 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect([row.documentId, row.permission, row.createdById]).toEqual([id, "comment", owner.id]);
       // Only the hash is stored.
       expect(JSON.stringify(row)).not.toContain(made.path.slice(3));
-      // A member without ownership, an outsider and a request without CSRF are refused.
+      // A commenter (here a named reviewer), an outsider and a request without CSRF are refused.
       await submitAs(id, o, member.id);
       expect(
         (await call(`/d/api/${id}/share-links`, { method: "POST", jar: m.jar, csrf: m.csrf, body: {} })).status,
@@ -1810,6 +1881,28 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       ).toBe(404);
       expect((await call(`/d/api/${id}/share-links`, { method: "POST", jar: o.jar, body: {} })).status).toBe(403);
       expect(await db.documentShareLink.count({ where: { documentId: id } })).toBe(1);
+    });
+
+    it("lets a member with write access make a comment link from the page", async () => {
+      const id = await newDoc();
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: id,
+          granteeKind: "principal",
+          granteePrincipalId: member.id,
+          granteeKey: `principal:${member.id}`,
+          level: "write",
+        },
+      });
+      const m = await session(member.id);
+      const res = await call(`/d/api/${id}/share-links`, { method: "POST", jar: m.jar, csrf: m.csrf, body: {} });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const made = (await res.json()) as any;
+      expect(made.path).toMatch(/^\/s\/[A-Za-z0-9_-]{43}$/);
+      const row = await db.documentShareLink.findUniqueOrThrow({ where: { id: made.id } });
+      expect([row.documentId, row.permission, row.createdById]).toEqual([id, "comment", member.id]);
     });
 
     it("issues a single-use live ticket carrying the request's access, a share link included", async () => {
@@ -1952,6 +2045,72 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
         await db.document.updateMany({ where: { planSetId: set.id }, data: { planSetId: null } });
         await db.planSet.delete({ where: { id: set.id } });
         await db.agent.delete({ where: { id: planner.id } });
+      }
+    });
+
+    it("gives a native option set's member the set bar: its options by label, filtered per viewer", async () => {
+      const writer = await db.agent.create({
+        data: {
+          name: `option-bar-${randomUUID().slice(0, 8)}`,
+          systemPrompt: "p",
+          model: "m",
+          budgetUsd: 1,
+          ownerId: owner.id,
+        },
+      });
+      const set = await db.documentSet.create({
+        data: { agentId: writer.id, ownerId: owner.id, name: "landing", createdByRunId: `run-${writer.id}` },
+      });
+      const option = async (label: string) => {
+        const id = await newDoc();
+        await db.document.update({ where: { id }, data: { setId: set.id, option: label } });
+        return id;
+      };
+      const [a, b] = [await option("concept-a"), await option("concept-b")];
+      try {
+        const o = await session(owner.id);
+        const page = (await (await call(`/d/api/${a}`, { jar: o.jar })).json()) as any;
+        expect(page.planLinks).toBeUndefined();
+        expect(page.planSet).toMatchObject({ kind: "options", name: "landing", approved: 0, counted: 2 });
+        expect(page.planSet.partial).toBeUndefined();
+        expect(page.planSet.documents.map((d: any) => [d.id, d.path, d.current, d.pagePath])).toEqual([
+          [a, "concept-a", true, `/d/${a}`],
+          [b, "concept-b", false, `/d/${b}`],
+        ]);
+        // A member who can read only concept-b sees only it.
+        await db.resourceGrant.create({
+          data: {
+            resourceType: "document",
+            resourceId: b,
+            granteeKind: "principal",
+            granteePrincipalId: outsider.id,
+            granteeKey: `principal:${outsider.id}`,
+            level: "read",
+          },
+        });
+        const out = await session(outsider.id);
+        const theirs = (await (await call(`/d/api/${b}`, { jar: out.jar })).json()) as any;
+        expect(theirs.planSet.documents.map((d: any) => d.id)).toEqual([b]);
+        expect(theirs.planSet.counted).toBe(1);
+        // A guest on a link to concept-a: only it, no member route, and no count.
+        const link = await createShareLink(db, {
+          documentId: a,
+          viewer: { kind: "principal", principalId: owner.id },
+          permission: "view",
+        });
+        const jar = new Jar();
+        jar.take(await call(`/s/${link.token}`, { jar }));
+        const guest = (await (
+          await call(`/d/api/${a}`, { jar, headers: { "x-wardby-share": link.token } })
+        ).json()) as any;
+        expect(guest.planSet).toMatchObject({ kind: "options", partial: true });
+        expect(guest.planSet.documents.map((d: any) => [d.id, d.pagePath])).toEqual([[a, ""]]);
+        expect(JSON.stringify(guest)).not.toContain(b);
+      } finally {
+        await db.resourceGrant.deleteMany({ where: { resourceId: b } });
+        await db.document.deleteMany({ where: { id: { in: [a, b] } } });
+        await db.documentSet.delete({ where: { id: set.id } });
+        await db.agent.delete({ where: { id: writer.id } });
       }
     });
 

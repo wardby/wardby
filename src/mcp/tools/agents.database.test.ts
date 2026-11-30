@@ -320,4 +320,100 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
     expect(JSON.parse(cleared.content[0].text).documentTools).toBeNull();
     expect((await db.agent.findUnique({ where: { id: target.id } }))?.documentTools).toBeNull();
   });
+
+  it("a router needs a description", async () => {
+    const target = await agent(owner.id);
+    const mcp = await connect(owner);
+    const result = await mcp.call("update_agent", {
+      id: target.id,
+      router: true,
+      documentTools: { access: "read" },
+    });
+    await mcp.close();
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/^review_router_invalid: a router needs a description/);
+  });
+
+  it("a router with a description and documentTools is saved and shown with the default start limit", async () => {
+    const target = await agent(owner.id);
+    const mcp = await connect(owner);
+    const result = await mcp.call("update_agent", {
+      id: target.id,
+      router: true,
+      description: "mobile app work",
+      documentTools: { access: "read" },
+    });
+    expect(result.isError).toBeFalsy();
+    const got = JSON.parse((await mcp.call("get_agent", { id: target.id })).content[0].text);
+    await mcp.close();
+    expect(got.router).toBe(true);
+    expect(got.description).toBe("mobile app work");
+    expect(got.maxStartsPerDecision).toBe(20);
+    expect(got.reviewRouter).toBeNull();
+  });
+
+  it("reviewRouter must name a router; a router is accepted and null clears it", async () => {
+    const writer = await agent(owner.id);
+    const notRouter = await agent(owner.id);
+    const router = await agent(owner.id, { router: true, description: "routes" });
+    const mcp = await connect(owner);
+    const refused = await mcp.call("update_agent", { id: writer.id, reviewRouter: notRouter.id });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toMatch(/review_router_invalid/);
+    const set = await mcp.call("update_agent", { id: writer.id, reviewRouter: router.id });
+    expect(set.isError).toBeFalsy();
+    expect(JSON.parse(set.content[0].text).reviewRouter).toBe(router.id);
+    const cleared = await mcp.call("update_agent", { id: writer.id, reviewRouter: null });
+    await mcp.close();
+    expect(JSON.parse(cleared.content[0].text).reviewRouter).toBeNull();
+    expect((await db.agent.findUnique({ where: { id: writer.id } }))?.reviewRouterId).toBeNull();
+  });
+
+  it("router settings are owner-only: a write grantee gets 403 for each, the owner succeeds", async () => {
+    const target = await agent(owner.id, { description: "d" });
+    const router = await agent(owner.id, { router: true, description: "routes" });
+    await grant(target.id, stranger.id, "write");
+    const guest = await connect(stranger);
+    for (const change of [{ router: false }, { reviewRouter: router.id }, { maxStartsPerDecision: 5 }]) {
+      const result = await guest.call("update_agent", { id: target.id, ...change });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toMatch(/only its owner can change/);
+    }
+    const edited = await guest.call("update_agent", { id: target.id, description: "new" });
+    await guest.close();
+    expect(edited.isError).toBeFalsy();
+    const mcp = await connect(owner);
+    const ok = await mcp.call("update_agent", { id: target.id, maxStartsPerDecision: 5, reviewRouter: router.id });
+    await mcp.close();
+    expect(ok.isError).toBeFalsy();
+  });
+
+  it("router: true is refused on a coding agent and on a native agent without documentTools", async () => {
+    const coding = await codingAgent(owner.id);
+    const native = await agent(owner.id, { description: "d" });
+    const mcp = await connect(owner);
+    const a = await mcp.call("update_agent", { id: coding.id, router: true, description: "d" });
+    const b = await mcp.call("update_agent", { id: native.id, router: true });
+    await mcp.close();
+    expect(a.isError).toBe(true);
+    expect(a.content[0].text).toMatch(/^review_router_invalid: only native agents/);
+    expect(b.isError).toBe(true);
+    expect(b.content[0].text).toMatch(/^review_router_invalid: a router needs documentTools/);
+  });
+
+  it("an existing router cannot lose its description or documentTools", async () => {
+    const router = await agent(owner.id, {
+      router: true,
+      description: "routes",
+      documentTools: { access: "read", reviewers: [owner.id], finalApproverId: null, maxNewPerRun: 5, plans: [] },
+    });
+    const mcp = await connect(owner);
+    const a = await mcp.call("update_agent", { id: router.id, description: null });
+    const b = await mcp.call("update_agent", { id: router.id, documentTools: null });
+    await mcp.close();
+    expect(a.isError).toBe(true);
+    expect(a.content[0].text).toMatch(/^review_router_invalid: a router needs a description/);
+    expect(b.isError).toBe(true);
+    expect(b.content[0].text).toMatch(/^review_router_invalid: a router needs documentTools/);
+  });
 });

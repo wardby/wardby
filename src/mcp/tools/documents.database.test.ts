@@ -440,6 +440,22 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
   describe("links over stdio", () => {
     const STDIO = "urn:wardby:local-stdio";
 
+    it("warns about a placeholder link or a full Wardby address, in our own words", async () => {
+      const call = await connect(owner, undefined, { canonicalUri: STDIO });
+      const created = await call("create_document", {
+        title: "Links",
+        markdown: "[Wireframes](https://www.example.com/cmx0pf0pz0007a3sq46s6uxv1)",
+      });
+      expect(created.json.warnings).toEqual([expect.stringMatching(/placeholder address/)]);
+      expect(created.text).not.toContain("www.example.com");
+      const pub = await call("publish_version", {
+        documentId: created.json.documentId,
+        baseNumber: 1,
+        markdown: "[Wireframes](/d/cmx0pf0pz0007a3sq46s6uxv1)",
+      });
+      expect(pub.json.warnings).toEqual([]);
+    });
+
     it("uses the configured public origin when there is one", async () => {
       const call = await connect(owner, undefined, { canonicalUri: STDIO, publicOrigin: "https://docs.example" });
       const created = await call("create_document", { title: "Linked", markdown: "hello" });
@@ -682,6 +698,58 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       await connect(owner)
     )("create_document", { title: "O", markdown: "x", agentId: profiledAgentId });
     expect(mine.isError).toBe(false);
+  });
+
+  it("link_document sets and clears the router, and refuses a non-router, an unrunnable one and a non-owner", async () => {
+    const call = await connect(owner);
+    const mk = (router: boolean, ownerId: string) =>
+      db.agent.create({
+        data: {
+          name: `docmcp-rt-${randomUUID()}`,
+          systemPrompt: "t",
+          model: "t",
+          budgetUsd: 1,
+          ownerId,
+          router,
+          ...(router ? { description: "routes" } : {}),
+        },
+      });
+    const router = await mk(true, owner.id);
+    const plain = await mk(false, owner.id);
+    const foreign = await mk(true, other.id);
+    const documentId = (await call("create_document", { title: "R", markdown: "# R\n" })).json.documentId as string;
+    const routerOf = async () => (await db.document.findUniqueOrThrow({ where: { id: documentId } })).routerAgentId;
+    const set = await call("link_document", { documentId, routerAgentId: router.id });
+    expect(set.isError).toBe(false);
+    expect(set.json).toMatchObject({ routerAgentId: router.id });
+    expect(await routerOf()).toBe(router.id);
+    for (const bad of [plain.id, foreign.id]) {
+      const refused = await call("link_document", { documentId, routerAgentId: bad });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("review_router_invalid");
+    }
+    expect(await routerOf()).toBe(router.id);
+    expect((await call("link_document", { documentId, routerAgentId: null })).isError).toBe(false);
+    expect(await routerOf()).toBeNull();
+    // A non-owner is refused as link_document already refuses.
+    const nonOwner = await (await connect(other))("link_document", { documentId, routerAgentId: foreign.id });
+    expect(nonOwner.isError).toBe(true);
+    expect(await routerOf()).toBeNull();
+    // A document in a set: its set's router applies, so a document's own router is refused (fixed text, no echo).
+    const docSet = await db.documentSet.create({
+      data: { agentId: plain.id, ownerId: owner.id, name: `docmcp-set-${randomUUID()}` },
+    });
+    const member = (await call("create_document", { title: "M", markdown: "# M\n" })).json.documentId as string;
+    await db.document.update({ where: { id: member }, data: { setId: docSet.id, option: "a" } });
+    for (const routerAgentId of [router.id, null]) {
+      const refused = await call("link_document", { documentId: member, routerAgentId });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("review_router_invalid: this document is in a set; its set's router applies.");
+      expect(refused.text).not.toContain(router.id);
+    }
+    expect((await db.document.findUniqueOrThrow({ where: { id: member } })).routerAgentId).toBeNull();
+    await db.document.update({ where: { id: member }, data: { setId: null } });
+    await db.documentSet.delete({ where: { id: docSet.id } });
   });
 
   it("link_document links a native agent with documentTools write as the writer, and refuses the rest", async () => {
@@ -931,6 +999,40 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     );
   });
 
+  it("deleted comments: a placeholder with no text or author; an emptied thread is not found", async () => {
+    const call = await connect(owner);
+    const doc = (await call("create_document", { title: "Del", markdown: "hello world" })).json;
+    const { createThread, deleteComment, reply } = await import("../../core/documents/comments.js");
+    const viewer = { kind: "principal" as const, principalId: owner.id };
+    const t = await createThread(db, cipher, { documentId: doc.documentId, viewer, anchor, body: "Deleted words" });
+    const first = await db.comment.findFirstOrThrow({ where: { threadId: t.threadId } });
+    const r = await reply(db, cipher, { threadId: t.threadId, viewer, body: "the reply" });
+    await deleteComment(db, { commentId: first.id, viewer });
+    const one = await call("get_comment_thread", { threadId: t.threadId });
+    expect(one.json.threads[0].commentIds).toEqual([r.commentId]);
+    expect(one.json.threads[0].deletedComments).toEqual([
+      { id: first.id, deleted: true, createdAt: first.createdAt.toISOString() },
+    ]);
+    expect(one.json.threadsText).toContain(`- Comment deleted (comment ${first.id})\n- `);
+    expect(one.json.threadsText).toContain("the reply");
+    expect(one.text).not.toContain("Deleted words");
+
+    const emptied = await createThread(db, cipher, { documentId: doc.documentId, viewer, anchor, body: "only" });
+    const only = await db.comment.findFirstOrThrow({ where: { threadId: emptied.threadId } });
+    await deleteComment(db, { commentId: only.id, viewer });
+    const listed = await call("list_comment_threads", { documentId: doc.documentId, filter: "all" });
+    expect(listed.json.threads.map((x: { id: string }) => x.id)).toEqual([t.threadId]);
+    for (const [tool, args] of [
+      ["get_comment_thread", { threadId: emptied.threadId }],
+      ["reply_to_thread", { threadId: emptied.threadId, body: "late" }],
+      ["resolve_thread", { threadId: emptied.threadId }],
+    ] as const) {
+      const out = await call(tool, args);
+      expect(out.isError).toBe(true);
+      expect(out.text).toContain("comment_not_found");
+    }
+  });
+
   it("stores agent secret values redacted so MCP output never carries them", async () => {
     const secret = `fake-secret-${s}-value`;
     const secretRow = await db.secret.create({
@@ -1049,9 +1151,10 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
 
       const got = (await callOwner("get_document", { documentId: id })).json;
       expect(got).toMatchObject({ reviewState: "approved", number: 2, finalApproverId: null });
-      // submitted, changes_requested, approved: a publish adds no event
-      expect(got.events).toHaveLength(3);
+      // submitted, changes_requested, revised (the publish answering the changes), approved
+      expect(got.events).toHaveLength(4);
       expect(got.events[0]).toMatchObject({ kind: "approved", toState: "approved", versionNumber: 2 });
+      expect(got.events[1]).toMatchObject({ kind: "revised", fromState: "changes_requested", versionNumber: 2 });
       const listed = (await callOwner("list_documents", { ownedOnly: true })).json.documents;
       expect(listed.find((d: any) => d.documentId === id).reviewState).toBe("approved");
     }, 60_000);

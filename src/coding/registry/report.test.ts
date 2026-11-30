@@ -5,6 +5,7 @@ import {
   LISTING_REFUSAL_FILENAME,
   parseAcceptedAdvisories,
   PLAN_REFUSAL_FILENAME,
+  planReasonsOf,
   warningRefusals,
   summarizeRegistryFetches,
 } from "./report.js";
@@ -251,5 +252,52 @@ describe("accepted advisories reason", () => {
     expect(parseAcceptedAdvisories("accepted advisories: GHSA-aaaa-bbbb, [x](https://e), @someone")).toEqual([
       "GHSA-aaaa-bbbb",
     ]);
+  });
+});
+
+describe("summarizeRegistryFetches with plan reasons", () => {
+  const refused = (name: string, version: string, reason: string) => ({
+    ecosystem: "npm",
+    name,
+    version,
+    outcome: "refused",
+    reason,
+    sizeBytes: null,
+    runId: "r",
+  });
+
+  it("adds each refused version's plan reason, once, to its summary", () => {
+    const reasons = planReasonsOf([
+      {
+        ecosystem: "npm",
+        name: "joi",
+        version: "17.13.8",
+        code: "wardby_version_filtered",
+        reason: "withheld by advisory GHSA-a",
+      },
+      {
+        ecosystem: "npm",
+        name: "joi",
+        version: "17.13.9",
+        code: "wardby_version_filtered",
+        reason: "withheld by advisory GHSA-b",
+      },
+      { ecosystem: "npm", name: "chai", version: "5.0.0", code: "wardby_version_filtered", reason: "not this code" },
+    ]);
+    const { packageRefusals } = summarizeRegistryFetches(
+      [
+        refused("joi", "17.13.8", "wardby_version_filtered"),
+        refused("joi", "17.13.8", "wardby_version_filtered"),
+        refused("joi", "17.13.9", "wardby_version_filtered"),
+        refused("chai", "5.0.0", "wardby_package_not_allowed"),
+      ],
+      reasons,
+    );
+    expect(packageRefusals.find((r) => r.name === "joi")?.details).toEqual([
+      "withheld by advisory GHSA-a",
+      "withheld by advisory GHSA-b",
+    ]);
+    // A reason recorded under another code is not this refusal's.
+    expect(packageRefusals.find((r) => r.name === "chai")).not.toHaveProperty("details");
   });
 });

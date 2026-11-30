@@ -408,6 +408,12 @@ describe.skipIf(!process.env.DATABASE_URL)("live editing of designs (database)",
     }
   }
 
+  /** Waits past a checkpoint after a board's build, which saves nothing (formats/boards.ts snapshot). */
+  async function builtButUnsaved(id: string): Promise<void> {
+    await sleep(800);
+    expect(await db.documentVersion.count({ where: { documentId: id } })).toBe(1);
+  }
+
   it("an agent's version is merged into the live design: its changes arrive, people's edits made meanwhile stay", async () => {
     const id = await design(ann, [bo]);
     const a = await client(ann, id);
@@ -416,8 +422,9 @@ describe.skipIf(!process.env.DATABASE_URL)("live editing of designs (database)",
     buildBoard(a.ydoc, "home", coffee("boards/home.html"));
     const b = await client(bo, id);
     for (let i = 0; i < 40 && !boardMaps(b.ydoc, "home").nodes.has(BOARD_ROOT); i++) await sleep(50);
-    // A checkpoint saves the built board, so the agent reads a version written from the live copy.
-    await savedWhen(id, (f) => f["boards/home.html"] !== normalizeDesign(coffeeFiles()).files["boards/home.html"]);
+    // Building a board is no edit: nothing is saved, and the agent reads the version as written, merged through the
+    // live copy (a board built since its base).
+    await builtButUnsaved(id);
     // Bo edits the heading while the agent works on the hero paragraph and an unopened board.
     b.ydoc.transact(() => h1Of(b.ydoc).set(F.html, `${String(h1Of(b.ydoc).get(F.html))} BO-LIVE`));
     await sleep(300);
@@ -478,7 +485,7 @@ describe.skipIf(!process.env.DATABASE_URL)("live editing of designs (database)",
     a.open("home");
     expect(await a.roleFor("home")).toBe("build");
     buildBoard(a.ydoc, "home", coffee("boards/home.html"));
-    await savedWhen(id, (f) => f["boards/home.html"] !== normalizeDesign(coffeeFiles()).files["boards/home.html"]);
+    await builtButUnsaved(id);
     // Pins on the first card's heading and on the third section's heading, as the page makes them while live.
     const nodes = boardMaps(a.ydoc, "home").nodes;
     const h = (tag: string, words: string) =>
@@ -582,7 +589,7 @@ describe.skipIf(!process.env.DATABASE_URL)("live editing of designs (database)",
     a.open("home");
     expect(await a.roleFor("home")).toBe("build");
     buildBoard(a.ydoc, "home", coffee("boards/home.html"));
-    await savedWhen(id, (f) => f["boards/home.html"] !== normalizeDesign(coffeeFiles()).files["boards/home.html"]);
+    await builtButUnsaved(id);
     // The agent reads this version and works on the hero paragraph and the menu board...
     const read = await db.document.findUniqueOrThrow({
       where: { id },

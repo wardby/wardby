@@ -278,15 +278,21 @@ describe("importResultBundle (real git, #536)", { timeout: 60_000 }, () => {
     expect(error.message).toBe("vcs_result_bundle_invalid");
     expect(everythingIn(error)).not.toContain(FAKE_TOKEN);
     expect(everythingIn(error)).not.toContain("garbage");
+    // The check that refused it is named as the cause, for the operator log; never git's output.
+    expect((error.cause as Error).message).toBe("bundle_header");
 
     await commit(f.worker, { "b.txt": "b\n".repeat(1000) }, "b");
     await makeBundle(f);
     const bytes = await readFile(f.bundle);
     await writeFile(f.bundle, bytes.subarray(0, bytes.length - 40));
-    expect((await errorOf(importIt(f))).message).toBe("vcs_result_bundle_invalid");
+    const truncated = await errorOf(importIt(f));
+    expect(truncated.message).toBe("vcs_result_bundle_invalid");
+    expect((truncated.cause as Error).message).toMatch(/^bundle_index_pack_exit_\d+$/);
 
     await rm(f.bundle);
-    expect((await errorOf(importIt(f))).message).toBe("vcs_result_bundle_invalid");
+    const missing = await errorOf(importIt(f));
+    expect(missing.message).toBe("vcs_result_bundle_invalid");
+    expect((missing.cause as Error).message).toBe("bundle_open");
     await writeFile(join(f.root, "real.bundle"), bytes);
     await symlink(join(f.root, "real.bundle"), f.bundle);
     expect((await errorOf(importIt(f))).message).toBe("vcs_result_bundle_invalid");

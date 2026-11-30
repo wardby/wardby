@@ -2,6 +2,8 @@
  * Small line icons for the review actions (24-unit grid, 1.75 stroke, `currentColor`), drawn here so the page loads
  * nothing extra. Decorative: the button's label names the action, so each icon is aria-hidden.
  */
+import { DESIGN_SHAPE, DOCUMENT_SHAPE } from "../../core/documents/kind-icons.js";
+
 const SVG = "http://www.w3.org/2000/svg";
 
 type Shape = ["path", string] | ["circle", number, number, number] | ["rect", number, number, number, number, number];
@@ -50,6 +52,14 @@ const SHAPES = {
     ["path", "M10 14a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7l-1 1"],
     ["path", "M14 10a4 4 0 0 0-5.7 0l-3.1 3.1a4 4 0 0 0 5.7 5.7l1-1"],
   ],
+  /** Share: an arrow leaving an open-top box. */
+  share: [
+    [
+      "path",
+      "M8 10H6.5A1.5 1.5 0 0 0 5 11.5v7A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-7a1.5 1.5 0 0 0-1.5-1.5H16",
+    ],
+    ["path", "M12 14.5V3.5M8.5 7 12 3.5 15.5 7"],
+  ],
   /** Overview: every board at once. */
   overview: [
     ["rect", 4, 4, 6.5, 6.5, 1],
@@ -71,18 +81,15 @@ const SHAPES = {
     ["path", "m15 14 5-5-5-5"],
     ["path", "M20 9H9.5a5.5 5.5 0 0 0 0 11H13"],
   ],
-  /** A document (Markdown): a page with a folded corner. */
+  /** A document (Markdown): a page with a folded corner (core/documents/kind-icons.ts, shared with the tab icon). */
   page: [
-    ["path", "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"],
-    ["path", "M14 3v5h5"],
+    ["path", DOCUMENT_SHAPE.outline],
+    ["path", DOCUMENT_SHAPE.fold],
   ],
-  /**
-   * A design: a set square (drafting triangle) with its inner cut-out, both outlines, the inner one centred on the
-   * outer's incentre (8.27, 15.73) at 0.4 scale, so the band between them is even on all three sides.
-   */
+  /** A design: a set square with its inner cut-out (core/documents/kind-icons.ts, shared with the tab icon). */
   design: [
-    ["path", "M3 21V3l18 18z"],
-    ["path", "M6.2 10.6v7.2h7.2z"],
+    ["path", DESIGN_SHAPE.outline],
+    ["path", DESIGN_SHAPE.cutout],
   ],
 } satisfies Record<string, Shape[]>;
 
