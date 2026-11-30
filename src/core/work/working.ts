@@ -1,6 +1,141 @@
+import type { PrismaClient } from "#prisma";
+
 /** The marker for an agent working on (or failed on) a set. Task 7 adds the functions that derive it. */
 export interface WorkingMark {
   agentName: string;
   startedAt: Date;
   status: "starting" | "working" | "failed";
+}
+
+const MAX_DEPTH = 32;
+
+interface RunRow {
+  id: string;
+  status: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+  agent: { name: string };
+}
+
+const isLive = (r: RunRow) => r.status === "pending" || r.status === "running";
+const newest = (rows: RunRow[]) =>
+  rows.reduce<RunRow | undefined>((a, r) => (!a || r.startedAt > a.startedAt ? r : a), undefined);
+// A pending run has a startedAt (set when the row is created), so it is used as is.
+const liveMark = (r: RunRow): WorkingMark => ({
+  agentName: r.agent.name,
+  startedAt: r.startedAt,
+  status: r.status === "pending" ? "starting" : "working",
+});
+
+/**
+ * Which agent is working on each set (work index spec §2c). A set's candidate runs are the runs that wrote its
+ * documents, the router runs of its review jobs, and every run below those. The newest live run wins; with none
+ * live, a newest run that failed after the set's last document change shows as "failed". Sets with neither are
+ * absent. Only the agent's name, the start time and the status leave here.
+ */
+export async function workingOnSets(db: PrismaClient, setIds: string[]): Promise<Map<string, WorkingMark>> {
+  const out = new Map<string, WorkingMark>();
+  if (setIds.length === 0) return out;
+
+  const docs = await db.document.findMany({
+    where: { setId: { in: setIds } },
+    select: { id: true, setId: true, updatedAt: true },
+  });
+  const setOfDoc = new Map<string, string>();
+  const lastChange = new Map<string, Date>();
+  for (const d of docs) {
+    if (!d.setId) continue;
+    setOfDoc.set(d.id, d.setId);
+    const prev = lastChange.get(d.setId);
+    if (!prev || d.updatedAt > prev) lastChange.set(d.setId, d.updatedAt);
+  }
+
+  // run id -> sets it counts toward
+  const setsOfRun = new Map<string, Set<string>>();
+  const add = (runId: string | null, setId: string | undefined) => {
+    if (!runId || !setId) return;
+    let s = setsOfRun.get(runId);
+    if (!s) setsOfRun.set(runId, (s = new Set()));
+    s.add(setId);
+  };
+  const docIds = [...setOfDoc.keys()];
+  const [versions, jobs] = await Promise.all([
+    docIds.length
+      ? db.documentVersion.findMany({
+          where: { documentId: { in: docIds }, runId: { not: null } },
+          select: { documentId: true, runId: true },
+        })
+      : [],
+    db.reviewJob.findMany({
+      where: {
+        routerRunId: { not: null },
+        OR: [{ setId: { in: setIds } }, ...(docIds.length ? [{ documentId: { in: docIds } }] : [])],
+      },
+      select: { setId: true, documentId: true, routerRunId: true },
+    }),
+  ]);
+  for (const v of versions) add(v.runId, setOfDoc.get(v.documentId));
+  for (const j of jobs) {
+    if (j.setId && setIds.includes(j.setId)) add(j.routerRunId, j.setId);
+    if (j.documentId) add(j.routerRunId, setOfDoc.get(j.documentId));
+  }
+
+  // One query per level, walking down the run tree.
+  let frontier = [...setsOfRun.keys()];
+  for (let depth = 0; depth < MAX_DEPTH && frontier.length > 0; depth++) {
+    const children = await db.run.findMany({
+      where: { parentRunId: { in: frontier } },
+      select: { id: true, parentRunId: true },
+    });
+    const next: string[] = [];
+    for (const c of children) {
+      const before = setsOfRun.get(c.id)?.size ?? 0;
+      for (const s of setsOfRun.get(c.parentRunId as string) ?? []) add(c.id, s);
+      if ((setsOfRun.get(c.id)?.size ?? 0) > before) next.push(c.id);
+    }
+    frontier = next;
+  }
+  if (setsOfRun.size === 0) return out;
+
+  const runs = await db.run.findMany({
+    where: { id: { in: [...setsOfRun.keys()] } },
+    select: { id: true, status: true, startedAt: true, finishedAt: true, agent: { select: { name: true } } },
+  });
+  const bySet = new Map<string, RunRow[]>();
+  for (const r of runs) {
+    for (const s of setsOfRun.get(r.id) ?? []) bySet.set(s, [...(bySet.get(s) ?? []), r]);
+  }
+  for (const [setId, rows] of bySet) {
+    const live = newest(rows.filter(isLive));
+    if (live) {
+      out.set(setId, liveMark(live));
+      continue;
+    }
+    const last = newest(rows);
+    const changed = lastChange.get(setId);
+    if (last && last.status === "failed" && (!changed || (last.finishedAt ?? last.startedAt) > changed)) {
+      out.set(setId, { agentName: last.agent.name, startedAt: last.startedAt, status: "failed" });
+    }
+  }
+  return out;
+}
+
+/** Which agent is working on each ticket: the newest live run attributed to it (any attribution source). */
+export async function workingOnItems(db: PrismaClient, workItemIds: string[]): Promise<Map<string, WorkingMark>> {
+  const out = new Map<string, WorkingMark>();
+  if (workItemIds.length === 0) return out;
+  const rows = await db.runAttribution.findMany({
+    where: { workItemId: { in: workItemIds }, run: { status: { in: ["pending", "running"] } } },
+    select: {
+      workItemId: true,
+      run: { select: { id: true, status: true, startedAt: true, finishedAt: true, agent: { select: { name: true } } } },
+    },
+  });
+  const best = new Map<string, RunRow>();
+  for (const r of rows) {
+    const cur = best.get(r.workItemId);
+    if (!cur || r.run.startedAt > cur.startedAt) best.set(r.workItemId, r.run);
+  }
+  for (const [id, run] of best) out.set(id, liveMark(run));
+  return out;
 }

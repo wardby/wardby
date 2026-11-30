@@ -1,0 +1,163 @@
+/** Which agent is working on a set or a ticket (work index spec §2c), against real PostgreSQL. */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPrismaClient } from "../db.js";
+import { createDocument } from "../documents/service.js";
+import { workingOnItems, workingOnSets } from "./working.js";
+
+describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout: 60_000 }, () => {
+  const db = createPrismaClient();
+  const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
+  const s = randomUUID();
+  const writer = `ww-writer-${s}`;
+  const router = `ww-router-${s}`;
+  const project = `WW${s
+    .slice(0, 6)
+    .toUpperCase()
+    .replace(/[^A-Z]/g, "X")}`;
+  let ownerId: string;
+
+  beforeAll(async () => {
+    ownerId = (await db.principal.create({ data: { subject: `ww-owner-${s}` } })).id;
+    await db.agent.create({
+      data: {
+        id: writer,
+        name: writer,
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId,
+        documentTools: { access: "write", reviewers: [ownerId] },
+      },
+    });
+    await db.agent.create({
+      data: { id: router, name: router, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId, router: true },
+    });
+  });
+
+  afterAll(async () => {
+    const agents = [writer, router];
+    await db.reviewJob.deleteMany({ where: { routerAgentId: router } });
+    await db.document.deleteMany({ where: { ownerId } });
+    await db.documentSet.deleteMany({ where: { agentId: { in: agents } } });
+    for (let i = 0; i < 4; i++) {
+      await db.run.deleteMany({ where: { agentId: { in: agents }, childRuns: { none: {} } } });
+    }
+    await db.run.deleteMany({ where: { agentId: { in: agents } } });
+    await db.workItem.deleteMany({ where: { scopeKey: project } });
+    await db.agent.deleteMany({ where: { id: { in: agents } } });
+    await db.principal.deleteMany({ where: { id: ownerId } });
+    await db.$disconnect();
+  });
+
+  const run = async (
+    agentId: string,
+    status: "pending" | "running" | "failed" | "succeeded",
+    opts: { parentRunId?: string; finishedAt?: Date; startedAt?: Date } = {},
+  ) =>
+    (
+      await db.run.create({
+        data: {
+          agentId,
+          status,
+          trigger: "manual",
+          parentRunId: opts.parentRunId ?? null,
+          finishedAt: opts.finishedAt ?? null,
+          ...(opts.startedAt ? { startedAt: opts.startedAt } : {}),
+        },
+      })
+    ).id;
+  const newSet = async () =>
+    (await db.documentSet.create({ data: { agentId: writer, ownerId, routerAgentId: router }, select: { id: true } }))
+      .id;
+  const doc = async (runId: string, setId: string) =>
+    (await createDocument(db, cipher, { ownerId, title: "Doc", markdown: "# D\n", agentId: writer, runId, setId })).id;
+
+  it("a writer's running run marks the set; only name, start and status come out", async () => {
+    const setId = await newSet();
+    const runId = await run(writer, "running");
+    await doc(runId, setId);
+    const marks = await workingOnSets(db, [setId]);
+    const started = (await db.run.findUniqueOrThrow({ where: { id: runId } })).startedAt;
+    expect(marks.get(setId)).toEqual({ agentName: writer, startedAt: started, status: "working" });
+  });
+
+  it("a router run for the set's review, and a run two levels below it, mark the set", async () => {
+    const setId = await newSet();
+    const old = await run(writer, "succeeded", { finishedAt: new Date() });
+    await doc(old, setId);
+    const routerRun = await run(router, "succeeded", { finishedAt: new Date() });
+    await db.reviewJob.create({
+      data: { reviewEventId: `ev-${randomUUID()}`, setId, routerAgentId: router, routerRunId: routerRun },
+    });
+    expect((await workingOnSets(db, [setId])).has(setId)).toBe(false);
+
+    const live = await run(router, "running", { parentRunId: routerRun });
+    expect((await workingOnSets(db, [setId])).get(setId)?.agentName).toBe(router);
+    await db.run.update({ where: { id: live }, data: { status: "succeeded", finishedAt: new Date() } });
+    const grandchild = await run(writer, "running", {
+      parentRunId: await run(router, "succeeded", { parentRunId: routerRun }),
+    });
+    expect((await workingOnSets(db, [setId])).get(setId)).toMatchObject({ agentName: writer, status: "working" });
+    expect(grandchild).toBeTruthy();
+  });
+
+  it("a review job on a document of the set counts", async () => {
+    const setId = await newSet();
+    const d = await doc(await run(writer, "succeeded", { finishedAt: new Date() }), setId);
+    const routerRun = await run(router, "running");
+    await db.reviewJob.create({
+      data: { reviewEventId: `ev-${randomUUID()}`, documentId: d, routerAgentId: router, routerRunId: routerRun },
+    });
+    expect((await workingOnSets(db, [setId])).get(setId)?.agentName).toBe(router);
+  });
+
+  it("pending is starting", async () => {
+    const setId = await newSet();
+    await doc(await run(writer, "pending"), setId);
+    expect((await workingOnSets(db, [setId])).get(setId)?.status).toBe("starting");
+  });
+
+  it("a failed run after the last change shows failed until a new run starts; a failure before the change does not", async () => {
+    const setId = await newSet();
+    const failed = await run(writer, "failed", { finishedAt: new Date(Date.now() + 1000) });
+    await doc(failed, setId);
+    expect((await workingOnSets(db, [setId])).get(setId)).toMatchObject({ agentName: writer, status: "failed" });
+
+    const pending = await run(writer, "pending", { parentRunId: failed });
+    expect((await workingOnSets(db, [setId])).get(setId)?.status).toBe("starting");
+    await db.run.update({ where: { id: pending }, data: { status: "succeeded", finishedAt: new Date() } });
+
+    const other = await newSet();
+    const early = await run(writer, "failed", { finishedAt: new Date(Date.now() - 60_000) });
+    await doc(early, other);
+    expect((await workingOnSets(db, [other])).has(other)).toBe(false);
+  });
+
+  it("a set with no runs is absent; an empty list is empty; the newest live run wins", async () => {
+    const quiet = await newSet();
+    expect((await workingOnSets(db, [quiet])).size).toBe(0);
+    expect((await workingOnSets(db, [])).size).toBe(0);
+    const setId = await newSet();
+    await doc(await run(writer, "running", { startedAt: new Date(Date.now() - 600_000) }), setId);
+    await doc(await run(router, "pending"), setId);
+    expect((await workingOnSets(db, [setId])).get(setId)?.agentName).toBe(router);
+  });
+
+  it("an item's attributed running run marks it, including a created_ticket attribution", async () => {
+    const a = (await db.workItem.create({ data: { provider: "jira", key: `${project}-1`, scopeKey: project } })).id;
+    const b = (await db.workItem.create({ data: { provider: "jira", key: `${project}-2`, scopeKey: project } })).id;
+    const c = (await db.workItem.create({ data: { provider: "jira", key: `${project}-3`, scopeKey: project } })).id;
+    const r1 = await run(writer, "running");
+    await db.runAttribution.create({ data: { runId: r1, workItemId: a, source: "issue_event" } });
+    const r2 = await run(router, "pending");
+    await db.runAttribution.create({ data: { runId: r2, workItemId: b, source: "created_ticket" } });
+    const r3 = await run(writer, "succeeded", { finishedAt: new Date() });
+    await db.runAttribution.create({ data: { runId: r3, workItemId: c, source: "issue_event" } });
+    const marks = await workingOnItems(db, [a, b, c]);
+    expect(marks.get(a)).toMatchObject({ agentName: writer, status: "working" });
+    expect(marks.get(b)).toMatchObject({ agentName: router, status: "starting" });
+    expect(marks.has(c)).toBe(false);
+    expect(Object.keys(marks.get(a)!).sort()).toEqual(["agentName", "startedAt", "status"]);
+  });
+});
