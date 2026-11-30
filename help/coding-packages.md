@@ -101,7 +101,9 @@ exact versions, so `pnpm install --frozen-lockfile`, `yarn install
   over HTTPS. Over the proxy's plain HTTP registry every download fails with
   `ERR_PNPM_FETCH_401` ("no authorization header was set"), while metadata
   and `--lockfile-only` installs still work. The proxy serves the registry over
-  TLS when the tunnel's interception CA names `wardby-proxy`; see
+  TLS when the tunnel's interception CA names `wardby-proxy`. At start-up the
+  proxy logs `intercept.registry_tls_on` or `_off`, and the control plane logs
+  `coding.registry_tls_on`, or `coding.registry_tls_off` with a reason; see
   [The package registry over TLS](../docs/coding-proxy-tunnel.md#the-package-registry-over-tls).
 
 See [pnpm and yarn](../docs/coding-packages.md#pnpm-and-yarn) for each

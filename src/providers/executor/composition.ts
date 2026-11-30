@@ -83,6 +83,7 @@ import { loadAgentSecretValues } from "../../core/secret-guard.js";
 import { agentSecretVersions } from "../../core/secret-versions.js";
 import { createBlobStore } from "../storage/index.js";
 import { ContainerExecutor, PrismaContainerExecutionStore, RunCapabilityVault } from "./container.js";
+import { registryTlsState } from "./registry-tls.js";
 import { loadMcpToolPins } from "../../core/mcp-tools.js";
 import { loadNativeToolPins } from "../../core/coding-native-tools.js";
 import { loadTunnelHostPins } from "../../core/coding-tunnel-hosts.js";
@@ -582,11 +583,20 @@ export function buildConfiguredExecutor(options: ConfiguredExecutorOptions): Exe
           compositionLog.warn({ event: "tunnel_ca.reload_failed", code }, "tunnel CA certificate reload failed"),
         )
       : undefined;
+  // Said once here, with the reason, so a CA that leaves out the proxy isn't left for a run to find as a
+  // pnpm 401. Only where runs could trust an intercept CA at all: a trust certificate, or the proxy's rules.
+  if (tunnel && (tunnelCaCert || tunnel.intercept)) {
+    const state = registryTlsState(typeof tunnelCaCert === "function" ? tunnelCaCert() : tunnelCaCert);
+    if (state.on) compositionLog.info({ event: "coding.registry_tls_on" }, "runs get the package registry over TLS");
+    else
+      compositionLog.warn(
+        { event: "coding.registry_tls_off", reason: state.reason },
+        "runs get the package registry over plain HTTP (pnpm 11.29 and later cannot download)",
+      );
+  }
   const coding = new ContainerExecutor({
     ...(tunnel ? { tunnelPort: tunnel.port } : {}),
     ...(tunnelCaCert ? { tunnelCaCert } : {}),
-    // The proxy serves registry TLS only with intercept rules (it loads no CA without them).
-    ...(tunnel?.intercept ? { tunnelIntercept: true } : {}),
     transcripts,
     planFiles,
     planSummary: async (runId) => {

@@ -359,21 +359,31 @@ address: pnpm 11.29 and later refuse to send it with a tarball download over pla
 HTTP, so every download fails with `ERR_PNPM_FETCH_401`. The proxy's package registry
 is plain HTTP on its worker port, unless the interception CA can sign for the proxy:
 
-- **When it applies.** The tunnel has intercept rules, and the CA the proxy loads,
-  and the certificate the control plane hands to runs
-  (`CODING_TUNNEL_TRUST_CA_CERT` or its `_FILE` form), both permit `wardby-proxy`.
-  A CA with no name constraint permits it. A CA from `wardby coding intercept-ca`,
-  or from the Helm chart's `certManager` option, names it. A CA constrained to
-  your registry hosts alone does not.
+- **When it applies.** The proxy has intercept rules and a CA that permits
+  `wardby-proxy`, and the control plane hands runs that CA's certificate
+  (`CODING_TUNNEL_TRUST_CA_CERT` or its `_FILE` form). A CA with no name constraint
+  permits it. A CA from `wardby coding intercept-ca`, or from the Helm chart's
+  `certManager` option, names it. A CA constrained to your registry hosts alone
+  does not. The control plane needs only the certificate, never the intercept rules
+  or the CA key: it gives runs the TLS registry when that certificate permits
+  `wardby-proxy`.
 - **What changes.** The proxy answers TLS on the same worker port as plain HTTP,
   with a leaf for `wardby-proxy` signed by the CA, so no port, Service or network
   policy changes. npm's clients in each run get `https://wardby-proxy:8787/registry/npm/`
   (npm, pnpm, yarn, corepack and the shim's lockfile plan), and trust the CA through
   `NODE_EXTRA_CA_CERTS`, which the run already gets. Tarball URLs in the metadata
   follow the scheme the client used. PyPI and model requests stay on plain HTTP.
-- **When it does not apply.** The proxy logs `intercept.registry_tls_off` at
-  start-up, runs keep the plain HTTP registry, and pnpm 11.29 or later can't
-  download. Make a CA that names the proxy: run `wardby coding intercept-ca` again
+- **Checking it.** Each side logs its decision at start-up. The proxy logs
+  `intercept.registry_tls_on` or `intercept.registry_tls_off`. The control plane
+  logs `coding.registry_tls_on`, or `coding.registry_tls_off` with a `reason`:
+  `trust_ca_omits_proxy` (make a new CA, as below) or `no_trust_ca_cert` (set
+  `CODING_TUNNEL_TRUST_CA_CERT_FILE`). The two must agree. If the control plane
+  logs `on` and the proxy logs `off` or has no intercept rules, runs connect with
+  TLS to a port that answers only plain HTTP, and every npm registry request fails.
+  If you configure the proxy separately (its own compose override or values),
+  give it the same CA as the certificate the control plane hands to runs.
+- **When it does not apply.** Runs keep the plain HTTP registry, and pnpm 11.29
+  or later can't download. Make a CA that names the proxy: run `wardby coding intercept-ca` again
   with the same `--host` values into a new folder, replace the Secret (proxy:
   certificate and key; control plane: the certificate), and restart or let the
   mounted files reload. A run already going trusts only the old CA, so its

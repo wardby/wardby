@@ -2436,7 +2436,7 @@ describe("ContainerExecutor", () => {
     expect(orphan.input).not.toHaveProperty("tunnel");
   });
 
-  it("marks a run registryTls only with intercept rules and a trusted CA that permits the proxy's name", async () => {
+  it("marks a run registryTls only when its trusted CA permits the proxy's name", async () => {
     const naming = (await generateInterceptCa({ hosts: ["registry.example.com", "wardby-proxy"] })).certificatePem;
     const other = (await generateInterceptCa({ hosts: ["registry.example.com"] })).certificatePem;
     const unconstrained = (await generateInterceptCa({ hosts: [], unconstrained: true })).certificatePem;
@@ -2445,16 +2445,13 @@ describe("ContainerExecutor", () => {
       await created.executor.start("run-1");
       return created.jobs.lastSpec!;
     };
-    expect((await spec({ tunnelPort: 8789, tunnelCaCert: naming, tunnelIntercept: true })).registryTls).toBe(true);
-    expect((await spec({ tunnelPort: 8789, tunnelCaCert: unconstrained, tunnelIntercept: true })).registryTls).toBe(
-      true,
-    );
-    // A CA constrained to other hosts, no intercept rules (the proxy loads no CA), or no certificate: plain HTTP.
-    expect(await spec({ tunnelPort: 8789, tunnelCaCert: other, tunnelIntercept: true })).not.toHaveProperty(
-      "registryTls",
-    );
-    expect(await spec({ tunnelPort: 8789, tunnelCaCert: naming })).not.toHaveProperty("registryTls");
-    expect(await spec({ tunnelPort: 8789, tunnelIntercept: true })).not.toHaveProperty("registryTls");
+    // No intercept settings on the control plane: the certificate alone decides (Helm gives it no others).
+    expect((await spec({ tunnelPort: 8789, tunnelCaCert: naming })).registryTls).toBe(true);
+    expect((await spec({ tunnelPort: 8789, tunnelCaCert: unconstrained })).registryTls).toBe(true);
+    // A CA constrained to other hosts, no certificate, or a certificate without the tunnel: plain HTTP.
+    expect(await spec({ tunnelPort: 8789, tunnelCaCert: other })).not.toHaveProperty("registryTls");
+    expect(await spec({ tunnelPort: 8789 })).not.toHaveProperty("registryTls");
+    expect(await spec({ tunnelCaCert: naming })).not.toHaveProperty("registryTls");
   });
 
   it("reads a function-sourced tunnel CA certificate at each launch, so a rotated one reaches the next run", async () => {
