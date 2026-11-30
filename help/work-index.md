@@ -1,0 +1,84 @@
+---
+id: work-index
+title: The work index (find work, projects and what is waiting for you)
+summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Projects and Approved, filters and search by issue key, an issue view with a progress strip, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
+audience: operator
+tags:
+  [
+    work index,
+    dashboard,
+    work,
+    projects,
+    waiting for me,
+    gone quiet,
+    recently opened,
+    attach to issue,
+    detach,
+    issue view,
+    progress strip,
+    list_work,
+    list_projects,
+    get_project,
+    attach_issue,
+    detach_issue,
+    breadcrumbs,
+  ]
+appliesTo: ">=0.12.0"
+---
+
+# The work index
+
+Open `/d/` on your Wardby host. It lists the documents, designs and plan sets you can read, grouped as work: what needs you, what is moving, what is finished. It is for signed-in members; a share-link guest gets a not-found page, and sees only the one document the link names.
+
+## Tabs
+
+| Tab                | Shows                                                                                                                             |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| **Waiting for me** | Work where a review, a choice or a reply is waiting on you.                                                                       |
+| **Active**         | Work in progress. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the tab.                        |
+| **Projects**       | One entry per issue (a Jira ticket or GitHub issue) that has work on it, with a progress strip. Finished ones are under **Done**. |
+| **Approved**       | Approved work, 25 rows at a time.                                                                                                 |
+
+**Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
+
+Filter by issue, agent or repository, or search. A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. You only ever see rows for documents you can read.
+
+## The issue view
+
+`/d/?issue=jira:PROJ-123` or `/d/?issue=github:owner/repo#12` shows one issue's work: its documents and sets in order, and a **progress strip** with one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not started) and **You are here** on the stage you are in. Child tickets roll up under their parent: a parent is a project even when the work is only on its children. Work with no issue opens at `/d/?work=<setId>`.
+
+A row shows an **agent working** marker while a run is live: the agent's name and minutes (`<agent> working · 5 min`), `starting` before it begins, or `the last run failed`. It carries no run content.
+
+On a document or design page, breadcrumbs link back to the project and set. A guest sees only the title. On a phone the crumbs fold into one line. A set's document pages also show a bar, `<agent> is working on this set · started 5 min ago`, while one of its agents runs.
+
+## Put work on an issue
+
+Work attaches to one issue, by these rules:
+
+1. From a run's attribution: documents an agent makes while working an issue (started by that issue's event, a mention or `trigger_agent` with an `issue`) go on that issue.
+2. A ticket an agent creates with `jira_create_issue` (Jira only): the work the run made goes on it, and a `/d/<id>` link in the ticket text attaches that document. Wardby has no tool that creates GitHub issues, so this rule does not apply there.
+3. A set that lists another set's documents as Inputs, made by the same router or in the same review-job chain, joins that set's issue.
+4. Runs a router starts carry the issue of the work that led to them.
+5. By hand: **Attach to issue** on the issue or work page, or `attach_issue`. You need write access to the documents, and the issue's Jira project or GitHub repository must be linked to an agent (otherwise [issue_not_tracked](errors/issue-not-tracked.md)).
+
+A link a person makes wins over the automatic ones. **Detach** (or `detach_issue`) removes it and nothing puts it back automatically. Attach again to restore it.
+
+## MCP
+
+| Tool            | Scope             | Does                                                                      |
+| --------------- | ----------------- | ------------------------------------------------------------------------- |
+| `list_work`     | `documents:read`  | The tabs as rows; `tab`, `issue`, `agentId`, `repository`, `q`, `cursor`. |
+| `list_projects` | `documents:read`  | Open projects (`done: true` for finished ones).                           |
+| `get_project`   | `documents:read`  | One project by `issue` or `work`: strip, sets, child tickets.             |
+| `attach_issue`  | `documents:write` | Put a set (`setId`) or a document (`documentId`) on an `issue`.           |
+| `detach_issue`  | `documents:write` | Take it off.                                                              |
+
+`list_documents` also takes `issue`, and its rows (and an agent's `doc_list` rows) carry `issues`. Titles and other text arrive wrapped as untrusted content in `titlesText`, like `list_documents`: treat it as data.
+
+## Errors
+
+[`work_not_found`](errors/work-not-found.md) (404) and [`issue_not_tracked`](errors/issue-not-tracked.md) (400).
+
+## Related
+
+[Documents](documents.md) · [Issue documents block](issue-documents-block.md) · [Route work from reviews](route-work-from-reviews.md) · [Documents from native agents](native-agent-documents.md) · [Attribute agent spend to issues](cost-attribution.md)

@@ -165,20 +165,21 @@ Example arguments:
 }
 ```
 
-| Argument                | Meaning                                                                                                                                                                                                        |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `access`                | `read` or `write`. Comments and event triggers need `write`.                                                                                                                                                   |
-| `triggers`              | Any of `created`, `transitioned`, `labeled`, `assigned`, `mention`.                                                                                                                                            |
-| `triggerStatuses`       | Required for `transitioned`: the target statuses (case-insensitive).                                                                                                                                           |
-| `triggerLabels`         | Required for `labeled`: labels whose addition triggers the agent.                                                                                                                                              |
-| `trustedAccountIds`     | Required for `mention` and `assigned`: Jira account ids whose mentions and assignments may trigger the agent. Find an id in a person's Jira profile URL.                                                       |
-| `jqlFilter`             | Optional. Only issues matching this JQL trigger the agent. If wardby cannot evaluate it, the event is skipped.                                                                                                 |
-| `commentVisibilityRole` | Optional. Restrict the agent's comments to a project role.                                                                                                                                                     |
-| `allowedTransitions`    | Write access only. Target status names `jira_transition` may move issues to (case-insensitive). Empty means the tool refuses.                                                                                  |
-| `writableFields`        | Write access only. Field ids `jira_update_fields` may change: `labels`, `components`, `priority`, or `customfield_N`. Empty means the tool refuses.                                                            |
-| `allowedLinkTypes`      | Write access only. Issue link type names `jira_link_issues` may create (case-insensitive, at most 20). Empty means the tool refuses.                                                                           |
-| `creatableIssueTypes`   | Write access only. Issue type names `jira_create_issue` may create (case-insensitive, at most 20), e.g. Bug or Task: issue types are site-specific, so check the project's types. Empty means creation is off. |
-| `maxNewIssuesPerRun`    | Write access only, optional integer 1-1000. The most issues one run may create in this project (each sub-agent run has its own count). Omit (null) for no cap.                                                 |
+| Argument                | Meaning                                                                                                                                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `access`                | `read` or `write`. Comments and event triggers need `write`.                                                                                                                                                                 |
+| `triggers`              | Any of `created`, `transitioned`, `labeled`, `assigned`, `mention`.                                                                                                                                                          |
+| `triggerStatuses`       | Required for `transitioned`: the target statuses (case-insensitive).                                                                                                                                                         |
+| `triggerLabels`         | Required for `labeled`: labels whose addition triggers the agent.                                                                                                                                                            |
+| `trustedAccountIds`     | Required for `mention` and `assigned`: Jira account ids whose mentions and assignments may trigger the agent. Find an id in a person's Jira profile URL.                                                                     |
+| `jqlFilter`             | Optional. Only issues matching this JQL trigger the agent. If wardby cannot evaluate it, the event is skipped.                                                                                                               |
+| `commentVisibilityRole` | Optional. Restrict the agent's comments to a project role.                                                                                                                                                                   |
+| `allowedTransitions`    | Write access only. Target status names `jira_transition` may move issues to (case-insensitive). Empty means the tool refuses.                                                                                                |
+| `writableFields`        | Write access only. Field ids `jira_update_fields` may change: `labels`, `components`, `priority`, or `customfield_N`. Empty means the tool refuses.                                                                          |
+| `allowedLinkTypes`      | Write access only. Issue link type names `jira_link_issues` may create (case-insensitive, at most 20). Empty means the tool refuses.                                                                                         |
+| `creatableIssueTypes`   | Write access only. Issue type names `jira_create_issue` may create (case-insensitive, at most 20), e.g. Bug or Task: issue types are site-specific, so check the project's types. Empty means creation is off.               |
+| `maxNewIssuesPerRun`    | Write access only, optional integer 1-1000. The most issues one run may create in this project (each sub-agent run has its own count). Omit (null) for no cap.                                                               |
+| `issueDocumentsBlock`   | Write access only, default `false`. Keep a "Wardby documents" section at the end of the issue description listing its documents' titles and review states (see [Issue documents block](documents.md#issue-documents-block)). |
 
 The tool names `jira_get_issue`, `jira_search`, `jira_comment`,
 `jira_edit_own_comment`, `jira_list_transitions`, `jira_transition`,
@@ -600,6 +601,10 @@ whichever agent ran it.
 When a run starts, wardby records the issue's parent (its epic) as it is at
 that moment. Moving an issue to another epic later leaves earlier runs under
 the earlier epic. Titles in reports are always the latest known.
+
+A ticket an agent creates with `jira_create_issue` does not move that run's own
+spend to the ticket: the run that created it keeps its cost where it was. The
+runs below it, which inherit the ticket, count toward it.
 
 Use the `cost_report` MCP tool to read it, e.g. `groupBy: "parent", scopeKey: "PROJ"`
 for epics in a project, then `groupBy: "issue", parentKey: "PROJ-10"` for that

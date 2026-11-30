@@ -1,0 +1,61 @@
+---
+id: issue-documents-block
+title: Wardby documents block on Jira and GitHub issues
+summary: Opt a Jira project or GitHub repository link into issueDocumentsBlock and Wardby keeps a "Wardby documents" section at the end of the issue, listing document titles and review states with links. Covers who sees it, how to stop it, the comment fallback and Jira's update emails.
+audience: operator
+tags:
+  [
+    issueDocumentsBlock,
+    issue block,
+    Wardby documents,
+    jira,
+    github,
+    link_issue_project,
+    link_repository,
+    issue description,
+    watchers,
+    Issue updated,
+    Show on issue,
+  ]
+appliesTo: ">=0.12.0"
+---
+
+# Wardby documents block on issues
+
+The block is a section at the end of an issue that lists the issue's [Wardby documents](work-index.md): each title with its review state and a link. It is off unless you turn it on, per link.
+
+## Turn it on
+
+Set `issueDocumentsBlock: true` on the link, which needs `access: "write"`:
+
+- Jira: `link_issue_project` (an administrator's call).
+- GitHub: `link_repository`, repositories only. Re-linking replaces the link, so send the flag again to keep it on; omitting it turns it off.
+
+The agent whose run started the issue's work, or made its ticket, and whose link has the flag, decides: the block shows what that agent's owner can read.
+
+## Who sees it
+
+**Everyone who can read the issue** sees the titles and states, including people with no Wardby access. Never content. Turn it on only where that is acceptable, and keep sensitive titles out of the documents of linked issues.
+
+## Where it goes
+
+- **GitHub:** a section after a `---` line, between hidden markers, headed "Wardby documents". Text outside is kept as is. GitHub's edit history shows each change.
+- **Jira:** the last section of the description, headed "Wardby documents". Every write mails the issue's watchers ("Issue updated"), so changes within 2 minutes are combined into one write.
+
+Each section ends with "Kept up to date by Wardby. Delete this section to stop it." (Jira) or "... Delete this block to stop it." (GitHub).
+
+## Stop and restart
+
+Delete the section: the block is off for that issue. **Show on issue** turns it back on: a web action (`POST /web/api/work/show-on-issue` with the `workItemId`) open to the owner of the deciding agent and to anyone with write access to one of the issue's documents.
+
+## When the description cannot be edited
+
+If the description cannot be edited (no permission, a closed issue), Wardby keeps one comment up to date instead. It starts with "I couldn't edit this issue's description, so the list is kept here."
+
+## Failures
+
+Rate limits and credential errors are retried with growing delays. After 20 failures in a row the block pauses until the issue's work next changes. If the issue is gone, or Wardby lost access to it (404), the block turns off as if you deleted it. The issue view shows the error as a code and HTTP status only, never a tracker response.
+
+## Related
+
+[The work index](work-index.md) · [Jira](jira.md) · [GitHub](github.md) · [Attribute agent spend to issues](cost-attribution.md)
