@@ -581,13 +581,18 @@ for a document in review, a `reviewNote` saying what would happen ("1 approval
 on v15 would stop counting: v16 would need review."). A stale `baseNumber` is
 refused with `document_version_conflict`, as the publish would be. On a
 document being edited live, the dry run compares against `baseNumber` without
-merging the versions since, and a warning says so. For a design,
+merging the versions since, and a warning says so; it cannot see a board
+that also changed since, so the real publish can still be refused with
+`document_version_conflict`. For a design,
 `publish_version` also returns a PNG preview of each added or changed board
 (at most 6) as image content, rendered by the export renderer (see
 [Exports](#exports)) from the HTML the version would store; without a renderer,
 or when it fails, the warning `previews unavailable:
-export_renderer_unavailable` replaces the images. Previews are not stored and
-do not count against the export rate limit. A native agent's
+export_renderer_unavailable` replaces the images. Previews are not stored.
+Each board rendered counts as one export against the document's hourly export
+limit; when that is used up the previews are skipped with the warning
+`previews unavailable: export_rate_limited`. A preview wait is capped at 45
+seconds, and renders still running then are cancelled. A native agent's
 `doc_publish_version` returns the same JSON without images.
 
 **Upgrading.** `publish_version` now requires `baseNumber`. A client that
@@ -626,7 +631,8 @@ reviewed it yet, or every verdict was on an older version) it says "No verdicts
 counted on v12: v13 needs review." When the publish is a review action that
 goes to the document's review router (a publish onto changes requested, or a
 native agent's publish in review), the note ends "The review router is
-notified." Counts and version numbers only, never names or notes. A draft gets
+told about it." (the router may still skip the action, for example a repeat or
+one over its start limit). Counts and version numbers only, never names or notes. A draft gets
 no `reviewNote`. A
 reviewer's verdict names the version they read (`review_document` takes
 `versionNumber`); if a newer version was published first it is refused with

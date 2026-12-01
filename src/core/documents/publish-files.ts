@@ -347,7 +347,7 @@ export function staleVerdictNote(
  * The reviewNote both publish tools return for a document in review or with changes requested (null for any other
  * state, or when the view before is unknown): the verdicts the publish made stop counting, or that none counted on
  * the version before. When the publish records a review action and a review router is set, it adds that the router
- * is notified: a publish onto changes requested is the action "revised"; in review only an agent run's publish is
+ * is told about it (the hook may still skip it: a repeat, or over the router's limit): a publish onto changes requested is the action "revised"; in review only an agent run's publish is
  * one ("updated"; review.ts recomputeAfterPublish). Counts and version numbers only, never names. A dry run says
  * what would happen.
  */
@@ -364,7 +364,7 @@ export function reviewNote(
     `No verdicts counted on v${before.currentVersion ?? newVersion - 1}: v${newVersion} ${dry ? "would need" : "needs"} review.`;
   const notified = Boolean(before.routing?.router) && (before.state === "changes_requested" || opts.byAgentRun);
   if (!notified) return verdicts;
-  return `${verdicts} The review router ${dry ? "would be" : "is"} notified.`;
+  return `${verdicts} The review router is told about it.`;
 }
 
 /**

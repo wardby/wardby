@@ -26,7 +26,8 @@ export type FileExportFormat = "board-html" | "prototype";
 export type RenderedExportFormat = "png" | "pdf";
 
 export interface Renderer {
-  png(input: { html: string; width: number }): Promise<Buffer>;
+  /** `signal`: cancels the render (a dry run's preview wait ran out); the call then rejects. */
+  png(input: { html: string; width: number; signal?: AbortSignal }): Promise<Buffer>;
   /** `paginate`: one document on as many print pages as it needs (Markdown); default one page per board. */
   pdf(input: { boards: { html: string; width: number }[]; paginate?: boolean }): Promise<Buffer>;
 }
@@ -320,16 +321,21 @@ export const PUBLISH_PREVIEW_WAIT_MS = 45_000;
  * PNG previews of a dry run's changed boards (publish_version dryRun): each board file in `paths` that the
  * would-be manifest lists, at most MAX_PUBLISH_PREVIEWS, rendered as the PNG export renders a board (overview
  * frame, the manifest's width) from the would-be files, which are sanitised and redacted as a stored version's
- * are. Nothing is stored or counted. Never throws: no renderer, a failed render or a wake that does not finish in
- * PUBLISH_PREVIEW_WAIT_MS gives no images and unavailable "export_renderer_unavailable" (the log has the code only).
+ * are. Nothing is stored. Each board rendered is one charge to the document's export bucket (EXPORT_RATE_BUCKET,
+ * EXPORTS_PER_DOCUMENT_HOUR), taken before it renders: a full bucket stops the previews with unavailable
+ * "export_rate_limited". Never throws: no renderer, a failed render or a wait over `waitMs` (default
+ * PUBLISH_PREVIEW_WAIT_MS) gives no images and "export_renderer_unavailable"; a wait that runs out aborts the
+ * render in flight and starts no more. The log has the code only.
  */
 export async function renderBoardPreviews(
-  deps: Pick<ExportDeps, "renderer" | "wake"> | undefined,
+  deps: Pick<ExportDeps, "db" | "renderer" | "wake" | "rateLimiter"> | undefined,
+  documentId: string,
   files: Record<string, string>,
   paths: string[],
+  opts: { waitMs?: number } = {},
 ): Promise<{ images: { path: string; png: Buffer }[]; unavailable: string | null }> {
   const renderer = deps?.renderer;
-  if (!renderer) return { images: [], unavailable: "export_renderer_unavailable" };
+  if (!deps || !renderer) return { images: [], unavailable: "export_renderer_unavailable" };
   let manifest: Manifest;
   try {
     manifest = parseManifest(files[MANIFEST_PATH] ?? "");
@@ -338,9 +344,15 @@ export async function renderBoardPreviews(
     return { images: [], unavailable: null };
   }
   const wanted = new Set(paths);
-  const boards = manifest.boards.filter((b) => wanted.has(b.file) && files[b.file] !== undefined);
+  const boards = manifest.boards
+    .filter((b) => wanted.has(b.file) && files[b.file] !== undefined)
+    .slice(0, MAX_PUBLISH_PREVIEWS);
+  if (boards.length === 0) return { images: [], unavailable: null };
   const ids = boardIds(manifest);
-  const work = async () => {
+  const limiter = deps.rateLimiter ?? documentHourlyLimiter(deps.db);
+  const controller = new AbortController();
+  const images: { path: string; png: Buffer }[] = [];
+  const work = async (): Promise<string | null> => {
     if (deps.wake) {
       try {
         await deps.wake("publish-preview");
@@ -348,27 +360,37 @@ export async function renderBoardPreviews(
         throw new Error("export_renderer_unavailable");
       }
     }
-    const images: { path: string; png: Buffer }[] = [];
-    for (const b of boards.slice(0, MAX_PUBLISH_PREVIEWS)) {
-      images.push({
-        path: b.file,
-        png: await renderer.png({ html: frameHtml(files[b.file], "overview", ids), width: b.width }),
-      });
+    for (const b of boards) {
+      if (controller.signal.aborted) throw new Error("export_renderer_unavailable");
+      try {
+        await limiter.check(EXPORT_RATE_BUCKET, documentId, EXPORTS_PER_DOCUMENT_HOUR);
+      } catch (err) {
+        if (err instanceof RateLimitError) return "export_rate_limited";
+        throw err;
+      }
+      const html = frameHtml(files[b.file], "overview", ids);
+      images.push({ path: b.file, png: await renderer.png({ html, width: b.width, signal: controller.signal }) });
     }
-    return images;
+    return null;
   };
   let timer: NodeJS.Timeout | undefined;
   try {
-    const images = await Promise.race([
+    const limited = await Promise.race([
       work(),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("export_renderer_unavailable")), PUBLISH_PREVIEW_WAIT_MS);
+        timer = setTimeout(() => {
+          // Cancel the render in flight; the loop starts no more.
+          controller.abort();
+          reject(new Error("export_renderer_unavailable"));
+        }, opts.waitMs ?? PUBLISH_PREVIEW_WAIT_MS);
       }),
     ]);
-    return { images, unavailable: null };
+    if (limited) log.warn({ documentId, code: limited }, "publish previews unavailable");
+    return { images: [...images], unavailable: limited };
   } catch (err) {
+    controller.abort();
     // The log has the fixed code; the caller says only that previews are unavailable.
-    log.warn({ code: codeOf(err) }, "publish previews unavailable");
+    log.warn({ documentId, code: codeOf(err) }, "publish previews unavailable");
     return { images: [], unavailable: "export_renderer_unavailable" };
   } finally {
     clearTimeout(timer);

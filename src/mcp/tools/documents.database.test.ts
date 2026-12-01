@@ -20,6 +20,7 @@ import { loadVersionFiles } from "../../core/documents/files.js";
 import { createLiveState, putVersionState } from "../../core/documents/live/store.js";
 import { diffFiles } from "../../core/documents/publish-files.js";
 import { setReviewActionHook } from "../../core/documents/review-hooks.js";
+import { RateLimitError } from "../auth/self-hosted/rate-limit.js";
 import type { McpProviders, McpRequestContext } from "../context.js";
 import { buildMcpServer } from "../server.js";
 import { awaitExport, registerDocumentTools } from "./documents.js";
@@ -215,6 +216,16 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(got.json.documentText).not.toContain("--- boards/home.html ---");
       expect(got.json.documentText).not.toContain("--- manifest.json ---");
       expect(got.json.files).toHaveLength(6);
+      // Sections in the order the paths were given, as doc_get returns them.
+      const two = await call("get_document", {
+        documentId: docId,
+        paths: ["manifest.json", "boards/about.html"].reverse(),
+      });
+      const text = two.json.documentText as string;
+      expect(text.indexOf("--- boards/about.html ---")).toBeLessThan(text.indexOf("--- manifest.json ---"));
+      const three = await call("get_document", { documentId: docId, paths: ["manifest.json", "boards/about.html"] });
+      const text3 = three.json.documentText as string;
+      expect(text3.indexOf("--- manifest.json ---")).toBeLessThan(text3.indexOf("--- boards/about.html ---"));
       // An unknown path is refused as doc_get refuses it.
       const unknown = await call("get_document", { documentId: docId, paths: ["boards/menu.html", "boards/zzz.html"] });
       expect(unknown.isError).toBe(true);
@@ -495,7 +506,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
             { edit: 1, path: "boards/menu.html", replacements: expect.any(Number) },
           ],
           reviewNote:
-            "1 change request on v1 would stop counting: v2 would need review. The review router would be notified.",
+            "1 change request on v1 would stop counting: v2 would need review. The review router is told about it.",
         });
         expect(dry.json.changedFiles.map((f: { path: string; change: string }) => [f.path, f.change])).toEqual([
           ["boards/home.html", "changed"],
@@ -531,6 +542,28 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
         expect(JSON.parse(shown.content[0].text).warnings).not.toContain(
           "previews unavailable: export_renderer_unavailable",
         );
+        // A full export bucket: no renders, and a warning saying why.
+        const full = fakeRenderer();
+        const limited = await connect(owner, undefined, {
+          exports: {
+            ...full.exports,
+            rateLimiter: {
+              check: async () => {
+                throw new RateLimitError("rate_limited");
+              },
+            },
+          },
+        });
+        const noRoom = await limited("publish_version", {
+          documentId: docId,
+          baseNumber: 1,
+          edits: swap,
+          dryRun: true,
+        });
+        expect(noRoom.isError).toBe(false);
+        expect(noRoom.content).toHaveLength(1);
+        expect(noRoom.json.warnings).toContain("previews unavailable: export_rate_limited");
+        expect(full.calls).toHaveLength(0);
         // A failing renderer never fails the dry run.
         const broken = await connect(owner, undefined, {
           exports: {
@@ -1731,7 +1764,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(none.json.reviewNote).toBe("No verdicts counted on v5: v6 needs review.");
     });
 
-    it("publish_version's reviewNote says the review router is notified when the publish reaches it", async () => {
+    it("publish_version's reviewNote says the review router is told when the publish reaches it", async () => {
       const callOwner = await connect(owner);
       const callOther = await connect(other);
       const router = await db.agent.create({
@@ -1756,7 +1789,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
         // Changes requested: the publish is the review action "revised", which goes to the router.
         const revised = await callOwner("publish_version", { documentId: id, baseNumber: 2, markdown: "v3" });
         expect(revised.json.reviewNote).toBe(
-          "1 change request on v2 no longer counts: v3 needs review again. The review router is notified.",
+          "1 change request on v2 no longer counts: v3 needs review again. The review router is told about it.",
         );
         expect(revised.text).not.toContain(router.name);
       } finally {

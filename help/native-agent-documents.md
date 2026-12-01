@@ -183,7 +183,7 @@ id or email.
   files, and the result lists `editSummary` (each edit's index, path and
   replacement count). For a document in review or with changes requested,
   the result always has `reviewNote`: the verdicts that stop counting, or that
-  none counted, and whether the review router is notified (counts and versions
+  none counted, and whether the review router is told about it (counts and versions
   only); see
   [Review and approve documents](document-review.md).
 - `doc_publish_version` with `dryRun: true` stores nothing and returns what

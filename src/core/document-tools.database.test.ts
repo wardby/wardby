@@ -916,7 +916,7 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect(none.reviewNote).toBe("No verdicts counted on v4: v5 needs review.");
   });
 
-  it("doc_publish_version's reviewNote says the review router is notified of an agent's publish in review", async () => {
+  it("doc_publish_version's reviewNote says the review router is told of an agent's publish in review", async () => {
     const router = await db.agent.create({
       data: {
         name: `dw-rn-router-${s}`,
@@ -934,7 +934,7 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
       await submitForReview(db, cipher, { documentId: id, viewer: owner(), reviewers: [rev.id] });
       // An agent's publish in review is the review action "updated", which goes to the router.
       const pub = await call("doc_publish_version", { documentId: id, baseNumber: 1, markdown: "v2" });
-      expect(pub.reviewNote).toBe("No verdicts counted on v1: v2 needs review. The review router is notified.");
+      expect(pub.reviewNote).toBe("No verdicts counted on v1: v2 needs review. The review router is told about it.");
       expect(JSON.stringify(pub)).not.toContain(router.name);
     } finally {
       await db.document.updateMany({ where: { routerAgentId: router.id }, data: { routerAgentId: null } });
@@ -987,7 +987,7 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
           { edit: 0, path: "boards/home.html", replacements: 3 },
           { edit: 1, path: "boards/home.html", replacements: 1 },
         ],
-        reviewNote: "No verdicts counted on v1: v2 would need review. The review router would be notified.",
+        reviewNote: "No verdicts counted on v1: v2 would need review. The review router is told about it.",
       });
       expect("number" in dry).toBe(false);
       expect(JSON.stringify(dry)).not.toContain(SECRET);

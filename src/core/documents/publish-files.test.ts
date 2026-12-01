@@ -358,7 +358,7 @@ describe("reviewNote", () => {
     expect(reviewNote(null, view("in_review", 4, []), 4, publish)).toBeNull();
   });
 
-  it("says the review router is notified when the publish records a review action for it", () => {
+  it("says the review router is told when the publish records a review action for it", () => {
     // Changes requested: any publish is the review action "revised".
     const asked = view(
       "changes_requested",
@@ -367,7 +367,7 @@ describe("reviewNote", () => {
       "r1",
     );
     expect(reviewNote(asked, view("in_review", 16, []), 16, publish)).toBe(
-      "No verdicts counted on v15: v16 needs review. The review router is notified.",
+      "No verdicts counted on v15: v16 needs review. The review router is told about it.",
     );
     // In review: only an agent run's publish is the review action "updated".
     const inReview = view("in_review", 15, [], "r1");
@@ -375,7 +375,7 @@ describe("reviewNote", () => {
       "No verdicts counted on v15: v16 needs review.",
     );
     expect(reviewNote(inReview, view("in_review", 16, []), 16, { byAgentRun: true })).toBe(
-      "No verdicts counted on v15: v16 needs review. The review router is notified.",
+      "No verdicts counted on v15: v16 needs review. The review router is told about it.",
     );
     // No router: no router sentence.
     expect(reviewNote(view("in_review", 15, []), view("in_review", 16, []), 16, { byAgentRun: true })).toBe(
@@ -386,7 +386,7 @@ describe("reviewNote", () => {
   it("says what would happen in a dry run", () => {
     const one = view("in_review", 15, [approved("a", 15, true)], "r1");
     expect(reviewNote(one, view("in_review", 15, []), 16, { byAgentRun: true, dryRun: true })).toBe(
-      "1 approval on v15 would stop counting: v16 would need review. The review router would be notified.",
+      "1 approval on v15 would stop counting: v16 would need review. The review router is told about it.",
     );
     expect(
       reviewNote(view("in_review", 15, []), view("in_review", 15, []), 16, { byAgentRun: false, dryRun: true }),

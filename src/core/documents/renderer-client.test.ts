@@ -92,6 +92,24 @@ describe("createRendererClient", () => {
     server?.closeAllConnections();
   });
 
+  it("cancels the request when the caller's signal aborts", async () => {
+    let closed = false;
+    const url = await stub((req) => {
+      req.socket.on("close", () => (closed = true));
+    });
+    const controller = new AbortController();
+    const pending = createRendererClient(url, { timeoutMs: 60_000 }).png({
+      html: "x",
+      width: 1280,
+      signal: controller.signal,
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    controller.abort();
+    await expect(pending).rejects.toThrow("export_renderer_unavailable");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(closed).toBe(true);
+  });
+
   it("refuses a body over MAX_EXPORT_BYTES with export_too_large", async () => {
     const big = Buffer.alloc(21 * 1024 * 1024, 1);
     expect(big.length).toBeGreaterThan(MAX_EXPORT_BYTES);
