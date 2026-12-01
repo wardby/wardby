@@ -17,6 +17,7 @@ import { logger } from "./logger.js";
 import { requireDocumentAccess, type Viewer } from "./documents/access.js";
 import { MAX_SEND_MARKDOWN_CHARS } from "./documents/agent-formats.js";
 import { MAX_COMMENT_CHARS, MAX_FILE_PATH_CHARS, MAX_READ_PATHS } from "./documents/limits.js";
+import { DIFF_NOTE } from "./documents/version-diff.js";
 import { HAS_LIVE_COMMENT, listThreads, reply, setThreadStatus } from "./documents/comments.js";
 import { listDocumentsForAgent } from "./documents/list.js";
 import type { Cipher } from "./documents/review.js";
@@ -31,7 +32,7 @@ import { getVersion } from "./documents/versions.js";
 import { liveAgentWhere } from "./live-agent.js";
 import { BoardFormatError } from "./documents/boards/errors.js";
 import {
-  changedFilesAfterPublish,
+  changesAfterPublish,
   dryRunPublish,
   PublishArgumentsError,
   PublishEditError,
@@ -345,7 +346,7 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
   },
   {
     name: "doc_publish_version",
-    description: `Publishes a new version of a document this agent can write, on top of baseNumber (the latest version you read). If the document has a newer version it fails with document_version_conflict (read it again with doc_get and redo the edit), except on a document or design being edited live, where your change is merged with what was published since. For a design the result lists changedFiles: each file the stored version added, changed or removed against baseNumber (path, change, bytes). For a small change, give edits instead of resending files: exact text replacements in the version baseNumber (find must occur exactly once in its file, or set all: true; a design's edits name path, a document's none; on a design an all: true edit without path applies to every file, its editSummary path 'all files' with the files it changed: e.g. a theme change is one such edit per colour; find the text first with doc_search); edit_not_found or edit_ambiguous names the failing edit's index and nothing is stored; an all: true edit that matches nothing is skipped instead (replacements 0 and a warning), and when every edit is skipped with nothing else changed the publish is refused with invalid_arguments (nothing to publish); applied edits are listed in editSummary (edit index, path, replacements). edits combine with files only with merge (files first), never with markdown. For a document in review or with changes requested the result always has reviewNote: the approvals or change requests the publish made stop counting, or that nobody approved or asked for changes on the version before, and whether the review router is told about it (counts and versions only). With dryRun: true nothing is published (only the checked content is kept for 30 minutes, for dryRunId): the result has dryRun, wouldBeNumber instead of number, changedFiles, editSummary, warnings and reviewNote saying what would happen; a stale baseNumber is refused as the publish would be, and on a document being edited live it compares against baseNumber without the edits since (a warning says so), so it cannot see a board that also changed since: the real publish can still be refused with document_version_conflict. Results are text, so there are no board previews. A dry run with something to publish also returns dryRunId and dryRunExpiresAt (30 minutes): to publish exactly what it checked, call again with documentId, baseNumber, dryRunId and optionally summary, and no markdown, files, merge, edits or dryRun (invalid_arguments: dryRunId otherwise); no edits are applied again, and it publishes as any publish would (document_version_conflict, a live merge, review effects, changedFiles, reviewNote). The id works once, only for this agent, that document and that baseNumber; anything else, or after it expires, is refused with dry_run_not_found. A newer dry run on the same document replaces the previous id. A publish refused before it is stored (e.g. document_version_conflict, document_locked, board_format_invalid) leaves the id usable; any other failure uses it up; a dry run that changes nothing returns none. An approved or archived document is locked. ${STYLE_BLOCKS_NOTE} ${LINK_NOTE} ${DATA_NOTE}\n\n${DESIGN_RULES}`,
+    description: `Publishes a new version of a document this agent can write, on top of baseNumber (the latest version you read). If the document has a newer version it fails with document_version_conflict (read it again with doc_get and redo the edit), except on a document or design being edited live, where your change is merged with what was published since. For a design the result lists changedFiles: each file the stored version added, changed or removed against baseNumber (path, change, bytes). For a small change, give edits instead of resending files: exact text replacements in the version baseNumber (find must occur exactly once in its file, or set all: true; a design's edits name path, a document's none; on a design an all: true edit without path applies to every file, its editSummary path 'all files' with the files it changed: e.g. a theme change is one such edit per colour; find the text first with doc_search); edit_not_found or edit_ambiguous names the failing edit's index and nothing is stored; an all: true edit that matches nothing is skipped instead (replacements 0 and a warning), and when every edit is skipped with nothing else changed the publish is refused with invalid_arguments (nothing to publish); applied edits are listed in editSummary (edit index, path, replacements). edits combine with files only with merge (files first), never with markdown. For a document in review or with changes requested the result always has reviewNote: the approvals or change requests the publish made stop counting, or that nobody approved or asked for changes on the version before, and whether the review router is told about it (counts and versions only). With dryRun: true nothing is published (only the checked content is kept for 30 minutes, for dryRunId): the result has dryRun, wouldBeNumber instead of number, changedFiles, diff, editSummary, warnings and reviewNote saying what would happen; a stale baseNumber is refused as the publish would be, and on a document being edited live it compares against baseNumber without the edits since (a warning says so), so it cannot see a board that also changed since: the real publish can still be refused with document_version_conflict. Results are text, so there are no board previews. A dry run with something to publish also returns dryRunId and dryRunExpiresAt (30 minutes): to publish exactly what it checked, call again with documentId, baseNumber, dryRunId and optionally summary, and no markdown, files, merge, edits or dryRun (invalid_arguments: dryRunId otherwise); no edits are applied again, and it publishes as any publish would (document_version_conflict, a live merge, review effects, changedFiles, reviewNote). The id works once, only for this agent, that document and that baseNumber; anything else, or after it expires, is refused with dry_run_not_found. A newer dry run on the same document replaces the previous id. A publish refused before it is stored (e.g. document_version_conflict, document_locked, board_format_invalid) leaves the id usable; any other failure uses it up; a dry run that changes nothing returns none. ${DIFF_NOTE} An approved or archived document is locked. ${STYLE_BLOCKS_NOTE} ${LINK_NOTE} ${DATA_NOTE}\n\n${DESIGN_RULES}`,
     jsonSchema: {
       type: "object",
       properties: {
@@ -668,7 +669,7 @@ async function handleWrite(
       const owner = { principalId: ownerId, agentId: ctx.agentId };
       if (a.dryRun && a.dryRunId === undefined) {
         const dry = await dryRunPublish(db, cipher, { ...a, viewer, via: "agent", byAgentRun: true, owner });
-        // The same JSON fields as a publish, where they make sense; never file content. No previews: text only.
+        // The same JSON fields as a publish, where they make sense; file content only in diff. No previews: text only.
         return JSON.stringify({
           id: a.documentId,
           dryRun: true,
@@ -678,6 +679,8 @@ async function handleWrite(
             ...readLimitWarning(dry.content.format === "boards-v1" ? dry.content.files : undefined),
           ],
           ...(dry.changedFiles ? { changedFiles: dry.changedFiles } : {}),
+          // Document text, as doc_get returns content: what the version would store (sanitised and redacted).
+          diff: dry.diff,
           ...(dry.editSummary ? { editSummary: dry.editSummary } : {}),
           ...(dry.reviewNote ? { reviewNote: dry.reviewNote } : {}),
           ...(dry.dryRunId ? { dryRunId: dry.dryRunId, dryRunExpiresAt: dry.dryRunExpiresAt } : {}),
@@ -707,7 +710,7 @@ async function handleWrite(
       );
       // What was stored against the stored base: a live design's publish is merged with the versions since. The
       // version is stored by now: a failure here leaves changedFiles out rather than fail the publish.
-      const changedFiles = await changedFilesAfterPublish(db, {
+      const { changedFiles, diff } = await changesAfterPublish(db, {
         documentId: a.documentId,
         viewer,
         from: a.baseNumber,
@@ -726,6 +729,8 @@ async function handleWrite(
         reanchored: out.reanchored,
         warnings: [...out.warnings.map(warningText), ...(editWarnings ?? []), ...readLimitWarning(files)],
         ...(changedFiles ? { changedFiles } : {}),
+        // What was stored against the stored base (stored text, redacted when written).
+        ...(diff !== null ? { diff } : {}),
         ...(editSummary ? { editSummary } : {}),
         ...(reviewNote ? { reviewNote } : {}),
       });

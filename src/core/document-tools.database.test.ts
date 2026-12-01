@@ -744,6 +744,7 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
       expect(pub).toMatchObject({ number: 2 });
       expect("error" in pub).toBe(false);
       expect("changedFiles" in pub).toBe(false);
+      expect("diff" in pub).toBe(false);
     } finally {
       spy.mockRestore();
     }
@@ -989,8 +990,11 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect(pub.editSummary[0]).toMatchObject({ edit: 0, path: "boards/home.html" });
     expect(pub.editSummary[0].replacements).toBeGreaterThan(0);
     expect(pub.editSummary[1].replacements).toBe(pub.editSummary[0].replacements);
+    // The edit's text is never echoed; only diff shows content: the stored base and result, not the edits.
+    const { diff, ...rest } = pub;
+    expect(JSON.stringify(rest)).not.toContain("#C1623B");
     expect(JSON.stringify(pub)).not.toContain("fake-edit-secret-7c1d");
-    expect(JSON.stringify(pub)).not.toContain("#C1623B");
+    expect(diff).toMatch(/^-.*#C1623B/m);
     const doc = await call("doc_create", { title: "Sum", markdown: "Hello world." }, "run-sum");
     const edited = await call("doc_publish_version", {
       documentId: doc.id,
@@ -1254,6 +1258,45 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     const stored = await db.documentVersion.findFirstOrThrow({ where: { documentId: made.id, number: 2 } });
     expect(stored.markdown).toMatch(/^the key is /);
     expect(stored.markdown).not.toContain(SECRET);
+  });
+
+  it("doc_publish_version returns the Markdown diff, dry run, by dryRunId and real, with secret values redacted", async () => {
+    const made = await call(
+      "doc_create",
+      { title: "Diff", markdown: "# T\n\nintro\n\nthe key is here\n\nend\n" },
+      "run-diff",
+    );
+    const edit = { documentId: made.id, baseNumber: 1, edits: [{ find: "here", replace: SECRET }] };
+    const expected = "@@ -3,5 +3,5 @@\n intro\n \n-the key is here\n+the key is [REDACTED]\n \n end\n";
+    const dry = await call("doc_publish_version", { ...edit, dryRun: true });
+    expect(dry.diff).toBe(expected);
+    expect(JSON.stringify(dry)).not.toContain(SECRET);
+    const byId = await call("doc_publish_version", { documentId: made.id, baseNumber: 1, dryRunId: dry.dryRunId });
+    expect(byId.number).toBe(2);
+    expect(byId.diff).toBe(expected);
+    const pub = await call("doc_publish_version", {
+      documentId: made.id,
+      baseNumber: 2,
+      edits: [{ find: "end", replace: `end ${SECRET}` }],
+    });
+    expect(pub.number).toBe(3);
+    expect(pub.diff).toBe("@@ -5,3 +5,3 @@\n the key is [REDACTED]\n \n-end\n+end [REDACTED]\n");
+    expect(JSON.stringify(pub)).not.toContain(SECRET);
+  });
+
+  it("doc_publish_version returns a design's diff per changed file, dry run and real", async () => {
+    const made = await call("doc_create", { kind: "design", title: "DiffD", files: coffee() }, "run-diff-d");
+    const menu = coffee()["boards/menu.html"].replace("</h1>", " Café</h1>");
+    const args = { documentId: made.id, baseNumber: 1, files: { "boards/menu.html": menu }, merge: true };
+    const dry = await call("doc_publish_version", { ...args, dryRun: true });
+    expect(dry.diff).toMatch(/^--- boards\/menu\.html\n\+\+\+ boards\/menu\.html\n@@ /);
+    expect(dry.diff).toContain(
+      "\n-      <h1>A short list, made well.</h1>\n+      <h1>A short list, made well. Café</h1>\n",
+    );
+    expect(dry.diff).not.toContain("boards/home.html");
+    const pub = await call("doc_publish_version", args);
+    expect(pub.number).toBe(2);
+    expect(pub.diff).toBe(dry.diff);
   });
 
   it("limits new documents per run, including a resumed attempt of the same run", async () => {

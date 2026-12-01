@@ -391,6 +391,17 @@ describe("buildHelpCatalog", () => {
       ).toContain("design-boards-format");
     },
   );
+  it.each(["diff", "publish diff", "what a publish changes", "publish_version diff"])(
+    "finds the publish diff article for %s",
+    async (query) => {
+      const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+      expect(
+        searchHelp(catalog, query)
+          .slice(0, 3)
+          .map((r) => r.page.id),
+      ).toContain("publish-diff");
+    },
+  );
   it("finds publish patch mode (edits) and its error articles", async () => {
     const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
     for (const code of ["edit_not_found", "edit_ambiguous"]) {

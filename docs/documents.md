@@ -594,11 +594,29 @@ for a Markdown document and `replacements` the number of occurrences replaced
 (counts only, never the find or replace text). See
 [Design boards](../help/design-boards-format.md#patch-mode-exact-text-edits).
 
+Both tools also return `diff` with every publish and dry run: a unified diff
+(`@@ -a,b +c,d @@` hunks, 2 lines of context) from `baseNumber` to the result,
+so the caller sees how the text now reads, not only the counts. A Markdown
+document gets one diff of its Markdown; a design gets one part per changed
+file with `--- <path>` and `+++ <path>` headers (an added file against
+`/dev/null`, a removed one as `+++ /dev/null` with no lines). A dry run
+compares against what the version would store (sanitised and secret-redacted,
+never the request); a real publish compares the stored base with the stored
+version, so on a document edited live it includes what the merge brought in.
+It is at most 400 lines (then `… diff truncated (N more changed lines)`),
+each line cut at 300 characters with `…`; a file over 5,000 lines, or a change
+too large to compare line by line, shows as one whole-file hunk. It is empty
+when nothing changes, and left out (with `changedFiles`) when it cannot be
+read back after a publish that succeeded. Over MCP it is wrapped as untrusted
+tool output, like `documentText`. See
+[See what a publish changes](../help/publish-diff.md).
+
 Both tools take `dryRun: true` to check a publish without publishing it. The
 same steps run (files, `merge` and `edits`, board checks, sanitising, secret
 redaction), but no version, review event, router notification or live-copy
 change is made. The result has `dryRun: true`, `wouldBeNumber` instead of
-`number`, `changedFiles` against `baseNumber`, `editSummary`, `warnings` and,
+`number`, `changedFiles` and `diff` against `baseNumber`, `editSummary`,
+`warnings` and,
 for a document in review, a `reviewNote` saying what would happen ("1 approval
 on v15 would stop counting: v16 would need review."). A stale `baseNumber` is
 refused with `document_version_conflict`, as the publish would be. On a
@@ -624,7 +642,7 @@ no `markdown`, `files`, `merge`, `edits` or `dryRun`, else
 `invalid_arguments: dryRunId`) publishes exactly the content the dry run
 checked, without the caller sending it again and without applying the edits
 again, through the normal publish: version conflict or live merge, review
-effects, `changedFiles`, `reviewNote` and `warnings` as for any publish. A
+effects, `changedFiles`, `diff`, `reviewNote` and `warnings` as for any publish. A
 `dryRunId` is bound to the document, the `baseNumber` and the caller (the MCP
 principal, or the native agent and the owner it publishes as), works once,
 and is refused with `dry_run_not_found` otherwise or once expired, with no

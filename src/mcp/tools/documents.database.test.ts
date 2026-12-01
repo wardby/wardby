@@ -586,8 +586,11 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(pub.json.editSummary[0]).toMatchObject({ edit: 0, path: "boards/home.html" });
       expect(pub.json.editSummary[0].replacements).toBeGreaterThan(0);
       expect(pub.json.editSummary[1].replacements).toBe(pub.json.editSummary[0].replacements);
+      // The edit's text is never echoed; only diff shows content: the stored base and result, not the edits.
+      const { diff, ...rest } = pub.json;
+      expect(JSON.stringify(rest)).not.toContain("#C1623B");
       expect(pub.text).not.toContain("fake-edit-secret-7c1d");
-      expect(pub.text).not.toContain("#C1623B");
+      expect(diff).toMatch(/^-.*#C1623B/m);
       const plainId = (await call("create_document", { title: "Sum", markdown: "Hello world." })).json
         .documentId as string;
       const edited = await call("publish_version", {
@@ -978,6 +981,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
         expect(pub.isError).toBe(false);
         expect(pub.json).toMatchObject({ number: 2 });
         expect("changedFiles" in pub.json).toBe(false);
+        expect("diff" in pub.json).toBe(false);
       } finally {
         spy.mockRestore();
       }
@@ -1017,9 +1021,36 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       const v3 = await storedFiles(docId, 3);
       expect(v3["boards/about.html"]).toContain(" Us</h1>");
       expect(pub.json.changedFiles).toEqual(diffFiles(v1, v3));
+      // The diff too is what was stored: the other writer's about board and the caller's menu.
+      expect(pub.json.diff).toContain("+++ boards/about.html");
+      expect(pub.json.diff).toContain("+++ boards/menu.html");
+      expect(pub.json.diff).toMatch(/^\+.* Us<\/h1>$/m);
+      expect(pub.json.diff).toMatch(/^\+.* Café<\/h1>$/m);
       expect(pub.json.changedFiles.map((f: { path: string }) => f.path)).toEqual(
         expect.arrayContaining(["boards/about.html", "boards/menu.html"]),
       );
+    });
+
+    it("publish_version returns a diff per changed file, dry run and real, wrapped as untrusted", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Diff", files: coffeeFiles() })).json
+        .documentId as string;
+      const menu = coffee("boards/menu.html").replace("</h1>", " Café</h1>");
+      const args = { documentId: docId, baseNumber: 1, files: { "boards/menu.html": menu }, merge: true };
+      const dry = await call("publish_version", { ...args, dryRun: true });
+      expect(dry.isError, dry.text).toBe(false);
+      const diff = dry.json.diff as string;
+      expect(diff).toMatch(
+        /^<untrusted_tool_output>\n--- boards\/menu\.html\n\+\+\+ boards\/menu\.html\n@@ -\d+,5 \+\d+,5 @@\n/,
+      );
+      expect(diff).toContain(
+        "\n-      <h1>A short list, made well.</h1>\n+      <h1>A short list, made well. Café</h1>\n",
+      );
+      expect(diff).not.toContain("boards/home.html");
+      expect(diff.match(/<\/untrusted_tool_output>/g)).toHaveLength(1);
+      const pub = await call("publish_version", args);
+      expect(pub.isError, pub.text).toBe(false);
+      expect(pub.json.diff).toBe(diff);
     });
 
     it("link_document needs a baseRef to link a design to a repository directory", async () => {
@@ -1967,6 +1998,49 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       });
       expect(stored.markdown).toMatch(/^the key is /);
       expect(stored.markdown).not.toContain(secret);
+    } finally {
+      await db.agentSecret.deleteMany({ where: { secretId: secretRow.id } });
+      await db.secret.delete({ where: { id: secretRow.id } });
+    }
+  });
+
+  it("publish_version on a document returns the Markdown diff, dry run, by dryRunId and real, secrets redacted", async () => {
+    const secret = `fake-diff-secret-${s}-value`;
+    const secretRow = await db.secret.create({
+      data: { name: `docmcp-diff-${s}`, ciphertext: secret, keyId: "test", ownerId: owner.id },
+    });
+    await db.agentSecret.create({
+      data: { agentId: codingAgentId, secretId: secretRow.id, boundName: "DOCMCP_DIFF_KEY" },
+    });
+    try {
+      const call = await connect(owner);
+      const markdown = "# T\n\nintro\n\nthe key is here\n\nend\n";
+      const doc = (await call("create_document", { title: "Diff", markdown })).json;
+      await db.document.update({ where: { id: doc.documentId }, data: { agentId: codingAgentId } });
+      const edit = { documentId: doc.documentId, baseNumber: 1, edits: [{ find: "here", replace: secret }] };
+      const expected =
+        "<untrusted_tool_output>\n@@ -3,5 +3,5 @@\n intro\n \n-the key is here\n+the key is [REDACTED]\n \n end\n\n</untrusted_tool_output>";
+      const dry = await call("publish_version", { ...edit, dryRun: true });
+      expect(dry.isError, dry.text).toBe(false);
+      expect(dry.json.diff).toBe(expected);
+      expect(dry.text).not.toContain(secret);
+      const byId = await call("publish_version", {
+        documentId: doc.documentId,
+        baseNumber: 1,
+        dryRunId: dry.json.dryRunId,
+      });
+      expect(byId.isError, byId.text).toBe(false);
+      expect(byId.json.diff).toBe(expected);
+      const pub = await call("publish_version", {
+        ...edit,
+        baseNumber: 2,
+        edits: [{ find: "end", replace: `end ${secret}` }],
+      });
+      expect(pub.isError, pub.text).toBe(false);
+      expect(pub.json.diff).toBe(
+        "<untrusted_tool_output>\n@@ -5,3 +5,3 @@\n the key is [REDACTED]\n \n-end\n+end [REDACTED]\n\n</untrusted_tool_output>",
+      );
+      expect(pub.text).not.toContain(secret);
     } finally {
       await db.agentSecret.deleteMany({ where: { secretId: secretRow.id } });
       await db.secret.delete({ where: { id: secretRow.id } });

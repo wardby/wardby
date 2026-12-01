@@ -182,7 +182,9 @@ id or email.
   deleted. Use it to revise a design too large to read or send whole.
 - `doc_publish_version` `edits` send exact text replacements instead of whole
   files, and the result lists `editSummary` (each edit's index, path and
-  replacement count). On a design, an `all: true` edit without `path` applies
+  replacement count). Every publish and dry run also returns `diff`: a unified
+  diff from `baseNumber` to the result, to check how the text now reads (see
+  help article `publish-diff`). On a design, an `all: true` edit without `path` applies
   to every file (`path: "all files"` in `editSummary`, with the files it
   changed). For a document in review or with changes requested,
   the result always has `reviewNote`: the verdicts that stop counting, or that
@@ -190,7 +192,7 @@ id or email.
   only); see
   [Review and approve documents](document-review.md).
 - `doc_publish_version` with `dryRun: true` publishes nothing and returns what
-  the publish would do (`wouldBeNumber`, `changedFiles`, `editSummary`,
+  the publish would do (`wouldBeNumber`, `changedFiles`, `diff`, `editSummary`,
   `warnings`, `reviewNote`), and a `dryRunId` that publishes exactly that
   content once, for 30 minutes, for the same agent, document and
   `baseNumber` (a newer dry run on the document replaces it; otherwise
@@ -231,4 +233,4 @@ setting is no longer `write` or the document's owner lost `execute` on it.
 
 ## Related
 
-[Documents](documents.md) · The work index (help article `work-index`) · Issue documents block (help article `issue-documents-block`) · [Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · [Use native agents, tools, and data](native-capabilities.md) · [Send comment threads to a coding agent](comment-threads-and-agents.md) · [The output limit of a reply](native-output-limit.md)
+[Documents](documents.md) · The work index (help article `work-index`) · Issue documents block (help article `issue-documents-block`) · [Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · See what a publish changes (help article `publish-diff`) · [Use native agents, tools, and data](native-capabilities.md) · [Send comment threads to a coding agent](comment-threads-and-agents.md) · [The output limit of a reply](native-output-limit.md)

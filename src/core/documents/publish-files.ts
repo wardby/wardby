@@ -1,18 +1,21 @@
 /**
- * What a publish of a design stores and what it changed, shared by the MCP publish_version tool and native agents'
- * doc_publish_version (one merge behaviour, one changedFiles shape). Paths and sizes only: no file content leaves here.
+ * What a publish of a document or design stores and what it changed, shared by the MCP publish_version tool and
+ * native agents' doc_publish_version (one merge behaviour, one changedFiles and diff shape). changedFiles carries
+ * paths and sizes only; diff carries content, always stored (or would-be stored, so sanitised and redacted) content,
+ * never a request's raw text, and callers return it as document text (wrapped as untrusted over MCP).
  */
 import { z } from "zod";
 import type { PrismaClient } from "#prisma";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import { contentHash, type VersionContent } from "./content.js";
 import { publishDryRun, saveDryRun, type DryRunOwner } from "./dry-runs.js";
-import { loadVersionFiles } from "./files.js";
+import { loadContent } from "./files.js";
 import { getReviewView, type Cipher, type ReviewView } from "./review.js";
 import { getVersion } from "./versions.js";
 import { previewPublish, type PublishVia } from "./service.js";
 import { SEARCH_TEXT_NOTE } from "./boards/rules.js";
 import { warningText } from "./warnings.js";
+import { versionDiff } from "./version-diff.js";
 import { logger } from "../logger.js";
 
 const log = logger.child({ module: "documents-publish-files" });
@@ -365,41 +368,51 @@ export async function withPublishContent<T>(
   );
 }
 
+/** What a publish changed, as both publish tools return it: changedFiles (a design's paths and sizes; null for a
+ * Markdown document) and diff (version-diff.ts: the bounded unified diff of the content). */
+export type PublishChanges = { changedFiles: FileChange[] | null; diff: string };
+
+/** changedFiles and diff from one version's content to another's. */
+export function changesBetween(before: VersionContent, after: VersionContent): PublishChanges {
+  const changedFiles =
+    before.format === "boards-v1" && after.format === "boards-v1" ? diffFiles(before.files, after.files) : null;
+  return { changedFiles, diff: versionDiff(before, after) };
+}
+
 /**
- * changedFiles between two stored versions of a design (null for a Markdown document). Compares what was stored,
- * so a publish merged with a live design's newer versions lists everything that differs from its base.
+ * changedFiles and diff between two stored versions. Compares what was stored, so a publish merged with a live
+ * document's newer versions shows everything that differs from its base.
  */
-export async function changedFilesBetween(
+export async function storedChangesBetween(
   db: PrismaClient,
   input: { documentId: string; viewer: Viewer; from: number; to: number },
-): Promise<FileChange[] | null> {
+): Promise<PublishChanges> {
   await requireDocumentAccess(db, input.documentId, input.viewer, "read");
   const rows = await db.documentVersion.findMany({
     where: { documentId: input.documentId, number: { in: [input.from, input.to] } },
-    select: { id: true, number: true, format: true },
+    select: { id: true, number: true, format: true, markdown: true },
   });
   const from = rows.find((r) => r.number === input.from);
   const to = rows.find((r) => r.number === input.to);
   if (!from || !to) throw new Error("document_version_not_found");
-  if (from.format !== "boards-v1" || to.format !== "boards-v1") return null;
-  const [before, after] = await Promise.all([loadVersionFiles(db, from.id), loadVersionFiles(db, to.id)]);
-  return diffFiles(before, after);
+  const [before, after] = await Promise.all([loadContent(db, from), loadContent(db, to)]);
+  return changesBetween(before, after);
 }
 
 /**
- * changedFilesBetween once the version is stored: the publish has succeeded, so a failure here must not report it
- * as failed. It is logged at warn (the document id and the error's code only, never content) and changedFiles is
- * left out (null). Both publish tools (MCP publish_version, native doc_publish_version) call this.
+ * storedChangesBetween once the version is stored: the publish has succeeded, so a failure here must not report it
+ * as failed. It is logged at warn (the document id and the error's code only, never content) and changedFiles and
+ * diff are left out (null). Both publish tools (MCP publish_version, native doc_publish_version) call this.
  */
-export async function changedFilesAfterPublish(
+export async function changesAfterPublish(
   db: PrismaClient,
   input: { documentId: string; viewer: Viewer; from: number; to: number },
-): Promise<FileChange[] | null> {
+): Promise<{ changedFiles: FileChange[] | null; diff: string | null }> {
   try {
-    return await changedFilesBetween(db, input);
+    return await storedChangesBetween(db, input);
   } catch (err) {
-    log.warn({ documentId: input.documentId, code: codeOf(err) }, "could not list a stored publish's changed files");
-    return null;
+    log.warn({ documentId: input.documentId, code: codeOf(err) }, "could not list a stored publish's changes");
+    return { changedFiles: null, diff: null };
   }
 }
 
@@ -524,6 +537,8 @@ export interface DryRunResult {
   /** Warning texts: the prepared content's, the skipped edits', and the live note. */
   warnings: string[];
   changedFiles: FileChange[] | null;
+  /** The bounded unified diff from baseNumber to what the publish would store (version-diff.ts). */
+  diff: string;
   editSummary?: EditSummary[];
   reviewNote: string | null;
   /** What the publish would store (sanitised and redacted), for previews; never put in a text result. */
@@ -539,7 +554,7 @@ export interface DryRunResult {
 /**
  * A dry run of a publish, shared by both publish tools (MCP publish_version and native doc_publish_version, with
  * dryRun: true): resolvePublishFiles (files, merge, edits) and previewPublish (checks, sanitising, redaction) on
- * baseNumber, storing nothing. changedFiles is the would-be design against the base version's stored files;
+ * baseNumber, storing nothing. changedFiles and diff are the would-be content against the base version's stored content;
  * reviewNote says what the publish would do to the review. The content is kept for DRY_RUN_TTL_MS (dry-runs.ts)
  * under dryRunId, for `owner` to publish without resending it, unless there is nothing to publish. The caller has
  * checked write access.
@@ -571,10 +586,8 @@ export async function dryRunPublish(
     expectedNumber: input.baseNumber,
   });
   const base = await getVersion(db, { documentId: input.documentId, viewer: input.viewer, number: input.baseNumber });
-  let changedFiles: FileChange[] | null = null;
-  if (preview.content.format === "boards-v1" && base.content.format === "boards-v1") {
-    changedFiles = diffFiles(base.content.files, preview.content.files);
-  }
+  // Against what the version would store (sanitised and redacted), never the request.
+  const { changedFiles, diff } = changesBetween(base.content, preview.content);
   const after = { state: before?.state ?? "draft", reviewers: [] };
   // Nothing to publish (the same content as the base, or every edit skipped): no id to publish it by.
   const nothing =
@@ -596,6 +609,7 @@ export async function dryRunPublish(
       ...(preview.liveSince !== null ? [liveDryRunWarning(preview.liveSince)] : []),
     ],
     changedFiles,
+    diff,
     ...(editSummary ? { editSummary } : {}),
     reviewNote: reviewNote(before, after, preview.wouldBeNumber, { byAgentRun: input.byAgentRun, dryRun: true }),
     content: preview.content,
