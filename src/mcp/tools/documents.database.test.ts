@@ -204,6 +204,33 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       );
     });
 
+    it("get_document paths reads only some files of a design and still lists every file", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Paths", files: coffeeFiles() })).json
+        .documentId as string;
+      const got = await call("get_document", { documentId: docId, paths: ["boards/menu.html"] });
+      expect(got.isError).toBe(false);
+      expect(got.json.documentText).toContain("--- boards/menu.html ---");
+      expect(got.json.documentText).not.toContain("--- boards/home.html ---");
+      expect(got.json.documentText).not.toContain("--- manifest.json ---");
+      expect(got.json.files).toHaveLength(6);
+      // An unknown path is refused as doc_get refuses it.
+      const unknown = await call("get_document", { documentId: docId, paths: ["boards/menu.html", "boards/zzz.html"] });
+      expect(unknown.isError).toBe(true);
+      expect(unknown.text).toContain("document_file_not_found");
+      // A Markdown document has no files: invalid_arguments naming paths.
+      const md = (await call("create_document", { title: "P", markdown: "x" })).json.documentId as string;
+      const onDoc = await call("get_document", { documentId: md, paths: ["boards/menu.html"] });
+      expect(onDoc.isError).toBe(true);
+      expect(onDoc.text).toContain("invalid_arguments: paths");
+      // At most 50 paths, as doc_get.
+      const many = await call("get_document", {
+        documentId: docId,
+        paths: Array.from({ length: 51 }, (_, i) => `boards/b${i}.html`),
+      });
+      expect(many.isError).toBe(true);
+    });
+
     const storedFiles = async (documentId: string, number: number) =>
       loadVersionFiles(
         db,

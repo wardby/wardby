@@ -47,7 +47,7 @@ directory.
 | `create_document`                                            | `documents:write` | Create a document or a design (`kind`); optionally link it to a repository and coding agent                                                               |
 | `link_document`                                              | `documents:write` | Link a document you own to a repository and coding agent, or change or clear the link                                                                     |
 | `publish_version`                                            | `documents:write` | Publish the next version: `markdown` or, for a design, `files` (optionally `merge`), or exact text `edits`, and the required `baseNumber` (needs `write`) |
-| `get_document`                                               | `documents:read`  | Read the current or a numbered version (`versionNumber`); `omitContent` leaves the text out                                                               |
+| `get_document`                                               | `documents:read`  | Read the current or a numbered version (`versionNumber`); `omitContent` leaves the text out; `paths` reads only some files of a design                    |
 | `list_document_versions`                                     | `documents:read`  | List versions, newest first: who, how, when, the run and threads it answered                                                                              |
 | `restore_document_version`                                   | `documents:write` | Publish an earlier version's content as a new version (needs `write`)                                                                                     |
 | `list_documents`                                             | `documents:read`  | Documents you own or were granted (200 newest; `truncated` past that)                                                                                     |
@@ -106,6 +106,13 @@ See the help article `documents-in-claude`.
 usual. The card's data is unchanged, so the card still shows the body or the
 boards. Use it to show the card, or check a document's state, without sending
 its text to the model.
+
+For a design, `get_document` with `paths` (1 to 50 file paths, such as
+`boards/home.html` or `manifest.json`) puts only those files in
+`documentText`; `files` still lists every file with its size. A path the
+design does not have is refused with `document_file_not_found`, and `paths` on
+a Markdown document with `invalid_arguments`, as a native agent's `doc_get`
+`paths` are. The card is unchanged.
 
 ## Links between documents
 

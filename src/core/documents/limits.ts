@@ -14,3 +14,6 @@ export const MAX_REVIEWERS = 50;
 export const MAX_REVIEW_NOTE_CHARS = MAX_COMMENT_CHARS;
 /** Review events returned with a document (newest first). */
 export const MAX_REVIEW_EVENTS = 20;
+/** Files one design read may name (native doc_get and MCP get_document `paths`), each a path up to 300 characters. */
+export const MAX_READ_PATHS = 50;
+export const MAX_FILE_PATH_CHARS = 300;

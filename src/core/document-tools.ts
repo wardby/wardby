@@ -16,7 +16,7 @@ import type { LoadedTool } from "../providers/engine/types.js";
 import { logger } from "./logger.js";
 import { requireDocumentAccess, type Viewer } from "./documents/access.js";
 import { MAX_SEND_MARKDOWN_CHARS } from "./documents/agent-formats.js";
-import { MAX_COMMENT_CHARS } from "./documents/limits.js";
+import { MAX_COMMENT_CHARS, MAX_FILE_PATH_CHARS, MAX_READ_PATHS } from "./documents/limits.js";
 import { HAS_LIVE_COMMENT, listThreads, reply, setThreadStatus } from "./documents/comments.js";
 import { listDocumentsForAgent } from "./documents/list.js";
 import type { Cipher } from "./documents/review.js";
@@ -115,7 +115,7 @@ const GetArgs = z
   .object({
     documentId: Id,
     version: z.number().int().min(1).optional(),
-    paths: z.array(z.string().min(1).max(300)).min(1).max(50).optional(),
+    paths: z.array(z.string().min(1).max(MAX_FILE_PATH_CHARS)).min(1).max(MAX_READ_PATHS).optional(),
   })
   .strict();
 const ListThreadsArgs = z.object({ documentId: Id, filter: z.enum(["open", "resolved", "all"]).optional() }).strict();
@@ -241,9 +241,9 @@ export const DOCUMENT_READ_TOOL_DEFS: LoadedTool[] = [
         version: { type: "integer", minimum: 1, description: "A version number; default the latest." },
         paths: {
           type: "array",
-          items: { type: "string", minLength: 1, maxLength: 300 },
+          items: { type: "string", minLength: 1, maxLength: MAX_FILE_PATH_CHARS },
           minItems: 1,
-          maxItems: 50,
+          maxItems: MAX_READ_PATHS,
           description: `A design only: read just these files ("manifest.json", "boards/<id>.html"). An agent reads at most ${MAX_AGENT_DESIGN_READ_CHARS.toLocaleString("en-US")} characters of a design in one call; a larger design is read a few boards at a time.`,
         },
       },

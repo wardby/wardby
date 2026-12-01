@@ -3,7 +3,7 @@ id: documents-in-claude
 title: Documents in Claude - the card for get_document and list_work
 summary: In a client that supports MCP Apps, get_document shows an interactive card (body or boards, review buttons, option choice, Ask Claude) and list_work shows a work list card (tabs, search, issue keys). Other clients get plain results.
 audience: operator
-tags: [mcp, mcp-app, claude, get_document, omitContent, list_work, card, publish_version, documents, designs]
+tags: [mcp, mcp-app, claude, get_document, omitContent, paths, list_work, card, publish_version, documents, designs]
 appliesTo: ">=0.12.0"
 ---
 
@@ -22,7 +22,7 @@ Wardby's MCP tools `get_document` and `list_work` return an interactive card in 
 - **Ask Claude** with three fixed questions: summarise the open comment threads, what changed since the previous version, and what still needs deciding. A question names only the document id, never its title or anything a person wrote.
 - **Open to review ↗**, which opens the document page, only when Wardby's page address is `https`. On a plain `http` address (a local server) the host refuses the link, so the address is shown as text to copy.
 
-To show the card without the text reaching the model, call `get_document` with `omitContent: true`. The result leaves out `documentText` (a design keeps `kind`, `files` with path and bytes, and `warnings`) and keeps everything else: the version number, links, review state, reviewers and events, and `planSet`. The card is unchanged and still shows the body or the boards. It also suits checking a document's state without reading it.
+To show the card without the text reaching the model, call `get_document` with `omitContent: true`. The result leaves out `documentText` (a design keeps `kind`, `files` with path and bytes, and `warnings`) and keeps everything else: the version number, links, review state, reviewers and events, and `planSet`. The card is unchanged and still shows the body or the boards. It also suits checking a document's state without reading it. To read only some files of a large design, pass `paths` (up to 50, such as `["boards/home.html"]`): `documentText` holds just those files and `files` still lists all of them.
 
 Review rules are the document page's: see [Review and approve documents](document-review.md) and [Plan documents](plan-documents.md).
 
