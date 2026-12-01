@@ -243,6 +243,92 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(many.isError).toBe(true);
     });
 
+    it("search_document finds a colour in CSS and a word in text, exactly as stored, wrapped as untrusted", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Search", files: coffeeFiles() })).json
+        .documentId as string;
+      const v1 = await storedFiles(docId, 1);
+      const matchesOf = (r: { json: any }) => {
+        const text = r.json.matchesText as string;
+        expect(text).toMatch(/^<untrusted_tool_output>\n[\s\S]*\n<\/untrusted_tool_output>$/);
+        return JSON.parse(text.replace(/^<untrusted_tool_output>\n/, "").replace(/\n<\/untrusted_tool_output>$/, ""));
+      };
+      // A colour in CSS, case-insensitive by default: text is exactly what the file has.
+      const colour = await call("search_document", { documentId: docId, query: "#c1623b" });
+      expect(colour.isError).toBe(false);
+      const found = matchesOf(colour);
+      const expected = Object.entries(v1).reduce((n, [, t]) => n + t.split("#C1623B").length - 1, 0);
+      expect(colour.json.total).toBe(expected);
+      expect(colour.json.truncated).toBe(false);
+      expect(found[0]).toMatchObject({ path: "boards/about.html", text: "#C1623B" });
+      expect(found[0].context).toContain("--terracotta:#C1623B");
+      for (const m of found) expect(v1[m.path].split("\n")[m.line - 1]).toContain(m.context);
+      expect(colour.json.counts).toEqual(
+        expect.arrayContaining([
+          { path: "brand.md", matches: 1 },
+          { path: "boards/menu.html", matches: 2 },
+        ]),
+      );
+      // Only paths and counts outside the wrapper: no matched text in the plain fields.
+      const { matchesText: _m, ...outside } = colour.json;
+      expect(JSON.stringify(outside)).not.toContain("C1623B");
+      // The matched text is usable as an edit's find.
+      const edit = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        edits: [{ path: found[0].path, find: found[0].text, replace: "#0F766E", all: true }],
+        dryRun: true,
+      });
+      expect(edit.json.editSummary[0].replacements).toBe(4);
+      // A word in the visible text; matchCase; paths; limit.
+      expect((await call("search_document", { documentId: docId, query: "little fern" })).json.total).toBeGreaterThan(
+        0,
+      );
+      expect(
+        (await call("search_document", { documentId: docId, query: "little fern", matchCase: true })).json.total,
+      ).toBe(0);
+      const onePath = await call("search_document", { documentId: docId, query: "#C1623B", paths: ["brand.md"] });
+      expect(onePath.json.counts).toEqual([{ path: "brand.md", matches: 1 }]);
+      expect(matchesOf(onePath)).toHaveLength(1);
+      const limited = await call("search_document", { documentId: docId, query: "#C1623B", limit: 2 });
+      expect(matchesOf(limited)).toHaveLength(2);
+      expect(limited.json).toMatchObject({ total: expected, truncated: true });
+      const unknown = await call("search_document", { documentId: docId, query: "x", paths: ["boards/zzz.html"] });
+      expect(unknown.text).toContain("document_file_not_found");
+      expect((await call("search_document", { documentId: docId, query: "x", limit: 201 })).isError).toBe(true);
+      expect((await call("search_document", { documentId: docId, query: "" })).isError).toBe(true);
+      // A version other than the current one.
+      await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        edits: [{ path: "brand.md", find: "#C1623B", replace: "#0F766E" }],
+      });
+      expect((await call("search_document", { documentId: docId, query: "#0F766E" })).json.total).toBe(1);
+      expect(
+        (await call("search_document", { documentId: docId, query: "#0F766E", versionNumber: 1 })).json.total,
+      ).toBe(0);
+
+      // A Markdown document: matches without path, no counts; paths refused.
+      const md = (await call("create_document", { title: "Plan", markdown: "# Plan\n\nShip the plan." })).json
+        .documentId as string;
+      const onDoc = await call("search_document", { documentId: md, query: "plan" });
+      expect(matchesOf(onDoc)).toEqual([
+        { line: 1, text: "Plan", context: "# Plan" },
+        { line: 3, text: "plan", context: "Ship the plan." },
+      ]);
+      expect("counts" in onDoc.json).toBe(false);
+      expect((await call("search_document", { documentId: md, query: "x", paths: ["a"] })).text).toContain(
+        "invalid_arguments: paths",
+      );
+
+      // A document the caller cannot read is refused as get_document refuses it.
+      const stranger = await connect(other);
+      const denied = await stranger("search_document", { documentId: docId, query: "#C1623B" });
+      expect(denied.isError).toBe(true);
+      expect(denied.text).toContain("document_not_found");
+      expect(denied.text).toBe((await stranger("get_document", { documentId: docId })).text);
+    });
+
     const storedFiles = async (documentId: string, number: number) =>
       loadVersionFiles(
         db,

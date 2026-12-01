@@ -61,7 +61,7 @@ Names starting with `doc_` are reserved for these tools. `create_tool` and
 `wardby tool create` refuse a new tool with such a name, an import skips one
 with a warning, and `attach_mcp_server` refuses a server whose exposed tool
 names start with `doc_`. A tool created under such a name before the upgrade
-keeps working and can still be attached. But if its name is one of the nine
+keeps working and can still be attached. But if its name is one of the ten
 built-in names below and the agent has `documentTools`, every call to that
 name goes to the built-in document tool and your tool is never reached. Before
 turning `documentTools` on, create the tool again under another name, attach
@@ -73,6 +73,7 @@ it, and detach the old one.
 | ----------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `doc_list`              | read    | The documents and designs the agent can reach (for a router, also those the agents it started made), with access, review state, latest version, set, option label and the `issues` they are on (`limit` 1-100; `set`, a set's name or id, keeps one set). |
 | `doc_get`               | read    | One document or design: content (Markdown, or files by path; `paths` for a few files of a design), review state, reviewers' verdicts and notes.                                                                                                           |
+| `doc_search`            | read    | Finds plain text in a document or in every file of a design (CSS too); each match's path, line, exact text (ready for an edit's `find`) and context. See the help article `document-search`.                                                              |
 | `doc_list_threads`      | read    | A document's comment threads (`open`, `resolved` or `all`).                                                                                                                                                                                               |
 | `doc_get_thread`        | read    | One thread with all its comments.                                                                                                                                                                                                                         |
 | `doc_create`            | write   | A new document or design linked to the agent, first version, in draft.                                                                                                                                                                                    |

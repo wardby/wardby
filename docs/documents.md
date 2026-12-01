@@ -48,6 +48,7 @@ directory.
 | `link_document`                                              | `documents:write` | Link a document you own to a repository and coding agent, or change or clear the link                                                                     |
 | `publish_version`                                            | `documents:write` | Publish the next version: `markdown` or, for a design, `files` (optionally `merge`), or exact text `edits`, and the required `baseNumber` (needs `write`) |
 | `get_document`                                               | `documents:read`  | Read the current or a numbered version (`versionNumber`); `omitContent` leaves the text out; `paths` reads only some files of a design                    |
+| `search_document`                                            | `documents:read`  | Find plain text in a document or every file of a design (CSS too): each match's path, line, exact text and context, ready for an edit's `find`            |
 | `list_document_versions`                                     | `documents:read`  | List versions, newest first: who, how, when, the run and threads it answered                                                                              |
 | `restore_document_version`                                   | `documents:write` | Publish an earlier version's content as a new version (needs `write`)                                                                                     |
 | `list_documents`                                             | `documents:read`  | Documents you own or were granted (200 newest; `truncated` past that)                                                                                     |
@@ -113,6 +114,18 @@ For a design, `get_document` with `paths` (1 to 50 file paths, such as
 design does not have is refused with `document_file_not_found`, and `paths` on
 a Markdown document with `invalid_arguments`, as a native agent's `doc_get`
 `paths` are. The card is unchanged.
+
+`search_document` (a native agent's `doc_search` is the same) finds plain text,
+never a pattern, of 1 to 200 characters: in a document's Markdown, or in every
+text file of a design in path order (boards with their CSS, `manifest.json`,
+`brand.md`), or only `paths`. It is case-insensitive unless `matchCase`, reads
+the current version unless `versionNumber`, and returns `matches` (`path`,
+none for a document; `line`; `text`, the exact text as stored, which can be
+pasted into an edit's `find`; `context`, the line around it, up to about 80
+characters each side), `counts` per design file, `total` and `truncated` (over
+`limit`, default 50, at most 200). Over MCP the matches are one `matchesText`
+field wrapped as untrusted tool output; counts and totals are outside it. See
+the help article `document-search`.
 
 ## Links between documents
 
@@ -943,7 +956,8 @@ public.
 ## Documents from native agents
 
 A native agent whose owner sets `documentTools` gets built-in `doc_*` tools in
-its runs: `doc_list`, `doc_get`, `doc_list_threads` and `doc_get_thread`, and at
+its runs: `doc_list`, `doc_get`, `doc_search`, `doc_list_threads` and
+`doc_get_thread`, and at
 `access: "write"` also `doc_create`, `doc_publish_version`,
 `doc_reply_to_thread`, `doc_resolve_thread` and `doc_submit_for_review`. They run
 in the control plane, never in the sandbox, and act as the agent, not as its
@@ -976,7 +990,7 @@ these tools: `create_tool` and `wardby tool create` refuse a new one, an import
 skips one with a warning, and `attach_mcp_server` refuses a server whose exposed
 tool names start with `doc_`. A tool created under such a name before the
 upgrade keeps working and can still be attached, but if its name is one of the
-nine built-in names and the agent has `documentTools`, every call to that name
+ten built-in names and the agent has `documentTools`, every call to that name
 goes to the built-in tool and yours is never reached. Create it again under
 another name, attach that, and detach the old one before turning
 `documentTools` on.

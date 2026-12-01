@@ -21,8 +21,8 @@ import { createNativeRunTools, executeRun, loadNativeRun, sandboxWorkerInput, ty
 // The doc_* built-ins in a native run (#625): offered by the stored documentTools setting, native
 // agents only, dispatched live, and served through the sandbox gateway like any other built-in.
 
-const READ = ["doc_list", "doc_get", "doc_list_threads", "doc_get_thread"];
-const ALL_NINE = 9;
+const READ = ["doc_list", "doc_get", "doc_search", "doc_list_threads", "doc_get_thread"];
+const ALL_TEN = 10;
 const toolCall = (name: string, args: unknown): LlmStreamEvent[] => [
   { type: "tool_call", id: "c1", name, argsJson: JSON.stringify(args) },
   { type: "done", stopReason: "tool_calls", usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.01 } },
@@ -130,9 +130,9 @@ async function loadStep(h: ReturnType<typeof harness>) {
 const docNames = (names: string[]) => names.filter((n) => n.startsWith("doc_"));
 
 describe("doc_* built-ins in the native run loop", () => {
-  it("offers all 9 tools for write, the 4 read tools for read, none when off", async () => {
+  it("offers all 10 tools for write, the 5 read tools for read, none when off", async () => {
     for (const [documentTools, expected] of [
-      [setting("write"), ALL_NINE],
+      [setting("write"), ALL_TEN],
       [setting("read"), READ.length],
       [null, 0],
     ] as const) {
@@ -149,7 +149,7 @@ describe("doc_* built-ins in the native run loop", () => {
     expect(docNames(off.tools.map((t: any) => t.name))).toEqual([]);
     const write = await loadStep(harness({ documentTools: setting("write"), script: [] }));
     expect(write.documentToolsAccess).toBe("write");
-    expect(docNames(write.tools.map((t: any) => t.name))).toHaveLength(ALL_NINE);
+    expect(docNames(write.tools.map((t: any) => t.name))).toHaveLength(ALL_TEN);
     const read = await loadStep(harness({ documentTools: setting("read"), script: [] }));
     expect(read.documentToolsAccess).toBe("read");
     expect(docNames(read.tools.map((t: any) => t.name))).toEqual(READ);

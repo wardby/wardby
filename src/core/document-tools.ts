@@ -42,6 +42,14 @@ import {
   reviewNoteAfterPublish,
 } from "./documents/publish-files.js";
 import { boardFormatRulesText, STYLE_BLOCKS_NOTE } from "./documents/boards/rules.js";
+import {
+  DEFAULT_SEARCH_LIMIT,
+  MAX_SEARCH_LIMIT,
+  searchArgsJsonProperties,
+  SearchArgsSchema,
+  searchContent,
+  SearchPathsError,
+} from "./documents/search.js";
 import { LINK_NOTE } from "./documents/link-check.js";
 import { warningText } from "./documents/warnings.js";
 import { issueRefsOfDocuments } from "./work/issue-refs.js";
@@ -119,6 +127,7 @@ const GetArgs = z
     paths: z.array(z.string().min(1).max(MAX_FILE_PATH_CHARS)).min(1).max(MAX_READ_PATHS).optional(),
   })
   .strict();
+const SearchArgs = SearchArgsSchema.strict();
 const ListThreadsArgs = z.object({ documentId: Id, filter: z.enum(["open", "resolved", "all"]).optional() }).strict();
 const GetThreadArgs = z.object({ threadId: Id }).strict();
 const Files = z.record(z.string().max(300), z.string());
@@ -250,6 +259,16 @@ export const DOCUMENT_READ_TOOL_DEFS: LoadedTool[] = [
         },
       },
       required: ["documentId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "doc_search",
+    description: `Finds plain text (not a pattern) in a document or design: the way to find text before an edit, e.g. a colour such as #4A1A7A, a word or a heading. In a design it searches every text file (the boards' HTML, CSS included, manifest.json and brand.md), or only paths; in a document, its Markdown. Case-insensitive unless matchCase. The latest version unless versionNumber. Returns matches, each { path (none for a document), line, text, context }: text is the exact text as it appears in the file, so it can be pasted into a doc_publish_version edit's find; context is the line around it (up to 80 characters each side). Also counts (a design's files with matches: path, matches), total and truncated (more matches than limit, default ${DEFAULT_SEARCH_LIMIT}, at most ${MAX_SEARCH_LIMIT}; counts and total count every match). An unknown path is document_file_not_found; paths on a document invalid_arguments. ${DATA_NOTE}`,
+    jsonSchema: {
+      type: "object",
+      properties: { documentId: idProp("The document id from doc_list."), ...searchArgsJsonProperties },
+      required: ["documentId", "query"],
       additionalProperties: false,
     },
   },
@@ -497,6 +516,30 @@ export async function handleDocumentTool(name: string, argsJson: string, ctx: Do
             note: e.note,
           })),
         });
+      }
+      case "doc_search": {
+        const a = parse(SearchArgs);
+        if (typeof a === "string") return a;
+        if (!setting) return errorResult("document_not_found");
+        const doc = await requireDocumentAccess(db, a.documentId, viewer, "read");
+        const read =
+          a.versionNumber === undefined
+            ? (await getDocument(db, doc.id)).content
+            : (await getVersion(db, { documentId: doc.id, viewer, number: a.versionNumber })).content;
+        try {
+          // Stored content was redacted of secret values when it was written; this only reads it back.
+          return JSON.stringify(searchContent(read, a));
+        } catch (err) {
+          if (!(err instanceof SearchPathsError)) throw err;
+          return err.message === "invalid_arguments"
+            ? errorResult("invalid_arguments", { fields: ["paths"] })
+            : errorResult("document_file_not_found", {
+                files: Object.entries(read.format === "markdown" ? {} : read.files).map(([path, text]) => ({
+                  path,
+                  chars: text.length,
+                })),
+              });
+        }
       }
       case "doc_list_threads": {
         const a = parse(ListThreadsArgs);
