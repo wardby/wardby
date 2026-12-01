@@ -241,7 +241,11 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     const card = withApps.meta?.["wardby/list"] as WorkListCard;
     expect(card.tab).toBe("active");
     expect(card.q).toBe("");
-    expect(card.rows.length).toBe(withApps.json.rows.length);
+    // The same rows in the same order as the text result (rows and quiet), by each row's document ids.
+    const docIds = (rows: any[]) => rows.map((r) => r.documents.map((d: any) => d.id));
+    expect(card.rows.length).toBeGreaterThan(0);
+    expect(docIds(card.rows)).toEqual(docIds(withApps.json.rows));
+    expect(docIds(card.quiet)).toEqual(docIds(withApps.json.quiet ?? []));
     const row = card.rows.find((r) => r.title === "Wm set")!;
     expect(row.issue).toBe(`${project}-1`);
     expect(row.agent).toBe(writer);

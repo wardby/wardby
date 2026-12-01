@@ -188,3 +188,8 @@ export function workListCard(input: { tab: string; q: string; result: WorkList }
     quiet: (result.quiet ?? []).map(workCardRow),
   };
 }
+
+/** The list card for an issue-key search: the ref to ask for, and no rows (the text result is `{ issue }`). */
+export function issueListCard(input: { tab: string; q: string; issue: string | null }): WorkListCard {
+  return { tab: input.tab, q: input.q, issue: input.issue, counts: {}, rows: [], quiet: [] };
+}

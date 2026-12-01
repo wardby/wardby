@@ -21,7 +21,7 @@ import { listWork, type WorkRow } from "../../core/work/rows.js";
 import { mapped } from "./documents.js";
 import { textResult } from "./text-result.js";
 import { DOCUMENT_CARD_URI } from "../apps/document-card.js";
-import { workListCard } from "../apps/card-data.js";
+import { issueListCard, workListCard } from "../apps/card-data.js";
 
 /**
  * String fields that are ids, enums, refs or internal paths: they stay in the structure. `key` and `parentKey` are
@@ -188,6 +188,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     },
     handler: async (args: unknown, ctx) => {
       const input = listWorkArgs.parse(args);
+      const q = input.q ?? "";
       const issue = input.issue !== undefined ? refOf(input.issue) : undefined;
       const result = await mapped(() =>
         listWork(ctx.db, viewerOf(ctx), {
@@ -207,9 +208,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
         return ctx.clientSupportsApps
           ? {
               ...text,
-              _meta: {
-                "wardby/list": { tab: input.tab, q: input.q ?? "", issue: ref, counts: {}, rows: [], quiet: [] },
-              },
+              _meta: { "wardby/list": issueListCard({ tab: input.tab, q, issue: ref }) },
             }
           : text;
       }
@@ -221,7 +220,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
         }),
       );
       return ctx.clientSupportsApps
-        ? { ...text, _meta: { "wardby/list": workListCard({ tab: input.tab, q: input.q ?? "", result }) } }
+        ? { ...text, _meta: { "wardby/list": workListCard({ tab: input.tab, q, result }) } }
         : text;
     },
   });
