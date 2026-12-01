@@ -71,7 +71,10 @@ export function diffFiles(before: Record<string, string>, after: Record<string, 
   return out;
 }
 
-/** One exact text edit: in `path` of a design (none for a Markdown document), `find` once (or every time with all). */
+/**
+ * One exact text edit: in `path` of a design (none for a Markdown document), `find` once (or every time with all).
+ * On a design, an all: true edit without path is design-wide: every text file of the design, in path order.
+ */
 export type PublishEdit = { path?: string; find: string; replace: string; all?: boolean };
 
 /** The edits argument as both publish tools validate it (MCP publish_version, native doc_publish_version). */
@@ -95,11 +98,16 @@ export const publishEditsJsonSchema = {
   minItems: 1,
   maxItems: 100,
   description:
-    "Exact text edits applied in order to the files of baseNumber (each to the result of the ones before): find must occur exactly once in its file, or with all: true every occurrence is replaced (an all: true edit that matches nothing is skipped: replacements 0 and a warning). A design names path (e.g. boards/home.html); a Markdown document leaves path out. Refused with edit_not_found (no occurrence without all, or no such path) or edit_ambiguous (more than one without all), naming the edit's index; nothing is stored unless every edit applies; when every edit is skipped and nothing else changes, invalid_arguments: edits (nothing to publish). On a design, edits alone keep every other file; with files, merge: true is required and the files apply first. Not with markdown.",
+    "Exact text edits applied in order to the files of baseNumber (each to the result of the ones before): find must occur exactly once in its file, or with all: true every occurrence is replaced (an all: true edit that matches nothing is skipped: replacements 0 and a warning). A design names path (e.g. boards/home.html); a Markdown document leaves path out. On a design, an all: true edit without path is design-wide: it applies to every file (boards, manifest.json, brand.md) in path order, skipping files with no match, and its editSummary entry is { path: 'all files', replacements: <total>, files: [{ path, replacements }] }; e.g. a theme change is one design-wide edit per colour. An exact edit (no all) without path on a design is refused with invalid_arguments: edits. Refused with edit_not_found (no occurrence without all, or no such path) or edit_ambiguous (more than one without all), naming the edit's index; nothing is stored unless every edit applies; when every edit is skipped and nothing else changes, invalid_arguments: edits (nothing to publish). On a design, edits alone keep every other file; with files, merge: true is required and the files apply first. Not with markdown.",
   items: {
     type: "object",
     properties: {
-      path: { type: "string", minLength: 1, maxLength: 300, description: "A design's file; none for a document." },
+      path: {
+        type: "string",
+        minLength: 1,
+        maxLength: 300,
+        description: "A design's file; none for a document, or for a design-wide all: true edit.",
+      },
       find: { type: "string", minLength: 1, maxLength: 100_000, description: "The exact text to replace." },
       replace: { type: "string", maxLength: 100_000 },
       all: {
@@ -129,9 +137,18 @@ export class PublishEditError extends Error {
   }
 }
 
-/** What one applied edit did: its index, its path ("the document" for a Markdown document) and how many times it
- * replaced. Counts only: never the find or replace text. */
-export type EditSummary = { edit: number; path: string; replacements: number };
+/** What one applied edit did: its index, its path ("the document" for a Markdown document, "all files" for a
+ * design-wide edit) and how many times it replaced; a design-wide edit also lists each file it changed (files with
+ * no match are left out). Counts only: never the find or replace text. */
+export type EditSummary = {
+  edit: number;
+  path: string;
+  replacements: number;
+  files?: { path: string; replacements: number }[];
+};
+
+/** The path a design-wide edit (all: true, no path) is summarized and warned under. */
+export const ALL_FILES = "all files";
 
 /** Occurrences of find in text, not overlapping, from the start. */
 function occurrences(text: string, find: string): number[] {
@@ -164,8 +181,10 @@ function sameFiles(a: Record<string, string>, b: Record<string, string>): boolea
  * What a publish with edits stores, from the base version's content: a Markdown document's edited text, or a
  * design's files (base, then `files` when merge, then the edits; a board the final, edited manifest does not list is
  * dropped once, after the edits, as with merge, so an edit can add a board given in `files` to the manifest). Throws PublishArgumentsError(["edits"]) for edits with markdown, with files without
- * merge, a path on a Markdown document or a design edit without one; PublishArgumentsError(["merge"]) for files or
- * merge on a Markdown document; PublishEditError for an edit that does not apply. editSummary has one entry per
+ * merge, a path on a Markdown document or a design's exact (not all: true) edit without one; PublishArgumentsError(["merge"]) for files or
+ * merge on a Markdown document; PublishEditError for an edit that does not apply. On a design, an all: true edit
+ * without path applies to every file in path order (design-wide; files with no match skipped), summarized under
+ * "all files" with the files it changed. editSummary has one entry per
  * edit, in order. An all: true edit that matches nothing is skipped (replacements 0) with a warning naming its index
  * and path; when every edit is skipped and nothing else changes, PublishArgumentsError(["edits"], NOTHING_TO_PUBLISH),
  * or in a dry run one more warning saying so.
@@ -183,8 +202,13 @@ export function applyPublishEdits(
   if (input.markdown !== undefined || (input.files && !input.merge)) throw new PublishArgumentsError(["edits"]);
   const editSummary: EditSummary[] = [];
   const warnings: string[] = [];
-  const summarize = (edit: number, path: string, replacements: number) => {
-    editSummary.push({ edit, path, replacements });
+  const summarize = (
+    edit: number,
+    path: string,
+    replacements: number,
+    files?: { path: string; replacements: number }[],
+  ) => {
+    editSummary.push({ edit, path, replacements, ...(files ? { files } : {}) });
     if (replacements === 0) warnings.push(`edit ${edit} (${path}): no matches, skipped`);
   };
   // Every edit skipped and nothing else changed: there is nothing to publish.
@@ -204,12 +228,32 @@ export function applyPublishEdits(
     nothing(markdown === base.markdown);
     return { markdown, editSummary, warnings };
   }
-  if (input.edits.some((e) => e.path === undefined)) throw new PublishArgumentsError(["edits"]);
+  // Without path only a design-wide (all: true) edit: an exact edit names its file.
+  if (input.edits.some((e) => e.path === undefined && !e.all)) {
+    throw new PublishArgumentsError(["edits"], "a design's edit names its file's path, unless it is all: true");
+  }
   // The files over the base without dropping any board yet: an edit may add a new board to the manifest. Boards the
   // final manifest does not list are dropped once, after the edits.
   const files: Record<string, string> = { ...base.files, ...(input.files ?? {}) };
   input.edits.forEach((edit, i) => {
-    const path = edit.path!;
+    const path = edit.path;
+    if (path === undefined) {
+      // Design-wide: every text file in path order (boards, manifest.json, brand.md); files with no match skipped.
+      const changed: { path: string; replacements: number }[] = [];
+      for (const p of Object.keys(files).sort()) {
+        const out = applyEdit(files[p], edit, i);
+        if (out.replacements === 0) continue;
+        files[p] = out.text;
+        changed.push({ path: p, replacements: out.replacements });
+      }
+      summarize(
+        i,
+        ALL_FILES,
+        changed.reduce((n, f) => n + f.replacements, 0),
+        changed,
+      );
+      return;
+    }
     if (!Object.hasOwn(files, path)) throw new PublishEditError("edit_not_found", i, path);
     const out = applyEdit(files[path], edit, i);
     files[path] = out.text;

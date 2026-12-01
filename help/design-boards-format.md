@@ -91,7 +91,22 @@ For a small change, send `edits` instead of whole files: a list of exact text re
 }
 ```
 
-A `find` that matches nothing, or a `path` the version does not have, is refused with `edit_not_found`; one that matches more than once without `all` is refused with `edit_ambiguous`. The refusal names the edit's index and path, and nothing is stored unless every edit applies. An `all: true` edit that matches nothing is not refused: it is skipped, its `editSummary` entry has `replacements: 0`, and `warnings` says `edit <index> (<path>): no matches, skipped`. That lets one call swap a colour across every board, whether or not each board uses it. When every edit is skipped and nothing else changes, the publish is refused with `invalid_arguments: edits` (nothing to publish). `edits` combine with `files` only with `merge: true` (the files apply first, then the edits, and only then is a board the final manifest does not list removed, so a new board can be sent in `files` and added to the manifest by an edit) and never with `markdown`; otherwise the call is refused with `invalid_arguments: edits`. A Markdown document takes `edits` too, without `path`. The result goes through the same checks as any publish (board format, removed elements, secret values) and lists `changedFiles`, and `editSummary`: one `{ edit, path, replacements }` per edit, in order (`path` is "the document" for a Markdown document; `replacements` counts the occurrences replaced, so an `all: true` edit shows how many it changed). It never repeats the find or replace text. A native agent's `doc_publish_version` takes the same `edits` and returns the same `editSummary`.
+An `all: true` edit without `path` is design-wide: it applies to every file of the design (each board, `manifest.json` and `brand.md`) in path order, and files with no match are skipped. A theme change is one design-wide edit per colour:
+
+```json
+{
+  "documentId": "<id>",
+  "baseNumber": 4,
+  "edits": [
+    { "find": "#C1623B", "replace": "#0F766E", "all": true },
+    { "find": "#FBF3E7", "replace": "#F4F7F6", "all": true }
+  ]
+}
+```
+
+Its `editSummary` entry is `{ "edit": 0, "path": "all files", "replacements": <total>, "files": [{ "path": "boards/home.html", "replacements": 3 }, …] }`, listing only the files it changed; one that matches nothing anywhere is skipped like any `all: true` edit (`edit <index> (all files): no matches, skipped`). An exact edit (no `all`) without `path` on a design is refused with `invalid_arguments: edits`. To find the text first, including colours used only in CSS, use `search_document` or a native agent's `doc_search`: each match's `text` can be pasted into `find`.
+
+A `find` that matches nothing, or a `path` the version does not have, is refused with `edit_not_found`; one that matches more than once without `all` is refused with `edit_ambiguous`. The refusal names the edit's index and path, and nothing is stored unless every edit applies. An `all: true` edit that matches nothing is not refused: it is skipped, its `editSummary` entry has `replacements: 0`, and `warnings` says `edit <index> (<path>): no matches, skipped`. That lets one call swap a colour across several boards, whether or not each board uses it. When every edit is skipped and nothing else changes, the publish is refused with `invalid_arguments: edits` (nothing to publish). `edits` combine with `files` only with `merge: true` (the files apply first, then the edits, and only then is a board the final manifest does not list removed, so a new board can be sent in `files` and added to the manifest by an edit) and never with `markdown`; otherwise the call is refused with `invalid_arguments: edits`. A Markdown document takes `edits` too, without `path`. The result goes through the same checks as any publish (board format, removed elements, secret values) and lists `changedFiles`, and `editSummary`: one `{ edit, path, replacements }` per edit, in order (`path` is "the document" for a Markdown document; `replacements` counts the occurrences replaced, so an `all: true` edit shows how many it changed). It never repeats the find or replace text. A native agent's `doc_publish_version` takes the same `edits` and returns the same `editSummary`.
 
 ### Dry run: check a publish before storing it
 

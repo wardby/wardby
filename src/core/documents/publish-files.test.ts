@@ -267,6 +267,57 @@ describe("applyPublishEdits", () => {
     expect(Object.keys(out.files ?? {}).sort()).toEqual(["boards/a.html", "brand.md", "manifest.json"]);
   });
 
+  it("applies an all: true edit with no path to every text file of a design, in path order", () => {
+    const out = applyPublishEdits(
+      { ...design, files: { ...design.files, "brand.md": "Primary #111" } },
+      { edits: [{ find: "#111", replace: "#222", all: true }] },
+    );
+    expect(out.files).toEqual({
+      "manifest.json": manifest,
+      "boards/a.html": "<p style='color:#222'>A #222</p>",
+      "boards/b.html": "<p style='color:#222'>B</p>",
+      "brand.md": "Primary #222",
+    });
+    // One summary entry: the total, and each file with matches (files without one are left out).
+    expect(out.editSummary).toEqual([
+      {
+        edit: 0,
+        path: "all files",
+        replacements: 4,
+        files: [
+          { path: "boards/a.html", replacements: 2 },
+          { path: "boards/b.html", replacements: 1 },
+          { path: "brand.md", replacements: 1 },
+        ],
+      },
+    ]);
+    expect(out.warnings).toEqual([]);
+  });
+
+  it("skips a design-wide edit that matches nothing anywhere, as a zero-match all: true edit", () => {
+    const out = applyPublishEdits(design, {
+      edits: [
+        { find: "fake-edit-secret-7c1d", replace: "x", all: true },
+        { path: "boards/b.html", find: "color:#111", replace: "color:#222" },
+      ],
+    });
+    expect(out.editSummary[0]).toEqual({ edit: 0, path: "all files", replacements: 0, files: [] });
+    expect(out.warnings).toEqual(["edit 0 (all files): no matches, skipped"]);
+    expect(JSON.stringify(out)).not.toContain("fake-edit-secret-7c1d");
+    const err = refusal(() => applyPublishEdits(design, { edits: [{ find: "nope", replace: "x", all: true }] }));
+    expect(err).toMatchObject({ fields: ["edits"], reason: "nothing to publish: every edit matched nothing" });
+  });
+
+  it("still refuses an exact edit (no all) without a path on a design", () => {
+    const err = refusal(() => applyPublishEdits(design, { edits: [{ find: "B</p>", replace: "x" }] }));
+    expect(err).toBeInstanceOf(PublishArgumentsError);
+    expect((err as PublishArgumentsError).fields).toEqual(["edits"]);
+    // A Markdown document's edits are unchanged: no path, exact or all.
+    expect(applyPublishEdits(doc, { edits: [{ find: "Hello", replace: "Hi", all: true }] }).editSummary).toEqual([
+      { edit: 0, path: "the document", replacements: 2 },
+    ]);
+  });
+
   it("keeps a new board given in files when an edit adds it to the manifest (files merged, edits, then unlisted boards dropped)", () => {
     const out = applyPublishEdits(design, {
       files: { "boards/c.html": "<p>C</p>" },

@@ -574,7 +574,13 @@ edit applies. An `all: true` edit that matches nothing is skipped instead of
 refused: its `editSummary` entry has `replacements: 0` and `warnings` lists
 `edit <index> (<path>): no matches, skipped`. When every edit is skipped and
 nothing else changes, the publish is refused with `invalid_arguments: edits`
-(nothing to publish). On a design, `edits` alone keep every other file of
+(nothing to publish). On a design, an `all: true` edit without `path` is
+design-wide: it applies to every file (boards, `manifest.json`, `brand.md`) in
+path order, skipping files with no match, and its `editSummary` entry is
+`{ edit, path: "all files", replacements, files: [{ path, replacements }] }`
+with only the files it changed (a theme change is one such edit per colour);
+an exact edit without `path` on a design is refused with
+`invalid_arguments: edits`. On a design, `edits` alone keep every other file of
 `baseNumber`, and editing `manifest.json` to unlist a board removes that board's
 file, as with `merge`; with `files` they need `merge: true` (the files apply first,
 then the edits, and a board is removed only when the final manifest does not

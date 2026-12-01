@@ -890,6 +890,46 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     ).toMatchObject({ error: "edit_not_found", edit: 0, path: "the document" });
   });
 
+  it("doc_publish_version applies a design-wide all: true edit to every file and summarizes it under all files", async () => {
+    const made = await call("doc_create", { kind: "design", title: "Wide", files: coffee() }, "run-wide");
+    const stored = async (number: number) =>
+      loadVersionFiles(
+        db,
+        (await db.documentVersion.findFirstOrThrow({ where: { documentId: made.id, number }, select: { id: true } }))
+          .id,
+      );
+    const v1 = await stored(1);
+    const per = Object.keys(v1)
+      .sort()
+      .map((p) => ({ path: p, replacements: v1[p].split("#C1623B").length - 1 }))
+      .filter((f) => f.replacements > 0);
+    const pub = await call("doc_publish_version", {
+      documentId: made.id,
+      baseNumber: 1,
+      edits: [{ find: "#C1623B", replace: "#0F766E", all: true }],
+    });
+    expect(pub).toMatchObject({ number: 2 });
+    expect(pub.editSummary).toEqual([
+      { edit: 0, path: "all files", replacements: per.reduce((n, f) => n + f.replacements, 0), files: per },
+    ]);
+    const v2 = await stored(2);
+    for (const p of Object.keys(v1)) expect(v2[p]).toBe(v1[p].split("#C1623B").join("#0F766E"));
+    expect(
+      await call("doc_publish_version", {
+        documentId: made.id,
+        baseNumber: 2,
+        edits: [{ find: "#C1623B", replace: "#0F766E", all: true }],
+      }),
+    ).toMatchObject({ error: "invalid_arguments", reason: "nothing to publish: every edit matched nothing" });
+    expect(
+      await call("doc_publish_version", {
+        documentId: made.id,
+        baseNumber: 2,
+        edits: [{ find: "Little Fern", replace: "Big Fern" }],
+      }),
+    ).toMatchObject({ error: "invalid_arguments", fields: ["edits"] });
+  });
+
   it("doc_publish_version merge keeps a new board in files that a manifest edit adds, and a dry run agrees", async () => {
     const made = await call("doc_create", { kind: "design", title: "Add", files: coffee() }, "run-add");
     const refer = read("boards/visit.html").replace("Visit</title>", "Refer</title>");

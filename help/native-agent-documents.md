@@ -182,7 +182,9 @@ id or email.
   deleted. Use it to revise a design too large to read or send whole.
 - `doc_publish_version` `edits` send exact text replacements instead of whole
   files, and the result lists `editSummary` (each edit's index, path and
-  replacement count). For a document in review or with changes requested,
+  replacement count). On a design, an `all: true` edit without `path` applies
+  to every file (`path: "all files"` in `editSummary`, with the files it
+  changed). For a document in review or with changes requested,
   the result always has `reviewNote`: the verdicts that stop counting, or that
   none counted, and whether the review router is told about it (counts and versions
   only); see

@@ -471,6 +471,57 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(docMissing.text).toContain("Nothing was stored.");
     });
 
+    it("publish_version applies a design-wide all: true edit to every file and summarizes it under all files", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Wide", files: coffeeFiles() })).json
+        .documentId as string;
+      const v1 = await storedFiles(docId, 1);
+      const per = Object.keys(v1)
+        .sort()
+        .map((p) => ({ path: p, replacements: v1[p].split("#C1623B").length - 1 }))
+        .filter((f) => f.replacements > 0);
+      const pub = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        edits: [{ find: "#C1623B", replace: "#0F766E", all: true }],
+      });
+      expect(pub.isError).toBe(false);
+      expect(pub.json.editSummary).toEqual([
+        {
+          edit: 0,
+          path: "all files",
+          replacements: per.reduce((n, f) => n + f.replacements, 0),
+          files: per,
+        },
+      ]);
+      expect(per.map((f) => f.path)).toContain("brand.md");
+      const v2 = await storedFiles(docId, 2);
+      for (const p of Object.keys(v1)) expect(v2[p]).toBe(v1[p].split("#C1623B").join("#0F766E"));
+      // Nothing anywhere: skipped with a warning, and alone it is nothing to publish.
+      const none = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ find: "#C1623B", replace: "#0F766E", all: true }],
+      });
+      expect(none.text).toContain("invalid_arguments: edits (nothing to publish: every edit matched nothing)");
+      const dry = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ find: "#C1623B", replace: "#0F766E", all: true }],
+        dryRun: true,
+      });
+      expect(dry.json.warnings).toContain("edit 0 (all files): no matches, skipped");
+      // An exact edit without path on a design is still refused.
+      const exact = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ find: "Little Fern", replace: "Big Fern" }],
+      });
+      expect(exact.isError).toBe(true);
+      expect(exact.text).toContain("invalid_arguments: edits");
+      expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(2);
+    });
+
     it("publish_version merge keeps a new board in files that a manifest edit adds, and a dry run agrees", async () => {
       const call = await connect(owner);
       const docId = (await call("create_document", { kind: "design", title: "Add", files: coffeeFiles() })).json
