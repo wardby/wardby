@@ -22,6 +22,21 @@ export const BOARD_FORMAT_RULES: readonly string[] = [
 export const STYLE_BLOCKS_NOTE =
   "A board saved in the editor has `<style data-wardby-base>` then `<style data-wardby-edits>`; the edits block wins. A value can be in either block or both, so to change a colour or style use an edit with `all: true` across the file.";
 
+/**
+ * The key board rules, for the tools that create or publish a design (MCP create_document and publish_version, native
+ * doc_create and doc_publish_version), so an agent reads them before a dry run warns. help/design-boards-format.md must
+ * contain it (rules-docs.test.ts).
+ */
+export const BOARD_PICTURE_NOTE =
+  "Boards are pictures: buttons, forms and form fields are turned into text or removed, so draw a button as a styled `<span>` or `<a>`. Scripts and event handlers are removed. External references are refused.";
+
+/**
+ * Search ignores case but edits match exactly, for the search tools and the publish tools' `edits` (MCP search_document
+ * and publish_version, native doc_search and doc_publish_version). help/design-boards-format.md must contain it.
+ */
+export const SEARCH_TEXT_NOTE =
+  "Each match's `text` is the exact stored text, with its own case and spacing: use it as the edit's `find`.";
+
 export function boardFormatRulesText(): string {
   return BOARD_FORMAT_RULES.map((r, i) => `${i + 1}. ${r}`).join("\n");
 }

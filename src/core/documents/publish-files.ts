@@ -11,6 +11,7 @@ import { loadVersionFiles } from "./files.js";
 import { getReviewView, type Cipher, type ReviewView } from "./review.js";
 import { getVersion } from "./versions.js";
 import { previewPublish, type PublishVia } from "./service.js";
+import { SEARCH_TEXT_NOTE } from "./boards/rules.js";
 import { warningText } from "./warnings.js";
 import { logger } from "../logger.js";
 
@@ -99,7 +100,8 @@ export const publishEditsJsonSchema = {
   minItems: 1,
   maxItems: 100,
   description:
-    "Exact text edits applied in order to the files of baseNumber (each to the result of the ones before): find must occur exactly once in its file, or with all: true every occurrence is replaced (an all: true edit that matches nothing is skipped: replacements 0 and a warning). A design names path (e.g. boards/home.html); a Markdown document leaves path out. On a design, an all: true edit without path is design-wide: it applies to every file (boards, manifest.json, brand.md) in path order, skipping files with no match, and its editSummary entry is { path: 'all files', replacements: <total>, files: [{ path, replacements }] }; e.g. a theme change is one design-wide edit per colour. An exact edit (no all) without path on a design is refused with invalid_arguments: edits. Refused with edit_not_found (no occurrence without all, or no such path) or edit_ambiguous (more than one without all), naming the edit's index; nothing is stored unless every edit applies; when every edit is skipped and nothing else changes, invalid_arguments: edits (nothing to publish). On a design, edits alone keep every other file; with files, merge: true is required and the files apply first. Not with markdown.",
+    "Exact text edits applied in order to the files of baseNumber (each to the result of the ones before): find must occur exactly once in its file, or with all: true every occurrence is replaced (an all: true edit that matches nothing is skipped: replacements 0 and a warning). A design names path (e.g. boards/home.html); a Markdown document leaves path out. On a design, an all: true edit without path is design-wide: it applies to every file (boards, manifest.json, brand.md) in path order, skipping files with no match, and its editSummary entry is { path: 'all files', replacements: <total>, files: [{ path, replacements }] }; e.g. a theme change is one design-wide edit per colour. An exact edit (no all) without path on a design is refused with invalid_arguments: edits. Refused with edit_not_found (no occurrence without all, or no such path) or edit_ambiguous (more than one without all), naming the edit's index; nothing is stored unless every edit applies; when every edit is skipped and nothing else changes, invalid_arguments: edits (nothing to publish). On a design, edits alone keep every other file; with files, merge: true is required and the files apply first. Not with markdown. " +
+    SEARCH_TEXT_NOTE,
   items: {
     type: "object",
     properties: {
@@ -109,7 +111,12 @@ export const publishEditsJsonSchema = {
         maxLength: 300,
         description: "A design's file; none for a document, or for a design-wide all: true edit.",
       },
-      find: { type: "string", minLength: 1, maxLength: 100_000, description: "The exact text to replace." },
+      find: {
+        type: "string",
+        minLength: 1,
+        maxLength: 100_000,
+        description: `The exact text to replace. ${SEARCH_TEXT_NOTE}`,
+      },
       replace: { type: "string", maxLength: 100_000 },
       all: {
         type: "boolean",

@@ -41,7 +41,12 @@ import {
   reviewBeforePublish,
   reviewNoteAfterPublish,
 } from "./documents/publish-files.js";
-import { boardFormatRulesText, STYLE_BLOCKS_NOTE } from "./documents/boards/rules.js";
+import {
+  BOARD_PICTURE_NOTE,
+  boardFormatRulesText,
+  SEARCH_TEXT_NOTE,
+  STYLE_BLOCKS_NOTE,
+} from "./documents/boards/rules.js";
 import {
   DEFAULT_SEARCH_LIMIT,
   MAX_SEARCH_LIMIT,
@@ -214,7 +219,7 @@ const pagePath = (id: string) => `/d/${id}`;
  */
 export const MAX_AGENT_DESIGN_READ_CHARS = 200_000;
 const designLimit = MAX_AGENT_DESIGN_READ_CHARS.toLocaleString("en-US");
-const DESIGN_RULES = `A design's files must follow these rules:\n${boardFormatRulesText()}\nAn agent reads at most ${designLimit} characters of a design in one doc_get; a larger design is read with doc_get paths and revised with doc_publish_version merge.`;
+const DESIGN_RULES = `${BOARD_PICTURE_NOTE}\nA design's files must follow these rules:\n${boardFormatRulesText()}\nAn agent reads at most ${designLimit} characters of a design in one doc_get; a larger design is read with doc_get paths and revised with doc_publish_version merge.`;
 
 /** A design over what one doc_get returns: readers will need paths, so the writer is told at once. */
 function readLimitWarning(files: Record<string, string> | undefined): string[] {
@@ -271,7 +276,7 @@ export const DOCUMENT_READ_TOOL_DEFS: LoadedTool[] = [
   },
   {
     name: "doc_search",
-    description: `Finds plain text (not a pattern) in a document or design: the way to find text before an edit, e.g. a colour such as #4A1A7A, a word or a heading. In a design it searches every text file (the boards' HTML, CSS included, manifest.json and brand.md), or only paths; in a document, its Markdown. Case-insensitive unless matchCase. The latest version unless version. Returns matches, each { path (none for a document), line, text, context }: text is the exact text as it appears in the file, so it can be pasted into a doc_publish_version edit's find; context is the line around it (up to 80 characters each side). Also counts (a design's files with matches: path, matches), total and truncated (more matches than limit, default ${DEFAULT_SEARCH_LIMIT}, at most ${MAX_SEARCH_LIMIT}; counts and total count every match). An unknown path is document_file_not_found; paths on a document invalid_arguments. ${DATA_NOTE}`,
+    description: `Finds plain text (not a pattern) in a document or design: the way to find text before an edit, e.g. a colour such as #4A1A7A, a word or a heading. In a design it searches every text file (the boards' HTML, CSS included, manifest.json and brand.md), or only paths; in a document, its Markdown. Case-insensitive unless matchCase, but edits match exactly. ${SEARCH_TEXT_NOTE} The latest version unless version. Returns matches, each { path (none for a document), line, text, context }: context is the line around it (up to 80 characters each side). Also counts (a design's files with matches: path, matches), total and truncated (more matches than limit, default ${DEFAULT_SEARCH_LIMIT}, at most ${MAX_SEARCH_LIMIT}; counts and total count every match). An unknown path is document_file_not_found; paths on a document invalid_arguments. ${DATA_NOTE}`,
     jsonSchema: {
       type: "object",
       properties: {
