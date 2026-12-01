@@ -49,6 +49,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   <div class="kind">Wardby work</div>
   <div class="tabs" id="listTabs"></div>
   <form class="row" id="search"><input id="q" type="search" aria-label="Search work" maxlength="200" placeholder="Search titles, sets and issue keys" style="flex:1;min-width:0;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--fg)"><button>Search</button></form>
+  <div class="row ask" id="issueRow" hidden><span class="meta" id="issueText"></span><button id="showIssue" hidden>Show this issue</button></div>
   <div id="rows" class="rows"></div>
   <div id="listStatus" class="meta"></div>
 </div>
@@ -66,6 +67,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
       <button class="primary" id="approve">Approve</button>
       <button id="changes">Request changes</button>
     </span>
+    <span class="meta" id="mine" hidden></span>
     <button id="choose" hidden>Choose this option…</button>
     <button id="open" hidden>Open to review ↗</button>
   </div>
@@ -91,6 +93,21 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   const request = (method, params) => new Promise((res, rej) => { const id = nextId++; pending.set(id, { res, rej }); send({ id, method, params }); });
   const notify = (method, params) => send(params === undefined ? { method } : { method, params });
 
+  // The document page's own state labels (review-model.ts STATE_LABEL).
+  const STATE = { draft: "Draft", in_review: "In review", changes_requested: "Changes requested", approved: "Approved", rejected: "Rejected", archived: "Archived" };
+  // A short status for a tool result: the refusal code only (never the server's text or raw JSON), or okText.
+  const short = (r, okText) => {
+    if (!(r && r.isError)) return okText;
+    const first = ((r.content || [])[0] || {}).text || "";
+    const code = first.match(/^[a-z_]+/);
+    return "Refused: " + (code ? code[0] : "error");
+  };
+  const failed = (e) => "Error: " + ((e && typeof e.message === "string" && e.message) || "the request failed");
+  const HTTPS = /^https:\\/\\//;
+  const ISSUE_REF = /^(jira|github):[A-Za-z0-9._\\/-]{1,200}$/;
+  // The Choose step's ticks by candidate id, kept across Cancel and refreshes of the same version.
+  let ticks = new Map(); let ticksKey = "";
+
   let list = null;
   function render(result) {
     // Card data rides in the result's _meta: the view reads it, the model does not see it.
@@ -100,14 +117,23 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     const sc = meta["wardby/card"];
     if (!sc) { $("title").textContent = "No card data"; return; }
     card = sc;
+    const key = sc.documentId + "@" + sc.versionNumber;
+    if (key !== ticksKey) { ticks = new Map(); ticksKey = key; }
     $("kind").textContent = sc.kind === "design" ? "Wardby design" : "Wardby document";
     $("title").textContent = sc.title;
-    $("meta").textContent = "Version " + sc.versionNumber + " · " + sc.state + " · " + sc.progress;
-    $("actions").hidden = !sc.canReview;
-    $("open").hidden = !sc.pageUrl;
+    const p = sc.progress || { approved: 0, total: 0 };
+    $("meta").textContent = "Version " + sc.versionNumber + " · " + (STATE[sc.state] || sc.state) + " · Approved: " + p.approved + " of " + p.total;
+    $("actions").hidden = !(sc.canReview && !sc.myVerdict);
+    $("mine").hidden = !sc.myVerdict;
+    $("mine").textContent = sc.myVerdict === "approved" ? "You approved v" + sc.currentVersion
+      : sc.myVerdict === "changes_requested" ? "You requested changes on v" + sc.currentVersion : "";
+    // Open only an https link; any other (a local server, say) is shown as text to copy.
+    const https = HTTPS.test(sc.pageUrl || "");
+    $("open").hidden = !https;
     renderSet(sc.set);
     $("choose").hidden = !sc.choose; $("chooseStep").hidden = true;
     $("url").textContent = sc.pageUrl ? "Link: " + sc.pageUrl : "";
+    $("url").hidden = !sc.pageUrl || https;
     renderBoards(sc.boards || []);
     renderDoc(sc.bodyHtml);
   }
@@ -156,19 +182,18 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     $("status").textContent = "Sending…";
     try {
       const r = await request("tools/call", { name: "review_document", arguments: { documentId: card.documentId, verdict: v, versionNumber: card.versionNumber } });
-      const text = (r.content || []).map((c) => c.text || "").join(" ");
-      $("status").textContent = r.isError ? "Refused: " + text : "Done: " + text;
+      $("status").textContent = short(r, v === "approve" ? "Approved" : "Changes requested");
       const fresh = await request("tools/call", { name: "get_document", arguments: { documentId: card.documentId } });
-      render(fresh);
-    } catch (e) { $("status").textContent = "Error: " + JSON.stringify(e); }
+      if (!fresh.isError) render(fresh);
+    } catch (e) { $("status").textContent = failed(e); }
   }
   $("open").onclick = async () => {
-    if (!card || !card.pageUrl) return;
+    if (!card || !HTTPS.test(card.pageUrl || "")) return;
     try {
-      $("status").textContent = "Asking Claude to open " + card.pageUrl + " …";
       const r = await request("ui/open-link", { url: card.pageUrl });
-      $("status").textContent = r && r.isError ? "Claude refused to open the link" : "Claude accepted the open-link request";
-    } catch (e) { $("status").textContent = "Open failed"; }
+      $("status").textContent = r && r.isError ? "The link did not open" : "";
+    } catch (e) { $("status").textContent = "The link did not open"; }
+    // The link stays on show to copy, in case the host did not open it.
     $("url").hidden = false;
   };
   // The work list (list_work): tabs, search, rows; a document link opens its card here, Back returns.
@@ -210,16 +235,29 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
       quiet = [q, box];
     }
     $("rows").replaceChildren(...rowsOf(l.rows), ...quiet);
-    $("listStatus").textContent = l.rows.length ? "" : "Nothing here.";
+    // An issue-key search: the matched ref, and (only for a well-formed ref) a fixed question naming it.
+    $("issueRow").hidden = !l.issue;
+    $("issueText").textContent = l.issue ? "Matched issue " + l.issue : "";
+    $("showIssue").hidden = !(l.issue && ISSUE_REF.test(l.issue));
+    $("listStatus").textContent = l.rows.length || l.issue ? "" : "Nothing here.";
   }
+  $("showIssue").onclick = async () => {
+    const ref = list && list.issue;
+    if (!ref || !ISSUE_REF.test(ref)) return;
+    try {
+      const r = await request("ui/message", { role: "user", content: [{ type: "text", text: "Show the Wardby project for issue " + ref + " (get_project)." }] });
+      $("listStatus").textContent = r && r.isError ? "Claude did not take the question" : "Asked Claude";
+    } catch (e) { $("listStatus").textContent = "Claude did not take the question"; }
+  };
   async function loadList(tab, q) {
     $("listStatus").textContent = "Loading…";
     try {
       const r = await request("tools/call", { name: "list_work", arguments: Object.assign({ tab }, q ? { q } : {}) });
-      if (r.isError) { $("listStatus").textContent = "Refused: " + (r.content || []).map((c) => c.text || "").join(" "); return; }
-      if (!(r._meta && r._meta["wardby/list"])) { $("listStatus").textContent = "That is an issue key: " + (r.content || []).map((c) => c.text || "").join(" "); return; }
+      if (r.isError) { $("listStatus").textContent = short(r, ""); return; }
+      // The list card (an issue-key match included) rides in _meta; renderList shows the match.
+      if (!(r._meta && r._meta["wardby/list"])) { $("listStatus").textContent = "No list in the reply."; return; }
       render(r);
-    } catch (e) { $("listStatus").textContent = "Error: " + JSON.stringify(e); }
+    } catch (e) { $("listStatus").textContent = failed(e); }
   }
   $("search").onsubmit = (e) => { e.preventDefault(); loadList(list ? list.tab : "waiting", $("q").value.trim()); };
   // As the work page (work-index.ts): emptying the box while a search is applied (its ✕, Escape, or deleting the
@@ -234,7 +272,6 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   $("back").onclick = () => list && loadList(list.tab, list.q);
 
   // The set bar: every readable option of the set; clicking one loads it into this card.
-  const STATE = { in_review: "in review", changes_requested: "changes", approved: "approved", rejected: "rejected", draft: "draft" };
   function renderSet(set) {
     $("setbar").hidden = !set; if (!set) return;
     const name = document.createElement("span"); name.className = "name"; name.textContent = set.name || "Options";
@@ -251,9 +288,9 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     $("status").textContent = "Loading…";
     try {
       const r = await request("tools/call", { name: "get_document", arguments: { documentId: id } });
-      if (r.isError) { $("status").textContent = "Refused: " + (r.content || []).map((c) => c.text || "").join(" "); return; }
+      if (r.isError) { $("status").textContent = short(r, ""); return; }
       current = 0; render(r); $("status").textContent = "";
-    } catch (e) { $("status").textContent = "Error: " + JSON.stringify(e); }
+    } catch (e) { $("status").textContent = failed(e); }
   }
 
   // Choose: the candidates and their first ticks come from the server (the document page's chooseCandidates rule).
@@ -261,7 +298,8 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     if (!card || !card.choose) return;
     $("chooseList").replaceChildren(...card.choose.candidates.map((c) => {
       const l = document.createElement("label"); const b = document.createElement("input");
-      b.type = "checkbox"; b.checked = c.ticked; b.value = c.id; b.onchange = countTicks;
+      b.type = "checkbox"; b.checked = ticks.has(c.id) ? ticks.get(c.id) : c.ticked; b.value = c.id;
+      b.onchange = () => { ticks.set(c.id, b.checked); countTicks(); };
       const t = document.createElement("span"); t.textContent = c.label + " — " + c.title;
       l.append(b, t); return l;
     }));
@@ -273,11 +311,13 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   $("chooseConfirm").onclick = async () => {
     $("status").textContent = "Choosing…";
     try {
-      const r = await request("tools/call", { name: "choose_plan_option", arguments: { documentId: card.documentId, versionNumber: card.versionNumber, reject: ticked() } });
-      const text = (r.content || []).map((c) => c.text || "").join(" ");
-      $("status").textContent = r.isError ? "Refused: " + text : "Chosen";
-      render(await request("tools/call", { name: "get_document", arguments: { documentId: card.documentId } }));
-    } catch (e) { $("status").textContent = "Error: " + JSON.stringify(e); }
+      const reject = ticked();
+      const me = card.set && card.set.members.find((m) => m.current);
+      const r = await request("tools/call", { name: "choose_plan_option", arguments: { documentId: card.documentId, versionNumber: card.versionNumber, reject } });
+      $("status").textContent = short(r, "Chose " + (me ? me.label : card.title) + "; rejected " + reject.length);
+      const fresh = await request("tools/call", { name: "get_document", arguments: { documentId: card.documentId } });
+      if (!fresh.isError) render(fresh);
+    } catch (e) { $("status").textContent = failed(e); }
   };
 
   // Ask Claude: a fixed question naming only the document id (never its title or any text a person wrote,

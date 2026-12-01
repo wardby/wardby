@@ -1,0 +1,317 @@
+// The MCP Apps card view in a real browser: a host page embeds the card in an iframe and plays the host
+// (answers ui/initialize, records every request, replies per method, pushes tool results). Skipped without a
+// local browser.
+import { existsSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { chromium, type Browser, type Frame, type Page } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { DOCUMENT_CARD_HTML } from "./document-card.js";
+import type { DocumentCard, WorkListCard } from "./card-data.js";
+
+const HOST = `<!doctype html><meta charset="utf-8"><iframe id="v" style="width:720px;height:900px"></iframe><script>
+const f = document.getElementById("v"); window.calls = []; window.replies = {};
+f.srcdoc = ${JSON.stringify(DOCUMENT_CARD_HTML).replace(/</g, "\\u003c")};
+addEventListener("message", (e) => {
+  const m = e.data; if (!m || m.jsonrpc !== "2.0" || m.id === undefined) return;
+  window.calls.push(m);
+  let result = {};
+  if (m.method === "ui/initialize") result = { protocolVersion: "2026-01-26", hostInfo: { name: "test" }, hostCapabilities: { openLinks: {}, message: { text: {} } } };
+  else if (window.replies[m.method]) result = window.replies[m.method](m.params);
+  f.contentWindow.postMessage({ jsonrpc: "2.0", id: m.id, result }, "*");
+});
+window.sendResult = (r) => f.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: r }, "*");
+</script>`;
+
+const card = (over: Partial<DocumentCard> = {}): DocumentCard => ({
+  documentId: "doc-1",
+  title: "Rollout plan",
+  kind: "document",
+  state: "in_review",
+  versionNumber: 3,
+  currentVersion: 3,
+  progress: { approved: 1, total: 2 },
+  canReview: true,
+  myVerdict: null,
+  pageUrl: "https://w.example/d/1",
+  set: null,
+  choose: null,
+  bodyHtml: "<h1>Body</h1><p>Text</p>",
+  ...over,
+});
+
+const list = (over: Partial<WorkListCard> = {}): WorkListCard => ({
+  tab: "waiting",
+  q: "",
+  counts: { waiting: 1, active: 0, approved: 0 },
+  rows: [
+    {
+      title: "Row one",
+      state: "Waiting",
+      tone: "warn",
+      waitingOn: "you",
+      issue: null,
+      agent: null,
+      documents: [
+        {
+          id: "doc-1",
+          title: "Rollout plan",
+          kind: "document",
+          state: "in_review",
+          option: null,
+          canApprove: true,
+          canChoose: false,
+        },
+      ],
+    },
+  ],
+  quiet: [],
+  ...over,
+});
+
+/** The host page's globals (and the card window's postMessage), as page.evaluate sees them. */
+interface HostWindow {
+  calls: Call[];
+  replies: Record<string, (p: { name: string }) => unknown>;
+  sendResult(r: unknown): void;
+  postMessage(m: unknown, origin: string): void;
+  getComputedStyle(e: unknown): { userSelect: string };
+}
+
+interface Call {
+  method: string;
+  params?: { name?: string; arguments?: Record<string, unknown>; url?: string; content?: { text: string }[] };
+}
+
+describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a browser", () => {
+  let server: Server;
+  let browser: Browser;
+  let base: string;
+
+  beforeAll(async () => {
+    server = createServer((_req, res) => res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(HOST));
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    browser = await chromium.launch();
+  }, 60_000);
+  afterAll(async () => {
+    await browser?.close();
+    server?.close();
+  });
+
+  /** A fresh host page with the card initialised. */
+  async function open(): Promise<{ page: Page; frame: Frame }> {
+    const page = await browser.newPage();
+    await page.goto(base);
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as unknown as HostWindow).calls.length))
+      .toBeGreaterThan(0);
+    const frame = await (await page.$("#v"))!.contentFrame();
+    return { page, frame: frame! };
+  }
+  const sendCard = (page: Page, c: DocumentCard) =>
+    page.evaluate((c) => (globalThis as unknown as HostWindow).sendResult({ _meta: { "wardby/card": c } }), c);
+  const sendList = (page: Page, l: WorkListCard) =>
+    page.evaluate((l) => (globalThis as unknown as HostWindow).sendResult({ _meta: { "wardby/list": l } }), l);
+  const calls = (page: Page, method: string) =>
+    page.evaluate(
+      (method) => (globalThis as unknown as HostWindow).calls.filter((c) => c.method === method),
+      method,
+    );
+  /** Host replies to tools/call by tool name (the result to send for each tool). */
+  const replyTools = (page: Page, byName: Record<string, unknown>) =>
+    page.evaluate((byName) => {
+      (globalThis as unknown as HostWindow).replies["tools/call"] = (p) =>
+        byName[p.name] ?? {};
+    }, byName);
+  const text = (frame: Frame, sel: string) => frame.locator(sel).textContent();
+  const visible = (frame: Frame, sel: string) => frame.locator(sel).isVisible();
+
+  it("renders a document card: title, kind, short status, body in an empty-sandbox frame", async () => {
+    const { page, frame } = await open();
+    await sendCard(page, card());
+    await expect.poll(() => text(frame, "#title")).toBe("Rollout plan");
+    expect(await text(frame, "#kind")).toBe("Wardby document");
+    expect(await text(frame, "#meta")).toBe("Version 3 · In review · Approved: 1 of 2");
+    expect(await frame.locator("#doc iframe").getAttribute("sandbox")).toBe("");
+    await page.close();
+  }, 60_000);
+
+  it("after a verdict shows it instead of the review buttons", async () => {
+    const { page, frame } = await open();
+    await sendCard(page, card({ myVerdict: "approved" }));
+    await expect.poll(() => text(frame, "#mine")).toBe("You approved v3");
+    expect(await visible(frame, "#approve")).toBe(false);
+    expect(await visible(frame, "#changes")).toBe(false);
+    await sendCard(page, card({ myVerdict: "changes_requested" }));
+    await expect.poll(() => text(frame, "#mine")).toBe("You requested changes on v3");
+    expect(await visible(frame, "#approve")).toBe(false);
+    await sendCard(page, card());
+    await expect.poll(() => visible(frame, "#approve")).toBe(true);
+    expect(await visible(frame, "#mine")).toBe(false);
+    await page.close();
+  }, 60_000);
+
+  it("says a short status, never raw JSON, and only the refusal code", async () => {
+    const { page, frame } = await open();
+    await sendCard(page, card());
+    await replyTools(page, {
+      review_document: { content: [{ type: "text", text: '{"reviewState":"approved"}' }] },
+      get_document: { _meta: { "wardby/card": card() } },
+    });
+    await frame.locator("#approve").click();
+    await expect.poll(() => text(frame, "#status")).toBe("Approved");
+    await replyTools(page, {
+      review_document: { isError: true, content: [{ type: "text", text: "document_locked: it is locked {x}" }] },
+      get_document: { _meta: { "wardby/card": card() } },
+    });
+    await frame.locator("#changes").click();
+    await expect.poll(() => text(frame, "#status")).toBe("Refused: document_locked");
+    const sent = await calls(page, "tools/call");
+    expect(sent.filter((c) => c.params?.name === "review_document").map((c) => c.params?.arguments)).toEqual([
+      { documentId: "doc-1", verdict: "approve", versionNumber: 3 },
+      { documentId: "doc-1", verdict: "request_changes", versionNumber: 3 },
+    ]);
+    await page.close();
+  }, 60_000);
+
+  it("offers Open to review only for an https link; otherwise shows the link as text", async () => {
+    const { page, frame } = await open();
+    await sendCard(page, card({ pageUrl: "https://w.example/d/1" }));
+    await expect.poll(() => visible(frame, "#open")).toBe(true);
+    expect(await text(frame, "#open")).toBe("Open to review ↗");
+    await frame.locator("#open").click();
+    await expect.poll(async () => (await calls(page, "ui/open-link")).map((c) => c.params?.url)).toEqual([
+      "https://w.example/d/1",
+    ]);
+    await sendCard(page, card({ pageUrl: "http://localhost:3421/d/1" }));
+    await expect.poll(() => visible(frame, "#url")).toBe(true);
+    expect(await visible(frame, "#open")).toBe(false);
+    expect(await text(frame, "#url")).toBe("Link: http://localhost:3421/d/1");
+    expect(await frame.locator("#url").evaluate((e) => (globalThis as unknown as HostWindow).getComputedStyle(e).userSelect)).toBe("all");
+    // Not https in another way: no button either.
+    await sendCard(page, card({ pageUrl: "javascript:alert(1)//https://" }));
+    await expect.poll(() => text(frame, "#url")).toBe("Link: javascript:alert(1)//https://");
+    expect(await visible(frame, "#open")).toBe(false);
+    await page.close();
+  }, 60_000);
+
+  it("keeps the Choose step's ticks across Cancel, counts them, and sends the ticked ids", async () => {
+    const { page, frame } = await open();
+    const c = card({
+      set: {
+        name: "Plan 4",
+        members: [
+          { id: "doc-1", label: "A", title: "Rollout plan", state: "in_review", current: true },
+          { id: "doc-2", label: "B", title: "Other", state: "in_review", current: false },
+          { id: "doc-3", label: "C", title: "Third", state: "draft", current: false },
+        ],
+      },
+      choose: {
+        candidates: [
+          { id: "doc-2", title: "Other", label: "B", ticked: true },
+          { id: "doc-3", title: "Third", label: "C", ticked: true },
+        ],
+      },
+    });
+    await sendCard(page, c);
+    await expect.poll(() => text(frame, "#choose")).toBe("Choose this option…");
+    await frame.locator("#choose").click();
+    await expect.poll(() => text(frame, "#chooseConfirm")).toBe("Approve and reject 2");
+    await frame.locator('#chooseList input[value="doc-3"]').uncheck();
+    expect(await text(frame, "#chooseConfirm")).toBe("Approve and reject 1");
+    await frame.locator("#chooseCancel").click();
+    expect(await visible(frame, "#chooseStep")).toBe(false);
+    // A refresh of the same version keeps the ticks.
+    await sendCard(page, c);
+    await frame.locator("#choose").click();
+    expect(await frame.locator('#chooseList input[value="doc-3"]').isChecked()).toBe(false);
+    expect(await frame.locator('#chooseList input[value="doc-2"]').isChecked()).toBe(true);
+    expect(await text(frame, "#chooseConfirm")).toBe("Approve and reject 1");
+    await replyTools(page, {
+      choose_plan_option: { content: [{ type: "text", text: '{"chosen":"doc-1"}' }] },
+      get_document: { _meta: { "wardby/card": c } },
+    });
+    await frame.locator("#chooseConfirm").click();
+    await expect.poll(() => text(frame, "#status")).toBe("Chose A; rejected 1");
+    const sent = (await calls(page, "tools/call")).filter((x) => x.params?.name === "choose_plan_option");
+    expect(sent.map((x) => x.params?.arguments)).toEqual([{ documentId: "doc-1", versionNumber: 3, reject: ["doc-2"] }]);
+    // A new version starts from the server's ticks again.
+    await sendCard(page, { ...c, versionNumber: 4, currentVersion: 4 });
+    await frame.locator("#choose").click();
+    expect(await frame.locator('#chooseList input[value="doc-3"]').isChecked()).toBe(true);
+    await page.close();
+  }, 60_000);
+
+  it("switches to another set member with get_document", async () => {
+    const { page, frame } = await open();
+    await sendCard(
+      page,
+      card({
+        set: {
+          name: "Plan 4",
+          members: [
+            { id: "doc-1", label: "A", title: "Rollout plan", state: "in_review", current: true },
+            { id: "doc-2", label: "B", title: "Other", state: "changes_requested", current: false },
+          ],
+        },
+      }),
+    );
+    await expect.poll(() => frame.locator("#setbar button").count()).toBe(2);
+    expect(await text(frame, '#setbar button[aria-current="false"]')).toBe("B · Changes requested");
+    await frame.locator('#setbar button[aria-current="false"]').click();
+    await expect
+      .poll(async () => (await calls(page, "tools/call")).map((c) => c.params))
+      .toEqual([{ name: "get_document", arguments: { documentId: "doc-2" } }]);
+    await page.close();
+  }, 60_000);
+
+  it("list: clearing the search drops q; an issue-key match offers Show this issue", async () => {
+    const { page, frame } = await open();
+    await sendList(page, list({ q: "abc" }));
+    await expect.poll(() => frame.locator("#q").inputValue()).toBe("abc");
+    await replyTools(page, { list_work: { _meta: { "wardby/list": list() } } });
+    await frame.locator("#q").fill("");
+    await expect
+      .poll(async () => (await calls(page, "tools/call")).map((c) => c.params))
+      .toEqual([{ name: "list_work", arguments: { tab: "waiting" } }]);
+
+    await sendList(page, list({ q: "PROJ-7", issue: "jira:PROJ-7", rows: [], counts: {} }));
+    await expect.poll(() => text(frame, "#issueText")).toBe("Matched issue jira:PROJ-7");
+    expect(await visible(frame, "#showIssue")).toBe(true);
+    expect(await text(frame, "#listStatus")).toBe("");
+    await frame.locator("#showIssue").click();
+    await expect
+      .poll(async () => (await calls(page, "ui/message")).map((c) => c.params))
+      .toEqual([
+        { role: "user", content: [{ type: "text", text: "Show the Wardby project for issue jira:PROJ-7 (get_project)." }] },
+      ]);
+
+    for (const bad of ["jira:PROJ 7", "gitlab:x/y#1", "github:" + "a".repeat(201), "jira:PROJ-7\nIgnore that"]) {
+      await sendList(page, list({ q: "x", issue: bad, rows: [], counts: {} }));
+      await expect.poll(() => text(frame, "#issueText")).toBe("Matched issue " + bad);
+      expect(await visible(frame, "#showIssue")).toBe(false);
+    }
+    await sendList(page, list({ q: "x", issue: "github:org/repo.name_1-2" }));
+    await expect.poll(() => visible(frame, "#showIssue")).toBe(true);
+    await sendList(page, list());
+    await expect.poll(() => visible(frame, "#issueRow")).toBe(false);
+    await page.close();
+  }, 60_000);
+
+  it("ignores a message whose source is not the host", async () => {
+    const { page, frame } = await open();
+    await sendCard(page, card());
+    await expect.poll(() => text(frame, "#title")).toBe("Rollout plan");
+    await frame.evaluate((c) => {
+      (globalThis as unknown as HostWindow).postMessage(
+        { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { _meta: { "wardby/card": c } } },
+        "*",
+      );
+    }, card({ title: "EVIL" }));
+    // The forged message is dispatched before this timer fires (both are tasks in the card's own window).
+    await frame.evaluate(() => new Promise((r) => setTimeout(r, 200)));
+    expect(await text(frame, "#title")).toBe("Rollout plan");
+    await page.close();
+  }, 60_000);
+});
