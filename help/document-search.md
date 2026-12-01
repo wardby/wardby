@@ -12,7 +12,7 @@ appliesTo: ">=0.12.0"
 Use `search_document` (MCP, scope `documents:read`) or a native agent's
 `doc_search` (any `documentTools` access) to find text before you change it:
 a colour such as `#4A1A7A`, a word, a heading or a CSS rule. Both take the same
-arguments and return the same result.
+arguments (except the version's name, below) and return the same result.
 
 ## Arguments
 
@@ -23,7 +23,8 @@ arguments and return the same result.
   `manifest.json`, `brand.md`). A path the design does not have is refused with
   `document_file_not_found`; `paths` on a Markdown document with
   `invalid_arguments`.
-- `versionNumber`: a version to search; default the current one.
+- `versionNumber` (MCP) or `version` (`doc_search`, as `doc_get` names it): a
+  version to search; default the current one.
 - `limit`: matches returned, default 50, at most 200.
 
 A design is searched in every text file, in path order: the boards' HTML

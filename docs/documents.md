@@ -119,7 +119,8 @@ a Markdown document with `invalid_arguments`, as a native agent's `doc_get`
 never a pattern, of 1 to 200 characters: in a document's Markdown, or in every
 text file of a design in path order (boards with their CSS, `manifest.json`,
 `brand.md`), or only `paths`. It is case-insensitive unless `matchCase`, reads
-the current version unless `versionNumber`, and returns `matches` (`path`,
+the current version unless `versionNumber` (`version` for `doc_search`, as
+`doc_get` names it), and returns `matches` (`path`,
 none for a document; `line`; `text`, the exact text as stored, which can be
 pasted into an edit's `find`; `context`, the line around it, up to about 80
 characters each side), `counts` per design file, `total` and `truncated` (over

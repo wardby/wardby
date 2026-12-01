@@ -279,10 +279,14 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* read tools (database)", () => 
       error: "invalid_arguments",
       fields: ["limit"],
     });
-    expect(await call("doc_search", { documentId: design, query: "x", version: 1 })).toMatchObject({
+    // version, as doc_get names it (MCP search_document takes versionNumber, as get_document does).
+    expect(await call("doc_search", { documentId: design, query: "#C1623B", version: 1 })).toMatchObject({
+      total: expected,
+    });
+    expect(await call("doc_search", { documentId: design, query: "x", versionNumber: 1 })).toMatchObject({
       error: "invalid_arguments",
     });
-    expect(await call("doc_search", { documentId: design, query: "x", versionNumber: 9 })).toMatchObject({
+    expect(await call("doc_search", { documentId: design, query: "x", version: 9 })).toMatchObject({
       error: "document_version_not_found",
     });
     // A Markdown document: no path, no counts; paths refused.
