@@ -12,6 +12,7 @@ import { markdownToSafeHtml } from "../../core/documents/markdown-export.js";
 import { versionFrames } from "../../core/documents/boards/frames.js";
 import { MANIFEST_PATH, parseManifest } from "../../core/documents/boards/format.js";
 import { readableOptionSet, readablePlanSet, type PlanSetDocumentView } from "../../core/plans/set-view.js";
+import type { WorkList, WorkRow } from "../../core/work/rows.js";
 import type { McpRequestContext } from "../context.js";
 import { pageLink, viewerOf } from "../tools/document-context.js";
 
@@ -119,4 +120,71 @@ export async function documentCard(
     ? versionFrames(version.id, "overview", parseManifest(content.files[MANIFEST_PATH] ?? "").boards, content.files)
     : [];
   return { ...card, boards: boards.map((b) => ({ name: b.name, width: b.width, html: b.html })) };
+}
+
+/** One work row as the list card shows it: stored text, the issue's key only, and the row's document buttons. */
+export interface WorkCardRow {
+  title: string;
+  /** The row's state summary. */
+  state: string;
+  tone: string;
+  waitingOn: string | null;
+  /** The issue key only (never the tracker's title or url). */
+  issue: string | null;
+  agent: string | null;
+  documents: {
+    id: string;
+    title: string;
+    kind: string;
+    state: string;
+    option: string | null;
+    canApprove: boolean;
+    canChoose: boolean;
+  }[];
+}
+
+/** What list_work returns in its result `_meta["wardby/list"]` for a client that declared MCP Apps. */
+export interface WorkListCard {
+  tab: string;
+  q: string;
+  /** For an issue-key search: the ref to ask for (the text result is `{ issue }`, with no rows). */
+  issue?: string | null;
+  counts: Record<string, number>;
+  rows: WorkCardRow[];
+  quiet: WorkCardRow[];
+}
+
+const workCardRow = (r: WorkRow): WorkCardRow => ({
+  title: r.title,
+  state: r.state.summary,
+  tone: r.state.tone,
+  waitingOn: r.waitingOn,
+  issue: r.issue ? r.issue.key : null,
+  agent: r.agentName,
+  documents: r.documents.map((d) => ({
+    id: d.id,
+    title: d.title,
+    kind: d.kind,
+    state: d.state,
+    option: d.option,
+    canApprove: d.canApprove,
+    canChoose: d.canChoose,
+  })),
+});
+
+/**
+ * The list card's data from the rows the text result carries (the same rows, the same order): no new source, so
+ * no new secret path. Counts drop the null Projects count (list_projects carries it).
+ */
+export function workListCard(input: { tab: string; q: string; result: WorkList }): WorkListCard {
+  const { result } = input;
+  const counts: Record<string, number> = {};
+  for (const [k, v] of Object.entries(result.counts)) if (typeof v === "number") counts[k] = v;
+  return {
+    tab: input.tab,
+    q: input.q,
+    counts,
+    rows: result.rows.map(workCardRow),
+    quiet: (result.quiet ?? []).map(workCardRow),
+  };
 }
