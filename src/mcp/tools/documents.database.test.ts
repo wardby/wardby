@@ -1929,7 +1929,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       await callOwner("submit_for_review", { documentId: id, reviewers: [other.id, owner.id] });
       // In review with nobody reviewed yet: the note says no verdict counted.
       const unreviewed = await callOwner("publish_version", { documentId: id, baseNumber: 2, markdown: "v3" });
-      expect(unreviewed.json.reviewNote).toBe("No verdicts counted on v2: v3 needs review.");
+      expect(unreviewed.json.reviewNote).toBe("Nobody has approved or asked for changes on v2 yet: v3 needs review.");
       await callOther("review_document", { documentId: id, verdict: "approve", versionNumber: 3 });
       const one = await callOwner("publish_version", { documentId: id, baseNumber: 3, markdown: "v4" });
       expect(one.json.reviewNote).toBe("1 approval on v3 no longer counts: v4 needs review again.");
@@ -1945,7 +1945,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(two.text).not.toContain("fake-review-note-91b3");
       // Only stale verdicts (on v4): none counted on v5, and the note says so.
       const none = await callOwner("publish_version", { documentId: id, baseNumber: 5, markdown: "v6" });
-      expect(none.json.reviewNote).toBe("No verdicts counted on v5: v6 needs review.");
+      expect(none.json.reviewNote).toBe("Nobody has approved or asked for changes on v5 yet: v6 needs review.");
     });
 
     it("publish_version's reviewNote says the review router is told when the publish reaches it", async () => {
@@ -1968,7 +1968,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
         await callOwner("submit_for_review", { documentId: id, reviewers: [other.id] });
         // In review, a person's publish records no review action: the router is not told.
         const quiet = await callOwner("publish_version", { documentId: id, baseNumber: 1, markdown: "v2" });
-        expect(quiet.json.reviewNote).toBe("No verdicts counted on v1: v2 needs review.");
+        expect(quiet.json.reviewNote).toBe("Nobody has approved or asked for changes on v1 yet: v2 needs review.");
         await callOther("review_document", { documentId: id, verdict: "request_changes", versionNumber: 2 });
         // Changes requested: the publish is the review action "revised", which goes to the router.
         const revised = await callOwner("publish_version", { documentId: id, baseNumber: 2, markdown: "v3" });

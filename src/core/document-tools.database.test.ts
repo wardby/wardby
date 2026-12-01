@@ -1047,7 +1047,7 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect(JSON.stringify(two)).not.toContain("Rex");
     // Only stale verdicts (on v3): none counted on v4, and the note says so.
     const none = await call("doc_publish_version", { documentId: id, baseNumber: 4, markdown: "v5" });
-    expect(none.reviewNote).toBe("No verdicts counted on v4: v5 needs review.");
+    expect(none.reviewNote).toBe("Nobody has approved or asked for changes on v4 yet: v5 needs review.");
   });
 
   it("doc_publish_version's reviewNote says the review router is told of an agent's publish in review", async () => {
@@ -1068,7 +1068,9 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
       await submitForReview(db, cipher, { documentId: id, viewer: owner(), reviewers: [rev.id] });
       // An agent's publish in review is the review action "updated", which goes to the router.
       const pub = await call("doc_publish_version", { documentId: id, baseNumber: 1, markdown: "v2" });
-      expect(pub.reviewNote).toBe("No verdicts counted on v1: v2 needs review. The review router is told about it.");
+      expect(pub.reviewNote).toBe(
+        "Nobody has approved or asked for changes on v1 yet: v2 needs review. The review router is told about it.",
+      );
       expect(JSON.stringify(pub)).not.toContain(router.name);
     } finally {
       await db.document.updateMany({ where: { routerAgentId: router.id }, data: { routerAgentId: null } });
@@ -1121,7 +1123,8 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
           { edit: 0, path: "boards/home.html", replacements: 3 },
           { edit: 1, path: "boards/home.html", replacements: 1 },
         ],
-        reviewNote: "No verdicts counted on v1: v2 would need review. The review router is told about it.",
+        reviewNote:
+          "Nobody has approved or asked for changes on v1 yet: v2 would need review. The review router is told about it.",
       });
       expect("number" in dry).toBe(false);
       expect(JSON.stringify(dry)).not.toContain(SECRET);

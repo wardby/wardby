@@ -426,7 +426,7 @@ describe("reviewNote", () => {
   it("is always present for a document in review or with changes requested", () => {
     const stale = view("in_review", 15, [approved("a", 14, false)]);
     expect(reviewNote(stale, view("in_review", 16, []), 16, publish)).toBe(
-      "No verdicts counted on v15: v16 needs review.",
+      "Nobody has approved or asked for changes on v15 yet: v16 needs review.",
     );
     expect(reviewNote(view("in_review", 15, [approved("a", 15, true)]), view("in_review", 16, []), 16, publish)).toBe(
       "1 approval on v15 no longer counts: v16 needs review again.",
@@ -447,19 +447,19 @@ describe("reviewNote", () => {
       "r1",
     );
     expect(reviewNote(asked, view("in_review", 16, []), 16, publish)).toBe(
-      "No verdicts counted on v15: v16 needs review. The review router is told about it.",
+      "Nobody has approved or asked for changes on v15 yet: v16 needs review. The review router is told about it.",
     );
     // In review: only an agent run's publish is the review action "updated".
     const inReview = view("in_review", 15, [], "r1");
     expect(reviewNote(inReview, view("in_review", 16, []), 16, publish)).toBe(
-      "No verdicts counted on v15: v16 needs review.",
+      "Nobody has approved or asked for changes on v15 yet: v16 needs review.",
     );
     expect(reviewNote(inReview, view("in_review", 16, []), 16, { byAgentRun: true })).toBe(
-      "No verdicts counted on v15: v16 needs review. The review router is told about it.",
+      "Nobody has approved or asked for changes on v15 yet: v16 needs review. The review router is told about it.",
     );
     // No router: no router sentence.
     expect(reviewNote(view("in_review", 15, []), view("in_review", 16, []), 16, { byAgentRun: true })).toBe(
-      "No verdicts counted on v15: v16 needs review.",
+      "Nobody has approved or asked for changes on v15 yet: v16 needs review.",
     );
   });
 
@@ -470,6 +470,6 @@ describe("reviewNote", () => {
     );
     expect(
       reviewNote(view("in_review", 15, []), view("in_review", 15, []), 16, { byAgentRun: false, dryRun: true }),
-    ).toBe("No verdicts counted on v15: v16 would need review.");
+    ).toBe("Nobody has approved or asked for changes on v15 yet: v16 would need review.");
   });
 });

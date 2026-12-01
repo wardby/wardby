@@ -647,9 +647,9 @@ has changes requested recomputes it, so earlier verdicts stop counting.
 result: for a document in review or with changes requested, the result always
 carries `reviewNote`. When the publish made verdicts stop counting it names
 them, for example "1 approval and 1 change request on v12 no longer count: v13
-needs review again."; when none counted on the version before (nobody had
-reviewed it yet, or every verdict was on an older version) it says "No verdicts
-counted on v12: v13 needs review." When the publish is a review action that
+needs review again."; when nobody approved or asked for changes on the version
+before (nobody had reviewed it yet, or every verdict was on an older version) it says "Nobody has
+approved or asked for changes on v12 yet: v13 needs review." When the publish is a review action that
 goes to the document's review router (a publish onto changes requested, or a
 native agent's publish in review), the note ends "The review router is
 told about it." (the router may still skip the action, for example a repeat or
