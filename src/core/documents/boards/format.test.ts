@@ -118,9 +118,9 @@ describe("board format v1", () => {
     expect(out.warnings.map((w) => w.kind).sort()).toEqual(["sanitized", "size"]);
   });
 
-  it("has the spec's seven rules", () => {
-    expect(BOARD_FORMAT_RULES).toHaveLength(7);
+  it("has the spec's eight rules", () => {
+    expect(BOARD_FORMAT_RULES).toHaveLength(8);
     expect(BOARD_FORMAT_RULES[5]).toContain("on `body`, not `:root`");
-    expect(boardFormatRulesText().split("\n")).toHaveLength(7);
+    expect(boardFormatRulesText().split("\n")).toHaveLength(8);
   });
 });

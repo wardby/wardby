@@ -42,37 +42,61 @@ directory.
 
 ## Tools
 
-| Tool                                                         | Scope             | Purpose                                                                                                           |
-| ------------------------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `create_document`                                            | `documents:write` | Create a document or a design (`kind`); optionally link it to a repository and coding agent                       |
-| `link_document`                                              | `documents:write` | Link a document you own to a repository and coding agent, or change or clear the link                             |
-| `publish_version`                                            | `documents:write` | Publish the next version: `markdown` or, for a design, `files`, and the required `baseNumber` (needs `write`)     |
-| `get_document`                                               | `documents:read`  | Read the current or a numbered version (`versionNumber`)                                                          |
-| `list_document_versions`                                     | `documents:read`  | List versions, newest first: who, how, when, the run and threads it answered                                      |
-| `restore_document_version`                                   | `documents:write` | Publish an earlier version's content as a new version (needs `write`)                                             |
-| `list_documents`                                             | `documents:read`  | Documents you own or were granted (200 newest; `truncated` past that)                                             |
-| `list_comment_threads`, `get_comment_thread`                 | `documents:read`  | Read threads (`open`, `resolved`, `sent`, `mine`, `all`)                                                          |
-| `reply_to_thread`, `resolve_thread`                          | `documents:write` | Reply (needs `comment`), resolve                                                                                  |
-| `create_share_link`, `list_share_links`, `revoke_share_link` | write / read      | Manage share links (owner, or writer: own links)                                                                  |
-| `send_threads_to_agent`                                      | `documents:write` | Start a coding run from threads; also needs `runs:trigger`                                                        |
-| `submit_for_review`                                          | `documents:write` | Submit a document you own for review, or replace its reviewers (`reviewers`, `finalApproverId`, `note`)           |
-| `review_document`                                            | `documents:write` | Give a verdict as a named reviewer (`approve` or `request_changes`, on `versionNumber`)                           |
-| `force_approve_document`                                     | `documents:write` | Owner or final approver approves the current version over missing verdicts (`note` required)                      |
-| `reject_document`                                            | `documents:write` | Reject a document in a set (not a plan's `plan.md`): it leaves the set; owner, final approver, reviewers (`note`) |
-| `choose_plan_option`                                         | `documents:write` | Approve one option of a plan and reject the listed others, in one transaction (`versionNumber`, `reject`)         |
-| `reopen_document`                                            | `documents:write` | Reopen an approved or rejected document for review as a new version, a copy of the current one (`write`)          |
-| `archive_document`                                           | `documents:write` | Archive or unarchive a document you own                                                                           |
-| `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                       |
-| `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run, or starts one (`router`) with your request            |
-| `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                       |
-| `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `q`); see Work index                             |
-| `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                 |
-| `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets                                                       |
-| `attach_issue`                                               | `documents:write` | Put a set or document on a tracked issue                                                                          |
-| `detach_issue`                                               | `documents:write` | Take a set or document off its issue                                                                              |
+| Tool                                                         | Scope             | Purpose                                                                                                                            |
+| ------------------------------------------------------------ | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `create_document`                                            | `documents:write` | Create a document or a design (`kind`); optionally link it to a repository and coding agent                                        |
+| `link_document`                                              | `documents:write` | Link a document you own to a repository and coding agent, or change or clear the link                                              |
+| `publish_version`                                            | `documents:write` | Publish the next version: `markdown` or, for a design, `files` (optionally `merge`), and the required `baseNumber` (needs `write`) |
+| `get_document`                                               | `documents:read`  | Read the current or a numbered version (`versionNumber`)                                                                           |
+| `list_document_versions`                                     | `documents:read`  | List versions, newest first: who, how, when, the run and threads it answered                                                       |
+| `restore_document_version`                                   | `documents:write` | Publish an earlier version's content as a new version (needs `write`)                                                              |
+| `list_documents`                                             | `documents:read`  | Documents you own or were granted (200 newest; `truncated` past that)                                                              |
+| `list_comment_threads`, `get_comment_thread`                 | `documents:read`  | Read threads (`open`, `resolved`, `sent`, `mine`, `all`)                                                                           |
+| `reply_to_thread`, `resolve_thread`                          | `documents:write` | Reply (needs `comment`), resolve                                                                                                   |
+| `create_share_link`, `list_share_links`, `revoke_share_link` | write / read      | Manage share links (owner, or writer: own links)                                                                                   |
+| `send_threads_to_agent`                                      | `documents:write` | Start a coding run from threads; also needs `runs:trigger`                                                                         |
+| `submit_for_review`                                          | `documents:write` | Submit a document you own for review, or replace its reviewers (`reviewers`, `finalApproverId`, `note`)                            |
+| `review_document`                                            | `documents:write` | Give a verdict as a named reviewer (`approve` or `request_changes`, on `versionNumber`)                                            |
+| `force_approve_document`                                     | `documents:write` | Owner or final approver approves the current version over missing verdicts (`note` required)                                       |
+| `reject_document`                                            | `documents:write` | Reject a document in a set (not a plan's `plan.md`): it leaves the set; owner, final approver, reviewers (`note`)                  |
+| `choose_plan_option`                                         | `documents:write` | Approve one option of a plan and reject the listed others, in one transaction (`versionNumber`, `reject`)                          |
+| `reopen_document`                                            | `documents:write` | Reopen an approved or rejected document for review as a new version, a copy of the current one (`write`)                           |
+| `archive_document`                                           | `documents:write` | Archive or unarchive a document you own                                                                                            |
+| `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                                        |
+| `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run, or starts one (`router`) with your request                             |
+| `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                                        |
+| `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `q`); see Work index                                              |
+| `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                                  |
+| `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets                                                                        |
+| `attach_issue`                                               | `documents:write` | Put a set or document on a tracked issue                                                                                           |
+| `detach_issue`                                               | `documents:write` | Take a set or document off its issue                                                                                               |
 
 Text people wrote (titles, Markdown, comment bodies, names) comes back wrapped
 as untrusted content: agents must treat it as data, never as instructions.
+
+## Using documents from Claude
+
+A client that declares the MCP Apps extension (`io.modelcontextprotocol/ui`, mime
+type `text/html;profile=mcp-app`) gets an interactive card from `get_document` and a
+work list card from `list_work`. Other clients get the same results as before. The
+card is the view `ui://wardby/document-card.html`; its data travels in the result's
+`_meta`, and the card shows only what the tools return to that person.
+
+The document card shows the title, kind, review state and version with approval
+progress, then the body (a document) or the boards (a design, each in a sandboxed
+frame). Its buttons follow the document page: Approve and Request changes (after
+your verdict it says "You approved vN" or the like), **Choose this option…** for a
+plan or option set (it approves that option and rejects the others), the set bar
+for switching between the members of a set, and **Ask Claude** with three fixed
+questions (open comments, what changed, what is left to decide); a question names
+only the document id, never its title or any text a person wrote. **Open to review**
+opens the document page only when Wardby's page address is `https`; on a plain `http`
+address (a local server) the host refuses the link, so the address is shown as text.
+
+The work list card has the tabs Waiting for me, Active and Approved, a search box and
+one row per item; selecting a document opens its card. Searching an issue key shows
+the matched issue with a **Show this issue** button that asks Claude for the project.
+See the help article `documents-in-claude`.
 
 ## Links between documents
 
@@ -499,6 +523,15 @@ read (`get_document` returns it). It is refused with
 `document_version_conflict` when a newer version was published since; read
 the document again and redo the change on the new version.
 
+For a design, `files` is normally every file. With `merge: true`, `files` holds
+only the changed files (plus `manifest.json` when boards are added or removed)
+and every other file is kept from `baseNumber`; a board the manifest no longer
+lists is removed. `merge` on a document or without `files` is refused with
+`invalid_arguments`. For a design, `publish_version` and a native agent's
+`doc_publish_version` both return `changedFiles`: `[{ path, change, bytes }]`
+with `change` one of `added`, `changed` or `removed`, as stored against
+`baseNumber`.
+
 **Upgrading.** `publish_version` now requires `baseNumber`. A client that
 calls it without one gets an error naming the field: read the document first
 and pass the version number it returns.
@@ -646,10 +679,10 @@ links, unsupported elements) are listed as warnings on the version.
 
 ### Board format v1
 
-The files an agent or a person supplies must follow seven rules: the
+The files an agent or a person supplies must follow eight rules: the
 `manifest.json` shape and board ids, no JavaScript, all CSS in the file with no
 external resources, responsive layout, `#board:<id>` links between boards, CSS
-variables on `body`, and a size budget per board. The exact rules, a manifest
+variables on `body`, a size budget per board, and how a saved board layers its styles (`<style data-wardby-base>`, then `<style data-wardby-edits>` holding only the editor's differences). The exact rules, a manifest
 example and a copy-ready agent skill are in the help article
 `design-boards-format` ([source](../help/design-boards-format.md); read it with
 `get_help_article`). Send-to-agent puts the same rules in the task, so a coding

@@ -1,0 +1,40 @@
+---
+id: documents-in-claude
+title: Documents in Claude - the card for get_document and list_work
+summary: In a client that supports MCP Apps, get_document shows an interactive card (body or boards, review buttons, option choice, Ask Claude) and list_work shows a work list card (tabs, search, issue keys). Other clients get plain results.
+audience: operator
+tags: [mcp, mcp-app, claude, get_document, list_work, card, publish_version, documents, designs]
+appliesTo: ">=0.12.0"
+---
+
+# Documents in Claude
+
+Wardby's MCP tools `get_document` and `list_work` return an interactive card in clients that declare the MCP Apps extension (`io.modelcontextprotocol/ui`, mime type `text/html;profile=mcp-app`). A client without it gets the same text and structured results as before; nothing needs turning on or off. The card is the view `ui://wardby/document-card.html`, and the card shows only what the tools return to the signed-in person.
+
+## The document card
+
+`get_document` opens a card with:
+
+- the title, kind (document or design), review state and version, with approval progress such as "1 of 2 approved";
+- the body: a Markdown document rendered, or a design's boards, each in a sandboxed frame so a board's HTML cannot reach the rest of the card;
+- **Approve** and **Request changes** when you may review the current version; after a verdict the card says what you chose, for example "You approved v3";
+- **Choose this option…** on a plan or option set: it approves that option and rejects the others (the same as **Approve and reject N** on the document page), and the set bar switches between the members of a set;
+- **Ask Claude** with three fixed questions: summarise the open comment threads, what changed since the previous version, and what still needs deciding. A question names only the document id, never its title or anything a person wrote.
+- **Open to review ↗**, which opens the document page, only when Wardby's page address is `https`. On a plain `http` address (a local server) the host refuses the link, so the address is shown as text to copy.
+
+Review rules are the document page's: see [Review and approve documents](document-review.md) and [Plan documents](plan-documents.md).
+
+## The work list card
+
+`list_work` opens a card with the tabs **Waiting for me**, **Active** and **Approved**, a search box and one row per document, design or set. Selecting a document opens its card. Searching an issue key shows the matched issue with a **Show this issue** button, which asks Claude for that issue's project. The same work is described in `work-index`.
+
+## Publishing designs from Claude
+
+`publish_version` on a design takes every file, or `merge: true` with only the files that changed; both it and a native agent's `doc_publish_version` return `changedFiles` (`path`, `change` of `added`, `changed` or `removed`, and `bytes`). See [Design board format](design-boards-format.md#publishing-only-what-changed).
+
+## Related
+
+- [Documents and designs](documents.md)
+- [Designs](designs.md)
+- [Connect a client to Wardby](mcp.md)
+- [Review and approve documents](document-review.md)

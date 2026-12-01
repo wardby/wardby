@@ -295,6 +295,20 @@ describe("buildHelpCatalog", () => {
     ).toContain("join-runs");
   });
 
+  it.each([
+    ["mcp app", "documents-in-claude"],
+    ["claude card", "documents-in-claude"],
+    ["get_document card", "documents-in-claude"],
+    ["publish merge", "design-boards-format"],
+  ])("finds the MCP Apps card and merge articles for %s", async (query, id) => {
+    const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+    expect(
+      searchHelp(catalog, query)
+        .slice(0, 5)
+        .map((r) => r.page.id),
+    ).toContain(id);
+  });
+
   it.each(["native_run_timeout", "timeoutSec native"])("finds the native run time limit for %s", async (query) => {
     const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
     expect(

@@ -1,9 +1,22 @@
 ---
 id: design-boards-format
 title: Design board format v1 - the rules agents and people follow
-summary: The seven rules a design's manifest and board HTML files must follow, a manifest example, and a copy-ready skill for repositories that want coding agents to follow the format.
+summary: The eight rules a design's manifest and board HTML files must follow, a manifest example, and a copy-ready skill for repositories that want coding agents to follow the format.
 audience: operator
-tags: [designs, boards, board format, manifest, design-boards, skill, board_format_invalid, create_document]
+tags:
+  [
+    designs,
+    boards,
+    board format,
+    publish merge,
+    changedFiles,
+    style layers,
+    manifest,
+    design-boards,
+    skill,
+    board_format_invalid,
+    create_document,
+  ]
 appliesTo: ">=0.10.0"
 ---
 
@@ -20,6 +33,7 @@ A [design](designs.md) is stored as plain files: a `manifest.json`, one HTML fil
 5. Links between boards use `href="#board:<id>"`. Every board shows the same header/navigation; the logo links to the first board. Other links may use `https://` or `#`.
 6. CSS variables on `body`, not `:root`; longhand properties when a value uses `var()` (`background-color`, `border-color`, not `background: var(--x)` or `border: 2px solid var(--x)`).
 7. Under 40 KB per board (512 KB is the hard limit).
+8. A board the editor saved has two style blocks: `<style data-wardby-base>` (the CSS as written) and then `<style data-wardby-edits>` (the editor's changes, which win). To change a style on such a board, change it in the edits block; keep both blocks.
 
 Wardby sends these same rules to a coding agent in every design task, and to a native agent in the `doc_create` and `doc_publish_version` tool descriptions, so an agent needs no extra setup. A repository that also wants agents to follow them outside Wardby tasks can add the skill below.
 
@@ -45,9 +59,17 @@ Scripts, `on*` attributes, `javascript:` links and elements that load other cont
 
 A link from the cart to the payment board is `<a href="#board:payment">Pay</a>`. In Play and in the prototype export it moves between boards.
 
+## Style layers
+
+A board the visual editor has saved holds its CSS in two blocks. `<style data-wardby-base>` is the CSS as written and always renders as written. `<style data-wardby-edits>` follows it and holds only what the editor changed: the rules that differ from the base, the rules needed to keep the cascade the same, and rules the editor made from inline `style=""` attributes. The edits block wins. To change a style on such a board, change it in the edits block and keep both blocks. A board saved earlier with a full copy of the base in the edits block still loads, and is reduced to the differences the next time it is saved.
+
+## Publishing only what changed
+
+`publish_version` normally takes every file of a design. With `merge: true` (a design only), `files` holds just the files you changed, plus `manifest.json` when you add or remove boards, and every other file is kept from `baseNumber`; a board the manifest no longer lists is removed. `merge` on a document, or without `files`, is refused with `invalid_arguments`. A native agent's `doc_publish_version` takes the same `merge` argument. For a design, both tools return `changedFiles`, one entry per file the stored version changed against `baseNumber`: `{ path, change, bytes }`, where `change` is `added`, `changed` or `removed`.
+
 ## Limits
 
-A board is recommended to stay under 40 KB (a larger one gets a warning) and must stay under 512 KB. A design version is at most 2 MiB in all. The MCP request body is at most 1 MiB, so publish a larger design from the repository (`create_document` with `repository`, `path` and `baseRef`) or the editor.
+A board is recommended to stay under 40 KB (a larger one gets a warning) and must stay under 512 KB. A design version is at most 2 MiB in all. The MCP request body is at most 1 MiB, so a design that large cannot be sent whole over MCP: use `publish_version` with `merge: true` to send only the changed files, or publish it from the repository (`create_document` with `repository`, `path` and `baseRef`) or the editor.
 
 ## A skill for repositories
 
@@ -70,10 +92,12 @@ A design is `manifest.json` plus one HTML file per board under `boards/`. Follow
 5. Links between boards use `href="#board:<id>"`. Every board shows the same header/navigation; the logo links to the first board. Other links may use `https://` or `#`.
 6. CSS variables on `body`, not `:root`; longhand properties when a value uses `var()` (`background-color`, `border-color`, not `background: var(--x)` or `border: 2px solid var(--x)`).
 7. Under 40 KB per board (512 KB is the hard limit).
+8. A board the editor saved has two style blocks: `<style data-wardby-base>` (the CSS as written) and then `<style data-wardby-edits>` (the editor's changes, which win). To change a style on such a board, change it in the edits block; keep both blocks.
 ```
 
 ## Related
 
 - [Designs](designs.md)
+- Documents in Claude (help article `documents-in-claude`)
 - [Exporting designs and documents](document-exports.md)
 - [Documents and designs guide](../docs/documents.md)

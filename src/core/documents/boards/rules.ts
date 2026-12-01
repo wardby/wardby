@@ -11,6 +11,7 @@ export const BOARD_FORMAT_RULES: readonly string[] = [
   'Links between boards use `href="#board:<id>"`. Every board shows the same header/navigation; the logo links to the first board. Other links may use `https://` or `#`.',
   "CSS variables on `body`, not `:root`; longhand properties when a value uses `var()` (`background-color`, `border-color`, not `background: var(--x)` or `border: 2px solid var(--x)`).",
   "Under 40 KB per board (512 KB is the hard limit).",
+  "A board the editor saved has two style blocks: `<style data-wardby-base>` (the CSS as written) and then `<style data-wardby-edits>` (the editor's changes, which win). To change a style on such a board, change it in the edits block; keep both blocks.",
 ];
 
 export function boardFormatRulesText(): string {
