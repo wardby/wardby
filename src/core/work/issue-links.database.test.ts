@@ -115,6 +115,18 @@ describe.skipIf(!process.env.DATABASE_URL)("issue links (database)", { timeout: 
   const links = (where: { setId?: string; documentId?: string }) =>
     db.workIssueLink.findMany({ where, orderBy: { createdAt: "asc" } });
 
+  const grantAgentRead = (agentId: string, principalId: string) =>
+    db.resourceGrant.create({
+      data: {
+        resourceType: "agent",
+        resourceId: agentId,
+        granteeKind: "principal",
+        granteePrincipalId: principalId,
+        granteeKey: `principal:${principalId}`,
+        level: "read",
+      },
+    });
+
   const grantWrite = (documentId: string, principalId: string) =>
     db.resourceGrant.create({
       data: {
@@ -288,7 +300,46 @@ describe.skipIf(!process.env.DATABASE_URL)("issue links (database)", { timeout: 
     expect(await issueOfSet(db, sets[11])).toBeNull();
   });
 
+  it("attachIssue: tracked means linked by an agent the person can read; another owner's link is issue_not_tracked", async () => {
+    const setId = await set(null);
+    await doc(setId);
+    const second = await doc(setId);
+    await grantWrite(second, patId);
+    // pat can write the document but cannot read `writer`, the only agent linking the project and repository.
+    await expect(
+      attachIssue(db, undefined, { target: { setId }, provider: "jira", key: key(20), viewer: patId }),
+    ).rejects.toThrow("issue_not_tracked");
+    await expect(
+      attachIssue(db, undefined, { target: { setId }, provider: "github", key: `${repository}#20`, viewer: patId }),
+    ).rejects.toThrow("issue_not_tracked");
+    expect(await db.workItem.count({ where: { provider: "jira", key: key(20) } })).toBe(0);
+    // A read grant on the agent makes its links count for pat.
+    await grantAgentRead(writer, patId);
+    await expect(
+      attachIssue(db, undefined, { target: { setId }, provider: "jira", key: key(20), viewer: patId }),
+    ).resolves.toMatchObject({ workItemId: expect.any(String) });
+    await db.resourceGrant.deleteMany({ where: { resourceType: "agent", granteePrincipalId: patId } });
+    // Acting for a Team that owns no linking agent changes nothing; the owner (acting for themselves) is tracked.
+    await expect(
+      attachIssue(db, undefined, {
+        target: { setId },
+        provider: "jira",
+        key: key(21),
+        viewer: { principalId: patId, actsFor: [patId, outsiderId] },
+      }),
+    ).rejects.toThrow("issue_not_tracked");
+    await expect(
+      attachIssue(db, undefined, {
+        target: { setId },
+        provider: "jira",
+        key: key(21),
+        viewer: { principalId: patId, actsFor: [patId, ownerId] },
+      }),
+    ).resolves.toMatchObject({ workItemId: expect.any(String) });
+  });
+
   it("attachIssue: write on one of the set's documents links with person; no write is refused; an untracked key is refused", async () => {
+    await grantAgentRead(writer, patId);
     const setId = await set(null);
     await doc(setId);
     const second = await doc(setId);

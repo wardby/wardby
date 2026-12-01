@@ -248,7 +248,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     name: "attach_issue",
     permission: "documents:write",
     description:
-      "Puts a set (setId) or a document outside a set (documentId) on an issue the deployment tracks, as the Attach button does. Needs write access to the documents. issue_not_tracked (400) when no agent links the issue's project or repository. " +
+      "Puts a set (setId) or a document outside a set (documentId) on a tracked issue, as the Attach button does. Needs write access to the documents. issue_not_tracked (400) unless an agent you can read (yours, a Team's you are in, or shared with you) links the issue's project or repository. " +
       "A set's issue moves to the new one and passes back along the sets its Inputs name.",
     inputSchema: {
       type: "object",

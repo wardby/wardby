@@ -347,6 +347,21 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       expect(theirs).not.toContain(teamSet);
       expect(theirs).not.toContain(shared);
 
+      // Attaching needs the project linked by an agent the caller can read: not yet for the Team.
+      const refused = await asMate("attach_issue", { setId: teamSet, issue: ref(5) });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("issue_not_tracked");
+      // A read grant on the linking agent to the Team counts for its members.
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "agent",
+          resourceId: writer,
+          granteeKind: "principal",
+          granteePrincipalId: backing.id,
+          granteeKey: `principal:${backing.id}`,
+          level: "read",
+        },
+      });
       // Write through the Team's ownership: attach as the document page would allow, then the project shows it.
       expect((await asMate("attach_issue", { setId: teamSet, issue: ref(5) })).isError).toBe(false);
       const got = await asMate("get_project", { issue: ref(5) });

@@ -176,8 +176,11 @@ while something waits for the viewer.
 4. routed runs, which carry the issue of the work that led to them;
 5. by hand: **Attach to issue** / **Detach**, or `attach_issue` /
    `detach_issue`, with write access to the documents. The issue's Jira
-   project or GitHub repository must be linked to an agent
-   (`issue_not_tracked` otherwise); a GitHub repository counts only when the
+   project or GitHub repository must be linked to an agent the person can
+   read (owned by them or a Team they belong to, or shared with them);
+   `issue_not_tracked` otherwise, also for a project only another owner's
+   agent links, since attaching reads the issue's title with the
+   deployment's tracker credential. A GitHub repository counts only when the
    link is authorized (`authorizedVia` set).
 
 A person's link wins over the automatic ones, and Detach is never undone

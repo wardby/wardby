@@ -19,7 +19,8 @@ import { causeCodeOf } from "../error-code.js";
 import { LIVE_AGENT } from "../live-agent.js";
 import { logger } from "../logger.js";
 import { requestBlockWrite } from "./block-writer.js";
-import { accessViewer, workViewer, type WorkWho } from "./loader.js";
+import { accessViewer, workViewer, type WorkViewer, type WorkWho } from "./loader.js";
+import { grantedIds, ownedByWhere } from "../grants.js";
 
 const log = logger.child({ module: "work-issue-links" });
 
@@ -388,17 +389,27 @@ export async function requireWorkWrite(db: PrismaClient, target: WorkTarget, who
   throw new Error("document_access_denied");
 }
 
+/** Live agents `viewer` can read: owned by anyone they act for, or granted at least read (list_agents' rule). */
+async function readableAgentWhere(db: PrismaClient, viewer: WorkViewer): Promise<Prisma.AgentWhereInput> {
+  const granted = await grantedIds(db, "agent", viewer.actsFor, "read");
+  return { ...LIVE_AGENT, OR: [ownedByWhere(viewer.actsFor), { id: { in: granted } }] };
+}
+
 /**
- * The key as stored, when the deployment tracks it: a Jira key in a project some live agent links (AgentIssueProject),
- * a GitHub issue in a repository some live agent links with an authorized link (AgentRepository). Else
- * issue_not_tracked.
+ * The key as stored, when it is tracked for this viewer: a Jira key in a project that a live agent the viewer can read
+ * links (AgentIssueProject), a GitHub issue in a repository that such an agent links with an authorized link
+ * (AgentRepository). "Can read" is list_agents' rule: owned by anyone the viewer acts for, or granted read to them.
+ * Anything else, including a project only another owner's agent links, is issue_not_tracked: attaching fetches the
+ * issue's title with the deployment's tracker credential, so it must not reach projects the viewer has no agent for,
+ * and the one refusal never tells which projects others track.
  */
-async function trackedKey(db: PrismaClient, provider: string, rawKey: string): Promise<string> {
+async function trackedKey(db: PrismaClient, provider: string, rawKey: string, viewer: WorkViewer): Promise<string> {
+  const agent = await readableAgentWhere(db, viewer);
   if (provider === "jira") {
     const key = rawKey.trim().toUpperCase();
     if (ISSUE_KEY.test(key)) {
       const link = await db.agentIssueProject.findFirst({
-        where: { provider: "jira", projectKey: projectOf(key), agent: LIVE_AGENT },
+        where: { provider: "jira", projectKey: projectOf(key), agent },
         select: { id: true },
       });
       if (link) return key;
@@ -407,7 +418,7 @@ async function trackedKey(db: PrismaClient, provider: string, rawKey: string): P
     const key = rawKey.trim().toLowerCase();
     if (GITHUB_ISSUE_KEY.test(key)) {
       const link = await db.agentRepository.findFirst({
-        where: { provider: "github", repository: projectOf(key), authorizedVia: { not: null }, agent: LIVE_AGENT },
+        where: { provider: "github", repository: projectOf(key), authorizedVia: { not: null }, agent },
         select: { id: true },
       });
       if (link) return key;
@@ -417,8 +428,9 @@ async function trackedKey(db: PrismaClient, provider: string, rawKey: string): P
 }
 
 /**
- * Rule 5: a person attaches the target to an issue the deployment tracks. Needs write on the target's documents
- * (document_access_denied); the key must be tracked (issue_not_tracked). The link is `person`: it moves a set's
+ * Rule 5: a person attaches the target to an issue tracked for them. Needs write on the target's documents
+ * (document_access_denied); the key must be in a project or repository an agent they can read links (trackedKey,
+ * else issue_not_tracked). The link is `person`: it moves a set's
  * live issue and no automatic rule undoes it. A set that is linked walks its Inputs chain (rule 3).
  */
 export async function attachIssue(
@@ -428,7 +440,7 @@ export async function attachIssue(
 ): Promise<{ workItemId: string }> {
   const viewer = workViewer(input.viewer);
   await requireWorkWrite(db, input.target, viewer);
-  const key = await trackedKey(db, input.provider, input.key);
+  const key = await trackedKey(db, input.provider, input.key, viewer);
   const item = await resolveWorkItem(db, trackers, input.provider, key, RESPONSE_PATH_SNAPSHOT_BUDGET);
   const workItemId = await db.$transaction((tx) => upsertWorkItemFor(tx, item, new Date()));
   // The link records the person who attached it.
