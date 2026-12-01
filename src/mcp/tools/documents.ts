@@ -19,6 +19,7 @@ import {
   runExport,
 } from "../../core/documents/exports.js";
 import { BoardFormatError } from "../../core/documents/boards/errors.js";
+import { changedFilesBetween, PublishArgumentsError, resolvePublishFiles } from "../../core/documents/publish-files.js";
 import { readDesignFromRepository } from "../../core/documents/boards/repository.js";
 import { warningText, type VersionWarning } from "../../core/documents/warnings.js";
 import {
@@ -131,6 +132,10 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
     // Our own problem list: fixed text plus board ids, never file content.
     if (error instanceof BoardFormatError) {
       throw new McpError(400, `board_format_invalid: ${error.problems.slice(0, 10).join("; ")}`);
+    }
+    // Arguments that do not fit together: the field names only, never a value.
+    if (error instanceof PublishArgumentsError) {
+      throw new McpError(400, `invalid_arguments: ${error.fields.join(", ")} (check the tool's input schema)`);
     }
     // A stale verdict: say which version is current, so the caller can read it and review that one.
     if (error instanceof ReviewVersionConflictError) {
@@ -387,6 +392,7 @@ const publishArgs = z.object({
   baseNumber: z.number().int().min(1),
   markdown: z.string().optional(),
   files: z.record(z.string().max(300), z.string()).optional(),
+  merge: z.boolean().optional(),
   summary: z.string().max(500).optional(),
 });
 const getArgs = z.object({ documentId: id, versionNumber: z.number().int().min(1).optional() });
@@ -721,7 +727,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "publish_version",
     permission: "documents:write",
     description:
-      "Publishes new Markdown (a document) or a full set of files (a design: every board's whole HTML, unchanged boards included; a board whose body would become empty is refused with board_format_invalid) as the next version of a document you can write; give exactly one of markdown and files, matching its kind. Give baseNumber (required): the version number you read (get_document returns it); it is refused with document_version_conflict when a newer version was published since (read the document again and redo your change on the new version), except on a document being edited live, where the change is merged with what was published since (document_base_unavailable when the base is older than the 50 newest versions). Open comment threads whose anchored text or element is gone become outdated; reanchored counts kept and outdated. The result lists warnings. Refused with document_locked while the document is approved or archived (reopen_document first)." +
+      "Publishes new Markdown (a document) or a design's files as the next version of a document you can write: a design whole (every file, every board's whole HTML, unchanged boards included) or with merge (only the changed files); a board whose body would become empty is refused with board_format_invalid. For a design the result lists changedFiles (path, change: added, changed or removed, bytes): what the stored version changed against baseNumber. Give exactly one of markdown and files, matching its kind; merge on a document or without files is refused with invalid_arguments. Give baseNumber (required): the version number you read (get_document returns it); it is refused with document_version_conflict when a newer version was published since (read the document again and redo your change on the new version), except on a document being edited live, where the change is merged with what was published since (document_base_unavailable when the base is older than the 50 newest versions). Open comment threads whose anchored text or element is gone become outdated; reanchored counts kept and outdated. The result lists warnings. Refused with document_locked while the document is approved or archived (reopen_document first)." +
       " " +
       LINK_NOTE,
     inputSchema: {
@@ -730,7 +736,16 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         documentId: { type: "string" },
         baseNumber: { type: "integer", minimum: 1 },
         markdown: { type: "string" },
-        files: { type: "object", additionalProperties: { type: "string" }, description: "a design's full file set" },
+        files: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          description: "a design's files: all of them, or with merge only the changed ones",
+        },
+        merge: {
+          type: "boolean",
+          description:
+            "A design only: files holds only the changed files (and manifest.json when boards are added or removed); every other file is kept from baseNumber.",
+        },
         summary: { type: "string" },
       },
       required: ["documentId", "baseNumber"],
@@ -738,22 +753,33 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     handler: async (args: unknown, ctx) => {
       const input = publishArgs.parse(args);
       const out = await mapped(async () => {
-        await requireDocumentAccess(ctx.db, input.documentId, viewerOf(ctx), "write");
-        return publishVersion(ctx.db, ctx.providers.secrets, {
+        const viewer = viewerOf(ctx);
+        await requireDocumentAccess(ctx.db, input.documentId, viewer, "write");
+        const files = await resolvePublishFiles(ctx.db, { ...input, viewer });
+        const published = await publishVersion(ctx.db, ctx.providers.secrets, {
           documentId: input.documentId,
           ...(input.markdown !== undefined ? { markdown: input.markdown } : {}),
-          ...(input.files !== undefined ? { files: input.files } : {}),
+          ...(files !== undefined ? { files } : {}),
           via: "mcp",
           createdById: ctx.principal.id,
           summary: input.summary,
           expectedNumber: input.baseNumber,
         });
+        // What was stored against the stored base: a live design's publish is merged with the versions since.
+        const changedFiles = await changedFilesBetween(ctx.db, {
+          documentId: input.documentId,
+          viewer,
+          from: input.baseNumber,
+          to: published.number,
+        });
+        return { ...published, changedFiles };
       });
       return textResult({
         versionId: out.versionId,
         number: out.number,
         reanchored: out.reanchored,
         warnings: out.warnings.map(warningText),
+        ...(out.changedFiles ? { changedFiles: out.changedFiles } : {}),
       });
     },
   });

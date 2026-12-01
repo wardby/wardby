@@ -30,6 +30,7 @@ import { parseStoredDocumentTools, type DocumentToolsSetting } from "./documents
 import { getVersion } from "./documents/versions.js";
 import { liveAgentWhere } from "./live-agent.js";
 import { BoardFormatError } from "./documents/boards/errors.js";
+import { changedFilesBetween, PublishArgumentsError, resolvePublishFiles } from "./documents/publish-files.js";
 import { boardFormatRulesText } from "./documents/boards/rules.js";
 import { LINK_NOTE } from "./documents/link-check.js";
 import { issueRefsOfDocuments } from "./work/issue-refs.js";
@@ -84,6 +85,7 @@ function toolError(name: string, err: unknown): string {
   if (code === "document_tool_failed") log.warn({ tool: name, code }, "document tool failed");
   // The same first ten problems the MCP tools and the web page return, so the agent can fix its files.
   if (err instanceof BoardFormatError) return errorResult(code, { problems: err.problems.slice(0, 10) });
+  if (err instanceof PublishArgumentsError) return errorResult(code, { fields: err.fields });
   return errorResult(code);
 }
 
@@ -188,27 +190,8 @@ function readLimitWarning(files: Record<string, string> | undefined): string[] {
     : [];
 }
 
-/**
- * A merge publish's files: the base version's files with the given ones over them; when manifest.json lists boards,
- * a board file it no longer lists is dropped (a board removed), and brand.md and listed boards are kept.
- */
-export function mergeDesignFiles(
-  base: Record<string, string>,
-  changed: Record<string, string>,
-): Record<string, string> {
-  const merged = { ...base, ...changed };
-  let listed: Set<string> | null = null;
-  try {
-    const manifest = JSON.parse(merged["manifest.json"] ?? "") as { boards?: { file?: unknown }[] };
-    if (Array.isArray(manifest.boards)) {
-      listed = new Set(manifest.boards.map((b) => b.file).filter((f): f is string => typeof f === "string"));
-    }
-  } catch {
-    // An unreadable manifest is the board check's to refuse; nothing is dropped here.
-  }
-  if (!listed) return merged;
-  return Object.fromEntries(Object.entries(merged).filter(([p]) => !p.startsWith("boards/") || listed.has(p)));
-}
+/** Moved to documents/publish-files.ts (shared with the MCP publish_version); kept here for existing importers. */
+export { mergeDesignFiles } from "./documents/publish-files.js";
 
 export const DOCUMENT_READ_TOOL_DEFS: LoadedTool[] = [
   {
@@ -306,7 +289,7 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
   },
   {
     name: "doc_publish_version",
-    description: `Publishes a new version of a document this agent can write, on top of baseNumber (the latest version you read). If the document has a newer version it fails with document_version_conflict (read it again with doc_get and redo the edit), except on a document or design being edited live, where your change is merged with what was published since. An approved or archived document is locked. ${LINK_NOTE} ${DATA_NOTE}\n\n${DESIGN_RULES}`,
+    description: `Publishes a new version of a document this agent can write, on top of baseNumber (the latest version you read). If the document has a newer version it fails with document_version_conflict (read it again with doc_get and redo the edit), except on a document or design being edited live, where your change is merged with what was published since. For a design the result lists changedFiles: each file the stored version added, changed or removed against baseNumber (path, change, bytes). An approved or archived document is locked. ${LINK_NOTE} ${DATA_NOTE}\n\n${DESIGN_RULES}`,
     jsonSchema: {
       type: "object",
       properties: {
@@ -588,13 +571,7 @@ async function handleWrite(
       const a = parse(PublishArgs);
       if (typeof a === "string") return a;
       await requireDocumentAccess(db, a.documentId, viewer, "write");
-      let files = a.files;
-      if (a.merge) {
-        if (!a.files || a.markdown !== undefined) return errorResult("invalid_arguments", { fields: ["merge"] });
-        const base = await getVersion(db, { documentId: a.documentId, viewer, number: a.baseNumber });
-        if (base.content.format === "markdown") return errorResult("invalid_arguments", { fields: ["merge"] });
-        files = mergeDesignFiles(base.content.files, a.files);
-      }
+      const files = await resolvePublishFiles(db, { ...a, viewer });
       const out = await publishVersion(db, cipher, {
         documentId: a.documentId,
         markdown: a.markdown,
@@ -605,11 +582,19 @@ async function handleWrite(
         runId: ctx.runId,
         expectedNumber: a.baseNumber,
       });
+      // What was stored against the stored base: a live design's publish is merged with the versions since.
+      const changedFiles = await changedFilesBetween(db, {
+        documentId: a.documentId,
+        viewer,
+        from: a.baseNumber,
+        to: out.number,
+      });
       return JSON.stringify({
         id: a.documentId,
         number: out.number,
         reanchored: out.reanchored,
         warnings: [...out.warnings, ...readLimitWarning(files)],
+        ...(changedFiles ? { changedFiles } : {}),
       });
     }
     case "doc_reply_to_thread": {

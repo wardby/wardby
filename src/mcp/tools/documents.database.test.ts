@@ -8,11 +8,17 @@ import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as Y from "yjs";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import { Prisma, type Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
 import { requestRenderedExport, runExport, type ExportDeps } from "../../core/documents/exports.js";
+import { parseManifest } from "../../core/documents/boards/format.js";
+import { setLiveManifest } from "../../core/documents/boards/live/design-doc.js";
+import { loadVersionFiles } from "../../core/documents/files.js";
+import { createLiveState, putVersionState } from "../../core/documents/live/store.js";
+import { diffFiles } from "../../core/documents/publish-files.js";
 import type { McpProviders, McpRequestContext } from "../context.js";
 import { buildMcpServer } from "../server.js";
 import { awaitExport, registerDocumentTools } from "./documents.js";
@@ -179,6 +185,114 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       );
       expect((await call("create_document", { title: "N", files: coffeeFiles() })).text).toContain(
         "document_format_mismatch",
+      );
+    });
+
+    const storedFiles = async (documentId: string, number: number) =>
+      loadVersionFiles(
+        db,
+        (await db.documentVersion.findFirstOrThrow({ where: { documentId, number }, select: { id: true } })).id,
+      );
+
+    it("publish_version merge keeps every other file of baseNumber and lists changedFiles", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Merge", files: coffeeFiles() })).json
+        .documentId as string;
+      const menu = coffee("boards/menu.html").replace("</h1>", " Café</h1>");
+      const pub = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        files: { "boards/menu.html": menu },
+        merge: true,
+      });
+      expect(pub.isError).toBe(false);
+      expect(pub.json).toMatchObject({ number: 2 });
+      const [v1, v2] = [await storedFiles(docId, 1), await storedFiles(docId, 2)];
+      expect(Object.keys(v2).sort()).toEqual(Object.keys(v1).sort());
+      for (const p of Object.keys(v1)) if (p !== "boards/menu.html") expect(v2[p]).toBe(v1[p]);
+      expect(pub.json.changedFiles).toEqual([
+        { path: "boards/menu.html", change: "changed", bytes: Buffer.byteLength(v2["boards/menu.html"], "utf8") },
+      ]);
+
+      // A manifest without a board drops the board.
+      const manifest = JSON.parse(coffee("manifest.json")) as { boards: { id: string }[] };
+      manifest.boards = manifest.boards.filter((b) => b.id !== "visit");
+      const dropped = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        files: { "manifest.json": JSON.stringify(manifest) },
+        merge: true,
+      });
+      expect(dropped.isError).toBe(false);
+      expect(Object.keys(await storedFiles(docId, 3))).not.toContain("boards/visit.html");
+      expect(dropped.json.changedFiles).toEqual(
+        expect.arrayContaining([{ path: "boards/visit.html", change: "removed", bytes: 0 }]),
+      );
+
+      // A whole publish lists changedFiles too.
+      const whole = await call("publish_version", { documentId: docId, baseNumber: 3, files: coffeeFiles() });
+      expect(whole.json.changedFiles).toEqual(
+        expect.arrayContaining([
+          { path: "boards/visit.html", change: "added", bytes: expect.any(Number) },
+          { path: "boards/menu.html", change: "changed", bytes: expect.any(Number) },
+        ]),
+      );
+
+      // merge needs files, and a design.
+      const noFiles = await call("publish_version", { documentId: docId, baseNumber: 4, merge: true });
+      expect(noFiles.isError).toBe(true);
+      expect(noFiles.text).toContain("invalid_arguments: merge");
+      const plainId = (await call("create_document", { title: "Plain", markdown: "v1" })).json.documentId as string;
+      const onDoc = await call("publish_version", {
+        documentId: plainId,
+        baseNumber: 1,
+        files: { "boards/menu.html": menu },
+        merge: true,
+      });
+      expect(onDoc.isError).toBe(true);
+      expect(onDoc.text).toContain("invalid_arguments: merge");
+      expect(await db.documentVersion.count({ where: { documentId: plainId } })).toBe(1);
+      // A document's publish has no changedFiles at all.
+      const plain = await call("publish_version", { documentId: plainId, baseNumber: 1, markdown: "v2" });
+      expect(plain.json.number).toBe(2);
+      expect("changedFiles" in plain.json).toBe(false);
+    });
+
+    it("publish_version on a live design lists changedFiles between the stored base and what was stored", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Live", files: coffeeFiles() })).json
+        .documentId as string;
+      // A live state with the board list and no board built: every file merges three-way by whole file.
+      const v1 = await storedFiles(docId, 1);
+      const ydoc = new Y.Doc();
+      setLiveManifest(ydoc, parseManifest(v1["manifest.json"]));
+      const state = Y.encodeStateAsUpdate(ydoc);
+      await createLiveState(db, { documentId: docId, epoch: randomUUID(), state, versionNumber: 1 });
+      // Someone else publishes v2 (a changed about board) while the caller works from v1.
+      const about = coffee("boards/about.html").replace("</h1>", " Us</h1>");
+      const v2 = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        files: { "boards/about.html": about },
+        merge: true,
+      });
+      expect(v2.json.number).toBe(2);
+      await putVersionState(db, { documentId: docId, versionNumber: 2, state });
+      // The caller changes the menu on top of v1: the stored v3 has both changes.
+      const menu = coffee("boards/menu.html").replace("</h1>", " Café</h1>");
+      const pub = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        files: { "boards/menu.html": menu },
+        merge: true,
+      });
+      expect(pub.isError).toBe(false);
+      expect(pub.json.number).toBe(3);
+      const v3 = await storedFiles(docId, 3);
+      expect(v3["boards/about.html"]).toContain(" Us</h1>");
+      expect(pub.json.changedFiles).toEqual(diffFiles(v1, v3));
+      expect(pub.json.changedFiles.map((f: { path: string }) => f.path)).toEqual(
+        expect.arrayContaining(["boards/about.html", "boards/menu.html"]),
       );
     });
 

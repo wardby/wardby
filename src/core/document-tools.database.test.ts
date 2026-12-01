@@ -35,8 +35,8 @@ import {
   MAX_AGENT_DESIGN_READ_CHARS,
   documentToolDefsFor,
   handleDocumentTool,
-  mergeDesignFiles,
 } from "./document-tools.js";
+import { loadVersionFiles } from "./documents/files.js";
 
 const read = (p: string) => readFileSync(new URL(`./documents/boards/fixtures/coffee/${p}`, import.meta.url), "utf8");
 const coffee = (): Record<string, string> => ({
@@ -657,18 +657,70 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect(homeOnly.files["boards/home.html"]).toContain("Fresh");
   });
 
-  it("mergeDesignFiles keeps the base, overlays the changes and drops a board the manifest no longer lists", () => {
-    const base = {
-      "manifest.json": JSON.stringify({ boards: [{ file: "boards/a.html" }, { file: "boards/b.html" }] }),
-      "boards/a.html": "A",
-      "boards/b.html": "B",
-      "brand.md": "x",
-    };
-    expect(mergeDesignFiles(base, { "boards/a.html": "A2" })).toEqual({ ...base, "boards/a.html": "A2" });
-    const dropped = mergeDesignFiles(base, {
-      "manifest.json": JSON.stringify({ boards: [{ file: "boards/a.html" }] }),
+  it("doc_publish_version lists changedFiles for a design (merge and whole); refuses merge on a document or without files", async () => {
+    const made = await call("doc_create", { kind: "design", title: "Coffee", files: coffee() }, "run-changed");
+    const stored = async (number: number) =>
+      loadVersionFiles(
+        db,
+        (await db.documentVersion.findFirstOrThrow({ where: { documentId: made.id, number }, select: { id: true } }))
+          .id,
+      );
+    const menu = coffee()["boards/menu.html"].replace("</h1>", " Café</h1>");
+    const merged = await call("doc_publish_version", {
+      documentId: made.id,
+      baseNumber: 1,
+      files: { "boards/menu.html": menu },
+      merge: true,
     });
-    expect(Object.keys(dropped).sort()).toEqual(["boards/a.html", "brand.md", "manifest.json"]);
+    expect(merged).toMatchObject({ number: 2 });
+    const v2 = await stored(2);
+    expect(merged.changedFiles).toEqual([
+      { path: "boards/menu.html", change: "changed", bytes: Buffer.byteLength(v2["boards/menu.html"], "utf8") },
+    ]);
+    expect(Object.keys(v2).sort()).toEqual(Object.keys(await stored(1)).sort());
+
+    // Whole: every file sent; the menu goes back and the about board changes.
+    const whole = coffee();
+    whole["boards/about.html"] = whole["boards/about.html"].replace("</h1>", " Us</h1>");
+    const pub = await call("doc_publish_version", { documentId: made.id, baseNumber: 2, files: whole });
+    expect(pub).toMatchObject({ number: 3 });
+    expect(pub.changedFiles.map((f: { path: string; change: string }) => [f.path, f.change])).toEqual([
+      ["boards/about.html", "changed"],
+      ["boards/menu.html", "changed"],
+    ]);
+
+    // A manifest without a board removes it.
+    const manifest = JSON.parse(coffee()["manifest.json"]) as { boards: { id: string }[] };
+    manifest.boards = manifest.boards.filter((b) => b.id !== "visit");
+    const dropped = await call("doc_publish_version", {
+      documentId: made.id,
+      baseNumber: 3,
+      files: { "manifest.json": JSON.stringify(manifest) },
+      merge: true,
+    });
+    expect(dropped.changedFiles).toEqual(
+      expect.arrayContaining([{ path: "boards/visit.html", change: "removed", bytes: 0 }]),
+    );
+    expect(Object.keys(await stored(4))).not.toContain("boards/visit.html");
+
+    // merge needs files, and a design.
+    expect(await call("doc_publish_version", { documentId: made.id, baseNumber: 4, merge: true })).toMatchObject({
+      error: "invalid_arguments",
+      fields: ["merge"],
+    });
+    const doc = await call("doc_create", { title: "Plain", markdown: "# Plain" }, "run-changed");
+    expect(
+      await call("doc_publish_version", {
+        documentId: doc.id,
+        baseNumber: 1,
+        files: { "boards/menu.html": menu },
+        merge: true,
+      }),
+    ).toMatchObject({ error: "invalid_arguments", fields: ["merge"] });
+    // A document's publish has no changedFiles at all.
+    const plain = await call("doc_publish_version", { documentId: doc.id, baseNumber: 1, markdown: "# Plain 2" });
+    expect(plain).toMatchObject({ number: 2 });
+    expect("changedFiles" in plain).toBe(false);
   });
 
   it("limits new documents per run, including a resumed attempt of the same run", async () => {
