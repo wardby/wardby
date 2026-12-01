@@ -837,6 +837,47 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     ).toMatchObject({ error: "edit_not_found", edit: 0, path: "the document" });
   });
 
+  it("doc_publish_version merge keeps a new board in files that a manifest edit adds, and a dry run agrees", async () => {
+    const made = await call("doc_create", { kind: "design", title: "Add", files: coffee() }, "run-add");
+    const refer = read("boards/visit.html").replace("Visit</title>", "Refer</title>");
+    // The end of the boards list as stored (manifests are stored pretty-printed).
+    const end = '"width": 1280\n    }\n  ]';
+    const entry =
+      '"width": 1280\n    },\n    { "id": "refer", "name": "Refer", "file": "boards/refer.html", "width": 1280 }\n  ]';
+    const args = {
+      documentId: made.id,
+      baseNumber: 1,
+      merge: true,
+      files: { "boards/refer.html": refer },
+      edits: [{ path: "manifest.json", find: end, replace: entry }],
+    };
+    const dry = await call("doc_publish_version", { ...args, dryRun: true });
+    expect(dry.error).toBeUndefined();
+    expect(dry.changedFiles).toEqual(
+      expect.arrayContaining([{ path: "boards/refer.html", change: "added", bytes: expect.any(Number) }]),
+    );
+    const pub = await call("doc_publish_version", args);
+    expect(pub).toMatchObject({ number: 2 });
+    const stored = async (number: number) =>
+      loadVersionFiles(
+        db,
+        (await db.documentVersion.findFirstOrThrow({ where: { documentId: made.id, number }, select: { id: true } }))
+          .id,
+      );
+    const v2 = await stored(2);
+    expect(Object.keys(v2)).toContain("boards/refer.html");
+    // Unlisting a board by a manifest edit still removes it.
+    const m = v2["manifest.json"];
+    const from = m.lastIndexOf(",", m.indexOf('"id": "refer"'));
+    const unlist = await call("doc_publish_version", {
+      documentId: made.id,
+      baseNumber: 2,
+      edits: [{ path: "manifest.json", find: m.slice(from, m.indexOf("}", from) + 1), replace: "" }],
+    });
+    expect(unlist).toMatchObject({ number: 3 });
+    expect(Object.keys(await stored(3))).not.toContain("boards/refer.html");
+  });
+
   it("doc_publish_version edits return editSummary: index, path and count, never the find or replace text", async () => {
     const made = await call("doc_create", { kind: "design", title: "Sum", files: coffee() }, "run-sum");
     const pub = await call("doc_publish_version", {

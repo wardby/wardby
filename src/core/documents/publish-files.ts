@@ -162,8 +162,8 @@ function sameFiles(a: Record<string, string>, b: Record<string, string>): boolea
 
 /**
  * What a publish with edits stores, from the base version's content: a Markdown document's edited text, or a
- * design's files (base, then `files` when merge, then the edits; a board the edited manifest no longer lists is
- * dropped, as with merge). Throws PublishArgumentsError(["edits"]) for edits with markdown, with files without
+ * design's files (base, then `files` when merge, then the edits; a board the final, edited manifest does not list is
+ * dropped once, after the edits, as with merge, so an edit can add a board given in `files` to the manifest). Throws PublishArgumentsError(["edits"]) for edits with markdown, with files without
  * merge, a path on a Markdown document or a design edit without one; PublishArgumentsError(["merge"]) for files or
  * merge on a Markdown document; PublishEditError for an edit that does not apply. editSummary has one entry per
  * edit, in order. An all: true edit that matches nothing is skipped (replacements 0) with a warning naming its index
@@ -205,7 +205,9 @@ export function applyPublishEdits(
     return { markdown, editSummary, warnings };
   }
   if (input.edits.some((e) => e.path === undefined)) throw new PublishArgumentsError(["edits"]);
-  const files = input.files ? mergeDesignFiles(base.files, input.files) : { ...base.files };
+  // The files over the base without dropping any board yet: an edit may add a new board to the manifest. Boards the
+  // final manifest does not list are dropped once, after the edits.
+  const files: Record<string, string> = { ...base.files, ...(input.files ?? {}) };
   input.edits.forEach((edit, i) => {
     const path = edit.path!;
     if (!Object.hasOwn(files, path)) throw new PublishEditError("edit_not_found", i, path);

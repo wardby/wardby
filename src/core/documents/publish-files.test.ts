@@ -266,6 +266,35 @@ describe("applyPublishEdits", () => {
     });
     expect(Object.keys(out.files ?? {}).sort()).toEqual(["boards/a.html", "brand.md", "manifest.json"]);
   });
+
+  it("keeps a new board given in files when an edit adds it to the manifest (files merged, edits, then unlisted boards dropped)", () => {
+    const out = applyPublishEdits(design, {
+      files: { "boards/c.html": "<p>C</p>" },
+      merge: true,
+      edits: [
+        {
+          path: "manifest.json",
+          find: '{"file":"boards/b.html"}]',
+          replace: '{"file":"boards/b.html"},{"file":"boards/c.html"}]',
+        },
+      ],
+    });
+    expect(out.files?.["boards/c.html"]).toBe("<p>C</p>");
+    expect(Object.keys(out.files ?? {}).sort()).toEqual([
+      "boards/a.html",
+      "boards/b.html",
+      "boards/c.html",
+      "brand.md",
+      "manifest.json",
+    ]);
+    // Unlisting a board by a manifest edit still removes it, with merged files too.
+    const unlisted = applyPublishEdits(design, {
+      files: { "boards/a.html": "<p>A2</p>" },
+      merge: true,
+      edits: [{ path: "manifest.json", find: ',{"file":"boards/b.html"}', replace: "" }],
+    });
+    expect(Object.keys(unlisted.files ?? {}).sort()).toEqual(["boards/a.html", "brand.md", "manifest.json"]);
+  });
 });
 
 describe("staleVerdictNote", () => {

@@ -563,7 +563,9 @@ refused: its `editSummary` entry has `replacements: 0` and `warnings` lists
 nothing else changes, the publish is refused with `invalid_arguments: edits`
 (nothing to publish). On a design, `edits` alone keep every other file of
 `baseNumber`, and editing `manifest.json` to unlist a board removes that board's
-file, as with `merge`; with `files` they need `merge: true` (the files apply first).
+file, as with `merge`; with `files` they need `merge: true` (the files apply first,
+then the edits, and a board is removed only when the final manifest does not
+list it, so an edit can add a board sent in `files` to the manifest).
 `edits` with `markdown`, or with `files` without `merge`, are refused with
 `invalid_arguments`. The result goes through the same checks, sanitising and
 secret redaction as any publish, and lists `editSummary`: one

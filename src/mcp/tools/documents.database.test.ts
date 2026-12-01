@@ -385,6 +385,53 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(docMissing.text).toContain("Nothing was stored.");
     });
 
+    it("publish_version merge keeps a new board in files that a manifest edit adds, and a dry run agrees", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Add", files: coffeeFiles() })).json
+        .documentId as string;
+      const refer = coffee("boards/visit.html").replace("Visit</title>", "Refer</title>");
+      // The end of the boards list as stored (manifests are stored pretty-printed).
+      const end = '"width": 1280\n    }\n  ]';
+      const args = {
+        documentId: docId,
+        baseNumber: 1,
+        merge: true,
+        files: { "boards/refer.html": refer },
+        edits: [
+          {
+            path: "manifest.json",
+            find: end,
+            replace:
+              '"width": 1280\n    },\n    { "id": "refer", "name": "Refer", "file": "boards/refer.html", "width": 1280 }\n  ]',
+          },
+        ],
+      };
+      const dry = await call("publish_version", { ...args, dryRun: true });
+      expect(dry.isError).toBe(false);
+      expect(dry.json.changedFiles).toEqual(
+        expect.arrayContaining([{ path: "boards/refer.html", change: "added", bytes: expect.any(Number) }]),
+      );
+      const pub = await call("publish_version", args);
+      expect(pub.isError).toBe(false);
+      const v2 = await storedFiles(docId, 2);
+      expect(Object.keys(v2)).toContain("boards/refer.html");
+      expect(parseManifest(v2["manifest.json"]).boards.map((b) => b.file)).toContain("boards/refer.html");
+      // Unlisting a board by a manifest edit still removes it.
+      const m = v2["manifest.json"];
+      const from = m.lastIndexOf(",", m.indexOf('"id": "refer"'));
+      const entry = m.slice(from, m.indexOf("}", from) + 1);
+      const unlist = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ path: "manifest.json", find: entry, replace: "" }],
+      });
+      expect(unlist.isError).toBe(false);
+      expect(Object.keys(await storedFiles(docId, 3))).not.toContain("boards/refer.html");
+      expect(unlist.json.changedFiles).toEqual(
+        expect.arrayContaining([{ path: "boards/refer.html", change: "removed", bytes: 0 }]),
+      );
+    });
+
     it("publish_version edits return editSummary: index, path and count, never the find or replace text", async () => {
       const call = await connect(owner);
       const docId = (await call("create_document", { kind: "design", title: "Sum", files: coffeeFiles() })).json
