@@ -244,6 +244,55 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* read tools (database)", () => 
     expect(await call("doc_get", { documentId: big })).toMatchObject({ error: "document_too_large_for_agent" });
   });
 
+  it("doc_get returns a Markdown document's outline, and one section by its heading", async () => {
+    const markdown = "# Plan\n\nintro\n\n## Goals\n\n- one\n\n## Risks\n\nrisk\n\n## goals\n\nagain\n";
+    const id = (await createDocument(db, cipher, { ownerId: o.id, title: "Outlined", markdown, agentId: A })).id;
+    const outline = [
+      { level: 1, heading: "Plan", line: 1, endLine: 15 },
+      { level: 2, heading: "Goals", line: 5, endLine: 8 },
+      { level: 2, heading: "Risks", line: 9, endLine: 12 },
+      { level: 2, heading: "goals", line: 13, endLine: 15 },
+    ];
+    const got = await call("doc_get", { documentId: id });
+    expect(got).toMatchObject({ markdown, outline });
+    for (const section of ["RISKS", "  ## Risks "]) {
+      const one = await call("doc_get", { documentId: id, section });
+      expect(one).toMatchObject({ markdown: "## Risks\n\nrisk\n", section: { line: 9, endLine: 12 }, outline });
+    }
+    const missing = await call("doc_get", { documentId: id, section: "Budget" });
+    expect(missing.error).toBe("document_section_not_found");
+    expect(JSON.stringify(missing)).not.toContain("Budget");
+    expect(await call("doc_get", { documentId: id, section: "goals" })).toMatchObject({
+      error: "document_section_ambiguous",
+      lines: [5, 13],
+    });
+    expect(await call("doc_get", { documentId: design, section: "Menu" })).toMatchObject({
+      error: "invalid_arguments",
+      fields: ["section"],
+    });
+    // Too large to read whole: the refusal carries the outline, and one section fits.
+    const big = (
+      await createDocument(db, cipher, {
+        ownerId: o.id,
+        title: "Big",
+        markdown: `# Long\n\n${"x".repeat(MAX_SEND_MARKDOWN_CHARS)}\n\n# Short\n\nsmall\n`,
+        agentId: A,
+      })
+    ).id;
+    const refused = await call("doc_get", { documentId: big });
+    expect(refused).toMatchObject({
+      error: "document_too_large_for_agent",
+      outline: [
+        { level: 1, heading: "Long", line: 1, endLine: 4 },
+        { level: 1, heading: "Short", line: 5, endLine: 7 },
+      ],
+    });
+    expect(await call("doc_get", { documentId: big, section: "short" })).toMatchObject({
+      markdown: "# Short\n\nsmall",
+      section: { line: 5, endLine: 7 },
+    });
+  });
+
   it("doc_get on a design returns its files", async () => {
     const got = await call("doc_get", { documentId: design });
     expect(got.kind).toBe("design");

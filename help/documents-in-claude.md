@@ -11,6 +11,8 @@ tags:
     get_document,
     omitContent,
     paths,
+    outline,
+    section,
     list_work,
     card,
     publish_version,
@@ -37,7 +39,7 @@ Wardby's MCP tools `get_document` and `list_work` return an interactive card in 
 - **Ask Claude** with three fixed questions: summarise the open comment threads, what changed since the previous version, and what still needs deciding. A question names only the document id, never its title or anything a person wrote.
 - **Open to review ↗**, which opens the document page, only when Wardby's page address is `https`. On a plain `http` address (a local server) the host refuses the link, so the address is shown as text to copy.
 
-To show the card without the text reaching the model, call `get_document` with `omitContent: true`. The result leaves out `documentText` (a design keeps `kind`, `files` with path and bytes, and `warnings`) and keeps everything else: the version number, links, review state, reviewers and events, and `planSet`. The card is unchanged and still shows the body or the boards. It also suits checking a document's state without reading it. To read only some files of a large design, pass `paths` (up to 50, such as `["boards/home.html"]`): `documentText` holds just those files and `files` still lists all of them.
+To show the card without the text reaching the model, call `get_document` with `omitContent: true`. The result leaves out `documentText` (a design keeps `kind`, `files` with path and bytes, and `warnings`) and keeps everything else: the version number, links, review state, reviewers and events, and `planSet`. The card is unchanged and still shows the body or the boards. It also suits checking a document's state without reading it. For a Markdown document the result keeps `outlineText`, the headings with their line ranges (wrapped as untrusted tool output), and `section` (a heading's text) reads just that section; see [Read a document's outline or one section](document-outline.md). To read only some files of a large design, pass `paths` (up to 50, such as `["boards/home.html"]`): `documentText` holds just those files and `files` still lists all of them.
 
 Review rules are the document page's: see [Review and approve documents](document-review.md) and [Plan documents](plan-documents.md).
 
@@ -58,3 +60,4 @@ To see a change before it is published, add `dryRun: true`: nothing is published
 - [Connect a client to Wardby](mcp.md)
 - [Review and approve documents](document-review.md)
 - [See what a publish changes](publish-diff.md)
+- [Read a document's outline or one section](document-outline.md)

@@ -2047,6 +2047,61 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     }
   });
 
+  it("get_document returns a Markdown document's outline as untrusted text, and one section by its heading", async () => {
+    const call = await connect(owner);
+    const markdown = "# Plan\n\nintro\n\n## Goals\n\n- one\n\n## Risks\n\nrisk\n\n## goals\n\nagain\n";
+    const docId = (await call("create_document", { title: "Outlined", markdown })).json.documentId as string;
+    const unwrap = (text: string) =>
+      JSON.parse(text.replace(/^<untrusted_tool_output>\n/, "").replace(/\n<\/untrusted_tool_output>$/, ""));
+    const outline = [
+      { level: 1, heading: "Plan", line: 1, endLine: 15 },
+      { level: 2, heading: "Goals", line: 5, endLine: 8 },
+      { level: 2, heading: "Risks", line: 9, endLine: 12 },
+      { level: 2, heading: "goals", line: 13, endLine: 15 },
+    ];
+    const got = await call("get_document", { documentId: docId });
+    expect(got.json.outlineText).toMatch(/^<untrusted_tool_output>\n/);
+    expect(unwrap(got.json.outlineText)).toEqual(outline);
+    expect(got.json).not.toHaveProperty("outline");
+    // omitContent keeps the outline: the cheap "what's in here" call.
+    const cheap = await call("get_document", { documentId: docId, omitContent: true });
+    expect(cheap.json).not.toHaveProperty("documentText");
+    expect(unwrap(cheap.json.outlineText)).toEqual(outline);
+    for (const section of ["RISKS", "  ## Risks "]) {
+      const one = await call("get_document", { documentId: docId, section });
+      expect(one.isError, one.text).toBe(false);
+      expect(one.json.documentText).toBe(
+        "<untrusted_tool_output>\nTitle: Outlined\n\n## Risks\n\nrisk\n\n</untrusted_tool_output>",
+      );
+      expect(one.json.section).toEqual({ line: 9, endLine: 12 });
+      expect(unwrap(one.json.outlineText)).toEqual(outline);
+    }
+    const missing = await call("get_document", { documentId: docId, section: "Budget" });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toMatch(/^document_section_not_found: /);
+    expect(missing.text).not.toContain("Budget");
+    const twice = await call("get_document", { documentId: docId, section: "goals" });
+    expect(twice.isError).toBe(true);
+    expect(twice.text).toMatch(/^document_section_ambiguous: .*lines 5, 13/);
+    const design = (
+      await call("create_document", {
+        kind: "design",
+        title: "D",
+        files: Object.fromEntries(
+          ["manifest.json", "brand.md", ...["home", "menu", "about", "visit"].map((b) => `boards/${b}.html`)].map(
+            (p) => [
+              p,
+              readFileSync(new URL(`../../core/documents/boards/fixtures/coffee/${p}`, import.meta.url), "utf8"),
+            ],
+          ),
+        ),
+      })
+    ).json.documentId as string;
+    const onDesign = await call("get_document", { documentId: design, section: "Home" });
+    expect(onDesign.isError).toBe(true);
+    expect(onDesign.text).toMatch(/^invalid_arguments: section/);
+  });
+
   it("send_threads_to_agent needs runs:trigger and a linked coding agent, then starts a comment run", async () => {
     const call = await connect(owner);
     const { createThread } = await import("../../core/documents/comments.js");

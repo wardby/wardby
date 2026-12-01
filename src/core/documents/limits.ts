@@ -17,3 +17,6 @@ export const MAX_REVIEW_EVENTS = 20;
 /** Files one design read may name (native doc_get and MCP get_document `paths`), each a path up to 300 characters. */
 export const MAX_READ_PATHS = 50;
 export const MAX_FILE_PATH_CHARS = 300;
+
+/** The longest section argument get_document and doc_get take: a heading's text. */
+export const MAX_SECTION_CHARS = 500;

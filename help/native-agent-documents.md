@@ -72,7 +72,7 @@ it, and detach the old one.
 | Tool                    | Needs   | What it does                                                                                                                                                                                                                                              |
 | ----------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `doc_list`              | read    | The documents and designs the agent can reach (for a router, also those the agents it started made), with access, review state, latest version, set, option label and the `issues` they are on (`limit` 1-100; `set`, a set's name or id, keeps one set). |
-| `doc_get`               | read    | One document or design: content (Markdown, or files by path; `paths` for a few files of a design), review state, reviewers' verdicts and notes.                                                                                                           |
+| `doc_get`               | read    | One document or design: content (Markdown, or files by path; `paths` for a few files of a design), a document's `outline` (headings with line ranges; `section` reads one section), review state, reviewers' verdicts and notes.                          |
 | `doc_search`            | read    | Finds plain text in a document or in every file of a design (CSS too); each match's path, line, exact text (ready for an edit's `find`) and context. See the help article `document-search`.                                                              |
 | `doc_list_threads`      | read    | A document's comment threads (`open`, `resolved` or `all`).                                                                                                                                                                                               |
 | `doc_get_thread`        | read    | One thread with all its comments.                                                                                                                                                                                                                         |
@@ -172,8 +172,10 @@ id or email.
   in one call. Over that it refuses with
   [`document_too_large_for_agent`](errors/document-too-large-for-agent.md); for a
   design the error lists every file and its size, and `doc_get` `paths`
-  (`["manifest.json", "boards/flow-3.html"]`) reads a few files at a time. A
-  document that large is split into smaller documents.
+  (`["manifest.json", "boards/flow-3.html"]`) reads a few files at a time. For
+  a document the error includes its `outline`, and `doc_get` `section` (a
+  heading's text) reads one section at a time; see the help article
+  `document-outline`.
 - `doc_create` and `doc_publish_version` warn when a design is over 200,000
   characters, so the writer knows readers will need `paths`.
 - `doc_publish_version` `merge: true` (designs) takes only the files that

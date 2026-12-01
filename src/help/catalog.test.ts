@@ -402,6 +402,20 @@ describe("buildHelpCatalog", () => {
       ).toContain("publish-diff");
     },
   );
+  it("finds the outline article and the section error articles", async () => {
+    const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+    for (const code of ["document_section_not_found", "document_section_ambiguous"]) {
+      expect(searchHelp(catalog, code)[0]?.page.id, code).toBe(`errors/${code.replaceAll("_", "-")}`);
+    }
+    for (const query of ["outline", "read one section", "document outline", "get_document section"]) {
+      expect(
+        searchHelp(catalog, query)
+          .slice(0, 3)
+          .map((r) => r.page.id),
+        query,
+      ).toContain("document-outline");
+    }
+  });
   it("finds publish patch mode (edits) and its error articles", async () => {
     const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
     for (const code of ["edit_not_found", "edit_ambiguous"]) {
