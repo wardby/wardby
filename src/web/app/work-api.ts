@@ -1,0 +1,323 @@
+/**
+ * The work index page's client for /web/api/work (spec §2). Every request is same-origin with the session cookie;
+ * writes carry the bootstrap's CSRF value as `x-wardby-csrf`, as the document pages send it. A non-2xx answer throws
+ * ApiError with the server's fixed code only; the page shows fixed text per code (never server text).
+ *
+ * The shapes mirror src/core/work (rows.ts, projects.ts, strip.ts, visits.ts) as JSON: dates are ISO strings.
+ */
+import type { CoarseChild, DocState, SetState } from "../../core/work/state.js";
+import type { StageMark } from "../../core/work/strip.js";
+import { ApiError, errorMessage, type Viewer } from "./api.js";
+
+export { ApiError };
+
+export type Tab = "waiting" | "active" | "projects" | "approved";
+
+export interface WorkingView {
+  agentName: string;
+  startedAt: string;
+  status: "starting" | "working" | "failed";
+}
+
+export interface IssueView {
+  provider: string;
+  key: string;
+  title: string | null;
+  /** The tracker's page, as stored: linked only when it is http(s) (work-rows.ts safeHttpUrl). */
+  url: string | null;
+  /** On rows: the issue's id, for Detach. */
+  workItemId?: string;
+}
+
+export interface WorkRowView {
+  id: string;
+  kind: "set" | "document";
+  title: string;
+  issue: IssueView | null;
+  agentId: string | null;
+  agentName: string | null;
+  repository: string | null;
+  state: SetState;
+  waitingOn: string;
+  updatedAt: string;
+  approvedAt: string | null;
+  documents: {
+    id: string;
+    title: string;
+    kind: "document" | "design";
+    state: DocState;
+    option: string | null;
+    version: number;
+    pagePath: string;
+    /** Approve v<version> here: the viewer is an asked reviewer who may give a verdict and has not approved it. */
+    canApprove: boolean;
+    /** Open to review: the viewer could request changes or reject on the document's Review tab. */
+    canOpenReview: boolean;
+    /** An option of an open choice the viewer may make (Choose…). */
+    canChoose: boolean;
+  }[];
+  rejectedCount: number;
+  /** Archive: the viewer owns every member not archived yet (a rejected option included). */
+  canArchive: boolean;
+  /** The documents Archive archives: every member not archived yet, rejected ones included. */
+  archiveIds: string[];
+  working: WorkingView | null;
+  ask: "review" | "choose" | null;
+  askedAt: string | null;
+}
+
+export type WorkCounts = Record<Exclude<Tab, "projects">, number> & { projects: number | null };
+
+export interface WorkListView {
+  rows: WorkRowView[];
+  quiet?: WorkRowView[];
+  next: string | null;
+  /** `projects` is null: only the Projects list (projects()) computes that count, as `openCount`. */
+  counts: WorkCounts;
+  filters: WorkFilters;
+}
+
+export interface WorkFilters {
+  agents: { id: string; name: string }[];
+  repositories: string[];
+}
+
+/** The index's narrowing: search, agent (an id) and repository, as in the address. */
+export interface WorkQuery {
+  q: string;
+  agent: string;
+  repo: string;
+}
+
+export interface StageView {
+  label: string | null;
+  mark: StageMark;
+  sub: string;
+  here: boolean;
+  href: string | null;
+  setId: string | null;
+  working: WorkingView | null;
+}
+
+export interface ChildView {
+  key: string;
+  title: string | null;
+  coarse: CoarseChild;
+  href: string | null;
+  working: WorkingView | null;
+}
+
+export interface StripView {
+  stages: StageView[];
+  children: ChildView[];
+  done: boolean;
+  here: string | null;
+}
+
+export interface ProjectRowView {
+  id: string;
+  name: string;
+  issue: IssueView | null;
+  strip: StripView;
+  waitingOn: string;
+  updatedAt: string;
+  href: string;
+}
+
+/** The issue documents block's state on the issue view; `lastError` is a code and HTTP status only. */
+export interface BlockView {
+  workItemId: string;
+  state: "body" | "comment" | "off" | "pending";
+  lastWrittenAt: string | null;
+  lastError: string | null;
+  canShow: boolean;
+}
+
+export interface ProjectDetailView extends ProjectRowView {
+  block: BlockView | null;
+  sets: WorkRowView[];
+  children: (ChildView & { strip: StageView[] })[];
+}
+
+export interface RecentView {
+  documentId: string;
+  setId: string | null;
+  title: string;
+  kind: string;
+  issueKey: string | null;
+  visitedAt: string;
+}
+
+export interface WorkBootstrap {
+  csrf: string;
+  viewer: Viewer;
+  loginUrl: string;
+  logoutUrl: string;
+  view: { kind: "index" } | { kind: "project"; issue?: string; work?: string };
+  initial?:
+    | { tab: "waiting" | "active"; work: WorkListView | { redirect: string }; recent: { rows: RecentView[] } }
+    | { project: ProjectDetailView | null };
+}
+
+/** Reads the bootstrap the page wrote; throws when it is missing or malformed. */
+export function readWorkBootstrap(value: unknown): WorkBootstrap {
+  const b = value as Partial<WorkBootstrap> | undefined;
+  if (
+    !b ||
+    typeof b.csrf !== "string" ||
+    !b.viewer ||
+    typeof b.loginUrl !== "string" ||
+    typeof b.logoutUrl !== "string" ||
+    !b.view ||
+    (b.view.kind !== "index" && b.view.kind !== "project")
+  ) {
+    throw new Error("bootstrap_missing");
+  }
+  return b as WorkBootstrap;
+}
+
+const CODE = /^[a-z][a-z0-9_]{0,63}$/;
+const API = "/web/api/work";
+
+export class WorkApi {
+  constructor(
+    private readonly boot: Pick<WorkBootstrap, "csrf" | "logoutUrl">,
+    /** Called when the server says the session has ended (web_session_required), before the error is thrown. */
+    private readonly onSessionEnded: () => void = () => undefined,
+  ) {}
+
+  private async request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = { accept: "application/json" };
+    if (method !== "GET") headers["x-wardby-csrf"] = this.boot.csrf;
+    if (body !== undefined) headers["content-type"] = "application/json";
+    let res: Response;
+    try {
+      res = await fetch(path, {
+        method,
+        headers,
+        credentials: "same-origin",
+        cache: "no-store",
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+    } catch {
+      throw new ApiError("network_error", 0);
+    }
+    if (!res.ok) {
+      const data: unknown = await res.json().catch(() => null);
+      const raw = (data as { error?: unknown } | null)?.error;
+      const code = typeof raw === "string" && CODE.test(raw) ? raw : "internal_error";
+      if (code === "web_session_required") this.onSessionEnded();
+      throw new ApiError(code, res.status);
+    }
+    return (await res.json()) as T;
+  }
+
+  list(
+    tab: Exclude<Tab, "projects">,
+    opts: Partial<WorkQuery> & { cursor?: string } = {},
+  ): Promise<WorkListView | { redirect: string }> {
+    const p = new URLSearchParams({ tab });
+    if (opts.q) p.set("q", opts.q);
+    if (opts.agent) p.set("agent", opts.agent);
+    if (opts.repo) p.set("repo", opts.repo);
+    if (opts.cursor) p.set("cursor", opts.cursor);
+    return this.request("GET", `${API}?${p.toString()}`);
+  }
+
+  recent(): Promise<{ rows: RecentView[] }> {
+    return this.request("GET", `${API}/recent`);
+  }
+
+  /** A page of projects, and `openCount`: the Projects tab's count (open projects the viewer can see). */
+  projects(
+    done: boolean,
+    cursor?: string,
+  ): Promise<{ rows: ProjectRowView[]; next: string | null; openCount: number }> {
+    const p = new URLSearchParams({ done: String(done) });
+    if (cursor) p.set("cursor", cursor);
+    return this.request("GET", `${API}/projects?${p.toString()}`);
+  }
+
+  /** The Projects tab's count alone (open projects the viewer can see), for the badge on other tabs. */
+  projectCount(): Promise<{ projects: number }> {
+    return this.request("GET", `${API}/counts?projects=1`);
+  }
+
+  project(ref: { issue: string } | { work: string }): Promise<ProjectDetailView> {
+    const p = new URLSearchParams("issue" in ref ? { issue: ref.issue } : { work: ref.work });
+    return this.request("GET", `${API}/project?${p.toString()}`);
+  }
+
+  attach(target: { setId: string } | { documentId: string }, issue: string): Promise<{ workItemId: string }> {
+    return this.request("POST", `${API}/attach`, { ...target, issue });
+  }
+
+  detach(target: { setId: string } | { documentId: string }, workItemId: string): Promise<{ ok: true }> {
+    return this.request("POST", `${API}/detach`, { ...target, workItemId });
+  }
+
+  /** Show on issue: turns the issue documents block back on after a person deleted it. */
+  showOnIssue(workItemId: string): Promise<{ ok: true }> {
+    return this.request("POST", `${API}/show-on-issue`, { workItemId });
+  }
+
+  /**
+   * Approve one document's version `versionNumber` (the document API's review action, as the document page sends
+   * it). A newer version published first answers document_version_conflict.
+   */
+  approve(documentId: string, versionNumber: number): Promise<unknown> {
+    return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, {
+      action: "verdict",
+      verdict: "approve",
+      versionNumber,
+    });
+  }
+
+  /** Archive one document (the document API's review action), for a row's Archive. */
+  archive(documentId: string): Promise<unknown> {
+    return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, {
+      action: "archive",
+      archived: true,
+    });
+  }
+
+  logout(): Promise<unknown> {
+    return this.request("POST", this.boot.logoutUrl, {});
+  }
+}
+
+/** The work page's own error wording; every other code falls back to the document pages' fixed text. */
+const WORK_MESSAGES: Record<string, string> = {
+  issue_not_tracked: "That issue isn't in a project or repository Wardby tracks.",
+  invalid_request: "That isn't an issue key. Use a Jira key such as PROJ-123, or owner/repo#12 for GitHub.",
+  document_access_denied: "You need edit access to this work's documents to change its issue.",
+  work_not_found: "That work isn't there any more, or you can't see it.",
+  not_found: "That work isn't there any more, or you can't see it.",
+};
+
+export function workErrorMessage(err: unknown): string {
+  const code = err instanceof ApiError ? err.code : "internal_error";
+  return WORK_MESSAGES[code] ?? errorMessage(err);
+}
+
+const JIRA_KEY = /^[A-Za-z][A-Za-z0-9_]+-\d+$/;
+const GITHUB_KEY = /^[\w.-]+\/[\w.-]+#\d+$/;
+
+/**
+ * The API's `provider:key` for what a person typed: `PROJ-123` is Jira, `owner/repo#12` GitHub, and an explicit
+ * `jira:`/`github:` prefix is kept. Null when it is neither.
+ */
+export function issueRefOf(input: string): string | null {
+  const t = input.trim();
+  const m = /^(jira|github):(.+)$/i.exec(t);
+  const raw = m ? m[2].trim() : t;
+  if (m) {
+    const provider = m[1].toLowerCase();
+    if (provider === "jira" && JIRA_KEY.test(raw)) return `jira:${raw.toUpperCase()}`;
+    if (provider === "github" && GITHUB_KEY.test(raw)) return `github:${raw.toLowerCase()}`;
+    return null;
+  }
+  if (GITHUB_KEY.test(raw)) return `github:${raw.toLowerCase()}`;
+  if (JIRA_KEY.test(raw)) return `jira:${raw.toUpperCase()}`;
+  return null;
+}

@@ -24,7 +24,7 @@ import { setInputIds } from "../documents/set-inputs.js";
 import { claimSetApproval } from "../documents/sets.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { resolveRouter } from "./lineage.js";
-import { claimJob, continuedJob, countJobStart } from "./jobs.js";
+import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
 import { routerTask } from "./task.js";
 import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
 
@@ -36,6 +36,8 @@ export type StartRouter = (input: {
   triggeredById: string | null;
   jobId: string;
   documentIds: string[];
+  /** The issue the work is linked to (work index rule 4): the router run is attributed to it. */
+  workItemId?: string | null;
 }) => Promise<{ runId: string } | { refused: string }>;
 
 export interface ReviewRouterDeps {
@@ -306,6 +308,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       triggeredById: startedById,
       jobId: job.id,
       documentIds: [...documentIds, ...inputIds],
+      workItemId: await routedIssue(db, { setId: set?.id ?? null, documentId: doc.id }),
     });
     await db.reviewJob.update({
       where: { id: job.id },

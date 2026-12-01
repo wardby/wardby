@@ -21,6 +21,9 @@ describe.skipIf(!process.env.DATABASE_URL)("spendLine (database)", () => {
   const grandchild = id("grand");
   const other = id("other");
   const solo = id("solo");
+  const anchor = id("anchor");
+  const below = id("below");
+  const ticketKey = `SPNT-${Math.floor(Math.random() * 1e9)}`;
 
   beforeAll(async () => {
     await db.principal.create({ data: { id: owner, subject: owner } });
@@ -49,11 +52,19 @@ describe.skipIf(!process.env.DATABASE_URL)("spendLine (database)", () => {
     await usage(child, "model-b", 2);
     await usage(grandchild, "model-a", 3);
     await usage(other, "model-c", 4);
+    // anchor spent 1 with no issue, then created a ticket (created_ticket); below ran under it and inherited it.
+    await run(anchor, 1);
+    await run(below, 2, anchor);
+    const ticket = await db.workItem.create({ data: { provider: "jira", key: ticketKey, scopeKey: "SPNT" } });
+    await db.runAttribution.create({ data: { runId: anchor, workItemId: ticket.id, source: "created_ticket" } });
+    await db.runAttribution.create({ data: { runId: below, workItemId: ticket.id, source: "inherited" } });
   });
 
   afterAll(async () => {
-    for (const runId of [grandchild, child, root, other, solo]) await db.run.deleteMany({ where: { id: runId } });
-    await db.workItem.deleteMany({ where: { provider: "jira", key: itemKey } });
+    for (const runId of [grandchild, child, root, other, solo, below, anchor]) {
+      await db.run.deleteMany({ where: { id: runId } });
+    }
+    await db.workItem.deleteMany({ where: { provider: "jira", key: { in: [itemKey, ticketKey] } } });
     await db.agent.deleteMany({ where: { id: agentId } });
     await db.principal.deleteMany({ where: { id: owner } });
     await db.$disconnect();
@@ -71,5 +82,10 @@ describe.skipIf(!process.env.DATABASE_URL)("spendLine (database)", () => {
 
   it("gives no issue total for an unattributed run", async () => {
     expect(await spendLine(db, solo)).toBe("Agent spend: $0.50 this run");
+  });
+
+  it("does not count a created_ticket run's own spend toward the ticket; runs below it count", async () => {
+    expect(await spendLine(db, anchor)).toBe("Agent spend: $3.00 this run · $2.00 on this issue so far");
+    expect(await spendLine(db, below)).toBe("Agent spend: $2.00 this run · $2.00 on this issue so far");
   });
 });

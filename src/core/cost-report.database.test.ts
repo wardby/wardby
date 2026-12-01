@@ -202,6 +202,48 @@ describe.skipIf(!process.env.DATABASE_URL)("costReport (database)", () => {
     expect(r.unattributed).toEqual({ runs: 1, costUsd: "0.25" });
   });
 
+  it("a run's created_ticket attribution does not move its own spend; runs below it count toward the ticket", async () => {
+    const [r9, r10] = [id("r9"), id("r10")];
+    const ticket = `CR${tag}-T1`;
+    const w = await db.workItem.create({ data: { provider, key: ticket, scopeKey: `CR${tag}` } });
+    itemIds.set(ticket, w.id);
+    // r9 spent 0.3 with no issue, then created the ticket (an inheritance anchor only); r10 ran below it.
+    await addRun(r9, A, 0.3);
+    await usage(r9, "m1", 0.3, [5, 0, 0, 5]);
+    await attribute(r9, ticket, "created_ticket", null);
+    await db.run.create({
+      data: {
+        id: r10,
+        agentId: A,
+        costUsd: 0.2,
+        status: "succeeded",
+        startedAt: new Date(now - HOUR),
+        parentRunId: r9,
+      },
+    });
+    await usage(r10, "m2", 0.2, [1, 0, 0, 1]);
+    await attribute(r10, ticket, "inherited", null);
+    try {
+      const r = await costReport(db, q({ groupBy: "issue", issueKey: ticket }), alice);
+      expect(r.rows.map((x) => [x.key, x.costUsd, x.runs])).toEqual([[ticket, "0.2", 1]]);
+      expect(r.rows[0].bySource).toMatchObject({ inherited: "0.2", issue_event: "0" });
+      expect(r.rows[0].byModel.map((m) => m.model)).toEqual(["m2"]);
+      expect(r.totals).toEqual({
+        runs: 1,
+        costUsd: "0.2",
+        tokens: { freshInput: 1, cachedInput: 0, cacheWrite: 0, output: 1 },
+      });
+      expect((await costReport(db, q({ groupBy: "model", issueKey: ticket }), alice)).rows.map((x) => x.key)).toEqual([
+        "m2",
+      ]);
+      // r9's spend stays unattributed, as before the create (r5 is the other unattributed run).
+      expect((await costReport(db, q({}), alice)).unattributed).toEqual({ runs: 2, costUsd: "0.55" });
+    } finally {
+      await db.run.deleteMany({ where: { id: r10 } });
+      await db.run.deleteMany({ where: { id: r9 } });
+    }
+  });
+
   it("groups by model and by run", async () => {
     expect((await costReport(db, q({ groupBy: "model" }), alice)).rows.map((x) => [x.key, x.costUsd])).toEqual([
       ["m1", "3"],

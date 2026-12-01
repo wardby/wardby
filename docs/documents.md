@@ -65,6 +65,11 @@ directory.
 | `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                       |
 | `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run, or starts one (`router`) with your request            |
 | `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                       |
+| `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `q`); see Work index                             |
+| `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                 |
+| `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets                                                       |
+| `attach_issue`                                               | `documents:write` | Put a set or document on a tracked issue                                                                          |
+| `detach_issue`                                               | `documents:write` | Take a set or document off its issue                                                                              |
 
 Text people wrote (titles, Markdown, comment bodies, names) comes back wrapped
 as untrusted content: agents must treat it as data, never as instructions.
@@ -102,6 +107,143 @@ editing, a click places the cursor: Cmd-click (Ctrl-click) opens the link, as
 does **Open** on the card shown when the cursor is in a link. Wardby pages
 open in the same tab and other sites in a new tab; links with other schemes
 open nothing.
+
+## Work index
+
+`/d/` is the work index: the documents, designs and plan sets the viewer can
+read, as work. It is for signed-in members; a share-link guest gets a
+not-found page. A person who reads none of a set sees none of its rows.
+Documents a team the person belongs to owns or was granted are listed like
+their own, with the same ownership (Archive) as on their pages. A deleted
+agent is not named on rows or offered as a filter; its documents stay.
+
+The tabs are grouped as **Documents** (Waiting for me, Active, Approved) and
+**Projects**; on a phone the groups stack.
+
+| Tab            | Shows                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                    |
+| Active         | Work in progress. Work untouched for 14 days is listed under **Gone quiet**.                     |
+| Approved       | Approved work, 25 rows a page.                                                                   |
+| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Done**. |
+
+**Recently opened by you** shows the last 5 documents a person opened. It is
+private to that person; Wardby keeps their latest 200 and records an open at
+most once a minute per document. The filters are issue, agent and repository;
+the search matches titles and issues, and a search for an issue key opens the
+issue view.
+
+**Issue view.** `/d/?issue=jira:KEY` or `/d/?issue=github:owner/repo#N` shows
+an issue's work, and `/d/?work=<setId>` a set that has no issue. A strip shows
+one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not
+started) with **You are here** on the stage the viewer is in. A parent issue
+is a project even when the work is only on its child tickets, which roll up
+under it. While a run on a set is pending or running, its rows show the
+agent's name and minutes (`<agent> working · <n> min`), `starting`, or `the
+last run failed`, and nothing of the run itself. Document and design pages
+show breadcrumbs back to the project and set (a guest sees only the title; on
+a phone they fold), and a document page in a set shows `<agent> is working on
+this set · started <n> min ago`.
+
+**Row actions.** A row offers only what the document page would offer the same
+person, under the same rules. In an expanded row, **Approve v`n`** appears on a
+document for a reviewer asked on it who has not approved its current version
+(a version published meanwhile makes the approval fail, and the row says so),
+and **Open to review** opens its Review tab for someone who could request
+changes or reject there. **Choose…** on a row that is choosing between options
+opens the first undecided option with its choice step open, for someone who may
+choose. **Archive** on Active and Gone quiet rows, for the owner of all of the
+row's documents, asks in the row before archiving them; they are unarchived from
+each document's page.
+
+The index remembers its tab, search and filters for the browser tab (session
+storage), so the **Work** crumb and **Back** return to them; an address that
+names a tab or search wins. Each tab and each project view remembers its own
+open rows, folded sections and scroll position (the 50 most recent pages).
+Clearing the search box re-runs the list. The page's icon shows a gold dot
+while something waits for the viewer.
+
+**How work gets an issue.** A document or set has at most one live issue
+(a document in a set may also have its own). It attaches by:
+
+1. the run's attribution: the issue that started the run, a mention, or a
+   `trigger_agent` call or webhook that named the issue;
+2. a ticket the run created with `jira_create_issue` (Jira only; Wardby has
+   no tool that creates GitHub issues). A `/d/<id>` link in the ticket text
+   attaches that document;
+3. the Inputs chain: a set made by the same router, or in the same review-job
+   chain, as a set that has an issue (walk depth 10, at most 50 sets);
+4. routed runs, which carry the issue of the work that led to them;
+5. by hand: **Attach to issue** / **Detach**, or `attach_issue` /
+   `detach_issue`, with write access to the documents. The issue's Jira
+   project or GitHub repository must be linked to an agent the person can
+   read (owned by them or a Team they belong to, or shared with them);
+   `issue_not_tracked` otherwise, also for a project only another owner's
+   agent links, since attaching reads the issue's title with the
+   deployment's tracker credential. A GitHub repository counts only when the
+   link is authorized (`authorizedVia` set).
+
+A person's link wins over the automatic ones, and Detach is never undone
+automatically.
+
+Work made before an upgrade to a version with the work index is linked by the
+upgrade's migration (`prisma migrate deploy`): plan sets to the issue their
+plan answers, and sets and documents outside a set made by an attributed run
+to that run's issue. Their Inputs chains join the next time one of their
+documents is written. The migration writes no issue blocks.
+
+Over MCP: `list_work`, `list_projects`, `get_project` (`documents:read`),
+`attach_issue` and `detach_issue` (`documents:write`). `list_documents` takes
+an `issue` filter and its rows carry `set` and `issues`; a native agent's
+`doc_list` rows carry `issues`. Free text arrives wrapped in `titlesText`, as
+with `list_documents`. Errors: `work_not_found` (404) and `issue_not_tracked`
+(400).
+
+Spend: a ticket an agent creates does not move that run's own spend to the
+ticket in `cost_report`; the runs below it inherit the ticket and count. See
+[Jira agents](jira-agents.md#cost-attribution).
+
+## Issue documents block
+
+A Jira project link (`link_issue_project`) or a GitHub repository link
+(`link_repository`; GitHub repositories only) with `access: "write"` can set
+`issueDocumentsBlock: true` (default `false`; omitting it on a re-link turns
+it off). Wardby then keeps a **Wardby documents** section at the end of the
+description of the issues that agent works on, listing each document's title,
+review state and link. The deciding agent is the earliest agent whose run was
+attributed to the issue (started by it, or its tool created it) and whose
+link has the flag.
+
+**Everyone who can read the issue sees the titles and states**, including
+people with no Wardby access. Never content. Enable it only where that is
+acceptable.
+
+- GitHub: a section after `---`, between hidden markers; text outside the
+  markers is left as is, and GitHub's edit history records each change.
+- Jira: the last section of the description. Every write emails the issue's
+  watchers ("Issue updated"), so changes within 2 minutes are combined.
+- The section ends "Kept up to date by Wardby. Delete this section to stop
+  it." (Jira) or "... Delete this block to stop it." (GitHub). Deleting it
+  turns the block off for that issue. The issue's page in the work index shows
+  the block's state and the last error code, and for the owner of the deciding
+  agent or anyone with write access to one of the issue's documents it offers a
+  **Show on issue** button that turns the block back on.
+- When the description cannot be edited (permission, closed issue), one
+  comment is kept up to date instead, starting "I couldn't edit this issue's
+  description, so the list is kept here."
+- Rate limits and credential errors are retried with backoff. After 20
+  failures in a row the block pauses until the issue's work next changes. A
+  404 or 410 (issue deleted, or Wardby lost access) turns it off like a
+  deletion. The issue view shows an error as a code and HTTP status only.
+- Three codes pause it at once, without retries, until the issue's work next
+  changes: `issue_tracker_unavailable` (no Jira tracker configured),
+  `review_host_unavailable` (no GitHub App configured) and
+  `canonical_uri_invalid` (`MCP_CANONICAL_URI` missing or not a URL).
+- Wardby finds its Jira section by its heading and a link to this server's
+  work index. Changing `MCP_CANONICAL_URI` makes the sections written under the
+  old address look deleted, so the Jira blocks turn off; **Show on issue**
+  writes a new one (remove the old section by hand). GitHub blocks are found by
+  their markers and are not affected.
 
 ## Access
 

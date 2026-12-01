@@ -5,7 +5,7 @@
  * jira_edit_own_comment knows a comment is this agent's.
  */
 import { cutUntrustedText } from "../../core/untrusted-content.js";
-import { adfToText, markdownToAdf } from "./adf.js";
+import { adfToText, markdownToAdf, type AdfNode } from "./adf.js";
 import type { JiraClient, RequestOptions } from "./jira-client.js";
 import {
   IssueTrackerError,
@@ -474,6 +474,32 @@ export class JiraIssueTracker implements IssueTracker {
         globalId: input.globalId,
         object: { url: input.url, title: input.title, ...(input.status ? { status: input.status } : {}) },
       },
+      { allowEmpty: true },
+    );
+  }
+
+  async getDescription(key: string, opts?: TrackerCallOptions): Promise<AdfNode | null> {
+    const budget = callBudget(opts);
+    await this.ready(budget);
+    const r = await this.client.request<Json>(
+      "GET",
+      `/rest/api/3/issue/${key}?fields=description`,
+      undefined,
+      budget.request(),
+    );
+    const description = obj(r.fields).description;
+    if (description === null || description === undefined) return null;
+    const node = obj(description);
+    if (node.type !== "doc" || !Array.isArray(node.content)) throw new IssueTrackerError("tracker_invalid_response");
+    return node as unknown as AdfNode;
+  }
+
+  async setDescription(key: string, adf: AdfNode): Promise<void> {
+    await this.ready();
+    await this.client.request(
+      "PUT",
+      `/rest/api/3/issue/${key}`,
+      { fields: { description: adf } },
       { allowEmpty: true },
     );
   }

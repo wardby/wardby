@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Bundles the browser apps (src/web/app/documents.ts and designs.ts, and the
+// Bundles the browser apps (src/web/app/documents.ts, designs.ts and work.ts, and the
 // stylesheets they import) with esbuild into dist/web-assets/: minified IIFE
 // JavaScript and CSS with content-hashed names, plus manifest.json mapping the
 // logical names to the hashed ones, and integrity.json mapping the same logical
@@ -15,7 +15,7 @@ import { build } from "esbuild";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const ENTRIES = ["documents", "designs"];
+const ENTRIES = ["documents", "designs", "work"];
 
 /** The browser-bundle notices: from their heading to the end of NOTICE, as a comment minifiers keep. */
 async function licenceBanner() {
@@ -53,7 +53,7 @@ export async function buildWeb({ outDir = join(repoRoot, "dist", "web-assets") }
     sourcemap: false,
     legalComments: "eof",
     banner: { js: await licenceBanner() },
-    // GrapesJS's stylesheet embeds its icon font: inline it so the manifest stays four files.
+    // GrapesJS's stylesheet embeds its icon font: inline it so the manifest stays one script and one stylesheet per entry.
     loader: { ".woff": "dataurl", ".woff2": "dataurl", ".ttf": "dataurl", ".eot": "dataurl", ".svg": "dataurl" },
     metafile: true,
     logLevel: "warning",
@@ -63,7 +63,7 @@ export async function buildWeb({ outDir = join(repoRoot, "dist", "web-assets") }
   const manifest = {};
   for (const file of Object.keys(result.metafile.outputs)) {
     const name = basename(file);
-    const m = /^(documents|designs)-[A-Za-z0-9]+\.(js|css)$/.exec(name);
+    const m = /^(documents|designs|work)-[A-Za-z0-9]+\.(js|css)$/.exec(name);
     if (!m) throw new Error(`build-web: unexpected output ${name}`);
     manifest[`${m[1]}.${m[2]}`] = name;
   }

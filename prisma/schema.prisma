@@ -120,18 +120,19 @@ model Agent {
   /// What work this agent takes, in plain words (request_work ranks routers by it; required for a router).
   description          String?
   /// The agent routes work (review actions, request_work); see docs/documents.md "Review routing".
-  router               Boolean       @default(false)
+  router               Boolean               @default(false)
   /// Native agents: people who can run it may pass a task in trigger_agent (its owner always can). Owner-only.
-  allowTaskOverride    Boolean       @default(false)
+  allowTaskOverride    Boolean               @default(false)
   /// On a writer or planner: where reviews of its documents go when no router started the work.
   reviewRouterId       String?
-  reviewRouter         Agent?        @relation("ReviewRouter", fields: [reviewRouterId], references: [id], onDelete: SetNull)
-  reviewRoutedWriters  Agent[]       @relation("ReviewRouter")
+  reviewRouter         Agent?                @relation("ReviewRouter", fields: [reviewRouterId], references: [id], onDelete: SetNull)
+  reviewRoutedWriters  Agent[]               @relation("ReviewRouter")
   /// On a router: the most agents one review job (one person decision) may start.
-  maxStartsPerDecision Int           @default(20)
-  routedDocuments      Document[]    @relation("DocumentRouter")
-  routedSets           DocumentSet[] @relation("DocumentSetRouter")
-  writtenSets          DocumentSet[] @relation("DocumentSetAgent")
+  maxStartsPerDecision Int                   @default(20)
+  routedDocuments      Document[]            @relation("DocumentRouter")
+  routedSets           DocumentSet[]         @relation("DocumentSetRouter")
+  writtenSets          DocumentSet[]         @relation("DocumentSetAgent")
+  issueDocumentsBlocks IssueDocumentsBlock[] @relation("IssueDocumentsBlockAgent")
   reviewJobs           ReviewJob[]
 
   @@index([reviewRouterId])
@@ -1503,6 +1504,7 @@ model Principal {
   id             String          @id @default(cuid())
   subject        String          @unique
   createdAt      DateTime        @default(now())
+  visits         DocumentVisit[]
   agents         Agent[]
   tools          Tool[]
   secrets        Secret[]
@@ -1857,6 +1859,8 @@ model AuthRateLimit {
 /// docs/private/2026-09-25-code-review-host-design.md §4.1.
 model AgentRepository {
   id                   String   @id @default(cuid())
+  /// Keep the "Wardby documents" block on this repository's issues (work index spec §3). Write access only.
+  issueDocumentsBlock  Boolean  @default(false)
   agentId              String
   agent                Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
   /// "github" today; validated in code so adding a host needs no enum migration.
@@ -2172,6 +2176,8 @@ model OAuthLinkRequest {
 /// docs/private/2026-09-30-jira-issue-tracker-design.md §3.
 model AgentIssueProject {
   id                    String   @id @default(cuid())
+  /// Keep the "Wardby documents" block on this project's issues (work index spec §3). Write access only.
+  issueDocumentsBlock   Boolean  @default(false)
   agentId               String
   agent                 Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
   /// "jira" today; validated in code.
@@ -2373,25 +2379,27 @@ model RunIssueStatus {
 /// Linear). Shared by every run attributed to it; titles are refreshed by the
 /// next snapshot, so reports always show current names.
 model WorkItem {
-  id           String           @id @default(cuid())
+  id             String               @id @default(cuid())
   /// "jira" | "linear" | ...
-  provider     String
+  provider       String
   /// PAY-241, ENG-123
-  key          String
-  title        String?
-  type         String?
-  url          String?
+  key            String
+  title          String?
+  type           String?
+  url            String?
   /// Jira project / Linear team.
-  scopeKey     String
+  scopeKey       String
   /// The current parent (epic or parent issue), refreshed on each snapshot.
-  parentKey    String?
+  parentKey      String?
   /// "epic" | "parent" | ...
-  parentKind   String?
+  parentKind     String?
   /// Last successful snapshot; null = key-only (never snapshotted).
-  refreshedAt  DateTime?
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
-  attributions RunAttribution[]
+  refreshedAt    DateTime?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  attributions   RunAttribution[]
+  workIssueLinks WorkIssueLink[]
+  documentBlock  IssueDocumentsBlock?
 
   @@unique([provider, key])
   @@index([provider, parentKey])
@@ -2407,7 +2415,7 @@ model RunAttribution {
   workItemId     String
   workItem       WorkItem @relation(fields: [workItemId], references: [id])
   parentKeyAtRun String?
-  /// issue_event | linked_pr | explicit | inherited
+  /// issue_event | linked_pr | explicit | inherited | created_ticket | routed
   source         String
   createdAt      DateTime @default(now())
 
@@ -2842,6 +2850,8 @@ model Document {
   setId                    String?
   set                      DocumentSet?               @relation(fields: [setId], references: [id], onDelete: SetNull)
   option                   String?
+  workIssueLinks           WorkIssueLink[]
+  visits                   DocumentVisit[]
 
   /// One document per plan path in a set. Postgres treats NULLs as distinct, so documents outside a set are unaffected.
   @@unique([planSetId, planPath])
@@ -3147,6 +3157,7 @@ model DocumentReviewer {
   @@unique([documentId, principalId])
   @@unique([documentId, guestId])
   @@index([documentId])
+  @@index([principalId])
 }
 
 /// Append-only review history: ids, states, version numbers and notes, never document content.
@@ -3327,23 +3338,24 @@ model SubstrateRelayEvent {
 
 /// A set of documents reviewed together: a plan set's documents or a native writer's options (spec §6).
 model DocumentSet {
-  id             String     @id @default(cuid())
+  id             String          @id @default(cuid())
   /// The writer or planner whose run made the set.
   agentId        String
-  agent          Agent      @relation("DocumentSetAgent", fields: [agentId], references: [id], onDelete: Cascade)
+  agent          Agent           @relation("DocumentSetAgent", fields: [agentId], references: [id], onDelete: Cascade)
   ownerId        String?
   /// A native writer's set name (unique per creating run); null for plan sets.
   name           String?
   routerAgentId  String?
-  routerAgent    Agent?     @relation("DocumentSetRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
+  routerAgent    Agent?          @relation("DocumentSetRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
   createdByRunId String?
   /// Set when the last counted document became approved; cleared by a reopen.
   approvedAt     DateTime?
   approvedById   String?
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
   documents      Document[]
   planSet        PlanSet?
+  workIssueLinks WorkIssueLink[]
 
   @@unique([createdByRunId, name])
   @@index([agentId])
@@ -3390,4 +3402,67 @@ model RunDocumentGrant {
 
   @@unique([runId, documentId])
   @@index([documentId])
+}
+
+/// Which issue a set, or a document, belongs to (work index spec §1). Exactly one of setId/documentId.
+/// A detached row (detachedAt set) is a tombstone: the automatic rules never re-add it.
+model WorkIssueLink {
+  id             String       @id @default(cuid())
+  workItemId     String
+  workItem       WorkItem     @relation(fields: [workItemId], references: [id], onDelete: Cascade)
+  setId          String?
+  set            DocumentSet? @relation(fields: [setId], references: [id], onDelete: Cascade)
+  documentId     String?
+  document       Document?    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  /// run | created_ticket | inputs_chain | routed | person
+  source         String
+  createdByRunId String?
+  /// The principal who attached or detached it (plain text, like DocumentReviewer.principalId).
+  createdById    String?
+  detachedAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@unique([workItemId, setId])
+  @@unique([workItemId, documentId])
+  @@index([setId])
+  @@index([documentId])
+}
+
+/// Recently opened (spec §2): one row per person and document, private to that person.
+model DocumentVisit {
+  principalId String
+  principal   Principal @relation(fields: [principalId], references: [id], onDelete: Cascade)
+  documentId  String
+  document    Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  visitedAt   DateTime  @default(now())
+
+  @@id([principalId, documentId])
+  @@index([principalId, visitedAt])
+}
+
+/// The issue documents block of one issue (spec §3): its state and outbox row.
+model IssueDocumentsBlock {
+  workItemId     String    @id
+  workItem       WorkItem  @relation(fields: [workItemId], references: [id], onDelete: Cascade)
+  /// The agent whose link turned it on.
+  agentId        String
+  agent          Agent     @relation("IssueDocumentsBlockAgent", fields: [agentId], references: [id], onDelete: Cascade)
+  /// body | comment
+  mode           String    @default("body")
+  commentId      String?
+  lastHash       String?
+  lastWrittenAt  DateTime?
+  /// Set when a change is waiting; the drain writes at pendingSince + 2 min.
+  pendingSince   DateTime?
+  nextAttemptAt  DateTime?
+  attempts       Int       @default(0)
+  claimedUntil   DateTime?
+  blockRemovedAt DateTime?
+  /// A code and HTTP status only ("tracker_permission_denied 403"), never a response body.
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([nextAttemptAt])
+  @@index([agentId])
 }

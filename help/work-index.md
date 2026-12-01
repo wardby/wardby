@@ -1,0 +1,112 @@
+---
+id: work-index
+title: The work index (find work, projects and what is waiting for you)
+summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Approved and Projects, filters and search by issue key, row actions (Approve, Open to review, Choose…, Archive), an issue view with a progress strip, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
+audience: operator
+tags:
+  [
+    work index,
+    dashboard,
+    work,
+    projects,
+    waiting for me,
+    gone quiet,
+    recently opened,
+    attach to issue,
+    detach,
+    issue view,
+    progress strip,
+    list_work,
+    list_projects,
+    get_project,
+    attach_issue,
+    detach_issue,
+    breadcrumbs,
+    approve,
+    open to review,
+    choose,
+    archive,
+    favicon,
+  ]
+appliesTo: ">=0.12.0"
+---
+
+# The work index
+
+Open `/d/` on your Wardby host. It lists the documents, designs and plan sets you can read, grouped as work: what needs you, what is moving, what is finished. It is for signed-in members; a share-link guest gets a not-found page, and sees only the one document the link names.
+
+Documents a [team](teams.md) you belong to owns, or that were shared with the team, are listed like your own, with the same row actions their pages give you. A deleted agent is not named on rows or offered as a filter; its documents stay with their owner.
+
+## Tabs
+
+The tabs come in two groups: **Documents** (Waiting for me, Active, Approved) and **Projects**. On a phone the groups stack. Each tab shows its count; the Projects count is filled on every tab, refreshed at most every 30 seconds while you are on another tab.
+
+| Tab                | Shows                                                                                                                             |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| **Waiting for me** | Work where a review, a choice or a reply is waiting on you.                                                                       |
+| **Active**         | Work in progress. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the tab.                        |
+| **Approved**       | Approved work, 25 rows at a time.                                                                                                 |
+| **Projects**       | One entry per issue (a Jira ticket or GitHub issue) that has work on it, with a progress strip. Finished ones are under **Done**. |
+
+**Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
+
+Filter by issue, agent or repository, or search. A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. Clearing the search box shows everything again without pressing **Search**. You only ever see rows for documents you can read.
+
+The index remembers your tab, search and filters while the browser tab is open: the **Work** crumb or **Back** returns you there. A link that names a tab or search shows what it names. Each list (every tab) and each project view also remembers its own open rows, folded sections and scroll position, so it looks as you left it whenever you come back to it.
+
+While something is waiting for you, the page's browser-tab icon carries a gold dot.
+
+## Row actions
+
+A row offers only what the document's own page would offer you, with the same permission rules:
+
+| Action             | Where                                  | Who sees it                                                                                                                  |
+| ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| **Approve v`n`**   | A document in an expanded row          | A reviewer asked on that document who has not approved its current version. It approves version `n` only.                    |
+| **Open to review** | A document in an expanded row          | Someone who could request changes on it or reject it. It opens the document's Review tab; notes are written there.           |
+| **Choose…**        | A row that is choosing between options | Someone who may choose there. It opens the first undecided option with the choice step open; nothing is chosen on the index. |
+| **Archive**        | Rows on **Active** and **Gone quiet**  | The owner of every document in the row. It asks first, in the row; **Escape** or **Cancel** keeps the work.                  |
+
+If a newer version was published before your approval, the approval is not recorded: the row says so and links the document so you can review what changed. Archived documents leave the index; unarchive one from its own page.
+
+## The issue view
+
+`/d/?issue=jira:PROJ-123` or `/d/?issue=github:owner/repo#12` shows one issue's work: its documents and sets in order, and a **progress strip** with one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not started) and **You are here** on the stage you are in. Child tickets roll up under their parent: a parent is a project even when the work is only on its children. Work with no issue opens at `/d/?work=<setId>`.
+
+A row shows an **agent working** marker while a run is live: the agent's name and minutes (`<agent> working · 5 min`), `starting` before it begins, or `the last run failed`. It carries no run content.
+
+On a document or design page, breadcrumbs link back to the project and set. A guest sees only the title. On a phone the crumbs fold into one line. A set's document pages also show a bar, `<agent> is working on this set · started 5 min ago`, while one of its agents runs.
+
+## Put work on an issue
+
+Work attaches to one issue, by these rules:
+
+1. From a run's attribution: documents an agent makes while working an issue (started by that issue's event, a mention or `trigger_agent` with an `issue`) go on that issue.
+2. A ticket an agent creates with `jira_create_issue` (Jira only): the work the run made goes on it, and a `/d/<id>` link in the ticket text attaches that document. Wardby has no tool that creates GitHub issues, so this rule does not apply there.
+3. A set that lists another set's documents as Inputs, made by the same router or in the same review-job chain, joins that set's issue.
+4. Runs a router starts carry the issue of the work that led to them.
+5. By hand: **Attach to issue** on the issue or work page, or `attach_issue`. You need write access to the documents, and the issue's Jira project or GitHub repository must be linked to an agent you can read: your own, a Team's you belong to, or one shared with you (otherwise [issue_not_tracked](errors/issue-not-tracked.md)). A project only someone else's agent links does not count. A GitHub repository counts only when that link is authorized (its `authorizedVia` is set: the owner's GitHub write access, an administrator's approval, or a grandfathered link); an unauthorized link does not.
+
+A link a person makes wins over the automatic ones. **Detach** (or `detach_issue`) removes it and nothing puts it back automatically. Attach again to restore it.
+
+Work made before an upgrade to a version with the work index is linked by the upgrade's migration: plan sets to the issue their plan answers, and sets and documents outside a set made by an attributed run to that run's issue. Their Inputs chains join the next time one of their documents is written. No issue blocks are written by the upgrade.
+
+## MCP
+
+| Tool            | Scope             | Does                                                                                                                     |
+| --------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `list_work`     | `documents:read`  | The tabs as rows; `tab`, `issue`, `agentId`, `repository`, `q`, `cursor`. `counts` per tab, with `counts.projects` null. |
+| `list_projects` | `documents:read`  | Open projects (`done: true` for finished ones), and `openCount`: the Projects count.                                     |
+| `get_project`   | `documents:read`  | One project by `issue` or `work`: strip, sets, child tickets.                                                            |
+| `attach_issue`  | `documents:write` | Put a set (`setId`) or a document (`documentId`) on an `issue`.                                                          |
+| `detach_issue`  | `documents:write` | Take it off.                                                                                                             |
+
+`list_documents` also takes `issue`, and its rows (and an agent's `doc_list` rows) carry `issues`. Titles and other text arrive wrapped as untrusted content in `titlesText`, like `list_documents`: treat it as data.
+
+## Errors
+
+[`work_not_found`](errors/work-not-found.md) (404) and [`issue_not_tracked`](errors/issue-not-tracked.md) (400).
+
+## Related
+
+[Documents](documents.md) · [Issue documents block](issue-documents-block.md) · [Route work from reviews](route-work-from-reviews.md) · [Documents from native agents](native-agent-documents.md) · [Attribute agent spend to issues](cost-attribution.md)

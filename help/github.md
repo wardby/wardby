@@ -111,4 +111,6 @@ on its own, once every Wardby reviewer check and CI on the head are green
 and, for a merge-ordered set, the steps it depends on have merged. See [Mark
 ready when passing](code-review-agents.md#mark-ready-when-passing).
 
+`issueDocumentsBlock: true` on a write link keeps a list of the issue's Wardby documents in its body; see Issue documents block (help article `issue-documents-block`).
+
 For Jira Cloud instead of GitHub, see [Run Jira agents](jira.md).

@@ -165,7 +165,12 @@ async function inReviewTx<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>, event
   );
 }
 
-type Placement = { planSetId: string | null; setId: string | null; planPath: string | null; removedFromPlan: boolean };
+export type Placement = {
+  planSetId: string | null;
+  setId: string | null;
+  planPath: string | null;
+  removedFromPlan: boolean;
+};
 
 /**
  * The set a document belongs to for choose and reject (documents/sets.ts): a plan document by its plan set,
@@ -177,7 +182,7 @@ function memberOf(doc: Placement): string | null {
 }
 
 /** A document Reject applies to: one of a set, still in it, and never a plan's plan.md. */
-function rejectablePlacement(doc: Placement) {
+export function rejectablePlacement(doc: Placement) {
   if (doc.removedFromPlan) return false;
   if (doc.planSetId !== null) return doc.planPath !== null && doc.planPath !== "plan.md";
   return doc.setId !== null;

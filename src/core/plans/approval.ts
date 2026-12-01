@@ -68,6 +68,11 @@ export interface PlanApprovalDeps {
   secretValues: (agentId: string) => Promise<readonly string[]>;
   /** Given the background work an approval or the build chain starts (notices, ticket starts); tests await it. */
   track?: (work: Promise<void>) => void;
+  /**
+   * A ticket's build started: asks for the documents block of the plan's issue (work/block-writer.ts,
+   * requestBlockWritesForSet, which never throws). Absent: nothing.
+   */
+  buildStarted?: (documentSetId: string) => Promise<void>;
 }
 
 /** What the plan hook did for one action: `approvalClaimed` when this action completed the plan set's approval. */
@@ -277,7 +282,7 @@ async function followRunningTicket(
  */
 async function startOrStartFailed(
   db: PlanChainDb,
-  deps: Pick<PlanApprovalDeps, "startTicket">,
+  deps: Pick<PlanApprovalDeps, "startTicket" | "buildStarted">,
   input: StartTicketInput,
 ): Promise<StartTicketResult> {
   const started = await deps.startTicket(input).catch((err: unknown): StartTicketResult => {
@@ -287,6 +292,10 @@ async function startOrStartFailed(
     );
     return { refused: "start_failed" };
   });
+  // The issue's documents block shows the build (work index spec §3). Never fails the start.
+  if ("runId" in started && input.set.setId && deps.buildStarted) {
+    await deps.buildStarted(input.set.setId).catch(() => undefined);
+  }
   if (!input.followedByChain) return started;
   if ("runId" in started) {
     // The start's own transaction records it too (composition); this covers any other startTicket.

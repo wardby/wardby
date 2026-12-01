@@ -9,6 +9,7 @@
 import { Prisma } from "#prisma";
 import type { PrismaClient } from "#prisma";
 import { routerForRun } from "../review-routing/lineage.js";
+import { linkCreatedWork } from "../work/issue-links.js";
 
 /** Which set, and so which home its approval and membership live in. */
 export type SetRef = { kind: "plan"; planSetId: string } | { kind: "documents"; setId: string };
@@ -53,10 +54,11 @@ export async function contextSetForRun(db: ContextDb, runId: string, ownerId: st
 /**
  * The set id for a native writer's run and set name: created on first use, with the router of the run
  * tree (routerForRun). Concurrent first uses agree on one set. Not for use inside an interactive
- * transaction: a losing insert is retried as a read, which a failed statement would abort.
+ * transaction: a losing insert is retried as a read, which a failed statement would abort. A new set is linked to
+ * the run's issue (work/issue-links.ts rule 1), which never fails the create.
  */
 export async function ensureNamedSet(
-  db: SetsDb,
+  db: PrismaClient,
   input: { agentId: string; ownerId: string | null; runId: string; name: string },
 ): Promise<string> {
   const where = { createdByRunId_name: { createdByRunId: input.runId, name: input.name } };
@@ -74,6 +76,7 @@ export async function ensureNamedSet(
       },
       select: { id: true },
     });
+    await linkCreatedWork(db, { setId: created.id }, input.runId);
     return created.id;
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -83,7 +86,11 @@ export async function ensureNamedSet(
   }
 }
 
-/** A plan set's shared set (unnamed), with the router of the planner run's tree; call it with the PlanSet create. */
+/**
+ * A plan set's shared set (unnamed), with the router of the planner run's tree; call it with the PlanSet create. It
+ * runs inside the caller's transaction, so the caller links it to its issue after the commit (work/issue-links.ts
+ * linkPlanSet).
+ */
 export async function createPlanDocumentSet(
   tx: Tx | SetsDb,
   input: { agentId: string; ownerId: string | null; runId: string },

@@ -48,6 +48,7 @@ import {
   type IssueTracker,
   type IssueTrackerRegistry,
 } from "../providers/issue-tracker/types.js";
+import { causeCodeOf } from "./error-code.js";
 import { logger } from "./logger.js";
 
 const log = logger.child({ module: "issue-tracker-tools" });
@@ -67,6 +68,8 @@ export interface IssueProjectLink {
   creatableIssueTypes: string[];
   /** Cap on issues one run may create in this project; null = no cap. Best-effort across resumed or concurrent attempts of one run. */
   maxNewIssuesPerRun: number | null;
+  /** Keep the "Wardby documents" block on this project's issues (work/block-writer.ts); off for an older pinned load. */
+  issueDocumentsBlock: boolean;
 }
 
 /** Issues one run has created in one project (by this process), plus creates still in flight. */
@@ -85,6 +88,11 @@ export interface IssueCreationContext {
   fileIssue: (input: FileIssueInput) => Promise<FileIssueResult>;
   /** Fingerprint rows this run created in the project (durable, so it survives a resumed attempt). */
   recordedCreates: (projectKey: string) => Promise<number>;
+  /**
+   * Called after a new issue was created (outcome created or regression, not seen_again) with its key and the
+   * description the model gave (work index rule 2). Must not throw; a throw is logged and never fails the create.
+   */
+  onCreated?: (key: string, text: string) => Promise<void>;
 }
 
 export interface IssueToolContext {
@@ -722,6 +730,22 @@ async function createIssue(a: z.infer<typeof CreateIssueArgs>, ctx: IssueToolCon
   if (result.outcome !== "seen_again") {
     if (a.fingerprint) counter.fingerprinted++;
     else counter.unfingerprinted++;
+  }
+  if (result.outcome !== "seen_again" && creation.onCreated) {
+    try {
+      await creation.onCreated(result.issueKey, a.description ?? "");
+    } catch (err) {
+      // The issue exists: recording it never fails the create. Ids and a code only.
+      log.warn(
+        {
+          agentId: ctx.agentId,
+          runId: creation.runId,
+          issueKey: result.issueKey,
+          code: causeCodeOf(err) ?? "unexpected",
+        },
+        "created issue not recorded",
+      );
+    }
   }
   return JSON.stringify({
     outcome: result.outcome,

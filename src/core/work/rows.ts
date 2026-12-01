@@ -1,0 +1,153 @@
+/**
+ * The work index's tabs (spec §2): Waiting for me, Active (with Gone quiet) and Approved (paged), with filters, search
+ * and the issue-key redirect, over the rows loader.ts reads. Nothing here logs.
+ */
+import type { PrismaClient } from "#prisma";
+import {
+  issueHref,
+  loadWork,
+  pageByTime,
+  type LoadedIssue,
+  type LoadedRow,
+  type WorkRow,
+  type WorkWho,
+} from "./loader.js";
+import type { WorkingMark } from "./working.js";
+
+export type { WorkRow } from "./loader.js";
+
+export type WorkTab = "waiting" | "active" | "projects" | "approved";
+
+export interface WorkList {
+  rows: WorkRow[];
+  quiet?: WorkRow[];
+  next: string | null;
+  /** Rows per tab. `projects` is null here: it is computed only with the Projects list (projects.ts listProjects). */
+  counts: WorkCounts;
+  /** What the agent and repository filters can offer: from the viewer's readable rows only, never filtered. */
+  filters: WorkFilters;
+}
+
+export type WorkCounts = Record<Exclude<WorkTab, "projects">, number> & { projects: number | null };
+
+export interface WorkFilters {
+  agents: { id: string; name: string }[];
+  repositories: string[];
+}
+
+/**
+ * Every agent and repository the filters match on (rows.ts listWork: a row's `agentIds` and `repositories`, all of
+ * its readable members), from these rows only, sorted by name.
+ */
+export function filtersOf(rows: readonly Pick<LoadedRow, "agents" | "repositories">[]): WorkFilters {
+  const agents = new Map<string, string>();
+  const repositories = new Set<string>();
+  for (const r of rows) {
+    for (const a of r.agents) agents.set(a.id, a.name);
+    for (const repo of r.repositories) repositories.add(repo);
+  }
+  return {
+    agents: [...agents]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+    repositories: [...repositories].sort((a, b) => a.localeCompare(b)),
+  };
+}
+
+/** Gone quiet: an open row with no change for this long (spec D7). */
+export const QUIET_MS = 14 * 24 * 60 * 60 * 1000;
+/** Approved rows per page (spec §2). */
+export const APPROVED_PAGE = 25;
+
+const JIRA_KEY_QUERY = /^[A-Z][A-Z0-9_]+-\d+$/;
+const GITHUB_KEY_QUERY = /^[\w.-]+\/[\w.-]+#\d+$/;
+
+/** A search that is a bare issue key opens that issue's view instead of listing (spec §2 Filters). */
+export function issueRedirectFor(q: string): string | null {
+  const t = q.trim();
+  // Jira keys are stored upper case (issue-links.ts trackedKey), so `proj-123` opens PROJ-123.
+  if (JIRA_KEY_QUERY.test(t.toUpperCase())) return issueHref({ provider: "jira", key: t.toUpperCase() });
+  if (GITHUB_KEY_QUERY.test(t)) return issueHref({ provider: "github", key: t.toLowerCase() });
+  return null;
+}
+
+const isLive = (w: WorkingMark | null) => w !== null && w.status !== "failed";
+
+/**
+ * The work index's rows for one tab (spec §2). A `q` that is a bare issue key returns `{ redirect }` to that issue's
+ * view. Filters and search narrow the Waiting, Active and Approved rows and counts; `counts.projects` is null (the
+ * Projects list carries that count, never filtered: every open project the viewer can see).
+ */
+export async function listWork(
+  db: PrismaClient,
+  who: WorkWho,
+  opts: {
+    tab: Exclude<WorkTab, "projects">;
+    issue?: { provider: string; key: string };
+    agentId?: string;
+    repository?: string;
+    q?: string;
+    cursor?: string;
+    limit?: number;
+  },
+  now: Date = new Date(),
+): Promise<WorkList | { redirect: string }> {
+  if (opts.q) {
+    const redirect = issueRedirectFor(opts.q);
+    if (redirect) return { redirect };
+  }
+  const loaded = await loadWork(db, who);
+  const q = opts.q?.trim().toLowerCase() ?? "";
+  const matches = (l: LoadedRow) => {
+    if (opts.issue) {
+      const same = (i: LoadedIssue | null) => !!i && i.provider === opts.issue!.provider && i.key === opts.issue!.key;
+      if (!same(l.issue) && ![...l.docIssues.values()].some((list) => list.some(same))) return false;
+    }
+    if (opts.agentId !== undefined && !l.agentIds.includes(opts.agentId)) return false;
+    if (opts.repository !== undefined && !l.repositories.includes(opts.repository)) return false;
+    if (q) {
+      // Titles, set names, and the keys and titles of the row's set-level and document-level issues (spec §2).
+      const issues = [...(l.issue ? [l.issue] : []), ...[...l.docIssues.values()].flat()];
+      const texts = [
+        l.row.title,
+        ...l.docs.map((d) => d.title),
+        ...issues.flatMap((i) => [i.key, ...(i.title ? [i.title] : [])]),
+      ];
+      if (!texts.some((t) => t.toLowerCase().includes(q))) return false;
+    }
+    return true;
+  };
+  const rows = loaded.rows.filter(matches).map((l) => l.row);
+
+  const open = rows.filter((r) => !r.state.done && !r.state.archived);
+  const fresh = (r: WorkRow) => now.getTime() - r.updatedAt.getTime() < QUIET_MS;
+  const byNewest = (a: WorkRow, b: WorkRow) =>
+    b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id);
+  const active = open
+    .filter(fresh)
+    .sort((a, b) => Number(isLive(b.working)) - Number(isLive(a.working)) || byNewest(a, b));
+  const quiet = open.filter((r) => !fresh(r)).sort(byNewest);
+  const waiting = rows
+    .filter((r) => r.ask !== null && !r.state.archived)
+    .sort((a, b) => (a.askedAt as Date).getTime() - (b.askedAt as Date).getTime() || a.id.localeCompare(b.id));
+  const approved = rows.filter((r) => r.state.done);
+
+  // The Projects count needs every project's chains walked: it comes with the Projects list only (listProjects).
+  const counts: WorkCounts = {
+    waiting: waiting.length,
+    active: active.length,
+    projects: null,
+    approved: approved.length,
+  };
+  const filters = filtersOf(loaded.rows);
+  if (opts.tab === "waiting") return { rows: waiting, next: null, counts, filters };
+  if (opts.tab === "active") return { rows: active, quiet, next: null, counts, filters };
+  const { page, next } = pageByTime(
+    approved,
+    (r) => r.approvedAt as Date,
+    (r) => r.id,
+    opts.cursor,
+    opts.limit ?? APPROVED_PAGE,
+  );
+  return { rows: page, next, counts, filters };
+}

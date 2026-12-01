@@ -34,6 +34,7 @@ import { startScheduler } from "./core/scheduler.js";
 import { drainDeferredRuns } from "./providers/executor/deferred.js";
 import { resolveDeferredCodingRun } from "./core/deferred-coding.js";
 import { RunStepSweeper } from "./core/run-steps/sweep.js";
+import { drainIssueDocumentBlocks, startBlockDrainLoop } from "./core/work/block-writer.js";
 import { parseRunStepsListen, startRunStepIngress } from "./core/run-steps/ingress.js";
 import type { McpProviders } from "./mcp/context.js";
 import { buildMcpProviders, startMcp } from "./mcp/index.js";
@@ -85,7 +86,8 @@ export interface ServeHandle {
 }
 
 export async function startServe(options: ServeOptions = {}): Promise<ServeHandle> {
-  const transport = loadMcpConfig().transport;
+  const mcpConfig = loadMcpConfig();
+  const transport = mcpConfig.transport;
   if (transport !== "http") {
     throw new Error(
       `wardby serve requires MCP_TRANSPORT=http (got "${transport}"): in stdio mode stdout is the JSON-RPC wire ` +
@@ -202,6 +204,20 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
     },
   });
 
+  // The issue documents block's outbox (work index spec §3): its own loop, from the scheduler leader only, so a
+  // drain's 60 s budget never holds up the scheduler's tick. Never throws: failures are recorded per issue.
+  const blockDrain = startBlockDrainLoop({
+    isLeader: () => scheduler.isLeader(),
+    drain: () =>
+      drainIssueDocumentBlocks({
+        db: prisma,
+        trackers: providers.issueTrackers,
+        host: providers.reviewHosts?.github,
+        cipher: providers.secrets,
+        canonicalUri: mcpConfig.canonicalUri ?? "",
+      }),
+  });
+
   return {
     isLeader: () => scheduler.isLeader(),
     close: async () => {
@@ -210,7 +226,7 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
       // Metrics close last so the drain's final cleanup events are still served.
       // All three stop taking new passes at once; then wait for a pass already in flight, so
       // nothing starts a run or writes to the database once the drain below has begun.
-      await Promise.all([scheduler.stop(), reconciler.stop(), notifications.stop()]);
+      await Promise.all([scheduler.stop(), reconciler.stop(), notifications.stop(), blockDrain.stop()]);
       runHooks.stop();
       // Before mcp.close(), which flushes the run-steps writer: no batch arrives after the flush.
       const ingress = runStepIngress;

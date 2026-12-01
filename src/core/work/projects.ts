@@ -1,0 +1,670 @@
+/**
+ * Projects and their progress strips (spec §2a). A project is a root issue (one with no parent among the tracked,
+ * linked issues) with every set attached to it and to its child tickets; work with no issue yet is a project too,
+ * the chain of sets linked through Inputs from its first set (same router's work), named after that first set. When
+ * a chain reaches a set that has an issue, the chain is that issue's project: nothing is duplicated.
+ *
+ * A viewer sees a project when they can read at least one of its documents (the rows of loader.ts). Stages they
+ * cannot read keep their mark and lose their name and link. Nothing here logs.
+ */
+import type { PrismaClient } from "#prisma";
+import { showOnIssueAccess } from "./block-access.js";
+import { optionGroup } from "../documents/option-family.js";
+import { isReviewState } from "../documents/review-state.js";
+import { inputsOfSets, rootPaths, walkChains, workHref, type ChainResult, type SetInfo } from "./chains.js";
+import {
+  canArchiveAll,
+  issueHref,
+  loadWork,
+  pageByTime,
+  setLabel,
+  workViewer,
+  type LoadedIssue,
+  type LoadedRow,
+  type WorkRow,
+  type WorkViewer,
+  type WorkWho,
+} from "./loader.js";
+import { coarseChild, setState, type SetState } from "./state.js";
+import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
+import { workingOnItems, workingOnSets } from "./working.js";
+
+export interface ProjectRow {
+  id: string;
+  name: string;
+  /**
+   * `url`: the tracker's page for the issue, as stored (the page links it only when it is http(s)).
+   *
+   * Secrets (CLAUDE.md "Secrets never leave their boundary", a written-down exception): WorkItem `title` and `url` are
+   * the tracker's own text, emitted as stored. They are not redacted by exact value here: there is no principled set of
+   * secret values to redact a tracker's text against (it is not any one agent's), Wardby's own tracker writes are
+   * masked at the source (the agent's values are redacted before Wardby writes an issue), and the issue documents block
+   * redacts against the deciding agent's values before writing. The MCP tools wrap them as untrusted tool output.
+   */
+  issue: { provider: string; key: string; title: string | null; url: string | null } | null;
+  strip: ReturnType<typeof buildStrip>;
+  waitingOn: string;
+  updatedAt: Date;
+  href: string;
+}
+
+/** The issue documents block as the project view shows it (spec §3). `lastError` is a code and HTTP status only. */
+export interface BlockView {
+  /** The issue the block is on (what Show on issue is called with). */
+  workItemId: string;
+  state: "body" | "comment" | "off" | "pending";
+  lastWrittenAt: string | null;
+  lastError: string | null;
+  canShow: boolean;
+}
+
+export type ProjectView = ProjectDetail & { block: BlockView | null };
+
+export type ProjectDetail = ProjectRow & { sets: WorkRow[]; children: (StripChild & { strip: StripStage[] })[] };
+
+/** Projects per page (as Approved). */
+export const PROJECTS_PAGE = 25;
+type ProjectKey = { kind: "issue"; root: LoadedIssue } | { kind: "chain"; firstSetId: string; sets: Set<string> };
+
+interface Membership {
+  /** Project key (`issue:<workItemId>` or `work:<setId>`) to its key and member rows. */
+  projects: Map<string, { key: ProjectKey; rows: LoadedRow[] }>;
+  inputs: Map<string, string[]>;
+  /** Issue-less sets whose chain reached a set with an issue: stages of that issue's strip too. */
+  joined: Map<string, string[]>;
+}
+
+/**
+ * The sets with no live issue made by these routers' work: chain starts, whoever can read them. Archived sets (every
+ * document archived, or none) are left out: they are never a stage, and walking them would read their content.
+ */
+async function issuelessSetsOf(db: PrismaClient, routers: readonly string[]): Promise<string[]> {
+  if (routers.length === 0) return [];
+  const rows = await db.documentSet.findMany({
+    where: {
+      routerAgentId: { in: [...routers] },
+      workIssueLinks: { none: { detachedAt: null } },
+      documents: { some: { reviewState: { not: "archived" } } },
+    },
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
+}
+
+/**
+ * Which project each readable row belongs to. A project's shape is the same for every viewer: the chains are walked
+ * from every issue-less set of the routers involved (the readable rows' and those of the sets linked to the
+ * projects' issues), not only from the sets this viewer reads. `focus` makes that issue a project root of its own
+ * (its issue view).
+ */
+async function membership(db: PrismaClient, rows: LoadedRow[], focus?: LoadedIssue): Promise<Membership> {
+  const inputs = new Map<string, string[]>();
+  const caches = { inputs, sets: new Map<string, SetInfo>() };
+  const chains = new Map<string, ChainResult>();
+  const walk = async (ids: string[]) => {
+    const todo = [...new Set(ids)].filter((id) => !chains.has(id));
+    for (const [id, c] of await walkChains(db, todo, caches)) chains.set(id, c);
+  };
+  const routers = new Set(rows.flatMap((r) => (r.routerAgentId ? [r.routerAgentId] : [])));
+  const readableIssueless = rows.filter((r) => r.setId && !r.issue).map((r) => r.setId as string);
+  await walk([...readableIssueless, ...(await issuelessSetsOf(db, [...routers]))]);
+
+  const effective = new Map<LoadedRow, LoadedIssue | null>();
+  for (const r of rows) effective.set(r, r.issue ?? (r.setId ? (chains.get(r.setId)?.issue ?? null) : null));
+  const distinct = new Map<string, LoadedIssue>();
+  for (const i of effective.values()) if (i) distinct.set(i.workItemId, i);
+  const paths = await rootPaths(db, [...distinct.values()]);
+  const rootOf = (issue: LoadedIssue) => {
+    const path = paths.get(issue.workItemId) ?? [issue];
+    return focus ? path.find((p) => p.workItemId === focus.workItemId) : path[path.length - 1];
+  };
+
+  // The routers of the sets linked to these projects' issues and their children: their chains may join the strips.
+  const roots = new Map<string, LoadedIssue>();
+  for (const i of distinct.values()) {
+    const root = rootOf(i);
+    if (root) roots.set(root.workItemId, root);
+  }
+  if (roots.size > 0) {
+    const linked = await db.documentSet.findMany({
+      where: {
+        routerAgentId: { not: null, notIn: [...routers] },
+        workIssueLinks: {
+          some: {
+            detachedAt: null,
+            workItem: {
+              OR: [
+                { id: { in: [...roots.keys()] } },
+                ...[...roots.values()].map((r) => ({ provider: r.provider, parentKey: r.key })),
+              ],
+            },
+          },
+        },
+      },
+      distinct: ["routerAgentId"],
+      select: { routerAgentId: true },
+    });
+    await walk(
+      await issuelessSetsOf(
+        db,
+        linked.flatMap((l) => (l.routerAgentId ? [l.routerAgentId] : [])),
+      ),
+    );
+  }
+
+  // Chain-joined sets per issue, and each issue-less chain's sets, from every walk.
+  const joined = new Map<string, string[]>();
+  const chainSets = new Map<string, Set<string>>();
+  for (const [start, c] of chains) {
+    if (c.issue) {
+      // Every start is issue-less, so it is a stage of the issue its chain reached.
+      joined.set(c.issue.workItemId, [...(joined.get(c.issue.workItemId) ?? []), start]);
+      continue;
+    }
+    const sets = chainSets.get(c.firstSetId) ?? new Set<string>();
+    for (const id of c.reached) sets.add(id);
+    chainSets.set(c.firstSetId, sets);
+  }
+
+  const projects = new Map<string, { key: ProjectKey; rows: LoadedRow[] }>();
+  const add = (id: string, key: ProjectKey, row: LoadedRow) => {
+    const p = projects.get(id) ?? { key, rows: [] };
+    p.rows.push(row);
+    projects.set(id, p);
+  };
+  for (const r of rows) {
+    const issue = effective.get(r) ?? null;
+    if (issue) {
+      const root = rootOf(issue);
+      if (root) add(`issue:${root.workItemId}`, { kind: "issue", root }, r);
+      continue;
+    }
+    if (!r.setId || focus) continue;
+    const chain = chains.get(r.setId);
+    if (!chain) continue;
+    const sets = chainSets.get(chain.firstSetId) ?? new Set(chain.reached);
+    add(`work:${chain.firstSetId}`, { kind: "chain", firstSetId: chain.firstSetId, sets }, r);
+  }
+  return { projects, inputs, joined };
+}
+
+const toDocState = (s: string) => (isReviewState(s) ? s : "draft");
+
+/** Builds the strips, children and rows of the given projects, batched across them. */
+async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]): Promise<ProjectDetail[]> {
+  const rowBySet = new Map(readable.filter((r) => r.setId).map((r) => [r.setId as string, r]));
+  const entries = [...m.projects.values()];
+  const roots = entries.flatMap((e) => (e.key.kind === "issue" ? [e.key.root] : []));
+
+  // Children: linked tickets whose parent is a root.
+  const children = roots.length
+    ? await db.workItem.findMany({
+        where: {
+          OR: roots.map((r) => ({ provider: r.provider, parentKey: r.key })),
+          workIssueLinks: { some: { detachedAt: null } },
+        },
+        orderBy: [{ key: "asc" }],
+        select: { id: true, provider: true, key: true, title: true, parentKey: true },
+      })
+    : [];
+  const issueIds = [...new Set([...roots.map((r) => r.workItemId), ...children.map((c) => c.id), ...m.joined.keys()])];
+  const links = issueIds.length
+    ? await db.workIssueLink.findMany({
+        where: { workItemId: { in: issueIds }, detachedAt: null },
+        select: {
+          workItemId: true,
+          setId: true,
+          documentId: true,
+          document: { select: { reviewState: true } },
+        },
+      })
+    : [];
+  const issueUrl = new Map(
+    issueIds.length
+      ? (await db.workItem.findMany({ where: { id: { in: issueIds } }, select: { id: true, url: true } })).map(
+          (w) => [w.id, w.url] as const,
+        )
+      : [],
+  );
+  const setsOfIssue = new Map<string, string[]>();
+  const docsOfIssue = new Map<string, { id: string; state: string }[]>();
+  for (const [id, sets] of m.joined) setsOfIssue.set(id, [...sets]);
+  for (const l of links) {
+    if (l.setId) setsOfIssue.set(l.workItemId, [...(setsOfIssue.get(l.workItemId) ?? []), l.setId]);
+    if (l.documentId && l.document) {
+      docsOfIssue.set(l.workItemId, [
+        ...(docsOfIssue.get(l.workItemId) ?? []),
+        { id: l.documentId, state: l.document.reviewState },
+      ]);
+    }
+  }
+
+  // Every stage set, readable or not, with its documents (the mark is not secret; names and links are).
+  const stageIds = new Set<string>(issueIds.flatMap((id) => setsOfIssue.get(id) ?? []));
+  for (const e of entries) if (e.key.kind === "chain") for (const s of e.key.sets) stageIds.add(s);
+  const [stageSets, ins, working] = await Promise.all([
+    stageIds.size
+      ? db.documentSet.findMany({
+          where: { id: { in: [...stageIds] } },
+          select: {
+            id: true,
+            name: true,
+            createdAt: true,
+            planSet: { select: { number: true } },
+            documents: {
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              select: {
+                id: true,
+                title: true,
+                kind: true,
+                reviewState: true,
+                option: true,
+                updatedAt: true,
+                currentVersion: { select: { number: true } },
+              },
+            },
+          },
+        })
+      : [],
+    inputsOfSets(db, [...stageIds], m.inputs),
+    workingOnSets(db, [...stageIds]),
+  ]);
+  const stageInfo = new Map<string, { name: string; state: SetState; createdAt: Date; readable: boolean }>();
+  for (const s of stageSets) {
+    const row = rowBySet.get(s.id);
+    // The mark comes from every document of the set, so every viewer sees the same strip; only the name, the link
+    // and the summary line under it come from the viewer's readable row.
+    const whole = setState(
+      s.documents.map((d) => ({
+        id: d.id,
+        title: d.title,
+        kind: d.kind === "design" ? "design" : "document",
+        state: toDocState(d.reviewState),
+        option: d.option,
+        version: d.currentVersion?.number ?? 0,
+        updatedAt: d.updatedAt,
+        readable: true,
+      })),
+      optionGroup,
+    );
+    const state = row ? { ...whole, summary: row.row.state.summary } : whole;
+    stageInfo.set(s.id, {
+      name: row?.row.title ?? setLabel({ name: s.name, planNumber: s.planSet?.number ?? null }, ""),
+      state,
+      createdAt: s.createdAt,
+      readable: !!row,
+    });
+  }
+
+  // Child tickets: plans for the key, builds, pull requests, live runs.
+  const childKeys = children.map((c) => ({ issueProvider: c.provider, issueKey: c.key }));
+  const [plans, prs, childWorking] = await Promise.all([
+    childKeys.length
+      ? db.planSet.findMany({
+          where: { OR: childKeys },
+          select: {
+            id: true,
+            issueProvider: true,
+            issueKey: true,
+            documents: {
+              where: { removedFromPlan: false, planPath: { not: null } },
+              select: { id: true, title: true, kind: true, reviewState: true, updatedAt: true },
+            },
+          },
+        })
+      : [],
+    childKeys.length
+      ? db.issuePullRequest.findMany({
+          where: { OR: childKeys },
+          select: { issueProvider: true, issueKey: true, state: true },
+        })
+      : [],
+    workingOnItems(
+      db,
+      children.map((c) => c.id),
+    ),
+  ]);
+  // As plans/approval.ts runningPlanTicket (inFlightTicketRun), for every plan at once.
+  const running = new Set(
+    plans.length
+      ? (
+          await db.codingRun.findMany({
+            where: {
+              planSetId: { in: plans.map((p) => p.id) },
+              planTicket: { not: null },
+              run: { status: { in: ["pending", "running"] } },
+            },
+            select: { planSetId: true },
+          })
+        ).map((r) => r.planSetId)
+      : [],
+  );
+
+  const readableIssueIds = new Set<string>();
+  for (const r of readable) {
+    if (r.issue) readableIssueIds.add(r.issue.workItemId);
+    for (const list of r.docIssues.values()) for (const i of list) readableIssueIds.add(i.workItemId);
+  }
+
+  const stagesOf = (setIds: string[], projectHref: string): StripInputStage[] =>
+    setIds.flatMap((id) => {
+      const info = stageInfo.get(id);
+      if (!info || info.state.archived) return [];
+      return [
+        {
+          setId: id,
+          name: info.name,
+          readable: info.readable,
+          state: info.state,
+          createdAt: info.createdAt,
+          inputs: ins.get(id) ?? [],
+          href: `${projectHref}#stage-${id}`,
+        },
+      ];
+    });
+  // The agent's name and start time only on stages the viewer can read (spec §2c: anyone who can read the set).
+  const withWorking = (stages: StripStage[]) =>
+    stages.map((s) =>
+      s.setId && stageInfo.get(s.setId)?.readable ? { ...s, working: working.get(s.setId) ?? null } : s,
+    );
+
+  const out: ProjectDetail[] = [];
+  for (const e of entries) {
+    const issue = e.key.kind === "issue" ? e.key.root : null;
+    const href = issue ? issueHref(issue) : workHref((e.key as { firstSetId: string }).firstSetId);
+    const stageSetIds = issue ? (setsOfIssue.get(issue.workItemId) ?? []) : [...(e.key as { sets: Set<string> }).sets];
+
+    const kids: (StripChild & { strip: StripStage[] })[] = [];
+    for (const c of issue ? children.filter((c) => c.provider === issue.provider && c.parentKey === issue.key) : []) {
+      const visible = readableIssueIds.has(c.id);
+      const childHref = issueHref(c);
+      const stories = docsOfIssue.get(c.id) ?? [];
+      const childPlans = plans.filter((p) => p.issueProvider === c.provider && p.issueKey === c.key);
+      const planDone = childPlans.some(
+        (p) => p.documents.length > 0 && p.documents.every((d) => d.reviewState === "approved"),
+      );
+      const childPrs = prs.filter((p) => p.issueProvider === c.provider && p.issueKey === c.key);
+      const mark = childWorking.get(c.id) ?? null;
+      const coarse = coarseChild({
+        storyDone:
+          (stories.length > 0 && stories.every((d) => d.state === "approved")) ||
+          childPlans.length > 0 ||
+          childPrs.length > 0,
+        plan: childPlans.length === 0 ? "none" : planDone ? "approved" : "review",
+        building: childPlans.some((p) => running.has(p.id)) || (mark !== null && mark.status !== "failed"),
+        pr: childPrs.some((p) => p.state === "open")
+          ? "open"
+          : childPrs.some((p) => p.state === "merged")
+            ? "merged"
+            : "none",
+      });
+      const strip = buildStrip({ stages: stagesOf(setsOfIssue.get(c.id) ?? [], childHref), children: [] });
+      kids.push({
+        key: c.key,
+        title: visible ? c.title : null,
+        coarse,
+        href: visible ? childHref : null,
+        working: visible ? mark : null,
+        strip: withWorking(strip.stages),
+      });
+    }
+
+    const built = buildStrip({ stages: stagesOf(stageSetIds, href), children: kids.map(({ strip: _, ...k }) => k) });
+    const strip = { ...built, stages: withWorking(built.stages) };
+    // Archiving every set of a project removes it.
+    if (strip.stages.length === 0 && e.rows.every((r) => r.row.state.archived)) continue;
+
+    const hereStage = strip.stages.find((s) => s.here);
+    const waitingOn = !hereStage
+      ? ""
+      : hereStage.setId
+        ? (rowBySet.get(hereStage.setId)?.row.waitingOn ?? "")
+        : `children · ${hereStage.sub}`;
+    const name = issue
+      ? (issue.title ?? issue.key)
+      : (strip.stages.find((s) => s.label !== null)?.label ?? e.rows[0].row.title);
+    const rows = [...e.rows].sort((a, b) => a.firstDocCreatedAt.getTime() - b.firstDocCreatedAt.getTime());
+    out.push({
+      id: issue ? issue.workItemId : (e.key as { firstSetId: string }).firstSetId,
+      name,
+      issue: issue
+        ? { provider: issue.provider, key: issue.key, title: issue.title, url: issueUrl.get(issue.workItemId) ?? null }
+        : null,
+      strip,
+      waitingOn,
+      updatedAt: rows.reduce((a, r) => (r.row.updatedAt > a ? r.row.updatedAt : a), rows[0].row.updatedAt),
+      href,
+      sets: rows.map((r) => r.row),
+      children: kids,
+    });
+  }
+  return out;
+}
+
+const IN_REVIEW_STATES = new Set(["in_review", "changes_requested"]);
+
+/** One readable document linked to an issue, as its own row (a lone-document row of that issue's view). */
+function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: LoadedIssue, viewer: WorkViewer): WorkRow {
+  // The row actions the set's row computed for this document (none for a rejected one, which that row leaves out).
+  const listed = r.row.documents.find((x) => x.id === d.id);
+  const state = setState(
+    [
+      {
+        id: d.id,
+        title: d.title,
+        kind: d.kind,
+        state: d.state,
+        option: d.option,
+        version: d.version,
+        updatedAt: d.updatedAt,
+        readable: true,
+      },
+    ],
+    optionGroup,
+  );
+  // What this one document waits on: its set's line when the set waits on review too; otherwise its writer.
+  const waitingOn =
+    state.done || state.archived
+      ? ""
+      : state.tone === "review" || state.tone === "choose"
+        ? r.row.state.tone === state.tone
+          ? r.row.waitingOn
+          : `${state.tone === "choose" ? "choice" : "review"} · reviewers`
+        : `${state.tone === "changes" ? "changes" : "draft"} · ${r.row.agentName ?? "its owner"}`;
+  return {
+    id: d.id,
+    kind: "document",
+    title: d.title,
+    issue: {
+      workItemId: issue.workItemId,
+      provider: issue.provider,
+      key: issue.key,
+      title: issue.title,
+      url: issue.url ?? null,
+    },
+    // The document's own agent when it has a live one (id and name of the same agent; r.agents holds live agents
+    // only), else the row's.
+    ...(() => {
+      const own = d.agentId ? r.agents.find((a) => a.id === d.agentId) : undefined;
+      return own ? { agentId: own.id, agentName: own.name } : { agentId: r.row.agentId, agentName: r.row.agentName };
+    })(),
+    repository: d.repository ?? r.row.repository,
+    state,
+    waitingOn,
+    updatedAt: d.updatedAt,
+    approvedAt: state.done ? d.updatedAt : null,
+    documents: [
+      {
+        id: d.id,
+        title: d.title,
+        kind: d.kind,
+        state: d.state,
+        option: d.option,
+        version: d.version,
+        pagePath: `/d/${d.id}`,
+        canApprove: listed?.canApprove ?? false,
+        canOpenReview: listed?.canOpenReview ?? false,
+        canChoose: listed?.canChoose ?? false,
+      },
+    ],
+    rejectedCount: 0,
+    canArchive: canArchiveAll([d], viewer.actsFor),
+    archiveIds: d.state === "archived" ? [] : [d.id],
+    working: null,
+    ask: IN_REVIEW_STATES.has(d.state) ? r.row.ask : null,
+    askedAt: IN_REVIEW_STATES.has(d.state) ? r.row.askedAt : null,
+  };
+}
+
+/**
+ * The view of an issue whose only links are document-level (D10: a ticket Wardby created that links one of the
+ * run's documents). Its rows are the linked documents the viewer can read, each its own row; its strip is the
+ * ticket's coarse state (as the parent's child row has it, when the parent is tracked). Null when the viewer reads
+ * none of them.
+ */
+async function documentProject(
+  db: PrismaClient,
+  rows: LoadedRow[],
+  issue: LoadedIssue,
+  viewer: WorkViewer,
+): Promise<ProjectDetail | null> {
+  const lone: { row: WorkRow; createdAt: Date }[] = [];
+  for (const r of rows) {
+    for (const d of r.docs) {
+      if (!(r.docIssues.get(d.id) ?? []).some((i) => i.workItemId === issue.workItemId)) continue;
+      lone.push({ row: loneDocumentRow(r, d, issue, viewer), createdAt: d.createdAt });
+    }
+  }
+  if (lone.length === 0) return null;
+  lone.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.row.id.localeCompare(b.row.id));
+  const sets = lone.map((l) => l.row);
+
+  // The coarse state and working mark the parent's view gives this child.
+  let child: (StripChild & { strip: StripStage[] }) | undefined;
+  if (issue.parentKey) {
+    const parent = await db.workItem.findUnique({
+      where: { provider_key: { provider: issue.provider, key: issue.parentKey } },
+      select: { id: true, provider: true, key: true, title: true, parentKey: true },
+    });
+    if (parent) {
+      const focus = { workItemId: parent.id, ...parent };
+      const projects = await assemble(db, await membership(db, rows, focus), rows);
+      child = projects.find((p) => p.id === parent.id)?.children.find((c) => c.key === issue.key && c.href !== null);
+    }
+  }
+  const coarse =
+    child?.coarse ??
+    coarseChild({ storyDone: sets.every((r) => r.state.done), plan: "none", building: false, pr: "none" });
+  const stages = coarseStrip(coarse, child?.working ?? null);
+  const done = coarse === "merged";
+  return {
+    id: issue.workItemId,
+    name: issue.title ?? issue.key,
+    issue: { provider: issue.provider, key: issue.key, title: issue.title, url: issue.url ?? null },
+    strip: { stages, children: [], done, here: done ? null : coarse },
+    waitingOn: sets.find((r) => r.waitingOn)?.waitingOn ?? "",
+    updatedAt: sets.reduce((a, r) => (r.updatedAt > a ? r.updatedAt : a), sets[0].updatedAt),
+    href: issueHref(issue),
+    sets,
+    children: [],
+  };
+}
+
+const toProjectRow = ({ sets: _s, children: _c, ...row }: ProjectDetail): ProjectRow => row;
+
+async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<ProjectDetail[]> {
+  return assemble(db, await membership(db, rows), rows);
+}
+
+/**
+ * The Projects count alone, for the badge on the index's other tabs: the open projects the viewer can see, never
+ * filtered, counted as listProjects counts its `openCount`.
+ */
+export async function countOpenProjects(db: PrismaClient, who: WorkWho): Promise<number> {
+  const { rows } = await loadWork(db, who);
+  return (await allProjects(db, rows)).filter((p) => !p.strip.done).length;
+}
+
+/** The Projects tab: open projects (or the Done group), newest change first, paged by a cursor on (updatedAt, id). */
+export async function listProjects(
+  db: PrismaClient,
+  who: WorkWho,
+  opts: { done: boolean; cursor?: string; limit?: number },
+): Promise<{ rows: ProjectRow[]; next: string | null; openCount: number }> {
+  const { rows } = await loadWork(db, who);
+  const all = await allProjects(db, rows);
+  const projects = all.filter((p) => p.strip.done === opts.done);
+  const { page, next } = pageByTime(
+    projects,
+    (p) => p.updatedAt,
+    (p) => p.id,
+    opts.cursor,
+    opts.limit ?? PROJECTS_PAGE,
+  );
+  // The Projects tab's count (open projects the viewer can see), computed only here: the other tabs leave it null.
+  return { rows: page.map(toProjectRow), next, openCount: all.filter((p) => !p.strip.done).length };
+}
+
+/**
+ * One project's view (spec §2 Issue view): by an issue (that issue is the root, so a child ticket opens its own
+ * view), or by a set of issue-less work (the chain it belongs to; the issue's project once the chain has one).
+ * Null when the viewer can read none of its documents.
+ */
+export async function getProject(
+  db: PrismaClient,
+  who: WorkWho,
+  ref: { issue: { provider: string; key: string } } | { work: string },
+): Promise<ProjectView | null> {
+  const viewer = workViewer(who);
+  const { rows } = await loadWork(db, viewer);
+  if ("issue" in ref) {
+    const item = await db.workItem.findUnique({
+      where: { provider_key: { provider: ref.issue.provider, key: ref.issue.key } },
+      select: { id: true, provider: true, key: true, title: true, parentKey: true, url: true },
+    });
+    if (!item) return null;
+    const focus = { workItemId: item.id, ...item };
+    const found = await assemble(db, await membership(db, rows, focus), rows);
+    const project = found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus, viewer));
+    return project ? { ...project, block: await blockView(db, item.id, viewer) } : null;
+  }
+  const projects = await allProjects(db, rows);
+  const chain =
+    projects.find((p) => (!p.issue && p.id === ref.work) || p.strip.stages.some((s) => s.setId === ref.work)) ??
+    projects.find((p) => p.sets.some((r) => r.id === ref.work)) ??
+    null;
+  return chain ? { ...chain, block: null } : null;
+}
+
+async function blockView(db: PrismaClient, workItemId: string, viewer: WorkViewer): Promise<BlockView | null> {
+  const row = await db.issueDocumentsBlock.findUnique({
+    where: { workItemId },
+    select: {
+      mode: true,
+      lastWrittenAt: true,
+      lastError: true,
+      blockRemovedAt: true,
+      pendingSince: true,
+      nextAttemptAt: true,
+    },
+  });
+  if (!row) return null;
+  // Pending: a write was asked for (Show on issue, a change) and nothing has been written since it was asked.
+  const asked = row.pendingSince !== null || row.nextAttemptAt !== null;
+  const writtenSince =
+    row.lastWrittenAt !== null && (row.pendingSince === null || row.lastWrittenAt >= row.pendingSince);
+  const state = row.blockRemovedAt
+    ? "off"
+    : !row.lastWrittenAt || (asked && !writtenSince)
+      ? "pending"
+      : row.mode === "comment"
+        ? "comment"
+        : "body";
+  return {
+    workItemId,
+    state,
+    lastWrittenAt: row.lastWrittenAt ? row.lastWrittenAt.toISOString() : null,
+    lastError: row.lastError,
+    canShow: (await showOnIssueAccess(db, workItemId, viewer)) === "allowed",
+  };
+}

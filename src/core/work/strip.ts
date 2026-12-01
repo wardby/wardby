@@ -1,0 +1,141 @@
+/**
+ * The project progress strip (spec section 2a), pure. Stages are a project's own sets in the order they link
+ * (Inputs, then creation time); once the work splits into child tickets a final Children stage follows.
+ */
+import { coarseLabel, type CoarseChild, type SetState } from "./state.js";
+import type { WorkingMark } from "./working.js";
+
+export type StageMark = "done" | "progress" | "partial" | "todo";
+
+export interface StripStage {
+  /** Null when the viewer cannot read the set: the stage keeps its mark but not its name. */
+  label: string | null;
+  mark: StageMark;
+  sub: string;
+  here: boolean;
+  href: string | null;
+  setId: string | null;
+  working: WorkingMark | null;
+}
+
+export interface StripChild {
+  key: string;
+  title: string | null;
+  coarse: CoarseChild;
+  href: string | null;
+  working: WorkingMark | null;
+}
+
+export interface StripInputStage {
+  setId: string;
+  name: string;
+  readable: boolean;
+  state: SetState;
+  createdAt: Date;
+  inputs: string[];
+  /** Supplied by the caller (this function builds no URLs); ignored for an unreadable stage. */
+  href: string | null;
+}
+
+/** The `here` value for the Children stage, which has no set. */
+export const CHILDREN_STAGE_KEY = "children";
+
+/** Dependencies first (a set follows the sets it links), ties by creation time; a cycle falls back to creation order. */
+function orderStages(stages: StripInputStage[]): StripInputStage[] {
+  const byTime = [...stages].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const ids = new Set(byTime.map((s) => s.setId));
+  const placed = new Set<string>();
+  const out: StripInputStage[] = [];
+  while (out.length < byTime.length) {
+    const next =
+      byTime.find(
+        (s) => !placed.has(s.setId) && s.inputs.every((i) => !ids.has(i) || i === s.setId || placed.has(i)),
+      ) ?? byTime.find((s) => !placed.has(s.setId));
+    if (!next) break;
+    placed.add(next.setId);
+    out.push(next);
+  }
+  return out;
+}
+
+function stageMark(state: SetState): StageMark {
+  if (state.done) return "done";
+  if (state.progress.approved > 0) return "partial";
+  if (state.tone === "review" || state.tone === "changes" || state.tone === "choose") return "progress";
+  return "todo";
+}
+
+function childrenMark(children: StripChild[]): StageMark {
+  const merged = children.filter((c) => c.coarse === "merged").length;
+  if (merged === children.length) return "done";
+  if (merged > 0) return "partial";
+  return children.some((c) => c.coarse !== "story") ? "progress" : "todo";
+}
+
+/** Callers pass only non-archived sets (spec 2a: archiving every set of a project removes it). */
+export function buildStrip(input: { stages: StripInputStage[]; children: StripChild[] }): {
+  stages: StripStage[];
+  children: StripChild[];
+  done: boolean;
+  here: string | null;
+} {
+  const stages: StripStage[] = orderStages(input.stages).map((s) => ({
+    label: s.readable ? s.name : null,
+    mark: stageMark(s.state),
+    sub: s.readable ? s.state.summary : "",
+    here: false,
+    href: s.readable ? s.href : null,
+    setId: s.setId,
+    working: null,
+  }));
+  if (input.children.length > 0) {
+    const merged = input.children.filter((c) => c.coarse === "merged").length;
+    stages.push({
+      label: "Children",
+      mark: childrenMark(input.children),
+      sub: `${merged} of ${input.children.length} merged`,
+      here: false,
+      href: null,
+      setId: null,
+      working: null,
+    });
+  }
+
+  const hereIdx = stages.findIndex((s) => s.mark !== "done");
+  let here: string | null = null;
+  if (hereIdx >= 0) {
+    stages[hereIdx].here = true;
+    here = stages[hereIdx].setId ?? CHILDREN_STAGE_KEY;
+  }
+  return {
+    stages,
+    children: input.children,
+    done: stages.length > 0 && hereIdx < 0 && input.children.every((c) => c.coarse === "merged"),
+    here,
+  };
+}
+
+/** D11's coarse states in order: a child ticket's own strip when it has no set of its own. */
+const COARSE_ORDER: readonly CoarseChild[] = ["story", "plan", "building", "pr_open", "merged"];
+
+/**
+ * A child ticket's strip from its coarse state alone (story, plan, building, PR open, merged): the states before it
+ * done, it in progress and You are here (merged: every stage done), the rest not started. `working` marks the stage
+ * the ticket is at.
+ */
+export function coarseStrip(coarse: CoarseChild, working: WorkingMark | null): StripStage[] {
+  const at = COARSE_ORDER.indexOf(coarse);
+  const merged = coarse === "merged";
+  return COARSE_ORDER.map((c, i) => {
+    const label = coarseLabel(c);
+    return {
+      label: label.charAt(0).toUpperCase() + label.slice(1),
+      mark: i < at || merged ? "done" : i === at ? "progress" : "todo",
+      sub: "",
+      here: i === at && !merged,
+      href: null,
+      setId: null,
+      working: i === at && !merged ? working : null,
+    };
+  });
+}

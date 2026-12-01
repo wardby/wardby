@@ -32,6 +32,7 @@ import { liveAgentWhere } from "./live-agent.js";
 import { BoardFormatError } from "./documents/boards/errors.js";
 import { boardFormatRulesText } from "./documents/boards/rules.js";
 import { LINK_NOTE } from "./documents/link-check.js";
+import { issueRefsOfDocuments } from "./work/issue-refs.js";
 
 const log = logger.child({ module: "document-tools" });
 
@@ -212,7 +213,7 @@ export function mergeDesignFiles(
 export const DOCUMENT_READ_TOOL_DEFS: LoadedTool[] = [
   {
     name: "doc_list",
-    description: `Lists the documents and designs this agent can reach: those linked to it, shared with it, or in its plan sets, and for a router the documents made by the agents it started (and the agents they started). Each row has id, title, kind, pagePath, access (read, comment or write), reviewState, latestVersion, updatedAt, and the set it is in (id and name; null outside a set) with its option label (null when none). ${DATA_NOTE}`,
+    description: `Lists the documents and designs this agent can reach: those linked to it, shared with it, or in its plan sets, and for a router the documents made by the agents it started (and the agents they started). Each row has id, title, kind, pagePath, access (read, comment or write), reviewState, latestVersion, updatedAt, and the set it is in (id and name; null outside a set) with its option label (null when none), and issues (the issues it is on, as refs such as jira:PROJ-1; read only). ${DATA_NOTE}`,
     jsonSchema: {
       type: "object",
       properties: {
@@ -407,6 +408,10 @@ export async function handleDocumentTool(name: string, argsJson: string, ctx: Do
           limit: a.limit ?? 50,
           ...(a.set !== undefined ? { set: a.set } : {}),
         });
+        const issues = await issueRefsOfDocuments(
+          db,
+          rows.map((d) => d.id),
+        );
         return JSON.stringify({
           documents: rows.map((d) => ({
             id: d.id,
@@ -419,6 +424,7 @@ export async function handleDocumentTool(name: string, argsJson: string, ctx: Do
             updatedAt: d.updatedAt,
             set: d.set,
             option: d.option,
+            issues: issues.get(d.id) ?? [],
           })),
           truncated,
         });

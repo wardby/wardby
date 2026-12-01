@@ -388,6 +388,19 @@ export interface CodeReviewHost {
     prNumber: number,
     input: { expectedMarkerRunId: string; block: string },
   ): Promise<"updated" | "unchanged" | "skipped">;
+  /**
+   * Writes the issue documents block (`block`, rendered Markdown) between wardby's documents markers in issue
+   * `number`'s description, keeping every other byte. "removed": the markers are gone and wardby wrote them before
+   * (a person deleted the block; nothing is written). "refused": the host would not let the App edit the issue
+   * (403/404/410; a rate-limited 403 throws a retryable host_api_error instead), the markers are malformed, or the
+   * result is too long. Absent on hosts that can't edit issue descriptions (the caller then keeps the block in a
+   * comment).
+   */
+  replaceIssueSection?(
+    repository: string,
+    number: number,
+    input: { block: string; wroteBefore: boolean },
+  ): Promise<"updated" | "unchanged" | "removed" | "refused">;
   readFile(
     repository: string,
     path: string,

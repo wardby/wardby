@@ -80,6 +80,15 @@ export async function readIntegrity(root: string): Promise<Record<string, string
   }
 }
 
+/** The manifest and integrity digests a page is served with; web_assets_missing without a manifest. */
+export async function readPageAssets(
+  root: string = DEFAULT_ASSETS_ROOT,
+): Promise<{ manifest: AssetManifest; integrity: Record<string, string> | null }> {
+  const manifest = await readManifest(root);
+  if (!manifest) throw new Error("web_assets_missing");
+  return { manifest, integrity: await readIntegrity(root) };
+}
+
 /**
  * Serves `/web/static/<name>` when the manifest names `<name>`; otherwise
  * answers 404. The name is matched as an exact string against the manifest's

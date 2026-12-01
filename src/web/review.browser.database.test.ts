@@ -1303,5 +1303,209 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await page.getByRole("textbox", { name: "Comment link" }).count()).toBe(0);
       await context.close();
     }, 90_000);
+    /** A linked set: agent, an issue, a set holding `title`, and a run that created it (status as given). */
+    const linked = async (
+      title: string,
+      opts: { kind?: "document" | "design"; runStatus?: "running" | "pending" | "failed" | null } = {},
+    ) => {
+      const kind = opts.kind ?? "document";
+      const d = await server.design({
+        title,
+        kind: kind === "document" ? "document" : undefined,
+        ...(kind === "document" ? { markdown: `# ${title}\n` } : { files: files() }),
+        access: "owner",
+      });
+      const db = server.db;
+      const key = `CR${Math.random()
+        .toString(36)
+        .slice(2, 7)
+        .toUpperCase()
+        .replace(/[^A-Z]/g, "X")}`;
+      const agent = await db.agent.create({
+        data: {
+          name: `pm-${key.toLowerCase()}`,
+          systemPrompt: "t",
+          model: "t",
+          budgetUsd: 1,
+          ownerId: d.principalIds.owner,
+        },
+      });
+      const set = await db.documentSet.create({
+        data: { agentId: agent.id, ownerId: d.principalIds.owner, name: "Stories" },
+        select: { id: true },
+      });
+      const item = await db.workItem.create({
+        data: { provider: "jira", key: `${key}-1`, scopeKey: key, title: "Lead-to-cash" },
+      });
+      await db.workIssueLink.create({ data: { workItemId: item.id, setId: set.id, source: "person" } });
+      await db.document.update({ where: { id: d.documentId }, data: { setId: set.id, agentId: agent.id } });
+      if (opts.runStatus) {
+        const r = await db.run.create({
+          data: {
+            agentId: agent.id,
+            status: opts.runStatus,
+            trigger: "manual",
+            startedAt: new Date(Date.now() - 4 * 60_000),
+          },
+        });
+        await db.documentVersion.updateMany({ where: { documentId: d.documentId }, data: { runId: r.id } });
+      }
+      const extraSets: string[] = [];
+      const cleanup = async () => {
+        await db.document.deleteMany({ where: { OR: [{ id: d.documentId }, { setId: { in: extraSets } }] } });
+        await db.workIssueLink.deleteMany({ where: { workItemId: item.id } });
+        await db.documentSet.deleteMany({ where: { id: { in: [set.id, ...extraSets] } } });
+        await db.run.deleteMany({ where: { agentId: agent.id } });
+        await db.workItem.deleteMany({ where: { scopeKey: key } });
+        await db.agent.deleteMany({ where: { id: agent.id } });
+      };
+      return { d, key, agentId: agent.id, setId: set.id, itemId: item.id, extraSets, cleanup };
+    };
+    const trail = (p: Page) =>
+      p.locator(".topbar .crumbs a").evaluateAll((as) => as.map((a) => [a.textContent, a.getAttribute("href")]));
+
+    it("a document in a linked set shows Work / project / set / title with working links, and the working bar", async () => {
+      const x = await linked("Story: quote", { runStatus: "running" });
+      try {
+        const p = await open(x.d.cookie, x.d.documentId);
+        expect(await trail(p)).toEqual([
+          ["Work", "/d/"],
+          [`${x.key}-1 Lead-to-cash`, `/d/?issue=jira:${x.key}-1`],
+          ["Stories", `/d/?issue=jira:${x.key}-1#stage-${x.setId}`],
+        ]);
+        expect(await p.locator(".topbar .crumbs .title").textContent()).toBe("Story: quote");
+        const bar = p.getByRole("status").filter({ hasText: "working on this set" });
+        expect(await bar.textContent()).toMatch(/^pm-\w+ is working on this set · started [34] min ago$/);
+        await p.locator(".topbar .crumbs a", { hasText: "Work" }).click();
+        await p.waitForURL(/\/d\/$/);
+        await p.context().close();
+      } finally {
+        await x.cleanup();
+      }
+    }, 90_000);
+
+    const barCount = (p: Page) => p.locator(".working-bar").count();
+    /** Ends the set's run, publishes a version (the page's live stream refetches), and the bar goes without a reload;
+     *  a new run's version brings it back. */
+    const liveBar = async (
+      x: Awaited<ReturnType<typeof linked>>,
+      p: Page,
+      publish: (runId?: string) => Promise<void>,
+    ) => {
+      expect(await barCount(p)).toBe(1);
+      await server.db.run.updateMany({
+        where: { agentId: x.agentId },
+        data: { status: "succeeded", finishedAt: new Date() },
+      });
+      await publish();
+      await expect.poll(() => barCount(p), { timeout: 15_000 }).toBe(0);
+      const next = await server.db.run.create({ data: { agentId: x.agentId, status: "running", trigger: "manual" } });
+      await publish(next.id);
+      await expect.poll(() => barCount(p), { timeout: 15_000 }).toBe(1);
+    };
+
+    it("the document page's bar follows live events without a reload", async () => {
+      const x = await linked("Story: live", { runStatus: "running" });
+      try {
+        const p = await open(x.d.cookie, x.d.documentId);
+        let n = 1;
+        await liveBar(x, p, async (runId) => {
+          n += 1;
+          await publishVersion(server.db, TEST_CIPHER, {
+            documentId: x.d.documentId,
+            markdown: `# Story: live\n\nedit ${n}\n`,
+            via: "agent",
+            ...(runId ? { runId } : {}),
+          });
+        });
+        await p.context().close();
+      } finally {
+        await x.cleanup();
+      }
+    }, 90_000);
+
+    it("a design shows the same trail, and its bar follows live events without a reload", async () => {
+      const x = await linked("Concept B", { kind: "design", runStatus: "running" });
+      try {
+        const p = await open(x.d.cookie, x.d.documentId);
+        expect(await trail(p)).toEqual([
+          ["Work", "/d/"],
+          [`${x.key}-1 Lead-to-cash`, `/d/?issue=jira:${x.key}-1`],
+          ["Stories", `/d/?issue=jira:${x.key}-1#stage-${x.setId}`],
+        ]);
+        let n = 1;
+        await liveBar(x, p, async (runId) => {
+          n += 1;
+          const next = files();
+          next["boards/about.html"] = next["boards/about.html"].replace("</h1>", ` ${n}</h1>`);
+          await publishVersion(server.db, TEST_CIPHER, {
+            documentId: x.d.documentId,
+            files: next,
+            via: "agent",
+            ...(runId ? { runId } : {}),
+          });
+        });
+        await p.context().close();
+      } finally {
+        await x.cleanup();
+      }
+    }, 90_000);
+
+    it("a share-link guest sees only the title; ?set= shows the context set's trail; a phone folds the middle", async () => {
+      const x = await linked("Story: ctx");
+      try {
+        const shared = await server.design({
+          title: "Guest view",
+          kind: "document",
+          markdown: "# G\n",
+          access: "owner",
+          share: "view",
+        });
+        const guestCtx = await browser.newContext();
+        const g = await guestCtx.newPage();
+        await g.goto(`${server.origin}${shared.sharePath}`);
+        await g.locator(".topbar .crumbs .title").waitFor({ timeout: 20_000 });
+        expect(await g.locator(".topbar .crumbs a").count()).toBe(0);
+        expect(await g.locator(".working-bar").count()).toBe(0);
+        await guestCtx.close();
+
+        // An input opened from another set's rail shows that set's trail (a set the viewer can read, same issue).
+        const other = await server.db.documentSet.create({
+          data: { agentId: x.agentId, ownerId: x.d.principalIds.owner, name: "Elsewhere" },
+          select: { id: true },
+        });
+        x.extraSets.push(other.id);
+        await createDocument(server.db, TEST_CIPHER, {
+          ownerId: x.d.principalIds.owner,
+          title: "Elsewhere doc",
+          markdown: "# E\n",
+          setId: other.id,
+        });
+        await server.db.workIssueLink.create({ data: { workItemId: x.itemId, setId: other.id, source: "person" } });
+        const own = await open(x.d.cookie, x.d.documentId);
+        expect((await trail(own)).map((t) => t[0])).toEqual(["Work", `${x.key}-1 Lead-to-cash`, "Stories"]);
+        await own.context().close();
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 800 } });
+        await ctx.addCookies([x.d.cookie]);
+        const p = await ctx.newPage();
+        await p.goto(`${server.origin}/d/${x.d.documentId}?set=${other.id}`);
+        await p.locator(".topbar .crumbs .title").waitFor({ timeout: 20_000 });
+        await expect
+          .poll(async () => (await trail(p)).map((t) => t[0]), { timeout: 15_000 })
+          .toEqual(["Work", `${x.key}-1 Lead-to-cash`, "Elsewhere"]);
+        expect((await trail(p))[2][1]).toBe(`/d/?issue=jira:${x.key}-1#stage-${other.id}`);
+        // Phone: the project folds behind "…"; the button expands it.
+        const fold = p.locator(".crumb-fold");
+        expect(await fold.isVisible()).toBe(true);
+        expect(await fold.getAttribute("aria-expanded")).toBe("false");
+        expect(await p.locator(".crumb-mid").first().isVisible()).toBe(false);
+        await fold.click();
+        expect(await fold.getAttribute("aria-expanded")).toBe("true");
+        expect(await p.locator(".crumb-mid").first().isVisible()).toBe(true);
+        await ctx.close();
+      } finally {
+        await x.cleanup();
+      }
+    }, 90_000);
   },
 );

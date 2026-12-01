@@ -33,6 +33,10 @@ A run is attributed to an issue when:
 - its parent run is attributed. Sub-agents and coding runs inherit the issue
   and cannot change it.
 
+A ticket an agent creates with `jira_create_issue` does not move that run's own
+spend to the ticket. The run that created it keeps its cost where it was; the
+runs below it inherit the ticket and count toward it.
+
 When a run starts, Wardby records the issue's parent (its epic) as it is at that
 moment. Moving an issue to another epic later leaves earlier runs under the
 earlier epic. Reports always show the latest known titles.
@@ -72,5 +76,7 @@ grant coding runs need to record their per-model usage when you upgrade.
 
 To chart spend per agent over time on a log platform, use the control plane's
 `run.finished` log line; see [Monitor Wardby](observability.md).
+
+See also the work index (help article `work-index`).
 
 For the full guide, follow [`docs/jira-agents.md`](../docs/jira-agents.md).

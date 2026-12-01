@@ -6,6 +6,7 @@ import type { Document, DocumentVersion, PrismaClient } from "#prisma";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { routerForRun } from "../review-routing/lineage.js";
+import { joinInputsOfDocument, linkCreatedWork } from "../work/issue-links.js";
 import { preferIndexScans, withSerializableRetry } from "../serializable-retry.js";
 import type { VersionContent } from "./content.js";
 import { requireDocumentAccess, type Viewer } from "./access.js";
@@ -71,7 +72,7 @@ export async function createDocument(
   const title = redactExactSecretValues(input.title, secrets);
   // The router whose work produced this document (#646): its review actions go there.
   const routerAgentId = await routerForRun(db, input.runId ?? null);
-  return db.$transaction(async (tx) => {
+  const created = await db.$transaction(async (tx) => {
     const doc = await tx.document.create({
       data: {
         routerAgentId,
@@ -103,6 +104,12 @@ export async function createDocument(
     await tx.document.update({ where: { id: doc.id }, data: { currentVersionId: version.id } });
     return { id: doc.id, versionId: version.id, warnings: prepared.warnings };
   });
+  // A lone document a run made takes the run's issue (work/issue-links.ts rule 1); a set's document goes with its set.
+  // After the commit, and it never fails the create.
+  if (input.runId && !input.setId) await linkCreatedWork(db, { documentId: created.id }, input.runId);
+  // A document created into a set with an issue: what it links to may join that issue (rule 3).
+  if (input.setId) await joinInputsOfDocument(db, created.id);
+  return created;
 }
 
 /** Refused with document_locked while the document is approved or archived (every route publishes here). */
@@ -206,6 +213,8 @@ export async function publishVersion(
   );
   // After the commit: the editor, MCP and the agent loop all publish here.
   await notifyDocumentChange(db, input.documentId, "version");
+  // A new version of a set's document may link new Inputs to the set's issue (work/issue-links.ts rule 3).
+  await joinInputsOfDocument(db, input.documentId);
   const { revisedEventId, ...result } = published;
   if (revisedEventId) {
     // A revision that answers requested changes is a review action (#646): its hooks run as any action's do.

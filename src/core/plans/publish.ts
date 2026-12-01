@@ -20,6 +20,7 @@ import { atLeast, accessFor } from "../grants.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { createPlanDocumentSet } from "../documents/sets.js";
+import { joinInputsOfDocument, linkPlanSet } from "../work/issue-links.js";
 import { planSetChanged } from "./approval.js";
 import { parsePlanLayout, type PlanLayoutDocument } from "./layout.js";
 import { liveAgentWhere } from "../live-agent.js";
@@ -370,7 +371,7 @@ async function findOrCreateSet(db: PrismaClient, runId: string, planner: Planner
   const accessAgentId = (await topRunAgent(db, coding.run.parentRunId)) ?? agentId;
   try {
     // The plan's shared set (documents/sets.ts) is made with it: it records the router of the run's tree.
-    return await db.$transaction(async (tx) => {
+    const created = await db.$transaction(async (tx) => {
       const setId = await createPlanDocumentSet(tx, { agentId, ownerId: planner.ownerId, runId });
       return tx.planSet.create({
         data: {
@@ -388,6 +389,11 @@ async function findOrCreateSet(db: PrismaClient, runId: string, planner: Planner
         select,
       });
     });
+    // After the commit: the shared set takes the plan's issue (work/issue-links.ts rule 1); never fails the publish.
+    if (created.setId) {
+      await linkPlanSet(db, created.setId, runId, { provider: coding.issueProvider, key: coding.issueKey });
+    }
+    return created;
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       return db.planSet.findUniqueOrThrow({ where, select });
@@ -553,6 +559,8 @@ async function publishSet(
         // Version 1 records the run that wrote it, like every later version (R11, planSummaryForRun).
         db.documentVersion.update({ where: { id: created.versionId }, data: { runId } }),
       ]);
+      // Now in the plan's shared set: what it links to may join the set's issue (work/issue-links.ts rule 3).
+      await joinInputsOfDocument(db, created.id);
       await submit(created.id);
       await report(created.id, doc, "created");
       return;

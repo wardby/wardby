@@ -427,4 +427,41 @@ describe("issue project tools", () => {
     expect(d).toMatch(/onPullRequestOpened/);
     expect(d).toMatch(/not gated by allowedTransitions/);
   });
+
+  it("issueDocumentsBlock: refused on a read link; stored, returned and cleared on a write link", async () => {
+    const { client, rows } = await setup([{ ...NATIVE, ownerId: "admin1" }]);
+    const refused = await call(client, "link_issue_project", {
+      agentId: "a1",
+      projectKey: "PROJ",
+      access: "read",
+      issueDocumentsBlock: true,
+    });
+    expect(refused.isError).toBeTruthy();
+    expect(text(refused)).toMatch(/issueDocumentsBlock needs write access\./);
+    expect(rows).toHaveLength(0);
+
+    const r = await call(client, "link_issue_project", {
+      agentId: "a1",
+      projectKey: "PROJ",
+      access: "write",
+      issueDocumentsBlock: true,
+    });
+    expect(r.isError).toBeFalsy();
+    expect(rows[0]).toMatchObject({ issueDocumentsBlock: true });
+    const listed = JSON.parse(text(await call(client, "list_issue_projects", { agentId: "a1" }))) as {
+      issueProjects: { issueDocumentsBlock: boolean }[];
+    };
+    expect(listed.issueProjects[0].issueDocumentsBlock).toBe(true);
+    // A re-link without it turns it off (default false).
+    await call(client, "link_issue_project", { agentId: "a1", projectKey: "PROJ", access: "write" });
+    expect(rows[0]).toMatchObject({ issueDocumentsBlock: false });
+  });
+
+  it("describes who sees the documents block", async () => {
+    const { client } = await setup([NATIVE]);
+    const { tools } = await client.listTools();
+    const d = tools.find((t) => t.name === "link_issue_project")!.description!;
+    expect(d).toMatch(/issueDocumentsBlock/);
+    expect(d).toMatch(/Everyone who can read the issue sees those titles and states/);
+  });
 });

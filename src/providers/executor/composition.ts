@@ -43,6 +43,7 @@ import { dispatchRun } from "../../core/dispatch.js";
 import { RepositorySetRefusedError } from "../../core/coding-repository-set.js";
 import { RESPONSE_PATH_SNAPSHOT_BUDGET, resolveWorkItem } from "../../core/attribution.js";
 import { documentSecretValues } from "../../core/documents/redact.js";
+import { requestBlockWritesForSet } from "../../core/work/block-writer.js";
 import { planSummaryForRun } from "../../core/plans/publish.js";
 import { planSummaryLines } from "../../core/plans/wording.js";
 import { httpOrigin } from "../../mcp/tools/documents.js";
@@ -373,7 +374,7 @@ export function reviewRouterStarter(deps: {
   cipher?: ConfiguredExecutorOptions["secretCipher"];
   dispatch?: typeof dispatchRun;
 }): StartRouter {
-  return async ({ routerAgentId, task, triggeredById, jobId, documentIds }) => {
+  return async ({ routerAgentId, task, triggeredById, jobId, documentIds, workItemId }) => {
     // A throw reaches the review hook's own catch, which records route_failed.
     return startRouterRun(
       {
@@ -382,7 +383,7 @@ export function reviewRouterStarter(deps: {
         ...(deps.cipher ? { cipher: deps.cipher } : {}),
         ...(deps.dispatch ? { dispatch: deps.dispatch } : {}),
       },
-      { routerAgentId, task, triggeredById, jobId, documentIds, trigger: "review_action" },
+      { routerAgentId, task, triggeredById, jobId, documentIds, workItemId, trigger: "review_action" },
     );
   };
 }
@@ -544,6 +545,7 @@ export function buildConfiguredExecutor(options: ConfiguredExecutorOptions): Exe
       issueTrackers,
       ...(cipher ? { cipher } : {}),
     }),
+    buildStarted: (documentSetId) => requestBlockWritesForSet(options.db, documentSetId),
   };
   // Without the cipher no notice can be redacted, so no plan approval hook runs (as for the run hooks).
   setPlanReviewHook(cipher ? createPlanReviewHook(planDeps) : undefined);

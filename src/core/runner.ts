@@ -135,6 +135,7 @@ import {
 import { DOCUMENT_TOOL_NAMES, documentToolDefsFor, handleDocumentTool } from "./document-tools.js";
 import { onDocumentRunFinished } from "./documents/agent-loop.js";
 import { parseStoredDocumentTools } from "./documents/tools-setting.js";
+import { recordCreatedTicket } from "./work/created-tickets.js";
 import { completeIssueStatus } from "./issue-status.js";
 import { fileIssue } from "./issue-dedupe.js";
 import { fileSelfDefect } from "./self-defects.js";
@@ -674,6 +675,7 @@ function toIssueProjectLink(row: {
   allowedLinkTypes?: string[] | null;
   creatableIssueTypes?: string[] | null;
   maxNewIssuesPerRun?: number | null;
+  issueDocumentsBlock?: boolean | null;
 }): IssueProjectLink {
   return {
     provider: "jira",
@@ -687,6 +689,7 @@ function toIssueProjectLink(row: {
     creatableIssueTypes: row.creatableIssueTypes ?? [],
     // No built-in cap: absent (an older pinned load) means none, like null.
     maxNewIssuesPerRun: row.maxNewIssuesPerRun ?? null,
+    issueDocumentsBlock: row.issueDocumentsBlock ?? false,
   };
 }
 
@@ -1665,6 +1668,15 @@ export function createNativeRunTools(options: NativeRunToolsOptions) {
             fileIssue: (input) => fileIssue({ db }, input),
             recordedCreates: (projectKey) =>
               db.issueFingerprint.count({ where: { createdByRunId: runId, issueProvider: "jira", projectKey } }),
+            // Work index rule 2: the new ticket attaches this run's work. Never throws.
+            onCreated: (key, text) =>
+              recordCreatedTicket(db as unknown as PrismaClient, issueTrackers, {
+                runId,
+                agentId: loaded.agentId,
+                provider: "jira",
+                key,
+                text,
+              }),
           },
         });
       };

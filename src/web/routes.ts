@@ -72,6 +72,7 @@ import {
   requestViewer,
   resolveContext,
   SHARE_HEADER,
+  sendRedirect,
   sendWebJson,
   type WebContext,
   type WebDeps,
@@ -79,7 +80,7 @@ import {
 import { clearLoginStateCookie } from "./oidc-login.js";
 import { sendDocumentPage, sendErrorPage, type PageBootstrap, type PageViewer } from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
-import { isSafeReturnTo } from "./return-to.js";
+import { isSafeReturnTo, loginUrl } from "./return-to.js";
 import { assertCsrf, assertSameOrigin } from "./security.js";
 import {
   bridgeSelfHostedSession,
@@ -90,7 +91,9 @@ import {
 } from "./session.js";
 import { openDocumentStream } from "./events.js";
 import { postLiveTicket } from "./live/ticket.js";
-import { DEFAULT_ASSETS_ROOT, readIntegrity, readManifest, serveStatic, STATIC_PREFIX } from "./static.js";
+import { DEFAULT_ASSETS_ROOT, readPageAssets, serveStatic, STATIC_PREFIX } from "./static.js";
+import { matchWorkRoute } from "./work-routes.js";
+import { recordVisit } from "../core/work/visits.js";
 
 const routesLog = logger.child({ module: "web" });
 
@@ -113,12 +116,6 @@ const LOGOUT_URL = "/web/logout";
 const WHOAMI_URL = "/web/whoami";
 const PRE_MAX_AGE_SECONDS = 60 * 60;
 const PRE_VALUE = /^[A-Za-z0-9_-]{43}$/;
-
-const loginUrl = (returnTo: string) => `/web/login?returnTo=${encodeURIComponent(returnTo)}`;
-
-function redirect(res: ServerResponse, location: string): void {
-  res.writeHead(302, { location, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
-}
 
 // ---- pre-session CSRF (guest registration) --------------------------------
 
@@ -160,8 +157,14 @@ export async function handleWebRequest(
   deps: WebDeps,
 ): Promise<boolean> {
   const path = url.pathname;
-  if (!WEB_PREFIXES.test(path)) return false;
   const method = req.method ?? "GET";
+  // The work index (/d, /d/, /web/api/work…): handlers in work-routes.ts.
+  const work = matchWorkRoute(req, res, url, method, body, deps);
+  if (work) {
+    await (work.page ? guardPage(res, work.run) : guardJson(res, work.run));
+    return true;
+  }
+  if (!WEB_PREFIXES.test(path)) return false;
   let m: RegExpExecArray | null;
   if (method === "GET" && (m = API_EVENTS.exec(path))) {
     await guardJson(res, () => openDocumentStream(req, res, m![1], deps));
@@ -246,12 +249,7 @@ async function pageDocument(deps: WebDeps, documentId: string): Promise<{ title:
 }
 
 /** The manifest and integrity digests, or web_assets_missing without a manifest. */
-async function pageAssets(deps: WebDeps) {
-  const root = deps.assetsRoot ?? DEFAULT_ASSETS_ROOT;
-  const manifest = await readManifest(root);
-  if (!manifest) throw new Error("web_assets_missing");
-  return { manifest, integrity: await readIntegrity(root) };
-}
+const pageAssets = (deps: WebDeps) => readPageAssets(deps.assetsRoot);
 
 /** A design runs the designs bundle (and its CSP); every other document the Markdown editor. */
 const pageKind = (kind: string) =>
@@ -274,8 +272,14 @@ async function documentPage(
   contextSetId: string | null = null,
 ): Promise<void> {
   const ctx = await resolveContext(req, deps);
-  if (ctx.kind === "none") return redirect(res, loginUrl(`/d/${id}`));
+  if (ctx.kind === "none") return sendRedirect(res, loginUrl(`/d/${id}`));
   if ((await documentAccess(deps.db, id, ctx.viewer)) === "none") throw new Error("document_not_found");
+  // Recently opened (work index): members only, after the access check; a failed write never fails the page.
+  if (ctx.kind === "member") {
+    await recordVisit(deps.db, ctx.principalId, id).catch((err: unknown) =>
+      routesLog.warn({ errorName: err instanceof Error ? err.name : typeof err }, "could not record a document visit"),
+    );
+  }
   const assets = await pageAssets(deps);
   const doc = await pageDocument(deps, id);
   const { kind, bundle } = pageKind(doc.kind);
@@ -404,16 +408,16 @@ async function login(req: IncomingMessage, res: ServerResponse, url: URL, deps: 
     const principalId = deps.selfHosted
       ? await bridgeSelfHostedSession(deps.db, deps.selfHosted, req.headers.cookie)
       : null;
-    if (!principalId) return redirect(res, `/login?return=${encodeURIComponent(returnTo)}`);
+    if (!principalId) return sendRedirect(res, `/login?return=${encodeURIComponent(returnTo)}`);
     await endWebSession(deps.db, req.headers.cookie, options);
     const created = await createWebSession(deps.db, { principalId }, options);
     addCookie(res, created.cookie);
-    return redirect(res, returnTo);
+    return sendRedirect(res, returnTo);
   }
   if (!deps.oidc?.configured) throw new Error("web_login_not_configured");
   const { redirectUrl, stateCookie } = await deps.oidc.startLogin({ returnTo });
   addCookie(res, stateCookie);
-  redirect(res, redirectUrl);
+  sendRedirect(res, redirectUrl);
 }
 
 async function callback(req: IncomingMessage, res: ServerResponse, deps: WebDeps): Promise<void> {
@@ -429,7 +433,7 @@ async function callback(req: IncomingMessage, res: ServerResponse, deps: WebDeps
       await endWebSession(deps.db, req.headers.cookie, options);
       const created = await createWebSession(deps.db, { principalId: done.principalId }, options);
       addCookie(res, created.cookie);
-      redirect(res, done.returnTo);
+      sendRedirect(res, done.returnTo);
     },
     "web_login_failed",
   );

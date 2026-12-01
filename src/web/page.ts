@@ -49,6 +49,22 @@ const newNonce = () => randomBytes(18).toString("base64");
 const sri = (digest: string | undefined) =>
   digest ? ` integrity="${escapeHtml(digest)}" crossorigin="anonymous"` : "";
 
+/** The bootstrap of the work index page (`/d/`) as `window.__WARDBY__`. */
+export interface WorkBootstrap {
+  /** This session's CSRF value. */
+  csrf: string;
+  viewer: PageViewer;
+  loginUrl: string;
+  logoutUrl: string;
+  /** The view's first data, as the work API answers it, so the first frame needs no request. Absent: the app fetches. */
+  initial?: unknown;
+  /** The index, or one project's view (`/d/?issue=jira:PROJ-1`, `/d/?work=<setId>`). */
+  view: { kind: "index" } | { kind: "project"; issue?: string; work?: string };
+}
+
+/** The browser bundles a page can run (scripts/build-web.mjs ENTRIES). */
+export type PageBundle = "documents" | "designs" | "work";
+
 /**
  * The document or design page: an empty #app, the nonce'd bootstrap and the hashed bundle from the
  * manifest, with Subresource Integrity from integrity.json. A missing or malformed digest serves the
@@ -61,6 +77,27 @@ export function sendDocumentPage(
     bootstrap: PageBootstrap;
     manifest: AssetManifest;
     bundle: "documents" | "designs";
+    integrity: Record<string, string> | null;
+  },
+): void {
+  sendAppPage(res, input);
+}
+
+/** The work index page (`/d/`): the same shell, headers and integrity rules as a document page, running the work bundle. */
+export function sendWorkPage(
+  res: ServerResponse,
+  input: { bootstrap: WorkBootstrap; manifest: AssetManifest; integrity: Record<string, string> | null },
+): void {
+  sendAppPage(res, { ...input, title: "Work", bundle: "work" });
+}
+
+function sendAppPage(
+  res: ServerResponse,
+  input: {
+    title: string;
+    bootstrap: PageBootstrap | WorkBootstrap;
+    manifest: AssetManifest;
+    bundle: PageBundle;
     integrity: Record<string, string> | null;
   },
 ): void {
@@ -80,7 +117,7 @@ export function sendDocumentPage(
     '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     `<title>${escapeHtml(input.title)} · Wardby</title>` +
-    faviconLink(bundle === "designs" ? "design" : "document") +
+    faviconLink(bundle === "designs" ? "design" : bundle === "work" ? "work" : "document") +
     (css ? `<link rel="stylesheet" href="${STATIC_PREFIX}${escapeHtml(css)}"${sri(cssDigest)}>` : "") +
     `<script nonce="${nonce}">window.__WARDBY__ = ${scriptJson(input.bootstrap)};</script>` +
     // In the head, deferred and render-blocking: the first paint waits until the app has drawn #app (from the

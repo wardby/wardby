@@ -862,7 +862,7 @@ First link your GitHub account (`link_host_account`, above). Then use the
 `link_repository` tool (agents:write) on a native agent you own. Calling it
 again for an already-linked repository replaces that link's `access`,
 `triggers`, `checkName`, `reviewFixMaxRounds`, `waitForCi`, `reviewDrafts`,
-`reviewOnPush`, `reviewOnOpen`, and `markReadyWhenPassing` — omitted fields are cleared, not kept — and checks
+`reviewOnPush`, `reviewOnOpen`, `issueDocumentsBlock`, and `markReadyWhenPassing` — omitted fields are cleared, not kept — and checks
 your access again, so always send the full desired state. Two common shapes:
 
 **A reviewer**, which starts a check on every PR push:
@@ -885,6 +885,12 @@ opened](#reviewing-a-pull-request-a-delegated-run-opened) below.
 Add `"waitForCi": true` to a `pull_request` link to hold the reviewer's
 review of a pushed head until that head's own CI finishes, instead of racing
 it — see [Review after CI (`waitForCi`)](#review-after-ci-waitforci) below.
+
+`"issueDocumentsBlock": true` (boolean, default `false`, GitHub repositories,
+needs `access: "write"`) keeps a "Wardby documents" section at the end of the
+body of the issues the agent works on, listing their documents' titles and
+review states for everyone who can read the issue. See [Issue documents
+block](documents.md#issue-documents-block). Omitting it on a re-link turns it off.
 
 A `pull_request` reviewer skips draft pull requests by default: a draft's
 `opened`, `synchronize` and `reopened` events start nothing, and the review

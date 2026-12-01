@@ -197,6 +197,17 @@ export class ReviewPanel {
     );
   }
 
+  /**
+   * Opens the Review tab on the "Choose this option" step (the work index's Choose…), when the panel offers it: the
+   * server allows the choice and there is something to reject. False otherwise (nothing opens).
+   */
+  startChoose(): boolean {
+    if (this.review.can.choose !== true || this.chooseOptions().length === 0) return false;
+    this.host.showReviewTab();
+    this.open("choose");
+    return true;
+  }
+
   /** Opens the Review tab on the Reopen for review confirm step (the lock banner's button). */
   startReopen(): void {
     this.host.showReviewTab();

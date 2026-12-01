@@ -149,6 +149,30 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* read tools (database)", () => 
     });
   });
 
+  it("doc_list rows carry the issues the document is on as refs, read only", async () => {
+    const item = await db.workItem.create({
+      data: {
+        provider: "jira",
+        key: `DTL${s
+          .slice(0, 6)
+          .toUpperCase()
+          .replace(/[^A-Z]/g, "X")}-1`,
+        scopeKey: `DTL-${s}`,
+      },
+    });
+    try {
+      expect((await call("doc_list", {})).documents.find((d: { id: string }) => d.id === linked).issues).toEqual([]);
+      await db.workIssueLink.create({ data: { workItemId: item.id, documentId: linked, source: "person" } });
+      const row = (await call("doc_list", {})).documents.find((d: { id: string }) => d.id === linked);
+      expect(row.issues).toEqual([`jira:${item.key}`]);
+      // A detached link is not listed.
+      await db.workIssueLink.updateMany({ where: { workItemId: item.id }, data: { detachedAt: new Date() } });
+      expect((await call("doc_list", {})).documents.find((d: { id: string }) => d.id === linked).issues).toEqual([]);
+    } finally {
+      await db.workItem.delete({ where: { id: item.id } });
+    }
+  });
+
   it("doc_get returns markdown, a chosen version, and reviewer names, verdicts and notes", async () => {
     const got = await call("doc_get", { documentId: linked });
     expect(got).toMatchObject({

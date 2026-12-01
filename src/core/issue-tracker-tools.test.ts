@@ -20,6 +20,7 @@ const WRITE_LINK: IssueProjectLink = {
   allowedLinkTypes: ["Blocks", "Duplicate"],
   creatableIssueTypes: ["Bug", "Task"],
   maxNewIssuesPerRun: null,
+  issueDocumentsBlock: false,
 };
 const READ_LINK: IssueProjectLink = {
   provider: "jira",
@@ -31,6 +32,7 @@ const READ_LINK: IssueProjectLink = {
   allowedLinkTypes: [],
   creatableIssueTypes: [],
   maxNewIssuesPerRun: null,
+  issueDocumentsBlock: false,
 };
 
 function tracker(): IssueTracker {
@@ -49,6 +51,8 @@ function tracker(): IssueTracker {
     linkTypes: vi.fn(),
     linkIssues: vi.fn(),
     addRemoteLink: vi.fn(),
+    getDescription: vi.fn(),
+    setDescription: vi.fn(),
     getProperty: vi.fn(),
     setProperty: vi.fn(),
     getIssue: vi.fn(async (key: string) => ({ key, projectKey: projectOf(key), summary: "S" }) as never),
@@ -437,6 +441,7 @@ describe("jira_* write tools (transitions, fields, links, properties)", () => {
     allowedLinkTypes: [],
     creatableIssueTypes: [],
     maxNewIssuesPerRun: null,
+    issueDocumentsBlock: false,
   };
   const def = (name: string) => ISSUE_TRACKER_TOOL_DEFS.find((t) => t.name === name)!;
   const TRANSITIONS = [
@@ -679,6 +684,7 @@ describe("jira_* write tools (transitions, fields, links, properties)", () => {
       allowedLinkTypes: ["blocks"],
       creatableIssueTypes: [],
       maxNewIssuesPerRun: null,
+      issueDocumentsBlock: false,
     };
     const links = () => [WRITE_LINK, READ_LINK, TEAM, OPS];
 
@@ -1113,6 +1119,25 @@ describe("jira_create_issue", () => {
       error: "tracker_invalid_request",
       message: "need Component",
     });
+  });
+
+  it("tells onCreated the new key and the description, and never fails the create when it throws", async () => {
+    const t = creatingTracker();
+    const { c, file } = creating(t);
+    const onCreated = vi.fn(async (_key: string, _text: string) => {});
+    c.creation!.onCreated = onCreated;
+    expect(await call("jira_create_issue", ARGS, c)).toMatchObject({ outcome: "created", issueKey: "PROJ-101" });
+    expect(onCreated).toHaveBeenCalledWith("PROJ-101", "Steps: ...");
+    // A failed create, and a seen-again update of an existing issue, record nothing.
+    file.mockResolvedValueOnce({ error: "busy", message: "try again" });
+    await call("jira_create_issue", { ...ARGS, fingerprint: "f" }, c);
+    file.mockResolvedValueOnce({ outcome: "seen_again", issueKey: "PROJ-7", url: "u", seenCount: 2 });
+    await call("jira_create_issue", { ...ARGS, fingerprint: "f" }, c);
+    vi.mocked(t.createIssue).mockRejectedValueOnce(new IssueTrackerError("tracker_invalid_request", "need Component"));
+    await call("jira_create_issue", ARGS, c);
+    expect(onCreated).toHaveBeenCalledTimes(1);
+    onCreated.mockRejectedValueOnce(new Error("db_down"));
+    expect(await call("jira_create_issue", ARGS, c)).toMatchObject({ outcome: "created", issueKey: "PROJ-102" });
   });
 
   it("refuses when the run has no creation context, before any tracker call", async () => {

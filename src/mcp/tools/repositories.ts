@@ -61,6 +61,7 @@ type LinkArgs = {
   inDefaultSet?: boolean;
   as?: "folder" | "remote";
   adminOverride?: boolean;
+  issueDocumentsBlock?: boolean;
 };
 
 function remoteInvalid(reason: string): McpError {
@@ -155,7 +156,7 @@ export function registerRepositoryTools(mcp: WardbyMcpServer): void {
       "automatically when it is opened, reopened or marked ready for review: false reviews only on request (a review comment " +
       "or a check re-run; a pull request a wardby coding run opened is always reviewed), true reviews on open. Re-linking an " +
       "already-linked repository replaces its access, triggers, checkName, " +
-      "reviewFixMaxRounds, waitForCi, reviewDrafts, reviewOnPush, reviewOnOpen, markReadyWhenPassing, and baseRef (an omitted field is cleared, not kept) and re-checks access " +
+      "reviewFixMaxRounds, waitForCi, reviewDrafts, reviewOnPush, reviewOnOpen, issueDocumentsBlock, markReadyWhenPassing, and baseRef (an omitted field is cleared, not kept) and re-checks access " +
       "— always send the full desired state. A local repository (local:/abs/path, inside the server's trusted roots) takes " +
       "no triggers or checkName: it supports manual reviews only (trigger_agent with review). " +
       "On a coding agent, adds a repository its runs may work in, with no triggers: a GitHub repository or a local one. " +
@@ -240,6 +241,15 @@ export function registerRepositoryTools(mcp: WardbyMcpServer): void {
             'Coding agents, read links only. "folder" (default) mounts the repository read-only at /repos/<name>. "remote" ' +
             "fetches the resolved commit into the run's /workspace git history as a remote named <name> (not origin), so the agent " +
             "can diff and cherry-pick from it; needs codingProfile.gitHistory on, and the same host as the default repository.",
+        },
+        issueDocumentsBlock: {
+          type: "boolean",
+          description:
+            'Only on a write link to a GitHub repository (default false): keep a "Wardby documents" section at the ' +
+            "bottom of the body of the issues this agent works on, listing the titles and review states of their Wardby " +
+            "documents and linking to them. Everyone who can read the issue sees those titles and states, including " +
+            "people with no Wardby access. If the body cannot be edited, the list is kept in one comment instead; " +
+            "deleting the section stops it for that issue. Omitting it on a re-link turns it off.",
         },
         adminOverride: {
           type: "boolean",
@@ -407,6 +417,13 @@ export function registerRepositoryTools(mcp: WardbyMcpServer): void {
       if (reviewOnOpen && !triggers.includes("pull_request")) {
         throw new McpError(400, "reviewOnOpen needs the pull_request trigger.");
       }
+      const issueDocumentsBlock = args.issueDocumentsBlock ?? false;
+      if (issueDocumentsBlock && args.access !== "write") {
+        throw new McpError(400, "issueDocumentsBlock needs write access.");
+      }
+      if (issueDocumentsBlock && provider !== "github") {
+        throw new McpError(400, "issueDocumentsBlock needs a GitHub repository.");
+      }
       const markReadyWhenPassing = args.markReadyWhenPassing ?? false;
       if (markReadyWhenPassing && args.access !== "write") {
         throw new McpError(400, "markReadyWhenPassing needs write access.");
@@ -479,6 +496,7 @@ export function registerRepositoryTools(mcp: WardbyMcpServer): void {
               reviewOnPush,
               reviewOnOpen,
               markReadyWhenPassing,
+              issueDocumentsBlock,
               baseRef,
               ref,
               refFromFile,

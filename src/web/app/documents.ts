@@ -23,6 +23,7 @@ import {
 } from "./api.js";
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
+import { renderCrumbs, workingBarHost } from "./crumbs.js";
 import { pdfExportButton } from "./exports-menu.js";
 import { shareButton } from "./share-ui.js";
 import { EditsTray } from "./edits-ui.js";
@@ -44,6 +45,8 @@ import {
   planDocumentsOf,
   planKindOf,
   renderPlanBar,
+  openChoiceStep,
+  requestedStep,
   requestedTab,
   setPlanBarChooser,
   setPlanBarTab,
@@ -112,6 +115,7 @@ function mount(
 
   // ---- layout ----
   const title = h("b", { class: "title" }, payload.document.title);
+  const workingBar = workingBarHost(payload.working ?? null);
   const version = h("span", { class: "badge" }, `v${baseNumber}`);
   const saveState = h("span", { class: "save", aria: { live: "polite" } });
   const liveNote = h("span", { class: "live-note", hidden: true, role: "status" });
@@ -207,16 +211,7 @@ function mount(
       h(
         "header",
         { class: "topbar" },
-        h(
-          "div",
-          { class: "crumbs" },
-          h("span", { class: "muted" }, "Wardby"),
-          h("span", { class: "muted" }, "/"),
-          h("span", { class: "muted" }, "Documents"),
-          h("span", { class: "muted" }, "/"),
-          title,
-          version,
-        ),
+        renderCrumbs(payload.crumbs ?? [], title, version),
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
         h("div", { class: "group page-actions" }, exportPdfBtn, share.el, commentBtn),
@@ -226,6 +221,7 @@ function mount(
         who,
         account,
       ),
+      workingBar.el,
       lockBanner,
       banner,
       changedBanner,
@@ -447,6 +443,8 @@ function mount(
     settings: "comments",
   });
   if (askedTray && askedTray !== "comments") showTray(askedTray);
+  // The step the work index's Choose… asked for (opened once the Review panel exists).
+  const askedStep = requestedStep();
 
   renderViewer();
   comments.apply(payload);
@@ -593,6 +591,7 @@ function mount(
     }
     // The plan bar follows every refetch, also while a newer version waits for unsaved edits.
     renderPlan(next);
+    workingBar.set(next.working ?? null);
     agentName = next.document.agentName ?? null;
     const act = versionAction({
       shown: baseNumber,
@@ -660,6 +659,8 @@ function mount(
     payload.review,
     payload.version.number,
   );
+  // Arriving from the work index's Choose…: the choice step open (the plan bar's pick, or the Review tab's).
+  if (askedStep === "choose") openChoiceStep(planBar, boot.documentId, () => review.startChoose());
 
   let serverHears = true;
   const showLive = (state: "connecting" | "live" | "offline" | "stopped") => {

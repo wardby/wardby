@@ -1,0 +1,628 @@
+/**
+ * The work index's shared loader (spec §2): every row a principal can read, one per set they can read at least one
+ * document of, a document outside a set its own row. Rows start from listDocumentsFor (owned, granted,
+ * plan-reachable), so a document the viewer cannot read is never added. rows.ts (tabs), projects.ts and crumbs.ts read
+ * it. Queries are batched per call; nothing here logs.
+ */
+import type { PrismaClient } from "#prisma";
+import { actsForOwner, atLeast, type Acting } from "../grants.js";
+import { documentAccess, type DocumentAccess } from "../documents/access.js";
+import { principalNames } from "../documents/comments.js";
+import { listDocumentsFor } from "../documents/list.js";
+import { optionGroup } from "../documents/option-family.js";
+import { rejectablePlacement } from "../documents/review.js";
+import { isReviewState } from "../documents/review-state.js";
+import { liveAgentWhere } from "../live-agent.js";
+import { setState, type DocState, type SetState, type WorkDoc } from "./state.js";
+import { workingOnSets, type WorkingMark } from "./working.js";
+
+/**
+ * Who reads the index, as the document page has them (web/context.ts resolveContext's viewer; MCP `ctx.actsFor`):
+ * `actsFor` is every principal the person acts for (their own and their Teams', teams/standing.ts), which decides what
+ * they read and own (listDocumentsFor, documentAccess); `principalId` is the person, which decides what is theirs
+ * alone (an asked reviewer, a verdict, the final approver, Recently opened), as review.ts reviewView has it.
+ */
+export interface WorkViewer {
+  principalId: string;
+  actsFor: readonly string[];
+}
+
+/** A viewer, or a bare principal id: a person in no Team (and the block writer's agent owner). */
+export type WorkWho = WorkViewer | string;
+
+export function workViewer(who: WorkWho): WorkViewer {
+  return typeof who === "string" ? { principalId: who, actsFor: [who] } : who;
+}
+
+/** The viewer from a person's id and the principals they act for (absent: just them). */
+export function workViewerOf(principalId: string, actsFor: readonly string[] | undefined): WorkViewer {
+  return { principalId, actsFor: actsFor && actsFor.length > 0 ? actsFor : [principalId] };
+}
+
+/** documentAccess's viewer for this person: a member's web session or MCP caller, never a share link or operator. */
+export function accessViewer(v: WorkViewer) {
+  return { kind: "principal" as const, principalId: v.principalId, actsFor: v.actsFor };
+}
+
+/** The names of the live (not soft-deleted, live-agent.ts) agents among `ids`. */
+export async function liveAgentNames(
+  db: Pick<PrismaClient, "agent">,
+  ids: readonly (string | null)[],
+): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
+  if (wanted.length === 0) return new Map();
+  const rows = await db.agent.findMany({
+    where: liveAgentWhere({ id: { in: wanted } }),
+    select: { id: true, name: true },
+  });
+  return new Map(rows.map((a) => [a.id, a.name]));
+}
+
+export interface WorkRow {
+  id: string;
+  kind: "set" | "document";
+  title: string;
+  /**
+   * The row's set-level (or, for a document row, document-level) issue; `workItemId` is what Detach names, `url` the
+   * tracker's own page (as the tracker gave it; the page links it only when it is http(s)). `title` and `url` are
+   * tracker text, not redacted by exact value (a written-down exception: see projects.ts ProjectRow).
+   */
+  issue: { workItemId: string; provider: string; key: string; title: string | null; url: string | null } | null;
+  /** The owning agent (the set's, else the document's); null when it has none or it was deleted. */
+  agentId: string | null;
+  agentName: string | null;
+  /** The repository the work is for, where known (a plan set's, else the first readable document's). */
+  repository: string | null;
+  state: SetState;
+  waitingOn: string;
+  updatedAt: Date;
+  approvedAt: Date | null;
+  documents: {
+    id: string;
+    title: string;
+    kind: "document" | "design";
+    state: DocState;
+    option: string | null;
+    version: number;
+    pagePath: string;
+    /**
+     * The row actions (computed as the document page's Review tab offers them, review.ts reviewView): Approve
+     * v<version> (an asked reviewer who has not approved the current version); Open to review (they could request
+     * changes or reject there); Choose… (an open choice the viewer may make: the Waiting for me rule).
+     */
+    canApprove: boolean;
+    canOpenReview: boolean;
+    canChoose: boolean;
+  }[];
+  rejectedCount: number;
+  /**
+   * Archive on the row: the viewer owns every member not archived yet (a rejected one included; there is at least
+   * one). `archiveIds` are those members, the documents Archive archives: ids only.
+   */
+  canArchive: boolean;
+  archiveIds: string[];
+  working: WorkingMark | null;
+  ask: "review" | "choose" | null;
+  askedAt: Date | null;
+}
+
+/** How many readable documents the index reads at most (listDocumentsFor's limit); the result says when it was hit. */
+export const WORK_DOCUMENT_LIMIT = 5000;
+
+/** A readable document as the loader keeps it (more than the row shows: placement, owner, reviewers' inputs). */
+export interface LoadedDoc {
+  id: string;
+  title: string;
+  kind: "document" | "design";
+  state: DocState;
+  option: string | null;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+  ownerId: string;
+  agentId: string | null;
+  repository: string | null;
+  finalApproverId: string | null;
+  planSetId: string | null;
+  planPath: string | null;
+  removedFromPlan: boolean;
+}
+
+export interface LoadedIssue {
+  workItemId: string;
+  provider: string;
+  key: string;
+  title: string | null;
+  parentKey: string | null;
+  /** The tracker's page for the issue; set where the loader reads it (index rows). */
+  url?: string | null;
+}
+
+/** A row with what projects and filters need besides what it shows. */
+export interface LoadedRow {
+  row: WorkRow;
+  setId: string | null;
+  issue: LoadedIssue | null;
+  /** Live document-level issues of its readable documents (a story's child ticket), by document id. */
+  docIssues: Map<string, LoadedIssue[]>;
+  docs: LoadedDoc[];
+  routerAgentId: string | null;
+  /** The set's creation (a lone document's own). */
+  createdAt: Date;
+  /** Its first readable document's creation: work order on the issue view. */
+  firstDocCreatedAt: Date;
+  agentIds: string[];
+  /** The agents of `agentIds` with their names (the set's agent, and each readable document's own). */
+  agents: { id: string; name: string }[];
+  repositories: string[];
+}
+
+const toState = (s: string): DocState => (isReviewState(s) ? s : "draft");
+
+/** A set's label: its name, a plan's number, else its first document's title. */
+export function setLabel(set: { name: string | null; planNumber: number | null }, firstTitle: string): string {
+  if (set.name) return set.name;
+  if (set.planNumber !== null) return `Plan #${set.planNumber}`;
+  return firstTitle;
+}
+
+const IN_REVIEW = new Set<DocState>(["in_review", "changes_requested"]);
+// review.ts reviewView: the states can.review and can.reject (and so can.choose) allow.
+const REVIEWABLE = new Set<DocState>(["in_review", "changes_requested", "approved"]);
+const REJECTABLE = new Set<DocState>(["in_review", "changes_requested", "approved"]);
+
+/** What review.ts reviewView's `can` says of review, reject and choose, for one document and one principal. */
+export interface DocumentCan {
+  review: boolean;
+  reject: boolean;
+  choose: boolean;
+}
+
+/**
+ * review.ts reviewView's can.review, can.reject and can.choose for one document, for a principal (a member's web
+ * session: no share link, no operator). That view computes them inline from a full review read per document, so they
+ * are mirrored here for the batch: `listed` is whether the principal is one of the reviewers, `forced` whether a force
+ * approval counts on the current version (it ends every verdict on an approved document).
+ */
+export function documentCan(
+  doc: Pick<LoadedDoc, "state" | "planSetId" | "planPath" | "removedFromPlan" | "finalApproverId"> & {
+    setId: string | null;
+  },
+  principalId: string,
+  listed: boolean,
+  access: DocumentAccess,
+  forced = false,
+): DocumentCan {
+  const comment = atLeast("document", access, "comment");
+  const review = listed && REVIEWABLE.has(doc.state) && !(doc.state === "approved" && forced) && comment;
+  const reject =
+    rejectablePlacement(doc) &&
+    REJECTABLE.has(doc.state) &&
+    (access === "owner" || ((listed || doc.finalApproverId === principalId) && comment));
+  return { review, reject, choose: reject && (doc.state === "approved" || review) };
+}
+
+/**
+ * Archive on a row: the viewer owns every member that is not archived yet (rejected ones too), and there is one (review.ts
+ * reviewView's can.archive is owner-only, owner meaning the owner is one of the principals the viewer acts for; a
+ * member's web session is never an operator).
+ */
+export function canArchiveAll(docs: readonly Pick<LoadedDoc, "ownerId" | "state">[], actsFor: Acting): boolean {
+  const open = docs.filter((d) => d.state !== "archived");
+  return open.length > 0 && open.every((d) => actsForOwner(actsFor, d.ownerId));
+}
+
+/**
+ * Every row the viewer can read (what any principal they act for owns or was granted, as the document page reads it),
+ * with its state, issue, working mark and what it asks of the person. A soft-deleted agent is no row's agent.
+ */
+export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: LoadedRow[]; truncated: boolean }> {
+  const viewer = workViewer(who);
+  const { principalId } = viewer;
+  const listed = await listDocumentsFor(db, viewer.actsFor, { limit: WORK_DOCUMENT_LIMIT });
+  const ids = listed.rows.map((r) => r.id);
+  if (ids.length === 0) return { rows: [], truncated: listed.truncated };
+
+  const docs = await db.document.findMany({
+    where: { id: { in: ids } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      title: true,
+      kind: true,
+      reviewState: true,
+      option: true,
+      setId: true,
+      planSetId: true,
+      planPath: true,
+      removedFromPlan: true,
+      createdAt: true,
+      updatedAt: true,
+      ownerId: true,
+      agentId: true,
+      repository: true,
+      finalApproverId: true,
+      currentVersion: { select: { number: true } },
+    },
+  });
+  const setIds = [...new Set(docs.map((d) => d.setId).filter((s): s is string => s !== null))];
+  const docIds = docs.map((d) => d.id);
+
+  const [sets, links, working, reviewers, events] = await Promise.all([
+    setIds.length
+      ? db.documentSet.findMany({
+          where: { id: { in: setIds } },
+          select: {
+            id: true,
+            name: true,
+            routerAgentId: true,
+            createdAt: true,
+            updatedAt: true,
+            agentId: true,
+            planSet: { select: { number: true, repository: true } },
+          },
+        })
+      : [],
+    db.workIssueLink.findMany({
+      where: {
+        detachedAt: null,
+        OR: [...(setIds.length ? [{ setId: { in: setIds } }] : []), { documentId: { in: docIds } }],
+      },
+      orderBy: { createdAt: "asc" },
+      select: {
+        setId: true,
+        documentId: true,
+        workItem: { select: { id: true, provider: true, key: true, title: true, parentKey: true, url: true } },
+      },
+    }),
+    workingOnSets(db, setIds),
+    db.documentReviewer.findMany({
+      where: { documentId: { in: docIds }, principalId: { not: null } },
+      select: {
+        documentId: true,
+        principalId: true,
+        verdict: true,
+        versionNumber: true,
+        verdictAt: true,
+        createdAt: true,
+      },
+    }),
+    db.documentReviewEvent.groupBy({
+      by: ["documentId", "kind"],
+      where: { documentId: { in: docIds }, kind: { in: ["submitted", "revised", "approved", "force_approved"] } },
+      _max: { createdAt: true },
+    }),
+  ]);
+
+  const setById = new Map(sets.map((s) => [s.id, s]));
+  // Agent names only for live agents (as the document page's agentName): a soft-deleted one is no row's agent.
+  const agentNames = await liveAgentNames(db, [...sets.map((s) => s.agentId), ...docs.map((d) => d.agentId)]);
+  const liveAgent = (id: string | null) =>
+    id !== null && agentNames.has(id) ? { id, name: agentNames.get(id)! } : null;
+  const toIssue = (w: (typeof links)[number]["workItem"]): LoadedIssue => ({
+    workItemId: w.id,
+    provider: w.provider,
+    key: w.key,
+    title: w.title,
+    parentKey: w.parentKey,
+    url: w.url,
+  });
+  const setIssue = new Map<string, LoadedIssue>();
+  const docIssues = new Map<string, LoadedIssue[]>();
+  for (const l of links) {
+    if (l.setId) {
+      if (!setIssue.has(l.setId)) setIssue.set(l.setId, toIssue(l.workItem));
+    } else if (l.documentId) {
+      docIssues.set(l.documentId, [...(docIssues.get(l.documentId) ?? []), toIssue(l.workItem)]);
+    }
+  }
+  const lastEvent = new Map<string, Date>();
+  const lastApproval = new Map<string, Date>();
+  for (const e of events) {
+    const at = e._max.createdAt;
+    if (!at) continue;
+    const map = e.kind === "submitted" || e.kind === "revised" ? lastEvent : lastApproval;
+    const prev = map.get(e.documentId);
+    if (!prev || at > prev) map.set(e.documentId, at);
+  }
+  const reviewersOf = new Map<string, typeof reviewers>();
+  for (const r of reviewers) reviewersOf.set(r.documentId, [...(reviewersOf.get(r.documentId) ?? []), r]);
+
+  const loadedDocs: (LoadedDoc & { setId: string | null })[] = docs.map((d) => ({
+    id: d.id,
+    title: d.title,
+    kind: d.kind === "design" ? "design" : "document",
+    state: toState(d.reviewState),
+    option: d.option,
+    version: d.currentVersion?.number ?? 0,
+    createdAt: d.createdAt,
+    updatedAt: d.updatedAt,
+    ownerId: d.ownerId,
+    agentId: d.agentId,
+    repository: d.repository,
+    finalApproverId: d.finalApproverId,
+    planSetId: d.planSetId,
+    planPath: d.planPath,
+    removedFromPlan: d.removedFromPlan,
+    setId: d.setId,
+  }));
+
+  // Group: a set's readable documents are one row; a document outside a set is its own row.
+  const groups = new Map<string, typeof loadedDocs>();
+  for (const d of loadedDocs) {
+    const k = d.setId ? `set:${d.setId}` : `doc:${d.id}`;
+    groups.set(k, [...(groups.get(k) ?? []), d]);
+  }
+
+  // The open choices: as setState's "Choosing", no winner yet, two or more alternatives left, one of them in review.
+  const openGroups = new Map<string, (typeof loadedDocs)[]>();
+  for (const [k, members] of groups) {
+    const byGroup = new Map<string, typeof loadedDocs>();
+    for (const d of members) {
+      if (d.option === null || d.state === "archived") continue;
+      const g = optionGroup(d.option);
+      byGroup.set(g, [...(byGroup.get(g) ?? []), d]);
+    }
+    const open: (typeof loadedDocs)[] = [];
+    for (const group of byGroup.values()) {
+      if (group.some((d) => d.state === "approved")) continue;
+      const candidates = group.filter((d) => d.state !== "rejected");
+      if (candidates.length < 2 || !candidates.some((d) => d.state === "in_review")) continue;
+      open.push(candidates);
+    }
+    if (open.length) openGroups.set(k, open);
+  }
+  const inOpenChoice = new Set([...openGroups.values()].flat(2).map((d) => d.id));
+
+  // What the viewer may do on each document (documentCan). Only the documents they are a reviewer or final approver
+  // of, in a state review or reject takes, need their access asked (once each); an owner's (one they act for) is
+  // "owner"; the rest can do nothing review-wise, so they are never asked. Reviewer and final approver are the person.
+  const owned = (d: LoadedDoc) => actsForOwner(viewer.actsFor, d.ownerId);
+  const mineOf = (d: LoadedDoc) => (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
+  const isListed = (docId: string) => (reviewersOf.get(docId) ?? []).some((r) => r.principalId === principalId);
+  const actionable = loadedDocs.filter(
+    (d) =>
+      (REVIEWABLE.has(d.state) || REJECTABLE.has(d.state)) &&
+      (owned(d) || isListed(d.id) || d.finalApproverId === principalId),
+  );
+  const accessOf = new Map<string, DocumentAccess>(
+    await Promise.all(
+      actionable.map(
+        async (d) => [d.id, owned(d) ? "owner" : await documentAccess(db, d.id, accessViewer(viewer))] as const,
+      ),
+    ),
+  );
+  // A force approval ends the verdicts on an approved document while it is on the current version (review-state.ts
+  // forceCounts): the latest force per approved document the viewer reviews.
+  const forcedIds = new Set<string>();
+  const approvedListed = actionable.filter((d) => d.state === "approved" && isListed(d.id)).map((d) => d.id);
+  if (approvedListed.length) {
+    const forces = await db.documentReviewEvent.findMany({
+      where: { documentId: { in: approvedListed }, kind: "force_approved" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      distinct: ["documentId"],
+      select: { documentId: true, versionNumber: true },
+    });
+    const version = new Map(loadedDocs.map((d) => [d.id, d.version]));
+    for (const f of forces) if (f.versionNumber === version.get(f.documentId)) forcedIds.add(f.documentId);
+  }
+  const canOf = new Map<string, DocumentCan>(
+    actionable.map((d) => [
+      d.id,
+      documentCan(d, principalId, isListed(d.id), accessOf.get(d.id) ?? "none", forcedIds.has(d.id)),
+    ]),
+  );
+  const NONE: DocumentCan = { review: false, reject: false, choose: false };
+  const canFor = (d: LoadedDoc) => canOf.get(d.id) ?? NONE;
+  /** The viewer's verdict while it counts (on the current version), as the page's myCurrentVerdict. */
+  const myVerdict = (d: LoadedDoc) => {
+    const mine = mineOf(d);
+    return mine && mine.verdict !== "none" && mine.verdictAt !== null && mine.versionNumber === d.version
+      ? mine.verdict
+      : "none";
+  };
+  const actionsOf = (d: LoadedDoc) => {
+    const can = canFor(d);
+    const mine = myVerdict(d);
+    return {
+      // review-model.ts verdictControls: Approve while not approved and the viewer's current verdict is not approve.
+      canApprove: can.review && d.state !== "approved" && mine !== "approved",
+      // Request changes (unless that is the viewer's current verdict), or Reject.
+      canOpenReview: (can.review && mine !== "changes_requested") || can.reject,
+      canChoose: inOpenChoice.has(d.id) && can.choose,
+    };
+  };
+
+  // Names for "waiting on": pending reviewers, and the owners of drafts and changes-requested documents.
+  const nameIds = new Set<string>();
+  for (const d of loadedDocs) {
+    nameIds.add(d.ownerId);
+    for (const r of reviewersOf.get(d.id) ?? []) if (r.principalId) nameIds.add(r.principalId);
+  }
+  const names = await principalNames(db, [...nameIds]);
+  const nameOf = (id: string) => (id === principalId ? "you" : (names.get(id) ?? "Former member"));
+  const pendingOn = (d: LoadedDoc) =>
+    (reviewersOf.get(d.id) ?? [])
+      .filter((r) => r.verdict === "none" || r.versionNumber !== d.version)
+      .map((r) => r.principalId as string);
+  const askedAtOf = (d: LoadedDoc): Date => {
+    const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
+    const ev = lastEvent.get(d.id);
+    const at = mine?.createdAt ?? ev ?? d.updatedAt;
+    return ev && ev > at ? ev : at;
+  };
+
+  const out: LoadedRow[] = [];
+  for (const [k, members] of groups) {
+    const setId = k.startsWith("set:") ? k.slice(4) : null;
+    const set = setId ? setById.get(setId) : undefined;
+    const first = members[0];
+    const workDocs: WorkDoc[] = members.map((d) => ({ ...d, readable: true }));
+    const state = setState(workDocs, optionGroup);
+    const issue = setId ? (setIssue.get(setId) ?? null) : (docIssues.get(first.id)?.[0] ?? null);
+
+    // What the viewer is asked.
+    let ask: WorkRow["ask"] = null;
+    let askedAt: Date | null = null;
+    const earliest = (at: Date) => {
+      if (!askedAt || at < askedAt) askedAt = at;
+    };
+    for (const group of openGroups.get(k) ?? []) {
+      const choosable = group.filter((d) => canFor(d).choose);
+      if (choosable.length === 0) continue;
+      ask = "choose";
+      for (const d of choosable) earliest(askedAtOf(d));
+    }
+    for (const d of members) {
+      if (!IN_REVIEW.has(d.state)) continue;
+      const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
+      if (!mine || (mine.verdict !== "none" && mine.versionNumber === d.version)) continue;
+      ask ??= "review";
+      earliest(askedAtOf(d));
+    }
+
+    // Who it waits on.
+    let waitingOn = "";
+    if (!state.done && !state.archived) {
+      const who = new Set<string>();
+      if (state.tone === "choose") {
+        for (const group of openGroups.get(k) ?? []) {
+          for (const d of group) for (const p of pendingOn(d)) who.add(p);
+        }
+        waitingOn = `choice · ${[...who].map(nameOf).join(", ") || "reviewers"}`;
+      } else if (state.tone === "review") {
+        for (const d of members) if (d.state === "in_review") for (const p of pendingOn(d)) who.add(p);
+        waitingOn = `review · ${[...who].map(nameOf).join(", ") || "reviewers"}`;
+      } else {
+        const writer =
+          (set ? liveAgent(set.agentId)?.name : undefined) ?? liveAgent(first.agentId)?.name ?? nameOf(first.ownerId);
+        waitingOn = `${state.tone === "changes" ? "changes" : "draft"} · ${writer}`;
+      }
+    }
+
+    let updatedAt = members.reduce((a, d) => (d.updatedAt > a ? d.updatedAt : a), first.updatedAt);
+    if (set && set.updatedAt > updatedAt) updatedAt = set.updatedAt;
+    let approvedAt: Date | null = null;
+    if (state.done) {
+      for (const d of members) {
+        const at = lastApproval.get(d.id);
+        if (at && (!approvedAt || at > approvedAt)) approvedAt = at;
+      }
+      approvedAt ??= updatedAt;
+    }
+
+    const visible = members.filter((d) => d.state !== "rejected");
+    const rowAgent = set ? liveAgent(set.agentId) : liveAgent(first.agentId);
+    const row: WorkRow = {
+      id: setId ?? first.id,
+      kind: setId ? "set" : "document",
+      title: set ? setLabel({ name: set.name, planNumber: set.planSet?.number ?? null }, first.title) : first.title,
+      issue: issue
+        ? {
+            workItemId: issue.workItemId,
+            provider: issue.provider,
+            key: issue.key,
+            title: issue.title,
+            url: issue.url ?? null,
+          }
+        : null,
+      agentId: rowAgent?.id ?? null,
+      agentName: rowAgent?.name ?? null,
+      repository: set?.planSet?.repository ?? members.find((d) => d.repository)?.repository ?? null,
+      state,
+      waitingOn,
+      updatedAt,
+      approvedAt,
+      documents: [...visible]
+        .sort((a, b) => (a.option ?? "").localeCompare(b.option ?? "") || a.createdAt.getTime() - b.createdAt.getTime())
+        .map((d) => ({
+          id: d.id,
+          title: d.title,
+          kind: d.kind,
+          state: d.state,
+          option: d.option,
+          version: d.version,
+          pagePath: `/d/${d.id}`,
+          ...actionsOf(d),
+        })),
+      rejectedCount: members.length - visible.length,
+      canArchive: canArchiveAll(members, viewer.actsFor),
+      archiveIds: members.filter((d) => d.state !== "archived").map((d) => d.id),
+      working: setId ? (working.get(setId) ?? null) : null,
+      ask,
+      askedAt,
+    };
+    out.push({
+      row,
+      setId,
+      issue,
+      docIssues: new Map(members.filter((d) => docIssues.has(d.id)).map((d) => [d.id, docIssues.get(d.id)!])),
+      docs: members,
+      routerAgentId: set?.routerAgentId ?? null,
+      createdAt: set?.createdAt ?? first.createdAt,
+      firstDocCreatedAt: first.createdAt,
+      agentIds: [
+        ...new Set(
+          [...(set ? [set.agentId] : []), ...members.map((d) => d.agentId)].flatMap((id) =>
+            liveAgent(id) ? [id!] : [],
+          ),
+        ),
+      ],
+      agents: [
+        ...new Map(
+          [...(set ? [set.agentId] : []), ...members.map((d) => d.agentId)].flatMap((id) => {
+            const a = liveAgent(id);
+            return a ? [[a.id, a.name] as const] : [];
+          }),
+        ),
+      ].map(([id, name]) => ({ id, name })),
+      repositories: [
+        ...new Set([
+          ...(set?.planSet ? [set.planSet.repository] : []),
+          ...members.flatMap((d) => (d.repository ? [d.repository] : [])),
+        ]),
+      ],
+    });
+  }
+  return { rows: out, truncated: listed.truncated };
+}
+
+/** The issue view's address for an issue (spec §2): `/d/?issue=jira:PROJ-123`, a GitHub key's `/` and `#` encoded. */
+export function issueHref(issue: { provider: string; key: string }): string {
+  return `/d/?issue=${issue.provider}:${encodeURIComponent(issue.key)}`;
+}
+
+export function encodeCursor(at: Date, id: string): string {
+  return Buffer.from(`${at.toISOString()}|${id}`).toString("base64url");
+}
+
+/** A cursor's time and id, or null when it is not one this module made. */
+export function decodeCursor(cursor: string): { at: Date; id: string } | null {
+  const raw = Buffer.from(cursor, "base64url").toString("utf8");
+  const bar = raw.indexOf("|");
+  if (bar < 0) return null;
+  const at = new Date(raw.slice(0, bar));
+  const id = raw.slice(bar + 1);
+  return Number.isNaN(at.getTime()) || !id ? null : { at, id };
+}
+
+/** Newest first, then by id: the order Approved (approvedAt) and Projects (updatedAt) page in. */
+export function pageByTime<T>(
+  items: T[],
+  timeOf: (t: T) => Date,
+  idOf: (t: T) => string,
+  cursor: string | undefined,
+  limit: number,
+): { page: T[]; next: string | null } {
+  const sorted = [...items].sort((a, b) => timeOf(b).getTime() - timeOf(a).getTime() || idOf(a).localeCompare(idOf(b)));
+  const c = cursor ? decodeCursor(cursor) : null;
+  const after = c
+    ? sorted.filter((t) => {
+        const ms = timeOf(t).getTime();
+        return ms < c.at.getTime() || (ms === c.at.getTime() && idOf(t) > c.id);
+      })
+    : sorted;
+  const page = after.slice(0, limit);
+  const last = page[page.length - 1];
+  return { page, next: after.length > limit && last ? encodeCursor(timeOf(last), idOf(last)) : null };
+}

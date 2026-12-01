@@ -106,4 +106,6 @@ needed, say so and stop. Never start more agents than the work needs.
 
 ## Related
 
-[Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · [Documents](documents.md) · [See how your agents work together](agent-flows.md) · [Connect a client to Wardby](mcp.md)
+A run a router starts carries the issue of the work that led to it, so the documents it makes appear on that issue in the work index (help article `work-index`).
+
+[Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · [Documents](documents.md) · The work index (help article `work-index`) · [See how your agents work together](agent-flows.md) · [Connect a client to Wardby](mcp.md)

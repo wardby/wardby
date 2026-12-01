@@ -32,6 +32,7 @@ import { drawOutlines } from "./live-board/outlines.js";
 import { startDesignSession, type DesignSession } from "./live-board/session.js";
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
+import { renderCrumbs, workingBarHost } from "./crumbs.js";
 import { measureFidelity } from "./fidelity.js";
 import { DesignSurface } from "./design-surface.js";
 import { DesignHistory } from "./design-history.js";
@@ -53,6 +54,8 @@ import {
   planDocumentsOf,
   planKindOf,
   renderPlanBar,
+  openChoiceStep,
+  requestedStep,
   requestedTab,
   setPlanBarChooser,
   setPlanBarTab,
@@ -186,6 +189,7 @@ function mount(
 
   // ---- layout ----
   const title = h("b", { class: "title" }, payload.document.title);
+  const workingBar = workingBarHost(payload.working ?? null);
   const version = h("span", { class: "badge version" }, `design · v${baseNumber}`);
   const saveState = h("span", { class: "save", aria: { live: "polite" } });
   const liveNote = h("span", { class: "live-note", hidden: true, role: "status" });
@@ -319,6 +323,8 @@ function mount(
   // only for someone who can edit.
   const askedTab = requestedTab(canEdit ? TABS : (["comments", "review", "history"] as const));
   showTab(askedTab ?? (canEdit ? "style" : "comments"));
+  // The step the work index's Choose… asked for (opened once the Review panel exists).
+  const askedStep = requestedStep();
 
   // Layers: closed until opened (remembered in this browser), anchored at the bottom of the left panel.
   let layersOpen = false;
@@ -375,16 +381,7 @@ function mount(
       h(
         "header",
         { class: "topbar" },
-        h(
-          "div",
-          { class: "crumbs" },
-          h("span", { class: "muted" }, "Wardby"),
-          h("span", { class: "muted" }, "/"),
-          h("span", { class: "muted" }, "Designs"),
-          h("span", { class: "muted" }, "/"),
-          title,
-          version,
-        ),
+        renderCrumbs(payload.crumbs ?? [], title, version),
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
         h("div", { class: "group page-actions" }, overviewBtn, playBtn, exportBtn, share.el, commentBtn),
@@ -393,6 +390,7 @@ function mount(
         who,
         account,
       ),
+      workingBar.el,
       // The editing row: what the canvas shows (device width, for everyone) and, for editors, undo and redo.
       h(
         "div",
@@ -1125,6 +1123,7 @@ function mount(
     // The plan bar follows every refetch, also while a newer version waits for unsaved edits.
     renderPlanBar(planBar, next.planSet);
     syncLeft();
+    workingBar.set(next.working ?? null);
     const act = versionAction({
       shown: baseNumber,
       latest: next.version.number,
@@ -1234,6 +1233,8 @@ function mount(
     payload.review,
     payload.version.number,
   );
+  // Arriving from the work index's Choose…: the choice step open (the plan bar's pick, or the Review tab's).
+  if (askedStep === "choose") openChoiceStep(planBar, boot.documentId, () => review.startChoose());
 
   let serverHears = true;
   type LiveState = "connecting" | "live" | "offline" | "stopped";
