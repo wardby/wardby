@@ -112,4 +112,9 @@ export interface McpRequestContext {
    * `false` here — Tasks is a 2026-07-28-only concept.
    */
   clientSupportsTasks: boolean;
+  /**
+   * The calling client declared MCP Apps (io.modelcontextprotocol/ui with text/html;profile=mcp-app), so tools may
+   * return card data in the result's _meta for the ui:// view. Unset or false: results are exactly as before.
+   */
+  clientSupportsApps?: boolean;
 }
