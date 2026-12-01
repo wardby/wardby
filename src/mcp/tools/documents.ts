@@ -3,6 +3,7 @@ import type { PrismaClient } from "#prisma";
 import type { WardbyMcpServer } from "../server.js";
 import { McpError } from "../errors.js";
 import { DOCUMENT_CARD_URI } from "../apps/document-card.js";
+import { documentCard } from "../apps/card-data.js";
 import { createShareLink, listShareLinks, MAX_SHARE_DAYS, revokeShareLink } from "../../core/documents/share-links.js";
 import type { Viewer } from "../../core/documents/access.js";
 import { textResult } from "./text-result.js";
@@ -43,7 +44,8 @@ import { issueRefsOfDocuments, parseIssueRef } from "../../core/work/issue-refs.
 import { readablePlanSet } from "../../core/plans/set-view.js";
 import { UNTRUSTED_CONTEXT_TAG, UNTRUSTED_TOOL_OUTPUT_TAG, wrapUntrusted } from "../../core/untrusted-content.js";
 import { MAX_THREADS_PER_SEND, sendThreadsToAgent } from "../../core/documents/agent-loop.js";
-import { isOwnerAll, authorize } from "../auth/resource-server.js";
+import { authorize } from "../auth/resource-server.js";
+import { linkOrigin, NO_ORIGIN_NOTE, pageLink, viewerOf } from "./document-context.js";
 import { isLocalRepository } from "../../coding/protocol.js";
 import { canonicalLocalRepository } from "../auth/repo-authorization.js";
 import { assertAgentAccess, ownsResource } from "../auth/access.js";
@@ -142,13 +144,6 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
     throw new McpError(status, error.message);
   }
 }
-
-const viewerOf = (ctx: Pick<McpRequestContext, "principal" | "actsFor" | "operator" | "scopes" | "roles">): Viewer => ({
-  kind: "principal",
-  principalId: ctx.principal.id,
-  ...(ctx.actsFor ? { actsFor: ctx.actsFor } : {}),
-  ...(ctx.operator === true || isOwnerAll(ctx) ? { operator: true } : {}),
-});
 
 /**
  * A review for MCP: ids, verdicts, versions and states structured; names and notes only in reviewText
@@ -355,32 +350,8 @@ export function registerDocumentTools(mcp: WardbyMcpServer): void {
 /** Documents list_documents returns at most. */
 const MAX_LISTED_DOCUMENTS = 200;
 
-/** The http(s) origin of a URI, or null (unset, unparsable, or not http(s) such as the stdio placeholder). */
-export function httpOrigin(uri: string | undefined): string | null {
-  if (!uri) return null;
-  try {
-    const u = new URL(uri);
-    return u.protocol === "https:" || u.protocol === "http:" ? u.origin : null;
-  } catch {
-    return null;
-  }
-}
+export { httpOrigin, linkOrigin, NO_ORIGIN_NOTE } from "./document-context.js";
 
-/** The origin links to Wardby's pages use: stdio's configured public origin, else the canonical URI's. */
-export const linkOrigin = (ctx: McpRequestContext): string | null => ctx.publicOrigin ?? httpOrigin(ctx.canonicalUri);
-
-/** Told to the caller when only paths can be given. */
-export const NO_ORIGIN_NOTE =
-  "This server has no public address configured (MCP_CANONICAL_URI), so links are given as paths: open them on the address that serves Wardby's pages.";
-
-/**
- * `{ url }` when the origin is known, otherwise the bare path under `key` (the caller adds NO_ORIGIN_NOTE
- * once). get_document and list_documents already use `path` for the repo file, so they pass `pagePath`.
- */
-const pageLink = (ctx: McpRequestContext, path: string, key: "path" | "pagePath" = "path"): Record<string, string> => {
-  const origin = linkOrigin(ctx);
-  return origin ? { url: `${origin}${path}` } : { [key]: path };
-};
 /** An issue ref argument, or a 400. */
 const parseRefOrThrow = (value: string) => {
   try {
@@ -862,25 +833,45 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         ...linkNote(ctx),
         ...(planSet ? { planSet } : {}),
       };
+      // MCP Apps (#683): a client that declared the extension also gets the card's data in the result _meta (never
+      // structuredContent); every other client gets exactly the text result.
+      const withCard = async (result: ReturnType<typeof textResult>) =>
+        ctx.clientSupportsApps
+          ? {
+              ...result,
+              _meta: {
+                "wardby/card": await documentCard(ctx, {
+                  doc: out.doc,
+                  number: out.number,
+                  content: out.content,
+                  review,
+                }),
+              },
+            }
+          : result;
       if (out.content.format === "boards-v1") {
         const files = out.content.files;
         const paths = Object.keys(files).sort();
         const body = paths.map((p) => `--- ${p} ---\n${files[p]}`).join("\n\n");
         const stored = Array.isArray(out.warnings) ? (out.warnings as VersionWarning[]) : [];
-        return textResult({
-          documentText: wrapUntrusted(UNTRUSTED_TOOL_OUTPUT_TAG, `Title: ${out.doc.title}\n\n${body}`),
-          kind: "design",
-          files: paths.map((p) => ({ path: p, bytes: Buffer.byteLength(files[p], "utf8") })),
-          warnings: stored.map(warningText),
+        return withCard(
+          textResult({
+            documentText: wrapUntrusted(UNTRUSTED_TOOL_OUTPUT_TAG, `Title: ${out.doc.title}\n\n${body}`),
+            kind: "design",
+            files: paths.map((p) => ({ path: p, bytes: Buffer.byteLength(files[p], "utf8") })),
+            warnings: stored.map(warningText),
+            ...link,
+            ...reviewFields,
+          }),
+        );
+      }
+      return withCard(
+        textResult({
+          documentText: wrapUntrusted(UNTRUSTED_TOOL_OUTPUT_TAG, `Title: ${out.doc.title}\n\n${out.content.markdown}`),
           ...link,
           ...reviewFields,
-        });
-      }
-      return textResult({
-        documentText: wrapUntrusted(UNTRUSTED_TOOL_OUTPUT_TAG, `Title: ${out.doc.title}\n\n${out.content.markdown}`),
-        ...link,
-        ...reviewFields,
-      });
+        }),
+      );
     },
   });
 
