@@ -2833,6 +2833,7 @@ model Document {
   shareLinks               DocumentShareLink[]
   contents                 DocumentContent[]
   exports                  DocumentExport[]
+  dryRuns                  DocumentDryRun[]
   reviewers                DocumentReviewer[]
   reviewEvents             DocumentReviewEvent[]
   liveState                DocumentLiveState?
@@ -3010,6 +3011,32 @@ model DocumentContent {
   files      DocumentFile[]
 
   @@id([documentId, hash])
+}
+
+/// A checked dry run of a publish (publish_version / doc_publish_version dryRun), kept for 30 minutes so the
+/// caller can publish it by dryRunId without resending it. Holds what the version would store: sanitised and
+/// redacted, never the request. Single use; swept once expired (documents/sweep.ts).
+model DocumentDryRun {
+  /// Random, unguessable (dry_run_not_found for any id that does not match)
+  id          String   @id
+  documentId  String
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  baseNumber  Int
+  /// Who may commit it: the MCP principal, or the owner a native agent publishes as
+  principalId String
+  /// The native agent that made it; null for MCP
+  agentId     String?
+  /// "markdown" | "boards-v1"
+  format      String
+  /// A document's Markdown as it would be stored
+  markdown    String?
+  /// A design's files as they would be stored: { path: text }
+  files       Json?
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([documentId])
+  @@index([expiresAt])
 }
 
 /// A file of a design version (manifest.json, boards/<id>.html, brand.md).

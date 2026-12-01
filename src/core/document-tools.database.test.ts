@@ -1156,6 +1156,106 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     }
   });
 
+  it("doc_publish_version commits a checked dry run by dryRunId: its files, once, only for its agent, document and base", async () => {
+    const swap = [
+      { path: "boards/home.html", find: "#C1623B", replace: "#0F766E", all: true },
+      { path: "boards/menu.html", find: "#C1623B", replace: "#0F766E", all: true },
+    ];
+    const made = await call("doc_create", { kind: "design", title: "Commit", files: coffee() }, "run-commit");
+    const otherDoc = await call("doc_create", { kind: "design", title: "Other", files: coffee() }, "run-commit");
+    {
+      await submitForReview(db, cipher, { documentId: made.id, viewer: owner(), reviewers: [rev.id] });
+      const dry = await call("doc_publish_version", { documentId: made.id, baseNumber: 1, edits: swap, dryRun: true });
+      const dryRunId = dry.dryRunId as string;
+      expect(dryRunId).toEqual(expect.any(String));
+      expect(Date.parse(dry.dryRunExpiresAt) - Date.now()).toBeGreaterThan(29 * 60_000);
+      const row = await db.documentDryRun.findUniqueOrThrow({ where: { id: dryRunId } });
+      const notFound = { error: "dry_run_not_found" };
+      // Another agent of the same owner, another document, another base: one refusal, saying nothing about which.
+      // B writes the document while it is linked to B, and still cannot publish W's dry run.
+      await db.document.update({ where: { id: made.id }, data: { agentId: B } });
+      expect(await callAs(B, "run-b", "doc_publish_version", { documentId: made.id, baseNumber: 1, dryRunId })).toEqual(
+        {
+          error: "dry_run_not_found",
+          message: expect.any(String),
+        },
+      );
+      await db.document.update({ where: { id: made.id }, data: { agentId: W } });
+      expect(await call("doc_publish_version", { documentId: otherDoc.id, baseNumber: 1, dryRunId })).toMatchObject(
+        notFound,
+      );
+      expect(await call("doc_publish_version", { documentId: made.id, baseNumber: 2, dryRunId })).toMatchObject(
+        notFound,
+      );
+      for (const extra of [{ edits: swap }, { files: coffee() }, { merge: true }, { dryRun: true }]) {
+        expect(
+          await call("doc_publish_version", { documentId: made.id, baseNumber: 1, dryRunId, ...extra }),
+        ).toMatchObject({ error: "invalid_arguments", fields: ["dryRunId"] });
+      }
+      // Another run of the same agent publishes it, as the same owner.
+      const pub = await call("doc_publish_version", { documentId: made.id, baseNumber: 1, dryRunId }, "run-commit-2");
+      expect(pub).toMatchObject({ number: 2, changedFiles: dry.changedFiles, reviewNote: expect.any(String) });
+      const v2 = await db.documentVersion.findFirstOrThrow({ where: { documentId: made.id, number: 2 } });
+      expect(v2).toMatchObject({ via: "agent", createdById: o.id, runId: "run-commit-2", baseNumber: 1 });
+      expect(await loadVersionFiles(db, v2.id)).toEqual(row.files);
+      expect(await call("doc_publish_version", { documentId: made.id, baseNumber: 1, dryRunId })).toMatchObject(
+        notFound,
+      );
+
+      // A publish in between: refused as the publish would be, and the id is kept; expired is refused.
+      const next = await call("doc_publish_version", {
+        documentId: made.id,
+        baseNumber: 2,
+        edits: [{ path: "boards/about.html", find: "#C1623B", replace: "#0F766E", all: true }],
+        dryRun: true,
+      });
+      const between = await call("doc_publish_version", {
+        documentId: made.id,
+        baseNumber: 2,
+        edits: [{ path: "boards/visit.html", find: "#C1623B", replace: "#0F766E", all: true }],
+      });
+      expect(between.number).toBe(3);
+      expect(
+        await call("doc_publish_version", { documentId: made.id, baseNumber: 2, dryRunId: next.dryRunId }),
+      ).toMatchObject({ error: "document_version_conflict" });
+      expect(await db.documentDryRun.findUnique({ where: { id: next.dryRunId } })).not.toBeNull();
+      await db.documentDryRun.update({ where: { id: next.dryRunId }, data: { expiresAt: new Date(Date.now() - 1) } });
+      const later = await call("doc_publish_version", {
+        documentId: made.id,
+        baseNumber: 3,
+        edits: [{ path: "boards/about.html", find: "#C1623B", replace: "#0F766E", all: true }],
+        dryRun: true,
+      });
+      await db.documentDryRun.update({ where: { id: later.dryRunId }, data: { expiresAt: new Date(Date.now() - 1) } });
+      expect(
+        await call("doc_publish_version", { documentId: made.id, baseNumber: 3, dryRunId: later.dryRunId }),
+      ).toMatchObject(notFound);
+      expect(await db.documentVersion.count({ where: { documentId: made.id } })).toBe(3);
+    }
+  });
+
+  it("doc_publish_version dryRunId: the kept dry run and the version it publishes hold a secret value redacted", async () => {
+    const made = await call("doc_create", { title: "Sec", markdown: "the key is here" }, "run-sec");
+    const dry = await call("doc_publish_version", {
+      documentId: made.id,
+      baseNumber: 1,
+      edits: [{ find: "here", replace: SECRET }],
+      dryRun: true,
+    });
+    expect(JSON.stringify(dry)).not.toContain(SECRET);
+    const raw = await db.$queryRaw<{ row: string }[]>`
+      SELECT row_to_json(d)::text AS row FROM "DocumentDryRun" d WHERE d.id = ${dry.dryRunId as string}`;
+    expect(raw).toHaveLength(1);
+    expect(raw[0].row).toContain("the key is ");
+    expect(raw[0].row).not.toContain(SECRET);
+    const out = await call("doc_publish_version", { documentId: made.id, baseNumber: 1, dryRunId: dry.dryRunId });
+    expect(out.number).toBe(2);
+    expect(JSON.stringify(out)).not.toContain(SECRET);
+    const stored = await db.documentVersion.findFirstOrThrow({ where: { documentId: made.id, number: 2 } });
+    expect(stored.markdown).toMatch(/^the key is /);
+    expect(stored.markdown).not.toContain(SECRET);
+  });
+
   it("limits new documents per run, including a resumed attempt of the same run", async () => {
     await db.agent.update({ where: { id: B }, data: { documentTools: { ...setting("write"), maxNewPerRun: 2 } } });
     const make = (runId: string) => callAs(B, runId, "doc_create", { title: "N", markdown: "x" });

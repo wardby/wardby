@@ -5,7 +5,8 @@
 import { z } from "zod";
 import type { PrismaClient } from "#prisma";
 import { requireDocumentAccess, type Viewer } from "./access.js";
-import type { VersionContent } from "./content.js";
+import { contentHash, type VersionContent } from "./content.js";
+import { publishDryRun, saveDryRun, type DryRunOwner } from "./dry-runs.js";
 import { loadVersionFiles } from "./files.js";
 import { getReviewView, type Cipher, type ReviewView } from "./review.js";
 import { getVersion } from "./versions.js";
@@ -306,6 +307,49 @@ export async function resolvePublishFiles(
   return { files: mergeDesignFiles(base.content.files, input.files!) };
 }
 
+/** The fields a publish by dryRunId must leave out: it publishes what the dry run checked, nothing else. */
+const DRY_RUN_ID_ALONE =
+  "dryRunId publishes a checked dry run: give no markdown, files, merge, edits or dryRun with it";
+
+/**
+ * What a publish stores, handed to `publish` (both publish tools): resolvePublishFiles on the arguments, or with
+ * dryRunId the content a kept dry run checked (no edits are applied again), through publishDryRun: bound to the
+ * document, baseNumber and `owner`, single use (taken only when `publish` succeeds), dry_run_not_found otherwise.
+ * dryRunId with markdown, files, merge, edits or dryRun throws PublishArgumentsError(["dryRunId"]).
+ */
+export async function withPublishContent<T>(
+  db: PrismaClient,
+  input: {
+    documentId: string;
+    viewer: Viewer;
+    baseNumber: number;
+    markdown?: string;
+    files?: Record<string, string>;
+    merge?: boolean;
+    edits?: PublishEdit[];
+    dryRun?: boolean;
+    dryRunId?: string;
+  },
+  owner: DryRunOwner,
+  publish: (content: Awaited<ReturnType<typeof resolvePublishFiles>>) => Promise<T>,
+): Promise<T> {
+  if (input.dryRunId === undefined) return publish(await resolvePublishFiles(db, input));
+  if (
+    input.markdown !== undefined ||
+    input.files !== undefined ||
+    input.merge !== undefined ||
+    input.edits !== undefined ||
+    input.dryRun !== undefined
+  ) {
+    throw new PublishArgumentsError(["dryRunId"], DRY_RUN_ID_ALONE);
+  }
+  return publishDryRun(
+    db,
+    { id: input.dryRunId, documentId: input.documentId, baseNumber: input.baseNumber, owner },
+    (content) => publish(content.format === "markdown" ? { markdown: content.markdown } : { files: content.files }),
+  );
+}
+
 /**
  * changedFiles between two stored versions of a design (null for a Markdown document). Compares what was stored,
  * so a publish merged with a live design's newer versions lists everything that differs from its base.
@@ -469,13 +513,21 @@ export interface DryRunResult {
   reviewNote: string | null;
   /** What the publish would store (sanitised and redacted), for previews; never put in a text result. */
   content: VersionContent;
+  /**
+   * The id that publishes exactly this content (dryRunId on the publish), and when it expires; absent when there is
+   * nothing to publish (the content equals baseNumber's, or every edit was skipped).
+   */
+  dryRunId?: string;
+  dryRunExpiresAt?: string;
 }
 
 /**
  * A dry run of a publish, shared by both publish tools (MCP publish_version and native doc_publish_version, with
  * dryRun: true): resolvePublishFiles (files, merge, edits) and previewPublish (checks, sanitising, redaction) on
  * baseNumber, storing nothing. changedFiles is the would-be design against the base version's stored files;
- * reviewNote says what the publish would do to the review. The caller has checked write access.
+ * reviewNote says what the publish would do to the review. The content is kept for DRY_RUN_TTL_MS (dry-runs.ts)
+ * under dryRunId, for `owner` to publish without resending it, unless there is nothing to publish. The caller has
+ * checked write access.
  */
 export async function dryRunPublish(
   db: PrismaClient,
@@ -491,6 +543,7 @@ export async function dryRunPublish(
     summary?: string;
     via: PublishVia;
     byAgentRun: boolean;
+    owner: DryRunOwner;
   },
 ): Promise<DryRunResult> {
   const { editSummary, editWarnings, ...content } = await resolvePublishFiles(db, { ...input, dryRun: true });
@@ -502,12 +555,23 @@ export async function dryRunPublish(
     summary: input.summary,
     expectedNumber: input.baseNumber,
   });
+  const base = await getVersion(db, { documentId: input.documentId, viewer: input.viewer, number: input.baseNumber });
   let changedFiles: FileChange[] | null = null;
-  if (preview.content.format === "boards-v1") {
-    const base = await getVersion(db, { documentId: input.documentId, viewer: input.viewer, number: input.baseNumber });
-    if (base.content.format === "boards-v1") changedFiles = diffFiles(base.content.files, preview.content.files);
+  if (preview.content.format === "boards-v1" && base.content.format === "boards-v1") {
+    changedFiles = diffFiles(base.content.files, preview.content.files);
   }
   const after = { state: before?.state ?? "draft", reviewers: [] };
+  // Nothing to publish (the same content as the base, or every edit skipped): no id to publish it by.
+  const nothing =
+    contentHash(preview.content) === contentHash(base.content) || (editWarnings ?? []).includes(NOTHING_TO_PUBLISH);
+  const kept = nothing
+    ? null
+    : await saveDryRun(db, {
+        documentId: input.documentId,
+        baseNumber: input.baseNumber,
+        owner: input.owner,
+        content: preview.content,
+      });
   return {
     dryRun: true,
     wouldBeNumber: preview.wouldBeNumber,
@@ -520,5 +584,6 @@ export async function dryRunPublish(
     ...(editSummary ? { editSummary } : {}),
     reviewNote: reviewNote(before, after, preview.wouldBeNumber, { byAgentRun: input.byAgentRun, dryRun: true }),
     content: preview.content,
+    ...(kept ? { dryRunId: kept.id, dryRunExpiresAt: kept.expiresAt.toISOString() } : {}),
   };
 }

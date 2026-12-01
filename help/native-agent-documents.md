@@ -189,10 +189,13 @@ id or email.
   nobody approved or asked for changes on the version before, and whether the review router is told about it (counts and versions
   only); see
   [Review and approve documents](document-review.md).
-- `doc_publish_version` with `dryRun: true` stores nothing and returns what
+- `doc_publish_version` with `dryRun: true` publishes nothing and returns what
   the publish would do (`wouldBeNumber`, `changedFiles`, `editSummary`,
-  `warnings`, `reviewNote`). Its results are text, so it has no board
-  previews; see
+  `warnings`, `reviewNote`), and a `dryRunId` that publishes exactly that
+  content once, for 30 minutes, for the same agent, document and
+  `baseNumber` (otherwise
+  `dry_run_not_found`). Its results are text,
+  so it has no board previews; see
   [Design board format](design-boards-format.md#dry-run-check-a-publish-before-storing-it).
 - `doc_create` stops after `maxNewPerRun` documents in a run with
   [`document_run_limit`](errors/document-run-limit.md). The count survives a

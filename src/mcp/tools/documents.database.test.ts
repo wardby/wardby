@@ -838,6 +838,122 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       }
     });
 
+    const grantWrite = (documentId: string, p: Principal) =>
+      db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: documentId,
+          granteeKind: "principal",
+          granteePrincipalId: p.id,
+          granteeKey: `principal:${p.id}`,
+          level: "write",
+        },
+      });
+
+    it("publish_version commits a checked dry run by dryRunId: its files, once, only for its caller, document and base", async () => {
+      const call = await connect(owner);
+      const callOther = await connect(other);
+      const docId = (await call("create_document", { kind: "design", title: "Commit", files: coffeeFiles() })).json
+        .documentId as string;
+      const otherDoc = (await call("create_document", { kind: "design", title: "Other", files: coffeeFiles() })).json
+        .documentId as string;
+      await grantWrite(docId, other);
+      try {
+        await call("submit_for_review", { documentId: docId, reviewers: [other.id] });
+        const started = Date.now();
+        const dry = await call("publish_version", { documentId: docId, baseNumber: 1, edits: swap, dryRun: true });
+        expect(dry.isError).toBe(false);
+        const dryRunId = dry.json.dryRunId as string;
+        expect(dryRunId).toEqual(expect.any(String));
+        const expires = Date.parse(dry.json.dryRunExpiresAt);
+        expect(expires - started).toBeGreaterThan(29 * 60_000);
+        expect(expires - started).toBeLessThanOrEqual(31 * 60_000);
+        const row = await db.documentDryRun.findUniqueOrThrow({ where: { id: dryRunId } });
+        const notFound = (out: { isError: boolean; text: string }) => {
+          expect(out.isError).toBe(true);
+          expect(out.text).toContain("dry_run_not_found");
+        };
+        // Someone else, another document, another base: one refusal, saying nothing about which.
+        notFound(await callOther("publish_version", { documentId: docId, baseNumber: 1, dryRunId }));
+        notFound(await call("publish_version", { documentId: otherDoc, baseNumber: 1, dryRunId }));
+        notFound(await call("publish_version", { documentId: docId, baseNumber: 2, dryRunId }));
+        notFound(await call("publish_version", { documentId: docId, baseNumber: 1, dryRunId: "dr_nope" }));
+        // dryRunId publishes what the dry run checked: nothing else with it.
+        for (const extra of [{ edits: swap }, { files: coffeeFiles() }, { merge: true }, { dryRun: true }]) {
+          const mixed = await call("publish_version", { documentId: docId, baseNumber: 1, dryRunId, ...extra });
+          expect(mixed.isError, JSON.stringify(Object.keys(extra))).toBe(true);
+          expect(mixed.text).toContain("invalid_arguments: dryRunId");
+        }
+        expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(1);
+
+        const pub = await call("publish_version", { documentId: docId, baseNumber: 1, dryRunId, summary: "teal" });
+        expect(pub.isError, pub.text).toBe(false);
+        expect(pub.json).toMatchObject({ number: 2, changedFiles: dry.json.changedFiles });
+        expect(pub.json.reviewNote).toEqual(expect.any(String));
+        expect(await storedFiles(docId, 2)).toEqual(row.files);
+        const v2 = await db.documentVersion.findFirstOrThrow({ where: { documentId: docId, number: 2 } });
+        expect(v2).toMatchObject({ summary: "teal", via: "mcp", createdById: owner.id, baseNumber: 1 });
+        // Single use.
+        expect(await db.documentDryRun.findUnique({ where: { id: dryRunId } })).toBeNull();
+        notFound(await call("publish_version", { documentId: docId, baseNumber: 1, dryRunId }));
+        notFound(await call("publish_version", { documentId: docId, baseNumber: 2, dryRunId }));
+      } finally {
+        await db.resourceGrant.deleteMany({ where: { resourceType: "document", resourceId: docId } });
+      }
+    });
+
+    it("a dryRunId survives a version conflict, is refused once the base or time moves on, and is not given for no change", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Conflict", files: coffeeFiles() })).json
+        .documentId as string;
+      const dry = await call("publish_version", { documentId: docId, baseNumber: 1, edits: swap, dryRun: true });
+      const dryRunId = dry.json.dryRunId as string;
+      // Someone publishes in between: the commit is refused as the publish would be, and the id is kept.
+      expect((await call("publish_version", { documentId: docId, baseNumber: 1, edits: [swap[0]] })).isError).toBe(
+        false,
+      );
+      const conflict = await call("publish_version", { documentId: docId, baseNumber: 1, dryRunId });
+      expect(conflict.isError).toBe(true);
+      expect(conflict.text).toContain("document_version_conflict");
+      expect(await db.documentDryRun.findUnique({ where: { id: dryRunId } })).not.toBeNull();
+      expect((await call("publish_version", { documentId: docId, baseNumber: 2, dryRunId })).text).toContain(
+        "dry_run_not_found",
+      );
+
+      // Expired.
+      const fresh = await call("publish_version", { documentId: docId, baseNumber: 2, edits: [swap[1]], dryRun: true });
+      await db.documentDryRun.update({
+        where: { id: fresh.json.dryRunId },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      const expired = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        dryRunId: fresh.json.dryRunId,
+      });
+      expect(expired.text).toContain("dry_run_not_found");
+      expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(2);
+
+      // Nothing to publish: no id.
+      const same = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        files: await storedFiles(docId, 2),
+        dryRun: true,
+      });
+      expect(same.isError).toBe(false);
+      expect("dryRunId" in same.json).toBe(false);
+      const skipped = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ path: "boards/home.html", find: "no-such-text-anywhere", replace: "x", all: true }],
+        dryRun: true,
+      });
+      expect(skipped.isError).toBe(false);
+      expect("dryRunId" in skipped.json).toBe(false);
+      expect("dryRunExpiresAt" in skipped.json).toBe(false);
+    });
+
     it("publish_version succeeds without changedFiles when listing them fails after the version is stored", async () => {
       const call = await connect(owner);
       const docId = (await call("create_document", { kind: "design", title: "Fails", files: coffeeFiles() })).json
@@ -1800,6 +1916,50 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
         edits: [{ find: "here", replace: secret }],
       });
       expect(out.isError).toBe(false);
+      expect(out.text).not.toContain(secret);
+      const stored = await db.documentVersion.findFirstOrThrow({
+        where: { documentId: doc.documentId, number: 2 },
+        select: { markdown: true },
+      });
+      expect(stored.markdown).toMatch(/^the key is /);
+      expect(stored.markdown).not.toContain(secret);
+    } finally {
+      await db.agentSecret.deleteMany({ where: { secretId: secretRow.id } });
+      await db.secret.delete({ where: { id: secretRow.id } });
+    }
+  });
+
+  it("publish_version dryRunId: the kept dry run and the version it publishes hold an agent secret value redacted", async () => {
+    const secret = `fake-dryid-secret-${s}-value`;
+    const secretRow = await db.secret.create({
+      data: { name: `docmcp-dryid-${s}`, ciphertext: secret, keyId: "test", ownerId: owner.id },
+    });
+    await db.agentSecret.create({
+      data: { agentId: codingAgentId, secretId: secretRow.id, boundName: "DOCMCP_DRYID_KEY" },
+    });
+    try {
+      const call = await connect(owner);
+      const doc = (await call("create_document", { title: "D", markdown: "the key is here" })).json;
+      await db.document.update({ where: { id: doc.documentId }, data: { agentId: codingAgentId } });
+      const dry = await call("publish_version", {
+        documentId: doc.documentId,
+        baseNumber: 1,
+        edits: [{ find: "here", replace: secret }],
+        dryRun: true,
+      });
+      expect(dry.isError).toBe(false);
+      expect(dry.text).not.toContain(secret);
+      const raw = await db.$queryRaw<{ row: string }[]>`
+        SELECT row_to_json(d)::text AS row FROM "DocumentDryRun" d WHERE d.id = ${dry.json.dryRunId as string}`;
+      expect(raw).toHaveLength(1);
+      expect(raw[0].row).toContain("the key is ");
+      expect(raw[0].row).not.toContain(secret);
+      const out = await call("publish_version", {
+        documentId: doc.documentId,
+        baseNumber: 1,
+        dryRunId: dry.json.dryRunId,
+      });
+      expect(out.isError, out.text).toBe(false);
       expect(out.text).not.toContain(secret);
       const stored = await db.documentVersion.findFirstOrThrow({
         where: { documentId: doc.documentId, number: 2 },

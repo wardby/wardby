@@ -594,7 +594,7 @@ for a Markdown document and `replacements` the number of occurrences replaced
 (counts only, never the find or replace text). See
 [Design boards](../help/design-boards-format.md#patch-mode-exact-text-edits).
 
-Both tools take `dryRun: true` to check a publish without storing it. The
+Both tools take `dryRun: true` to check a publish without publishing it. The
 same steps run (files, `merge` and `edits`, board checks, sanitising, secret
 redaction), but no version, review event, router notification or live-copy
 change is made. The result has `dryRun: true`, `wouldBeNumber` instead of
@@ -616,6 +616,25 @@ limit; when that is used up the previews are skipped with the warning
 `previews unavailable: export_rate_limited`. A preview wait is capped at 45
 seconds, and renders still running then are cancelled. A native agent's
 `doc_publish_version` returns the same JSON without images.
+
+A dry run with something to publish also returns `dryRunId` and
+`dryRunExpiresAt` (30 minutes on). Calling either tool again with
+`documentId`, the same `baseNumber`, `dryRunId` and optionally `summary` (and
+no `markdown`, `files`, `merge`, `edits` or `dryRun`, else
+`invalid_arguments: dryRunId`) publishes exactly the content the dry run
+checked, without the caller sending it again and without applying the edits
+again, through the normal publish: version conflict or live merge, review
+effects, `changedFiles`, `reviewNote` and `warnings` as for any publish. A
+`dryRunId` is bound to the document, the `baseNumber` and the caller (the MCP
+principal, or the native agent and the owner it publishes as), works once,
+and is refused with `dry_run_not_found` otherwise or once expired, with no
+detail about which. A publish refused for another reason (for example
+`document_version_conflict`) leaves it usable. A dry run that would publish
+nothing returns no `dryRunId`. The checked content is kept in the
+`DocumentDryRun` table as the version would store it (sanitised and
+secret-redacted, never the request), with the document's other content,
+until it is published, its document is deleted, or the reconciler's sweep
+deletes it after it expires.
 
 **Upgrading.** `publish_version` now requires `baseNumber`. A client that
 calls it without one gets an error naming the field: read the document first

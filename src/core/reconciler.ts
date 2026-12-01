@@ -48,7 +48,7 @@
  * that ended without an answer: lost (including runs this pass marked lost),
  * failed to start, or whose completion hook never ran
  * (documents/agent-loop.ts sweepUnansweredDocumentRuns; claimed once per run),
- * and deletes expired document-page sessions and rate-limit windows
+ * and deletes expired document-page sessions, rate-limit windows, exports and dry runs
  * (documents/sweep.ts).
  */
 

@@ -3,7 +3,21 @@ id: documents-in-claude
 title: Documents in Claude - the card for get_document and list_work
 summary: In a client that supports MCP Apps, get_document shows an interactive card (body or boards, review buttons, option choice, Ask Claude) and list_work shows a work list card (tabs, search, issue keys). Other clients get plain results.
 audience: operator
-tags: [mcp, mcp-app, claude, get_document, omitContent, paths, list_work, card, publish_version, dryRun, documents]
+tags:
+  [
+    mcp,
+    mcp-app,
+    claude,
+    get_document,
+    omitContent,
+    paths,
+    list_work,
+    card,
+    publish_version,
+    dryRun,
+    dryRunId,
+    documents,
+  ]
 appliesTo: ">=0.12.0"
 ---
 
@@ -34,7 +48,7 @@ Review rules are the document page's: see [Review and approve documents](documen
 
 `publish_version` on a design takes every file, or `merge: true` with only the files that changed; both it and a native agent's `doc_publish_version` return `changedFiles` (`path`, `change` of `added`, `changed` or `removed`, and `bytes`). See [Design board format](design-boards-format.md#publishing-only-what-changed).
 
-To see a change before it is stored, add `dryRun: true`: nothing is stored, and the result says what the publish would do (`wouldBeNumber`, `changedFiles`, `editSummary`, `warnings`, and `reviewNote` for a document in review). For a design, Claude also gets a PNG preview of each added or changed board (up to 6) as images it can show you, rendered from the HTML the version would store. Each preview counts as one export against the document's hourly export limit. Without the export renderer the result says `previews unavailable: export_renderer_unavailable` and has no images, and once the limit is used up it says `previews unavailable: export_rate_limited`. Then send the same call without `dryRun` to publish. See [Design board format](design-boards-format.md#dry-run-check-a-publish-before-storing-it).
+To see a change before it is published, add `dryRun: true`: nothing is published, and the result says what the publish would do (`wouldBeNumber`, `changedFiles`, `editSummary`, `warnings`, and `reviewNote` for a document in review). For a design, Claude also gets a PNG preview of each added or changed board (up to 6) as images it can show you, rendered from the HTML the version would store. Each preview counts as one export against the document's hourly export limit. Without the export renderer the result says `previews unavailable: export_renderer_unavailable` and has no images, and once the limit is used up it says `previews unavailable: export_rate_limited`. To publish exactly what it checked, send `documentId`, `baseNumber` and the `dryRunId` it returned (it works once, for 30 minutes), instead of sending the change again. See [Design board format](design-boards-format.md#dry-run-check-a-publish-before-storing-it).
 
 ## Related
 
