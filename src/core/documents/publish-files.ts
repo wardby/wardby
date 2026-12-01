@@ -302,21 +302,29 @@ function codeOf(err: unknown): string {
   return typeof err;
 }
 
-/** The part of a review view staleVerdictNote reads. */
-type VerdictView = Pick<ReviewView, "state"> & {
-  reviewers: Pick<ReviewView["reviewers"][number], "id" | "verdict" | "versionNumber" | "current">[];
-};
+/** The part of a review view the review notes read: the state, the version verdicts are on, and the router. */
+type VerdictView = Pick<ReviewView, "state"> &
+  Partial<Pick<ReviewView, "currentVersion">> & {
+    reviewers: Pick<ReviewView["reviewers"][number], "id" | "verdict" | "versionNumber" | "current">[];
+    routing?: { router: { id: string } | null } | null;
+  };
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const inReview = (state: string) => state === "in_review" || state === "changes_requested";
 
 /**
- * The reviewNote both publish tools return when a publish made verdicts stop counting: the approvals and change
- * requests that counted before (in review or changes requested) and do not after, with the version(s) they were
- * on. Counts and version numbers only, never names or notes (person-written text). Null when none did, or when the
- * view before is unknown.
+ * The verdicts a publish made stop counting: the approvals and change requests that counted before (in review or
+ * changes requested) and do not after, with the version(s) they were on. Counts and version numbers only, never
+ * names or notes (person-written text). Null when none did, or when the view before is unknown. A dry run says what
+ * would happen.
  */
-export function staleVerdictNote(before: VerdictView | null, after: VerdictView, newVersion: number): string | null {
-  if (!before || (before.state !== "in_review" && before.state !== "changes_requested")) return null;
+export function staleVerdictNote(
+  before: VerdictView | null,
+  after: VerdictView,
+  newVersion: number,
+  dryRun = false,
+): string | null {
+  if (!before || !inReview(before.state)) return null;
   const stillCounts = new Set(after.reviewers.filter((r) => r.current).map((r) => r.id));
   const stale = before.reviewers.filter((r) => r.current && r.verdict !== "none" && !stillCounts.has(r.id));
   if (stale.length === 0) return null;
@@ -328,7 +336,33 @@ export function staleVerdictNote(before: VerdictView | null, after: VerdictView,
   ];
   const versions = [...new Set(stale.map((r) => r.versionNumber))].sort((a, b) => (a ?? 0) - (b ?? 0));
   const on = versions.map((v) => `v${v}`).join(" and ");
-  return `${parts.join(" and ")} on ${on} no longer ${stale.length === 1 ? "counts" : "count"}: v${newVersion} needs review again.`;
+  return dryRun
+    ? `${parts.join(" and ")} on ${on} would stop counting: v${newVersion} would need review.`
+    : `${parts.join(" and ")} on ${on} no longer ${stale.length === 1 ? "counts" : "count"}: v${newVersion} needs review again.`;
+}
+
+/**
+ * The reviewNote both publish tools return for a document in review or with changes requested (null for any other
+ * state, or when the view before is unknown): the verdicts the publish made stop counting, or that none counted on
+ * the version before. When the publish records a review action and a review router is set, it adds that the router
+ * is notified: a publish onto changes requested is the action "revised"; in review only an agent run's publish is
+ * one ("updated"; review.ts recomputeAfterPublish). Counts and version numbers only, never names. A dry run says
+ * what would happen.
+ */
+export function reviewNote(
+  before: VerdictView | null,
+  after: VerdictView,
+  newVersion: number,
+  opts: { byAgentRun: boolean; dryRun?: boolean },
+): string | null {
+  if (!before || !inReview(before.state)) return null;
+  const dry = opts.dryRun ?? false;
+  const verdicts =
+    staleVerdictNote(before, after, newVersion, dry) ??
+    `No verdicts counted on v${before.currentVersion ?? newVersion - 1}: v${newVersion} ${dry ? "would need" : "needs"} review.`;
+  const notified = Boolean(before.routing?.router) && (before.state === "changes_requested" || opts.byAgentRun);
+  if (!notified) return verdicts;
+  return `${verdicts} The review router ${dry ? "would be" : "is"} notified.`;
 }
 
 /**
@@ -351,19 +385,22 @@ export async function reviewBeforePublish(
 }
 
 /**
- * reviewNote once the version is stored (staleVerdictNote against the review view now). The publish has succeeded,
- * so a failure here is logged at warn (id and code only) and the note left out. Both publish tools call this.
+ * reviewNote once the version is stored (against the review view now). The publish has succeeded, so a failure
+ * here is logged at warn (id and code only) and the note left out. Both publish tools call this; byAgentRun is
+ * true for a native agent's doc_publish_version.
  */
 export async function reviewNoteAfterPublish(
   db: PrismaClient,
-  input: { documentId: string; viewer: Viewer; before: VerdictView | null; number: number },
+  input: { documentId: string; viewer: Viewer; before: VerdictView | null; number: number; byAgentRun: boolean },
 ): Promise<string | null> {
-  // Nothing counted before (draft, no verdict on the current version): no second read.
-  if (!input.before || staleVerdictNote(input.before, { state: input.before.state, reviewers: [] }, 0) === null) {
-    return null;
-  }
+  const { before } = input;
+  if (!before || !inReview(before.state)) return null;
+  const opts = { byAgentRun: input.byAgentRun };
+  // Nothing counted before: no second read.
+  const none = { state: before.state, reviewers: [] };
+  if (staleVerdictNote(before, none, 0) === null) return reviewNote(before, none, input.number, opts);
   try {
-    return staleVerdictNote(input.before, await getReviewView(db, input.documentId, input.viewer), input.number);
+    return reviewNote(before, await getReviewView(db, input.documentId, input.viewer), input.number, opts);
   } catch (err) {
     log.warn({ documentId: input.documentId, code: codeOf(err) }, "could not read a document's review after a publish");
     return null;

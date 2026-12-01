@@ -911,9 +911,35 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     const two = await call("doc_publish_version", { documentId: id, baseNumber: 3, markdown: "v4" });
     expect(two.reviewNote).toBe("1 approval and 1 change request on v3 no longer count: v4 needs review again.");
     expect(JSON.stringify(two)).not.toContain("Rex");
-    // Nothing counted on v4: the verdicts already stale do not count again.
+    // Only stale verdicts (on v3): none counted on v4, and the note says so.
     const none = await call("doc_publish_version", { documentId: id, baseNumber: 4, markdown: "v5" });
-    expect("reviewNote" in none).toBe(false);
+    expect(none.reviewNote).toBe("No verdicts counted on v4: v5 needs review.");
+  });
+
+  it("doc_publish_version's reviewNote says the review router is notified of an agent's publish in review", async () => {
+    const router = await db.agent.create({
+      data: {
+        name: `dw-rn-router-${s}`,
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId: o.id,
+        router: true,
+        description: "routes",
+      },
+    });
+    try {
+      const id = (await createDocument(db, cipher, { ownerId: o.id, title: "RR", markdown: "v1", agentId: W })).id;
+      await db.document.update({ where: { id }, data: { routerAgentId: router.id } });
+      await submitForReview(db, cipher, { documentId: id, viewer: owner(), reviewers: [rev.id] });
+      // An agent's publish in review is the review action "updated", which goes to the router.
+      const pub = await call("doc_publish_version", { documentId: id, baseNumber: 1, markdown: "v2" });
+      expect(pub.reviewNote).toBe("No verdicts counted on v1: v2 needs review. The review router is notified.");
+      expect(JSON.stringify(pub)).not.toContain(router.name);
+    } finally {
+      await db.document.updateMany({ where: { routerAgentId: router.id }, data: { routerAgentId: null } });
+      await db.agent.delete({ where: { id: router.id } });
+    }
   });
 
   it("limits new documents per run, including a resumed attempt of the same run", async () => {

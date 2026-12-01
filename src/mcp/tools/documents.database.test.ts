@@ -1492,9 +1492,9 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       const draft = await callOwner("publish_version", { documentId: id, baseNumber: 1, markdown: "v2" });
       expect("reviewNote" in draft.json).toBe(false);
       await callOwner("submit_for_review", { documentId: id, reviewers: [other.id, owner.id] });
-      // In review with nobody reviewed yet: no reviewNote.
+      // In review with nobody reviewed yet: the note says no verdict counted.
       const unreviewed = await callOwner("publish_version", { documentId: id, baseNumber: 2, markdown: "v3" });
-      expect("reviewNote" in unreviewed.json).toBe(false);
+      expect(unreviewed.json.reviewNote).toBe("No verdicts counted on v2: v3 needs review.");
       await callOther("review_document", { documentId: id, verdict: "approve", versionNumber: 3 });
       const one = await callOwner("publish_version", { documentId: id, baseNumber: 3, markdown: "v4" });
       expect(one.json.reviewNote).toBe("1 approval on v3 no longer counts: v4 needs review again.");
@@ -1508,9 +1508,43 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       const two = await callOwner("publish_version", { documentId: id, baseNumber: 4, markdown: "v5" });
       expect(two.json.reviewNote).toBe("1 approval and 1 change request on v4 no longer count: v5 needs review again.");
       expect(two.text).not.toContain("fake-review-note-91b3");
-      // Nothing counted on v5: the verdicts already stale do not count again.
+      // Only stale verdicts (on v4): none counted on v5, and the note says so.
       const none = await callOwner("publish_version", { documentId: id, baseNumber: 5, markdown: "v6" });
-      expect("reviewNote" in none.json).toBe(false);
+      expect(none.json.reviewNote).toBe("No verdicts counted on v5: v6 needs review.");
+    });
+
+    it("publish_version's reviewNote says the review router is notified when the publish reaches it", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const router = await db.agent.create({
+        data: {
+          name: `docmcp-rn-router-${s}`,
+          systemPrompt: "t",
+          model: "t",
+          budgetUsd: 1,
+          ownerId: owner.id,
+          router: true,
+          description: "routes",
+        },
+      });
+      try {
+        const id = (await callOwner("create_document", { title: "RR", markdown: "v1" })).json.documentId as string;
+        await db.document.update({ where: { id }, data: { routerAgentId: router.id } });
+        await callOwner("submit_for_review", { documentId: id, reviewers: [other.id] });
+        // In review, a person's publish records no review action: the router is not told.
+        const quiet = await callOwner("publish_version", { documentId: id, baseNumber: 1, markdown: "v2" });
+        expect(quiet.json.reviewNote).toBe("No verdicts counted on v1: v2 needs review.");
+        await callOther("review_document", { documentId: id, verdict: "request_changes", versionNumber: 2 });
+        // Changes requested: the publish is the review action "revised", which goes to the router.
+        const revised = await callOwner("publish_version", { documentId: id, baseNumber: 2, markdown: "v3" });
+        expect(revised.json.reviewNote).toBe(
+          "1 change request on v2 no longer counts: v3 needs review again. The review router is notified.",
+        );
+        expect(revised.text).not.toContain(router.name);
+      } finally {
+        await db.document.updateMany({ where: { routerAgentId: router.id }, data: { routerAgentId: null } });
+        await db.agent.delete({ where: { id: router.id } });
+      }
     });
 
     it("wait_for_review also wakes on a comment by someone else, and says why it returned", async () => {

@@ -593,11 +593,16 @@ changes requested; otherwise every reviewer's current approval gives approved;
 otherwise in review. Publishing a new version while the document is in review or
 has changes requested recomputes it, so earlier verdicts stop counting.
 `publish_version` and a native agent's `doc_publish_version` say so in the
-result: when the publish made at least one verdict stop counting, it carries
-`reviewNote`, for example "1 approval and 1 change request on v12 no longer
-count: v13 needs review again." (counts and version numbers only, never names
-or notes). There is no `reviewNote` when no verdict counted on the version
-before (a draft, no reviewers, or nobody had reviewed that version yet). A
+result: for a document in review or with changes requested, the result always
+carries `reviewNote`. When the publish made verdicts stop counting it names
+them, for example "1 approval and 1 change request on v12 no longer count: v13
+needs review again."; when none counted on the version before (nobody had
+reviewed it yet, or every verdict was on an older version) it says "No verdicts
+counted on v12: v13 needs review." When the publish is a review action that
+goes to the document's review router (a publish onto changes requested, or a
+native agent's publish in review), the note ends "The review router is
+notified." Counts and version numbers only, never names or notes. A draft gets
+no `reviewNote`. A
 reviewer's verdict names the version they read (`review_document` takes
 `versionNumber`); if a newer version was published first it is refused with
 `document_version_conflict`. On the page, the version read is the one shown:

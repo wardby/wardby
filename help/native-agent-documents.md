@@ -181,8 +181,10 @@ id or email.
   deleted. Use it to revise a design too large to read or send whole.
 - `doc_publish_version` `edits` send exact text replacements instead of whole
   files, and the result lists `editSummary` (each edit's index, path and
-  replacement count). When the publish makes reviewers' verdicts stop
-  counting, the result has `reviewNote` (counts and versions only); see
+  replacement count). For a document in review or with changes requested,
+  the result always has `reviewNote`: the verdicts that stop counting, or that
+  none counted, and whether the review router is notified (counts and versions
+  only); see
   [Review and approve documents](document-review.md).
 - `doc_create` stops after `maxNewPerRun` documents in a run with
   [`document_run_limit`](errors/document-run-limit.md). The count survives a

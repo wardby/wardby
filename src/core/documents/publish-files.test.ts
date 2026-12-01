@@ -5,6 +5,7 @@ import {
   mergeDesignFiles,
   PublishArgumentsError,
   PublishEditError,
+  reviewNote,
   staleVerdictNote,
 } from "./publish-files.js";
 
@@ -317,5 +318,78 @@ describe("staleVerdictNote", () => {
       staleVerdictNote(view("in_review", [approved("a", 1, false)]), view("in_review", [approved("a", 1, false)]), 3),
     ).toBeNull();
     expect(staleVerdictNote(null, view("in_review", []), 3)).toBeNull();
+  });
+});
+
+describe("reviewNote", () => {
+  type R = {
+    id: string;
+    verdict: "none" | "approved" | "changes_requested";
+    versionNumber: number | null;
+    current: boolean;
+  };
+  const view = (state: string, currentVersion: number, reviewers: R[], router: string | null = null) =>
+    ({
+      state,
+      currentVersion,
+      reviewers,
+      routing: { router: router ? { id: router, name: "Router" } : null },
+    }) as Parameters<typeof reviewNote>[0] & object;
+  const approved = (id: string, v: number, current: boolean): R => ({
+    id,
+    verdict: "approved",
+    versionNumber: v,
+    current,
+  });
+  const publish = { byAgentRun: false };
+
+  it("is always present for a document in review or with changes requested", () => {
+    const stale = view("in_review", 15, [approved("a", 14, false)]);
+    expect(reviewNote(stale, view("in_review", 16, []), 16, publish)).toBe(
+      "No verdicts counted on v15: v16 needs review.",
+    );
+    expect(reviewNote(view("in_review", 15, [approved("a", 15, true)]), view("in_review", 16, []), 16, publish)).toBe(
+      "1 approval on v15 no longer counts: v16 needs review again.",
+    );
+  });
+
+  it("is null for a draft or an unknown review", () => {
+    expect(reviewNote(view("draft", 3, []), view("draft", 4, []), 4, publish)).toBeNull();
+    expect(reviewNote(null, view("in_review", 4, []), 4, publish)).toBeNull();
+  });
+
+  it("says the review router is notified when the publish records a review action for it", () => {
+    // Changes requested: any publish is the review action "revised".
+    const asked = view(
+      "changes_requested",
+      15,
+      [{ id: "a", verdict: "changes_requested", versionNumber: 14, current: false }],
+      "r1",
+    );
+    expect(reviewNote(asked, view("in_review", 16, []), 16, publish)).toBe(
+      "No verdicts counted on v15: v16 needs review. The review router is notified.",
+    );
+    // In review: only an agent run's publish is the review action "updated".
+    const inReview = view("in_review", 15, [], "r1");
+    expect(reviewNote(inReview, view("in_review", 16, []), 16, publish)).toBe(
+      "No verdicts counted on v15: v16 needs review.",
+    );
+    expect(reviewNote(inReview, view("in_review", 16, []), 16, { byAgentRun: true })).toBe(
+      "No verdicts counted on v15: v16 needs review. The review router is notified.",
+    );
+    // No router: no router sentence.
+    expect(reviewNote(view("in_review", 15, []), view("in_review", 16, []), 16, { byAgentRun: true })).toBe(
+      "No verdicts counted on v15: v16 needs review.",
+    );
+  });
+
+  it("says what would happen in a dry run", () => {
+    const one = view("in_review", 15, [approved("a", 15, true)], "r1");
+    expect(reviewNote(one, view("in_review", 15, []), 16, { byAgentRun: true, dryRun: true })).toBe(
+      "1 approval on v15 would stop counting: v16 would need review. The review router would be notified.",
+    );
+    expect(
+      reviewNote(view("in_review", 15, []), view("in_review", 15, []), 16, { byAgentRun: false, dryRun: true }),
+    ).toBe("No verdicts counted on v15: v16 would need review.");
   });
 });
