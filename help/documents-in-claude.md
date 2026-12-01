@@ -17,7 +17,7 @@ Wardby's MCP tools `get_document` and `list_work` return an interactive card in 
 
 - the title, kind (document or design), review state and version, with approval progress such as "1 of 2 approved" (as on the document page, no progress for a draft, rejected or archived document, or one without reviewers);
 - the body: a Markdown document rendered, or a design's boards, each in a sandboxed frame so a board's HTML cannot reach the rest of the card;
-- **Approve** and **Request changes** when you may review the current version; after a verdict the card says what you chose, for example "You approved v3";
+- **Approve** and **Request changes** when you may review the current version. Approve records your verdict at once. Request changes asks Claude in the chat instead: Claude asks you what should change and records the verdict with your answer as the note, so the owner knows what to fix. After a verdict the card says what you chose, for example "You approved v3";
 - **Choose this option…** on a plan or option set: it approves that option and rejects the others (the same as **Approve and reject N** on the document page), and the set bar switches between the members of a set;
 - **Ask Claude** with three fixed questions: summarise the open comment threads, what changed since the previous version, and what still needs deciding. A question names only the document id, never its title or anything a person wrote.
 - **Open to review ↗**, which opens the document page, only when Wardby's page address is `https`. On a plain `http` address (a local server) the host refuses the link, so the address is shown as text to copy.

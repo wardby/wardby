@@ -183,12 +183,12 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   }
   window.addEventListener("resize", show);
 
-  async function verdict(v) {
+  async function approve() {
     if (!card) return;
     $("status").textContent = "Sending…";
     try {
-      const r = await request("tools/call", { name: "review_document", arguments: { documentId: card.documentId, verdict: v, versionNumber: card.versionNumber } });
-      $("status").textContent = short(r, v === "approve" ? "Approved" : "Changes requested");
+      const r = await request("tools/call", { name: "review_document", arguments: { documentId: card.documentId, verdict: "approve", versionNumber: card.versionNumber } });
+      $("status").textContent = short(r, "Approved");
       const fresh = await request("tools/call", { name: "get_document", arguments: { documentId: card.documentId } });
       if (!fresh.isError) render(fresh);
     } catch (e) { $("status").textContent = failed(e); }
@@ -340,8 +340,18 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
       $("status").textContent = r && r.isError ? "Claude did not take the question" : "Asked Claude";
     } catch (e) {}
   };
-  $("approve").onclick = () => verdict("approve");
-  $("changes").onclick = () => verdict("request_changes");
+  $("approve").onclick = () => approve();
+  // Request changes goes through Claude: a verdict without a note tells the owner nothing, so Claude asks what
+  // should change and records the verdict with that note. The text names only the id and version (fixed wording).
+  const CHANGES = "I want to request changes on Wardby document {id}, version {v}. Ask me what should change, then record my verdict with review_document (request_changes on versionNumber {v}) with my answer as the note.";
+  $("changes").onclick = async () => {
+    if (!card) return;
+    try {
+      const text = CHANGES.replace("{id}", card.documentId).split("{v}").join(String(card.versionNumber));
+      const r = await request("ui/message", { role: "user", content: [{ type: "text", text }] });
+      $("status").textContent = r && r.isError ? "Claude did not take the question" : "Asked Claude";
+    } catch (e) { $("status").textContent = failed(e); }
+  };
 
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent) return;
