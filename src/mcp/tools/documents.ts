@@ -145,7 +145,10 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
     }
     // Arguments that do not fit together: the field names only, never a value.
     if (error instanceof PublishArgumentsError) {
-      throw new McpError(400, `invalid_arguments: ${error.fields.join(", ")} (check the tool's input schema)`);
+      throw new McpError(
+        400,
+        `invalid_arguments: ${error.fields.join(", ")} (${error.reason ?? "check the tool's input schema"})`,
+      );
     }
     // An edit that does not apply: its index and path only, never its find/replace text or the file's content.
     if (error instanceof PublishEditError) {
@@ -752,7 +755,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "publish_version",
     permission: "documents:write",
     description:
-      "Publishes new Markdown (a document) or a design's files as the next version of a document you can write: a design whole (every file, every board's whole HTML, unchanged boards included) or with merge (only the changed files); a board whose body would become empty is refused with board_format_invalid. For a design the result lists changedFiles (path, change: added, changed or removed, bytes): what the stored version changed against baseNumber. Give exactly one of markdown and files, matching its kind; merge on a document or without files is refused with invalid_arguments. Or give edits: exact text replacements in the version baseNumber (each find must occur exactly once in its file, or set all: true), for a small change without resending whole files; a design's edits name the file's path, a document's name none. An edit that matches nothing is refused with edit_not_found, one that matches more than once with edit_ambiguous, naming the edit's index, and nothing is stored; applied edits are listed in editSummary (edit index, path, replacements). edits combine with files only with merge (files first, then edits), never with markdown. Give baseNumber (required): the version number you read (get_document returns it); it is refused with document_version_conflict when a newer version was published since (read the document again and redo your change on the new version), except on a document being edited live, where the change is merged with what was published since (document_base_unavailable when the base is older than the 50 newest versions). Open comment threads whose anchored text or element is gone become outdated; reanchored counts kept and outdated. The result lists warnings, and reviewNote when the publish made reviewers' approvals or change requests stop counting (the new version needs review again). Refused with document_locked while the document is approved or archived (reopen_document first)." +
+      "Publishes new Markdown (a document) or a design's files as the next version of a document you can write: a design whole (every file, every board's whole HTML, unchanged boards included) or with merge (only the changed files); a board whose body would become empty is refused with board_format_invalid. For a design the result lists changedFiles (path, change: added, changed or removed, bytes): what the stored version changed against baseNumber. Give exactly one of markdown and files, matching its kind; merge on a document or without files is refused with invalid_arguments. Or give edits: exact text replacements in the version baseNumber (each find must occur exactly once in its file, or set all: true), for a small change without resending whole files; a design's edits name the file's path, a document's name none. An edit that matches nothing is refused with edit_not_found, one that matches more than once with edit_ambiguous, naming the edit's index, and nothing is stored; an all: true edit that matches nothing is skipped instead (replacements 0 and a warning 'edit <i> (<path>): no matches, skipped'), and a publish whose every edit is skipped with nothing else changed is refused with invalid_arguments: edits (nothing to publish). Applied edits are listed in editSummary (edit index, path, replacements). edits combine with files only with merge (files first, then edits), never with markdown. Give baseNumber (required): the version number you read (get_document returns it); it is refused with document_version_conflict when a newer version was published since (read the document again and redo your change on the new version), except on a document being edited live, where the change is merged with what was published since (document_base_unavailable when the base is older than the 50 newest versions). Open comment threads whose anchored text or element is gone become outdated; reanchored counts kept and outdated. The result lists warnings, and reviewNote when the publish made reviewers' approvals or change requests stop counting (the new version needs review again). Refused with document_locked while the document is approved or archived (reopen_document first)." +
       " " +
       STYLE_BLOCKS_NOTE +
       " " +
@@ -783,7 +786,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       const out = await mapped(async () => {
         const viewer = viewerOf(ctx);
         await requireDocumentAccess(ctx.db, input.documentId, viewer, "write");
-        const { editSummary, ...content } = await resolvePublishFiles(ctx.db, { ...input, viewer });
+        const { editSummary, editWarnings, ...content } = await resolvePublishFiles(ctx.db, { ...input, viewer });
         const before = await reviewBeforePublish(ctx.db, { documentId: input.documentId, viewer });
         const published = await publishVersion(ctx.db, ctx.providers.secrets, {
           documentId: input.documentId,
@@ -807,13 +810,13 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           before,
           number: published.number,
         });
-        return { ...published, changedFiles, editSummary, reviewNote };
+        return { ...published, changedFiles, editSummary, editWarnings, reviewNote };
       });
       return textResult({
         versionId: out.versionId,
         number: out.number,
         reanchored: out.reanchored,
-        warnings: out.warnings.map(warningText),
+        warnings: [...out.warnings.map(warningText), ...(out.editWarnings ?? [])],
         ...(out.changedFiles ? { changedFiles: out.changedFiles } : {}),
         ...(out.editSummary ? { editSummary: out.editSummary } : {}),
         ...(out.reviewNote ? { reviewNote: out.reviewNote } : {}),

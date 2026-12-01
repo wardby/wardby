@@ -83,6 +83,7 @@ describe("applyPublishEdits", () => {
     expect(out).toEqual({
       files: { ...design.files, "boards/b.html": "<p style='color:#222'>B</p>" },
       editSummary: [{ edit: 0, path: "boards/b.html", replacements: 1 }],
+      warnings: [],
     });
   });
 
@@ -134,11 +135,68 @@ describe("applyPublishEdits", () => {
     expect(err).toBeInstanceOf(PublishEditError);
     expect(err).toMatchObject({ message: "edit_not_found", code: "edit_not_found", index: 1, path: "boards/b.html" });
     expect(JSON.stringify(err) + String(err)).not.toContain("fake-edit-secret-7c1d");
-    // all: true still needs at least one occurrence.
+    // An all: true edit on a path the version does not have is still refused.
     const all = refusal(() =>
+      applyPublishEdits(design, { edits: [{ path: "boards/zzz.html", find: "nope", replace: "x", all: true }] }),
+    );
+    expect(all).toMatchObject({ code: "edit_not_found", index: 0, path: "boards/zzz.html" });
+  });
+
+  it("skips an all: true edit that matches nothing, with replacements 0 and a warning", () => {
+    const out = applyPublishEdits(design, {
+      edits: [
+        { path: "boards/b.html", find: "fake-edit-secret-7c1d", replace: "x", all: true },
+        { path: "boards/a.html", find: "#111", replace: "#222", all: true },
+      ],
+    });
+    expect(out.files?.["boards/b.html"]).toBe(design.files["boards/b.html"]);
+    expect(out.files?.["boards/a.html"]).toBe("<p style='color:#222'>A #222</p>");
+    expect(out.editSummary).toEqual([
+      { edit: 0, path: "boards/b.html", replacements: 0 },
+      { edit: 1, path: "boards/a.html", replacements: 2 },
+    ]);
+    expect(out.warnings).toEqual(["edit 0 (boards/b.html): no matches, skipped"]);
+    expect(JSON.stringify(out.warnings)).not.toContain("fake-edit-secret-7c1d");
+    const onDoc = applyPublishEdits(doc, {
+      edits: [
+        { find: "nope", replace: "x", all: true },
+        { find: "world", replace: "there" },
+      ],
+    });
+    expect(onDoc.markdown).toBe("Hello there. Hello again.");
+    expect(onDoc.warnings).toEqual(["edit 0 (the document): no matches, skipped"]);
+  });
+
+  it("refuses with invalid_arguments: edits when every edit is skipped and nothing else changes", () => {
+    const err = refusal(() =>
       applyPublishEdits(design, { edits: [{ path: "boards/b.html", find: "nope", replace: "x", all: true }] }),
     );
-    expect(all).toMatchObject({ code: "edit_not_found", index: 0 });
+    expect(err).toBeInstanceOf(PublishArgumentsError);
+    expect(err).toMatchObject({ fields: ["edits"], reason: "nothing to publish: every edit matched nothing" });
+    expect(
+      (
+        refusal(() =>
+          applyPublishEdits(doc, { edits: [{ find: "x", replace: "y", all: true }] }),
+        ) as PublishArgumentsError
+      ).fields,
+    ).toEqual(["edits"]);
+    // With merged files that change something, the skipped edits do not refuse the publish.
+    const merged = applyPublishEdits(design, {
+      files: { "boards/b.html": "<p>new</p>" },
+      merge: true,
+      edits: [{ path: "boards/b.html", find: "nope", replace: "x", all: true }],
+    });
+    expect(merged.files?.["boards/b.html"]).toBe("<p>new</p>");
+    // A dry run reports it instead of refusing.
+    const dry = applyPublishEdits(design, {
+      edits: [{ path: "boards/b.html", find: "nope", replace: "x", all: true }],
+      dryRun: true,
+    });
+    expect(dry.files).toEqual(design.files);
+    expect(dry.warnings).toEqual([
+      "edit 0 (boards/b.html): no matches, skipped",
+      "nothing to publish: every edit matched nothing",
+    ]);
   });
 
   it("refuses edit_ambiguous when find occurs more than once without all", () => {
@@ -159,6 +217,7 @@ describe("applyPublishEdits", () => {
     expect(applyPublishEdits(doc, { edits: [{ find: "world", replace: "there" }] })).toEqual({
       markdown: "Hello there. Hello again.",
       editSummary: [{ edit: 0, path: "the document", replacements: 1 }],
+      warnings: [],
     });
     const err = refusal(() => applyPublishEdits(doc, { edits: [{ find: "Hello", replace: "Hi" }] }));
     expect(err).toMatchObject({ code: "edit_ambiguous", index: 0 });
@@ -196,6 +255,7 @@ describe("applyPublishEdits", () => {
     expect(out).toEqual({
       files: { ...design.files, "boards/b.html": "<p>new #def</p>" },
       editSummary: [{ edit: 0, path: "boards/b.html", replacements: 1 }],
+      warnings: [],
     });
   });
 

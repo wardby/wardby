@@ -99,7 +99,8 @@ function toolError(name: string, err: unknown): string {
   if (code === "document_tool_failed") log.warn({ tool: name, code }, "document tool failed");
   // The same first ten problems the MCP tools and the web page return, so the agent can fix its files.
   if (err instanceof BoardFormatError) return errorResult(code, { problems: err.problems.slice(0, 10) });
-  if (err instanceof PublishArgumentsError) return errorResult(code, { fields: err.fields });
+  if (err instanceof PublishArgumentsError)
+    return errorResult(code, { fields: err.fields, ...(err.reason ? { reason: err.reason } : {}) });
   // The edit's index and path only ("the document" for a Markdown document, as MCP says), never its find/replace
   // text or the file's content.
   if (err instanceof PublishEditError) return errorResult(code, { edit: err.index, path: err.path ?? "the document" });
@@ -307,7 +308,7 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
   },
   {
     name: "doc_publish_version",
-    description: `Publishes a new version of a document this agent can write, on top of baseNumber (the latest version you read). If the document has a newer version it fails with document_version_conflict (read it again with doc_get and redo the edit), except on a document or design being edited live, where your change is merged with what was published since. For a design the result lists changedFiles: each file the stored version added, changed or removed against baseNumber (path, change, bytes). For a small change, give edits instead of resending files: exact text replacements in the version baseNumber (find must occur exactly once in its file, or set all: true; a design's edits name path, a document's none); edit_not_found or edit_ambiguous names the failing edit's index and nothing is stored; applied edits are listed in editSummary (edit index, path, replacements). edits combine with files only with merge (files first), never with markdown. The result has reviewNote when the publish made reviewers' approvals or change requests stop counting (the new version needs review again). An approved or archived document is locked. ${STYLE_BLOCKS_NOTE} ${LINK_NOTE} ${DATA_NOTE}\n\n${DESIGN_RULES}`,
+    description: `Publishes a new version of a document this agent can write, on top of baseNumber (the latest version you read). If the document has a newer version it fails with document_version_conflict (read it again with doc_get and redo the edit), except on a document or design being edited live, where your change is merged with what was published since. For a design the result lists changedFiles: each file the stored version added, changed or removed against baseNumber (path, change, bytes). For a small change, give edits instead of resending files: exact text replacements in the version baseNumber (find must occur exactly once in its file, or set all: true; a design's edits name path, a document's none); edit_not_found or edit_ambiguous names the failing edit's index and nothing is stored; an all: true edit that matches nothing is skipped instead (replacements 0 and a warning), and when every edit is skipped with nothing else changed the publish is refused with invalid_arguments (nothing to publish); applied edits are listed in editSummary (edit index, path, replacements). edits combine with files only with merge (files first), never with markdown. The result has reviewNote when the publish made reviewers' approvals or change requests stop counting (the new version needs review again). An approved or archived document is locked. ${STYLE_BLOCKS_NOTE} ${LINK_NOTE} ${DATA_NOTE}\n\n${DESIGN_RULES}`,
     jsonSchema: {
       type: "object",
       properties: {
@@ -590,7 +591,7 @@ async function handleWrite(
       const a = parse(PublishArgs);
       if (typeof a === "string") return a;
       await requireDocumentAccess(db, a.documentId, viewer, "write");
-      const { markdown, files, editSummary } = await resolvePublishFiles(db, { ...a, viewer });
+      const { markdown, files, editSummary, editWarnings } = await resolvePublishFiles(db, { ...a, viewer });
       const before = await reviewBeforePublish(db, { documentId: a.documentId, viewer });
       const out = await publishVersion(db, cipher, {
         documentId: a.documentId,
@@ -620,7 +621,7 @@ async function handleWrite(
         id: a.documentId,
         number: out.number,
         reanchored: out.reanchored,
-        warnings: [...out.warnings.map(warningText), ...readLimitWarning(files)],
+        warnings: [...out.warnings.map(warningText), ...(editWarnings ?? []), ...readLimitWarning(files)],
         ...(changedFiles ? { changedFiles } : {}),
         ...(editSummary ? { editSummary } : {}),
         ...(reviewNote ? { reviewNote } : {}),

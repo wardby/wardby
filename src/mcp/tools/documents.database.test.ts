@@ -377,6 +377,32 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect("editSummary" in whole.json).toBe(false);
     });
 
+    it("publish_version skips an all: true edit that matches nothing, and refuses when every edit is skipped", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Skip", files: coffeeFiles() })).json
+        .documentId as string;
+      const pub = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        edits: [
+          { path: "boards/about.html", find: "fake-edit-secret-7c1d", replace: "x", all: true },
+          { path: "boards/home.html", find: "#C1623B", replace: "#0F766E", all: true },
+        ],
+      });
+      expect(pub.isError).toBe(false);
+      expect(pub.json.editSummary[0]).toEqual({ edit: 0, path: "boards/about.html", replacements: 0 });
+      expect(pub.json.warnings).toContain("edit 0 (boards/about.html): no matches, skipped");
+      expect(pub.text).not.toContain("fake-edit-secret-7c1d");
+      const none = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ path: "boards/home.html", find: "#C1623B", replace: "#0F766E", all: true }],
+      });
+      expect(none.isError).toBe(true);
+      expect(none.text).toContain("invalid_arguments: edits (nothing to publish: every edit matched nothing)");
+      expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(2);
+    });
+
     it("publish_version succeeds without changedFiles when listing them fails after the version is stored", async () => {
       const call = await connect(owner);
       const docId = (await call("create_document", { kind: "design", title: "Fails", files: coffeeFiles() })).json

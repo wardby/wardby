@@ -864,6 +864,32 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect("editSummary" in whole).toBe(false);
   });
 
+  it("doc_publish_version skips an all: true edit that matches nothing, and refuses when every edit is skipped", async () => {
+    const made = await call("doc_create", { kind: "design", title: "Skip", files: coffee() }, "run-skip");
+    const pub = await call("doc_publish_version", {
+      documentId: made.id,
+      baseNumber: 1,
+      edits: [
+        { path: "boards/about.html", find: "fake-edit-secret-7c1d", replace: "x", all: true },
+        { path: "boards/home.html", find: "#C1623B", replace: "#0F766E", all: true },
+      ],
+    });
+    expect(pub.editSummary[0]).toEqual({ edit: 0, path: "boards/about.html", replacements: 0 });
+    expect(pub.warnings).toContain("edit 0 (boards/about.html): no matches, skipped");
+    expect(JSON.stringify(pub)).not.toContain("fake-edit-secret-7c1d");
+    const none = await call("doc_publish_version", {
+      documentId: made.id,
+      baseNumber: 2,
+      edits: [{ path: "boards/home.html", find: "#C1623B", replace: "#0F766E", all: true }],
+    });
+    expect(none).toMatchObject({
+      error: "invalid_arguments",
+      fields: ["edits"],
+      reason: "nothing to publish: every edit matched nothing",
+    });
+    expect(await db.documentVersion.count({ where: { documentId: made.id } })).toBe(2);
+  });
+
   it("doc_publish_version says when its publish makes verdicts stop counting, by counts and versions only", async () => {
     const asRev: Viewer = { kind: "principal", principalId: rev.id };
     const id = (await createDocument(db, cipher, { ownerId: o.id, title: "RN", markdown: "v1", agentId: W })).id;
