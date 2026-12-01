@@ -1,7 +1,7 @@
 ---
 id: design-boards-format
 title: Design board format v1 - the rules agents and people follow
-summary: The eight rules a design's manifest and board HTML files must follow, a manifest example, and a copy-ready skill for repositories that want coding agents to follow the format.
+summary: The eight rules a design's manifest and board HTML files must follow, publishing only what changed (merge, edits, dry run with previews), a manifest example, and a copy-ready skill for repositories that want coding agents to follow the format.
 audience: operator
 tags:
   [
@@ -13,6 +13,9 @@ tags:
     editSummary,
     style layers,
     style blocks,
+    dry run,
+    dryRun,
+    preview,
     manifest,
     design-boards,
     skill,
@@ -89,6 +92,14 @@ For a small change, send `edits` instead of whole files: a list of exact text re
 ```
 
 A `find` that matches nothing, or a `path` the version does not have, is refused with `edit_not_found`; one that matches more than once without `all` is refused with `edit_ambiguous`. The refusal names the edit's index and path, and nothing is stored unless every edit applies. An `all: true` edit that matches nothing is not refused: it is skipped, its `editSummary` entry has `replacements: 0`, and `warnings` says `edit <index> (<path>): no matches, skipped`. That lets one call swap a colour across every board, whether or not each board uses it. When every edit is skipped and nothing else changes, the publish is refused with `invalid_arguments: edits` (nothing to publish). `edits` combine with `files` only with `merge: true` (the files apply first, then the edits) and never with `markdown`; otherwise the call is refused with `invalid_arguments: edits`. A Markdown document takes `edits` too, without `path`. The result goes through the same checks as any publish (board format, removed elements, secret values) and lists `changedFiles`, and `editSummary`: one `{ edit, path, replacements }` per edit, in order (`path` is "the document" for a Markdown document; `replacements` counts the occurrences replaced, so an `all: true` edit shows how many it changed). It never repeats the find or replace text. A native agent's `doc_publish_version` takes the same `edits` and returns the same `editSummary`.
+
+### Dry run: check a publish before storing it
+
+Add `dryRun: true` to `publish_version` (or a native agent's `doc_publish_version`) to see what a publish would do without storing anything. Everything a publish does runs (files, `merge` and `edits` are applied, the board format is checked, the HTML is sanitised and secret values are redacted), but no version is stored, no review event is recorded, no review router is notified and a live copy is not touched. The result has the fields a publish returns where they make sense: `dryRun: true`, `wouldBeNumber` (the number the publish would get) instead of `number`, `changedFiles` against `baseNumber`, `editSummary`, `warnings`, and for a document in review `reviewNote` in the conditional, for example "1 approval on v15 would stop counting: v16 would need review." A stale `baseNumber` is refused with `document_version_conflict`, as the publish would be. On a document being edited live, the publish would merge your change with the versions since `baseNumber`; a dry run does not, and says so in a warning (`live edits since v<base> are not included in a dry run`).
+
+For a design, `publish_version` with `dryRun` also returns a PNG preview of each added or changed board (at most 6, at the width the manifest gives), as image content after the JSON result; `previews` lists their paths. They are rendered by the export renderer from the HTML the version would store. Without a renderer, or when it fails, the result has no images and a warning `previews unavailable: export_renderer_unavailable`; the dry run itself does not fail. A native agent's `doc_publish_version` returns the same JSON without images, since its results are text.
+
+A typical loop: read the design, send the edits with `dryRun: true`, look at `changedFiles`, `editSummary` and the previews, then send the same call without `dryRun`.
 
 ## Limits
 

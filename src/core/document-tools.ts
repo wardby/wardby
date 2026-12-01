@@ -32,6 +32,7 @@ import { liveAgentWhere } from "./live-agent.js";
 import { BoardFormatError } from "./documents/boards/errors.js";
 import {
   changedFilesAfterPublish,
+  dryRunPublish,
   PublishArgumentsError,
   PublishEditError,
   PublishEditsSchema,
@@ -142,6 +143,7 @@ const PublishArgs = z
     merge: z.boolean().optional(),
     edits: PublishEditsSchema.optional(),
     summary: z.string().max(500).optional(),
+    dryRun: z.boolean().optional(),
   })
   .strict();
 const ReplyArgs = z.object({ threadId: Id, body: z.string().min(1).max(MAX_COMMENT_CHARS) }).strict();
@@ -308,7 +310,7 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
   },
   {
     name: "doc_publish_version",
-    description: `Publishes a new version of a document this agent can write, on top of baseNumber (the latest version you read). If the document has a newer version it fails with document_version_conflict (read it again with doc_get and redo the edit), except on a document or design being edited live, where your change is merged with what was published since. For a design the result lists changedFiles: each file the stored version added, changed or removed against baseNumber (path, change, bytes). For a small change, give edits instead of resending files: exact text replacements in the version baseNumber (find must occur exactly once in its file, or set all: true; a design's edits name path, a document's none); edit_not_found or edit_ambiguous names the failing edit's index and nothing is stored; an all: true edit that matches nothing is skipped instead (replacements 0 and a warning), and when every edit is skipped with nothing else changed the publish is refused with invalid_arguments (nothing to publish); applied edits are listed in editSummary (edit index, path, replacements). edits combine with files only with merge (files first), never with markdown. For a document in review or with changes requested the result always has reviewNote: the approvals or change requests the publish made stop counting, or that none counted on the version before, and whether the review router is notified (counts and versions only). An approved or archived document is locked. ${STYLE_BLOCKS_NOTE} ${LINK_NOTE} ${DATA_NOTE}\n\n${DESIGN_RULES}`,
+    description: `Publishes a new version of a document this agent can write, on top of baseNumber (the latest version you read). If the document has a newer version it fails with document_version_conflict (read it again with doc_get and redo the edit), except on a document or design being edited live, where your change is merged with what was published since. For a design the result lists changedFiles: each file the stored version added, changed or removed against baseNumber (path, change, bytes). For a small change, give edits instead of resending files: exact text replacements in the version baseNumber (find must occur exactly once in its file, or set all: true; a design's edits name path, a document's none); edit_not_found or edit_ambiguous names the failing edit's index and nothing is stored; an all: true edit that matches nothing is skipped instead (replacements 0 and a warning), and when every edit is skipped with nothing else changed the publish is refused with invalid_arguments (nothing to publish); applied edits are listed in editSummary (edit index, path, replacements). edits combine with files only with merge (files first), never with markdown. For a document in review or with changes requested the result always has reviewNote: the approvals or change requests the publish made stop counting, or that none counted on the version before, and whether the review router is notified (counts and versions only). With dryRun: true nothing is stored: the result has dryRun, wouldBeNumber instead of number, changedFiles, editSummary, warnings and reviewNote saying what would happen; a stale baseNumber is refused as the publish would be, and on a document being edited live it compares against baseNumber without the edits since (a warning says so). Results are text, so there are no board previews. An approved or archived document is locked. ${STYLE_BLOCKS_NOTE} ${LINK_NOTE} ${DATA_NOTE}\n\n${DESIGN_RULES}`,
     jsonSchema: {
       type: "object",
       properties: {
@@ -323,6 +325,11 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
         },
         edits: publishEditsJsonSchema,
         summary: { type: "string", maxLength: 500, description: "A short note on what changed." },
+        dryRun: {
+          type: "boolean",
+          description:
+            "Check the publish without storing anything: the same result fields, with wouldBeNumber instead of number.",
+        },
       },
       required: ["documentId", "baseNumber"],
       additionalProperties: false,
@@ -591,6 +598,22 @@ async function handleWrite(
       const a = parse(PublishArgs);
       if (typeof a === "string") return a;
       await requireDocumentAccess(db, a.documentId, viewer, "write");
+      if (a.dryRun) {
+        const dry = await dryRunPublish(db, cipher, { ...a, viewer, via: "agent", byAgentRun: true });
+        // The same JSON fields as a publish, where they make sense; never file content. No previews: text only.
+        return JSON.stringify({
+          id: a.documentId,
+          dryRun: true,
+          wouldBeNumber: dry.wouldBeNumber,
+          warnings: [
+            ...dry.warnings,
+            ...readLimitWarning(dry.content.format === "boards-v1" ? dry.content.files : undefined),
+          ],
+          ...(dry.changedFiles ? { changedFiles: dry.changedFiles } : {}),
+          ...(dry.editSummary ? { editSummary: dry.editSummary } : {}),
+          ...(dry.reviewNote ? { reviewNote: dry.reviewNote } : {}),
+        });
+      }
       const { markdown, files, editSummary, editWarnings } = await resolvePublishFiles(db, { ...a, viewer });
       const before = await reviewBeforePublish(db, { documentId: a.documentId, viewer });
       const out = await publishVersion(db, cipher, {

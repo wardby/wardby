@@ -16,6 +16,7 @@ import { loadContent, storeVersionFiles } from "./files.js";
 import { formatFor, type DocumentKind } from "./formats/index.js";
 import { documentSecretValues } from "./redact.js";
 import { mergeFilesIntoLatest, mergeIntoLatest } from "./live/merge-latest.js";
+import { getVersionState } from "./live/store.js";
 import { isLocked } from "./review-state.js";
 import { assertNotLocked, recomputeAfterPublish } from "./review.js";
 import { runReviewHooks } from "./review-hooks.js";
@@ -228,6 +229,65 @@ export async function publishVersion(
     input.deferRouting?.eventIds.push(revisedEventId);
   }
   return result;
+}
+
+/**
+ * A dry run of publishVersion: the same checks and preparation (format, board checks, sanitising, secret
+ * redaction and its warnings) on content based on `expectedNumber`, storing nothing: no version, no review event,
+ * no hook, no change to a live copy. A stale base is refused with document_version_conflict as the publish would
+ * refuse it, except on a document being edited live, where the publish would merge with the versions since: the
+ * dry run does not merge (liveSince is the base, for the caller's warning; document_base_unavailable as the merge
+ * would refuse). wouldBeNumber is the number the publish would get; content is what it would store.
+ */
+export async function previewPublish(
+  db: DocumentServiceDb,
+  cipher: Cipher,
+  input: {
+    documentId: string;
+    markdown?: string;
+    files?: Record<string, string>;
+    via: PublishVia;
+    summary?: string;
+    expectedNumber: number;
+  },
+): Promise<{ wouldBeNumber: number; content: VersionContent; warnings: VersionWarning[]; liveSince: number | null }> {
+  if (input.summary !== undefined && /^\s*Restored v\d+/i.test(input.summary)) {
+    throw new Error("document_summary_invalid");
+  }
+  const doc = await db.document.findUnique({
+    where: { id: input.documentId },
+    select: { agentId: true, kind: true, reviewState: true },
+  });
+  if (!doc) throw new Error("document_not_found");
+  if (isLocked(doc.reviewState)) throw new Error("document_locked");
+  const fmt = formatFor(doc.kind);
+  const prepared = fmt.prepare(contentInput(fmt.kind, input), await documentSecretValues(db, cipher, doc.agentId));
+  const last = await db.documentVersion.aggregate({
+    where: { documentId: input.documentId },
+    _max: { number: true },
+  });
+  const latest = last._max.number ?? 0;
+  let liveSince: number | null = null;
+  if (input.expectedNumber !== latest) {
+    const live = (await db.documentLiveState.count({ where: { documentId: input.documentId } })) > 0;
+    if (!live || input.expectedNumber > latest) throw new Error("document_version_conflict");
+    if (!(await getVersionState(db, input.documentId, input.expectedNumber))) {
+      throw new Error("document_base_unavailable");
+    }
+    liveSince = input.expectedNumber;
+  }
+  // The emptied-board check publishVersion makes, against the base the dry run compares with.
+  if (prepared.content.format === "boards-v1" && input.via !== "editor") {
+    const base = await db.documentVersion.findUnique({
+      where: { documentId_number: { documentId: input.documentId, number: input.expectedNumber } },
+      select: { id: true },
+    });
+    if (base) {
+      const problems = emptiedBoardProblems(await loadVersionFiles(db, base.id), prepared.content.files);
+      if (problems.length > 0) throw new BoardFormatError(problems);
+    }
+  }
+  return { wouldBeNumber: latest + 1, content: prepared.content, warnings: prepared.warnings, liveSince };
 }
 
 export async function getDocument(

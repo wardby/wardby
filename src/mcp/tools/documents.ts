@@ -15,12 +15,15 @@ import {
   exportBytes,
   exportFile,
   exportStatus,
+  MAX_PUBLISH_PREVIEWS,
+  renderBoardPreviews,
   requestRenderedExport,
   runExport,
 } from "../../core/documents/exports.js";
 import { BoardFormatError } from "../../core/documents/boards/errors.js";
 import {
   changedFilesAfterPublish,
+  dryRunPublish,
   PublishArgumentsError,
   PublishEditError,
   PublishEditsSchema,
@@ -307,6 +310,53 @@ export async function awaitExport(
   }
 }
 
+/**
+ * publish_version with dryRun: dryRunPublish (shared with doc_publish_version), then PNG previews of the changed
+ * boards (added or changed, never removed) as image items after the text. The text carries paths, counts and
+ * warnings only, never file content; previews are rendered from the would-be files, sanitised and redacted as a
+ * stored version's are. No renderer, or a failed render, is a warning, never a failed dry run.
+ */
+async function dryRunResult(ctx: McpRequestContext, input: z.infer<typeof publishArgs>) {
+  const out = await mapped(async () => {
+    const viewer = viewerOf(ctx);
+    await requireDocumentAccess(ctx.db, input.documentId, viewer, "write");
+    return dryRunPublish(ctx.db, ctx.providers.secrets, { ...input, viewer, via: "mcp", byAgentRun: false });
+  });
+  const boards = (out.changedFiles ?? [])
+    .filter((f) => f.change !== "removed" && f.path.startsWith("boards/"))
+    .map((f) => f.path);
+  const previews =
+    out.content.format === "boards-v1" && boards.length > 0
+      ? await renderBoardPreviews(ctx.providers.exports, out.content.files, boards)
+      : { images: [], unavailable: null };
+  const warnings = [
+    ...out.warnings,
+    ...(previews.unavailable ? [`previews unavailable: ${previews.unavailable}`] : []),
+    ...(previews.images.length > 0 && boards.length > previews.images.length
+      ? [`previews show ${previews.images.length} of ${boards.length} changed boards`]
+      : []),
+  ];
+  const text = textResult({
+    dryRun: true,
+    wouldBeNumber: out.wouldBeNumber,
+    warnings,
+    ...(out.changedFiles ? { changedFiles: out.changedFiles } : {}),
+    ...(out.editSummary ? { editSummary: out.editSummary } : {}),
+    ...(out.reviewNote ? { reviewNote: out.reviewNote } : {}),
+    ...(previews.images.length > 0 ? { previews: previews.images.map((i) => i.path) } : {}),
+  });
+  return {
+    content: [
+      ...text.content,
+      ...previews.images.map((i) => ({
+        type: "image" as const,
+        data: i.png.toString("base64"),
+        mimeType: "image/png",
+      })),
+    ],
+  };
+}
+
 export function registerDocumentTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "create_share_link",
@@ -423,6 +473,7 @@ const publishArgs = z.object({
   merge: z.boolean().optional(),
   edits: PublishEditsSchema.optional(),
   summary: z.string().max(500).optional(),
+  dryRun: z.boolean().optional(),
 });
 const getArgs = z.object({
   documentId: id,
@@ -761,7 +812,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "publish_version",
     permission: "documents:write",
     description:
-      "Publishes new Markdown (a document) or a design's files as the next version of a document you can write: a design whole (every file, every board's whole HTML, unchanged boards included) or with merge (only the changed files); a board whose body would become empty is refused with board_format_invalid. For a design the result lists changedFiles (path, change: added, changed or removed, bytes): what the stored version changed against baseNumber. Give exactly one of markdown and files, matching its kind; merge on a document or without files is refused with invalid_arguments. Or give edits: exact text replacements in the version baseNumber (each find must occur exactly once in its file, or set all: true), for a small change without resending whole files; a design's edits name the file's path, a document's name none. An edit that matches nothing is refused with edit_not_found, one that matches more than once with edit_ambiguous, naming the edit's index, and nothing is stored; an all: true edit that matches nothing is skipped instead (replacements 0 and a warning 'edit <i> (<path>): no matches, skipped'), and a publish whose every edit is skipped with nothing else changed is refused with invalid_arguments: edits (nothing to publish). Applied edits are listed in editSummary (edit index, path, replacements). edits combine with files only with merge (files first, then edits), never with markdown. Give baseNumber (required): the version number you read (get_document returns it); it is refused with document_version_conflict when a newer version was published since (read the document again and redo your change on the new version), except on a document being edited live, where the change is merged with what was published since (document_base_unavailable when the base is older than the 50 newest versions). Open comment threads whose anchored text or element is gone become outdated; reanchored counts kept and outdated. The result lists warnings. For a document in review or with changes requested it always has reviewNote: the approvals or change requests the publish made stop counting, or that none counted on the version before, and whether the review router is notified (counts and versions only; none for a draft). Refused with document_locked while the document is approved or archived (reopen_document first)." +
+      "Publishes new Markdown (a document) or a design's files as the next version of a document you can write: a design whole (every file, every board's whole HTML, unchanged boards included) or with merge (only the changed files); a board whose body would become empty is refused with board_format_invalid. For a design the result lists changedFiles (path, change: added, changed or removed, bytes): what the stored version changed against baseNumber. Give exactly one of markdown and files, matching its kind; merge on a document or without files is refused with invalid_arguments. Or give edits: exact text replacements in the version baseNumber (each find must occur exactly once in its file, or set all: true), for a small change without resending whole files; a design's edits name the file's path, a document's name none. An edit that matches nothing is refused with edit_not_found, one that matches more than once with edit_ambiguous, naming the edit's index, and nothing is stored; an all: true edit that matches nothing is skipped instead (replacements 0 and a warning 'edit <i> (<path>): no matches, skipped'), and a publish whose every edit is skipped with nothing else changed is refused with invalid_arguments: edits (nothing to publish). Applied edits are listed in editSummary (edit index, path, replacements). edits combine with files only with merge (files first, then edits), never with markdown. Give baseNumber (required): the version number you read (get_document returns it); it is refused with document_version_conflict when a newer version was published since (read the document again and redo your change on the new version), except on a document being edited live, where the change is merged with what was published since (document_base_unavailable when the base is older than the 50 newest versions). Open comment threads whose anchored text or element is gone become outdated; reanchored counts kept and outdated. The result lists warnings. For a document in review or with changes requested it always has reviewNote: the approvals or change requests the publish made stop counting, or that none counted on the version before, and whether the review router is notified (counts and versions only; none for a draft). Refused with document_locked while the document is approved or archived (reopen_document first). With dryRun: true nothing is stored (no version, review event, router notification or live-copy change): the result has dryRun, wouldBeNumber instead of number, changedFiles, editSummary, warnings and reviewNote saying what would happen; a stale baseNumber is refused as the publish would be, and on a document being edited live it compares against baseNumber without the edits since (a warning says so). For a design it also returns PNG previews of up to 6 added or changed boards as image items (previews lists their paths); without the export renderer, a warning 'previews unavailable: export_renderer_unavailable' and no images." +
       " " +
       STYLE_BLOCKS_NOTE +
       " " +
@@ -784,11 +835,16 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         },
         edits: publishEditsJsonSchema,
         summary: { type: "string" },
+        dryRun: {
+          type: "boolean",
+          description: `Check the publish without storing anything: the same result fields (wouldBeNumber instead of number) and, for a design, PNG previews of up to ${MAX_PUBLISH_PREVIEWS} changed boards.`,
+        },
       },
       required: ["documentId", "baseNumber"],
     },
     handler: async (args: unknown, ctx) => {
       const input = publishArgs.parse(args);
+      if (input.dryRun) return dryRunResult(ctx, input);
       const out = await mapped(async () => {
         const viewer = viewerOf(ctx);
         await requireDocumentAccess(ctx.db, input.documentId, viewer, "write");

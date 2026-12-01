@@ -942,6 +942,79 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     }
   });
 
+  it("doc_publish_version dryRun stores nothing, says what the publish would do and never returns a secret", async () => {
+    const router = await db.agent.create({
+      data: {
+        name: `dw-dry-router-${s}`,
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId: o.id,
+        router: true,
+        description: "routes",
+      },
+    });
+    try {
+      const made = await call("doc_create", { kind: "design", title: "Dry", files: coffee() }, "run-dry");
+      await db.document.update({ where: { id: made.id }, data: { routerAgentId: router.id } });
+      await submitForReview(db, cipher, { documentId: made.id, viewer: owner(), reviewers: [rev.id] });
+      const footprint = async () => ({
+        versions: await db.documentVersion.count({ where: { documentId: made.id } }),
+        contents: await db.documentContent.count({ where: { documentId: made.id } }),
+        events: await db.documentReviewEvent.count({ where: { documentId: made.id } }),
+        jobs: await db.reviewJob.count({ where: { documentId: made.id } }),
+        doc: await db.document.findUniqueOrThrow({
+          where: { id: made.id },
+          select: { reviewState: true, currentVersionId: true },
+        }),
+      });
+      const before = await footprint();
+      const dry = await call("doc_publish_version", {
+        documentId: made.id,
+        baseNumber: 1,
+        edits: [
+          { path: "boards/home.html", find: "#C1623B", replace: "#0F766E", all: true },
+          { path: "boards/home.html", find: "</h1>", replace: ` ${SECRET}</h1>` },
+        ],
+        dryRun: true,
+      });
+      expect(dry).toMatchObject({
+        id: made.id,
+        dryRun: true,
+        wouldBeNumber: 2,
+        changedFiles: [{ path: "boards/home.html", change: "changed" }],
+        editSummary: [
+          { edit: 0, path: "boards/home.html", replacements: 3 },
+          { edit: 1, path: "boards/home.html", replacements: 1 },
+        ],
+        reviewNote: "No verdicts counted on v1: v2 would need review. The review router would be notified.",
+      });
+      expect("number" in dry).toBe(false);
+      expect(JSON.stringify(dry)).not.toContain(SECRET);
+      expect(await footprint()).toEqual(before);
+      // A stale baseNumber is refused as the publish would be.
+      expect((await call("doc_publish_version", { documentId: made.id, baseNumber: 1, markdown: "x" })).error).toBe(
+        "document_format_mismatch",
+      );
+      await call("doc_publish_version", {
+        documentId: made.id,
+        baseNumber: 1,
+        edits: [{ path: "boards/home.html", find: "#C1623B", replace: "#0F766E", all: true }],
+      });
+      expect(
+        await call("doc_publish_version", {
+          documentId: made.id,
+          baseNumber: 1,
+          edits: [{ path: "boards/menu.html", find: "#C1623B", replace: "#0F766E", all: true }],
+          dryRun: true,
+        }),
+      ).toMatchObject({ error: "document_version_conflict" });
+    } finally {
+      await db.document.updateMany({ where: { routerAgentId: router.id }, data: { routerAgentId: null } });
+      await db.agent.delete({ where: { id: router.id } });
+    }
+  });
+
   it("limits new documents per run, including a resumed attempt of the same run", async () => {
     await db.agent.update({ where: { id: B }, data: { documentTools: { ...setting("write"), maxNewPerRun: 2 } } });
     const make = (runId: string) => callAs(B, runId, "doc_create", { title: "N", markdown: "x" });

@@ -380,6 +380,17 @@ describe("buildHelpCatalog", () => {
       expect(searchHelp(catalog, code)[0]?.page.id).toBe(`errors/${code.replaceAll("_", "-")}`);
     },
   );
+  it.each(["dry run", "dryRun", "publish dry run", "preview a publish"])(
+    "finds the publish dry run in the board format article for %s",
+    async (query) => {
+      const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+      expect(
+        searchHelp(catalog, query)
+          .slice(0, 3)
+          .map((r) => r.page.id),
+      ).toContain("design-boards-format");
+    },
+  );
   it("finds publish patch mode (edits) and its error articles", async () => {
     const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
     for (const code of ["edit_not_found", "edit_ambiguous"]) {

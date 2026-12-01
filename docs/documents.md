@@ -572,6 +572,24 @@ for a Markdown document and `replacements` the number of occurrences replaced
 (counts only, never the find or replace text). See
 [Design boards](../help/design-boards-format.md#patch-mode-exact-text-edits).
 
+Both tools take `dryRun: true` to check a publish without storing it. The
+same steps run (files, `merge` and `edits`, board checks, sanitising, secret
+redaction), but no version, review event, router notification or live-copy
+change is made. The result has `dryRun: true`, `wouldBeNumber` instead of
+`number`, `changedFiles` against `baseNumber`, `editSummary`, `warnings` and,
+for a document in review, a `reviewNote` saying what would happen ("1 approval
+on v15 would stop counting: v16 would need review."). A stale `baseNumber` is
+refused with `document_version_conflict`, as the publish would be. On a
+document being edited live, the dry run compares against `baseNumber` without
+merging the versions since, and a warning says so. For a design,
+`publish_version` also returns a PNG preview of each added or changed board
+(at most 6) as image content, rendered by the export renderer (see
+[Exports](#exports)) from the HTML the version would store; without a renderer,
+or when it fails, the warning `previews unavailable:
+export_renderer_unavailable` replaces the images. Previews are not stored and
+do not count against the export rate limit. A native agent's
+`doc_publish_version` returns the same JSON without images.
+
 **Upgrading.** `publish_version` now requires `baseNumber`. A client that
 calls it without one gets an error naming the field: read the document first
 and pass the version number it returns.

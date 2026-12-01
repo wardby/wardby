@@ -311,3 +311,66 @@ export async function sweepExports(
   });
   return { deleted: deleted.count, failed: failed.count };
 }
+
+/** PNG previews one dry run renders at most (publish_version dryRun), and how long it waits for them in all. */
+export const MAX_PUBLISH_PREVIEWS = 6;
+export const PUBLISH_PREVIEW_WAIT_MS = 45_000;
+
+/**
+ * PNG previews of a dry run's changed boards (publish_version dryRun): each board file in `paths` that the
+ * would-be manifest lists, at most MAX_PUBLISH_PREVIEWS, rendered as the PNG export renders a board (overview
+ * frame, the manifest's width) from the would-be files, which are sanitised and redacted as a stored version's
+ * are. Nothing is stored or counted. Never throws: no renderer, a failed render or a wake that does not finish in
+ * PUBLISH_PREVIEW_WAIT_MS gives no images and unavailable "export_renderer_unavailable" (the log has the code only).
+ */
+export async function renderBoardPreviews(
+  deps: Pick<ExportDeps, "renderer" | "wake"> | undefined,
+  files: Record<string, string>,
+  paths: string[],
+): Promise<{ images: { path: string; png: Buffer }[]; unavailable: string | null }> {
+  const renderer = deps?.renderer;
+  if (!renderer) return { images: [], unavailable: "export_renderer_unavailable" };
+  let manifest: Manifest;
+  try {
+    manifest = parseManifest(files[MANIFEST_PATH] ?? "");
+  } catch {
+    // The publish's board check refuses an unreadable manifest first; nothing to show.
+    return { images: [], unavailable: null };
+  }
+  const wanted = new Set(paths);
+  const boards = manifest.boards.filter((b) => wanted.has(b.file) && files[b.file] !== undefined);
+  const ids = boardIds(manifest);
+  const work = async () => {
+    if (deps.wake) {
+      try {
+        await deps.wake("publish-preview");
+      } catch {
+        throw new Error("export_renderer_unavailable");
+      }
+    }
+    const images: { path: string; png: Buffer }[] = [];
+    for (const b of boards.slice(0, MAX_PUBLISH_PREVIEWS)) {
+      images.push({
+        path: b.file,
+        png: await renderer.png({ html: frameHtml(files[b.file], "overview", ids), width: b.width }),
+      });
+    }
+    return images;
+  };
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const images = await Promise.race([
+      work(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("export_renderer_unavailable")), PUBLISH_PREVIEW_WAIT_MS);
+      }),
+    ]);
+    return { images, unavailable: null };
+  } catch (err) {
+    // The log has the fixed code; the caller says only that previews are unavailable.
+    log.warn({ code: codeOf(err) }, "publish previews unavailable");
+    return { images: [], unavailable: "export_renderer_unavailable" };
+  } finally {
+    clearTimeout(timer);
+  }
+}

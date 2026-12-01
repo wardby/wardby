@@ -3,7 +3,7 @@ id: documents-in-claude
 title: Documents in Claude - the card for get_document and list_work
 summary: In a client that supports MCP Apps, get_document shows an interactive card (body or boards, review buttons, option choice, Ask Claude) and list_work shows a work list card (tabs, search, issue keys). Other clients get plain results.
 audience: operator
-tags: [mcp, mcp-app, claude, get_document, omitContent, paths, list_work, card, publish_version, documents, designs]
+tags: [mcp, mcp-app, claude, get_document, omitContent, paths, list_work, card, publish_version, dryRun, documents]
 appliesTo: ">=0.12.0"
 ---
 
@@ -33,6 +33,8 @@ Review rules are the document page's: see [Review and approve documents](documen
 ## Publishing designs from Claude
 
 `publish_version` on a design takes every file, or `merge: true` with only the files that changed; both it and a native agent's `doc_publish_version` return `changedFiles` (`path`, `change` of `added`, `changed` or `removed`, and `bytes`). See [Design board format](design-boards-format.md#publishing-only-what-changed).
+
+To see a change before it is stored, add `dryRun: true`: nothing is stored, and the result says what the publish would do (`wouldBeNumber`, `changedFiles`, `editSummary`, `warnings`, and `reviewNote` for a document in review). For a design, Claude also gets a PNG preview of each added or changed board (up to 6) as images it can show you, rendered from the HTML the version would store. Without the export renderer the result says `previews unavailable: export_renderer_unavailable` and has no images. Then send the same call without `dryRun` to publish. See [Design board format](design-boards-format.md#dry-run-check-a-publish-before-storing-it).
 
 ## Related
 

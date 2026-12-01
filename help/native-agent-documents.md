@@ -186,6 +186,11 @@ id or email.
   none counted, and whether the review router is notified (counts and versions
   only); see
   [Review and approve documents](document-review.md).
+- `doc_publish_version` with `dryRun: true` stores nothing and returns what
+  the publish would do (`wouldBeNumber`, `changedFiles`, `editSummary`,
+  `warnings`, `reviewNote`). Its results are text, so it has no board
+  previews; see
+  [Design board format](design-boards-format.md#dry-run-check-a-publish-before-storing-it).
 - `doc_create` stops after `maxNewPerRun` documents in a run with
   [`document_run_limit`](errors/document-run-limit.md). The count survives a
   resumed run. The usual size limits of [documents](documents.md) apply.

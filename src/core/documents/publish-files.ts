@@ -7,8 +7,10 @@ import type { PrismaClient } from "#prisma";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import type { VersionContent } from "./content.js";
 import { loadVersionFiles } from "./files.js";
-import { getReviewView, type ReviewView } from "./review.js";
+import { getReviewView, type Cipher, type ReviewView } from "./review.js";
 import { getVersion } from "./versions.js";
+import { previewPublish, type PublishVia } from "./service.js";
+import { warningText } from "./warnings.js";
 import { logger } from "../logger.js";
 
 const log = logger.child({ module: "documents-publish-files" });
@@ -405,4 +407,72 @@ export async function reviewNoteAfterPublish(
     log.warn({ documentId: input.documentId, code: codeOf(err) }, "could not read a document's review after a publish");
     return null;
   }
+}
+
+/** The warning a dry run on a document being edited live carries: it compared against the base, not merged. */
+export const liveDryRunWarning = (base: number): string => `live edits since v${base} are not included in a dry run`;
+
+/** What a dry run returns: the fields a publish returns, where they make sense, and what it would store. */
+export interface DryRunResult {
+  dryRun: true;
+  wouldBeNumber: number;
+  /** Warning texts: the prepared content's, the skipped edits', and the live note. */
+  warnings: string[];
+  changedFiles: FileChange[] | null;
+  editSummary?: EditSummary[];
+  reviewNote: string | null;
+  /** What the publish would store (sanitised and redacted), for previews; never put in a text result. */
+  content: VersionContent;
+}
+
+/**
+ * A dry run of a publish, shared by both publish tools (MCP publish_version and native doc_publish_version, with
+ * dryRun: true): resolvePublishFiles (files, merge, edits) and previewPublish (checks, sanitising, redaction) on
+ * baseNumber, storing nothing. changedFiles is the would-be design against the base version's stored files;
+ * reviewNote says what the publish would do to the review. The caller has checked write access.
+ */
+export async function dryRunPublish(
+  db: PrismaClient,
+  cipher: Cipher,
+  input: {
+    documentId: string;
+    viewer: Viewer;
+    baseNumber: number;
+    markdown?: string;
+    files?: Record<string, string>;
+    merge?: boolean;
+    edits?: PublishEdit[];
+    summary?: string;
+    via: PublishVia;
+    byAgentRun: boolean;
+  },
+): Promise<DryRunResult> {
+  const { editSummary, editWarnings, ...content } = await resolvePublishFiles(db, { ...input, dryRun: true });
+  const before = await reviewBeforePublish(db, { documentId: input.documentId, viewer: input.viewer });
+  const preview = await previewPublish(db, cipher, {
+    documentId: input.documentId,
+    ...content,
+    via: input.via,
+    summary: input.summary,
+    expectedNumber: input.baseNumber,
+  });
+  let changedFiles: FileChange[] | null = null;
+  if (preview.content.format === "boards-v1") {
+    const base = await getVersion(db, { documentId: input.documentId, viewer: input.viewer, number: input.baseNumber });
+    if (base.content.format === "boards-v1") changedFiles = diffFiles(base.content.files, preview.content.files);
+  }
+  const after = { state: before?.state ?? "draft", reviewers: [] };
+  return {
+    dryRun: true,
+    wouldBeNumber: preview.wouldBeNumber,
+    warnings: [
+      ...preview.warnings.map(warningText),
+      ...(editWarnings ?? []),
+      ...(preview.liveSince !== null ? [liveDryRunWarning(preview.liveSince)] : []),
+    ],
+    changedFiles,
+    ...(editSummary ? { editSummary } : {}),
+    reviewNote: reviewNote(before, after, preview.wouldBeNumber, { byAgentRun: input.byAgentRun, dryRun: true }),
+    content: preview.content,
+  };
 }
