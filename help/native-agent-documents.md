@@ -193,7 +193,7 @@ id or email.
   the publish would do (`wouldBeNumber`, `changedFiles`, `editSummary`,
   `warnings`, `reviewNote`), and a `dryRunId` that publishes exactly that
   content once, for 30 minutes, for the same agent, document and
-  `baseNumber` (otherwise
+  `baseNumber` (a newer dry run on the document replaces it; otherwise
   `dry_run_not_found`). Its results are text,
   so it has no board previews; see
   [Design board format](design-boards-format.md#dry-run-check-a-publish-before-storing-it).

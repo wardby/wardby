@@ -157,6 +157,7 @@ export async function publishVersion(
   const fmt = formatFor(doc.kind);
   const content = contentInput(fmt.kind, input);
   const secrets = await documentSecretValues(db, cipher, doc.agentId);
+  // A committed dry run (dryRunId) arrives already prepared: sanitising and redaction must give the same result twice.
   let prepared = fmt.prepare(content, secrets);
   let expectedNumber = input.expectedNumber;
   if (!input.strictBase && expectedNumber !== undefined && prepared.content.format === "markdown") {

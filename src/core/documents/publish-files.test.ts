@@ -294,6 +294,22 @@ describe("applyPublishEdits", () => {
     expect(out.warnings).toEqual([]);
   });
 
+  it("a design-wide edit counts only the files the publish keeps, not a board the edited manifest drops", () => {
+    const out = applyPublishEdits(design, {
+      edits: [
+        { find: "#111", replace: "#222", all: true },
+        { path: "manifest.json", find: ',{"file":"boards/b.html"}', replace: "" },
+      ],
+    });
+    expect(Object.keys(out.files ?? {}).sort()).toEqual(["boards/a.html", "brand.md", "manifest.json"]);
+    expect(out.editSummary[0]).toEqual({
+      edit: 0,
+      path: "all files",
+      replacements: 2,
+      files: [{ path: "boards/a.html", replacements: 2 }],
+    });
+  });
+
   it("skips a design-wide edit that matches nothing anywhere, as a zero-match all: true edit", () => {
     const out = applyPublishEdits(design, {
       edits: [
@@ -301,7 +317,8 @@ describe("applyPublishEdits", () => {
         { path: "boards/b.html", find: "color:#111", replace: "color:#222" },
       ],
     });
-    expect(out.editSummary[0]).toEqual({ edit: 0, path: "all files", replacements: 0, files: [] });
+    // No files list when it matched nothing.
+    expect(out.editSummary[0]).toEqual({ edit: 0, path: "all files", replacements: 0 });
     expect(out.warnings).toEqual(["edit 0 (all files): no matches, skipped"]);
     expect(JSON.stringify(out)).not.toContain("fake-edit-secret-7c1d");
     const err = refusal(() => applyPublishEdits(design, { edits: [{ find: "nope", replace: "x", all: true }] }));

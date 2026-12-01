@@ -628,8 +628,12 @@ effects, `changedFiles`, `reviewNote` and `warnings` as for any publish. A
 `dryRunId` is bound to the document, the `baseNumber` and the caller (the MCP
 principal, or the native agent and the owner it publishes as), works once,
 and is refused with `dry_run_not_found` otherwise or once expired, with no
-detail about which. A publish refused for another reason (for example
-`document_version_conflict`) leaves it usable. A dry run that would publish
+detail about which. A newer dry run by the same caller on the same document
+replaces the previous `dryRunId`. A publish refused before anything is stored
+(`document_version_conflict`, `document_locked`, `document_base_unavailable`,
+`board_format_invalid`, `document_summary_invalid`, `document_not_found`)
+leaves it usable; any other failure uses it up, so a publish whose answer was
+lost is never applied twice. A dry run that would publish
 nothing returns no `dryRunId`. The checked content is kept in the
 `DocumentDryRun` table as the version would store it (sanitised and
 secret-redacted, never the request), with the document's other content,

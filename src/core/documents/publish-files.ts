@@ -209,7 +209,7 @@ export function applyPublishEdits(
     replacements: number,
     files?: { path: string; replacements: number }[],
   ) => {
-    editSummary.push({ edit, path, replacements, ...(files ? { files } : {}) });
+    editSummary.push({ edit, path, replacements, ...(files?.length ? { files } : {}) });
     if (replacements === 0) warnings.push(`edit ${edit} (${path}): no matches, skipped`);
   };
   // Every edit skipped and nothing else changed: there is nothing to publish.
@@ -261,6 +261,14 @@ export function applyPublishEdits(
     summarize(i, path, out.replacements);
   });
   const result = mergeDesignFiles(files, {});
+  // A design-wide edit counts only the files the publish keeps: not a board the final manifest dropped.
+  for (const entry of editSummary) {
+    if (!entry.files) continue;
+    const kept = entry.files.filter((f) => Object.hasOwn(result, f.path));
+    entry.replacements = kept.reduce((n, f) => n + f.replacements, 0);
+    if (kept.length > 0) entry.files = kept;
+    else delete entry.files;
+  }
   nothing(sameFiles(result, base.files));
   return { files: result, editSummary, warnings };
 }

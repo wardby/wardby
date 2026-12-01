@@ -18,7 +18,9 @@ arguments (except the version's name, below) and return the same result.
 
 - `documentId` and `query`: plain text of 1 to 200 characters. It is never a
   pattern: `a.b` finds only `a.b`.
-- `matchCase`: match upper and lower case exactly. Default `false`.
+- `matchCase`: match upper and lower case exactly. Default `false`. Without it,
+  case is ignored by simple case folding, one character for one: `STRASSE` does
+  not find `Straße`.
 - `paths`: a design only, 1 to 50 files to search (`boards/home.html`,
   `manifest.json`, `brand.md`). A path the design does not have is refused with
   `document_file_not_found`; `paths` on a Markdown document with

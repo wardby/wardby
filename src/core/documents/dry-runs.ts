@@ -6,6 +6,7 @@
  */
 import { randomBytes } from "node:crypto";
 import type { Prisma, PrismaClient } from "#prisma";
+import { BoardFormatError } from "./boards/errors.js";
 import type { VersionContent } from "./content.js";
 import { logger } from "../logger.js";
 
@@ -20,7 +21,25 @@ export type DryRunOwner = { principalId: string; agentId: string | null };
 /** The one refusal for an id that is unknown, someone else's, for another document or base, used, or expired. */
 export const DRY_RUN_NOT_FOUND = "dry_run_not_found";
 
-/** Keeps a dry run's prepared content; returns its id and expiry. */
+/**
+ * The refusals publishVersion makes before its version commits: a dry run whose publish fails with one of these is
+ * put back. Any other error may come after the commit (an acknowledgement lost), so the dry run stays used: a retry
+ * on a document being edited live would otherwise merge the same change twice.
+ */
+const REFUSED_BEFORE_COMMIT = new Set([
+  "document_version_conflict",
+  "document_locked",
+  "document_base_unavailable",
+  "document_summary_invalid",
+  "document_not_found",
+]);
+const refusedBeforeCommit = (err: unknown): boolean =>
+  err instanceof BoardFormatError || (err instanceof Error && REFUSED_BEFORE_COMMIT.has(err.message));
+
+/**
+ * Keeps a dry run's prepared content; returns its id and expiry. It replaces the same caller's earlier dry runs on
+ * the document: only the newest id per caller and document can be published.
+ */
 export async function saveDryRun(
   db: Pick<PrismaClient, "documentDryRun">,
   input: { documentId: string; baseNumber: number; owner: DryRunOwner; content: VersionContent; now?: Date },
@@ -28,6 +47,9 @@ export async function saveDryRun(
   const now = input.now ?? new Date();
   const expiresAt = new Date(now.getTime() + DRY_RUN_TTL_MS);
   const id = `dr_${randomBytes(24).toString("base64url")}`;
+  await db.documentDryRun.deleteMany({
+    where: { documentId: input.documentId, principalId: input.owner.principalId, agentId: input.owner.agentId },
+  });
   await db.documentDryRun.create({
     data: {
       id,
@@ -57,8 +79,9 @@ function contentOf(row: { format: string; markdown: string | null; files: Prisma
 
 /**
  * Publishes a kept dry run: takes it (so a concurrent use of the same id is refused), runs `publish` with its
- * content, and keeps it taken only when the publish succeeds. A refused publish (e.g. document_version_conflict)
- * puts it back, so the same id can be tried again until it expires. Throws dry_run_not_found for an id that is
+ * content, and puts it back only when the publish is refused before its version commits (REFUSED_BEFORE_COMMIT,
+ * e.g. document_version_conflict, or BoardFormatError), so the same id can be tried again until it expires; after
+ * any other error it stays used (fail closed). Throws dry_run_not_found for an id that is
  * unknown, expired, used, or bound to another document, base number or caller.
  */
 export async function publishDryRun<T>(
@@ -85,6 +108,7 @@ export async function publishDryRun<T>(
   try {
     return await publish(content);
   } catch (err) {
+    if (!refusedBeforeCommit(err)) throw err;
     const { files, ...rest } = row;
     await db.documentDryRun
       .create({ data: { ...rest, ...(files !== null ? { files } : {}) } })
