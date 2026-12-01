@@ -827,6 +827,14 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     ).markdown;
     expect(text).toMatch(/^Hello key /);
     expect(text).not.toContain(SECRET);
+    // A Markdown document's refusal says "the document", as MCP does.
+    expect(
+      await call("doc_publish_version", {
+        documentId: doc.id,
+        baseNumber: 2,
+        edits: [{ find: "fake-edit-secret-7c1d", replace: "x" }],
+      }),
+    ).toMatchObject({ error: "edit_not_found", edit: 0, path: "the document" });
   });
 
   it("limits new documents per run, including a resumed attempt of the same run", async () => {

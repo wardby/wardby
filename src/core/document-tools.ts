@@ -98,8 +98,9 @@ function toolError(name: string, err: unknown): string {
   // The same first ten problems the MCP tools and the web page return, so the agent can fix its files.
   if (err instanceof BoardFormatError) return errorResult(code, { problems: err.problems.slice(0, 10) });
   if (err instanceof PublishArgumentsError) return errorResult(code, { fields: err.fields });
-  // The edit's index and path only, never its find/replace text or the file's content.
-  if (err instanceof PublishEditError) return errorResult(code, { edit: err.index, path: err.path });
+  // The edit's index and path only ("the document" for a Markdown document, as MCP says), never its find/replace
+  // text or the file's content.
+  if (err instanceof PublishEditError) return errorResult(code, { edit: err.index, path: err.path ?? "the document" });
   return errorResult(code);
 }
 

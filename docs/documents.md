@@ -544,7 +544,8 @@ is replaced), and edits apply in order. A `find` that matches nothing, or a
 matches more than once without `all` with `edit_ambiguous`. Both name the
 edit's index and path only, never its text, and nothing is stored unless every
 edit applies. On a design, `edits` alone keep every other file of
-`baseNumber`; with `files` they need `merge: true` (the files apply first).
+`baseNumber`, and editing `manifest.json` to unlist a board removes that board's
+file, as with `merge`; with `files` they need `merge: true` (the files apply first).
 `edits` with `markdown`, or with `files` without `merge`, are refused with
 `invalid_arguments`. The result goes through the same checks, sanitising and
 secret redaction as any publish. See

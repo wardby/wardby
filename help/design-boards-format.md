@@ -71,7 +71,7 @@ A board the visual editor has saved holds its CSS in two blocks. `<style data-wa
 
 ### Patch mode: exact text edits
 
-For a small change, send `edits` instead of whole files: a list of exact text replacements in the version `baseNumber`, `{ path, find, replace, all? }`. Each `find` must occur exactly once in its file, or at least once with `all: true` (then every occurrence is replaced). Edits apply in order, each to the result of the ones before. Every other file is kept from `baseNumber`, as with `merge`. To swap a colour in two boards:
+For a small change, send `edits` instead of whole files: a list of exact text replacements in the version `baseNumber`, `{ path, find, replace, all? }`. Each `find` must occur exactly once in its file, or at least once with `all: true` (then every occurrence is replaced). Edits apply in order, each to the result of the ones before. Every other file is kept from `baseNumber`, as with `merge`, and editing `manifest.json` to unlist a board removes that board's file, as with `merge`. To swap a colour in two boards:
 
 ```json
 {

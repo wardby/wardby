@@ -150,8 +150,8 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
       throw new McpError(
         400,
         error.code === "edit_not_found"
-          ? `edit_not_found: ${where} found no match (or no such file) in baseNumber; read it again and copy find exactly`
-          : `edit_ambiguous: ${where} matched more than once; make find longer so it matches once, or set all: true`,
+          ? `edit_not_found: ${where} found no match (or no such file) in baseNumber; read it again and copy find exactly. Nothing was stored.`
+          : `edit_ambiguous: ${where} matched more than once; make find longer so it matches once, or set all: true. Nothing was stored.`,
       );
     }
     // A stale verdict: say which version is current, so the caller can read it and review that one.

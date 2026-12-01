@@ -310,6 +310,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       });
       expect(missing.isError).toBe(true);
       expect(missing.text).toContain("edit_not_found: edit 1 (boards/menu.html)");
+      expect(missing.text).toContain("Nothing was stored.");
       expect(missing.text).not.toContain("fake-edit-secret-7c1d");
       expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(2);
       const ambiguous = await call("publish_version", {
@@ -336,6 +337,13 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(edited.isError).toBe(false);
       expect((await call("get_document", { documentId: plainId })).json.documentText).toContain("Hello there.");
       expect("changedFiles" in edited.json).toBe(false);
+      const docMissing = await call("publish_version", {
+        documentId: plainId,
+        baseNumber: 2,
+        edits: [{ find: "fake-edit-secret-7c1d", replace: "x" }],
+      });
+      expect(docMissing.text).toContain("edit_not_found: edit 0 (the document)");
+      expect(docMissing.text).toContain("Nothing was stored.");
     });
 
     it("publish_version succeeds without changedFiles when listing them fails after the version is stored", async () => {
