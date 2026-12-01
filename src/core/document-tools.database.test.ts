@@ -837,6 +837,59 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     ).toMatchObject({ error: "edit_not_found", edit: 0, path: "the document" });
   });
 
+  it("doc_publish_version edits return editSummary: index, path and count, never the find or replace text", async () => {
+    const made = await call("doc_create", { kind: "design", title: "Sum", files: coffee() }, "run-sum");
+    const pub = await call("doc_publish_version", {
+      documentId: made.id,
+      baseNumber: 1,
+      edits: [
+        { path: "boards/home.html", find: "#C1623B", replace: "fake-edit-secret-7c1d", all: true },
+        { path: "boards/home.html", find: "fake-edit-secret-7c1d", replace: "#0F766E", all: true },
+      ],
+    });
+    expect(pub.editSummary).toHaveLength(2);
+    expect(pub.editSummary[0]).toMatchObject({ edit: 0, path: "boards/home.html" });
+    expect(pub.editSummary[0].replacements).toBeGreaterThan(0);
+    expect(pub.editSummary[1].replacements).toBe(pub.editSummary[0].replacements);
+    expect(JSON.stringify(pub)).not.toContain("fake-edit-secret-7c1d");
+    expect(JSON.stringify(pub)).not.toContain("#C1623B");
+    const doc = await call("doc_create", { title: "Sum", markdown: "Hello world." }, "run-sum");
+    const edited = await call("doc_publish_version", {
+      documentId: doc.id,
+      baseNumber: 1,
+      edits: [{ find: "world", replace: "there" }],
+    });
+    expect(edited.editSummary).toEqual([{ edit: 0, path: "the document", replacements: 1 }]);
+    const whole = await call("doc_publish_version", { documentId: doc.id, baseNumber: 2, markdown: "Whole." });
+    expect("editSummary" in whole).toBe(false);
+  });
+
+  it("doc_publish_version says when its publish makes verdicts stop counting, by counts and versions only", async () => {
+    const asRev: Viewer = { kind: "principal", principalId: rev.id };
+    const id = (await createDocument(db, cipher, { ownerId: o.id, title: "RN", markdown: "v1", agentId: W })).id;
+    // A draft: no reviewNote.
+    const draft = await call("doc_publish_version", { documentId: id, baseNumber: 1, markdown: "v2" });
+    expect("reviewNote" in draft).toBe(false);
+    await submitForReview(db, cipher, { documentId: id, viewer: owner(), reviewers: [rev.id, o.id] });
+    await reviewDocument(db, cipher, { documentId: id, viewer: asRev, verdict: "approve", versionNumber: 2 });
+    const one = await call("doc_publish_version", { documentId: id, baseNumber: 2, markdown: "v3" });
+    expect(one.reviewNote).toBe("1 approval on v2 no longer counts: v3 needs review again.");
+    await reviewDocument(db, cipher, { documentId: id, viewer: asRev, verdict: "approve", versionNumber: 3 });
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: owner(),
+      verdict: "request_changes",
+      versionNumber: 3,
+      note: "Rex should fix it",
+    });
+    const two = await call("doc_publish_version", { documentId: id, baseNumber: 3, markdown: "v4" });
+    expect(two.reviewNote).toBe("1 approval and 1 change request on v3 no longer count: v4 needs review again.");
+    expect(JSON.stringify(two)).not.toContain("Rex");
+    // Nothing counted on v4: the verdicts already stale do not count again.
+    const none = await call("doc_publish_version", { documentId: id, baseNumber: 4, markdown: "v5" });
+    expect("reviewNote" in none).toBe(false);
+  });
+
   it("limits new documents per run, including a resumed attempt of the same run", async () => {
     await db.agent.update({ where: { id: B }, data: { documentTools: { ...setting("write"), maxNewPerRun: 2 } } });
     const make = (runId: string) => callAs(B, runId, "doc_create", { title: "N", markdown: "x" });

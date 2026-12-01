@@ -10,6 +10,7 @@ tags:
     board format,
     publish merge,
     changedFiles,
+    editSummary,
     style layers,
     manifest,
     design-boards,
@@ -84,7 +85,7 @@ For a small change, send `edits` instead of whole files: a list of exact text re
 }
 ```
 
-A `find` that matches nothing, or a `path` the version does not have, is refused with `edit_not_found`; one that matches more than once without `all` is refused with `edit_ambiguous`. The refusal names the edit's index and path, and nothing is stored unless every edit applies. `edits` combine with `files` only with `merge: true` (the files apply first, then the edits) and never with `markdown`; otherwise the call is refused with `invalid_arguments: edits`. A Markdown document takes `edits` too, without `path`. The result goes through the same checks as any publish (board format, removed elements, secret values) and lists `changedFiles`. A native agent's `doc_publish_version` takes the same `edits`.
+A `find` that matches nothing, or a `path` the version does not have, is refused with `edit_not_found`; one that matches more than once without `all` is refused with `edit_ambiguous`. The refusal names the edit's index and path, and nothing is stored unless every edit applies. `edits` combine with `files` only with `merge: true` (the files apply first, then the edits) and never with `markdown`; otherwise the call is refused with `invalid_arguments: edits`. A Markdown document takes `edits` too, without `path`. The result goes through the same checks as any publish (board format, removed elements, secret values) and lists `changedFiles`, and `editSummary`: one `{ edit, path, replacements }` per edit, in order (`path` is "the document" for a Markdown document; `replacements` counts the occurrences replaced, so an `all: true` edit shows how many it changed). It never repeats the find or replace text. A native agent's `doc_publish_version` takes the same `edits` and returns the same `editSummary`.
 
 ## Limits
 

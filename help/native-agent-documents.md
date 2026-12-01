@@ -179,6 +179,11 @@ id or email.
   changed, `manifest.json` too when boards are added or removed; every other
   file is kept from `baseNumber`, and a board the manifest no longer lists is
   deleted. Use it to revise a design too large to read or send whole.
+- `doc_publish_version` `edits` send exact text replacements instead of whole
+  files, and the result lists `editSummary` (each edit's index, path and
+  replacement count). When the publish makes reviewers' verdicts stop
+  counting, the result has `reviewNote` (counts and versions only); see
+  [Review and approve documents](document-review.md).
 - `doc_create` stops after `maxNewPerRun` documents in a run with
   [`document_run_limit`](errors/document-run-limit.md). The count survives a
   resumed run. The usual size limits of [documents](documents.md) apply.

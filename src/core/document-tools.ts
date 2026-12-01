@@ -37,6 +37,8 @@ import {
   PublishEditsSchema,
   publishEditsJsonSchema,
   resolvePublishFiles,
+  reviewBeforePublish,
+  reviewNoteAfterPublish,
 } from "./documents/publish-files.js";
 import { boardFormatRulesText } from "./documents/boards/rules.js";
 import { LINK_NOTE } from "./documents/link-check.js";
@@ -305,7 +307,7 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
   },
   {
     name: "doc_publish_version",
-    description: `Publishes a new version of a document this agent can write, on top of baseNumber (the latest version you read). If the document has a newer version it fails with document_version_conflict (read it again with doc_get and redo the edit), except on a document or design being edited live, where your change is merged with what was published since. For a design the result lists changedFiles: each file the stored version added, changed or removed against baseNumber (path, change, bytes). For a small change, give edits instead of resending files: exact text replacements in the version baseNumber (find must occur exactly once in its file, or set all: true; a design's edits name path, a document's none); edit_not_found or edit_ambiguous names the failing edit's index and nothing is stored. edits combine with files only with merge (files first), never with markdown. An approved or archived document is locked. ${LINK_NOTE} ${DATA_NOTE}\n\n${DESIGN_RULES}`,
+    description: `Publishes a new version of a document this agent can write, on top of baseNumber (the latest version you read). If the document has a newer version it fails with document_version_conflict (read it again with doc_get and redo the edit), except on a document or design being edited live, where your change is merged with what was published since. For a design the result lists changedFiles: each file the stored version added, changed or removed against baseNumber (path, change, bytes). For a small change, give edits instead of resending files: exact text replacements in the version baseNumber (find must occur exactly once in its file, or set all: true; a design's edits name path, a document's none); edit_not_found or edit_ambiguous names the failing edit's index and nothing is stored; applied edits are listed in editSummary (edit index, path, replacements). edits combine with files only with merge (files first), never with markdown. The result has reviewNote when the publish made reviewers' approvals or change requests stop counting (the new version needs review again). An approved or archived document is locked. ${LINK_NOTE} ${DATA_NOTE}\n\n${DESIGN_RULES}`,
     jsonSchema: {
       type: "object",
       properties: {
@@ -588,7 +590,8 @@ async function handleWrite(
       const a = parse(PublishArgs);
       if (typeof a === "string") return a;
       await requireDocumentAccess(db, a.documentId, viewer, "write");
-      const { markdown, files } = await resolvePublishFiles(db, { ...a, viewer });
+      const { markdown, files, editSummary } = await resolvePublishFiles(db, { ...a, viewer });
+      const before = await reviewBeforePublish(db, { documentId: a.documentId, viewer });
       const out = await publishVersion(db, cipher, {
         documentId: a.documentId,
         markdown,
@@ -607,12 +610,20 @@ async function handleWrite(
         from: a.baseNumber,
         to: out.number,
       });
+      const reviewNote = await reviewNoteAfterPublish(db, {
+        documentId: a.documentId,
+        viewer,
+        before,
+        number: out.number,
+      });
       return JSON.stringify({
         id: a.documentId,
         number: out.number,
         reanchored: out.reanchored,
         warnings: [...out.warnings.map(warningText), ...readLimitWarning(files)],
         ...(changedFiles ? { changedFiles } : {}),
+        ...(editSummary ? { editSummary } : {}),
+        ...(reviewNote ? { reviewNote } : {}),
       });
     }
     case "doc_reply_to_thread": {

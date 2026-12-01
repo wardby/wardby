@@ -19,6 +19,8 @@ tags:
     review_document,
     wait_for_review,
     force approve,
+    reviewNote,
+    publish_version,
   ]
 appliesTo: ">=0.10.0"
 ---
@@ -38,7 +40,7 @@ A whole [document](documents.md) or [design](designs.md) has a review state. Com
 | Rejected          | A document of a plan that was turned down (see [Reject](#reject)). Locked, and out of the plan. |
 | Archived          | Set aside by the owner. Locked. Unarchive returns it to the state it had before.                |
 
-Only verdicts on the **current version** count, so publishing a new version while the document is in review or has changes requested recomputes the state: earlier verdicts show as "on an older version" and nobody has approved yet (changes requested on v3 becomes in review on v4). The first version published after changes were requested is recorded as the review event **revised** ("published a revision"); later versions in the same round record no event. A version an agent publishes while the document is in review is recorded as **updated** ("published a new version in review"), so a review router can start the next step of a fix round; a person's edits in review record no event. Submitting for review again with the same reviewers, final approver and no note changes nothing and records no event.
+Only verdicts on the **current version** count, so publishing a new version while the document is in review or has changes requested recomputes the state: earlier verdicts show as "on an older version" and nobody has approved yet (changes requested on v3 becomes in review on v4). `publish_version` and a native agent's `doc_publish_version` say so: when the publish made at least one verdict stop counting, the result has `reviewNote`, for example "1 approval and 1 change request on v3 no longer count: v4 needs review again." It gives counts and version numbers only, never names or notes, and is left out when no verdict counted on the version before (a draft, no reviewers, or nobody had reviewed it yet). The first version published after changes were requested is recorded as the review event **revised** ("published a revision"); later versions in the same round record no event. A version an agent publishes while the document is in review is recorded as **updated** ("published a new version in review"), so a review router can start the next step of a fix round; a person's edits in review record no event. Submitting for review again with the same reviewers, final approver and no note changes nothing and records no event.
 
 ## Roles
 

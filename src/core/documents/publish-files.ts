@@ -7,6 +7,7 @@ import type { PrismaClient } from "#prisma";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import type { VersionContent } from "./content.js";
 import { loadVersionFiles } from "./files.js";
+import { getReviewView, type ReviewView } from "./review.js";
 import { getVersion } from "./versions.js";
 import { logger } from "../logger.js";
 
@@ -115,6 +116,10 @@ export class PublishEditError extends Error {
   }
 }
 
+/** What one applied edit did: its index, its path ("the document" for a Markdown document) and how many times it
+ * replaced. Counts only: never the find or replace text. */
+export type EditSummary = { edit: number; path: string; replacements: number };
+
 /** Occurrences of find in text, not overlapping, from the start. */
 function occurrences(text: string, find: string): number[] {
   const at: number[] = [];
@@ -122,14 +127,14 @@ function occurrences(text: string, find: string): number[] {
   return at;
 }
 
-/** One edit on one text; replace is literal (no $-patterns). */
-function applyEdit(text: string, edit: PublishEdit, index: number): string {
+/** One edit on one text, with how many times it replaced; replace is literal (no $-patterns). */
+function applyEdit(text: string, edit: PublishEdit, index: number): { text: string; replacements: number } {
   const at = occurrences(text, edit.find);
   if (at.length === 0) throw new PublishEditError("edit_not_found", index, edit.path);
   if (at.length > 1 && !edit.all) throw new PublishEditError("edit_ambiguous", index, edit.path);
   return edit.all
-    ? text.split(edit.find).join(edit.replace)
-    : text.slice(0, at[0]) + edit.replace + text.slice(at[0] + edit.find.length);
+    ? { text: text.split(edit.find).join(edit.replace), replacements: at.length }
+    : { text: text.slice(0, at[0]) + edit.replace + text.slice(at[0] + edit.find.length), replacements: 1 };
 }
 
 /**
@@ -137,32 +142,41 @@ function applyEdit(text: string, edit: PublishEdit, index: number): string {
  * design's files (base, then `files` when merge, then the edits; a board the edited manifest no longer lists is
  * dropped, as with merge). Throws PublishArgumentsError(["edits"]) for edits with markdown, with files without
  * merge, a path on a Markdown document or a design edit without one; PublishArgumentsError(["merge"]) for files or
- * merge on a Markdown document; PublishEditError for an edit that does not apply.
+ * merge on a Markdown document; PublishEditError for an edit that does not apply. editSummary has one entry per
+ * edit, in order.
  */
 export function applyPublishEdits(
   base: VersionContent,
   input: { markdown?: string; files?: Record<string, string>; merge?: boolean; edits: PublishEdit[] },
-): { markdown?: string; files?: Record<string, string> } {
+): { markdown?: string; files?: Record<string, string>; editSummary: EditSummary[] } {
   if (input.markdown !== undefined || (input.files && !input.merge)) throw new PublishArgumentsError(["edits"]);
+  const editSummary: EditSummary[] = [];
   if (base.format === "markdown") {
     if (input.files || input.merge) throw new PublishArgumentsError(["merge"]);
     if (input.edits.some((e) => e.path !== undefined)) throw new PublishArgumentsError(["edits"]);
-    return { markdown: input.edits.reduce((text, edit, i) => applyEdit(text, edit, i), base.markdown) };
+    const markdown = input.edits.reduce((text, edit, i) => {
+      const out = applyEdit(text, edit, i);
+      editSummary.push({ edit: i, path: "the document", replacements: out.replacements });
+      return out.text;
+    }, base.markdown);
+    return { markdown, editSummary };
   }
   if (input.edits.some((e) => e.path === undefined)) throw new PublishArgumentsError(["edits"]);
   const files = input.files ? mergeDesignFiles(base.files, input.files) : { ...base.files };
   input.edits.forEach((edit, i) => {
     const path = edit.path!;
     if (!Object.hasOwn(files, path)) throw new PublishEditError("edit_not_found", i, path);
-    files[path] = applyEdit(files[path], edit, i);
+    const out = applyEdit(files[path], edit, i);
+    files[path] = out.text;
+    editSummary.push({ edit: i, path, replacements: out.replacements });
   });
-  return { files: mergeDesignFiles(files, {}) };
+  return { files: mergeDesignFiles(files, {}), editSummary };
 }
 
 /**
  * What a publish stores: without merge or edits, `markdown` or `files` as given; with merge, the base version's
  * files with `files` over them; with edits, applyPublishEdits on the base version. merge without files, with
- * markdown, or on a Markdown document throws PublishArgumentsError(["merge"]).
+ * markdown, or on a Markdown document throws PublishArgumentsError(["merge"]). editSummary only with edits.
  */
 export async function resolvePublishFiles(
   db: PrismaClient,
@@ -175,7 +189,7 @@ export async function resolvePublishFiles(
     merge?: boolean;
     edits?: PublishEdit[];
   },
-): Promise<{ markdown?: string; files?: Record<string, string> }> {
+): Promise<{ markdown?: string; files?: Record<string, string>; editSummary?: EditSummary[] }> {
   const given = {
     ...(input.markdown !== undefined ? { markdown: input.markdown } : {}),
     ...(input.files !== undefined ? { files: input.files } : {}),
@@ -233,4 +247,72 @@ export async function changedFilesAfterPublish(
 function codeOf(err: unknown): string {
   if (err instanceof Error) return /^[a-z][a-z0-9_]*$/.test(err.message) ? err.message : err.name;
   return typeof err;
+}
+
+/** The part of a review view staleVerdictNote reads. */
+type VerdictView = Pick<ReviewView, "state"> & {
+  reviewers: Pick<ReviewView["reviewers"][number], "id" | "verdict" | "versionNumber" | "current">[];
+};
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/**
+ * The reviewNote both publish tools return when a publish made verdicts stop counting: the approvals and change
+ * requests that counted before (in review or changes requested) and do not after, with the version(s) they were
+ * on. Counts and version numbers only, never names or notes (person-written text). Null when none did, or when the
+ * view before is unknown.
+ */
+export function staleVerdictNote(before: VerdictView | null, after: VerdictView, newVersion: number): string | null {
+  if (!before || (before.state !== "in_review" && before.state !== "changes_requested")) return null;
+  const stillCounts = new Set(after.reviewers.filter((r) => r.current).map((r) => r.id));
+  const stale = before.reviewers.filter((r) => r.current && r.verdict !== "none" && !stillCounts.has(r.id));
+  if (stale.length === 0) return null;
+  const approvals = stale.filter((r) => r.verdict === "approved").length;
+  const changes = stale.length - approvals;
+  const parts = [
+    ...(approvals ? [plural(approvals, "approval")] : []),
+    ...(changes ? [plural(changes, "change request")] : []),
+  ];
+  const versions = [...new Set(stale.map((r) => r.versionNumber))].sort((a, b) => (a ?? 0) - (b ?? 0));
+  const on = versions.map((v) => `v${v}`).join(" and ");
+  return `${parts.join(" and ")} on ${on} no longer ${stale.length === 1 ? "counts" : "count"}: v${newVersion} needs review again.`;
+}
+
+/**
+ * The review view before a publish, for reviewNoteAfterPublish. A failure here must not refuse the publish: it is
+ * logged at warn (the document id and the error's code only) and the note is left out (null).
+ */
+export async function reviewBeforePublish(
+  db: PrismaClient,
+  input: { documentId: string; viewer: Viewer },
+): Promise<VerdictView | null> {
+  try {
+    return await getReviewView(db, input.documentId, input.viewer);
+  } catch (err) {
+    log.warn(
+      { documentId: input.documentId, code: codeOf(err) },
+      "could not read a document's review before a publish",
+    );
+    return null;
+  }
+}
+
+/**
+ * reviewNote once the version is stored (staleVerdictNote against the review view now). The publish has succeeded,
+ * so a failure here is logged at warn (id and code only) and the note left out. Both publish tools call this.
+ */
+export async function reviewNoteAfterPublish(
+  db: PrismaClient,
+  input: { documentId: string; viewer: Viewer; before: VerdictView | null; number: number },
+): Promise<string | null> {
+  // Nothing counted before (draft, no verdict on the current version): no second read.
+  if (!input.before || staleVerdictNote(input.before, { state: input.before.state, reviewers: [] }, 0) === null) {
+    return null;
+  }
+  try {
+    return staleVerdictNote(input.before, await getReviewView(db, input.documentId, input.viewer), input.number);
+  } catch (err) {
+    log.warn({ documentId: input.documentId, code: codeOf(err) }, "could not read a document's review after a publish");
+    return null;
+  }
 }

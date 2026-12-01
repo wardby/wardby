@@ -346,6 +346,37 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(docMissing.text).toContain("Nothing was stored.");
     });
 
+    it("publish_version edits return editSummary: index, path and count, never the find or replace text", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Sum", files: coffeeFiles() })).json
+        .documentId as string;
+      const pub = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        edits: [
+          { path: "boards/home.html", find: "#C1623B", replace: "fake-edit-secret-7c1d", all: true },
+          { path: "boards/home.html", find: "fake-edit-secret-7c1d", replace: "#0F766E", all: true },
+        ],
+      });
+      expect(pub.isError).toBe(false);
+      expect(pub.json.editSummary).toHaveLength(2);
+      expect(pub.json.editSummary[0]).toMatchObject({ edit: 0, path: "boards/home.html" });
+      expect(pub.json.editSummary[0].replacements).toBeGreaterThan(0);
+      expect(pub.json.editSummary[1].replacements).toBe(pub.json.editSummary[0].replacements);
+      expect(pub.text).not.toContain("fake-edit-secret-7c1d");
+      expect(pub.text).not.toContain("#C1623B");
+      const plainId = (await call("create_document", { title: "Sum", markdown: "Hello world." })).json
+        .documentId as string;
+      const edited = await call("publish_version", {
+        documentId: plainId,
+        baseNumber: 1,
+        edits: [{ find: "world", replace: "there" }],
+      });
+      expect(edited.json.editSummary).toEqual([{ edit: 0, path: "the document", replacements: 1 }]);
+      const whole = await call("publish_version", { documentId: plainId, baseNumber: 2, markdown: "Whole." });
+      expect("editSummary" in whole.json).toBe(false);
+    });
+
     it("publish_version succeeds without changedFiles when listing them fails after the version is stored", async () => {
       const call = await connect(owner);
       const docId = (await call("create_document", { kind: "design", title: "Fails", files: coffeeFiles() })).json
@@ -1426,6 +1457,35 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       const listed = (await callOwner("list_documents", { ownedOnly: true })).json.documents;
       expect(listed.find((d: any) => d.documentId === id).reviewState).toBe("approved");
     }, 60_000);
+
+    it("publish_version says when its publish makes verdicts stop counting, by counts and versions only", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const id = (await callOwner("create_document", { title: "RN", markdown: "v1" })).json.documentId as string;
+      // A draft: no reviewNote.
+      const draft = await callOwner("publish_version", { documentId: id, baseNumber: 1, markdown: "v2" });
+      expect("reviewNote" in draft.json).toBe(false);
+      await callOwner("submit_for_review", { documentId: id, reviewers: [other.id, owner.id] });
+      // In review with nobody reviewed yet: no reviewNote.
+      const unreviewed = await callOwner("publish_version", { documentId: id, baseNumber: 2, markdown: "v3" });
+      expect("reviewNote" in unreviewed.json).toBe(false);
+      await callOther("review_document", { documentId: id, verdict: "approve", versionNumber: 3 });
+      const one = await callOwner("publish_version", { documentId: id, baseNumber: 3, markdown: "v4" });
+      expect(one.json.reviewNote).toBe("1 approval on v3 no longer counts: v4 needs review again.");
+      await callOther("review_document", { documentId: id, verdict: "approve", versionNumber: 4 });
+      await callOwner("review_document", {
+        documentId: id,
+        verdict: "request_changes",
+        versionNumber: 4,
+        note: "fake-review-note-91b3",
+      });
+      const two = await callOwner("publish_version", { documentId: id, baseNumber: 4, markdown: "v5" });
+      expect(two.json.reviewNote).toBe("1 approval and 1 change request on v4 no longer count: v5 needs review again.");
+      expect(two.text).not.toContain("fake-review-note-91b3");
+      // Nothing counted on v5: the verdicts already stale do not count again.
+      const none = await callOwner("publish_version", { documentId: id, baseNumber: 5, markdown: "v6" });
+      expect("reviewNote" in none.json).toBe(false);
+    });
 
     it("wait_for_review also wakes on a comment by someone else, and says why it returned", async () => {
       const { createThread, reply } = await import("../../core/documents/comments.js");

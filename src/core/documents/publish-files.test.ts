@@ -5,6 +5,7 @@ import {
   mergeDesignFiles,
   PublishArgumentsError,
   PublishEditError,
+  staleVerdictNote,
 } from "./publish-files.js";
 
 describe("diffFiles", () => {
@@ -79,7 +80,10 @@ describe("applyPublishEdits", () => {
     const out = applyPublishEdits(design, {
       edits: [{ path: "boards/b.html", find: "color:#111", replace: "color:#222" }],
     });
-    expect(out).toEqual({ files: { ...design.files, "boards/b.html": "<p style='color:#222'>B</p>" } });
+    expect(out).toEqual({
+      files: { ...design.files, "boards/b.html": "<p style='color:#222'>B</p>" },
+      editSummary: [{ edit: 0, path: "boards/b.html", replacements: 1 }],
+    });
   });
 
   it("applies edits in order, each to the result of the previous ones", () => {
@@ -97,6 +101,25 @@ describe("applyPublishEdits", () => {
       edits: [{ path: "boards/a.html", find: "#111", replace: "$&#999", all: true }],
     });
     expect(out.files?.["boards/a.html"]).toBe("<p style='color:$&#999'>A $&#999</p>");
+  });
+
+  it("summarizes each edit by index, path and replacement count, never its find or replace text", () => {
+    const out = applyPublishEdits(design, {
+      edits: [
+        { path: "boards/a.html", find: "#111", replace: "fake-edit-secret-7c1d", all: true },
+        { path: "boards/b.html", find: "color:#111", replace: "color:#222" },
+        { path: "boards/a.html", find: "fake-edit-secret-7c1d", replace: "#333", all: true },
+      ],
+    });
+    expect(out.editSummary).toEqual([
+      { edit: 0, path: "boards/a.html", replacements: 2 },
+      { edit: 1, path: "boards/b.html", replacements: 1 },
+      { edit: 2, path: "boards/a.html", replacements: 2 },
+    ]);
+    expect(JSON.stringify(out.editSummary)).not.toContain("fake-edit-secret-7c1d");
+    expect(JSON.stringify(out.editSummary)).not.toContain("#111");
+    const onDoc = applyPublishEdits(doc, { edits: [{ find: "Hello", replace: "Hi", all: true }] });
+    expect(onDoc.editSummary).toEqual([{ edit: 0, path: "the document", replacements: 2 }]);
   });
 
   it("refuses edit_not_found by index and path only when find does not occur", () => {
@@ -135,6 +158,7 @@ describe("applyPublishEdits", () => {
   it("edits a Markdown document, which names no path", () => {
     expect(applyPublishEdits(doc, { edits: [{ find: "world", replace: "there" }] })).toEqual({
       markdown: "Hello there. Hello again.",
+      editSummary: [{ edit: 0, path: "the document", replacements: 1 }],
     });
     const err = refusal(() => applyPublishEdits(doc, { edits: [{ find: "Hello", replace: "Hi" }] }));
     expect(err).toMatchObject({ code: "edit_ambiguous", index: 0 });
@@ -169,7 +193,10 @@ describe("applyPublishEdits", () => {
       merge: true,
       edits: [{ path: "boards/b.html", find: "#abc", replace: "#def" }],
     });
-    expect(out).toEqual({ files: { ...design.files, "boards/b.html": "<p>new #def</p>" } });
+    expect(out).toEqual({
+      files: { ...design.files, "boards/b.html": "<p>new #def</p>" },
+      editSummary: [{ edit: 0, path: "boards/b.html", replacements: 1 }],
+    });
   });
 
   it("drops a board the edited manifest no longer lists, as merge does", () => {
@@ -177,5 +204,58 @@ describe("applyPublishEdits", () => {
       edits: [{ path: "manifest.json", find: ',{"file":"boards/b.html"}', replace: "" }],
     });
     expect(Object.keys(out.files ?? {}).sort()).toEqual(["boards/a.html", "brand.md", "manifest.json"]);
+  });
+});
+
+describe("staleVerdictNote", () => {
+  type R = {
+    id: string;
+    verdict: "none" | "approved" | "changes_requested";
+    versionNumber: number | null;
+    current: boolean;
+  };
+  const view = (state: string, reviewers: R[]) => ({ state, reviewers }) as Parameters<typeof staleVerdictNote>[1];
+  const approved = (id: string, v: number, current: boolean): R => ({
+    id,
+    verdict: "approved",
+    versionNumber: v,
+    current,
+  });
+  const changes = (id: string, v: number, current: boolean): R => ({
+    id,
+    verdict: "changes_requested",
+    versionNumber: v,
+    current,
+  });
+
+  it("counts the approvals and change requests that counted before and do not after, naming the versions", () => {
+    expect(
+      staleVerdictNote(view("in_review", [approved("a", 12, true)]), view("in_review", [approved("a", 12, false)]), 13),
+    ).toBe("1 approval on v12 no longer counts: v13 needs review again.");
+    expect(
+      staleVerdictNote(
+        view("changes_requested", [approved("a", 12, true), changes("b", 12, true), approved("c", 12, true)]),
+        view("in_review", [approved("a", 12, false), changes("b", 12, false), approved("c", 12, false)]),
+        14,
+      ),
+    ).toBe("2 approvals and 1 change request on v12 no longer count: v14 needs review again.");
+    expect(
+      staleVerdictNote(
+        view("changes_requested", [changes("b", 3, true), changes("c", 3, true)]),
+        view("in_review", [changes("b", 3, false), changes("c", 3, false)]),
+        4,
+      ),
+    ).toBe("2 change requests on v3 no longer count: v4 needs review again.");
+  });
+
+  it("is null when no verdict counted: a draft, no reviewers, none reviewed, or a verdict already stale", () => {
+    expect(staleVerdictNote(view("draft", []), view("draft", []), 2)).toBeNull();
+    expect(staleVerdictNote(view("in_review", []), view("in_review", []), 2)).toBeNull();
+    const none: R = { id: "a", verdict: "none", versionNumber: null, current: false };
+    expect(staleVerdictNote(view("in_review", [none]), view("in_review", [none]), 2)).toBeNull();
+    expect(
+      staleVerdictNote(view("in_review", [approved("a", 1, false)]), view("in_review", [approved("a", 1, false)]), 3),
+    ).toBeNull();
+    expect(staleVerdictNote(null, view("in_review", []), 3)).toBeNull();
   });
 });

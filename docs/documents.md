@@ -47,7 +47,7 @@ directory.
 | `create_document`                                            | `documents:write` | Create a document or a design (`kind`); optionally link it to a repository and coding agent                                                               |
 | `link_document`                                              | `documents:write` | Link a document you own to a repository and coding agent, or change or clear the link                                                                     |
 | `publish_version`                                            | `documents:write` | Publish the next version: `markdown` or, for a design, `files` (optionally `merge`), or exact text `edits`, and the required `baseNumber` (needs `write`) |
-| `get_document`                                               | `documents:read`  | Read the current or a numbered version (`versionNumber`)                                                                                                  |
+| `get_document`                                               | `documents:read`  | Read the current or a numbered version (`versionNumber`); `omitContent` leaves the text out                                                               |
 | `list_document_versions`                                     | `documents:read`  | List versions, newest first: who, how, when, the run and threads it answered                                                                              |
 | `restore_document_version`                                   | `documents:write` | Publish an earlier version's content as a new version (needs `write`)                                                                                     |
 | `list_documents`                                             | `documents:read`  | Documents you own or were granted (200 newest; `truncated` past that)                                                                                     |
@@ -99,6 +99,13 @@ The work list card has the tabs Waiting for me, Active and Approved, a search bo
 one row per item; selecting a document opens its card. Searching an issue key shows
 the matched issue with a **Show this issue** button that asks Claude for the project.
 See the help article `documents-in-claude`.
+
+`get_document` with `omitContent: true` leaves the text out of the result: no
+`documentText` (a design keeps `kind`, `files` with path and bytes, and
+`warnings`), with the version number, links, review fields and `planSet` as
+usual. The card's data is unchanged, so the card still shows the body or the
+boards. Use it to show the card, or check a document's state, without sending
+its text to the model.
 
 ## Links between documents
 
@@ -548,7 +555,10 @@ edit applies. On a design, `edits` alone keep every other file of
 file, as with `merge`; with `files` they need `merge: true` (the files apply first).
 `edits` with `markdown`, or with `files` without `merge`, are refused with
 `invalid_arguments`. The result goes through the same checks, sanitising and
-secret redaction as any publish. See
+secret redaction as any publish, and lists `editSummary`: one
+`{ edit, path, replacements }` per edit, in order, with `path` "the document"
+for a Markdown document and `replacements` the number of occurrences replaced
+(counts only, never the find or replace text). See
 [Design boards](../help/design-boards-format.md#patch-mode-exact-text-edits).
 
 **Upgrading.** `publish_version` now requires `baseNumber`. A client that
@@ -577,7 +587,13 @@ The state is computed from the verdicts on the **current version** only: a force
 approval gives approved; otherwise any current changes-requested verdict gives
 changes requested; otherwise every reviewer's current approval gives approved;
 otherwise in review. Publishing a new version while the document is in review or
-has changes requested recomputes it, so earlier verdicts stop counting. A
+has changes requested recomputes it, so earlier verdicts stop counting.
+`publish_version` and a native agent's `doc_publish_version` say so in the
+result: when the publish made at least one verdict stop counting, it carries
+`reviewNote`, for example "1 approval and 1 change request on v12 no longer
+count: v13 needs review again." (counts and version numbers only, never names
+or notes). There is no `reviewNote` when no verdict counted on the version
+before (a draft, no reviewers, or nobody had reviewed that version yet). A
 reviewer's verdict names the version they read (`review_document` takes
 `versionNumber`); if a newer version was published first it is refused with
 `document_version_conflict`. On the page, the version read is the one shown:

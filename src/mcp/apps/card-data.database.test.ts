@@ -183,6 +183,39 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     }
   });
 
+  it("omitContent leaves the text out of the result and keeps the card whole", async () => {
+    const call = await connect(owner);
+    const marker = "omit-content-body-4e2a";
+    const docId = (
+      await call("create_document", { title: "Omit doc", markdown: `# Omit\n\n${marker} text.\n` })
+    ).json.documentId as string;
+    const doc = await call("get_document", { documentId: docId, omitContent: true });
+    expect(doc.isError).toBeFalsy();
+    expect(doc.json).not.toHaveProperty("documentText");
+    expect(doc.content[0].text).not.toContain(marker);
+    expect(doc.content[0].text).not.toContain("Omit doc");
+    expect(doc.json).toMatchObject({ number: 1, reviewState: "draft", url: `https://wardby.example/d/${docId}` });
+    expect(doc.card!.bodyHtml).toContain(marker);
+    // false (or left out) reads the text as before.
+    expect((await call("get_document", { documentId: docId, omitContent: false })).json.documentText).toContain(marker);
+
+    const files = coffeeFiles();
+    const designId = (await call("create_document", { kind: "design", title: "Omit design", files })).json
+      .documentId as string;
+    const design = await call("get_document", { documentId: designId, omitContent: true });
+    expect(design.json).not.toHaveProperty("documentText");
+    expect(design.json.kind).toBe("design");
+    expect(design.json.files.map((f: { path: string }) => f.path)).toEqual(Object.keys(files).sort());
+    expect(design.json.files[0].bytes).toBeGreaterThan(0);
+    expect(design.json.warnings).toEqual(expect.any(Array));
+    for (const [path, content] of Object.entries(files)) {
+      // No file's content anywhere in the text result (each file is long; its first 60 characters stand in).
+      expect(design.content[0].text, path).not.toContain(content.slice(0, 60));
+    }
+    expect(design.card!.boards!.length).toBe(parseManifest(files["manifest.json"]).boards.length);
+    expect(design.card!.boards![0].html.length).toBeGreaterThan(0);
+  });
+
   it("review buttons per role", async () => {
     const callOwner = await connect(owner);
     const callReviewer = await connect(reviewer);
