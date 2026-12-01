@@ -14,6 +14,7 @@
  */
 import type * as Y from "yjs";
 import { serializeBoardFile, type BoardParts } from "../board-file-text.js";
+import { editsDelta } from "../edits-delta.js";
 import { BOARD_ROOT, F, htmlOf, orderedPairs, R, type BoardMaps } from "./model.js";
 
 /** One spot in the written body, in document order: which live element (or text) produced it. */
@@ -218,5 +219,6 @@ export function writeBoardFile(maps: BoardMaps, fallback?: Partial<BoardParts>):
     editsCss: null,
     bodyHtml: out.body,
   };
-  return serializeBoardFile(parts, out.css, out.body);
+  // The edits layer holds only the rules that differ from the base layer (edits-delta.ts), as the editor saves it.
+  return serializeBoardFile(parts, editsDelta(parts.baseCss, out.css), out.body);
 }

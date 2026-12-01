@@ -159,7 +159,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await cb.close();
   }, 90_000);
 
-  it("keeps the edits layer one copy of the base rules across save cycles, and checks each saved version", async () => {
+  it("keeps the edits layer to the rules that differ across save cycles, and checks each saved version", async () => {
     const start = files();
     // An at-rule with no selector (GrapesJS never merges those) next to the coffee base rules.
     start["boards/home.html"] = start["boards/home.html"].replace(
@@ -202,8 +202,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await page.locator(".topbar .crumbs").click();
       await expect.poll(() => page.locator(".badge.version").textContent(), { timeout: 20_000 }).toContain(`v${i + 1}`);
       const home = sent[sent.length - 1]["boards/home.html"]!;
-      expect(home.match(/@font-face/g)).toHaveLength(2); // once in the base layer, once in the edits
-      expect(edits(home).match(/--cream:/g)).toHaveLength(1);
+      // Unchanged rules stay in the base layer only: the edits layer holds the rules that differ (GrapesJS
+      // writes at-rules last, so the @font-face may be there, once, as a rule it moved).
+      expect(edits(home).match(/@font-face/g)?.length ?? 0).toBeLessThanOrEqual(1);
+      expect(edits(home)).not.toContain("--cream:");
       sizes.push(edits(home).length);
       // Switch away and back: Home reloads from the version just saved.
       await pick("Menu").click();

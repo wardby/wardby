@@ -151,6 +151,28 @@ describe("expandEdits", () => {
     sameRules(expandEdits(base, base), base, true);
   });
 
+  it("numbers a rule added for a selector after the base rules with that selector, as the loader does", () => {
+    // The editor writes media rules last, so the added `.card` comes before the edited media rule in the edits
+    // layer; the loader still appends it after every base `.card` (the live copy's occurrences).
+    const base = ".card{color:red}@media (max-width:480px){.m{color:blue}}.card{padding:0}";
+    const rules = (css: string) => cssRuleList(css).map((r) => `${r.key}=${r.props.map((p) => p.join(":")).join()}`);
+    const edits = ".card{color:red}.card{padding:0}.card{margin:2px}@media (max-width:480px){.m{color:green}}";
+    expect(rules(expandEdits(base, edits))).toEqual([
+      ".card@@#0=color:red",
+      ".m@@@media(max-width:480px)#0=color:green",
+      ".card@@#1=padding:0",
+      ".card@@#2=margin:2px",
+    ]);
+    // Two added rules for one selector keep their order.
+    const two = `${edits.replace("@media", ".card{margin:3px}@media")}`;
+    expect(rules(expandEdits(base, two)).filter((k) => k.startsWith(".card"))).toEqual([
+      ".card@@#0=color:red",
+      ".card@@#1=padding:0",
+      ".card@@#2=margin:2px",
+      ".card@@#3=margin:3px",
+    ]);
+  });
+
   it("is the base layer when the edits layer is empty", () => {
     expect(expandEdits(".a{color:red}", "")).toBe(".a{color:red}");
   });

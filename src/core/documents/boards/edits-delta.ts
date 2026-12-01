@@ -254,8 +254,10 @@ export function editsDelta(baseCss: string, fullCss: string): string {
  *
  * Each edits rule replaces the next unmatched base rule with its selector and at-rule (the loader's nth-with-key
  * matching). An edits rule with no base rule left was added: it goes just before the base place of the next edits
- * rule that replaced one (the latest place the full stylesheet can have had it), or at the end. A stylesheet that
- * does not parse leaves the edits layer as it is.
+ * rule that replaced one (the latest place the full stylesheet can have had it), or at the end, but never before a
+ * base rule or an earlier added rule with its selector and at-rule: the loader appends added rules, so the live
+ * copy numbers them after those, and the live merge keys rules by that number. A stylesheet that does not parse
+ * leaves the edits layer as it is.
  */
 export function expandEdits(baseCss: string, editsCss: string): string {
   let B: Rule[];
@@ -273,12 +275,32 @@ export function expandEdits(baseCss: string, editsCss: string): string {
     unmatched.set(r.base, list);
   });
   const slot: (string | null)[] = B.map((r) => r.text);
-  const before: string[][] = B.map(() => []);
-  let pending: string[] = [];
+  /** Each base rule's place among its selector's rules: an added rule never goes before one of them. */
+  const lastOfKey = new Map<string, number>();
+  B.forEach((r, i) => lastOfKey.set(r.base, i));
+  // Added rules by place: just before base rule `at` (phase 0) or just after it (phase 2); B.length is the end.
+  type Placed = { at: number; phase: number; seq: number; text: string };
+  const added: Placed[] = [];
+  const lastAdded = new Map<string, Placed>();
+  let pending: Rule[] = [];
+  const place = (at: number) => {
+    for (const e of pending) {
+      let spot = { at, phase: 0 };
+      // The loader appends added rules after every base rule, so with its selector and at-rule it is numbered
+      // after them (the live copy's occurrences), and after an earlier added one.
+      const last = lastOfKey.get(e.base);
+      const floors = [last === undefined ? null : { at: last, phase: 2 }, lastAdded.get(e.base) ?? null];
+      for (const f of floors) if (f && (f.at > spot.at || (f.at === spot.at && f.phase > spot.phase))) spot = f;
+      const p: Placed = { ...spot, seq: added.length, text: e.text };
+      added.push(p);
+      lastAdded.set(e.base, p);
+    }
+    pending = [];
+  };
   for (const e of E) {
     const bi = unmatched.get(e.base)?.shift();
     if (bi === undefined) {
-      pending.push(e.text);
+      pending.push(e);
       continue;
     }
     if (!e.props.length) {
@@ -286,14 +308,13 @@ export function expandEdits(baseCss: string, editsCss: string): string {
       continue;
     }
     slot[bi] = e.text;
-    before[bi].push(...pending);
-    pending = [];
+    place(bi);
   }
-  const out: string[] = [];
-  B.forEach((_, i) => {
-    out.push(...before[i]);
-    if (slot[i] !== null) out.push(slot[i]);
+  place(B.length);
+  const out: { at: number; phase: number; seq: number; text: string }[] = [...added];
+  slot.forEach((text, i) => {
+    if (text !== null) out.push({ at: i, phase: 1, seq: 0, text });
   });
-  out.push(...pending);
-  return out.join("");
+  out.sort((a, b) => a.at - b.at || a.phase - b.phase || a.seq - b.seq);
+  return out.map((p) => p.text).join("");
 }
