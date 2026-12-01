@@ -30,7 +30,14 @@ import { parseStoredDocumentTools, type DocumentToolsSetting } from "./documents
 import { getVersion } from "./documents/versions.js";
 import { liveAgentWhere } from "./live-agent.js";
 import { BoardFormatError } from "./documents/boards/errors.js";
-import { changedFilesAfterPublish, PublishArgumentsError, resolvePublishFiles } from "./documents/publish-files.js";
+import {
+  changedFilesAfterPublish,
+  PublishArgumentsError,
+  PublishEditError,
+  PublishEditsSchema,
+  publishEditsJsonSchema,
+  resolvePublishFiles,
+} from "./documents/publish-files.js";
 import { boardFormatRulesText } from "./documents/boards/rules.js";
 import { LINK_NOTE } from "./documents/link-check.js";
 import { warningText } from "./documents/warnings.js";
@@ -73,6 +80,10 @@ const MESSAGES: Record<string, string> = {
   document_review_state_invalid: "The document cannot be submitted for review in its current state.",
   document_review_forbidden: "This agent may not do that to the document's review.",
   document_summary_invalid: "The version summary is not valid.",
+  edit_not_found:
+    "An edit's find text does not occur in its file of baseNumber (or the design has no such path); read the version again and copy find exactly. Nothing was stored.",
+  edit_ambiguous:
+    "An edit's find text occurs more than once in its file; make find longer so it matches once, or set all: true. Nothing was stored.",
   document_tool_failed: "The document tool failed; try again or tell the operator.",
 };
 const KNOWN = new Set(Object.keys(MESSAGES));
@@ -87,6 +98,8 @@ function toolError(name: string, err: unknown): string {
   // The same first ten problems the MCP tools and the web page return, so the agent can fix its files.
   if (err instanceof BoardFormatError) return errorResult(code, { problems: err.problems.slice(0, 10) });
   if (err instanceof PublishArgumentsError) return errorResult(code, { fields: err.fields });
+  // The edit's index and path only, never its find/replace text or the file's content.
+  if (err instanceof PublishEditError) return errorResult(code, { edit: err.index, path: err.path });
   return errorResult(code);
 }
 
@@ -123,6 +136,7 @@ const PublishArgs = z
     markdown: z.string().optional(),
     files: Files.optional(),
     merge: z.boolean().optional(),
+    edits: PublishEditsSchema.optional(),
     summary: z.string().max(500).optional(),
   })
   .strict();
@@ -290,7 +304,7 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
   },
   {
     name: "doc_publish_version",
-    description: `Publishes a new version of a document this agent can write, on top of baseNumber (the latest version you read). If the document has a newer version it fails with document_version_conflict (read it again with doc_get and redo the edit), except on a document or design being edited live, where your change is merged with what was published since. For a design the result lists changedFiles: each file the stored version added, changed or removed against baseNumber (path, change, bytes). An approved or archived document is locked. ${LINK_NOTE} ${DATA_NOTE}\n\n${DESIGN_RULES}`,
+    description: `Publishes a new version of a document this agent can write, on top of baseNumber (the latest version you read). If the document has a newer version it fails with document_version_conflict (read it again with doc_get and redo the edit), except on a document or design being edited live, where your change is merged with what was published since. For a design the result lists changedFiles: each file the stored version added, changed or removed against baseNumber (path, change, bytes). For a small change, give edits instead of resending files: exact text replacements in the version baseNumber (find must occur exactly once in its file, or set all: true; a design's edits name path, a document's none); edit_not_found or edit_ambiguous names the failing edit's index and nothing is stored. edits combine with files only with merge (files first), never with markdown. An approved or archived document is locked. ${LINK_NOTE} ${DATA_NOTE}\n\n${DESIGN_RULES}`,
     jsonSchema: {
       type: "object",
       properties: {
@@ -303,6 +317,7 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
           description:
             "A design only: files holds just the files you changed (manifest.json too when boards are added or removed); every other file is kept from baseNumber, and a board manifest.json no longer lists is deleted. Use it for a design too large to read whole.",
         },
+        edits: publishEditsJsonSchema,
         summary: { type: "string", maxLength: 500, description: "A short note on what changed." },
       },
       required: ["documentId", "baseNumber"],
@@ -572,10 +587,10 @@ async function handleWrite(
       const a = parse(PublishArgs);
       if (typeof a === "string") return a;
       await requireDocumentAccess(db, a.documentId, viewer, "write");
-      const files = await resolvePublishFiles(db, { ...a, viewer });
+      const { markdown, files } = await resolvePublishFiles(db, { ...a, viewer });
       const out = await publishVersion(db, cipher, {
         documentId: a.documentId,
-        markdown: a.markdown,
+        markdown,
         files,
         summary: a.summary,
         via: "agent",

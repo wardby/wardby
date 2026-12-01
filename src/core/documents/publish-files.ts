@@ -2,8 +2,10 @@
  * What a publish of a design stores and what it changed, shared by the MCP publish_version tool and native agents'
  * doc_publish_version (one merge behaviour, one changedFiles shape). Paths and sizes only: no file content leaves here.
  */
+import { z } from "zod";
 import type { PrismaClient } from "#prisma";
 import { requireDocumentAccess, type Viewer } from "./access.js";
+import type { VersionContent } from "./content.js";
 import { loadVersionFiles } from "./files.js";
 import { getVersion } from "./versions.js";
 import { logger } from "../logger.js";
@@ -58,9 +60,109 @@ export function diffFiles(before: Record<string, string>, after: Record<string, 
   return out;
 }
 
+/** One exact text edit: in `path` of a design (none for a Markdown document), `find` once (or every time with all). */
+export type PublishEdit = { path?: string; find: string; replace: string; all?: boolean };
+
+/** The edits argument as both publish tools validate it (MCP publish_version, native doc_publish_version). */
+export const PublishEditsSchema = z
+  .array(
+    z
+      .object({
+        path: z.string().min(1).max(300).optional(),
+        find: z.string().min(1).max(100_000),
+        replace: z.string().max(100_000),
+        all: z.boolean().optional(),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(100);
+
+/** The edits argument's JSON schema, shared by both publish tools. */
+export const publishEditsJsonSchema = {
+  type: "array",
+  minItems: 1,
+  maxItems: 100,
+  description:
+    "Exact text edits applied in order to the files of baseNumber (each to the result of the ones before): find must occur exactly once in its file, or at least once with all: true (every occurrence is replaced). A design names path (e.g. boards/home.html); a Markdown document leaves path out. Refused with edit_not_found (no occurrence, or no such path) or edit_ambiguous (more than one without all), naming the edit's index; nothing is stored unless every edit applies. On a design, edits alone keep every other file; with files, merge: true is required and the files apply first. Not with markdown.",
+  items: {
+    type: "object",
+    properties: {
+      path: { type: "string", minLength: 1, maxLength: 300, description: "A design's file; none for a document." },
+      find: { type: "string", minLength: 1, maxLength: 100_000, description: "The exact text to replace." },
+      replace: { type: "string", maxLength: 100_000 },
+      all: { type: "boolean", description: "Replace every occurrence (at least one) instead of exactly one." },
+    },
+    required: ["find", "replace"],
+    additionalProperties: false,
+  },
+} as const;
+
 /**
- * The files a publish stores: without merge, `files` as given; with merge, the base version's files with `files`
- * over them. merge without files, with markdown, or on a Markdown document throws PublishArgumentsError(["merge"]).
+ * An edit that does not apply: edit_not_found (no occurrence, or no such path) or edit_ambiguous (more than one
+ * occurrence without all). Carries the edit's index and path only, never its find/replace text or file content.
+ */
+export class PublishEditError extends Error {
+  readonly code: "edit_not_found" | "edit_ambiguous";
+  readonly index: number;
+  readonly path: string | undefined;
+  constructor(code: "edit_not_found" | "edit_ambiguous", index: number, path: string | undefined) {
+    super(code);
+    this.name = "PublishEditError";
+    this.code = code;
+    this.index = index;
+    this.path = path;
+  }
+}
+
+/** Occurrences of find in text, not overlapping, from the start. */
+function occurrences(text: string, find: string): number[] {
+  const at: number[] = [];
+  for (let i = text.indexOf(find); i !== -1; i = text.indexOf(find, i + find.length)) at.push(i);
+  return at;
+}
+
+/** One edit on one text; replace is literal (no $-patterns). */
+function applyEdit(text: string, edit: PublishEdit, index: number): string {
+  const at = occurrences(text, edit.find);
+  if (at.length === 0) throw new PublishEditError("edit_not_found", index, edit.path);
+  if (at.length > 1 && !edit.all) throw new PublishEditError("edit_ambiguous", index, edit.path);
+  return edit.all
+    ? text.split(edit.find).join(edit.replace)
+    : text.slice(0, at[0]) + edit.replace + text.slice(at[0] + edit.find.length);
+}
+
+/**
+ * What a publish with edits stores, from the base version's content: a Markdown document's edited text, or a
+ * design's files (base, then `files` when merge, then the edits; a board the edited manifest no longer lists is
+ * dropped, as with merge). Throws PublishArgumentsError(["edits"]) for edits with markdown, with files without
+ * merge, a path on a Markdown document or a design edit without one; PublishArgumentsError(["merge"]) for files or
+ * merge on a Markdown document; PublishEditError for an edit that does not apply.
+ */
+export function applyPublishEdits(
+  base: VersionContent,
+  input: { markdown?: string; files?: Record<string, string>; merge?: boolean; edits: PublishEdit[] },
+): { markdown?: string; files?: Record<string, string> } {
+  if (input.markdown !== undefined || (input.files && !input.merge)) throw new PublishArgumentsError(["edits"]);
+  if (base.format === "markdown") {
+    if (input.files || input.merge) throw new PublishArgumentsError(["merge"]);
+    if (input.edits.some((e) => e.path !== undefined)) throw new PublishArgumentsError(["edits"]);
+    return { markdown: input.edits.reduce((text, edit, i) => applyEdit(text, edit, i), base.markdown) };
+  }
+  if (input.edits.some((e) => e.path === undefined)) throw new PublishArgumentsError(["edits"]);
+  const files = input.files ? mergeDesignFiles(base.files, input.files) : { ...base.files };
+  input.edits.forEach((edit, i) => {
+    const path = edit.path!;
+    if (!Object.hasOwn(files, path)) throw new PublishEditError("edit_not_found", i, path);
+    files[path] = applyEdit(files[path], edit, i);
+  });
+  return { files: mergeDesignFiles(files, {}) };
+}
+
+/**
+ * What a publish stores: without merge or edits, `markdown` or `files` as given; with merge, the base version's
+ * files with `files` over them; with edits, applyPublishEdits on the base version. merge without files, with
+ * markdown, or on a Markdown document throws PublishArgumentsError(["merge"]).
  */
 export async function resolvePublishFiles(
   db: PrismaClient,
@@ -71,13 +173,22 @@ export async function resolvePublishFiles(
     markdown?: string;
     files?: Record<string, string>;
     merge?: boolean;
+    edits?: PublishEdit[];
   },
-): Promise<Record<string, string> | undefined> {
-  if (!input.merge) return input.files;
-  if (!input.files || input.markdown !== undefined) throw new PublishArgumentsError(["merge"]);
+): Promise<{ markdown?: string; files?: Record<string, string> }> {
+  const given = {
+    ...(input.markdown !== undefined ? { markdown: input.markdown } : {}),
+    ...(input.files !== undefined ? { files: input.files } : {}),
+  };
+  if (!input.merge && !input.edits) return given;
+  if (input.edits && (input.markdown !== undefined || (input.files && !input.merge))) {
+    throw new PublishArgumentsError(["edits"]);
+  }
+  if (!input.edits && (!input.files || input.markdown !== undefined)) throw new PublishArgumentsError(["merge"]);
   const base = await getVersion(db, { documentId: input.documentId, viewer: input.viewer, number: input.baseNumber });
+  if (input.edits) return applyPublishEdits(base.content, { ...input, edits: input.edits });
   if (base.content.format === "markdown") throw new PublishArgumentsError(["merge"]);
-  return mergeDesignFiles(base.content.files, input.files);
+  return { files: mergeDesignFiles(base.content.files, input.files!) };
 }
 
 /**

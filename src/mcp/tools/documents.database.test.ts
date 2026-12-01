@@ -274,6 +274,70 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect("changedFiles" in plain.json).toBe(false);
     });
 
+    it("publish_version edits swap a colour in two boards, refuse by index and path only, and edit a document", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Edits", files: coffeeFiles() })).json
+        .documentId as string;
+      const pub = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        edits: [
+          { path: "boards/home.html", find: "#C1623B", replace: "#0F766E", all: true },
+          { path: "boards/menu.html", find: "#C1623B", replace: "#0F766E", all: true },
+        ],
+      });
+      expect(pub.isError).toBe(false);
+      const [v1, v2] = [await storedFiles(docId, 1), await storedFiles(docId, 2)];
+      const swapped = (p: string) => v1[p].split("#C1623B").join("#0F766E");
+      expect(v2).toEqual({
+        ...v1,
+        "boards/home.html": swapped("boards/home.html"),
+        "boards/menu.html": swapped("boards/menu.html"),
+      });
+      expect(pub.json.changedFiles.map((f: { path: string }) => f.path)).toEqual([
+        "boards/home.html",
+        "boards/menu.html",
+      ]);
+
+      // A find that does not occur: refused by index and path, nothing stored, the find text never echoed.
+      const missing = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [
+          { path: "boards/home.html", find: "#0F766E", replace: "#111111", all: true },
+          { path: "boards/menu.html", find: "fake-edit-secret-7c1d", replace: "x" },
+        ],
+      });
+      expect(missing.isError).toBe(true);
+      expect(missing.text).toContain("edit_not_found: edit 1 (boards/menu.html)");
+      expect(missing.text).not.toContain("fake-edit-secret-7c1d");
+      expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(2);
+      const ambiguous = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ path: "boards/home.html", find: "#0F766E", replace: "#111111" }],
+      });
+      expect(ambiguous.text).toContain("edit_ambiguous: edit 0 (boards/home.html)");
+      const withFiles = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        files: coffeeFiles(),
+        edits: [{ path: "boards/home.html", find: "#0F766E", replace: "#111111" }],
+      });
+      expect(withFiles.text).toContain("invalid_arguments: edits");
+
+      const plainId = (await call("create_document", { title: "Plain", markdown: "Hello world." })).json
+        .documentId as string;
+      const edited = await call("publish_version", {
+        documentId: plainId,
+        baseNumber: 1,
+        edits: [{ find: "world", replace: "there" }],
+      });
+      expect(edited.isError).toBe(false);
+      expect((await call("get_document", { documentId: plainId })).json.documentText).toContain("Hello there.");
+      expect("changedFiles" in edited.json).toBe(false);
+    });
+
     it("publish_version succeeds without changedFiles when listing them fails after the version is stored", async () => {
       const call = await connect(owner);
       const docId = (await call("create_document", { kind: "design", title: "Fails", files: coffeeFiles() })).json
@@ -1216,6 +1280,37 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     expect(out.text).not.toContain(secret);
     await db.agentSecret.deleteMany({ where: { secretId: secretRow.id } });
     await db.secret.delete({ where: { id: secretRow.id } });
+  });
+
+  it("publish_version edits store an agent secret value in the replace text redacted, as any publish", async () => {
+    const secret = `fake-edit-secret-${s}-value`;
+    const secretRow = await db.secret.create({
+      data: { name: `docmcp-edit-${s}`, ciphertext: secret, keyId: "test", ownerId: owner.id },
+    });
+    await db.agentSecret.create({
+      data: { agentId: codingAgentId, secretId: secretRow.id, boundName: "DOCMCP_EDIT_KEY" },
+    });
+    try {
+      const call = await connect(owner);
+      const doc = (await call("create_document", { title: "E", markdown: "the key is here" })).json;
+      await db.document.update({ where: { id: doc.documentId }, data: { agentId: codingAgentId } });
+      const out = await call("publish_version", {
+        documentId: doc.documentId,
+        baseNumber: 1,
+        edits: [{ find: "here", replace: secret }],
+      });
+      expect(out.isError).toBe(false);
+      expect(out.text).not.toContain(secret);
+      const stored = await db.documentVersion.findFirstOrThrow({
+        where: { documentId: doc.documentId, number: 2 },
+        select: { markdown: true },
+      });
+      expect(stored.markdown).toMatch(/^the key is /);
+      expect(stored.markdown).not.toContain(secret);
+    } finally {
+      await db.agentSecret.deleteMany({ where: { secretId: secretRow.id } });
+      await db.secret.delete({ where: { id: secretRow.id } });
+    }
   });
 
   it("send_threads_to_agent needs runs:trigger and a linked coding agent, then starts a comment run", async () => {

@@ -39,7 +39,7 @@ Wardby sends these same rules to a coding agent in every design task, and to a n
 
 ## What is removed and what is refused
 
-Scripts, `on*` attributes, `javascript:` links and elements that load other content (frames, forms, media, `<link>`, `<meta>`) are removed when the design is stored, and the version lists a warning saying how many. External references are refused instead: a stylesheet, image, font or `url()` that is not a `data:` image or a `#fragment`. A link to an `https://` page is fine. Details and the reasons are in [Documents and designs](../docs/documents.md#security).
+Scripts, `on*` attributes, `javascript:` links and elements that load other content (frames, media, `<link>`, `<meta>`) are removed when the design is stored, and the version lists a warning saying how many. External references are refused instead: a stylesheet, image, font or `url()` that is not a `data:` image or a `#fragment`. A link to an `https://` page is fine. Details and the reasons are in [Documents and designs](../docs/documents.md#security).
 
 Boards are pictures, so buttons, form fields (`<input>`, `<select>`, `<textarea>`) and forms are not kept: a button's or form's text stays as plain text and a field is removed. `create_document`, `publish_version` and a native agent's `doc_create`/`doc_publish_version` return one warning per board that lost any, naming the board file and how many of each, for example `boards/home.html: 2 buttons and 1 form field were turned into plain text or removed`. Draw a button as a styled `<span>` or `<a>` instead.
 
@@ -69,9 +69,26 @@ A board the visual editor has saved holds its CSS in two blocks. `<style data-wa
 
 `publish_version` normally takes every file of a design. With `merge: true` (a design only), `files` holds just the files you changed, plus `manifest.json` when you add or remove boards, and every other file is kept from `baseNumber`; a board the manifest no longer lists is removed. `merge` on a document, or without `files`, is refused with `invalid_arguments`. A native agent's `doc_publish_version` takes the same `merge` argument. For a design, both tools return `changedFiles`, one entry per file the stored version changed against `baseNumber`: `{ path, change, bytes }`, where `change` is `added`, `changed` or `removed`.
 
+### Patch mode: exact text edits
+
+For a small change, send `edits` instead of whole files: a list of exact text replacements in the version `baseNumber`, `{ path, find, replace, all? }`. Each `find` must occur exactly once in its file, or at least once with `all: true` (then every occurrence is replaced). Edits apply in order, each to the result of the ones before. Every other file is kept from `baseNumber`, as with `merge`. To swap a colour in two boards:
+
+```json
+{
+  "documentId": "<id>",
+  "baseNumber": 4,
+  "edits": [
+    { "path": "boards/home.html", "find": "#C1623B", "replace": "#0F766E", "all": true },
+    { "path": "boards/menu.html", "find": "#C1623B", "replace": "#0F766E", "all": true }
+  ]
+}
+```
+
+A `find` that matches nothing, or a `path` the version does not have, is refused with `edit_not_found`; one that matches more than once without `all` is refused with `edit_ambiguous`. The refusal names the edit's index and path, and nothing is stored unless every edit applies. `edits` combine with `files` only with `merge: true` (the files apply first, then the edits) and never with `markdown`; otherwise the call is refused with `invalid_arguments: edits`. A Markdown document takes `edits` too, without `path`. The result goes through the same checks as any publish (board format, removed elements, secret values) and lists `changedFiles`. A native agent's `doc_publish_version` takes the same `edits`.
+
 ## Limits
 
-A board is recommended to stay under 40 KB (a larger one gets a warning) and must stay under 512 KB. A design version is at most 2 MiB in all. The MCP request body is at most 1 MiB, so a design that large cannot be sent whole over MCP: use `publish_version` with `merge: true` to send only the changed files, or publish it from the repository (`create_document` with `repository`, `path` and `baseRef`) or the editor.
+A board is recommended to stay under 40 KB (a larger one gets a warning) and must stay under 512 KB. A design version is at most 2 MiB in all. The MCP request body is at most 1 MiB, so a design that large cannot be sent whole over MCP: use `publish_version` with `merge: true` to send only the changed files (or `edits` for exact text changes), or publish it from the repository (`create_document` with `repository`, `path` and `baseRef`) or the editor.
 
 ## A skill for repositories
 

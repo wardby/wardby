@@ -759,6 +759,76 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect("changedFiles" in plain).toBe(false);
   });
 
+  it("doc_publish_version edits swap a colour in two boards, refuse by index and path only, edit a document and redact secrets", async () => {
+    const made = await call("doc_create", { kind: "design", title: "Coffee", files: coffee() }, "run-edits");
+    const stored = async (number: number) =>
+      loadVersionFiles(
+        db,
+        (await db.documentVersion.findFirstOrThrow({ where: { documentId: made.id, number }, select: { id: true } }))
+          .id,
+      );
+    const pub = await call("doc_publish_version", {
+      documentId: made.id,
+      baseNumber: 1,
+      edits: [
+        { path: "boards/home.html", find: "#C1623B", replace: "#0F766E", all: true },
+        { path: "boards/menu.html", find: "#C1623B", replace: "#0F766E", all: true },
+      ],
+    });
+    expect(pub).toMatchObject({ number: 2 });
+    const [v1, v2] = [await stored(1), await stored(2)];
+    const swapped = (p: string) => v1[p].split("#C1623B").join("#0F766E");
+    expect(v2).toEqual({
+      ...v1,
+      "boards/home.html": swapped("boards/home.html"),
+      "boards/menu.html": swapped("boards/menu.html"),
+    });
+    expect(pub.changedFiles.map((f: { path: string }) => f.path)).toEqual(["boards/home.html", "boards/menu.html"]);
+
+    const missing = await call("doc_publish_version", {
+      documentId: made.id,
+      baseNumber: 2,
+      edits: [{ path: "boards/menu.html", find: "fake-edit-secret-7c1d", replace: "x" }],
+    });
+    expect(missing).toMatchObject({ error: "edit_not_found", edit: 0, path: "boards/menu.html" });
+    expect(missing.message).toEqual(expect.any(String));
+    expect(JSON.stringify(missing)).not.toContain("fake-edit-secret-7c1d");
+    expect(await db.documentVersion.count({ where: { documentId: made.id } })).toBe(2);
+    expect(
+      await call("doc_publish_version", {
+        documentId: made.id,
+        baseNumber: 2,
+        edits: [{ path: "boards/home.html", find: "#0F766E", replace: "#111111" }],
+      }),
+    ).toMatchObject({ error: "edit_ambiguous", edit: 0, path: "boards/home.html" });
+    expect(
+      await call("doc_publish_version", {
+        documentId: made.id,
+        baseNumber: 2,
+        markdown: "x",
+        edits: [{ find: "a", replace: "b" }],
+      }),
+    ).toMatchObject({ error: "invalid_arguments", fields: ["edits"] });
+
+    // A Markdown document: no path; the replace text goes through the same redaction as any publish.
+    const doc = await call("doc_create", { title: "Plain", markdown: "Hello world." }, "run-edits");
+    const edited = await call("doc_publish_version", {
+      documentId: doc.id,
+      baseNumber: 1,
+      edits: [{ find: "world", replace: `key ${SECRET}` }],
+    });
+    expect(edited).toMatchObject({ number: 2 });
+    expect(JSON.stringify(edited)).not.toContain(SECRET);
+    const text = (
+      await db.documentVersion.findFirstOrThrow({
+        where: { documentId: doc.id, number: 2 },
+        select: { markdown: true },
+      })
+    ).markdown;
+    expect(text).toMatch(/^Hello key /);
+    expect(text).not.toContain(SECRET);
+  });
+
   it("limits new documents per run, including a resumed attempt of the same run", async () => {
     await db.agent.update({ where: { id: B }, data: { documentTools: { ...setting("write"), maxNewPerRun: 2 } } });
     const make = (runId: string) => callAs(B, runId, "doc_create", { title: "N", markdown: "x" });

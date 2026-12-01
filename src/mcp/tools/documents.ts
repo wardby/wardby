@@ -22,6 +22,9 @@ import { BoardFormatError } from "../../core/documents/boards/errors.js";
 import {
   changedFilesAfterPublish,
   PublishArgumentsError,
+  PublishEditError,
+  PublishEditsSchema,
+  publishEditsJsonSchema,
   resolvePublishFiles,
 } from "../../core/documents/publish-files.js";
 import { readDesignFromRepository } from "../../core/documents/boards/repository.js";
@@ -140,6 +143,16 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
     // Arguments that do not fit together: the field names only, never a value.
     if (error instanceof PublishArgumentsError) {
       throw new McpError(400, `invalid_arguments: ${error.fields.join(", ")} (check the tool's input schema)`);
+    }
+    // An edit that does not apply: its index and path only, never its find/replace text or the file's content.
+    if (error instanceof PublishEditError) {
+      const where = `edit ${error.index} (${error.path ?? "the document"})`;
+      throw new McpError(
+        400,
+        error.code === "edit_not_found"
+          ? `edit_not_found: ${where} found no match (or no such file) in baseNumber; read it again and copy find exactly`
+          : `edit_ambiguous: ${where} matched more than once; make find longer so it matches once, or set all: true`,
+      );
     }
     // A stale verdict: say which version is current, so the caller can read it and review that one.
     if (error instanceof ReviewVersionConflictError) {
@@ -397,6 +410,7 @@ const publishArgs = z.object({
   markdown: z.string().optional(),
   files: z.record(z.string().max(300), z.string()).optional(),
   merge: z.boolean().optional(),
+  edits: PublishEditsSchema.optional(),
   summary: z.string().max(500).optional(),
 });
 const getArgs = z.object({ documentId: id, versionNumber: z.number().int().min(1).optional() });
@@ -731,7 +745,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "publish_version",
     permission: "documents:write",
     description:
-      "Publishes new Markdown (a document) or a design's files as the next version of a document you can write: a design whole (every file, every board's whole HTML, unchanged boards included) or with merge (only the changed files); a board whose body would become empty is refused with board_format_invalid. For a design the result lists changedFiles (path, change: added, changed or removed, bytes): what the stored version changed against baseNumber. Give exactly one of markdown and files, matching its kind; merge on a document or without files is refused with invalid_arguments. Give baseNumber (required): the version number you read (get_document returns it); it is refused with document_version_conflict when a newer version was published since (read the document again and redo your change on the new version), except on a document being edited live, where the change is merged with what was published since (document_base_unavailable when the base is older than the 50 newest versions). Open comment threads whose anchored text or element is gone become outdated; reanchored counts kept and outdated. The result lists warnings. Refused with document_locked while the document is approved or archived (reopen_document first)." +
+      "Publishes new Markdown (a document) or a design's files as the next version of a document you can write: a design whole (every file, every board's whole HTML, unchanged boards included) or with merge (only the changed files); a board whose body would become empty is refused with board_format_invalid. For a design the result lists changedFiles (path, change: added, changed or removed, bytes): what the stored version changed against baseNumber. Give exactly one of markdown and files, matching its kind; merge on a document or without files is refused with invalid_arguments. Or give edits: exact text replacements in the version baseNumber (each find must occur exactly once in its file, or set all: true), for a small change without resending whole files; a design's edits name the file's path, a document's name none. An edit that matches nothing is refused with edit_not_found, one that matches more than once with edit_ambiguous, naming the edit's index, and nothing is stored. edits combine with files only with merge (files first, then edits), never with markdown. Give baseNumber (required): the version number you read (get_document returns it); it is refused with document_version_conflict when a newer version was published since (read the document again and redo your change on the new version), except on a document being edited live, where the change is merged with what was published since (document_base_unavailable when the base is older than the 50 newest versions). Open comment threads whose anchored text or element is gone become outdated; reanchored counts kept and outdated. The result lists warnings. Refused with document_locked while the document is approved or archived (reopen_document first)." +
       " " +
       LINK_NOTE,
     inputSchema: {
@@ -750,6 +764,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           description:
             "A design only: files holds only the changed files (and manifest.json when boards are added or removed); every other file is kept from baseNumber.",
         },
+        edits: publishEditsJsonSchema,
         summary: { type: "string" },
       },
       required: ["documentId", "baseNumber"],
@@ -759,11 +774,10 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       const out = await mapped(async () => {
         const viewer = viewerOf(ctx);
         await requireDocumentAccess(ctx.db, input.documentId, viewer, "write");
-        const files = await resolvePublishFiles(ctx.db, { ...input, viewer });
+        const content = await resolvePublishFiles(ctx.db, { ...input, viewer });
         const published = await publishVersion(ctx.db, ctx.providers.secrets, {
           documentId: input.documentId,
-          ...(input.markdown !== undefined ? { markdown: input.markdown } : {}),
-          ...(files !== undefined ? { files } : {}),
+          ...content,
           via: "mcp",
           createdById: ctx.principal.id,
           summary: input.summary,

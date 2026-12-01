@@ -380,4 +380,20 @@ describe("buildHelpCatalog", () => {
       expect(searchHelp(catalog, code)[0]?.page.id).toBe(`errors/${code.replaceAll("_", "-")}`);
     },
   );
+  it("finds publish patch mode (edits) and its error articles", async () => {
+    const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+    for (const code of ["edit_not_found", "edit_ambiguous"]) {
+      expect(searchHelp(catalog, code)[0]?.page.id, code).toBe(`errors/${code.replaceAll("_", "-")}`);
+    }
+    for (const query of ["publish edits", "publish_version edits", "patch mode"]) {
+      const top = searchHelp(catalog, query)
+        .slice(0, 3)
+        .map((r) => r.page.id);
+      expect(top, query).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^(design-boards-format|errors\/edit-not-found|errors\/edit-ambiguous)$/),
+        ]),
+      );
+    }
+  });
 });
