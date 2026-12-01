@@ -6,7 +6,8 @@
  * - An element: its attributes in order, then `class`, then a made-up id only when a rule with some style targets
  *   exactly that id (cleanId drops the others; selecting an element makes an empty rule, which does not count);
  *   an empty void element closes with `/>`. Text is escaped `& < >`, attribute values also `"`.
- * - CSS: rules in order; a rule none of whose selectors is used on the board is dropped; at-rules are grouped and
+ * - CSS: rules in order, those whose selectors the board does not use too (the editor keeps unused styles, so a
+ *   base rule is never taken for one the editor removed); at-rules are grouped and
  *   the groups sorted with GrapesJS's own comparator (desktop-first unless both queries are `min-width`).
  *
  * The parity test (parity.browser.test.ts) compares this with GrapesJS's own save on every fixture board: GrapesJS
@@ -61,7 +62,6 @@ export function writeBoard(maps: BoardMaps): WrittenBoard {
     if (typeof id === "string" && ((y.get(R.props) as Y.Array<string> | undefined)?.length ?? 0) > 0) idRules.add(id);
   }
 
-  const used = new Set<string>();
   // Two people moving one element at the same moment can leave it in two places (the server removes one: the
   // later move stays), or two elements inside each other: an element is written once, where it is first reached.
   const written = new Set<string>();
@@ -80,9 +80,7 @@ export function writeBoard(maps: BoardMaps): WrittenBoard {
     const isLeaf = leafHtml !== undefined;
     const tag = str(n.get(F.tag), "div");
     spots.push({ id, kind: isLeaf ? "leaf" : "el", tag });
-    used.add(`#${id}`);
     const classes = str(n.get(F.classes)).split(" ").filter(Boolean);
-    for (const c of classes) used.add(`.${c}`);
     const out: string[] = [];
     for (const [k, v] of orderedPairs(
       n.get(F.attrs) as Y.Map<string | boolean>,
@@ -97,7 +95,6 @@ export function writeBoard(maps: BoardMaps): WrittenBoard {
     let inner: string;
     if (isLeaf) {
       inner = leafHtml ?? "";
-      for (const name of jsonList(n.get(F.names))) used.add(name);
     } else {
       inner = ((n.get(F.children) as Y.Array<string> | undefined)?.toArray() ?? []).map(html).join("");
     }
@@ -106,7 +103,6 @@ export function writeBoard(maps: BoardMaps): WrittenBoard {
     return `<${tag}${attrs}>${inner}</${tag}>`;
   };
   const root = nodes.get(BOARD_ROOT);
-  if (root?.get(F.gid)) used.add(`#${str(root.get(F.gid))}`);
   const body = ((root?.get(F.children) as Y.Array<string> | undefined)?.toArray() ?? []).map(html).join("");
 
   const declaration = (y: Y.Map<unknown>): string => {
@@ -128,9 +124,7 @@ export function writeBoard(maps: BoardMaps): WrittenBoard {
     return y.get(R.single) ? style : `${str(y.get(R.sel))}{${style}}`;
   };
   const kept = (y: Y.Map<unknown>) =>
-    (!!y.get(R.selNoAdd) && jsonList(y.get(R.names)).some((name) => used.has(name))) ||
-    !!y.get(R.add) ||
-    !!y.get(R.single);
+    (!!y.get(R.selNoAdd) && jsonList(y.get(R.names)).length > 0) || !!y.get(R.add) || !!y.get(R.single);
 
   let css = "";
   const groups = new Map<string, Y.Map<unknown>[]>();

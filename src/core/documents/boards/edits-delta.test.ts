@@ -137,6 +137,37 @@ describe("editsDelta", () => {
     expect(keys(out).length).toBeGreaterThan(0);
   });
 
+  it("splits a selector list as the editor does, so its printout of an unchanged list is no change", () => {
+    // Class-only selectors become rules of their own; the others go with the last of them.
+    expect(keys(".a, .b:hover, h1 p, .c{color:red}")).toEqual([".a@@#0", ".b:hover@@#0", ".c,h1p@@#0"]);
+    expect(keys("h1, h2, h3{color:red}")).toEqual(["h1,h2,h3@@#0"]);
+    expect(delta(".a, .b{color:red}h1,h2{margin:0}", ".a{color:red;}.b{color:red;}h1, h2{margin:0;}")).toBe("");
+    expect(delta(".a, .b{color:red}", ".a{color:red;}.b{color:blue;}")).toBe(".b{color:blue;}");
+  });
+
+  it("leaves out rules whose order cannot decide: other specificity or other importance", () => {
+    // `#x` and `.a.b` outrank `.a` whatever the order; `!important` outranks a plain declaration.
+    expect(delta(".a{color:red}#x{color:blue}.a.b{color:green}", ".a{color:pink}#x{color:blue}.a.b{color:green}")).toBe(
+      ".a{color:pink}",
+    );
+    expect(delta(".a{color:red}.b{color:blue !important}", ".a{color:pink}.b{color:blue !important}")).toBe(
+      ".a{color:pink}",
+    );
+    // `:where()` counts nothing, `:is()` its most specific argument.
+    expect(delta(".a{color:red}:where(.b){color:blue}", ".a{color:pink}:where(.b){color:blue}")).toBe(".a{color:pink}");
+    expect(delta(".a{color:red}:is(.b, p){color:blue}", ".a{color:pink}:is(.b, p){color:blue}")).toBe(
+      ".a{color:pink}:is(.b, p){color:blue}",
+    );
+    // Equal specificity and importance: still kept. Unknown specificity (a namespace) ties with anything.
+    expect(delta(".a{color:red}.b{color:blue}", ".a{color:pink}.b{color:blue}")).toBe(".a{color:pink}.b{color:blue}");
+    expect(delta(".a{color:red}svg|a{color:blue}", ".a{color:pink}svg|a{color:blue}")).toBe(
+      ".a{color:pink}svg|a{color:blue}",
+    );
+    // An earlier rule that beat a declaration the change dropped: only when it ties with the old declaration.
+    expect(delta("p{color:red}.x{color:blue}", "p{color:red}.x{padding:0}")).toBe(".x{padding:0}");
+    expect(delta(".y{color:red}.x{color:blue}", ".y{color:red}.x{padding:0}")).toBe(".y{color:red}.x{padding:0}");
+  });
+
   it("returns the full stylesheet when either side does not parse (never lose edits)", () => {
     expect(editsDelta(".a{color:red}", ".a{color:blue")).toBe(".a{color:blue");
     expect(editsDelta(".a{color:red", ".a{color:blue}")).toBe(".a{color:blue}");
@@ -193,16 +224,36 @@ describe("editsDelta keeps the cascade (generated stylesheets)", () => {
     seed = (seed * 1103515245 + 12345) & 0x7fffffff;
     return seed / 0x7fffffff;
   };
+  /** Selector forms for one class on a div, with their specificity (worked out by hand, not by the code). */
+  const forms: [(c: string) => string, number][] = [
+    [(c) => `.${c}`, 10],
+    [(c) => `div.${c}`, 11],
+    [(c) => `.${c}.${c}`, 20],
+    [(c) => `:is(.${c}, #z)`, 100],
+    [(c) => `:where(.${c})`, 0],
+    [(c) => `:not(#z).${c}`, 110],
+  ];
+  const meta = new Map<string, { cls: string; spec: number }>();
+  for (const c of classes) for (const [f, spec] of forms) meta.set(f(c).replace(/\s+/g, ""), { cls: c, spec });
   type R = { sel: string; decls: [string, string][] };
-  const text = (rs: R[]) => rs.map((r) => `.${r.sel}{${r.decls.map(([p, v]) => `${p}:${v}`).join(";")}}`).join("");
+  const text = (rs: R[]) => rs.map((r) => `${r.sel}{${r.decls.map(([p, v]) => `${p}:${v}`).join(";")}}`).join("");
+  /** A model browser: for each set of classes on a div and each property, the declaration that wins. */
   const winners = (css: string) => {
-    const rules = cssRuleList(css).map((r) => ({ sel: r.key.split("@@")[0].slice(1), props: r.props }));
+    const rules = cssRuleList(css).map((r) => ({ ...meta.get(r.key.split("@@")[0])!, props: r.props }));
     const out: string[] = [];
     for (let mask = 1; mask < 1 << classes.length; mask++) {
       const has = new Set(classes.filter((_, i) => mask & (1 << i)));
       for (const p of propNames) {
         let won = "-";
-        for (const r of rules) if (has.has(r.sel)) for (const [q, v] of r.props) if (q === p) won = v;
+        let rank = -1;
+        for (const r of rules) {
+          if (!has.has(r.cls)) continue;
+          for (const [q, v] of r.props) {
+            if (q !== p) continue;
+            const r2 = (v.endsWith("!important") ? 1000 : 0) + r.spec;
+            if (r2 >= rank) [won, rank] = [v, r2];
+          }
+        }
         out.push(`${[...has].join(".")}:${p}=${won}`);
       }
     }
@@ -212,13 +263,13 @@ describe("editsDelta keeps the cascade (generated stylesheets)", () => {
   it("for 2000 random edits", () => {
     const next = rand(683);
     const pick = <T>(xs: T[]) => xs[Math.floor(next() * xs.length)];
-    const ruleOf = (): R => ({
-      sel: pick(classes),
-      decls: [...new Set(Array.from({ length: 1 + Math.floor(next() * 2) }, () => pick(propNames)))].map((p) => [
+    const declsOf = (): [string, string][] =>
+      [...new Set(Array.from({ length: 1 + Math.floor(next() * 2) }, () => pick(propNames)))].map((p) => [
         p,
-        `v${Math.floor(next() * 3)}`,
-      ]),
-    });
+        `v${Math.floor(next() * 3)}${next() < 0.15 ? " !important" : ""}`,
+      ]);
+    // Mostly plain classes, so equal specificity (where order decides) stays common.
+    const ruleOf = (): R => ({ sel: (next() < 0.5 ? forms[0] : pick(forms))[0](pick(classes)), decls: declsOf() });
     let expanded = 0;
     for (let round = 0; round < 2000; round++) {
       const B = Array.from({ length: 3 + Math.floor(next() * 5) }, ruleOf);
@@ -227,7 +278,7 @@ describe("editsDelta keeps the cascade (generated stylesheets)", () => {
       for (let k = 0; k < 1 + Math.floor(next() * 2); k++) {
         const at = Math.floor(next() * F.length);
         const kind = next();
-        if (kind < 0.5) F[at] = { sel: F[at].sel, decls: ruleOf().decls };
+        if (kind < 0.5) F[at] = { sel: F[at].sel, decls: declsOf() };
         else if (kind < 0.75) F = F.filter((_, i) => i !== at);
         else F.splice(at, 0, ruleOf());
       }

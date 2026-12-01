@@ -5,15 +5,17 @@
  *
  * - an inline style becomes a rule on a generated id (`style="width:65%"` → `id="i07g9"` and `#i07g9{width:65%}`);
  * - rules of the board's base CSS are repeated in its edits CSS (all of them in older boards; those the cascade needs
- *   next to a change in a delta, edits-delta.ts), rules with no declarations stand for base rules it left out, and
- *   an empty edits block appears;
+ *   next to a change in a delta, edits-delta.ts), and an empty edits block appears;
+ * - a base rule emptied in the editor is a rule with no declarations in a delta, where an older board's full copy
+ *   just left it out: either way it is ignored, as before (the base layer still renders it);
  * - a rule's declarations, an element's attributes, and the spacing in selectors, values and between tags come out
  *   in its own way, and a rule on a selector list comes out as one rule per selector.
  *
  * Each board is compared in a form where those are undone: an element's style is its inline declarations plus its
  * id rule's, and the id goes when nothing else names it; the edits CSS loses its id rules, rules identical to a
- * base rule and rules with no declarations; declarations are sorted when no two in a rule can override each other (a shorthand and its own
- * longhands keep their order). Anything else, any real edit, still differs. Never used for what is stored.
+ * base rule and rules with no declarations; declarations are sorted when no two in a rule can override each other
+ * (a shorthand and its own longhands keep their order). Anything else, any real edit, still differs. Never used for
+ * what is stored.
  */
 import { JSDOM, VirtualConsole } from "jsdom";
 import postcss from "postcss";
@@ -132,8 +134,8 @@ export function comparableBoard(html: string): string {
   const inBase = new Set(baseKeys);
   const rest = editRules.filter((r) => {
     const m = r.context === "" ? idRule.exec(r.selector) : null;
-    // A rule with no declarations changes nothing on the page: the edits layer (edits-delta.ts) writes one for each
-    // base rule the editor left out.
+    // A rule with no declarations changes nothing on the page: a delta (edits-delta.ts) writes one for each
+    // base rule emptied in the editor.
     return !(m && folded.has(m[1])) && !inBase.has(ruleKey(r)) && r.decls.length > 0;
   });
   // Attributes in a fixed order: the editor writes them in its own.

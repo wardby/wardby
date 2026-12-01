@@ -100,7 +100,7 @@ describe("board writer", () => {
     expect(out.spots.map((s) => `${s.kind}:${s.id}`)).toEqual(["leaf:i1", "el:i2", "el:i3", "text:t1"]);
   });
 
-  it("drops rules whose names are unused, groups media queries and sorts them desktop-first", () => {
+  it("keeps rules whose names are unused, groups media queries and sorts them desktop-first", () => {
     const doc = new Y.Doc();
     const m = boardMaps(doc, "home");
     doc.transact(() => {
@@ -147,7 +147,8 @@ describe("board writer", () => {
       );
     });
     expect(writeBoard(m).css).toBe(
-      ".card{padding:24px;padding-top:8px;}" +
+      ".gone{color:red;}" +
+        ".card{padding:24px;padding-top:8px;}" +
         "@media (max-width: 992px){.card{padding:12px;}}" +
         "@media (max-width: 480px){.card{padding:4px;}}",
     );

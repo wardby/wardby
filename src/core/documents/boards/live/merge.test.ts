@@ -501,6 +501,20 @@ describe("edits layers that hold only the rules that differ from the base layer"
     expect(writeBoard(maps).css).toBe(".card{color:green;}.x{padding:2px;}");
   });
 
+  it("keys a base selector list as the live copy splits it", () => {
+    // The editor splits `.card, .x` into two rules; a change to one of them is a change to that rule only.
+    const { doc, maps } = board(".card, .x{color:red}", '<div class="card x">Hi</div>', [
+      [".card", "", [["color", "red"]]],
+      [".x", "", [["color", "red"]]],
+    ]);
+    const stored = writeBoardFile(maps);
+    expect(stored).toContain("<style data-wardby-edits></style>");
+    const ops = boardOps(maps, stored, withEdits(stored, ".x{color:blue;}"));
+    expect(cssOps(ops)).toEqual([{ kind: "css", key: ".x@@#0", set: [["color", "blue"]], drop: [] }]);
+    doc.transact(() => applyBoardMerge(maps, ops, newId));
+    expect(writeBoard(maps).css).toBe(".card{color:red;}.x{color:blue;}");
+  });
+
   it("numbers a rule the editor added for a base selector as the live copy does", () => {
     const base = ".card{color:red}@media (max-width:480px){.m{color:blue}}.card{padding:0}";
     const { maps } = board(base, '<div class="card m">Hi</div>', [

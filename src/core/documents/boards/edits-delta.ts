@@ -26,6 +26,129 @@ interface Rule extends CssRule {
   emptyText: string;
   /** The property families the rule sets, for "could these two rules decide the same property". */
   groups: Set<string>;
+  /** Per family, whether its declarations are !important (both when it has both kinds). */
+  importance: Map<string, Set<boolean>>;
+  /** The specificity of each selector in the rule's list; null when one cannot be worked out (ties with any). */
+  specs: Spec[] | null;
+}
+
+/** Specificity: ids; classes, attributes and pseudo-classes; types and pseudo-elements. */
+type Spec = [number, number, number];
+
+/** Splits on commas outside parentheses, brackets and quotes. */
+function splitTop(sel: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let quote = "";
+  let start = 0;
+  for (let i = 0; i < sel.length; i++) {
+    const c = sel[i];
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = "";
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === "(" || c === "[") depth++;
+    else if (c === ")" || c === "]") depth--;
+    else if (c === "," && depth === 0) {
+      out.push(sel.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(sel.slice(start));
+  return out.map((x) => x.trim());
+}
+
+const specMax = (xs: Spec[]): Spec =>
+  xs.reduce<Spec>((m, x) => ((x[0] - m[0] || x[1] - m[1] || x[2] - m[2]) > 0 ? x : m), [0, 0, 0]);
+const LEGACY_PSEUDO_ELEMENTS = new Set(["before", "after", "first-line", "first-letter"]);
+const IDENT = /^-?(?:[_a-zA-Z\u00a0-\uffff]|--)[-\w\u00a0-\uffff]*/;
+
+/**
+ * The specificity of one selector (no list), or null when it cannot be worked out here (escapes, namespaces,
+ * nesting, `:nth-child(… of …)`): such a selector is taken to tie with any other, which only keeps more rules.
+ * `:is()`, `:not()`, `:has()` count as their most specific argument, `:where()` as nothing.
+ */
+function specificity(sel: string): Spec | null {
+  const s = sel.trim();
+  if (!s || /[\\|&]/.test(s)) return null;
+  const spec: Spec = [0, 0, 0];
+  let i = 0;
+  const ident = () => {
+    const m = IDENT.exec(s.slice(i));
+    if (!m) return null;
+    i += m[0].length;
+    return m[0];
+  };
+  /** The text inside the parentheses at `i` (balanced, quotes respected), or null. */
+  const parens = (): string | null => {
+    if (s[i] !== "(") return "";
+    let depth = 0;
+    let quote = "";
+    for (let j = i; j < s.length; j++) {
+      const c = s[j];
+      if (quote) {
+        if (c === quote) quote = "";
+      } else if (c === '"' || c === "'") quote = c;
+      else if (c === "(") depth++;
+      else if (c === ")" && --depth === 0) {
+        const inner = s.slice(i + 1, j);
+        i = j + 1;
+        return inner;
+      }
+    }
+    return null;
+  };
+  while (i < s.length) {
+    const c = s[i];
+    if (/[\s>+~]/.test(c) || c === "*") {
+      i++;
+    } else if (c === "#" || c === ".") {
+      i++;
+      if (!ident()) return null;
+      spec[c === "#" ? 0 : 1]++;
+    } else if (c === "[") {
+      const end = s.indexOf("]", i);
+      if (end < 0) return null;
+      i = end + 1;
+      spec[1]++;
+    } else if (c === ":") {
+      const element = s[i + 1] === ":";
+      i += element ? 2 : 1;
+      const name = ident()?.toLowerCase();
+      if (!name) return null;
+      const args = parens();
+      if (args === null) return null;
+      if (element || (!args && LEGACY_PSEUDO_ELEMENTS.has(name))) spec[2]++;
+      else if (name === "where") continue;
+      else if (["is", "not", "has", "matches", "-webkit-any", "-moz-any"].includes(name)) {
+        const inner = splitTop(args).map(specificity);
+        if (inner.some((x) => x === null)) return null;
+        const m = specMax(inner as Spec[]);
+        spec[0] += m[0];
+        spec[1] += m[1];
+        spec[2] += m[2];
+      } else if (/^nth-(last-)?child$/.test(name) && /\sof\s/i.test(args)) return null;
+      else spec[1]++;
+    } else if (ident()) {
+      spec[2]++;
+    } else return null;
+  }
+  return spec;
+}
+
+/**
+ * The rules GrapesJS makes of one rule (its CSS parser, `parseSelector` and `checkNode`): each selector of only
+ * classes (or one id), with an optional state, is a rule of its own, and the other selectors of the list go with the
+ * last of those, after it. With none, the rule stays as it is. Splitting a list changes no cascade.
+ */
+function grapesSelectors(selector: string): string[] {
+  const simple = /^(\.[\w-]+)+((:{1,2}[\w-]+)(\([^)]*\))?)*$|^#[\w-]+((:{1,2}[\w-]+)(\([^)]*\))?)*$/;
+  const parts = selector.split(",").map((x) => x.trim());
+  const sets = parts.filter((x) => simple.test(x));
+  if (!sets.length) return [selector];
+  const add = parts.filter((x) => !simple.test(x));
+  if (add.length) sets[sets.length - 1] = `${sets[sets.length - 1]}, ${add.join(", ")}`;
+  return sets;
 }
 
 /** At-rules whose body is a list of rules; every other at-rule is one rule as a whole. */
@@ -63,11 +186,24 @@ function propertyGroups(prop: string): string[] {
   return [...out];
 }
 
-const sharesGroup = (a: Set<string>, b: Set<string>) => {
-  if ((a.has("*") && b.size) || (b.has("*") && a.size)) return true;
-  for (const g of a) if (b.has(g)) return true;
+const sameSpec = (x: Spec, y: Spec) => x[0] === y[0] && x[1] === y[1] && x[2] === y[2];
+
+/**
+ * Whether the order of rules `a` and `b` can decide a declaration: they set a property of one family (of `b`'s
+ * families, only `bFamilies`) with the same importance, and some selector of each has the same specificity. Otherwise
+ * importance or specificity decides whatever the order. A selector whose specificity is unknown ties with any.
+ */
+function compete(a: Rule, b: Rule, bFamilies: Set<string> = b.groups): boolean {
+  if (a.specs && b.specs && !a.specs.some((x) => b.specs!.some((y) => sameSpec(x, y)))) return false;
+  for (const [fa, ia] of a.importance) {
+    for (const fb of bFamilies) {
+      if (fa !== fb && fa !== "*" && fb !== "*") continue;
+      const ib = b.importance.get(fb);
+      if (ib && [...ia].some((x) => ib.has(x))) return true;
+    }
+  }
   return false;
-};
+}
 
 /** The rules of a stylesheet; throws when it does not parse. */
 function parseRules(css: string): Rule[] {
@@ -84,13 +220,26 @@ function parseRules(css: string): Rule[] {
     seen.set(base, n + 1);
     const props: [string, string][] = [];
     const groups = new Set<string>();
+    const importance = new Map<string, Set<boolean>>();
     node.walkDecls((d) => {
       const inner = d.parent && d.parent !== node && d.parent.type === "rule" ? `${d.parent.selector.trim()}>` : "";
       props.push([inner + d.prop.trim(), (d.value + (d.important ? " !important" : "")).trim()]);
-      if (isRule) for (const g of propertyGroups(d.prop)) groups.add(g);
+      if (!isRule) return;
+      for (const g of propertyGroups(d.prop)) {
+        groups.add(g);
+        importance.set(g, (importance.get(g) ?? new Set()).add(d.important));
+      }
     });
     // A rule-less at-rule (@font-face, @keyframes, @page) competes only with others of its name.
-    if (!isRule) groups.add(`@${node.name.toLowerCase()}`);
+    if (!isRule) {
+      groups.add(`@${node.name.toLowerCase()}`);
+      importance.set(`@${node.name.toLowerCase()}`, new Set([false, true]));
+    }
+    let specs: Spec[] | null = null;
+    if (isRule) {
+      const each = splitTop(node.selector).map(specificity);
+      specs = each.some((x) => x === null) ? null : (each as Spec[]);
+    }
     const wrap = (inner: string) => wrappers.reduceRight((acc, a) => `${atHead(a)}{${acc}}`, inner);
     const empty = isRule ? `${node.selector}{}` : `${atHead(node)}{}`;
     out.push({
@@ -101,12 +250,19 @@ function parseRules(css: string): Rule[] {
       emptyText: wrap(empty),
       props,
       groups,
+      importance,
+      specs,
     });
   };
   const visit = (container: postcss.Container, wrappers: postcss.AtRule[]) => {
     container.each((node) => {
-      if (node.type === "rule") push(node, wrappers);
-      else if (node.type === "atrule") {
+      if (node.type === "rule") {
+        // Keyed as the editor keys them: a selector list it splits is one rule per part.
+        const parts = grapesSelectors(node.selector);
+        if (parts.length === 1 && parts[0].replace(/\s+/g, "") === node.selector.replace(/\s+/g, ""))
+          push(node, wrappers);
+        else for (const selector of parts) push(node.clone({ selector }), wrappers);
+      } else if (node.type === "atrule") {
         if (node.nodes && GROUPING_AT_RULES.has(node.name.toLowerCase())) visit(node, [...wrappers, node]);
         else push(node, wrappers);
       }
@@ -165,7 +321,10 @@ function longestIncreasing(xs: number[]): Set<number> {
  *   not);
  * - every earlier occurrence of an emitted rule's selector (the loader matches the nth edits rule with a key to the
  *   nth base rule with that key).
- * Rules the base layer has in a different order than the full stylesheet count as changed.
+ * The first two only where order can decide (compete): the two rules set that family with the same importance and
+ * have selectors of equal specificity; otherwise importance or specificity decides whatever the order.
+ * Rules the base layer has in a different order than the full stylesheet count as changed. Selector lists are split
+ * as the editor splits them (one rule per class-only selector), on both sides.
  */
 export function editsDelta(baseCss: string, fullCss: string): string {
   let B: Rule[];
@@ -215,9 +374,10 @@ export function editsDelta(baseCss: string, fullCss: string): string {
   /** Unchanged rules whose base copy precedes base rule `bi` and set one of `lost`. */
   const beatenEarlier = (bi: number, lost: Set<string>) => {
     if (!lost.size) return;
+    const b = B[bi];
     F.forEach((g, i) => {
       const gb = matchOf[i];
-      if (gb !== undefined && gb < bi && sharesGroup(g.groups, lost)) emit(i);
+      if (gb !== undefined && gb < bi && compete(g, b, lost)) emit(i);
     });
   };
   const earlierOccurrences = (r: Rule) => {
@@ -237,7 +397,7 @@ export function editsDelta(baseCss: string, fullCss: string): string {
     const i = queue.shift() as number;
     const e = F[i];
     earlierOccurrences(e);
-    for (let j = i + 1; j < F.length; j++) if (sharesGroup(e.groups, F[j].groups)) emit(j);
+    for (let j = i + 1; j < F.length; j++) if (compete(e, F[j])) emit(j);
     const b = matchOf[i];
     if (b !== undefined) beatenEarlier(b, lostGroups(B[b], e));
   }

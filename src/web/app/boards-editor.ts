@@ -239,6 +239,9 @@ export function createBoardsEditor(opts: {
     deviceManager: { devices: DEVICES },
     blockManager: { blocks: [] },
     assetManager: { assets: [], upload: false },
+    // Every rule is saved, used on the board or not: a base rule left out would be taken for one removed in the
+    // editor (edits-delta.ts), and the server's writer (live/writer.ts) keeps them the same way.
+    keepUnusedStyles: true,
     // The page saves through the API; never prompt on unload from inside GrapesJS.
     noticeOnUnload: false,
   });

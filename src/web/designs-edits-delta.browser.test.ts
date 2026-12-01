@@ -59,6 +59,11 @@ window.ed = {
     rule.setStyle({ ...rule.getStyle(), [prop]: value });
     return rule.selectorsToString();
   },
+  /** Changes the text of the first heading: an edit with no CSS change. */
+  retext() {
+    const h = boards.editor.getWrapper().find("h1, h2")[0];
+    h.components(h.getInnerHTML() + " (edited)");
+  },
   addRule(cls, style) { boards.editor.Css.getAll().add([{ selectors: [cls], style }]); },
   ruleStyles(sel) { return boards.editor.Css.getAll().filter((r) => r.selectorsToString() === sel && !r.get("mediaText")).map((r) => r.getStyle()); },
   parse(css) { return boards.editor.Parser.parseCss(css); },
@@ -74,6 +79,7 @@ type Ed = {
   css(): string;
   changed(): Record<string, string | null>;
   restyle(prop: string, value: string): string;
+  retext(): void;
   addRule(cls: string, style: Record<string, string>): void;
   ruleStyles(sel: string): Record<string, string>[];
   parse(css: string): { selectors?: unknown[]; style?: Record<string, string> }[];
@@ -101,6 +107,10 @@ const styles = async () => {
     })
     .toBe(true);
   return last;
+};
+/** Writes a measurement line when DELTA_MEASURE names a file (for the task report). */
+const measure = async (line: string) => {
+  if (process.env.DELTA_MEASURE) (await import("node:fs")).appendFileSync(process.env.DELTA_MEASURE, `${line}\n`);
 };
 const editsOf = (text: string) => /<style data-wardby-edits>([\s\S]*?)<\/style>/.exec(text)?.[1] ?? "";
 const baseOf = (text: string) => /<style data-wardby-base>([\s\S]*?)<\/style>/.exec(text)?.[1] ?? "";
@@ -135,6 +145,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))("the editor stores only 
     await page.addScriptTag({ content: js });
   }, 30_000);
 
+  /** Rules with declarations in the edits layer after one change, measured: the changed `.brand-tag` rule, the
+   * later rules whose order against it can still decide a property (equal specificity and importance, a shared
+   * property family), and the board's inline-style id rules. */
+  const oneChange: Record<string, number> = { home: 20, menu: 18, about: 16, visit: 25 };
   for (const id of ["home", "menu", "about", "visit"]) {
     it(`coffee/${id}: one style change saves that rule (and what it needs), and reloads looking the same`, async () => {
       const files = coffee();
@@ -150,7 +164,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))("the editor stores only 
       // The changed rule and what the cascade needs with it (edits-delta.ts), not every rule: the unchanged
       // :root rule, for one, stays in the base layer only.
       const kept = cssRuleList(edits).filter((r) => r.props.length);
-      expect(kept.length).toBeLessThan(cssRuleList(full).length);
+      await measure(
+        `one-change ${id}: ${kept.length} of ${cssRuleList(full).length} (${cssRuleList(edits).length} with empty)`,
+      );
+      expect(kept.length).toBe(oneChange[id]);
       expect(kept.find((r) => r.key.startsWith(`${sel}@@`))?.props).toContainEqual(["letter-spacing", "3px"]);
       expect(edits).not.toContain("--cream:");
       // Loaded again, from the delta and from the same version as an older board would store it (a full copy).
@@ -159,6 +176,32 @@ describe.skipIf(!existsSync(chromium.executablePath()))("the editor stores only 
       expect(again).toEqual(edited);
       await open({ ...files, [file]: withEdits(text, full) }, id);
       expect(await styles()).toEqual(edited);
+    }, 60_000);
+  }
+
+  for (const id of ["home", "menu", "about", "visit"]) {
+    it(`coffee/${id}: a save with no style change writes no rule of the base layer to the edits layer`, async () => {
+      const files = coffee();
+      const file = `boards/${id}.html`;
+      await open(files, id);
+      const before = await styles();
+      await call("retext");
+      const text = (await call("changed"))[file]!;
+      expect(text).toContain("(edited)");
+      const edits = editsOf(text);
+      const full = await call("css");
+      await measure(
+        `no-change ${id}: ${cssRuleList(edits).filter((r) => r.props.length).length} of ${cssRuleList(full).length} (${cssRuleList(edits).length} with empty)`,
+      );
+      // Nothing but the editor's form of the board's inline styles (a rule on the element's id, one per style
+      // attribute): those are not in the base layer, so they are edits. About has none: its layer is empty.
+      const inline = (files[file].match(/ style="/g) ?? []).length;
+      expect(cssRuleList(edits).map((r) => /^#[\w-]+@@#0$/.test(r.key))).toEqual(Array(inline).fill(true));
+      if (!inline) expect(edits).toBe("");
+      await open({ ...files, [file]: text }, id);
+      const again = await styles();
+      // Only the heading's text changed: every element still has the same styles, its box size aside.
+      expect(again.length).toBe(before.length);
     }, 60_000);
   }
 
