@@ -722,6 +722,10 @@ example and a copy-ready agent skill are in the help article
 `design-boards-format` ([source](../help/design-boards-format.md); read it with
 `get_help_article`). Send-to-agent puts the same rules in the task, so a coding
 agent follows them without extra setup.
+The `get_document`, `publish_version`, `doc_get` and `doc_publish_version`
+tool descriptions also say that a value can be in either style block or both,
+so a colour or style change made with `edits` should use `all: true` across
+the file rather than change one block only.
 
 ### Editing designs
 

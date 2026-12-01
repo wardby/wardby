@@ -12,6 +12,7 @@ tags:
     changedFiles,
     editSummary,
     style layers,
+    style blocks,
     manifest,
     design-boards,
     skill,
@@ -65,6 +66,8 @@ A link from the cart to the payment board is `<a href="#board:payment">Pay</a>`.
 ## Style layers
 
 A board the visual editor has saved holds its CSS in two blocks. `<style data-wardby-base>` is the CSS as written and always renders as written. `<style data-wardby-edits>` follows it and holds only what the editor changed: the rules that differ from the base, the rules needed to keep the cascade the same, and rules the editor made from inline `style=""` attributes. The edits block wins. To change a style on such a board, change it in the edits block and keep both blocks. A board saved earlier with a full copy of the base in the edits block still loads, and is reduced to the differences the next time it is saved.
+
+The `get_document`, `publish_version`, `doc_get` and `doc_publish_version` tool descriptions give the short rule for publishing with `edits`: A board saved in the editor has `<style data-wardby-base>` then `<style data-wardby-edits>`; the edits block wins. A value can be in either block or both, so to change a colour or style use an edit with `all: true` across the file.
 
 ## Publishing only what changed
 

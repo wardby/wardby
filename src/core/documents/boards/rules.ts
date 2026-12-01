@@ -14,6 +14,14 @@ export const BOARD_FORMAT_RULES: readonly string[] = [
   "A board the editor saved has two style blocks: `<style data-wardby-base>` (the CSS as written) and then `<style data-wardby-edits>` (the editor's changes, which win). To change a style on such a board, change it in the edits block; keep both blocks.",
 ];
 
+/**
+ * The two style blocks, for the tools that read or publish a design (MCP get_document and publish_version, native
+ * doc_get and doc_publish_version): a colour can sit in either block, so a change made in one block alone may not
+ * show. help/design-boards-format.md must contain it (rules-docs.test.ts).
+ */
+export const STYLE_BLOCKS_NOTE =
+  "A board saved in the editor has `<style data-wardby-base>` then `<style data-wardby-edits>`; the edits block wins. A value can be in either block or both, so to change a colour or style use an edit with `all: true` across the file.";
+
 export function boardFormatRulesText(): string {
   return BOARD_FORMAT_RULES.map((r, i) => `${i + 1}. ${r}`).join("\n");
 }
