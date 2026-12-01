@@ -33,6 +33,7 @@ import { BoardFormatError } from "./documents/boards/errors.js";
 import { changedFilesAfterPublish, PublishArgumentsError, resolvePublishFiles } from "./documents/publish-files.js";
 import { boardFormatRulesText } from "./documents/boards/rules.js";
 import { LINK_NOTE } from "./documents/link-check.js";
+import { warningText } from "./documents/warnings.js";
 import { issueRefsOfDocuments } from "./work/issue-refs.js";
 
 const log = logger.child({ module: "document-tools" });
@@ -562,7 +563,7 @@ async function handleWrite(
         id: out.id,
         pagePath: pagePath(out.id),
         number: 1,
-        warnings: [...out.warnings, ...readLimitWarning(a.files)],
+        warnings: [...out.warnings.map(warningText), ...readLimitWarning(a.files)],
         // The set the document is in, as it is: never only the one asked for.
         ...(set ? { setId: set.id, set: { id: set.id, name: set.name } } : {}),
       });
@@ -594,7 +595,7 @@ async function handleWrite(
         id: a.documentId,
         number: out.number,
         reanchored: out.reanchored,
-        warnings: [...out.warnings, ...readLimitWarning(files)],
+        warnings: [...out.warnings.map(warningText), ...readLimitWarning(files)],
         ...(changedFiles ? { changedFiles } : {}),
       });
     }

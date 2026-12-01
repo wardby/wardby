@@ -1335,6 +1335,8 @@ is never trusted markup:
   `javascript:` and `vbscript:` URLs, forms and inputs, frames, `object`,
   `embed`, media elements, `<link>`, `<meta>`, `<base>`, `srcset`,
   SMIL animation, `foreignObject`, and the editor's `data-gjs-*` attributes.
+  Buttons, form fields and forms get their own warning per board, with the
+  board's file and how many of each (a button's text stays as plain text).
 - Refused with `board_format_invalid`: any external reference, that is a
   stylesheet, image, font or `url()`/`@import` that is not a `data:` image or a
   `#fragment` (links to `https://` pages are fine), script-like CSS

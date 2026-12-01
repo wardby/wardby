@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { BOARD_FORMAT_RULES, boardFormatRulesText } from "./rules.js";
+import { warningText } from "../warnings.js";
 import { BoardFormatError, normalizeDesign, parseManifest } from "./format.js";
 
 const read = (p: string) => readFileSync(new URL(`./fixtures/coffee/${p}`, import.meta.url), "utf8");
@@ -116,6 +117,36 @@ describe("board format v1", () => {
     );
     const out = normalizeDesign(files);
     expect(out.warnings.map((w) => w.kind).sort()).toEqual(["sanitized", "size"]);
+  });
+
+  it("warns once per board that lost buttons, form fields or forms, naming the path and counts only", () => {
+    const files = coffee();
+    files["boards/home.html"] = files["boards/home.html"].replace(
+      "</body>",
+      '<button>Redeem Points</button><button>View Benefits</button><input value="secret-ish"></body>',
+    );
+    files["boards/menu.html"] = files["boards/menu.html"].replace(
+      "</body>",
+      "<form><label>Name</label><textarea>hi</textarea></form></body>",
+    );
+    const out = normalizeDesign(files);
+    expect(out.warnings).toEqual([
+      { kind: "controls", board: "home", file: "boards/home.html", buttons: 2, fields: 1, forms: 0 },
+      { kind: "controls", board: "menu", file: "boards/menu.html", buttons: 0, fields: 1, forms: 1 },
+    ]);
+    const text = out.warnings.map(warningText);
+    expect(text[0]).toBe(
+      "boards/home.html: 2 buttons and 1 form field were turned into plain text or removed " +
+        "(boards are pictures: buttons, forms and fields are not kept). Use a styled <span> or <a> instead.",
+    );
+    expect(text[1]).toMatch(/^boards\/menu\.html: 1 form field and 1 form were /);
+    expect(text.join(" ")).not.toMatch(/Redeem|Benefits|secret-ish|Name/);
+    // Buttons keep their text; nothing else is reported as an unsupported element.
+    expect(out.files["boards/home.html"]).toContain("Redeem Points");
+  });
+
+  it("does not warn about controls on a board without them", () => {
+    expect(normalizeDesign(coffee()).warnings.filter((w) => w.kind === "controls")).toEqual([]);
   });
 
   it("has the spec's eight rules", () => {

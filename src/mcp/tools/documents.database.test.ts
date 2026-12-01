@@ -144,6 +144,22 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       ),
     });
 
+    it("publish_version warns about the buttons and form fields a board lost, by path and count only", async () => {
+      const call = await connect(owner);
+      const created = await call("create_document", { kind: "design", title: "Rewards", files: coffeeFiles() });
+      const files = coffeeFiles();
+      files["boards/home.html"] = files["boards/home.html"].replace(
+        "</body>",
+        "<button>Redeem Points</button><button>View Benefits</button><input></body>",
+      );
+      const pub = await call("publish_version", { documentId: created.json.documentId, baseNumber: 1, files });
+      expect(pub.isError).toBe(false);
+      expect(pub.json.warnings).toEqual([
+        "boards/home.html: 2 buttons and 1 form field were turned into plain text or removed " +
+          "(boards are pictures: buttons, forms and fields are not kept). Use a styled <span> or <a> instead.",
+      ]);
+    });
+
     it("creates, reads, lists, publishes and restores a design", async () => {
       const call = await connect(owner);
       const created = await call("create_document", { kind: "design", title: "Coffee", files: coffeeFiles() });

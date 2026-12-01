@@ -55,6 +55,18 @@ describe("sanitizeBoard", () => {
     expect(out.html).toContain('href="https://example.com/ok"');
   });
 
+  it("counts buttons, form fields and forms apart from other removals; a button's text stays", () => {
+    const out = sanitizeBoard(
+      "<!doctype html><html><head><title>x</title></head><body><form><button>Redeem Points</button>" +
+        "<button>View Benefits</button><input><select><option>a</option></select></form></body></html>",
+    );
+    expect(out.controls).toEqual({ buttons: 2, fields: 2, forms: 1 });
+    expect(out.removed.other).toBe(0);
+    expect(out.html).toContain("Redeem PointsView Benefits");
+    const plain = sanitizeBoard("<!doctype html><html><head><title>x</title></head><body><p>hi</p></body></html>");
+    expect(plain.controls).toEqual({ buttons: 0, fields: 0, forms: 0 });
+  });
+
   it("does not keep the text of noscript, template, math or SVG/MathML style elements", () => {
     const out = sanitizeBoard(withoutIframe(fixture("hostile.html")));
     expect(out.html).not.toMatch(/onerror|alert/);

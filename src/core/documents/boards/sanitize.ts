@@ -21,6 +21,28 @@ export interface RemovedCounts {
   other: number;
 }
 
+/**
+ * Interactive elements a board does not keep (buttons, form fields, forms), counted apart from
+ * `RemovedCounts.other` so a writer is told what happened to them: a button or form keeps its text
+ * as plain text, a field is removed.
+ */
+export interface ControlCounts {
+  buttons: number;
+  /** input, select, textarea, and a stray option or optgroup. */
+  fields: number;
+  forms: number;
+}
+
+const CONTROL_KIND: Record<string, keyof ControlCounts> = {
+  button: "buttons",
+  input: "fields",
+  select: "fields",
+  textarea: "fields",
+  option: "fields",
+  optgroup: "fields",
+  form: "forms",
+};
+
 export interface SanitizedBoard {
   /** Normalised document (fixed head, base/edits styles, sanitised body). */
   html: string;
@@ -28,6 +50,7 @@ export interface SanitizedBoard {
   baseCss: string;
   editsCss: string | null;
   removed: RemovedCounts;
+  controls: ControlCounts;
   /** E.g. "external reference in img src": never a URL. Any problem means the board is refused. */
   problems: string[];
 }
@@ -40,6 +63,7 @@ export interface SanitizedFragment {
    * iframe ...), not a count of elements. Always 0 in "refuse" mode.
    */
   removed: RemovedCounts & { images: number };
+  controls: ControlCounts;
   problems: string[];
 }
 
@@ -173,6 +197,7 @@ const purify = (createDOMPurify as unknown as (root: unknown) => Purifier)(windo
 
 interface State {
   removed: RemovedCounts & { images: number };
+  controls: ControlCounts;
   problems: Set<string>;
   images: "drop" | "refuse";
 }
@@ -289,7 +314,9 @@ function cleanContainer(container: DomElement, s: State): string {
         externalReference(s, `external reference in ${kindOf(el)} ${attr}`);
       }
     }
-    s.removed.other += 1;
+    const control = CONTROL_KIND[el.localName.toLowerCase()];
+    if (control) s.controls[control] += 1;
+    else s.removed.other += 1;
     el.remove();
   }
   state = s;
@@ -298,7 +325,10 @@ function cleanContainer(container: DomElement, s: State): string {
     clean = purify.sanitize(container.innerHTML, PURIFY_CONFIG);
     for (const r of purify.removed) {
       if (r.element?.nodeType === 1) {
-        if ((r.element as DomElement).localName === "script") s.removed.scripts += 1;
+        const tag = (r.element as DomElement).localName.toLowerCase();
+        const control = CONTROL_KIND[tag];
+        if (tag === "script") s.removed.scripts += 1;
+        else if (control) s.controls[control] += 1;
         else s.removed.other += 1;
       }
     }
@@ -317,6 +347,7 @@ function cleanContainer(container: DomElement, s: State): string {
 
 const newState = (images: "drop" | "refuse"): State => ({
   removed: { scripts: 0, handlers: 0, jsUrls: 0, other: 0, images: 0 },
+  controls: { buttons: 0, fields: 0, forms: 0 },
   problems: new Set(),
   images,
 });
@@ -334,7 +365,7 @@ export function sanitizeFragment(html: string, opts: FragmentOptions): Sanitized
     // The newlines after </body> and </html> below parse back into the body, so trailing
     // whitespace is collapsed to one newline: sanitising a sanitised board changes nothing.
     const clean = cleanContainer(body, s).replace(/\s+$/, "\n");
-    return { html: clean, removed: s.removed, problems: [...s.problems] };
+    return { html: clean, removed: s.removed, controls: s.controls, problems: [...s.problems] };
   } finally {
     dom.window.close();
   }
@@ -448,7 +479,15 @@ export function sanitizeBoard(input: string): SanitizedBoard {
 
     const { scripts, handlers, jsUrls, other } = s.removed;
     const removed = { scripts, handlers, jsUrls, other };
-    return { html, title, baseCss: base, editsCss: edits, removed, problems: [...s.problems] };
+    return {
+      html,
+      title,
+      baseCss: base,
+      editsCss: edits,
+      removed,
+      controls: s.controls,
+      problems: [...s.problems],
+    };
   } finally {
     dom.window.close();
   }

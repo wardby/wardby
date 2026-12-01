@@ -129,6 +129,9 @@ export function normalizeDesign(files: Record<string, string>): {
       r.other && plural(r.other, "unsupported element", "unsupported elements"),
     ].filter(Boolean);
     if (parts.length) warnings.push({ kind: "sanitized", board: b.id, message: `removed ${parts.join(", ")}` });
+    const { buttons, fields, forms } = s.controls;
+    if (buttons || fields || forms)
+      warnings.push({ kind: "controls", board: b.id, file: b.file, buttons, fields, forms });
     const size = bytes(s.html);
     if (size > BOARD_SOFT_BYTES) {
       warnings.push({

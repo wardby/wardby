@@ -580,11 +580,19 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect(refused.problems.length).toBeGreaterThan(0);
     expect(JSON.stringify(refused)).not.toContain(SECRET);
     const files = coffee();
-    files["boards/about.html"] = files["boards/about.html"].replace("</body>", "<script>alert(1)</script></body>");
+    files["boards/about.html"] = files["boards/about.html"].replace(
+      "</body>",
+      "<script>alert(1)</script><button>Redeem</button></body>",
+    );
     const made = await call("doc_create", { kind: "design", title: "Coffee", files }, "run-design");
     expect(made.error).toBeUndefined();
     expect(made.pagePath).toBe(`/d/${made.id}`);
     expect(JSON.stringify(made.warnings)).toMatch(/script/i);
+    // The same wording as the MCP tools (warningText).
+    expect(made.warnings).toContain(
+      "boards/about.html: 1 button was turned into plain text or removed " +
+        "(boards are pictures: buttons, forms and fields are not kept). Use a styled <span> or <a> instead.",
+    );
     const stored = await db.documentContent.findMany({ where: { documentId: made.id }, select: { text: true } });
     expect(stored.some((r) => r.text.includes("alert(1)"))).toBe(false);
 

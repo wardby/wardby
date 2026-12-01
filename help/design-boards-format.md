@@ -41,6 +41,8 @@ Wardby sends these same rules to a coding agent in every design task, and to a n
 
 Scripts, `on*` attributes, `javascript:` links and elements that load other content (frames, forms, media, `<link>`, `<meta>`) are removed when the design is stored, and the version lists a warning saying how many. External references are refused instead: a stylesheet, image, font or `url()` that is not a `data:` image or a `#fragment`. A link to an `https://` page is fine. Details and the reasons are in [Documents and designs](../docs/documents.md#security).
 
+Boards are pictures, so buttons, form fields (`<input>`, `<select>`, `<textarea>`) and forms are not kept: a button's or form's text stays as plain text and a field is removed. `create_document`, `publish_version` and a native agent's `doc_create`/`doc_publish_version` return one warning per board that lost any, naming the board file and how many of each, for example `boards/home.html: 2 buttons and 1 form field were turned into plain text or removed`. Draw a button as a styled `<span>` or `<a>` instead.
+
 ## Manifest example
 
 ```json
