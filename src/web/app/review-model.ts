@@ -1,5 +1,13 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
+import type { SetKind } from "../../core/documents/choose-candidates.js";
+
+export {
+  chooseCandidates,
+  OPEN_FOR_CHOICE,
+  type ChooseCandidate,
+  type SetKind,
+} from "../../core/documents/choose-candidates.js";
 import type { ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
 
 export const STATE_LABEL: Record<ReviewState, string> = {
@@ -41,12 +49,6 @@ export const REJECTED_NOTE =
 /** The Reject form's explanation (review-ui.ts). */
 export const REJECT_EXPLAIN =
   "This takes the document out of the plan: it stops counting toward the plan's approval and is not given to a builder. It stays here, read-only, as the record. Reopen brings it back.";
-
-/**
- * The kind of set the page's bar shows (PlanSetPayload.kind): a plan, or a native writer's option set, where
- * every open member is an alternative and nothing is built.
- */
-export type SetKind = "plan" | "options";
 
 /** REJECTED_NOTE and REJECT_EXPLAIN for an option set: no plan, no builder. */
 export const OPTION_REJECTED_NOTE =
@@ -149,66 +151,6 @@ export function choiceResult(input: {
   const waiting = [...(input.chosenApproved ? [] : [`${input.chosenPath} (more approvals)`]), ...input.waitingPaths];
   if (waiting.length) return `${head} Still waiting: ${listOf(waiting)}.`;
   return input.kind === "options" ? head : `${head} The plan is ready to build.`;
-}
-
-/** One document the "Choose this option" checklist offers. */
-export interface ChooseCandidate {
-  id: string;
-  title: string;
-  path: string;
-  reviewState: string;
-  /** Ticked at first: named like the chosen one (option-b/ beside option-a/); every other option of an option set. */
-  ticked: boolean;
-}
-
-const OPEN_FOR_CHOICE = new Set(["in_review", "changes_requested", "approved"]);
-
-/**
- * The other documents of the plan a choice can reject: still in the plan, not plan.md, not the chosen one,
- * and in a state Reject takes. Those in the chosen one's option family (optionFamily: option-b-cards/ beside
- * option-a-tree/) start ticked; the rest (shared screens, other parts) start unticked. In an option set every
- * other open member is an alternative, so all start ticked (and no member is a plan.md).
- */
-export function chooseCandidates(
-  documents: Array<{
-    id: string;
-    title: string;
-    path: string;
-    reviewState: string;
-    removed: boolean;
-    current: boolean;
-    option?: string;
-  }>,
-  kind: SetKind = "plan",
-): ChooseCandidate[] {
-  const chosen = documents.find((d) => d.current);
-  if (!chosen) return [];
-  if (kind === "options") {
-    // A native set: only the chosen document's own group of alternatives, every one ticked; nothing else in the set
-    // (an epic beside the options) can be rejected by a choice.
-    if (chosen.option === undefined) return [];
-    const group = optionGroup(chosen.option);
-    return documents
-      .filter(
-        (d) =>
-          !d.current &&
-          !d.removed &&
-          d.option !== undefined &&
-          optionGroup(d.option) === group &&
-          OPEN_FOR_CHOICE.has(d.reviewState),
-      )
-      .map((d) => ({ id: d.id, title: d.title, path: d.path, reviewState: d.reviewState, ticked: true }));
-  }
-  const family = optionFamily(chosen.path);
-  return documents
-    .filter((d) => !d.current && !d.removed && d.path !== "plan.md" && OPEN_FOR_CHOICE.has(d.reviewState))
-    .map((d) => ({
-      id: d.id,
-      title: d.title,
-      path: d.path,
-      reviewState: d.reviewState,
-      ticked: family !== null && optionFamily(d.path) === family,
-    }));
 }
 
 /**
