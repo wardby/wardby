@@ -65,7 +65,8 @@ const IDENT = /^-?(?:[_a-zA-Z\u00a0-\uffff]|--)[-\w\u00a0-\uffff]*/;
 
 /**
  * The specificity of one selector (no list), or null when it cannot be worked out here (escapes, namespaces,
- * nesting, `:nth-child(… of …)`): such a selector is taken to tie with any other, which only keeps more rules.
+ * nesting, `:nth-child(… of …)`, `:host`, `:host()`, `:host-context()`, `::slotted()`, `::part()`): such a selector
+ * is taken to tie with any other, which only keeps more rules.
  * `:is()`, `:not()`, `:has()` count as their most specific argument, `:where()` as nothing.
  */
 function specificity(sel: string): Spec | null {
@@ -118,6 +119,8 @@ function specificity(sel: string): Spec | null {
       if (!name) return null;
       const args = parens();
       if (args === null) return null;
+      // Shadow-tree selectors cascade by their own rules (and come from another tree): taken to tie with any.
+      if (["host", "host-context", "slotted", "part"].includes(name)) return null;
       if (element || (!args && LEGACY_PSEUDO_ELEMENTS.has(name))) spec[2]++;
       else if (name === "where") continue;
       else if (["is", "not", "has", "matches", "-webkit-any", "-moz-any"].includes(name)) {
@@ -127,7 +130,7 @@ function specificity(sel: string): Spec | null {
         spec[0] += m[0];
         spec[1] += m[1];
         spec[2] += m[2];
-      } else if (/^nth-(last-)?child$/.test(name) && /\sof\s/i.test(args)) return null;
+      } else if (/^nth-/.test(name) && /\sof(?![\w-])/i.test(args)) return null;
       else spec[1]++;
     } else if (ident()) {
       spec[2]++;

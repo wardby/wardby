@@ -30,7 +30,7 @@ import { parseStoredDocumentTools, type DocumentToolsSetting } from "./documents
 import { getVersion } from "./documents/versions.js";
 import { liveAgentWhere } from "./live-agent.js";
 import { BoardFormatError } from "./documents/boards/errors.js";
-import { changedFilesBetween, PublishArgumentsError, resolvePublishFiles } from "./documents/publish-files.js";
+import { changedFilesAfterPublish, PublishArgumentsError, resolvePublishFiles } from "./documents/publish-files.js";
 import { boardFormatRulesText } from "./documents/boards/rules.js";
 import { LINK_NOTE } from "./documents/link-check.js";
 import { issueRefsOfDocuments } from "./work/issue-refs.js";
@@ -582,8 +582,9 @@ async function handleWrite(
         runId: ctx.runId,
         expectedNumber: a.baseNumber,
       });
-      // What was stored against the stored base: a live design's publish is merged with the versions since.
-      const changedFiles = await changedFilesBetween(db, {
+      // What was stored against the stored base: a live design's publish is merged with the versions since. The
+      // version is stored by now: a failure here leaves changedFiles out rather than fail the publish.
+      const changedFiles = await changedFilesAfterPublish(db, {
         documentId: a.documentId,
         viewer,
         from: a.baseNumber,

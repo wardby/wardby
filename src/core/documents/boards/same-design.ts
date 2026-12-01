@@ -128,8 +128,9 @@ export function comparableBoard(html: string): string {
       if (!named(id)) el.removeAttribute("id");
     }
   }
-  // The editor's copy of the base CSS: rules exactly as the base has them (it leaves out rules for selectors the
-  // board does not use and puts at-rules last, so the copy is matched rule by rule, not as one block).
+  // The editor's copy of the base CSS: rules exactly as the base has them (it keeps rules for selectors the board
+  // does not use, though a board saved before it did may lack them, and puts at-rules last, so the copy is matched
+  // rule by rule, not as one block).
   const baseKeys = baseRules.map(ruleKey);
   const inBase = new Set(baseKeys);
   const rest = editRules.filter((r) => {

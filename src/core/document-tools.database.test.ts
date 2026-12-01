@@ -657,6 +657,34 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect(homeOnly.files["boards/home.html"]).toContain("Fresh");
   });
 
+  it("doc_publish_version succeeds without changedFiles when listing them fails after the version is stored", async () => {
+    const made = await call("doc_create", { kind: "design", title: "Fails", files: coffee() }, "run-changed-fail");
+    // Only changedFilesBetween reads versions by `number: { in: [...] }`: fail exactly that read.
+    const findMany = db.documentVersion.findMany.bind(db.documentVersion);
+    const spy = vi.spyOn(db.documentVersion, "findMany").mockImplementation(((args: {
+      where?: { number?: { in?: unknown } };
+    }) => {
+      if (args?.where?.number?.in) return Promise.reject(new Error("forced_failure"));
+      return findMany(args as never);
+    }) as never);
+    try {
+      const menu = coffee()["boards/menu.html"].replace("</h1>", " Café</h1>");
+      const pub = await call("doc_publish_version", {
+        documentId: made.id,
+        baseNumber: 1,
+        files: { "boards/menu.html": menu },
+        merge: true,
+      });
+      expect(spy).toHaveBeenCalled();
+      expect(pub).toMatchObject({ number: 2 });
+      expect("error" in pub).toBe(false);
+      expect("changedFiles" in pub).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await db.documentVersion.count({ where: { documentId: made.id } })).toBe(2);
+  });
+
   it("doc_publish_version lists changedFiles for a design (merge and whole); refuses merge on a document or without files", async () => {
     const made = await call("doc_create", { kind: "design", title: "Coffee", files: coffee() }, "run-changed");
     const stored = async (number: number) =>

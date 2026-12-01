@@ -19,7 +19,11 @@ import {
   runExport,
 } from "../../core/documents/exports.js";
 import { BoardFormatError } from "../../core/documents/boards/errors.js";
-import { changedFilesBetween, PublishArgumentsError, resolvePublishFiles } from "../../core/documents/publish-files.js";
+import {
+  changedFilesAfterPublish,
+  PublishArgumentsError,
+  resolvePublishFiles,
+} from "../../core/documents/publish-files.js";
 import { readDesignFromRepository } from "../../core/documents/boards/repository.js";
 import { warningText, type VersionWarning } from "../../core/documents/warnings.js";
 import {
@@ -765,8 +769,9 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           summary: input.summary,
           expectedNumber: input.baseNumber,
         });
-        // What was stored against the stored base: a live design's publish is merged with the versions since.
-        const changedFiles = await changedFilesBetween(ctx.db, {
+        // What was stored against the stored base: a live design's publish is merged with the versions since. The
+        // version is stored by now: a failure here leaves changedFiles out rather than fail the publish.
+        const changedFiles = await changedFilesAfterPublish(ctx.db, {
           documentId: input.documentId,
           viewer,
           from: input.baseNumber,

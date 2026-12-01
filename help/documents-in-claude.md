@@ -15,7 +15,7 @@ Wardby's MCP tools `get_document` and `list_work` return an interactive card in 
 
 `get_document` opens a card with:
 
-- the title, kind (document or design), review state and version, with approval progress such as "1 of 2 approved";
+- the title, kind (document or design), review state and version, with approval progress such as "1 of 2 approved" (as on the document page, no progress for a draft, rejected or archived document, or one without reviewers);
 - the body: a Markdown document rendered, or a design's boards, each in a sandboxed frame so a board's HTML cannot reach the rest of the card;
 - **Approve** and **Request changes** when you may review the current version; after a verdict the card says what you chose, for example "You approved v3";
 - **Choose this option…** on a plan or option set: it approves that option and rejects the others (the same as **Approve and reject N** on the document page), and the set bar switches between the members of a set;

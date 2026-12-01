@@ -78,6 +78,8 @@ export async function documentCard(
           set.kind,
         ).map((c) => ({ id: c.id, title: c.title, label: c.path, ticked: c.ticked }))
       : [];
+  // The set bar lists members still in the set: removed ones first left out, then at least two needed.
+  const members = (set?.documents ?? []).filter((d) => !d.removed);
   const mine = review.reviewers.find((r) => r.me && r.current && r.verdict !== "none")?.verdict;
   const card: DocumentCard = {
     documentId: doc.id,
@@ -91,18 +93,16 @@ export async function documentCard(
     myVerdict: mine === "approved" || mine === "changes_requested" ? mine : null,
     pageUrl: pageLink(ctx, `/d/${doc.id}`).url ?? null,
     set:
-      set && set.documents.length >= 2
+      set && members.length >= 2
         ? {
             name: set.name,
-            members: set.documents
-              .filter((d) => !d.removed)
-              .map((d) => ({
-                id: d.id,
-                label: d.path,
-                title: d.title,
-                state: d.reviewState,
-                current: d.id === doc.id,
-              })),
+            members: members.map((d) => ({
+              id: d.id,
+              label: d.path,
+              title: d.title,
+              state: d.reviewState,
+              current: d.id === doc.id,
+            })),
           }
         : null,
     choose: candidates.length > 0 ? { candidates } : null,

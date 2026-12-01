@@ -207,6 +207,20 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     const after = (await callReviewer("get_document", { documentId: id })).card!;
     expect(after.myVerdict).toBe("approved");
     expect(after.progress).toEqual({ approved: 1, total: 1 });
+
+    // A real refusal's first text is its code alone or "<code>: <detail>": the shape the card's short() reads the
+    // code from (document-card.ts, the same pattern), never the rest. The SDK's own input validation has no code.
+    const shortCode = (text: string) => text.match(/^[a-z][a-z0-9_]*(?=:|$)/)?.[0];
+    const refusals = [
+      await callReader("review_document", { documentId: id, verdict: "approve", versionNumber: 1 }),
+      await callReviewer("review_document", { documentId: id, verdict: "request_changes", versionNumber: 99 }),
+      await callReviewer("review_document", { documentId: id, verdict: "nope", versionNumber: 1 }),
+    ];
+    expect(refusals.map((r) => r.isError)).toEqual([true, true, true]);
+    const firsts = refusals.map((r) => r.content[0].text);
+    expect(firsts[0]).toBe("document_access_denied");
+    expect(firsts[1].startsWith("document_version_conflict: ")).toBe(true);
+    expect(firsts.map(shortCode)).toEqual(["document_access_denied", "document_version_conflict", undefined]);
   });
 
   it("review buttons only on the current version", async () => {
@@ -285,6 +299,21 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     // Someone who cannot choose gets no candidates.
     await grantRead(optionIds[0], reader);
     expect((await (await connect(reader))("get_document", { documentId: optionIds[0] })).card!.choose).toBeNull();
+  });
+
+  it("no set bar for a two-member set once one member is removed", async () => {
+    const call = await connect(owner);
+    const set = await db.documentSet.create({ data: { agentId, ownerId: owner.id, name: `Pair ${s.slice(0, 6)}` } });
+    const ids: string[] = [];
+    for (const option of ["a", "b"]) {
+      const docId = (await call("create_document", { title: `Pair ${option}`, markdown: "# Pair\n" })).json
+        .documentId as string;
+      await db.document.update({ where: { id: docId }, data: { setId: set.id, option } });
+      ids.push(docId);
+    }
+    expect((await call("get_document", { documentId: ids[0] })).card!.set!.members).toHaveLength(2);
+    await db.document.update({ where: { id: ids[1] }, data: { removedFromPlan: true } });
+    expect((await call("get_document", { documentId: ids[0] })).card!.set).toBeNull();
   });
 
   it("secret values never reach the card", async () => {

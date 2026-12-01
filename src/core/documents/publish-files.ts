@@ -6,6 +6,9 @@ import type { PrismaClient } from "#prisma";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import { loadVersionFiles } from "./files.js";
 import { getVersion } from "./versions.js";
+import { logger } from "../logger.js";
+
+const log = logger.child({ module: "documents-publish-files" });
 
 /** One file a publish added, changed or removed; bytes is its new UTF-8 size (0 when removed). */
 export type FileChange = { path: string; change: "added" | "changed" | "removed"; bytes: number };
@@ -96,4 +99,27 @@ export async function changedFilesBetween(
   if (from.format !== "boards-v1" || to.format !== "boards-v1") return null;
   const [before, after] = await Promise.all([loadVersionFiles(db, from.id), loadVersionFiles(db, to.id)]);
   return diffFiles(before, after);
+}
+
+/**
+ * changedFilesBetween once the version is stored: the publish has succeeded, so a failure here must not report it
+ * as failed. It is logged at warn (the document id and the error's code only, never content) and changedFiles is
+ * left out (null). Both publish tools (MCP publish_version, native doc_publish_version) call this.
+ */
+export async function changedFilesAfterPublish(
+  db: PrismaClient,
+  input: { documentId: string; viewer: Viewer; from: number; to: number },
+): Promise<FileChange[] | null> {
+  try {
+    return await changedFilesBetween(db, input);
+  } catch (err) {
+    log.warn({ documentId: input.documentId, code: codeOf(err) }, "could not list a stored publish's changed files");
+    return null;
+  }
+}
+
+/** An error's code for the log: its message when it is a code, else its class name. Never free text. */
+function codeOf(err: unknown): string {
+  if (err instanceof Error) return /^[a-z][a-z0-9_]*$/.test(err.message) ? err.message : err.name;
+  return typeof err;
 }

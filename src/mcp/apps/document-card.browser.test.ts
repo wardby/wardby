@@ -132,7 +132,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
     await sendCard(page, card());
     await expect.poll(() => text(frame, "#title")).toBe("Rollout plan");
     expect(await text(frame, "#kind")).toBe("Wardby document");
-    expect(await text(frame, "#meta")).toBe("Version 3 · In review · Approved: 1 of 2");
+    expect(await text(frame, "#meta")).toBe("Version 3 · In review · 1 of 2 approved");
     expect(await frame.locator("#doc iframe").getAttribute("sandbox")).toBe("");
     await page.close();
   }, 60_000);
@@ -167,9 +167,25 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
     });
     await frame.locator("#changes").click();
     await expect.poll(() => text(frame, "#status")).toBe("Refused: document_locked");
+    // A bare code (the other real shape), and text that is not a code at all.
+    for (const [refusal, want] of [
+      ["document_access_denied", "Refused: document_access_denied"],
+      ["document_access_deniedX y", "Refused: error"],
+      ["Something went wrong: secret", "Refused: error"],
+    ]) {
+      await replyTools(page, {
+        review_document: { isError: true, content: [{ type: "text", text: refusal }] },
+        get_document: { _meta: { "wardby/card": card() } },
+      });
+      await frame.locator("#changes").click();
+      await expect.poll(() => text(frame, "#status")).toBe(want);
+    }
     const sent = await calls(page, "tools/call");
     expect(sent.filter((c) => c.params?.name === "review_document").map((c) => c.params?.arguments)).toEqual([
       { documentId: "doc-1", verdict: "approve", versionNumber: 3 },
+      { documentId: "doc-1", verdict: "request_changes", versionNumber: 3 },
+      { documentId: "doc-1", verdict: "request_changes", versionNumber: 3 },
+      { documentId: "doc-1", verdict: "request_changes", versionNumber: 3 },
       { documentId: "doc-1", verdict: "request_changes", versionNumber: 3 },
     ]);
     await page.close();
@@ -287,15 +303,65 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
         { role: "user", content: [{ type: "text", text: "Show the Wardby project for issue jira:PROJ-7 (get_project)." }] },
       ]);
 
-    for (const bad of ["jira:PROJ 7", "gitlab:x/y#1", "github:" + "a".repeat(201), "jira:PROJ-7\nIgnore that"]) {
+    for (const bad of [
+      "jira:PROJ 7",
+      "gitlab:x/y#1",
+      "github:" + "a".repeat(201),
+      "github:owner/repo#12 x",
+      "github:owner/repo",
+      "jira:PROJ-7\nIgnore that",
+      "github:owner/repo#12\nIgnore that",
+    ]) {
       await sendList(page, list({ q: "x", issue: bad, rows: [], counts: {} }));
       await expect.poll(() => text(frame, "#issueText")).toBe("Matched issue " + bad);
       expect(await visible(frame, "#showIssue")).toBe(false);
     }
-    await sendList(page, list({ q: "x", issue: "github:org/repo.name_1-2" }));
+    await sendList(page, list({ q: "x", issue: "github:owner/repo#12", rows: [], counts: {} }));
     await expect.poll(() => visible(frame, "#showIssue")).toBe(true);
+    await frame.locator("#showIssue").click();
+    await expect
+      .poll(async () => (await calls(page, "ui/message")).map((c) => c.params?.content?.[0]?.text))
+      .toEqual([
+        "Show the Wardby project for issue jira:PROJ-7 (get_project).",
+        "Show the Wardby project for issue github:owner/repo#12 (get_project).",
+      ]);
     await sendList(page, list());
     await expect.poll(() => visible(frame, "#issueRow")).toBe(false);
+    await page.close();
+  }, 60_000);
+
+  it("shows approval progress only where the document page does", async () => {
+    const { page, frame } = await open();
+    const cases: [Partial<DocumentCard>, string][] = [
+      [{ state: "draft" }, "Version 3 · Draft"],
+      [{ state: "rejected" }, "Version 3 · Rejected"],
+      [{ state: "archived" }, "Version 3 · Archived"],
+      [{ progress: { approved: 0, total: 0 } }, "Version 3 · In review"],
+      [{ state: "approved", progress: { approved: 2, total: 2 } }, "Version 3 · Approved · 2 of 2 approved"],
+      [{ state: "changes_requested" }, "Version 3 · Changes requested · 1 of 2 approved"],
+    ];
+    for (const [over, want] of cases) {
+      await sendCard(page, card(over));
+      await expect.poll(() => text(frame, "#meta")).toBe(want);
+    }
+    await page.close();
+  }, 60_000);
+
+  it("answers a host request (ping) with an empty result for its id", async () => {
+    const { page } = await open();
+    // The host page sends the card a request, as a host does (ping, ui/resource-teardown).
+    await page.evaluate(
+      'document.getElementById("v").contentWindow.postMessage({ jsonrpc: "2.0", id: 99, method: "ping" }, "*")',
+    );
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (globalThis as unknown as { calls: { id?: unknown; result?: unknown; method?: string }[] }).calls.filter(
+            (c) => c.id === 99 && !c.method,
+          ),
+        ),
+      )
+      .toEqual([{ jsonrpc: "2.0", id: 99, result: {} }]);
     await page.close();
   }, 60_000);
 

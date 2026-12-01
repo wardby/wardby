@@ -163,6 +163,26 @@ describe("editsDelta", () => {
     expect(delta(".a{color:red}svg|a{color:blue}", ".a{color:pink}svg|a{color:blue}")).toBe(
       ".a{color:pink}svg|a{color:blue}",
     );
+    // Shadow-tree selectors and `of` in an nth-* argument (however it is spaced) tie with anything too: a rule
+    // after a changed `#x` (which they would otherwise not outrank) is kept.
+    for (const sel of [
+      ":host",
+      ":host(.a)",
+      ":host-context(.dark)",
+      "::slotted(p)",
+      "x-card::part(label)",
+      "li:nth-child(2n of.a)",
+      "li:nth-last-child(2n+1 OF .a)",
+      "li:nth-child(2n\tof\n.a)",
+    ]) {
+      expect(delta(`#x{color:red}${sel}{color:blue}`, `#x{color:pink}${sel}{color:blue}`), sel).toBe(
+        `#x{color:pink}${sel}{color:blue}`,
+      );
+    }
+    // Without `of`, an nth-* argument counts as a class: dropped next to the changed `#x`.
+    expect(delta("#x{color:red}li:nth-child(odd){color:blue}", "#x{color:pink}li:nth-child(odd){color:blue}")).toBe(
+      "#x{color:pink}",
+    );
     // An earlier rule that beat a declaration the change dropped: only when it ties with the old declaration.
     expect(delta("p{color:red}.x{color:blue}", "p{color:red}.x{padding:0}")).toBe(".x{padding:0}");
     expect(delta(".y{color:red}.x{color:blue}", ".y{color:red}.x{padding:0}")).toBe(".y{color:red}.x{padding:0}");

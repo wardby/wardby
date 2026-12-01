@@ -582,8 +582,8 @@ export function boardOps(
     }
   }
   if (!writtenIsBase) throw new Error("version_map_mismatch");
-  // The live copy's own writing is its full stylesheet already, without the rules it does not write (unused or
-  // emptied), as a delta made from it leaves them out: so it is not expanded.
+  // The live copy's own writing is its full stylesheet already (the writer keeps rules for selectors the board does
+  // not use, as the editor does): so it is not expanded.
   return from({ bodyHtml: written.body, baseCss: written.baseCss ?? "", editsCss: written.css }, true);
 }
 

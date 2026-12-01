@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
@@ -256,6 +256,36 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       const plain = await call("publish_version", { documentId: plainId, baseNumber: 1, markdown: "v2" });
       expect(plain.json.number).toBe(2);
       expect("changedFiles" in plain.json).toBe(false);
+    });
+
+    it("publish_version succeeds without changedFiles when listing them fails after the version is stored", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Fails", files: coffeeFiles() })).json
+        .documentId as string;
+      // Only changedFilesBetween reads versions by `number: { in: [...] }`: fail exactly that read.
+      const findMany = db.documentVersion.findMany.bind(db.documentVersion);
+      const spy = vi.spyOn(db.documentVersion, "findMany").mockImplementation(((args: {
+        where?: { number?: { in?: unknown } };
+      }) => {
+        if (args?.where?.number?.in) return Promise.reject(new Error("forced_failure"));
+        return findMany(args as never);
+      }) as never);
+      try {
+        const menu = coffee("boards/menu.html").replace("</h1>", " Café</h1>");
+        const pub = await call("publish_version", {
+          documentId: docId,
+          baseNumber: 1,
+          files: { "boards/menu.html": menu },
+          merge: true,
+        });
+        expect(spy).toHaveBeenCalled();
+        expect(pub.isError).toBe(false);
+        expect(pub.json).toMatchObject({ number: 2 });
+        expect("changedFiles" in pub.json).toBe(false);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(2);
     });
 
     it("publish_version on a live design lists changedFiles between the stored base and what was stored", async () => {

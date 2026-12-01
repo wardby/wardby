@@ -95,16 +95,18 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
 
   // The document page's own state labels (review-model.ts STATE_LABEL).
   const STATE = { draft: "Draft", in_review: "In review", changes_requested: "Changes requested", approved: "Approved", rejected: "Rejected", archived: "Archived" };
-  // A short status for a tool result: the refusal code only (never the server's text or raw JSON), or okText.
+  // A short status for a tool result: the refusal code only (never the server's text or raw JSON), or okText. A
+  // refusal's first text is its code alone or "<code>: <detail>" (mcp/tools mapped()); anything else is "error".
   const short = (r, okText) => {
     if (!(r && r.isError)) return okText;
     const first = ((r.content || [])[0] || {}).text || "";
-    const code = first.match(/^[a-z_]+/);
+    const code = first.match(/^[a-z][a-z0-9_]*(?=:|$)/);
     return "Refused: " + (code ? code[0] : "error");
   };
   const failed = (e) => "Error: " + ((e && typeof e.message === "string" && e.message) || "the request failed");
   const HTTPS = /^https:\\/\\//;
-  const ISSUE_REF = /^(jira|github):[A-Za-z0-9._\\/-]{1,200}$/;
+  // The stored issue-ref shapes (core/work/issue-refs.ts JIRA_KEY / GITHUB_KEY); nothing else (no spaces, no newlines).
+  const ISSUE_REF = /^(?:jira:[A-Z][A-Z0-9_]{1,100}-\\d{1,20}|github:[\\w.-]{1,100}\\/[\\w.-]{1,100}#\\d{1,20})$/;
   // The Choose step's ticks by candidate id, kept across Cancel and refreshes of the same version.
   let ticks = new Map(); let ticksKey = "";
 
@@ -122,7 +124,11 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     $("kind").textContent = sc.kind === "design" ? "Wardby design" : "Wardby document";
     $("title").textContent = sc.title;
     const p = sc.progress || { approved: 0, total: 0 };
-    $("meta").textContent = "Version " + sc.versionNumber + " · " + (STATE[sc.state] || sc.state) + " · Approved: " + p.approved + " of " + p.total;
+    // Progress shown and worded as the page's banner (review-model.ts bannerText): none for a draft, rejected or
+    // archived document, or one without reviewers.
+    const noProgress = sc.state === "draft" || sc.state === "rejected" || sc.state === "archived" || !p.total;
+    $("meta").textContent = "Version " + sc.versionNumber + " · " + (STATE[sc.state] || sc.state) +
+      (noProgress ? "" : " · " + p.approved + " of " + p.total + " approved");
     $("actions").hidden = !(sc.canReview && !sc.myVerdict);
     $("mine").hidden = !sc.myVerdict;
     $("mine").textContent = sc.myVerdict === "approved" ? "You approved v" + sc.currentVersion
@@ -340,6 +346,8 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent) return;
     const m = e.data; if (!m || m.jsonrpc !== "2.0") return;
+    // A host request (ping, ui/resource-teardown, ...): acknowledge it with an empty result.
+    if (m.method && m.id !== undefined && m.id !== null) { send({ id: m.id, result: {} }); return; }
     if (m.id !== undefined && pending.has(m.id) && !m.method) {
       const p = pending.get(m.id); pending.delete(m.id);
       m.error ? p.rej(m.error) : p.res(m.result); return;
