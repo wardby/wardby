@@ -70,11 +70,16 @@ succeeds and `diff` (with `changedFiles`) is left out.
 ## Limits
 
 - At most 400 diff lines in all (headers, hunk lines and context). Past that
-  the diff stops with a last line `… diff truncated (N more changed lines)`.
+  the diff stops with a last line `… diff truncated (N more lines)`, where N
+  counts every line left out.
 - A line over 300 characters (for example a minified board) is cut there and
   ends with `…`.
-- A file over 5,000 lines on either side, or a change too large to compare
-  line by line, shows as one hunk replacing the whole file.
+- A document or file over 5,000 lines on either side, or a change too large to
+  compare line by line, shows as one hunk replacing the whole file ("whole file
+  changed"), so its diff does not show what you changed. For those, check the
+  part you changed another way: read it back with `get_document` or `doc_get`
+  `section` (a Markdown document; see the help article `document-outline`), or
+  find the new text with `search_document` or `doc_search`.
 
 ## Untrusted text
 

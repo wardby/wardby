@@ -287,6 +287,27 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* read tools (database)", () => 
         { level: 1, heading: "Short", line: 5, endLine: 7 },
       ],
     });
+    // A document full of headings: the outline is bounded, in a read and in the too-large refusal.
+    const many = Array.from({ length: 350 }, (_, i) => `## h${i} ${"y".repeat(i === 0 ? 300 : 0)}`).join("\n");
+    const crowded = (await createDocument(db, cipher, { ownerId: o.id, title: "C", markdown: many, agentId: A })).id;
+    const crowdedBig = (
+      await createDocument(db, cipher, {
+        ownerId: o.id,
+        title: "CB",
+        markdown: `${many}\n${"x".repeat(MAX_SEND_MARKDOWN_CHARS)}`,
+        agentId: A,
+      })
+    ).id;
+    for (const read of [
+      await call("doc_get", { documentId: crowded }),
+      await call("doc_get", { documentId: crowdedBig }),
+    ]) {
+      expect(read.outline).toHaveLength(300);
+      expect(read.outline[0].heading).toBe(`h0 ${"y".repeat(197)}…`);
+      expect(read.outlineTruncated).toBe(true);
+    }
+    expect((await call("doc_get", { documentId: crowdedBig })).error).toBe("document_too_large_for_agent");
+    expect(got).not.toHaveProperty("outlineTruncated");
     expect(await call("doc_get", { documentId: big, section: "short" })).toMatchObject({
       markdown: "# Short\n\nsmall",
       section: { line: 5, endLine: 7 },

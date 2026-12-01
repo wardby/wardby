@@ -2083,6 +2083,17 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     const twice = await call("get_document", { documentId: docId, section: "goals" });
     expect(twice.isError).toBe(true);
     expect(twice.text).toMatch(/^document_section_ambiguous: .*lines 5, 13/);
+    // A document full of headings: the outline is bounded, with outlineTruncated outside the wrapper.
+    const many = Array.from({ length: 350 }, (_, i) => `## h${i} ${"y".repeat(i === 0 ? 300 : 0)}`).join("\n");
+    const crowded = (await call("create_document", { title: "Crowded", markdown: many })).json.documentId as string;
+    for (const omitContent of [false, true]) {
+      const read = await call("get_document", { documentId: crowded, omitContent });
+      const listed = unwrap(read.json.outlineText);
+      expect(listed).toHaveLength(300);
+      expect(listed[0].heading).toBe(`h0 ${"y".repeat(197)}…`);
+      expect(read.json.outlineTruncated).toBe(true);
+    }
+    expect(got.json).not.toHaveProperty("outlineTruncated");
     const design = (
       await call("create_document", {
         kind: "design",

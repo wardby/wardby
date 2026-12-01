@@ -3,13 +3,19 @@
  * headings (# to ######, not inside fenced code) with 1-based line ranges in the Markdown, and a section's text by
  * its heading. Pure. Headings are document text: callers return them as data (wrapped as untrusted over MCP).
  */
+import { cutText } from "./cut-text.js";
+
+/** Headings an outline returns; past it the outline is cut and outlineTruncated is true. */
+export const MAX_OUTLINE_ENTRIES = 300;
+/** A longer heading is cut to this many characters and an ellipsis in a returned outline. */
+export const MAX_OUTLINE_HEADING_CHARS = 200;
 
 /**
  * How get_document and doc_get describe the outline and section (the field holding the outline is named by the tool:
  * outlineText over MCP, outline natively). One wording for both.
  */
 export const outlineNote = (field: string): string =>
-  `For a Markdown document, ${field} lists every heading (# to ######, not inside fenced code) as { level, heading, line, endLine }: lines are 1-based in the Markdown, and endLine is the line before the next heading of the same or a higher level (or the last line). Give section (a heading's text, case-insensitive; leading #'s optional) to read only that section: the Markdown from its heading to its endLine, with section { line, endLine }. No such heading: document_section_not_found; several: document_section_ambiguous with their line numbers; section on a design: invalid_arguments (a design reads files with paths).`;
+  `For a Markdown document, ${field} lists every heading (# to ######, not inside fenced code) as { level, heading, line, endLine }: lines are 1-based in the Markdown, and endLine is the line before the next heading of the same or a higher level (or the last line). It lists at most ${MAX_OUTLINE_ENTRIES} headings (then outlineTruncated: true), each cut at ${MAX_OUTLINE_HEADING_CHARS} characters with '…'; underlined (setext) headings are not listed. Give section (a heading's text, case-insensitive; the '## ' marker optional: #'s then a space) to read only that section: the Markdown from its heading to its endLine, with section { line, endLine }. No such heading: document_section_not_found; several: document_section_ambiguous with their line numbers; section on a design: invalid_arguments (a design reads files with paths).`;
 
 /** One heading: its level (1–6), text, line, and the last line of its section. */
 export type OutlineEntry = { level: number; heading: string; line: number; endLine: number };
@@ -67,14 +73,28 @@ export function markdownOutline(markdown: string): OutlineEntry[] {
   });
 }
 
+/**
+ * An outline as both tools return it: at most MAX_OUTLINE_ENTRIES headings (truncated says when cut), each heading cut
+ * at MAX_OUTLINE_HEADING_CHARS. Sections are still found by the full heading text.
+ */
+export function boundedOutline(outline: OutlineEntry[]): { outline: OutlineEntry[]; truncated: boolean } {
+  return {
+    outline: outline
+      .slice(0, MAX_OUTLINE_ENTRIES)
+      .map((h) => ({ ...h, heading: cutText(h.heading, MAX_OUTLINE_HEADING_CHARS) })),
+    truncated: outline.length > MAX_OUTLINE_ENTRIES,
+  };
+}
+
 const normal = (s: string) => s.trim().toLowerCase();
 
 /**
- * The section whose heading is `section` (exact text, case-insensitive, trimmed; leading #'s optional): its Markdown
+ * The section whose heading is `section` (exact text, case-insensitive, trimmed; a leading "# " to "###### " marker optional): its Markdown
  * from the heading to its endLine, and its range. Throws SectionError when no heading or several match.
  */
 export function findSection(markdown: string, section: string): { line: number; endLine: number; markdown: string } {
-  const want = normal(section.trim().replace(/^#+[ \t]*/, ""));
+  // Only a # run followed by a space or tab is the heading marker: "## #tag" is "#tag", and "#tag" stays "#tag".
+  const want = normal(section.trim().replace(/^#{1,6}[ \t]+/, ""));
   const matches = markdownOutline(markdown).filter((h) => normal(h.heading) === want);
   if (matches.length === 0 || want === "") throw new SectionError("document_section_not_found");
   if (matches.length > 1)

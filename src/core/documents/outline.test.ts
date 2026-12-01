@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { findSection, markdownOutline, SectionError } from "./outline.js";
+import {
+  boundedOutline,
+  findSection,
+  markdownOutline,
+  MAX_OUTLINE_ENTRIES,
+  MAX_OUTLINE_HEADING_CHARS,
+  SectionError,
+} from "./outline.js";
 
 const doc = [
   "# Plan", // 1
@@ -51,6 +58,14 @@ describe("findSection", () => {
     expect(findSection(doc, "  ### detail ")).toMatchObject({ line: 6, endLine: 7, markdown: "### Detail ###\ntext" });
   });
 
+  it("finds a heading that itself starts with #: only a # run followed by a space is the marker", () => {
+    const tagged = "# Top\n\n## #tag\n\nx\n\n## tag\n\ny";
+    expect(findSection(tagged, "#tag")).toMatchObject({ line: 3, endLine: 6 });
+    expect(findSection(tagged, "## #tag")).toMatchObject({ line: 3, endLine: 6 });
+    expect(findSection(tagged, "## tag")).toMatchObject({ line: 7, endLine: 9 });
+    expect(findSection(tagged, "tag")).toMatchObject({ line: 7, endLine: 9 });
+  });
+
   it("refuses no match and several matches, giving only the matching lines", () => {
     expect(() => findSection(doc, "nope")).toThrow(SectionError);
     expect(() => findSection(doc, "not a heading")).toThrow("document_section_not_found");
@@ -62,5 +77,19 @@ describe("findSection", () => {
       expect((err as SectionError).message).toBe("document_section_ambiguous");
       expect((err as SectionError).lines).toEqual([4, 18]);
     }
+  });
+});
+
+describe("boundedOutline", () => {
+  it("keeps at most MAX_OUTLINE_ENTRIES headings and cuts long ones, without splitting a surrogate pair", () => {
+    const many = Array.from({ length: MAX_OUTLINE_ENTRIES + 50 }, (_, i) => `## h${i}`).join("\n");
+    const cut = boundedOutline(markdownOutline(many));
+    expect(cut.outline).toHaveLength(MAX_OUTLINE_ENTRIES);
+    expect(cut.truncated).toBe(true);
+    const few = boundedOutline(markdownOutline("# a\n# b"));
+    expect(few).toEqual({ outline: markdownOutline("# a\n# b"), truncated: false });
+    const long = `${"x".repeat(MAX_OUTLINE_HEADING_CHARS - 1)}😀tail`;
+    const [entry] = boundedOutline(markdownOutline(`# ${long}`)).outline;
+    expect(entry.heading).toBe(`${"x".repeat(MAX_OUTLINE_HEADING_CHARS - 1)}…`);
   });
 });

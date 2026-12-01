@@ -15,7 +15,7 @@ of a Markdown document. No heading in the version read matches it. The refusal
 never repeats the `section` text.
 
 A heading matches when its text is the same, ignoring case and surrounding
-spaces (leading `#`s in `section` are optional). Part of a heading does not
+spaces; a heading marker (`#`s followed by a space) in `section` is optional, so `## Risks` and `Risks` both work, and a heading such as `## #tag` is found by `#tag`. Part of a heading does not
 match, and a line inside a fenced code block is not a heading.
 
 To fix it, read the outline (`outlineText` over MCP, `outline` natively; with

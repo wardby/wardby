@@ -120,9 +120,12 @@ array of `{ level, heading, line, endLine }`, one per ATX heading (`#` to
 `######`, not inside fenced code), wrapped as untrusted tool output because
 headings are document text. `line` is 1-based in the Markdown; `endLine` is the
 line before the next heading of the same or a higher level, or the last line.
-`omitContent: true` keeps `outlineText`. With `section` (a heading's text, 1 to
+`omitContent: true` keeps `outlineText`. It lists at most 300 headings (then
+`outlineTruncated: true`, outside the wrapper), each cut at 200 characters with
+`…`; underlined (setext) headings are not listed, so the section before one
+runs on through it. With `section` (a heading's text, 1 to
 500 characters, matched exactly but ignoring case and surrounding spaces;
-leading `#`s optional), `documentText` holds only that section, from its
+the heading marker, `#`s followed by a space, optional), `documentText` holds only that section, from its
 heading to its `endLine`, and `section` gives `{ line, endLine }`. No match is
 refused with `document_section_not_found`, several with
 `document_section_ambiguous` and their line numbers (never the text), and
@@ -618,9 +621,11 @@ file with `--- <path>` and `+++ <path>` headers (an added file against
 compares against what the version would store (sanitised and secret-redacted,
 never the request); a real publish compares the stored base with the stored
 version, so on a document edited live it includes what the merge brought in.
-It is at most 400 lines (then `… diff truncated (N more changed lines)`),
-each line cut at 300 characters with `…`; a file over 5,000 lines, or a change
-too large to compare line by line, shows as one whole-file hunk. It is empty
+It is at most 400 lines (then `… diff truncated (N more lines)`, counting
+every line left out), each line cut at 300 characters with `…`; a document or
+file over 5,000 lines, or a change too large to compare line by line, shows as
+one whole-file hunk, which does not show the change: check such a change with a
+`section` read or a search instead. It is empty
 when nothing changes, and left out (with `changedFiles`) when it cannot be
 read back after a publish that succeeded. Over MCP it is wrapped as untrusted
 tool output, like `documentText`. See

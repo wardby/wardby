@@ -5,6 +5,7 @@
  * MAX_DIFF_LINE_CHARS). Its input is stored (or would-be stored) content, never a request's raw text.
  */
 import type { VersionContent } from "./content.js";
+import { cutText } from "./cut-text.js";
 import { splitLines, unifiedDiff } from "./text-diff.js";
 
 /** Unchanged lines shown around each change. */
@@ -19,7 +20,7 @@ export const MAX_DIFF_SIDE_LINES = 5000;
 /**
  * How both publish tools (MCP publish_version, native doc_publish_version) describe diff: one wording for both.
  */
-export const DIFF_NOTE = `The result has diff: a unified diff (@@ hunks, ${DIFF_CONTEXT} lines of context) from baseNumber to what was stored (with dryRun, to what would be stored, sanitised and redacted as stored): for a document, of its Markdown; for a design, one part per changed file ('--- <path>' and '+++ <path>'; an added file from '--- /dev/null', a removed one '+++ /dev/null' with no lines); on a document being edited live, against what the merge stored. It shows how the text now reads: check it (dryRun: what would change) before publishing. At most ${MAX_DIFF_LINES} lines, then '… diff truncated (N more changed lines)'; a longer line is cut at ${MAX_DIFF_LINE_CHARS} characters with '…'; empty when nothing changes.`;
+export const DIFF_NOTE = `The result has diff: a unified diff (@@ hunks, ${DIFF_CONTEXT} lines of context) from baseNumber to what was stored (with dryRun, to what would be stored, sanitised and redacted as stored): for a document, of its Markdown; for a design, one part per changed file ('--- <path>' and '+++ <path>'; an added file from '--- /dev/null', a removed one '+++ /dev/null' with no lines); on a document being edited live, against what the merge stored. It shows how the text now reads: check it (dryRun: what would change) before publishing. At most ${MAX_DIFF_LINES} lines, then '… diff truncated (N more lines)'; a document or file over ${MAX_DIFF_SIDE_LINES.toLocaleString("en-US")} lines shows as one whole-file change (read the part you changed with a section read or search instead); a longer line is cut at ${MAX_DIFF_LINE_CHARS} characters with '…'; empty when nothing changes.`;
 
 /** One file's part of a diff: its --- / +++ header (none for a Markdown document) and its hunk lines. */
 type Section = { header: string[]; body: string[] };
@@ -42,26 +43,20 @@ function hunkLines(a: string, b: string): string[] {
   return text.split("\n").slice(0, -1);
 }
 
-const cut = (line: string) => (line.length > MAX_DIFF_LINE_CHARS ? `${line.slice(0, MAX_DIFF_LINE_CHARS)}…` : line);
+const cut = (line: string) => cutText(line, MAX_DIFF_LINE_CHARS);
 
-/** The sections as one diff of at most MAX_DIFF_LINES lines (then a note counting the changed lines left out). */
+/** The sections as one diff of at most MAX_DIFF_LINES lines, then a note counting every line left out (changed
+ * lines, context and headers, a removed file's too), so it is never 0. */
 function render(sections: Section[]): string {
   const out: string[] = [];
   let left = 0;
-  let dropped = false;
   for (const { header, body } of sections) {
-    for (const [line, change] of [
-      ...header.map((l) => [l, false] as const),
-      ...body.map((l) => [l, l.startsWith("+") || l.startsWith("-")] as const),
-    ]) {
+    for (const line of [...header, ...body]) {
       if (out.length < MAX_DIFF_LINES) out.push(cut(line));
-      else {
-        dropped = true;
-        if (change) left++;
-      }
+      else left++;
     }
   }
-  if (dropped) out.push(`… diff truncated (${left} more changed lines)`);
+  if (left > 0) out.push(`… diff truncated (${left} more ${left === 1 ? "line" : "lines"})`);
   return out.length ? `${out.join("\n")}\n` : "";
 }
 

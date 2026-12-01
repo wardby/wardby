@@ -37,6 +37,13 @@ For a Markdown document, every read returns the outline: one
   Lines inside fenced code blocks (` ``` ` or `~~~`) are not headings, and
   neither is `#hashtag` text or an indented code line. A closing run of `#`s
   (`## Title ##`) is not part of the heading text.
+- Underlined (setext) headings, a line of text followed by a line of `===` or
+  `---`, are not in the outline. The section before one runs on through it, so
+  use `#` headings in documents you want to read by section.
+- At most 300 headings are listed; past that the outline stops and
+  `outlineTruncated` is `true` (outside the wrapper over MCP). A heading over
+  200 characters is cut there and ends with `…`; `section` still matches the
+  full heading text.
 - `line` is 1-based in the Markdown (the title is not counted).
 - `endLine` is the line before the next heading of the same or a higher level,
   or the last line. So a `##` section includes its `###` subsections.
@@ -50,7 +57,7 @@ holds before reading part of it.
 ## Read one section
 
 Give `section`, a heading's text (1 to 500 characters): it matches exactly,
-ignoring case and surrounding spaces, and leading `#`s are optional, so `Risks`,
+ignoring case and surrounding spaces, and the heading marker is optional (`#`s followed by a space), so `Risks`,
 `risks` and `## Risks` all find `## Risks`. The result holds only that section,
 from its heading line to its `endLine` (in `documentText` over MCP, `markdown`
 for a native agent), and `section` gives `{ line, endLine }`.

@@ -32,7 +32,13 @@ import {
   reviewBeforePublish,
   reviewNoteAfterPublish,
 } from "../../core/documents/publish-files.js";
-import { findSection, markdownOutline, outlineNote, SectionError } from "../../core/documents/outline.js";
+import {
+  boundedOutline,
+  findSection,
+  markdownOutline,
+  outlineNote,
+  SectionError,
+} from "../../core/documents/outline.js";
 import { DIFF_NOTE } from "../../core/documents/version-diff.js";
 import {
   DEFAULT_SEARCH_LIMIT,
@@ -989,7 +995,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           minLength: 1,
           maxLength: MAX_SECTION_CHARS,
           description:
-            "A Markdown document only: a heading's text (exact, case-insensitive, trimmed; leading #'s optional, e.g. 'Risks' or '## Risks'). documentText holds just that section, from its heading to its endLine, and section gives its line and endLine. No such heading: document_section_not_found; several: document_section_ambiguous with their line numbers; section on a design: invalid_arguments (read files with paths).",
+            "A Markdown document only: a heading's text (exact, case-insensitive, trimmed; the '## ' marker optional: #'s then a space, e.g. 'Risks' or '## Risks'). documentText holds just that section, from its heading to its endLine, and section gives its line and endLine. No such heading: document_section_not_found; several: document_section_ambiguous with their line numbers; section on a design: invalid_arguments (read files with paths).",
         },
       },
       required: ["documentId"],
@@ -1110,6 +1116,8 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       }
       const markdown = out.content.markdown;
       const section = input.section === undefined ? null : sectionOf(markdown, input.section);
+      // Bounded as doc_get bounds it (outline.ts): at most 300 headings, each at most 200 characters.
+      const outline = boundedOutline(markdownOutline(markdown));
       return withCard(
         textResult({
           ...(input.omitContent
@@ -1121,7 +1129,8 @@ function registerContentTools(mcp: WardbyMcpServer): void {
                 ),
               }),
           // Headings are document text: the whole outline is wrapped; with section, its line range (numbers only).
-          outlineText: wrapUntrusted(UNTRUSTED_TOOL_OUTPUT_TAG, JSON.stringify(markdownOutline(markdown))),
+          outlineText: wrapUntrusted(UNTRUSTED_TOOL_OUTPUT_TAG, JSON.stringify(outline.outline)),
+          ...(outline.truncated ? { outlineTruncated: true } : {}),
           ...(section ? { section: { line: section.line, endLine: section.endLine } } : {}),
           ...link,
           ...reviewFields,

@@ -17,7 +17,7 @@ import { logger } from "./logger.js";
 import { requireDocumentAccess, type Viewer } from "./documents/access.js";
 import { MAX_SEND_MARKDOWN_CHARS } from "./documents/agent-formats.js";
 import { MAX_COMMENT_CHARS, MAX_FILE_PATH_CHARS, MAX_READ_PATHS, MAX_SECTION_CHARS } from "./documents/limits.js";
-import { findSection, markdownOutline, outlineNote, SectionError } from "./documents/outline.js";
+import { boundedOutline, findSection, markdownOutline, outlineNote, SectionError } from "./documents/outline.js";
 import { DIFF_NOTE } from "./documents/version-diff.js";
 import { HAS_LIVE_COMMENT, listThreads, reply, setThreadStatus } from "./documents/comments.js";
 import { listDocumentsForAgent } from "./documents/list.js";
@@ -281,7 +281,7 @@ export const DOCUMENT_READ_TOOL_DEFS: LoadedTool[] = [
           minLength: 1,
           maxLength: MAX_SECTION_CHARS,
           description:
-            "A Markdown document only: a heading's text (exact, case-insensitive, trimmed; leading #'s optional, e.g. 'Risks' or '## Risks'). markdown holds just that section and section gives its line and endLine.",
+            "A Markdown document only: a heading's text (exact, case-insensitive, trimmed; the '## ' marker optional: #'s then a space, e.g. 'Risks' or '## Risks'). markdown holds just that section and section gives its line and endLine.",
         },
       },
       required: ["documentId"],
@@ -510,7 +510,12 @@ export async function handleDocumentTool(name: string, argsJson: string, ctx: Do
         if (a.section !== undefined && read.content.format !== "markdown")
           return errorResult("invalid_arguments", { fields: ["section"] });
         // A Markdown document's headings with their lines; with section, just that section's text and range.
-        const outline = read.content.format === "markdown" ? markdownOutline(read.content.markdown) : null;
+        // Bounded as get_document bounds it (outline.ts): at most 300 headings, each at most 200 characters.
+        const bounded =
+          read.content.format === "markdown" ? boundedOutline(markdownOutline(read.content.markdown)) : null;
+        const outlineFields = bounded
+          ? { outline: bounded.outline, ...(bounded.truncated ? { outlineTruncated: true } : {}) }
+          : {};
         let section: ReturnType<typeof findSection> | null = null;
         if (a.section !== undefined && read.content.format === "markdown") {
           try {
@@ -537,14 +542,14 @@ export async function handleDocumentTool(name: string, argsJson: string, ctx: Do
             limit,
             chars: size,
             ...(all ? { files: fileList() } : {}),
-            ...(outline ? { outline } : {}),
+            ...outlineFields,
           });
         }
         const body =
           markdown !== null
             ? {
                 markdown,
-                outline,
+                ...outlineFields,
                 ...(section ? { section: { line: section.line, endLine: section.endLine } } : {}),
               }
             : { files, ...(a.paths ? { allFiles: fileList() } : {}) };
