@@ -34,14 +34,17 @@ const LEAD = {
 };
 
 /** The engine calls the pane makes. */
-function engine(on: On, toasts: string[] = []) {
+function engine(on: On, toasts: string[] = [], statuses: unknown[] = []) {
   on("command.register", () => ({ value: { command: "wardby-runs" } }));
   on("ui.open", () => ({ value: { isPlaced: true } }));
   on("ui.toast", (_, e) => {
     toasts.push(String(e.text));
     return { value: {} };
   });
-  on("ui.status", () => ({ value: {} }));
+  on("ui.status", (_, e) => {
+    statuses.push(e.text);
+    return { value: {} };
+  });
   on("session.start", (_, e) => ({ cwd: e.cwd }));
   on("session.version", () => ({ value: { version: "2.1.322", base: "2.1.322" } }));
 }
@@ -67,10 +70,10 @@ type Held = { server: string; tool: string; arrived: Promise<void>; release: () 
  * one drawn under another shows. `hold` keeps the next call of one tool on one server waiting until release.
  */
 function servers(on: On, opts: { status?: Record<string, string>; fail?: Record<string, string> } = {}) {
-  const calls: { server: string; tool: string }[] = [];
+  const calls: { server: string; tool: string; query?: unknown }[] = [];
   let held: (Held & { gate: Promise<void>; arrive: () => void }) | null = null;
   on("mcp.call", async (_, e) => {
-    calls.push({ server: e.server, tool: e.tool });
+    calls.push({ server: e.server, tool: e.tool, query: e.args.query });
     const name = e.server;
     const reply = (value: unknown) => ({
       value: { content: [{ type: "text", text: JSON.stringify(value) }], isError: false },
@@ -81,7 +84,8 @@ function servers(on: On, opts: { status?: Record<string, string>; fail?: Record<
       held = null;
       mine.arrive();
       await mine.gate;
-      if (mine.fails) return fail(`late failure of ${name}`);
+      if (mine.fails)
+        return fail(e.tool === "get_run_text" ? "Claude Code auto mode refused it" : `late failure of ${name}`);
     }
     if (opts.fail?.[name]) return fail(opts.fail[name]);
     if (e.tool === "list_runs") {
@@ -258,12 +262,18 @@ const LATE: {
   tool: string;
   act: (ui: any, surface: string, clock: any) => Promise<unknown>;
   before?: (ui: any, surface: string, clock: any) => Promise<unknown>;
+  /** Opens the same id on the new server, before the late reply comes. */
   after?: (ui: any, surface: string) => Promise<unknown>;
 }[] = [
   { tool: "list_runs", act: (ui) => ui.press({ key: "refresh" }) },
-  { tool: "get_run", act: (ui, surface) => openRun(ui, surface) },
-  { tool: "get_run_steps", act: (ui, surface) => openRun(ui, surface) },
-  { tool: "get_run_text", before: (ui, surface) => openRun(ui, surface), act: (ui) => ui.press({ key: "expand" }) },
+  { tool: "get_run", act: (ui, surface) => openRun(ui, surface), after: openRun },
+  { tool: "get_run_steps", act: (ui, surface) => openRun(ui, surface), after: openRun },
+  {
+    tool: "get_run_text",
+    before: (ui, surface) => openRun(ui, surface),
+    act: (ui) => ui.press({ key: "expand" }),
+    after: openRun,
+  },
   {
     tool: "list_runs",
     act: async (ui, _s, clock) => {
@@ -277,6 +287,7 @@ const LATE: {
     tool: "get_agent",
     before: (ui) => ui.press({ key: "tab-agents" }),
     act: (ui) => ui.press({ key: "agent-d" }),
+    after: (ui) => ui.press({ key: "agent-d" }),
   },
 ];
 
@@ -300,6 +311,8 @@ for (const surface of SURFACES) {
         await held.arrived;
         expect(await cmd($, "server wardby-stage")).toBe("The wardby runs pane now uses wardby-stage.");
         // The new server's own replies first, so a late one that is not dropped would be what stays.
+        await clock.settle();
+        await late.after?.(ui, surface);
         await clock.settle();
         held.release();
         await acting;
@@ -628,4 +641,236 @@ test("the store failing leaves the configured server, and a switch still happens
   expect(await cmd($, "server wardby-stage")).toBe("The wardby runs pane now uses wardby-stage.");
   await clock.settle();
   expect(await cmd($, "server")).toBe("  wardby\n* wardby-stage (current)");
+});
+
+/** Everything the pane draws, as text. */
+const drawnIn = async (ui: { findAll: (q: { type: string }) => Promise<unknown[]> }) =>
+  JSON.stringify(await Promise.all(["Text", "Markdown", "Button"].map((type) => ui.findAll({ type }))));
+const OF_WARDBY = /of-?\s?wardby(?!-stage)/;
+
+for (const tool of ["get_run", "get_run_steps", "list_agent_links", "get_agent", "list_runs"]) {
+  test(`nothing of the old server is drawn while the new server's ${tool} is awaited`, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW });
+    engine(on);
+    const s = servers(on);
+    toolList(on, toolsOf("wardby", "wardby-stage"));
+    await start($);
+    await cmd($, "");
+    await clock.settle();
+    const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+    const isAgents = tool === "list_agent_links" || tool === "get_agent";
+    if (tool === "list_runs") await ui.input({ key: "filter-text", text: "old", kind: "change" });
+    else if (isAgents) await ui.press({ key: "tab-agents" });
+    else await openRun(ui, "terminal");
+    await clock.advance(1000);
+    if (tool === "get_agent") await ui.press({ key: "agent-d" });
+    await clock.settle();
+    expect(await drawnIn(ui)).toMatch(OF_WARDBY);
+    const held = s.hold("wardby-stage", tool);
+    await cmd($, "server wardby-stage");
+    await clock.settle();
+    let acting: Promise<unknown> = Promise.resolve();
+    if (tool === "get_agent") acting = ui.press({ key: "agent-d" }).catch(() => {});
+    else if (!isAgents && tool !== "list_runs") acting = openRun(ui, "terminal").catch(() => {});
+    await held.arrived;
+    expect(await drawnIn(ui)).not.toMatch(OF_WARDBY);
+    held.release();
+    await acting;
+    await clock.settle();
+    expect(await drawnIn(ui)).not.toMatch(OF_WARDBY);
+    await ui.unmount();
+  });
+}
+
+test("the old server's error and status line go with it", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  const statuses: unknown[] = [];
+  engine(on, [], statuses);
+  const fail: Record<string, string> = {};
+  const s = servers(on, { status: { wardby: "running" }, fail });
+  toolList(on, toolsOf("wardby", "wardby-stage"));
+  await start($);
+  await cmd($, "");
+  await clock.settle();
+  expect(statuses.at(-1)).toBe("wardby: 1 running");
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  fail.wardby = "broken wardby";
+  await ui.press({ key: "refresh" });
+  await clock.settle();
+  expect(await texts(ui)).toContain("broken wardby");
+  const held = s.hold("wardby-stage", "list_runs");
+  await cmd($, "server wardby-stage");
+  await held.arrived;
+  expect(await texts(ui)).not.toContain("broken wardby");
+  expect(statuses.at(-1)).toBeUndefined();
+  held.release();
+  await clock.settle();
+  await ui.unmount();
+});
+
+test("a failed import's outcome is not drawn on the same run of the new server", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  engine(on);
+  servers(on);
+  toolList(on, toolsOf("wardby", "wardby-stage"));
+  on("session.cwd", () => ({ value: "/home/me/code/wardby" }));
+  on("fs.stat", () => ({ value: { kind: "dir", size: 0, mtimeMs: 0, isLink: false } }));
+  on("process.run", () => ({ value: { exitCode: 1, stdout: "", stderr: "import broke" } }));
+  await start($);
+  await cmd($, "");
+  await clock.settle();
+  const ui = await $.ui.mount({ ...PANE, surface: "desktop" });
+  await openRun(ui, "desktop");
+  await clock.settle();
+  await ui.press({ key: "continue-locally" });
+  await clock.settle();
+  expect(await drawnIn(ui)).toContain("import broke");
+  await cmd($, "server wardby-stage");
+  await clock.settle();
+  await openRun(ui, "desktop");
+  await clock.settle();
+  expect(await drawnIn(ui)).not.toContain("import broke");
+  await ui.unmount();
+});
+
+for (const closed of [false, true]) {
+  test(`a kept filter searches the new server ${closed ? "when a closed pane opens" : "at once"}`, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW });
+    engine(on);
+    on("ui.close", () => ({ value: {} }) as never);
+    const s = servers(on);
+    toolList(on, toolsOf("wardby", "wardby-stage"));
+    await start($);
+    await cmd($, "");
+    await clock.settle();
+    const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+    const typed = ui.input({ key: "filter-text", text: "old", kind: "change" });
+    await clock.advance(1000);
+    await typed;
+    if (closed) {
+      await ui.unmount();
+      await cmd($, "close");
+    }
+    await cmd($, "server wardby-stage");
+    if (closed) {
+      await clock.advance(1000);
+      expect(s.calls.filter((c) => c.server === "wardby-stage")).toEqual([]);
+      await cmd($, "");
+    }
+    await clock.advance(1000);
+    expect(s.calls.some((c) => c.server === "wardby-stage" && c.query === "old")).toBe(true);
+    if (!closed) await ui.unmount();
+  });
+}
+
+test("two switches at once end on the second, with its data", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  engine(on);
+  servers(on);
+  toolList(on, toolsOf("wardby", "wardby-stage", "wardby-two"));
+  await start($);
+  await cmd($, "");
+  await clock.settle();
+  const [one, two] = await Promise.all([cmd($, "server wardby-stage"), cmd($, "server wardby-two")]);
+  expect([one, two]).toEqual([
+    "The wardby runs pane now uses wardby-stage.",
+    "The wardby runs pane now uses wardby-two.",
+  ]);
+  await clock.settle();
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  expect(await texts(ui)).toContain("[wardby-two]");
+  expect(JSON.stringify(await ui.find({ key: "run-r1" }))).toContain("agent-of-wardby-two");
+  await ui.unmount();
+});
+
+test("the command takes the tool-name spelling too", { options: { server: "claude.ai Wardby" } }, async ($, on) => {
+  mock.clock(on, { now: NOW });
+  engine(on);
+  servers(on);
+  toolList(on, toolsOf("wardby"));
+  await start($);
+  expect(await cmd($, "server claude_ai_Wardby")).toBe("The wardby runs pane already uses claude.ai Wardby.");
+});
+
+test("another session's saved choice never moves a pane that is in use, when session.start runs again", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  const toasts: string[] = [];
+  engine(on, toasts);
+  const s = servers(on, { status: { wardby: "running", "wardby-stage": "succeeded" } });
+  toolList(on, toolsOf("wardby", "wardby-stage"));
+  on("session.cwd", () => ({ value: "/w" }));
+  let saved: unknown;
+  on("store.get", () => ({ value: saved }) as never);
+  await start($);
+  await cmd($, "");
+  await clock.settle();
+  saved = { server: "wardby-stage", setting: "wardby" };
+  await start($);
+  await clock.advance(70_000);
+  expect(new Set(s.calls.map((c) => c.server))).toEqual(new Set(["wardby"]));
+  expect(toasts).toEqual([]);
+  expect(await cmd($, "server")).toBe("* wardby (current)\n  wardby-stage");
+});
+
+test("the session's choice stays when session.start runs again and nothing is saved", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  engine(on);
+  servers(on);
+  toolList(on, toolsOf("wardby", "wardby-stage"));
+  on("store.get", () => ({ value: undefined }) as never);
+  await start($);
+  await cmd($, "server wardby-stage");
+  await start($);
+  await clock.settle();
+  expect(await cmd($, "server")).toBe("  wardby\n* wardby-stage (current)");
+});
+
+/** A reload: the state the session holds names another server in use than the one this start resolves. */
+async function reloaded($: Engine, on: On, held: { server: string; setting: string }) {
+  const clock = mock.clock(on, { now: NOW });
+  engine(on);
+  const fail: Record<string, string> = {};
+  const s = servers(on, { fail });
+  toolList(on, toolsOf("wardby", "wardby-stage"));
+  // Answered once each: the start reads what the session holds, and then writes for real.
+  const seeded = new Map<string, string>();
+  const once = (key: string) => {
+    const value = seeded.get(key);
+    seeded.delete(key);
+    return value;
+  };
+  on("state.get", { plugin: "wardby-runs", key: "server" }, (_, e, next) => {
+    const value = once("server");
+    return value === undefined ? next(e) : ({ value: { value, version: 1 } } as never);
+  });
+  on("state.get", { plugin: "wardby-runs", key: "serverSetting" }, (_, e, next) => {
+    const value = once("serverSetting");
+    return value === undefined ? next(e) : ({ value: { value, version: 1 } } as never);
+  });
+  await start($);
+  await cmd($, "");
+  await clock.settle();
+  seeded.set("server", held.server);
+  seeded.set("serverSetting", held.setting);
+  fail.wardby = "down";
+  fail["wardby-stage"] = "down";
+  const at = s.calls.length;
+  await start($);
+  await clock.advance(120_000);
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  const row = await ui.find({ key: "run-r1" });
+  await ui.unmount();
+  return { row, called: [...new Set(s.calls.slice(at).map((c) => c.server))] };
+}
+
+test("a reload under a changed setting starts on the setting, with the old server's data cleared", async ($, on) => {
+  const { row, called } = await reloaded($, on, { server: "wardby-stage", setting: "wardby-stage" });
+  expect(row).toBeUndefined();
+  expect(called).toEqual(["wardby"]);
+});
+
+test("a reload under the same setting stays on the server in use, keeping its data", async ($, on) => {
+  const { row, called } = await reloaded($, on, { server: "wardby-stage", setting: "wardby" });
+  expect(row).toBeDefined();
+  expect(called).toEqual(["wardby-stage"]);
 });

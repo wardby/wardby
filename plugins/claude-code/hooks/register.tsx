@@ -109,8 +109,10 @@ const LIMITED_NOTICE =
 // The longest a failing server waits between tries.
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 
-// The server the person chose in this session, and the wardby servers last found.
-const chosenServer = atom({ plugin: "wardby-runs", key: "server" } as const, null as string | null);
+// The server in use, and the setting it was resolved under: what the pane holds is that server's.
+const serverInUse = atom({ plugin: "wardby-runs", key: "server" } as const, null as string | null);
+const serverSetting = atom({ plugin: "wardby-runs", key: "serverSetting" } as const, null as string | null);
+// The wardby servers last found.
 const servers = atom({ plugin: "wardby-runs", key: "servers" } as const, [] as string[], { shape: "servers-1" });
 
 // Change a tag when that value's fields change: it declines what an earlier
@@ -2147,6 +2149,8 @@ export const register: Register = (on, options) => {
   // While a run is active the pane refreshes every pollSeconds; with nothing active, every idleSeconds.
   const activeMs = Math.max(5, Number(options.pollSeconds ?? 10)) * 1000;
   const idleMs = Math.max(activeMs / 1000, Number(options.idleSeconds ?? 60)) * 1000;
+  // The last start or switch: each waits for the one before.
+  let switching: Promise<unknown> = Promise.resolve();
   // Each search's number: a search that a later keystroke replaced never writes its reply.
   let searchSeq = 0;
   // Polls only while the pane is open, so a closed pane never keeps a server
@@ -2173,10 +2177,63 @@ export const register: Register = (on, options) => {
       }
     }
 
-    // session.start can run again: the server in use stays, with a call bound to this start.
-    const startServer = (await read($, chosenServer)) ?? (await savedServer()) ?? configured;
-    if (connection.server === startServer) connection.call = connect(startServer).call;
-    else connection = connect(startServer);
+    /**
+     * Makes `to` the server in use: late replies of the old one are dropped, and all it sent is cleared. No
+     * poll runs until then, as its rows would be cleared too.
+     */
+    async function moveTo(to: string): Promise<Connection> {
+      connection.isCurrent = false;
+      const conn = connect(to);
+      conn.nextAt = Infinity;
+      connection = conn;
+      searchSeq += 1;
+      await update($, selected, () => null);
+      await update($, runs, () => []);
+      await update($, detail, () => null);
+      await update($, runSteps, () => null);
+      await update($, openStep, () => null);
+      await update($, poll, (): Poll => ({ at: 0, error: null }));
+      await update($, older, () => IDLE_OLDER);
+      await update($, resume, () => null);
+      await update($, expanded, () => null);
+      await update($, groupOpen, () => ({}));
+      await update($, picked, () => ({}));
+      await update($, agentOpen, () => null);
+      await update($, links, (): LinksState => ({ at: 0, data: null, error: null, notice: null }));
+      await update($, flowOpen, () => ({}));
+      await update($, agentInfo, () => null);
+      await update($, promptOpen, () => null);
+      await update($, flowCursor, () => null);
+      await update($, serverInUse, () => to);
+      await update($, serverSetting, () => configured);
+      $.ui.status(undefined);
+      conn.nextAt = 0;
+      return conn;
+    }
+
+    /**
+     * The server this start uses: the one in use, unless the setting changed since (then the folder's saved
+     * choice, else the setting). A later start, or a reload, never moves the pane otherwise.
+     */
+    async function resolveServer(): Promise<void> {
+      const inUse = await read($, serverInUse);
+      const isKept = inUse !== null && (await read($, serverSetting)) === configured;
+      const to = isKept ? inUse : ((await savedServer()) ?? configured);
+      if (inUse !== to) {
+        await moveTo(to);
+      } else if (connection.server === to) {
+        // The same module: its connection stays, with a call bound to this start.
+        connection.call = connect(to).call;
+      } else {
+        connection.isCurrent = false;
+        connection = connect(to);
+      }
+      if (!isKept) await update($, serverSetting, () => configured);
+    }
+    // One switch at a time, so one's clearing never removes what the next one loaded.
+    const resolving = switching.then(resolveServer);
+    switching = resolving.catch(() => {});
+    await resolving;
 
     async function findServers(): Promise<string[]> {
       let names: string[] = [];
@@ -2201,30 +2258,7 @@ export const register: Register = (on, options) => {
       if (connection.importing > 0) {
         return { ok: false, text: "Finish or wait for Continue locally before switching servers." };
       }
-      connection.isCurrent = false;
-      const conn = connect(to);
-      // No poll until the old server's data is cleared: it would be cleared with it.
-      conn.nextAt = Infinity;
-      connection = conn;
-      searchSeq += 1;
-      await update($, selected, () => null);
-      await update($, runs, () => []);
-      await update($, detail, () => null);
-      await update($, runSteps, () => null);
-      await update($, openStep, () => null);
-      await update($, poll, (): Poll => ({ at: 0, error: null }));
-      await update($, older, () => IDLE_OLDER);
-      await update($, resume, () => null);
-      await update($, expanded, () => null);
-      await update($, groupOpen, () => ({}));
-      await update($, picked, () => ({}));
-      await update($, agentOpen, () => null);
-      await update($, links, (): LinksState => ({ at: 0, data: null, error: null, notice: null }));
-      await update($, flowOpen, () => ({}));
-      await update($, agentInfo, () => null);
-      await update($, promptOpen, () => null);
-      await update($, flowCursor, () => null);
-      await update($, chosenServer, () => to);
+      await moveTo(to);
       // Only for the next session here; the switch stands without it.
       try {
         const key = await savedKey();
@@ -2232,8 +2266,6 @@ export const register: Register = (on, options) => {
       } catch {
         // No store: the choice lasts for this session.
       }
-      $.ui.status(undefined);
-      conn.nextAt = 0;
       // A closed pane calls no server.
       if (timer) {
         void refresh();
@@ -2242,9 +2274,6 @@ export const register: Register = (on, options) => {
       }
       return { ok: true, text: `The wardby runs pane now uses ${to}.` };
     }
-    // One switch at a time, so one's clearing never removes what the next one loaded.
-    let switching: Promise<unknown> = Promise.resolve();
-
     async function refresh(): Promise<void> {
       const conn = connection;
       if (conn.isPolling) return;
@@ -3222,6 +3251,11 @@ export const register: Register = (on, options) => {
     await $.ui.open({ id: PANE, title: "wardby runs", focus: true, closeOnEscape: true, columns: 56 });
     pane.start();
     void pane.findServers();
+    // A filter kept while the pane was closed: its older runs may be another server's, or not read yet.
+    const kept = (await read($, filter)).text;
+    if ((await read($, tab)) === "runs" && (await read($, older)).text !== kept.trim()) {
+      void pane.searchOlder(kept, false);
+    }
 
     return { text: "wardby runs pane opened. Escape, x or /wardby-runs close closes it." };
   });
@@ -3333,7 +3367,7 @@ export const register: Register = (on, options) => {
     // Which server the pane is on, once there is more than one: a button each on the desktop, s for the next
     // in the terminal.
     const known = await read($, servers);
-    const current = connection.server;
+    const current = (await read($, serverInUse)) ?? connection.server;
     const toServer = (name: string) =>
       void pane.switchServer(name).then((result) => {
         if (!result.ok) $.ui.toast(result.text);
