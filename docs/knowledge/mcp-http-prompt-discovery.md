@@ -7,9 +7,9 @@ status: stable
 generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-10-15T11:18:44.473Z }
 sources:
   - id: context
-    url: https://github.com/wardby/wardby/blob/0cd83fece6e5dafbb229aee4c293953e354cb42d/src/mcp/server.ts#L211-L235
+    url: https://github.com/wardby/wardby/blob/8ce5715224621a02fd91ce674426db0df067dca7/src/mcp/server.ts#L246-L273
   - id: prompts
-    url: https://github.com/wardby/wardby/blob/0cd83fece6e5dafbb229aee4c293953e354cb42d/src/mcp/server.ts#L300-L332
+    url: https://github.com/wardby/wardby/blob/8ce5715224621a02fd91ce674426db0df067dca7/src/mcp/server.ts#L340-L372
 wardby:
   schema: 1
   roles: [builder, reviewer]
@@ -18,16 +18,16 @@ wardby:
     - id: context
       repo: github:wardby/wardby
       path: src/mcp/server.ts
-      lines: [211, 235]
+      lines: [246, 273]
       symbol: resolveCtx
-      sha: 0cd83fece6e5dafbb229aee4c293953e354cb42d
-      spanHash: sha256:e44772fb56c6bd94fe80f9a217ad26e1a5a580cd380f363db476fa206d4ba288
+      sha: 8ce5715224621a02fd91ce674426db0df067dca7
+      spanHash: sha256:7fbdcef3d7e6398c1a2176326b4637d28667db62cce19d14b503b57c6f4ad5d4
     - id: prompts
       repo: github:wardby/wardby
       path: src/mcp/server.ts
-      lines: [300, 332]
+      lines: [340, 372]
       symbol: factory
-      sha: 0cd83fece6e5dafbb229aee4c293953e354cb42d
+      sha: 8ce5715224621a02fd91ce674426db0df067dca7
       spanHash: sha256:e2b7273522836d35f55b7bf068062a488b1eae0cd47520d35a67f89acd0f731f
   confidence: high
 ---
@@ -36,6 +36,6 @@ HTTP identity is resolved from each dispatched call, after the server factory bu
 
 **What to do:** do not treat a missing HTTP prompt as proof that the caller lacks agent access, or widen the factory’s query to all agents. Caller-specific discovery needs request identity before prompt registration.
 
-[^context]: src/mcp/server.ts, lines 211-235.
+[^context]: src/mcp/server.ts, lines 246-273.
 
-[^prompts]: src/mcp/server.ts, lines 300-332.
+[^prompts]: src/mcp/server.ts, lines 340-372.
