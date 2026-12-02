@@ -16,6 +16,7 @@ import { BOARD_ROOT, boardMaps, htmlOf } from "../core/documents/boards/live/mod
 import { buildBoard } from "./live/design.test-support.js";
 import { loadVersionFiles } from "../core/documents/files.js";
 import { publishVersion } from "../core/documents/service.js";
+import { reopenDocument, reviewDocument, submitForReview } from "../core/documents/review.js";
 import { attachSecret, createSecret } from "../core/secrets.js";
 import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
 
@@ -99,7 +100,7 @@ const layersInert = (p: Page): Promise<boolean[]> =>
 
 /**
  * In-page: once the first fidelity pass starts (the board list turns busy), the canvas's getComputedStyle throws
- * once, so the pass fails part-way ("pass-broke").
+ * once, so the pass fails part-way (window.__passBroke).
  */
 const THROW_IN_PASS = `addEventListener("DOMContentLoaded", () => {
   const watch = new MutationObserver(() => {
@@ -110,6 +111,7 @@ const THROW_IN_PASS = `addEventListener("DOMContentLoaded", () => {
     const real = win.getComputedStyle;
     win.getComputedStyle = function () {
       win.getComputedStyle = real;
+      window.__passBroke = true;
       throw new Error("pass-broke");
     };
   });
@@ -134,12 +136,40 @@ async function headingPoint(p: Page): Promise<{ x: number; y: number }> {
   return at;
 }
 
-/** Holds the page's document refetches (GET /d/api/<id>) back by `ms`: a live board's build waits on one. */
-async function slowRefetch(p: Page, documentId: string, ms: number): Promise<void> {
-  await p.route(new RegExp(`/d/api/${documentId}$`), (route) => {
-    if (route.request().method() !== "GET") return route.continue();
-    setTimeout(() => void route.continue(), ms);
+/**
+ * Holds back the server's board roles ("build this board" or "read it") on the page's live socket until the returned
+ * function is called: a board this page opens stays locked (shown, taking no edits) until then.
+ */
+async function holdBoardRoles(p: Page): Promise<() => void> {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await p.routeWebSocket(/\/d\/live\//, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((m) => {
+      if ((typeof m === "string" ? m : m.toString("latin1")).includes('"role"')) void gate.then(() => ws.send(m));
+      else ws.send(m);
+    });
   });
+  return () => release();
+}
+
+/** Whether the page holds a double-click for when the board takes edits. */
+const heldDouble = (p: Page) => p.locator("#app[data-held-double]").count();
+/** The computed pointer over the canvas heading. */
+const headingCursor = (p: Page) =>
+  p
+    .frameLocator(CANVAS)
+    .locator("h1")
+    .first()
+    .evaluate((el: { ownerDocument: { defaultView: unknown } }) => {
+      const win = el.ownerDocument.defaultView as { getComputedStyle(e: unknown): { cursor: string } };
+      return win.getComputedStyle(el).cursor;
+    });
+/** Nothing in the canvas is being edited, after the board took edits and a moment passed. */
+async function nothingEditing(p: Page): Promise<void> {
+  await expect.poll(() => p.locator(".canvas-wrap.busy").count(), { timeout: 15_000 }).toBe(0);
+  await p.waitForTimeout(500);
+  expect(await p.frameLocator(CANVAS).locator("[contenteditable='true']").count()).toBe(0);
 }
 
 describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath()))(
@@ -318,52 +348,147 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect([...a.errors, ...b.errors]).toEqual([]);
     }, 120_000);
 
-    it("a double-click made before the board takes edits is replayed on its element once it does, under a busy pointer", async () => {
-      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
-      // This page builds Home: the board stays locked until its build starts, which waits on a held refetch.
-      const a = await openEarly(cookie, documentId, (p) => slowRefetch(p, documentId, 2500));
+    /** Opens the design with the board roles held; returns once the board shows, locked, with a double-click held. */
+    async function heldDoubleOnHome(cookie: BrowserCookie, documentId: string) {
+      let release: () => void = () => undefined;
+      const a = await openEarly(cookie, documentId, async (p) => {
+        release = await holdBoardRoles(p);
+      });
       await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 20_000 }).toBe(0);
-      const h1 = a.frameLocator(CANVAS).locator("h1").first();
-      // The board shows but takes no edits: the pointer is busy over it, nothing else changes.
       await expect.poll(() => a.locator(".canvas-wrap.busy").count()).toBe(1);
-      expect(
-        await h1.evaluate((el: { ownerDocument: { defaultView: unknown } }) => {
-          const win = el.ownerDocument.defaultView as { getComputedStyle(e: unknown): { cursor: string } };
-          return win.getComputedStyle(el).cursor;
-        }),
-      ).toBe("progress");
       const at = await headingPoint(a);
       await a.mouse.dblclick(at.x, at.y);
+      expect(await heldDouble(a)).toBe(1);
+      return { a, release };
+    }
+    /** A newer version of the design from an agent, with Home's file changed by `edit`. */
+    async function agentEditsHome(documentId: string, edit: (home: string) => string): Promise<void> {
+      const latest = await server.db.documentVersion.findFirstOrThrow({
+        where: { documentId },
+        orderBy: { number: "desc" },
+      });
+      const next = { ...(await loadVersionFiles(server.db, latest.id)) };
+      next["boards/home.html"] = edit(next["boards/home.html"]);
+      await publishVersion(server.db, TEST_CIPHER, {
+        documentId,
+        files: next,
+        via: "agent",
+        expectedNumber: latest.number,
+      });
+    }
+
+    it("a double-click made before the board takes edits is replayed on its element once it does, under a busy pointer, and the edit goes live", async () => {
+      const { documentId, cookie, secondCookie } = await server.design({
+        title: "Coffee",
+        files: files(),
+        access: "write",
+      });
+      const { a, release } = await heldDoubleOnHome(cookie, documentId);
+      const h1 = a.frameLocator(CANVAS).locator("h1").first();
+      // The board shows but takes no edits: the pointer is busy over it, and the double-click opened nothing yet.
+      expect(await headingCursor(a)).toBe("progress");
       expect(await h1.getAttribute("contenteditable")).not.toBe("true");
+      release();
       // Once the board takes edits, editing starts on that heading by itself, and typing lands there.
       await expect.poll(() => a.locator(".canvas-wrap.busy").count(), { timeout: 15_000 }).toBe(0);
       await expect.poll(() => h1.getAttribute("contenteditable"), { timeout: 5000 }).toBe("true");
-      expect(
-        await h1.evaluate((el: { ownerDocument: { defaultView: unknown } }) => {
-          const win = el.ownerDocument.defaultView as { getComputedStyle(e: unknown): { cursor: string } };
-          return win.getComputedStyle(el).cursor;
-        }),
-      ).not.toBe("progress");
+      expect(await heldDouble(a)).toBe(0);
+      expect(await headingCursor(a)).not.toBe("progress");
       await a.keyboard.press("End");
       await a.keyboard.type(" HELD-DBL");
       await expect.poll(() => h1Text(a), { timeout: 5000 }).toContain("HELD-DBL");
+      await a.locator(".topbar .crumbs").click();
+      // The edit reached the live copy: another person opening the design sees it.
+      const b = await open(secondCookie, documentId);
+      await expect.poll(() => h1Text(b), { timeout: 10_000 }).toContain("HELD-DBL");
+      expect([...a.errors, ...b.errors]).toEqual([]);
+    }, 120_000);
+
+    it("a held double-click survives the board's own reload to the newest version before it takes edits", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      const { a, release } = await heldDoubleOnHome(cookie, documentId);
+      // An agent's newer version: the page reloads Home from it (same board, same elements) while still locked.
+      await agentEditsHome(documentId, (home) => home.replace("</h1>", " today</h1>"));
+      await expect.poll(() => h1Text(a), { timeout: 10_000 }).toContain("today");
+      expect(await heldDouble(a)).toBe(1);
+      release();
+      const h1 = a.frameLocator(CANVAS).locator("h1").first();
+      await expect.poll(() => h1.getAttribute("contenteditable"), { timeout: 15_000 }).toBe("true");
+      await a.keyboard.press("End");
+      await a.keyboard.type(" AFTER-RELOAD");
+      await expect.poll(() => h1Text(a), { timeout: 5000 }).toContain("AFTER-RELOAD");
       expect(a.errors).toEqual([]);
     }, 120_000);
 
-    it("a held double-click is dropped when the person switches board before the board takes edits", async () => {
+    it("a held double-click is dropped on a board switch, even when the person comes back to its board", async () => {
       const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
-      const a = await openEarly(cookie, documentId, (p) => slowRefetch(p, documentId, 2500));
-      await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 20_000 }).toBe(0);
-      await expect.poll(() => a.locator(".canvas-wrap.busy").count()).toBe(1);
-      const at = await headingPoint(a);
-      await a.mouse.dblclick(at.x, at.y);
-      // Another board, before Home took edits.
+      const { a, release } = await heldDoubleOnHome(cookie, documentId);
       await a.locator(".boards .pick", { hasText: "Menu" }).first().click();
-      await expect.poll(() => a.locator(".boards li.on .name").textContent()).toBe("Menu");
-      await expect.poll(() => a.locator(".canvas-wrap.busy").count(), { timeout: 15_000 }).toBe(0);
-      // Nothing starts editing by itself on the board now shown.
-      await a.waitForTimeout(500);
-      expect(await a.frameLocator(CANVAS).locator("[contenteditable='true']").count()).toBe(0);
+      await expect.poll(() => heldDouble(a)).toBe(0);
+      // Back on Home (where the #692 check alone would let it through): it stays dropped.
+      await a.locator(".boards .pick", { hasText: "Home" }).first().click();
+      await expect.poll(() => a.locator(".boards li.on .name").textContent()).toBe("Home");
+      release();
+      await nothingEditing(a);
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("a held double-click is dropped when History opens", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      const { a, release } = await heldDoubleOnHome(cookie, documentId);
+      await a.locator(".tray-tabs button", { hasText: "History" }).click();
+      await expect.poll(() => heldDouble(a)).toBe(0);
+      release();
+      await nothingEditing(a);
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("a held double-click is dropped when its element is gone from the board", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      const { a, release } = await heldDoubleOnHome(cookie, documentId);
+      // The newest version has a sub-heading where the heading was: the reload keeps the board, not the element.
+      await agentEditsHome(documentId, (home) => home.replace("<h1", "<h2").replace("</h1>", "</h2>"));
+      await expect.poll(() => heldDouble(a), { timeout: 10_000 }).toBe(0);
+      release();
+      await nothingEditing(a);
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("a held double-click expires after about two seconds", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      const { a, release } = await heldDoubleOnHome(cookie, documentId);
+      await a.waitForTimeout(1000);
+      expect(await heldDouble(a)).toBe(1);
+      await expect.poll(() => heldDouble(a), { timeout: 3000 }).toBe(0);
+      release();
+      await nothingEditing(a);
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("a held double-click is dropped when the design locks", async () => {
+      const d = await server.design({ title: "Coffee", files: files(), access: "write" });
+      const { a, release } = await heldDoubleOnHome(d.cookie, d.documentId);
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: { kind: "principal", principalId: d.principalIds.owner },
+        reviewers: [d.principalIds.second],
+      });
+      await reviewDocument(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: { kind: "principal", principalId: d.principalIds.second },
+        verdict: "approve",
+        versionNumber: 1,
+      });
+      // Dropped by the lock (well before it would expire).
+      await expect.poll(() => heldDouble(a), { timeout: 1500 }).toBe(0);
+      await expect.poll(() => a.locator(".lock-banner").isVisible()).toBe(true);
+      // Reopened: the design takes edits again, and the old double-click does not come back.
+      await reopenDocument(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: { kind: "principal", principalId: d.principalIds.owner },
+      });
+      release();
+      await nothingEditing(a);
       expect(a.errors).toEqual([]);
     }, 120_000);
 
@@ -392,8 +517,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await p.routeWebSocket(/\/d\/live\//, (ws) => void ws.close());
         await p.addInitScript(THROW_IN_PASS);
       });
-      await expect.poll(() => a.errors.some((e) => e.includes("pass-broke")), { timeout: 20_000 }).toBe(true);
+      await expect.poll(() => a.evaluate("window.__passBroke === true"), { timeout: 20_000 }).toBe(true);
       await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 10_000 }).toBe(0);
+      // The failed pass is caught: the first steps still end, with no unhandled error.
+      await expect.poll(() => a.locator("[data-fidelity-done]").count(), { timeout: 10_000 }).toBe(1);
       expect(await layersInert(a)).toEqual([false, false, false]);
       expect(await a.locator(".boards").getAttribute("aria-busy")).toBe("false");
       const h1 = a.frameLocator(CANVAS).locator("h1").first();
@@ -401,6 +528,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await a.keyboard.press("End");
       await a.keyboard.type(" AFTER-THROW");
       await expect.poll(() => h1Text(a), { timeout: 5000 }).toContain("AFTER-THROW");
+      expect(a.errors).toEqual([]);
     }, 120_000);
 
     it("when the live join fails, the preview gives way to the editor that saves versions", async () => {

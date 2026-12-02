@@ -74,6 +74,8 @@ const SAVE_DELAY_MS = 1500;
 /** After a writer's own save, the new version's fidelity check waits for this long with no edits. */
 const FIDELITY_IDLE_MS = 3000;
 const DEVICE_IDS: DeviceId[] = ["Desktop", "Tablet", "Phone"];
+/** How long a double-click made before the board takes edits is kept for it (designs.ts holdDouble). */
+const HELD_DOUBLE_MS = 2000;
 
 declare global {
   interface Window {
@@ -933,7 +935,7 @@ async function mount(
       // Nothing stays selected, and the Style and Settings panes cannot edit it (Comments and History stay live).
       if (viewing) boards.editor.select();
       // An older version over the board: a held double-click is dropped.
-      if (viewing) pendingDouble = null;
+      if (viewing) holdDouble(null);
       syncCanvasInput();
       leftSide.inert = viewing;
       panes.style.inert = viewing;
@@ -964,7 +966,25 @@ async function mount(
   /** A writer's canvas that will take edits but does not yet: the pointer shows it is busy. */
   const waitingForEdits = () => canEdit && !lockedNow && !designHistory.isViewing && !takesEdits();
   /** The latest double-click made while waiting: its board, and the element as a path of child indexes. */
-  let pendingDouble: { board: string; path: number[]; tag: string } | null = null;
+  type HeldDouble = { board: string; path: number[]; tag: string };
+  let pendingDouble: HeldDouble | null = null;
+  let heldExpiry: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Holds a double-click (or drops the one held, with null). It stands for "make this double-click work", so it
+   * expires after HELD_DOUBLE_MS. `data-held-double` on the page root says one is held (for page tests).
+   */
+  const holdDouble = (next: HeldDouble | null) => {
+    pendingDouble = next;
+    clearTimeout(heldExpiry);
+    if (next) heldExpiry = setTimeout(() => holdDouble(null), HELD_DOUBLE_MS);
+    root.toggleAttribute("data-held-double", next !== null);
+  };
+  /** The element a held double-click was made on, in the canvas now: null when it is gone or is another kind. */
+  const heldElement = (held: HeldDouble): Element | null => {
+    let el: Element | null = boards.root();
+    for (const i of held.path) el = el?.children[i] ?? null;
+    return el && el.tagName === held.tag ? el : null;
+  };
   const watched = new WeakSet<Document>();
   /** Holds early double-clicks in the canvas document, and gives it the busy cursor rule (once per document). */
   const watchCanvas = () => {
@@ -993,7 +1013,7 @@ async function mount(
         // GrapesJS would ignore it: it is kept for when the board takes edits (the latest one wins).
         e.stopPropagation();
         e.preventDefault();
-        pendingDouble = el === root && path.length ? { board: boards.currentBoard(), path, tag } : null;
+        holdDouble(el === root && path.length ? { board: boards.currentBoard(), path, tag } : null);
       },
       true,
     );
@@ -1006,22 +1026,28 @@ async function mount(
     boards.canvasDocument()?.documentElement.toggleAttribute("data-wardby-busy", busy);
     if (!pendingDouble || !takesEdits()) return;
     const held = pendingDouble;
-    pendingDouble = null;
+    holdDouble(null);
     // Only into the board the list marks as current (#692), and only the element it was made on.
     if (held.board !== (previewBoard ?? boards.currentBoard())) return;
-    let el: Element | null = boards.root();
-    for (const i of held.path) el = el?.children[i] ?? null;
+    const el = heldElement(held);
     const win = boards.canvasWindow();
-    if (!el || !win || el.tagName !== held.tag) return;
+    if (!el || !win) return;
     // The canvas's own MouseEvent (its realm), so GrapesJS takes it as a double-click made there.
     const CanvasMouseEvent = (win as Window & { MouseEvent: typeof MouseEvent }).MouseEvent;
     el.dispatchEvent(new CanvasMouseEvent("dblclick", { bubbles: true, cancelable: true, view: win, detail: 2 }));
   };
-  // A board switch drops a held double-click (it was made on the board leaving); the new board's state shows.
-  boards.beforeBoard(() => (pendingDouble = null));
-  boards.onBoard(() => syncReady());
+  boards.onBoard((id) => {
+    // Another board drops a held double-click (it was made on the board left). The same board loaded again (a live
+    // build first takes the newest version's file) keeps it while its element is still there.
+    if (pendingDouble && (id !== pendingDouble.board || !heldElement(pendingDouble))) holdDouble(null);
+    syncReady();
+  });
   session?.onReady(() => syncReady());
-  openHistory = () => void designHistory.open();
+  // Opening History drops a held double-click.
+  openHistory = () => {
+    holdDouble(null);
+    void designHistory.open();
+  };
   // Arriving on History from another document of the plan (?tab=history), or History picked while the editor was on
   // its way: load it, as a click on the tab does.
   if (!panes.history.hidden) openHistory();
@@ -1425,6 +1451,8 @@ async function mount(
       loadLatest: () => refresh(),
       onLock: (on, state) => {
         lockedNow = on;
+        // A lock drops a held double-click: it never opens later, when the design is reopened.
+        if (on) holdDouble(null);
         const reworded = state !== lockState;
         lockState = state;
         if (on === shownLock) {
@@ -1565,12 +1593,14 @@ async function mount(
         session.boardShown(boards.currentBoard());
         settled();
       } else await runFidelity(baseNumber, undefined, settled);
+    } catch {
+      // A pass that failed part-way reports nothing (its boards are measured again on the next version).
     } finally {
       // Also when the pass threw: the editor is never left under the preview.
       void releasePreview();
+      // Marks the first fidelity pass done (it switches boards), for page tests and later steps.
+      root.dataset.fidelityDone = "";
     }
-    // Marks the first fidelity pass done (it switches boards), for page tests and later steps.
-    root.dataset.fidelityDone = "";
   });
 }
 
