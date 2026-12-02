@@ -67,10 +67,14 @@ export function markdownOutline(markdown: string): OutlineEntry[] {
     const heading = (m[2] ?? "").replace(/(^|[ \t]+)#+$/, "").trim();
     found.push({ level: m[1].length, heading, line: i + 1 });
   });
-  return found.map((h, i) => {
-    const next = found.slice(i + 1).find((n) => n.level <= h.level);
-    return { ...h, endLine: next ? next.line - 1 : lines.length };
+  // One pass: a heading closes every open section at its level or deeper (linear in the heading count).
+  const out: OutlineEntry[] = found.map((h) => ({ ...h, endLine: lines.length }));
+  const open: number[] = [];
+  out.forEach((h, i) => {
+    while (open.length > 0 && out[open[open.length - 1]].level >= h.level) out[open.pop()!].endLine = h.line - 1;
+    open.push(i);
   });
+  return out;
 }
 
 /**

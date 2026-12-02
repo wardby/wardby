@@ -46,6 +46,31 @@ describe("markdownOutline", () => {
     expect(markdownOutline("a\n# Last")).toEqual([{ level: 1, heading: "Last", line: 2, endLine: 2 }]);
     expect(markdownOutline("####### seven\n#\tTab")).toEqual([{ level: 1, heading: "Tab", line: 2, endLine: 2 }]);
   });
+
+  it("ends each section where the rescanning rule would, on random heading levels", () => {
+    let seed = 7;
+    const rand = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+    for (let n = 0; n < 200; n++) {
+      const lines = Array.from({ length: 1 + Math.floor(rand() * 40) }, (_, i) =>
+        rand() < 0.5 ? `${"#".repeat(1 + Math.floor(rand() * 6))} h${i}` : `text ${i}`,
+      );
+      const out = markdownOutline(lines.join("\n"));
+      out.forEach((h, i) => {
+        const next = out.slice(i + 1).find((x) => x.level <= h.level);
+        expect(h.endLine).toBe(next ? next.line - 1 : lines.length);
+      });
+    }
+  });
+
+  it("stays linear in the heading count: a 1 MiB document of bare # lines", () => {
+    const md = "#\n".repeat(512 * 1024);
+    const start = performance.now();
+    const out = markdownOutline(md);
+    expect(performance.now() - start).toBeLessThan(5_000);
+    expect(out).toHaveLength(512 * 1024);
+    expect(out[0]).toEqual({ level: 1, heading: "", line: 1, endLine: 1 });
+    expect(out.at(-1)).toEqual({ level: 1, heading: "", line: 512 * 1024, endLine: 512 * 1024 });
+  });
 });
 
 describe("findSection", () => {
