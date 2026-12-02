@@ -129,17 +129,90 @@ async function main(): Promise<void> {
   });
 }
 
+/** The board strip and its "+N more" menu (mount builds them). */
+interface MoreBoards {
+  list: HTMLElement;
+  item: HTMLElement;
+  button: HTMLButtonElement;
+  filter: HTMLInputElement;
+  menuList: HTMLElement;
+  menu: HTMLElement;
+}
+
 /**
- * While the live join is in flight: the first board as stored, read-only, over the canvas, and the board tabs (the
- * first one current). The board goes only into a frame with an empty sandbox (no script, no same-origin, no
- * navigation) through srcdoc, as in Overview; names are set as text. Null when there is nothing to show (no board,
- * or a manifest that can't be read: the editor then says so).
+ * Two lines of tabs at most: boards that would start a third line are hidden from the strip (the current one
+ * never is) and listed under "+N more", in their order, with a filter. `pick` opens a board from that list (null:
+ * its entries are disabled).
+ */
+function fitBoardTabs(
+  more: MoreBoards,
+  boards: readonly { id: string; name: string }[],
+  pick: ((id: string) => void) | null,
+): void {
+  const tabs = Array.from(more.list.querySelectorAll<HTMLLIElement>(":scope > li[data-board]"));
+  for (const t of tabs) t.hidden = false;
+  more.item.hidden = true;
+  const rows = () =>
+    new Set(
+      Array.from(more.list.children)
+        .filter((c): c is HTMLElement => c instanceof HTMLElement && !c.hidden)
+        .map((c) => c.offsetTop),
+    ).size;
+  const hiddenTabs: HTMLLIElement[] = [];
+  if (rows() > 2) {
+    more.item.hidden = false;
+    for (let k = tabs.length - 1; k >= 0 && rows() > 2; k--) {
+      if (tabs[k].classList.contains("on")) continue;
+      tabs[k].hidden = true;
+      hiddenTabs.unshift(tabs[k]);
+    }
+  }
+  more.button.textContent = `+${hiddenTabs.length} more ▾`;
+  const list = boards.filter((b) => hiddenTabs.some((t) => t.dataset.board === b.id));
+  const renderMore = () => {
+    clear(more.menuList);
+    const q = more.filter.value.trim().toLowerCase();
+    for (const b of list.filter((x) => !q || x.name.toLowerCase().includes(q))) {
+      more.menuList.append(
+        h(
+          "li",
+          {},
+          h(
+            "button",
+            {
+              type: "button",
+              role: "menuitem",
+              disabled: !pick,
+              onClick: () => {
+                more.menu.hidden = true;
+                pick?.(b.id);
+              },
+            },
+            b.name,
+          ),
+        ),
+      );
+    }
+  };
+  more.filter.oninput = renderMore;
+  renderMore();
+}
+
+/**
+ * While the live join is in flight: the first board as stored, read-only, over the canvas (appended to `host`),
+ * and the board tabs fitted as the editor fits them (the first one current). Nothing in it can be used: it is inert,
+ * and the board's frame has a sandbox with no scripts, forms, popups or navigation. The board is written into the
+ * frame's own empty document at once (not through srcdoc, which loads later), so the first paint already shows it:
+ * parsed inert by DOMParser, with scripts, frames, plugins and on* attributes removed first (stored boards are
+ * sanitised already; the page CSP applies too). Names are set as text. Null when there is nothing to show (no
+ * board, or a manifest that can't be read: the editor then says so).
  */
 function boardPreview(
   files: Record<string, string>,
-  boardsList: HTMLElement,
+  more: MoreBoards,
   addBoardItem: HTMLElement,
-): HTMLElement | null {
+  host: HTMLElement,
+): { el: HTMLElement; board: string } | null {
   let manifest: Manifest;
   try {
     manifest = readManifest(files["manifest.json"]);
@@ -149,24 +222,35 @@ function boardPreview(
   const first = manifest.boards[0];
   const text = first ? files[first.file] : undefined;
   if (!first || typeof text !== "string") return null;
-  clear(boardsList);
+  clear(more.list);
   for (const b of manifest.boards) {
     const tab = h(
       "li",
-      { class: b.id === first.id ? "on" : "" },
+      { class: b.id === first.id ? "on" : "", data: { board: b.id } },
       h("button", { type: "button", class: "pick", tabIndex: -1 }, h("span", { class: "name" }, b.name)),
     );
     tab.inert = true;
-    boardsList.append(tab);
+    more.list.append(tab);
   }
-  boardsList.append(addBoardItem);
+  more.list.append(more.item, addBoardItem);
+  fitBoardTabs(more, manifest.boards, null);
   const frame = h("iframe", { class: "preview-frame", title: `${first.name} (preview)` });
-  frame.setAttribute("sandbox", "");
+  // Same origin only so this page can write the board in; no allow-scripts, so nothing in it can run.
+  frame.setAttribute("sandbox", "allow-same-origin");
   frame.setAttribute("tabindex", "-1");
-  frame.srcdoc = text;
-  const preview = h("div", { class: "canvas-preview", aria: { busy: "true" } }, frame);
-  preview.inert = true;
-  return preview;
+  const el = h("div", { class: "canvas-preview", aria: { busy: "true" } }, frame);
+  el.inert = true;
+  host.append(el);
+  const doc = frame.contentDocument;
+  if (doc) {
+    const board = new DOMParser().parseFromString(text, "text/html");
+    for (const x of Array.from(board.querySelectorAll("script, iframe, frame, object, embed, base, meta, link")))
+      x.remove();
+    for (const x of Array.from(board.querySelectorAll("*")))
+      for (const a of Array.from(x.attributes)) if (/^on/i.test(a.name)) x.removeAttribute(a.name);
+    doc.replaceChild(doc.importNode(board.documentElement, true), doc.documentElement);
+  }
+  return { el, board: first.id };
 }
 
 /** Resolves once `win` has painted the frame after this one (at once without a window). */
@@ -328,6 +412,14 @@ async function mount(
     moreBoardsList,
   );
   const moreBoardsItem = h("li", { class: "more-boards", hidden: true }, moreBoardsBtn, moreBoardsMenu);
+  const moreBoards: MoreBoards = {
+    list: boardsList,
+    item: moreBoardsItem,
+    button: moreBoardsBtn,
+    filter: moreBoardsFilter,
+    menuList: moreBoardsList,
+    menu: moreBoardsMenu,
+  };
   const addBoardItem = h("li", { class: "add-board-item", hidden: !canEdit }, addBoardBtn);
   const layersPanel = h("div", { class: "gjs-host layers" });
   const stylesPanel = h("div", { class: "gjs-host styles" });
@@ -542,10 +634,13 @@ async function mount(
   /** What acts on the boards editor: disabled until it is there. */
   const needEditor = [...deviceButtons, undoBtn, redoBtn, overviewBtn, playBtn, exportBtn, commentBtn, addBoardBtn];
   let preview: HTMLElement | null = null;
+  /** The board the preview shows, while it shows. */
+  let previewBoard: string | null = null;
   if (joining) {
     for (const b of needEditor) b.disabled = true;
-    preview = boardPreview(files, boardsList, addBoardItem);
-    if (preview) canvasWrap.append(preview);
+    const shown = boardPreview(files, moreBoards, addBoardItem, canvasWrap);
+    preview = shown?.el ?? null;
+    previewBoard = shown?.board ?? null;
   }
   const join = joining ? await joining : null;
   for (const b of needEditor) b.disabled = false;
@@ -665,7 +760,8 @@ async function mount(
     const list = boards.manifest().boards;
     if (openMenu !== null && !list.some((b) => b.id === openMenu)) openMenu = null;
     list.forEach((b, i) => {
-      const on = b.id === boards.currentBoard();
+      // While the preview shows, the list marks its board (the canvas under it may be on another).
+      const on = b.id === (previewBoard ?? boards.currentBoard());
       const pick = h(
         "button",
         { type: "button", class: "pick", disabled: measuring, aria: { current: String(on) } },
@@ -739,62 +835,20 @@ async function mount(
       boardsList.append(li);
     });
     boardsList.append(moreBoardsItem, addBoardItem);
-    fitBoardTabs();
+    fitTabs();
     surface?.refreshCounts();
   };
-  /**
-   * Two lines of tabs at most: boards that would start a third line are hidden from the strip (the current one
-   * never is) and listed under "+N more", in their order, with a filter.
-   */
-  const fitBoardTabs = () => {
-    const tabs = Array.from(boardsList.querySelectorAll<HTMLLIElement>(":scope > li[data-board]"));
-    for (const t of tabs) t.hidden = false;
-    moreBoardsItem.hidden = true;
-    const rows = () =>
-      new Set(
-        Array.from(boardsList.children)
-          .filter((c): c is HTMLElement => c instanceof HTMLElement && !c.hidden)
-          .map((c) => c.offsetTop),
-      ).size;
-    const hiddenTabs: HTMLLIElement[] = [];
-    if (rows() > 2) {
-      moreBoardsItem.hidden = false;
-      for (let k = tabs.length - 1; k >= 0 && rows() > 2; k--) {
-        if (tabs[k].classList.contains("on")) continue;
-        tabs[k].hidden = true;
-        hiddenTabs.unshift(tabs[k]);
-      }
-    }
-    moreBoardsBtn.textContent = `+${hiddenTabs.length} more ▾`;
-    const list = boards.manifest().boards.filter((b) => hiddenTabs.some((t) => t.dataset.board === b.id));
-    const renderMore = () => {
-      clear(moreBoardsList);
-      const q = moreBoardsFilter.value.trim().toLowerCase();
-      for (const b of list.filter((x) => !q || x.name.toLowerCase().includes(q))) {
-        moreBoardsList.append(
-          h(
-            "li",
-            {},
-            h(
-              "button",
-              {
-                type: "button",
-                role: "menuitem",
-                disabled: measuring,
-                onClick: () => {
-                  moreBoardsMenu.hidden = true;
-                  if (!measuring) boards.selectBoard(b.id);
-                },
-              },
-              b.name,
-            ),
-          ),
-        );
-      }
-    };
-    moreBoardsFilter.oninput = renderMore;
-    renderMore();
-  };
+  /** The strip's two-line fitting (fitBoardTabs); the "+N more" menu opens boards once no fidelity pass runs. */
+  const fitTabs = () =>
+    fitBoardTabs(
+      moreBoards,
+      boards.manifest().boards,
+      measuring
+        ? null
+        : (id) => {
+            if (!measuring) boards.selectBoard(id);
+          },
+    );
   moreBoardsBtn.addEventListener("click", () => {
     moreBoardsMenu.hidden = !moreBoardsMenu.hidden;
     if (!moreBoardsMenu.hidden) {
@@ -803,7 +857,7 @@ async function mount(
       moreBoardsFilter.focus();
     }
   });
-  window.addEventListener("resize", () => fitBoardTabs());
+  window.addEventListener("resize", () => fitTabs());
   document.addEventListener("mousedown", (e) => {
     if (!(e.target as Element).closest?.(".boards li")) closeMenus();
     if (!(e.target as Element).closest?.(".more-boards")) moreBoardsMenu.hidden = true;
@@ -1378,16 +1432,20 @@ async function mount(
 
   void boards.ready.then(async () => {
     renderBoards();
-    // The canvas has its board: the preview goes once that has been painted, so the swap shows no empty frame.
-    if (preview) {
-      const shown = preview;
-      void painted(boards.canvasWindow()).then(() => shown.remove());
-    }
     // Live: the fidelity pass switches through every board, which would rebuild each one's live connection; it runs
     // for designs saved the usual way.
     if (session) session.boardShown(boards.currentBoard());
     else await runFidelity(baseNumber);
     openBoardFromHash();
+    // The canvas now shows the board it stays on (the pass, which flips through every board, is over): the preview
+    // goes once that has been painted, so the swap shows no empty frame and no click reaches a board not shown.
+    if (preview) {
+      await painted(boards.canvasWindow());
+      preview.remove();
+      preview = null;
+      previewBoard = null;
+      renderBoards();
+    }
     // Marks the first fidelity pass done (it switches boards), for page tests and later steps.
     root.dataset.fidelityDone = "";
   });

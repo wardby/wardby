@@ -50,9 +50,12 @@ async function slowLive(page: Page, ms: number): Promise<void> {
  */
 const PREVIEW_WATCH = `addEventListener("DOMContentLoaded", () => {
   requestAnimationFrame(() => {
+    const board = document.querySelector(".canvas-preview iframe")?.contentDocument;
     window.__firstFrame = {
       title: document.querySelector(".topbar .title")?.textContent ?? null,
       preview: document.querySelectorAll(".canvas-preview iframe").length,
+      heading: board?.querySelector("h1")?.textContent ?? null,
+      styled: board ? board.querySelectorAll("style").length > 0 : false,
       tabs: [...document.querySelectorAll(".boards li .name")].map((n) => n.textContent),
       canvas: document.querySelectorAll("${CANVAS}").length,
     };
@@ -190,25 +193,46 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const a = await openEarly(cookie, documentId, (p) => slowLive(p, 2000));
       // The first frame already has the title, the board tabs and the first board (no editor yet: the join is held).
       await expect.poll(() => a.evaluate("window.__firstFrame ?? null")).not.toBeNull();
-      const first: { title: string; preview: number; tabs: string[]; canvas: number } =
-        await a.evaluate("window.__firstFrame");
-      expect(first).toEqual({ title: "Coffee", preview: 1, tabs: ["Home", "Menu", "About", "Visit"], canvas: 0 });
+      const first: {
+        title: string;
+        preview: number;
+        heading: string | null;
+        styled: boolean;
+        tabs: string[];
+        canvas: number;
+      } = await a.evaluate("window.__firstFrame");
+      // The Home board's own heading, with its styles, is in the preview on that first frame.
+      const homeHeading = new JSDOM(coffee("boards/home.html")).window.document.querySelector("h1")?.textContent;
+      expect(homeHeading).toMatch(/\S/);
+      expect(first).toEqual({
+        title: "Coffee",
+        preview: 1,
+        heading: homeHeading,
+        styled: true,
+        tabs: ["Home", "Menu", "About", "Visit"],
+        canvas: 0,
+      });
       // While the join waits: the board shows read-only, and nothing that needs the editor can be used.
-      const preview = a.frameLocator(".canvas-preview iframe");
-      await expect.poll(() => preview.locator("h1").first().textContent(), { timeout: 5000 }).toMatch(/\S/);
       expect(await a.locator(".canvas-preview").evaluate((el: { inert: boolean }) => el.inert)).toBe(true);
-      expect(await a.locator(".canvas-preview iframe").getAttribute("sandbox")).toBe("");
+      // No scripts can run in the preview's frame.
+      expect(await a.locator(".canvas-preview iframe").getAttribute("sandbox")).toBe("allow-same-origin");
       expect(await a.locator(CANVAS).count()).toBe(0);
       for (const action of ["overview", "play", "export", "comment"])
         expect(await a.locator(`button[data-action="${action}"]`).isDisabled()).toBe(true);
-      // The side panel's tabs work meanwhile.
+      // The side panel's tabs work meanwhile; History, picked now, loads its list once the editor is there.
       await a.locator(".tray-tabs button", { hasText: "Review" }).click();
       expect(await a.locator(".tray-tabs button", { hasText: "Review" }).getAttribute("aria-selected")).toBe("true");
+      await a.locator(".tray-tabs button", { hasText: "History" }).click();
+      expect(await a.locator(".tray-tabs button", { hasText: "History" }).getAttribute("aria-selected")).toBe("true");
       // Then the editor's canvas takes the preview's place, only once it shows the board.
       await expect.poll(() => a.locator("[data-fidelity-done]").count(), { timeout: 20_000 }).toBe(1);
       await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 10_000 }).toBe(0);
       const gone: { heading: string | null } | null = await a.evaluate("window.__previewGone ?? null");
       expect(gone?.heading ?? "").toMatch(/\S/);
+      // The History list picked during the wait has loaded.
+      await expect
+        .poll(() => a.locator(".dside.right .tp-list .vn").first().textContent(), { timeout: 10_000 })
+        .toContain("v1");
       await expect.poll(() => a.locator(".save .save-text").textContent(), { timeout: 10_000 }).toBe("Live");
       expect(await a.locator('button[data-action="overview"]').isDisabled()).toBe(false);
       await typeInHeading(a, " SLOW-JOIN");

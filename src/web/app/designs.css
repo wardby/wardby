@@ -234,7 +234,8 @@
   height: 100%;
 }
 /* While the live join is in flight (designs.ts boardPreview): the first board, read-only, over the canvas until the
-   editor's canvas has painted it. Laid out as GrapesJS's frame at the Desktop width. */
+   editor's canvas is settled on its board (after the first fidelity pass) and has painted it. Laid out as
+   GrapesJS's frame at the Desktop width. */
 .canvas-preview {
   position: absolute;
   inset: 0;

@@ -249,9 +249,15 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await a.locator(".tray-tabs button", { hasText: "Review" }).click();
       expect(await a.locator("#tray-review").evaluate((el: { hidden: boolean }) => el.hidden)).toBe(false);
       expect(await a.locator("#tray-comments").evaluate((el: { hidden: boolean }) => el.hidden)).toBe(true);
-      await a.locator(".tray-tabs button", { hasText: "Comments" }).click();
+      // History, picked now, loads its list once the editor is there.
+      await a.locator(".tray-tabs button", { hasText: "History" }).click();
+      expect(await a.locator("#tray-edits").evaluate((el: { hidden: boolean }) => el.hidden)).toBe(false);
       // Then the live editor takes the preview's place, and typing reaches the other page.
       await expect.poll(() => a.locator(".save").innerText(), { timeout: 15_000 }).toContain("Live");
+      await expect
+        .poll(() => a.locator("#tray-edits .tp-list .vn").first().textContent(), { timeout: 10_000 })
+        .toContain("v1");
+      await a.locator(".tray-tabs button", { hasText: "Comments" }).click();
       expect(await a.locator(".doc-preview").count()).toBe(0);
       expect(await a.locator(".ProseMirror").getAttribute("contenteditable")).toBe("true");
       await select(a, "Ann writes here.", "Ann writes here.".length);
