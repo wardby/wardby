@@ -365,6 +365,46 @@ test("the same run id finished on the other server raises no toast", async ($, o
   expect(toasts).toEqual([]);
 });
 
+test("a switch while a refresh reads which run is open asks the new server for nothing of it", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  // The status line is set right before that read; nothing is drawn then, so the next read of `selected` is it.
+  let isPolling = false;
+  let isArmed = false;
+  const statuses = { push: () => (isArmed = isPolling) } as unknown as unknown[];
+  engine(on, [], statuses);
+  let arrive = () => {};
+  let release = () => {};
+  const arrived = new Promise<void>((r) => (arrive = r));
+  const gate = new Promise<void>((r) => (release = r));
+  on("state.get", async (_, e, next) => {
+    const value = await next(e);
+    if (isArmed && e.key === "selected") {
+      isPolling = isArmed = false;
+      arrive();
+      await gate;
+    }
+    return value;
+  });
+  const s = servers(on, { status: { wardby: "running", "wardby-stage": "running" } });
+  toolList(on, toolsOf("wardby", "wardby-stage"));
+  await start($);
+  await cmd($, "");
+  await clock.settle();
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  await openRun(ui, "terminal");
+  await clock.settle();
+  await ui.unmount();
+  isPolling = true;
+  const polling = clock.advance(15_000);
+  await arrived;
+  await cmd($, "server wardby-stage");
+  release();
+  await polling;
+  await clock.settle();
+  expect(s.calls.some((c) => c.server === "wardby-stage" && c.tool === "list_runs")).toBe(true);
+  expect(s.calls.filter((c) => c.server === "wardby-stage" && c.tool === "get_run")).toEqual([]);
+});
+
 test("switching with the pane closed calls no server until it opens", async ($, on) => {
   const clock = mock.clock(on, { now: NOW });
   engine(on);

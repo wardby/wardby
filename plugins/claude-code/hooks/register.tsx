@@ -2346,7 +2346,7 @@ export const register: Register = (on, options) => {
         // The open run: while it runs, and once more when it has just finished (its final answer, its steps).
         const openRow = open ? fresh.find((row) => row.id === open) : undefined;
         if (openRow && (ACTIVE.has(openRow.status) || ACTIVE.has(before.get(openRow.id) ?? ""))) {
-          await loadDetail(openRow.id);
+          await loadDetail(openRow.id, conn);
         }
       } catch (err) {
         const now = await $.clock.now();
@@ -2420,8 +2420,7 @@ export const register: Register = (on, options) => {
       return perAgent.flat();
     }
 
-    async function loadDetail(runId: string): Promise<void> {
-      const conn = connection;
+    async function loadDetail(runId: string, conn: Connection = connection): Promise<void> {
       try {
         const run = (await conn.call("get_run", { runId })) as Record<string, unknown>;
         const info = withFullTexts(conn, toDetail(run));
