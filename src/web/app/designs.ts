@@ -966,7 +966,7 @@ async function mount(
   /** A writer's canvas that will take edits but does not yet: the pointer shows it is busy. */
   const waitingForEdits = () => canEdit && !lockedNow && !designHistory.isViewing && !takesEdits();
   /** The latest double-click made while waiting: its board, and the element as a path of child indexes. */
-  type HeldDouble = { board: string; path: number[]; tag: string };
+  type HeldDouble = { board: string; path: number[]; tag: string; text: string };
   let pendingDouble: HeldDouble | null = null;
   let heldExpiry: ReturnType<typeof setTimeout> | undefined;
   /**
@@ -979,11 +979,14 @@ async function mount(
     if (next) heldExpiry = setTimeout(() => holdDouble(null), HELD_DOUBLE_MS);
     root.toggleAttribute("data-held-double", next !== null);
   };
-  /** The element a held double-click was made on, in the canvas now: null when it is gone or is another kind. */
+  /**
+   * The element a held double-click was made on, in the canvas now: the same place, kind and text. Null when it is
+   * gone, or something else is there now (another person's element inserted above it shifts what is at that place).
+   */
   const heldElement = (held: HeldDouble): Element | null => {
     let el: Element | null = boards.root();
     for (const i of held.path) el = el?.children[i] ?? null;
-    return el && el.tagName === held.tag ? el : null;
+    return el && el.tagName === held.tag && (el.textContent ?? "") === held.text ? el : null;
   };
   const watched = new WeakSet<Document>();
   /** Holds early double-clicks in the canvas document, and gives it the busy cursor rule (once per document). */
@@ -1004,6 +1007,7 @@ async function mount(
         let el = e.target && typeof (e.target as Partial<Element>).tagName === "string" ? (e.target as Element) : null;
         const path: number[] = [];
         const tag = el?.tagName ?? "";
+        const text = el?.textContent ?? "";
         while (el && el !== root) {
           const parent: Element | null = el.parentElement;
           if (!parent) break;
@@ -1013,7 +1017,7 @@ async function mount(
         // GrapesJS would ignore it: it is kept for when the board takes edits (the latest one wins).
         e.stopPropagation();
         e.preventDefault();
-        holdDouble(el === root && path.length ? { board: boards.currentBoard(), path, tag } : null);
+        holdDouble(el === root && path.length ? { board: boards.currentBoard(), path, tag, text } : null);
       },
       true,
     );
@@ -1586,15 +1590,25 @@ async function mount(
       // runs for designs saved the usual way. The preview goes when the canvas is back on its board, not after the
       // pass's results are sent.
       const settled = () => {
-        openBoardFromHash();
-        void releasePreview();
+        try {
+          openBoardFromHash();
+        } finally {
+          void releasePreview();
+        }
       };
       if (session) {
         session.boardShown(boards.currentBoard());
         settled();
-      } else await runFidelity(baseNumber, undefined, settled);
-    } catch {
-      // A pass that failed part-way reports nothing (its boards are measured again on the next version).
+      } else {
+        // Out of the pass's own promise, so an error here is not taken for a failed pass.
+        const afterPass = () => queueMicrotask(settled);
+        await runFidelity(baseNumber, undefined, afterPass).catch(() => {
+          // A pass that failed part-way reports nothing (its boards are measured again on the next version). A fixed
+          // text only: nothing from the board or the error goes into the console.
+          // eslint-disable-next-line no-console -- the reader's own browser console (no server log), fixed text only
+          console.warn("wardby: the design's fidelity check stopped part-way; it runs again on the next version");
+        });
+      }
     } finally {
       // Also when the pass threw: the editor is never left under the preview.
       void releasePreview();

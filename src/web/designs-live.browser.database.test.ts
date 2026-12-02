@@ -358,8 +358,20 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => a.locator(".canvas-wrap.busy").count()).toBe(1);
       const at = await headingPoint(a);
       await a.mouse.dblclick(at.x, at.y);
+      // When the double-click was held: it expires HELD_DOUBLE_MS (2 s) later.
+      const heldAt = Date.now();
       expect(await heldDouble(a)).toBe(1);
-      return { a, release };
+      return { a, release, heldAt };
+    }
+    /**
+     * The held double-click is dropped, and well before its 2 s expiry (by `heldAt` + 1.5 s): so it was the drop being
+     * tested, never the expiry. `within` bounds how long after now the drop may take.
+     */
+    async function droppedBeforeExpiry(p: Page, heldAt: number, within = 500): Promise<void> {
+      const left = Math.min(within, heldAt + 1500 - Date.now());
+      expect(left, "too slow to tell a drop from the expiry").toBeGreaterThan(0);
+      await expect.poll(() => heldDouble(p), { timeout: left, interval: 25 }).toBe(0);
+      expect(Date.now() - heldAt).toBeLessThan(1600);
     }
     /** A newer version of the design from an agent, with Home's file changed by `edit`. */
     async function agentEditsHome(documentId: string, edit: (home: string) => string): Promise<void> {
@@ -406,10 +418,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     it("a held double-click survives the board's own reload to the newest version before it takes edits", async () => {
       const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
-      const { a, release } = await heldDoubleOnHome(cookie, documentId);
-      // An agent's newer version: the page reloads Home from it (same board, same elements) while still locked.
-      await agentEditsHome(documentId, (home) => home.replace("</h1>", " today</h1>"));
-      await expect.poll(() => h1Text(a), { timeout: 10_000 }).toContain("today");
+      const { a, release, heldAt } = await heldDoubleOnHome(cookie, documentId);
+      // An agent's newer version changes the paragraph under the heading: the page reloads Home from it (same board,
+      // the heading unchanged) while still locked.
+      await agentEditsHome(documentId, (home) => home.replace("is small on purpose", "is tiny on purpose"));
+      const para = a.frameLocator(CANVAS).locator("h1 + p").first();
+      await expect.poll(() => para.textContent(), { timeout: 1000, interval: 25 }).toContain("tiny on purpose");
+      // Still held after the reload (with room to spare before the expiry, so the replay below has time too).
+      expect(Date.now() - heldAt, "the reload came too close to the expiry").toBeLessThan(1000);
       expect(await heldDouble(a)).toBe(1);
       release();
       const h1 = a.frameLocator(CANVAS).locator("h1").first();
@@ -422,9 +438,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     it("a held double-click is dropped on a board switch, even when the person comes back to its board", async () => {
       const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
-      const { a, release } = await heldDoubleOnHome(cookie, documentId);
+      const { a, release, heldAt } = await heldDoubleOnHome(cookie, documentId);
       await a.locator(".boards .pick", { hasText: "Menu" }).first().click();
-      await expect.poll(() => heldDouble(a)).toBe(0);
+      await droppedBeforeExpiry(a, heldAt);
       // Back on Home (where the #692 check alone would let it through): it stays dropped.
       await a.locator(".boards .pick", { hasText: "Home" }).first().click();
       await expect.poll(() => a.locator(".boards li.on .name").textContent()).toBe("Home");
@@ -435,9 +451,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     it("a held double-click is dropped when History opens", async () => {
       const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
-      const { a, release } = await heldDoubleOnHome(cookie, documentId);
+      const { a, release, heldAt } = await heldDoubleOnHome(cookie, documentId);
       await a.locator(".tray-tabs button", { hasText: "History" }).click();
-      await expect.poll(() => heldDouble(a)).toBe(0);
+      await droppedBeforeExpiry(a, heldAt);
       release();
       await nothingEditing(a);
       expect(a.errors).toEqual([]);
@@ -445,10 +461,24 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     it("a held double-click is dropped when its element is gone from the board", async () => {
       const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
-      const { a, release } = await heldDoubleOnHome(cookie, documentId);
+      const { a, release, heldAt } = await heldDoubleOnHome(cookie, documentId);
       // The newest version has a sub-heading where the heading was: the reload keeps the board, not the element.
       await agentEditsHome(documentId, (home) => home.replace("<h1", "<h2").replace("</h1>", "</h2>"));
-      await expect.poll(() => heldDouble(a), { timeout: 10_000 }).toBe(0);
+      await droppedBeforeExpiry(a, heldAt, 1500);
+      // It was that reload (the heading is a sub-heading now) that dropped it.
+      expect(await a.frameLocator(CANVAS).locator("h1").count()).toBe(0);
+      release();
+      await nothingEditing(a);
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("a held double-click is dropped when another element of its kind now stands where it was", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      const { a, release, heldAt } = await heldDoubleOnHome(cookie, documentId);
+      // Someone inserts another heading above it: the same place and kind now hold another element (other text).
+      await agentEditsHome(documentId, (home) => home.replace("<h1>", "<h1>Now open late</h1>\n        <h1>"));
+      await droppedBeforeExpiry(a, heldAt, 1500);
+      expect(await a.frameLocator(CANVAS).locator("h1").count()).toBe(2);
       release();
       await nothingEditing(a);
       expect(a.errors).toEqual([]);
@@ -456,10 +486,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     it("a held double-click expires after about two seconds", async () => {
       const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
-      const { a, release } = await heldDoubleOnHome(cookie, documentId);
-      await a.waitForTimeout(1000);
+      const { a, release, heldAt } = await heldDoubleOnHome(cookie, documentId);
+      // Held well inside the 2 s, gone well after it.
+      await a.waitForTimeout(Math.max(0, heldAt + 1200 - Date.now()));
       expect(await heldDouble(a)).toBe(1);
-      await expect.poll(() => heldDouble(a), { timeout: 3000 }).toBe(0);
+      await expect.poll(() => heldDouble(a), { timeout: Math.max(0, heldAt + 3500 - Date.now()) }).toBe(0);
       release();
       await nothingEditing(a);
       expect(a.errors).toEqual([]);
@@ -467,7 +498,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     it("a held double-click is dropped when the design locks", async () => {
       const d = await server.design({ title: "Coffee", files: files(), access: "write" });
-      const { a, release } = await heldDoubleOnHome(d.cookie, d.documentId);
+      const { a, release, heldAt } = await heldDoubleOnHome(d.cookie, d.documentId);
       await submitForReview(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: { kind: "principal", principalId: d.principalIds.owner },
@@ -479,8 +510,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         verdict: "approve",
         versionNumber: 1,
       });
-      // Dropped by the lock (well before it would expire).
-      await expect.poll(() => heldDouble(a), { timeout: 1500 }).toBe(0);
+      // Dropped by the lock, well before it would expire.
+      await droppedBeforeExpiry(a, heldAt, 1500);
       await expect.poll(() => a.locator(".lock-banner").isVisible()).toBe(true);
       // Reopened: the design takes edits again, and the old double-click does not come back.
       await reopenDocument(server.db, TEST_CIPHER, {
