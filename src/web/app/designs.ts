@@ -641,6 +641,8 @@ async function mount(
     const shown = boardPreview(files, moreBoards, addBoardItem, canvasWrap);
     preview = shown?.el ?? null;
     previewBoard = shown?.board ?? null;
+    // Nothing reaches the canvas under the preview (an inert overlay lets pointer events through) (#692).
+    canvasEl.inert = preview !== null;
   }
   const join = joining ? await joining : null;
   for (const b of needEditor) b.disabled = false;
@@ -919,7 +921,7 @@ async function mount(
       comments.suspend(viewing);
       // Nothing stays selected, and the Style and Settings panes cannot edit it (Comments and History stay live).
       if (viewing) boards.editor.select();
-      canvasEl.inert = viewing;
+      canvasEl.inert = viewing || measuring || preview !== null;
       leftSide.inert = viewing;
       panes.style.inert = viewing;
       panes.settings.inert = viewing;
@@ -1098,6 +1100,9 @@ async function mount(
     if (!canEdit || measuring || warnings.some((w) => w.kind === "fidelity")) return;
     measuring = true;
     renderBoards();
+    // The pass loads every board in turn: nothing can be typed or picked in the canvas (inert also takes the focus
+    // out of it) until it is back on the board the list marks (#692).
+    canvasEl.inert = true;
     const start = boards.currentBoard();
     const results: FidelityEntry[] = [];
     try {
@@ -1120,6 +1125,9 @@ async function mount(
     } finally {
       boards.selectBoard(start);
       measuring = false;
+      // Back on the board the list marks: the canvas takes input again (unless an older version or the preview
+      // is shown).
+      canvasEl.inert = designHistory.isViewing || preview !== null;
       renderBoards();
     }
     if (results.length && forVersion === baseNumber) {
@@ -1444,6 +1452,7 @@ async function mount(
       preview.remove();
       preview = null;
       previewBoard = null;
+      canvasEl.inert = measuring || designHistory.isViewing;
       renderBoards();
     }
     // Marks the first fidelity pass done (it switches boards), for page tests and later steps.

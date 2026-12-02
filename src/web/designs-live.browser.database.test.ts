@@ -70,6 +70,24 @@ const PREVIEW_WATCH = `addEventListener("DOMContentLoaded", () => {
   watcher.observe(document.body, { childList: true, subtree: true });
 });`;
 
+/** In-page: for every key the editor's canvas takes, the board list's state then (window.__canvasKeys). */
+const KEYS_WATCH = `window.__canvasKeys = [];
+setInterval(() => {
+  const doc = document.querySelector("${CANVAS}")?.contentDocument;
+  if (!doc || doc.__keysWatched) return;
+  doc.__keysWatched = true;
+  doc.addEventListener(
+    "keydown",
+    () =>
+      window.__canvasKeys.push({
+        busy: document.querySelector(".boards")?.getAttribute("aria-busy") ?? null,
+        preview: !!document.querySelector(".canvas-preview"),
+        marked: document.querySelector(".boards li.on")?.getAttribute("data-board") ?? null,
+      }),
+    true,
+  );
+}, 1);`;
+
 describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath()))(
   "live design page (browser)",
   () => {
@@ -262,6 +280,74 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await a.locator(".topbar .crumbs").click();
       await expect.poll(() => a.locator(".badge.version").textContent(), { timeout: 20_000 }).toContain("v2");
       expect(a.puts.filter((u) => u.includes("/content"))).toHaveLength(1);
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("in fallback mode, typing as soon as the editor shows lands on the board the list marks as current (#692)", async () => {
+      // Many boards, so the pass that loads each one in turn lasts long enough for typing to start during it.
+      const many = files();
+      const manifest = JSON.parse(many["manifest.json"]) as { boards: { id: string; name: string; file: string }[] };
+      for (let n = 1; n <= 40; n++) {
+        manifest.boards.push({ id: `extra-${n}`, name: `Extra ${n}`, file: `boards/extra-${n}.html` });
+        many[`boards/extra-${n}.html`] = coffee("boards/menu.html");
+      }
+      many["manifest.json"] = JSON.stringify(manifest);
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: many, access: "write" });
+      // No live server: the join fails at once and the page saves versions the usual way (with a fidelity pass).
+      const a = await openEarly(cookie, documentId, async (p) => {
+        await p.routeWebSocket(/\/d\/live\//, (ws) => void ws.close());
+        await p.addInitScript(KEYS_WATCH);
+      });
+      // Type into the canvas heading from the moment it shows, retrying until the text is in it.
+      await a.waitForFunction(
+        (sel: string) => {
+          type Doc = { querySelector(s: string): { contentDocument?: Doc | null } | null };
+          const doc = (globalThis as unknown as { document: Doc }).document;
+          return !!doc.querySelector(sel)?.contentDocument?.querySelector("h1, h2");
+        },
+        CANVAS,
+        { polling: "raf", timeout: 20_000 },
+      );
+      const heading = a.frameLocator(CANVAS).locator("h1, h2").first();
+      for (let tries = 0; tries < 100; tries++) {
+        // Where the canvas heading is now, read in the page at once (a locator would wait for the pass to settle).
+        const at = await a.evaluate((sel: string) => {
+          type Rect = { x: number; y: number; width: number; height: number };
+          type El = { getBoundingClientRect(): Rect; contentDocument?: { querySelector(s: string): El | null } | null };
+          const frame = (
+            globalThis as unknown as { document: { querySelector(s: string): El | null } }
+          ).document.querySelector(sel);
+          const h = frame?.contentDocument?.querySelector("h1, h2");
+          if (!frame || !h) return null;
+          const f = frame.getBoundingClientRect();
+          const r = h.getBoundingClientRect();
+          return { x: f.x + r.x + r.width / 2, y: f.y + r.y + r.height / 2 };
+        }, CANVAS);
+        if (at) await a.mouse.dblclick(at.x, at.y);
+        await a.keyboard.press("End");
+        await a.keyboard.type(" EARLY-692");
+        if (((await heading.textContent({ timeout: 1000 }).catch(() => "")) ?? "").includes("EARLY-692")) break;
+      }
+      // Every key the canvas took came while the list was settled (no pass running) and no preview covered it.
+      const keys: { busy: string | null; preview: boolean; marked: string | null }[] =
+        await a.evaluate("window.__canvasKeys");
+      expect(keys.length).toBeGreaterThan(0);
+      expect(keys.filter((k) => k.busy !== "false" || k.preview)).toEqual([]);
+      await expect.poll(() => a.locator("[data-fidelity-done]").count(), { timeout: 20_000 }).toBe(1);
+      await a.locator(".topbar .crumbs").click();
+      await expect.poll(() => a.locator(".badge.version").textContent(), { timeout: 20_000 }).toContain("v2");
+      // The text was saved on the board the list marks as current, and on no other.
+      const current = await a.locator(".boards li.on").getAttribute("data-board");
+      expect(new Set(keys.map((k) => k.marked))).toEqual(new Set([current]));
+      const latest = await server.db.documentVersion.findFirstOrThrow({
+        where: { documentId },
+        orderBy: { number: "desc" },
+        select: { id: true },
+      });
+      const saved = await loadVersionFiles(server.db, latest.id);
+      expect(Object.keys(saved).filter((path) => saved[path].includes("EARLY-692"))).toEqual([
+        `boards/${current}.html`,
+      ]);
       expect(a.errors).toEqual([]);
     }, 120_000);
 
