@@ -109,6 +109,10 @@ const LIMITED_NOTICE =
 // The longest a failing server waits between tries.
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 
+// The server the person chose in this session, and the wardby servers last found.
+const chosenServer = atom({ plugin: "wardby-runs", key: "server" } as const, null as string | null);
+const servers = atom({ plugin: "wardby-runs", key: "servers" } as const, [] as string[], { shape: "servers-1" });
+
 // Change a tag when that value's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const runs = atom({ plugin: "wardby-runs", key: "runs" } as const, [], { shape: "runs-4" });
@@ -1365,6 +1369,88 @@ function filtered(rows: RunRow[], f: Filter): RunRow[] {
 type Agent = { id: string; name: string; budgetUsd: number | null };
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 
+/** One wardby server as the pane uses it, and what the pane has learned about it. */
+type Connection = {
+  server: string;
+  /** False once the person switched to another server: late replies are then dropped. */
+  isCurrent: boolean;
+  call: Call;
+  agents: Agent[];
+  polls: number;
+  isPolling: boolean;
+  /** Whether the server lists runs across agents: unknown (null) until the first poll. */
+  acrossAgents: boolean | null;
+  /**
+   * Whether the server has get_run_steps and records steps: unknown until asked, and asked again every
+   * AGENTS_EVERY polls after a no or an off, since a server may be upgraded or reset.
+   */
+  stepsSupport: "unknown" | "yes" | "no" | "off";
+  /** Whether list_runs takes query (wardby 0.9.7+): unknown until the first search, asked again like the above. */
+  querySupport: "unknown" | "yes" | "no";
+  /** When the next refresh is due, and the last successful one's time (the next `since`). */
+  nextAt: number;
+  lastOkAt: number;
+  failures: number;
+  /** See withFullTexts and loadFullText. */
+  fullTexts: Map<string, string>;
+  textInFlight: Map<string, Promise<RunDetail | null>>;
+  moreInFlight: boolean;
+  isLinking: boolean;
+  agentLoading: string | null;
+  /** Continue locally imports or clones in progress; the pane doesn't switch server meanwhile. */
+  importing: number;
+};
+
+function newConnection(server: string, call: Call): Connection {
+  return {
+    server,
+    isCurrent: true,
+    call,
+    agents: [],
+    polls: 0,
+    isPolling: false,
+    acrossAgents: null,
+    stepsSupport: "unknown",
+    querySupport: "unknown",
+    nextAt: 0,
+    lastOkAt: 0,
+    failures: 0,
+    fullTexts: new Map(),
+    textInFlight: new Map(),
+    moreInFlight: false,
+    isLinking: false,
+    agentLoading: null,
+    importing: 0,
+  };
+}
+
+/** An update that changes nothing once its server is no longer the one in use. */
+function ifCurrent<T>(conn: Connection, fn: (old: T) => T): (old: T) => T {
+  return (old) => (conn.isCurrent ? fn(old) : old);
+}
+
+/** A server's name as tool names and permission rules spell it. */
+function toolSpelling(server: string): string {
+  return server.replace(/[^A-Za-z0-9_-]/g, "_");
+}
+
+/**
+ * The wardby servers among a session's tools: those with the tools the pane can't do without. The configured
+ * one first and the rest by name; the configured and current ones are always listed, as they are spelled.
+ */
+function wardbyServers(toolNames: string[], configured: string, current: string): string[] {
+  const found = new Map<string, Set<string>>();
+  for (const name of toolNames) {
+    const match = /^mcp__(.+)__(list_runs|list_agents|get_run)$/.exec(name);
+    if (match) found.set(match[1], (found.get(match[1]) ?? new Set()).add(match[2]));
+  }
+  const bySpelling = new Map<string, string>();
+  for (const [name, tools] of found) if (tools.size === 3) bySpelling.set(name, name);
+  bySpelling.set(toolSpelling(current), current);
+  bySpelling.delete(toolSpelling(configured));
+  return [configured, ...[...bySpelling.values()].sort((a, b) => a.localeCompare(b))];
+}
+
 /** The first text block of an MCP result, parsed as JSON; an error result throws its text. */
 function parseResult(tool: string, result: { content: { type: string; text?: string }[]; isError: boolean }): unknown {
   const text = result.content.find((block) => block.type === "text")?.text ?? "";
@@ -2053,51 +2139,108 @@ function bar(cost: number, budget: number | null, width: number): string {
 }
 
 export const register: Register = (on, options) => {
-  const server = String(options.server ?? "wardby");
+  const configured = String(options.server ?? "wardby");
+  // The server in use; replaced whole on a switch, so nothing learned from one server is used for another.
+  let connection: Connection = newConnection(configured, async () => {
+    throw new Error("the session has not started");
+  });
   // While a run is active the pane refreshes every pollSeconds; with nothing active, every idleSeconds.
   const activeMs = Math.max(5, Number(options.pollSeconds ?? 10)) * 1000;
   const idleMs = Math.max(activeMs / 1000, Number(options.idleSeconds ?? 60)) * 1000;
-  let agents: Agent[] = [];
-  let polls = 0;
-  let isPolling = false;
-  // Whether the server lists runs across agents: unknown until the first poll.
-  let acrossAgents: boolean | null = null;
-  // Whether the server has get_run_steps and records steps: unknown until asked, and asked again
-  // every AGENTS_EVERY polls after a no or an off, since a server may be upgraded or reset.
-  let stepsSupport: "unknown" | "yes" | "no" | "off" = "unknown";
-  // Whether list_runs takes query (wardby 0.9.7+): unknown until the first search, asked again like the above.
-  let querySupport: "unknown" | "yes" | "no" = "unknown";
   // Each search's number: a search that a later keystroke replaced never writes its reply.
   let searchSeq = 0;
-  // When the next refresh is due, and the last successful one's time (the next `since`).
-  let nextAt = 0;
-  let lastOkAt = 0;
-  let failures = 0;
   // Polls only while the pane is open, so a closed pane never keeps a server
   // that sleeps when idle awake.
   let timer: { cancel: () => void } | null = null;
 
   on("session.start", async ($, e, next) => {
-    const call: Call = async (tool, args) => parseResult(tool, await $.mcp.call(server, tool, args));
+    const connect = (name: string): Connection =>
+      newConnection(name, async (tool, args) => parseResult(tool, await $.mcp.call(name, tool, args)));
+    // session.start can run again: the server in use stays, with a call bound to this start.
+    const startServer = (await read($, chosenServer)) ?? configured;
+    if (connection.server === startServer) connection.call = connect(startServer).call;
+    else connection = connect(startServer);
+
+    async function findServers(): Promise<string[]> {
+      let names: string[] = [];
+      try {
+        names = (await $.tool.list()).map((tool) => tool.name);
+      } catch {
+        // No tool list (an older engine, or a refusal): the configured and current servers alone.
+      }
+      const found = wardbyServers(names, configured, connection.server);
+      await update($, servers, () => found);
+      return found;
+    }
+
+    /** Moves the pane to another server: everything the old one sent is cleared, and its late replies are dropped. */
+    async function switchServer(name: string): Promise<{ ok: boolean; text: string }> {
+      const found = await findServers();
+      const to = found.find((s) => s === name) ?? found.find((s) => toolSpelling(s) === name);
+      if (to === undefined) {
+        return { ok: false, text: `No wardby server named ${name}. Available: ${found.join(", ")}.` };
+      }
+      if (to === connection.server) return { ok: true, text: `The wardby runs pane already uses ${to}.` };
+      if (connection.importing > 0) {
+        return { ok: false, text: "Finish or wait for Continue locally before switching servers." };
+      }
+      connection.isCurrent = false;
+      const conn = connect(to);
+      // No poll until the old server's data is cleared: it would be cleared with it.
+      conn.nextAt = Infinity;
+      connection = conn;
+      searchSeq += 1;
+      await update($, selected, () => null);
+      await update($, runs, () => []);
+      await update($, detail, () => null);
+      await update($, runSteps, () => null);
+      await update($, openStep, () => null);
+      await update($, poll, (): Poll => ({ at: 0, error: null }));
+      await update($, older, () => IDLE_OLDER);
+      await update($, resume, () => null);
+      await update($, expanded, () => null);
+      await update($, groupOpen, () => ({}));
+      await update($, picked, () => ({}));
+      await update($, agentOpen, () => null);
+      await update($, links, (): LinksState => ({ at: 0, data: null, error: null, notice: null }));
+      await update($, flowOpen, () => ({}));
+      await update($, agentInfo, () => null);
+      await update($, promptOpen, () => null);
+      await update($, flowCursor, () => null);
+      await update($, chosenServer, () => to);
+      $.ui.status(undefined);
+      conn.nextAt = 0;
+      // A closed pane calls no server.
+      if (timer) {
+        void refresh();
+        if ((await read($, tab)) === "agents") void refreshLinks(true);
+        else void pane.searchOlder((await read($, filter)).text, false);
+      }
+      return { ok: true, text: `The wardby runs pane now uses ${to}.` };
+    }
+    // One switch at a time, so one's clearing never removes what the next one loaded.
+    let switching: Promise<unknown> = Promise.resolve();
 
     async function refresh(): Promise<void> {
-      if (isPolling) return;
-      isPolling = true;
+      const conn = connection;
+      if (conn.isPolling) return;
+      conn.isPolling = true;
       try {
         const now = await $.clock.now();
         let rows: RunRow[];
         // An older server may be upgraded under the pane: ask again now and then.
-        if (acrossAgents === false && polls % AGENTS_EVERY === 0) acrossAgents = null;
-        if ((stepsSupport === "no" || stepsSupport === "off") && polls % AGENTS_EVERY === 0) stepsSupport = "unknown";
-        if (querySupport === "no" && polls % AGENTS_EVERY === 0) querySupport = "unknown";
-        if (acrossAgents !== false) {
+        if (conn.acrossAgents === false && conn.polls % AGENTS_EVERY === 0) conn.acrossAgents = null;
+        if ((conn.stepsSupport === "no" || conn.stepsSupport === "off") && conn.polls % AGENTS_EVERY === 0)
+          conn.stepsSupport = "unknown";
+        if (conn.querySupport === "no" && conn.polls % AGENTS_EVERY === 0) conn.querySupport = "unknown";
+        if (conn.acrossAgents !== false) {
           // One call: list_runs without an agentId (wardby 0.8.0+).
           try {
-            const isFull = lastOkAt === 0 || polls % FULL_EVERY === 0;
-            const since = new Date(isFull ? now - RECENT_MS : lastOkAt - OVERLAP_MS).toISOString();
+            const isFull = conn.lastOkAt === 0 || conn.polls % FULL_EVERY === 0;
+            const since = new Date(isFull ? now - RECENT_MS : conn.lastOkAt - OVERLAP_MS).toISOString();
             const list = isFull
-              ? await fullDay(since)
-              : ((await call("list_runs", { since, limit: 100 })) as Record<string, unknown>[]);
+              ? await fullDay(conn, since)
+              : ((await conn.call("list_runs", { since, limit: 100 })) as Record<string, unknown>[]);
             const changed = list.map((run) =>
               toRow(run, {
                 id: String(run.agentId),
@@ -2109,31 +2252,42 @@ export const register: Register = (on, options) => {
             const merged = new Map(isFull ? [] : (await read($, runs)).map((row) => [row.id, row]));
             for (const row of changed) merged.set(row.id, row);
             rows = [...merged.values()];
-            acrossAgents = true;
+            conn.acrossAgents = true;
           } catch (err) {
             // An older server requires agentId: fall back to one call per agent.
-            if (acrossAgents === true || !/agentId/i.test(err instanceof Error ? err.message : "")) throw err;
-            acrossAgents = false;
-            rows = await perAgentRows();
+            if (conn.acrossAgents === true || !/agentId/i.test(err instanceof Error ? err.message : "")) throw err;
+            conn.acrossAgents = false;
+            rows = await perAgentRows(conn);
           }
         } else {
-          rows = await perAgentRows();
+          rows = await perAgentRows(conn);
         }
-        polls += 1;
+        conn.polls += 1;
+        if (!conn.isCurrent) return;
         const fresh = visible(rows, now);
         const before = new Map((await read($, runs)).map((row) => [row.id, row.status]));
+        if (!conn.isCurrent) return;
         for (const row of fresh) {
           const was = before.get(row.id);
           if (was && ACTIVE.has(was) && !ACTIVE.has(row.status)) {
             $.ui.toast(`wardby · ${row.agentName} ${row.status} in ${took(row, now)} (${usd(row.costUsd)})`);
           }
         }
-        await update($, runs, () => fresh);
-        await update($, poll, (): Poll => ({ at: now, error: null, limited: acrossAgents === false }));
-        failures = 0;
-        lastOkAt = now;
+        await update(
+          $,
+          runs,
+          ifCurrent(conn, () => fresh),
+        );
+        await update(
+          $,
+          poll,
+          ifCurrent(conn, (): Poll => ({ at: now, error: null, limited: conn.acrossAgents === false })),
+        );
+        conn.failures = 0;
+        conn.lastOkAt = now;
         const active = fresh.filter((row) => ACTIVE.has(row.status)).length;
-        nextAt = now + (active > 0 ? activeMs : idleMs);
+        conn.nextAt = now + (active > 0 ? activeMs : idleMs);
+        if (!conn.isCurrent) return;
         $.ui.status(active > 0 ? `wardby: ${active} running` : undefined);
         const open = await read($, selected);
         // The open run: while it runs, and once more when it has just finished (its final answer, its steps).
@@ -2146,14 +2300,18 @@ export const register: Register = (on, options) => {
         const raw = err instanceof Error ? err.message : "could not reach the wardby server";
         // Auto mode gates a mod's MCP calls too; say how to allow the read-only tools.
         const message = /auto mode/i.test(raw)
-          ? `auto mode refused the call. Allow mcp__${server}__list_runs, mcp__${server}__list_agents, mcp__${server}__get_run, mcp__${server}__get_run_steps, mcp__${server}__get_run_text, mcp__${server}__list_agent_links and mcp__${server}__get_agent in /permissions, then press r.`
+          ? `auto mode refused the call. Allow mcp__${toolSpelling(conn.server)}__list_runs, mcp__${toolSpelling(conn.server)}__list_agents, mcp__${toolSpelling(conn.server)}__get_run, mcp__${toolSpelling(conn.server)}__get_run_steps, mcp__${toolSpelling(conn.server)}__get_run_text, mcp__${toolSpelling(conn.server)}__list_agent_links and mcp__${toolSpelling(conn.server)}__get_agent in /permissions, then press r.`
           : raw;
-        await update($, poll, (p): Poll => ({ ...p, at: now, error: message }));
-        failures += 1;
+        await update(
+          $,
+          poll,
+          ifCurrent(conn, (p): Poll => ({ ...p, at: now, error: message })),
+        );
+        conn.failures += 1;
         // Back off a failing or rate-limiting server: double the wait each time, up to MAX_BACKOFF_MS.
-        nextAt = now + Math.min(MAX_BACKOFF_MS, activeMs * 2 ** (failures - 1));
+        conn.nextAt = now + Math.min(MAX_BACKOFF_MS, activeMs * 2 ** (conn.failures - 1));
       } finally {
-        isPolling = false;
+        conn.isPolling = false;
       }
     }
 
@@ -2162,12 +2320,12 @@ export const register: Register = (on, options) => {
      * Stops at a short page or after MAX_PAGES. An older server ignores `before` and sends the first page
      * again: a page with an id already seen ends the listing, keeping what came before.
      */
-    async function fullDay(since: string): Promise<Record<string, unknown>[]> {
+    async function fullDay(conn: Connection, since: string): Promise<Record<string, unknown>[]> {
       const all: Record<string, unknown>[] = [];
       const seen = new Set<string>();
       let before: string | undefined;
       for (let page = 0; page < MAX_PAGES; page += 1) {
-        const list = (await call("list_runs", {
+        const list = (await conn.call("list_runs", {
           since,
           limit: PAGE_SIZE,
           ...(before === undefined ? {} : { before }),
@@ -2184,19 +2342,19 @@ export const register: Register = (on, options) => {
     }
 
     /** The older server's path: list_agents (summary when the server has it), then list_runs per agent. */
-    async function perAgentRows(): Promise<RunRow[]> {
-      if (agents.length === 0 || polls % AGENTS_EVERY === 0) {
-        const list = (await call("list_agents", { summary: true })) as Record<string, unknown>[];
-        agents = list.map((agent) => ({
+    async function perAgentRows(conn: Connection): Promise<RunRow[]> {
+      if (conn.agents.length === 0 || conn.polls % AGENTS_EVERY === 0) {
+        const list = (await conn.call("list_agents", { summary: true })) as Record<string, unknown>[];
+        conn.agents = list.map((agent) => ({
           id: String(agent.id),
           name: String(agent.name),
           budgetUsd: agent.budgetUsd == null ? null : Number(agent.budgetUsd),
         }));
       }
       const perAgent = await Promise.all(
-        agents.map(async (agent) => {
+        conn.agents.map(async (agent) => {
           try {
-            const list = (await call("list_runs", { agentId: agent.id, limit: PER_AGENT })) as Record<
+            const list = (await conn.call("list_runs", { agentId: agent.id, limit: PER_AGENT })) as Record<
               string,
               unknown
             >[];
@@ -2210,20 +2368,29 @@ export const register: Register = (on, options) => {
     }
 
     async function loadDetail(runId: string): Promise<void> {
+      const conn = connection;
       try {
-        const run = (await call("get_run", { runId })) as Record<string, unknown>;
-        const info = withFullTexts(toDetail(run));
+        const run = (await conn.call("get_run", { runId })) as Record<string, unknown>;
+        const info = withFullTexts(conn, toDetail(run));
         // A late reply for a run that is no longer open must not overwrite the open run's detail.
         if ((await read($, selected)) !== runId) return;
-        await update($, detail, () => info);
-        await loadSteps(runId, ACTIVE.has(String(run.status)), info.lastStepSeq);
+        await update(
+          $,
+          detail,
+          ifCurrent(conn, () => info),
+        );
+        await loadSteps(conn, runId, ACTIVE.has(String(run.status)), info.lastStepSeq);
       } catch (err) {
         const now = await $.clock.now();
-        await update($, poll, (p): Poll => ({
-          ...p,
-          at: p.at || now,
-          error: err instanceof Error ? err.message : "get_run failed",
-        }));
+        await update(
+          $,
+          poll,
+          ifCurrent(conn, (p): Poll => ({
+            ...p,
+            at: p.at || now,
+            error: err instanceof Error ? err.message : "get_run failed",
+          })),
+        );
       }
     }
 
@@ -2232,13 +2399,12 @@ export const register: Register = (on, options) => {
      * time, keyed by run and field. A later get_run (each poll of a running run) sends the first page
      * again; a held text of the same length replaces it, so the shown text doesn't shrink back.
      */
-    const fullTexts = new Map<string, string>();
     const textKey = (runId: string, field: TextField) => `${runId}\u0000${field}`;
-    function withFullTexts(info: RunDetail): RunDetail {
+    function withFullTexts(conn: Connection, info: RunDetail): RunDetail {
       let out = info;
       for (const field of TEXT_FIELDS) {
         const page = info.more[field];
-        const held = fullTexts.get(textKey(info.id, field));
+        const held = conn.fullTexts.get(textKey(info.id, field));
         const first = fieldText(info, field);
         if (!page || held === undefined || first === null) continue;
         if (held.length !== page.total || !held.startsWith(first)) continue;
@@ -2254,9 +2420,9 @@ export const register: Register = (on, options) => {
      * whole text. An older server without get_run_text keeps the first page it sent, with no error; under
      * auto mode a toast names the rule to allow. Resolves the detail as it then is.
      */
-    const textInFlight = new Map<string, Promise<RunDetail | null>>();
     function loadFullText(runId: string): Promise<RunDetail | null> {
-      const pending = textInFlight.get(runId);
+      const conn = connection;
+      const pending = conn.textInFlight.get(runId);
       if (pending) return pending;
       const work = (async (): Promise<RunDetail | null> => {
         const info = await read($, detail);
@@ -2270,7 +2436,7 @@ export const register: Register = (on, options) => {
           let isUnsupported = false;
           try {
             for (let piece = 0; offset !== null && piece < MAX_TEXT_PIECES; piece += 1) {
-              const reply = (await call("get_run_text", { runId, field, offset })) as Record<string, unknown>;
+              const reply = (await conn.call("get_run_text", { runId, field, offset })) as Record<string, unknown>;
               if (typeof reply.text !== "string" || typeof reply.offset !== "number") break;
               text = text.slice(0, reply.offset) + reply.text;
               offset = typeof reply.next === "number" && reply.next > reply.offset ? reply.next : null;
@@ -2278,14 +2444,16 @@ export const register: Register = (on, options) => {
           } catch (err) {
             const message = err instanceof Error ? err.message : "";
             if (UNKNOWN_TOOL.test(message)) isUnsupported = true;
-            else if (/auto mode/i.test(message)) {
-              $.ui.toast(`Allow mcp__${server}__get_run_text in /permissions to read the rest of this run's text.`);
+            else if (/auto mode/i.test(message) && conn.isCurrent) {
+              $.ui.toast(
+                `Allow mcp__${toolSpelling(conn.server)}__get_run_text in /permissions to read the rest of this run's text.`,
+              );
             }
             // Anything else (a network blip): keep what came, and ask again on the next press.
           }
           const { [field]: _page, ...rest } = out.more;
           if (offset === null) {
-            fullTexts.set(textKey(runId, field), text);
+            conn.fullTexts.set(textKey(runId, field), text);
             out = { ...withFieldText(out, field, text), more: rest };
           } else if (isUnsupported) {
             // This server can't send the rest: show the first page as the text, with nothing more to fetch.
@@ -2297,10 +2465,15 @@ export const register: Register = (on, options) => {
         // A late reply for a run that is no longer open must not overwrite the open run's detail.
         if ((await read($, selected)) !== runId) return out;
         const current = await read($, detail);
-        if (current?.id === runId) await update($, detail, () => out);
+        if (current?.id === runId)
+          await update(
+            $,
+            detail,
+            ifCurrent(conn, () => out),
+          );
         return out;
-      })().finally(() => textInFlight.delete(runId));
-      textInFlight.set(runId, work);
+      })().finally(() => conn.textInFlight.delete(runId));
+      conn.textInFlight.set(runId, work);
       return work;
     }
 
@@ -2311,8 +2484,13 @@ export const register: Register = (on, options) => {
      * them, already redacted; the pane adds only fixed wording. Never throws: a failure here never
      * hides the run or sets the pane's error line.
      */
-    let moreInFlight = false;
-    async function loadSteps(runId: string, isActive: boolean, lastSeq: number | null, more = false): Promise<void> {
+    async function loadSteps(
+      conn: Connection,
+      runId: string,
+      isActive: boolean,
+      lastSeq: number | null,
+      more = false,
+    ): Promise<void> {
       const mode: Steps["mode"] = isActive ? "recent" : "all";
       const blank: Steps = {
         runId,
@@ -2326,12 +2504,20 @@ export const register: Register = (on, options) => {
         workflow: null,
       };
       try {
-        if (stepsSupport === "no") {
-          await update($, runSteps, () => null);
+        if (conn.stepsSupport === "no") {
+          await update(
+            $,
+            runSteps,
+            ifCurrent(conn, () => null),
+          );
           return;
         }
-        if (stepsSupport === "off") {
-          await update($, runSteps, (): Steps => ({ ...blank, level: "off" }));
+        if (conn.stepsSupport === "off") {
+          await update(
+            $,
+            runSteps,
+            ifCurrent(conn, (): Steps => ({ ...blank, level: "off" })),
+          );
           return;
         }
         const current = await read($, runSteps);
@@ -2341,42 +2527,54 @@ export const register: Register = (on, options) => {
           mode === "recent" ? Math.max(0, (lastSeq ?? 0) - RECENT_STEPS) : more && same ? (current.next ?? 0) : 0;
         if (more) {
           // A second press before the first reply would read the same cursor and append the page twice.
-          if (moreInFlight) return;
-          moreInFlight = true;
+          if (conn.moreInFlight) return;
+          conn.moreInFlight = true;
         }
         let reply: Record<string, unknown>;
         try {
-          reply = (await call("get_run_steps", { runId, after, limit: STEPS_PAGE })) as Record<string, unknown>;
+          reply = (await conn.call("get_run_steps", { runId, after, limit: STEPS_PAGE })) as Record<string, unknown>;
         } finally {
-          if (more) moreInFlight = false;
+          if (more) conn.moreInFlight = false;
         }
-        stepsSupport = reply.level === "off" ? "off" : "yes";
+        conn.stepsSupport = reply.level === "off" ? "off" : "yes";
         // A late reply for a run that is no longer open is dropped: it must not replace the open run's steps.
         if ((await read($, selected)) !== runId) return;
         const got = toSteps(reply.steps);
         const fresh = await read($, runSteps);
         const kept = more && fresh?.runId === runId && fresh.mode === mode ? fresh.steps : [];
         const seen = new Set(kept.map((st) => st.seq));
-        await update($, runSteps, (): Steps => ({
-          ...blank,
-          level: str(reply.level),
-          steps: mode === "recent" ? got.slice(-RECENT_STEPS) : [...kept, ...got.filter((st) => !seen.has(st.seq))],
-          next: typeof reply.next === "number" ? reply.next : null,
-          dropped: num(reply.dropped),
-          expired: reply.expired === true,
-          workflow: toWorkflow(reply.workflow),
-        }));
+        await update(
+          $,
+          runSteps,
+          ifCurrent(conn, (): Steps => ({
+            ...blank,
+            level: str(reply.level),
+            steps: mode === "recent" ? got.slice(-RECENT_STEPS) : [...kept, ...got.filter((st) => !seen.has(st.seq))],
+            next: typeof reply.next === "number" ? reply.next : null,
+            dropped: num(reply.dropped),
+            expired: reply.expired === true,
+            workflow: toWorkflow(reply.workflow),
+          })),
+        );
       } catch (err) {
         const message = err instanceof Error ? err.message : "";
         if (/auto mode/i.test(message)) {
-          await update($, runSteps, (): Steps => ({
-            ...blank,
-            notice: `Allow mcp__${server}__get_run_steps in /permissions to see this run's steps.`,
-          })).catch(() => {});
+          await update(
+            $,
+            runSteps,
+            ifCurrent(conn, (): Steps => ({
+              ...blank,
+              notice: `Allow mcp__${toolSpelling(conn.server)}__get_run_steps in /permissions to see this run's steps.`,
+            })),
+          ).catch(() => {});
         } else if (UNKNOWN_TOOL.test(message)) {
           // An older server: no steps UI for it until the next re-probe.
-          stepsSupport = "no";
-          await update($, runSteps, () => null).catch(() => {});
+          conn.stepsSupport = "no";
+          await update(
+            $,
+            runSteps,
+            ifCurrent(conn, () => null),
+          ).catch(() => {});
         }
         // Anything else (a network blip): keep what is shown; the next poll asks again.
       }
@@ -2446,17 +2644,22 @@ export const register: Register = (on, options) => {
 
     /** Clones the repository into `dir` with the person's own git and credentials, then continues there. */
     async function cloneAndContinue(runId: string, dir: string, repo: ResumeRepo): Promise<void> {
+      const conn = connection;
       const cloneUrl = cloneUrlOf(repo?.pullRequestUrl ?? null);
       if (!cloneUrl) return;
-      await update($, resume, (old): Resume => ({
-        runId,
-        dir,
-        phase: "cloning",
-        output: "",
-        command: null,
-        clones: old?.runId === runId ? old.clones : [],
-        cloneUrl,
-      }));
+      await update(
+        $,
+        resume,
+        ifCurrent(conn, (old): Resume => ({
+          runId,
+          dir,
+          phase: "cloning",
+          output: "",
+          command: null,
+          clones: old?.runId === runId ? old.clones : [],
+          cloneUrl,
+        })),
+      );
       let result: Awaited<ReturnType<typeof $.process.run>> | null = null;
       let failure: string | null = null;
       try {
@@ -2470,20 +2673,29 @@ export const register: Register = (on, options) => {
       }
       if (failure !== null || result?.exitCode !== 0) {
         const why = failure ?? (result?.stderr.trim().slice(-600) || `git clone exited ${result?.exitCode}`);
-        await update($, resume, (): Resume => ({
-          runId,
-          dir,
-          phase: "error",
-          output: `could not clone ${cloneUrl}: ${why}`.slice(0, 800),
-          command: null,
-        }));
+        await update(
+          $,
+          resume,
+          ifCurrent(conn, (): Resume => ({
+            runId,
+            dir,
+            phase: "error",
+            output: `could not clone ${cloneUrl}: ${why}`.slice(0, 800),
+            command: null,
+          })),
+        );
         return;
       }
       await continueLocally(runId, dir, repo);
     }
 
     async function continueLocally(runId: string, dir: string, repo: ResumeRepo): Promise<void> {
-      await update($, resume, (): Resume => ({ runId, dir, phase: "running", output: "", command: null }));
+      const conn = connection;
+      await update(
+        $,
+        resume,
+        ifCurrent(conn, (): Resume => ({ runId, dir, phase: "running", output: "", command: null })),
+      );
       let url: string | null = null;
       try {
         // A missing working folder fails to start the command with the same ENOENT as a missing npx,
@@ -2498,20 +2710,24 @@ export const register: Register = (on, options) => {
         if (kind === null) {
           const clones = repo?.repository ? await findClones(repo.repository, dir) : [];
           const cloneUrl = cloneUrlOf(repo?.pullRequestUrl ?? null);
-          await update($, resume, (): Resume => ({
-            runId,
-            dir,
-            phase: "missing",
-            output: `no folder at ${dir}: ${
-              clones.length > 0 ? "use a clone found nearby, " : ""
-            }${cloneUrl ? "clone the repository there, " : "clone the repository there yourself, "}or enter the path of your clone`,
-            command: null,
-            clones,
-            cloneUrl,
-          }));
+          await update(
+            $,
+            resume,
+            ifCurrent(conn, (): Resume => ({
+              runId,
+              dir,
+              phase: "missing",
+              output: `no folder at ${dir}: ${
+                clones.length > 0 ? "use a clone found nearby, " : ""
+              }${cloneUrl ? "clone the repository there, " : "clone the repository there yourself, "}or enter the path of your clone`,
+              command: null,
+              clones,
+              cloneUrl,
+            })),
+          );
           return;
         }
-        const info = (await call("get_run_transcript", { runId })) as Record<string, unknown>;
+        const info = (await conn.call("get_run_transcript", { runId })) as Record<string, unknown>;
         const download = info.download as { url?: unknown } | undefined;
         if (info.status !== "stored" || typeof download?.url !== "string") {
           const why = [info.status, info.reason].filter(Boolean).join(": ") || "no transcript stored";
@@ -2541,26 +2757,34 @@ export const register: Register = (on, options) => {
         const stdout = scrub(result.stdout);
         const start = stdout.search(/(^|\n)cd .* && claude /);
         const command = start >= 0 ? stdout.slice(start).trim() : null;
-        await update($, resume, (): Resume => ({
-          runId,
-          dir,
-          phase: result.exitCode === 0 ? "done" : "error",
-          output,
-          command,
-          cleanup: result.exitCode === 0 ? cleanupOf(scrub(result.stderr)) : null,
-        }));
+        await update(
+          $,
+          resume,
+          ifCurrent(conn, (): Resume => ({
+            runId,
+            dir,
+            phase: result.exitCode === 0 ? "done" : "error",
+            output,
+            command,
+            cleanup: result.exitCode === 0 ? cleanupOf(scrub(result.stderr)) : null,
+          })),
+        );
       } catch (err) {
         const raw = err instanceof Error ? err.message : "could not continue the run";
         const message = url ? raw.split(url).join("[link]") : raw;
-        await update($, resume, (): Resume => ({
-          runId,
-          dir,
-          phase: "error",
-          output: /auto mode/i.test(message)
-            ? `auto mode refused the call. Allow mcp__${server}__get_run_transcript in /permissions, then try again.`
-            : message.slice(0, 600),
-          command: null,
-        }));
+        await update(
+          $,
+          resume,
+          ifCurrent(conn, (): Resume => ({
+            runId,
+            dir,
+            phase: "error",
+            output: /auto mode/i.test(message)
+              ? `auto mode refused the call. Allow mcp__${toolSpelling(conn.server)}__get_run_transcript in /permissions, then try again.`
+              : message.slice(0, 600),
+            command: null,
+          })),
+        );
       } finally {
         url = null;
       }
@@ -2572,11 +2796,16 @@ export const register: Register = (on, options) => {
      * the text changed is dropped.
      */
     async function searchOlder(text: string, more: boolean): Promise<void> {
+      const conn = connection;
       const query = text.trim();
       const seq = ++searchSeq;
       // Several comma-separated terms narrow only the runs the pane holds: the server searches one term.
       if (query === "" || query.includes(",")) {
-        await update($, older, () => IDLE_OLDER);
+        await update(
+          $,
+          older,
+          ifCurrent(conn, () => IDLE_OLDER),
+        );
         return;
       }
       const current = await read($, older);
@@ -2586,21 +2815,30 @@ export const register: Register = (on, options) => {
         if (seq !== searchSeq) return;
       }
       const stillAsked = async () => seq === searchSeq && (await read($, filter)).text.trim() === query;
-      await update($, older, (old): Older =>
-        more ? { ...old, state: "loading" } : { text: query, rows: [], next: null, state: "loading", error: null },
+      await update(
+        $,
+        older,
+        ifCurrent(conn, (old): Older =>
+          more ? { ...old, state: "loading" } : { text: query, rows: [], next: null, state: "loading", error: null },
+        ),
       );
       try {
-        if (acrossAgents === false) querySupport = "no";
-        if (querySupport === "unknown") {
-          const probe = (await call("list_runs", { query: PROBE_QUERY, limit: 1 })) as unknown[];
-          querySupport = Array.isArray(probe) && probe.length === 0 ? "yes" : "no";
+        if (conn.acrossAgents === false) conn.querySupport = "no";
+        if (conn.querySupport === "unknown") {
+          const probe = (await conn.call("list_runs", { query: PROBE_QUERY, limit: 1 })) as unknown[];
+          conn.querySupport = Array.isArray(probe) && probe.length === 0 ? "yes" : "no";
         }
-        if (querySupport === "no") {
-          if (await stillAsked()) await update($, older, (old): Older => ({ ...old, state: "unsupported" }));
+        if (conn.querySupport === "no") {
+          if (await stillAsked())
+            await update(
+              $,
+              older,
+              ifCurrent(conn, (old): Older => ({ ...old, state: "unsupported" })),
+            );
           return;
         }
         const before = more ? (current.next ?? undefined) : undefined;
-        const list = (await call("list_runs", {
+        const list = (await conn.call("list_runs", {
           query,
           limit: PAGE_SIZE,
           ...(before === undefined ? {} : { before }),
@@ -2613,21 +2851,29 @@ export const register: Register = (on, options) => {
             budgetUsd: run.agentBudgetUsd == null ? null : Number(run.agentBudgetUsd),
           }),
         );
-        await update($, older, (old): Older => {
-          const kept = more ? old.rows : [];
-          const seen = new Set(kept.map((row) => row.id));
-          return {
-            text: query,
-            rows: [...kept, ...found.filter((row) => !seen.has(row.id))],
-            next: list.length === PAGE_SIZE ? String(list[list.length - 1].id) : null,
-            state: "done",
-            error: null,
-          };
-        });
+        await update(
+          $,
+          older,
+          ifCurrent(conn, (old): Older => {
+            const kept = more ? old.rows : [];
+            const seen = new Set(kept.map((row) => row.id));
+            return {
+              text: query,
+              rows: [...kept, ...found.filter((row) => !seen.has(row.id))],
+              next: list.length === PAGE_SIZE ? String(list[list.length - 1].id) : null,
+              state: "done",
+              error: null,
+            };
+          }),
+        );
       } catch (err) {
         if (!(await stillAsked())) return;
         const error = err instanceof Error ? err.message : "the search failed";
-        await update($, older, (old): Older => ({ ...old, state: "error", error }));
+        await update(
+          $,
+          older,
+          ifCurrent(conn, (old): Older => ({ ...old, state: "error", error })),
+        );
       }
     }
 
@@ -2638,10 +2884,10 @@ export const register: Register = (on, options) => {
      * pane holds is younger than LINKS_REFRESH_MS, unless forced (r). Only the pane calls it, so nothing is
      * read while the pane is closed.
      */
-    let isLinking = false;
     async function refreshLinks(force = false): Promise<void> {
-      if (isLinking) return;
-      isLinking = true;
+      const conn = connection;
+      if (conn.isLinking) return;
+      conn.isLinking = true;
       let isFallback = false;
       try {
         const now = await $.clock.now();
@@ -2650,65 +2896,77 @@ export const register: Register = (on, options) => {
         try {
           let fresh: LinksState;
           try {
-            const data = (await call("list_agent_links", {})) as AgentLinks;
+            const data = (await conn.call("list_agent_links", {})) as AgentLinks;
             fresh = { at: now, data, error: null, notice: null };
           } catch (err) {
             const message = err instanceof Error ? err.message : "";
             if (/auto mode/i.test(message) || !UNKNOWN_TOOL.test(message)) throw err;
             isFallback = true;
-            fresh = await linksFromOlderServer(now);
+            fresh = await linksFromOlderServer(conn, now);
           }
-          await update($, links, () => fresh);
+          await update(
+            $,
+            links,
+            ifCurrent(conn, () => fresh),
+          );
         } catch (err) {
           const raw = err instanceof Error ? err.message : "could not reach the wardby server";
           const tools = isFallback
             ? ["list_agents", "list_subagents", "list_repositories", "list_agent_links", "get_agent"]
             : ["list_agent_links", "get_agent"];
-          const named = tools.map((t) => `mcp__${server}__${t}`);
+          const named = tools.map((t) => `mcp__${toolSpelling(conn.server)}__${t}`);
           // Auto mode gates a mod's MCP calls too; say how to allow the read-only tools the tab uses.
           if (/auto mode/i.test(raw)) {
             // Asking again changes nothing until the person allows the tools.
             const error = `auto mode refused the call. Allow ${named.slice(0, -1).join(", ")} and ${named[named.length - 1]} in /permissions, then press r.`;
-            await update($, links, (old): LinksState => ({
-              ...old,
-              at: now,
-              error,
-              failures: undefined,
-              retryAt: undefined,
-            }));
+            await update(
+              $,
+              links,
+              ifCurrent(conn, (old): LinksState => ({
+                ...old,
+                at: now,
+                error,
+                failures: undefined,
+                retryAt: undefined,
+              })),
+            );
             return;
           }
           // A server that is still starting (a local one can take seconds) fails the first call: try again
           // soon, backing off, rather than waiting LINKS_REFRESH_MS.
           const failures = ((await read($, links)).failures ?? 0) + 1;
           const delay = Math.min(LINKS_REFRESH_MS, LINKS_RETRY_MS * 2 ** (failures - 1));
-          await update($, links, (old): LinksState => ({
-            ...old,
-            at: now,
-            error: raw,
-            failures,
-            retryAt: now + delay,
-          }));
+          await update(
+            $,
+            links,
+            ifCurrent(conn, (old): LinksState => ({
+              ...old,
+              at: now,
+              error: raw,
+              failures,
+              retryAt: now + delay,
+            })),
+          );
           // Only while the pane is open (its poll timer runs): a closed pane reads nothing.
           $.clock.after(delay, () => {
-            if (timer) void refreshLinks(false);
+            if (timer && conn.isCurrent) void refreshLinks(false);
           });
         }
       } finally {
-        isLinking = false;
+        conn.isLinking = false;
       }
     }
 
     /** An older server's links: per-agent calls up to FALLBACK_MAX_AGENTS agents, else a notice. */
-    async function linksFromOlderServer(now: number): Promise<LinksState> {
-      const list = (await call("list_agents", { summary: true })) as Record<string, unknown>[];
+    async function linksFromOlderServer(conn: Connection, now: number): Promise<LinksState> {
+      const list = (await conn.call("list_agents", { summary: true })) as Record<string, unknown>[];
       if (list.length > FALLBACK_MAX_AGENTS) return { at: now, data: null, error: null, notice: FLOWS_NOTICE };
       const children: Record<string, { boundName: string; agentId: string }[]> = {};
       // One agent's call failing (deleted meanwhile, no access) leaves that agent without children or
       // repositories rather than failing the tab; an auto-mode refusal still fails it, to show the hint.
       async function perAgent<T>(tool: string, agentId: string, empty: T): Promise<T> {
         try {
-          return ((await call(tool, { agentId })) ?? empty) as T;
+          return ((await conn.call(tool, { agentId })) ?? empty) as T;
         } catch (err) {
           if (/auto mode/i.test(err instanceof Error ? err.message : String(err))) throw err;
           return empty;
@@ -2757,31 +3015,45 @@ export const register: Register = (on, options) => {
      * Detail's get_agent, once per agent for the session (force: r). A reply for an agent no longer open
      * is dropped. The reply is kept as the server sent it; secrets appear in it by name only.
      */
-    let agentLoading: string | null = null;
     async function loadAgent(id: string, force = false): Promise<void> {
-      if (agentLoading === id) return;
+      const conn = connection;
+      if (conn.agentLoading === id) return;
       const held = await read($, agentInfo);
       if (!force && held?.id === id) return;
-      agentLoading = id;
+      conn.agentLoading = id;
       try {
         let fresh: { value: Record<string, unknown> | null; error: string | null };
         try {
-          const value = (await call("get_agent", { id })) as Record<string, unknown> | null;
+          const value = (await conn.call("get_agent", { id })) as Record<string, unknown> | null;
           fresh = { value: value && typeof value === "object" ? value : null, error: null };
         } catch (err) {
           const raw = err instanceof Error ? err.message : "get_agent failed";
           fresh = {
             value: null,
             error: /auto mode/i.test(raw)
-              ? `auto mode refused the call. Allow mcp__${server}__get_agent in /permissions, then press r.`
+              ? `auto mode refused the call. Allow mcp__${toolSpelling(conn.server)}__get_agent in /permissions, then press r.`
               : raw,
           };
         }
         if ((await read($, agentOpen))?.id !== id) return;
         const at = await $.clock.now();
-        await update($, agentInfo, () => ({ id, at, ...fresh }));
+        await update(
+          $,
+          agentInfo,
+          ifCurrent(conn, () => ({ id, at, ...fresh })),
+        );
       } finally {
-        if (agentLoading === id) agentLoading = null;
+        if (conn.agentLoading === id) conn.agentLoading = null;
+      }
+    }
+
+    async function whileImporting(work: () => Promise<void>): Promise<void> {
+      const conn = connection;
+      conn.importing += 1;
+      try {
+        await work();
+      } finally {
+        conn.importing -= 1;
       }
     }
 
@@ -2792,26 +3064,32 @@ export const register: Register = (on, options) => {
       if (choice === "detail") await pane.loadAgent(id, false);
     };
     pane.searchOlder = (text, more) => searchOlder(text, more).catch(() => {});
-    pane.continueLocally = continueLocally;
-    pane.cloneAndContinue = cloneAndContinue;
+    pane.continueLocally = (...args) => whileImporting(() => continueLocally(...args));
+    pane.cloneAndContinue = (...args) => whileImporting(() => cloneAndContinue(...args));
     // Only for suggesting where to import; the pane works without it.
     pane.cwd = await $.session.cwd().catch(() => "");
     pane.loadDetail = loadDetail;
     pane.loadFullText = loadFullText;
-    pane.loadMoreSteps = (runId) => loadSteps(runId, false, null, true);
+    pane.loadMoreSteps = (runId) => loadSteps(connection, runId, false, null, true);
     pane.refresh = refresh;
+    pane.findServers = findServers;
+    pane.switchServer = (name) => {
+      const work = switching.then(() => switchServer(name));
+      switching = work.catch(() => {});
+      return work;
+    };
     pane.refreshLinks = refreshLinks;
     pane.start = () => {
       timer ??= $.clock.every(TICK_MS, () => {
         void $.clock.now().then((now) => {
-          if (now >= nextAt) void refresh();
+          if (now >= connection.nextAt) void refresh();
         });
       });
       void refresh();
     };
     await $.command.register({
       name: "wardby-runs",
-      description: "Show your wardby agent runs in a pane (/wardby-runs close | clear)",
+      description: "Show your wardby agent runs in a pane (/wardby-runs close | clear | server [name])",
     });
 
     return next(e);
@@ -2823,6 +3101,8 @@ export const register: Register = (on, options) => {
     loadFullText: (runId: string) => Promise<RunDetail | null>;
     loadMoreSteps: (runId: string) => Promise<void>;
     refresh: () => Promise<void>;
+    findServers: () => Promise<string[]>;
+    switchServer: (name: string) => Promise<{ ok: boolean; text: string }>;
     refreshLinks: (force?: boolean) => Promise<void>;
     loadAgent: (id: string, force?: boolean) => Promise<void>;
     openAgent: (id: string, tab: "detail" | "flow") => Promise<void>;
@@ -2836,6 +3116,8 @@ export const register: Register = (on, options) => {
     loadFullText: async () => null,
     loadMoreSteps: async () => {},
     refresh: async () => {},
+    findServers: async () => [],
+    switchServer: async () => ({ ok: false, text: "The session has not started." }),
     refreshLinks: async () => {},
     loadAgent: async () => {},
     openAgent: async () => {},
@@ -2891,6 +3173,15 @@ export const register: Register = (on, options) => {
       await update($, filter, (): Filter => ({ status: "all", text: "" }));
       await pane.searchOlder("", false);
       return { text: "wardby runs filter cleared." };
+    }
+    const [verb, ...rest] = (e.args ?? "").trim().split(/\s+/);
+    if (verb === "server") {
+      const name = rest.join(" ");
+      if (name) return { text: (await pane.switchServer(name)).text };
+      const found = await pane.findServers();
+      return {
+        text: found.map((s) => (s === connection.server ? `* ${s} (current)` : `  ${s}`)).join("\n"),
+      };
     }
     if ((e.args ?? "").trim() === "close") {
       await $.ui.close({ id: PANE });
