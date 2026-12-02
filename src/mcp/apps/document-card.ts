@@ -44,6 +44,8 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   .setbar button { padding:3px 8px; font-size:12px; }
   .setbar button[aria-current="true"] { border-color:var(--fg); font-weight:600; }
   .setbar .st { color:var(--muted); font-weight:400; }
+  .reviewers { margin:0; padding:0; list-style:none; display:grid; gap:2px; font-size:13px; }
+  .reviewers .me { font-weight:600; }
 </style></head>
 <body><div class="card" id="listView" hidden>
   <div class="kind">Wardby work</div>
@@ -59,6 +61,8 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   <div class="kind" id="kind">Wardby document</div>
   <h1 id="title">Loading…</h1>
   <div class="meta" id="meta"></div>
+  <ul class="reviewers" id="reviewers" aria-label="Reviewers" hidden></ul>
+  <div class="meta" id="final" hidden></div>
   <div class="doc" id="doc" hidden></div>
   <div class="tabs" id="tabs" hidden></div>
   <div class="stage" id="stage" hidden></div>
@@ -69,6 +73,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     </span>
     <span class="meta" id="mine" hidden></span>
     <button id="choose" hidden>Choose this option…</button>
+    <button id="submit" hidden>Submit for review</button>
     <button id="open" hidden>Open to review ↗</button>
   </div>
   <div id="chooseStep" class="step" hidden>
@@ -136,12 +141,28 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     // Open only an https link; any other (a local server, say) is shown as text to copy.
     const https = HTTPS.test(sc.pageUrl || "");
     $("open").hidden = !https;
+    renderReviewers(sc.reviewers || [], sc.finalApprover);
+    // The page's rule (review-ui.ts): a draft offers submitting; in review the owner may Edit reviewers.
+    $("submit").hidden = !sc.canSubmit;
+    $("submit").textContent = sc.state === "draft" ? "Submit for review" : "Edit reviewers";
     renderSet(sc.set);
     $("choose").hidden = !sc.choose; $("chooseStep").hidden = true;
     $("url").textContent = sc.pageUrl ? "Link: " + sc.pageUrl : "";
     $("url").hidden = !sc.pageUrl || https;
     renderBoards(sc.boards || []);
     renderDoc(sc.bodyHtml);
+  }
+
+  // The page's Reviewers list: "<name> — <chip>", and its "Final approver: <name>" line. Names are person-written:
+  // text only (textContent), and never part of a message to Claude.
+  function renderReviewers(reviewers, finalApprover) {
+    $("reviewers").hidden = reviewers.length === 0;
+    $("reviewers").replaceChildren(...reviewers.map((r) => {
+      const li = document.createElement("li"); if (r.me) li.className = "me";
+      li.textContent = r.name + " — " + r.chip; return li;
+    }));
+    $("final").hidden = !finalApprover;
+    $("final").textContent = finalApprover ? "Final approver: " + finalApprover : "";
   }
 
   // Markdown body: server-sanitised HTML, still only ever in a sandboxed frame's srcdoc (scrolls inside).
@@ -348,6 +369,21 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     if (!card) return;
     try {
       const text = CHANGES.replace("{id}", card.documentId).split("{v}").join(String(card.versionNumber));
+      const r = await request("ui/message", { role: "user", content: [{ type: "text", text }] });
+      $("status").textContent = r && r.isError ? "Claude did not take the question" : "Asked Claude";
+    } catch (e) { $("status").textContent = failed(e); }
+  };
+
+  // Submit for review / Edit reviewers go through Claude, as Request changes does: Claude lists the candidates
+  // get_document gives the owner and lets the person pick. The text names only the document id (fixed wording).
+  const SUBMIT = {
+    submit: "Submit Wardby document {id} for review. Ask me who should review it: list the review candidates from get_document and let me pick, then call submit_for_review.",
+    edit: "Change the reviewers of Wardby document {id}. Show me its current reviewers and the review candidates from get_document and let me pick, then call submit_for_review with the new list.",
+  };
+  $("submit").onclick = async () => {
+    if (!card || !card.canSubmit) return;
+    try {
+      const text = SUBMIT[card.state === "draft" ? "submit" : "edit"].replace("{id}", card.documentId);
       const r = await request("ui/message", { role: "user", content: [{ type: "text", text }] });
       $("status").textContent = r && r.isError ? "Claude did not take the question" : "Asked Claude";
     } catch (e) { $("status").textContent = failed(e); }

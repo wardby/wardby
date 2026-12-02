@@ -235,12 +235,8 @@ export function matchesQuery(name: string, query: string): boolean {
   return q === "" || name.toLowerCase().includes(q);
 }
 
-export function reviewerChip(r: ReviewerPayload): string {
-  if (r.verdict === "none" || r.versionNumber === null) return "Waiting";
-  const label = r.verdict === "approved" ? "Approved" : "Changes requested";
-  if (r.current) return `${label} v${r.versionNumber}`;
-  return `${label} v${r.versionNumber} · older version`;
-}
+/** A reviewer's chip (core/documents/reviewer-chip.ts, shared with the MCP Apps card). */
+export { reviewerChip } from "../../core/documents/reviewer-chip.js";
 
 /**
  * Whether version `latest` is a reopen's copy of version `shown`: a reopen for review writes the next version as a

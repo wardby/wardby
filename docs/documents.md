@@ -85,11 +85,16 @@ card is the view `ui://wardby/document-card.html`; its data travels in the resul
 
 The document card shows the title, kind, review state and version with approval
 progress, then the body (a document) or the boards (a design, each in a sandboxed
-frame). Its buttons follow the document page: Approve and Request changes
+frame). Under the state it lists each reviewer with their verdict, worded as on the
+document page ("Waiting", "Approved v3", "Changes requested v2 · older version"),
+and the final approver if there is one. Its buttons follow the document page: Approve and Request changes
 (Request changes asks Claude in the chat, which asks what should change and
 records the verdict with that note; after your verdict the card says "You
 approved vN" or the like), **Choose this option…** for a
-plan or option set (it approves that option and rejects the others), the set bar
+plan or option set (it approves that option and rejects the others), **Submit for
+review** for the owner of a draft and **Edit reviewers** while it is in review (both ask
+Claude in the chat, which lists the people you can name and lets you choose before it
+calls `submit_for_review`), the set bar
 for switching between the members of a set, and **Ask Claude** with three fixed
 questions (open comments, what changed, what is left to decide); a question names
 only the document id, never its title or any text a person wrote. **Open to review**

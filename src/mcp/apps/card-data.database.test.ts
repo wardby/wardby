@@ -12,6 +12,7 @@ import type { Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
 import { chooseCandidates, type SetKind } from "../../core/documents/choose-candidates.js";
 import { getReviewView } from "../../core/documents/review.js";
+import { reviewerChip } from "../../core/documents/reviewer-chip.js";
 import { parseManifest } from "../../core/documents/boards/format.js";
 import { readableOptionSet, readablePlanSet, type PlanSetDocumentView } from "../../core/plans/set-view.js";
 import type { McpProviders, McpRequestContext } from "../context.js";
@@ -254,6 +255,67 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     expect(firsts[0]).toBe("document_access_denied");
     expect(firsts[1].startsWith("document_version_conflict: ")).toBe(true);
     expect(firsts.map(shortCode)).toEqual(["document_access_denied", "document_version_conflict", undefined]);
+  });
+
+  it("reviewer chips in the page's wording, the final approver, and Submit for the owner", async () => {
+    const callOwner = await connect(owner);
+    const callReviewer = await connect(reviewer);
+    const callReader = await connect(reader);
+    const named = (principalId: string, displayName: string) =>
+      db.principalProfile.upsert({
+        where: { principalId },
+        create: { principalId, displayName, source: "oidc" },
+        update: { displayName },
+      });
+    await named(reviewer.id, "Rae <b>x</b>");
+    await named(reader.id, "Reed");
+    const id = (await callOwner("create_document", { title: "Chips", markdown: "# C\n" })).json.documentId as string;
+
+    // A draft: no reviewers yet; the owner may submit, a reader may not.
+    const draft = (await callOwner("get_document", { documentId: id })).card!;
+    expect(draft).toMatchObject({ state: "draft", reviewers: [], finalApprover: null, canSubmit: true });
+    await grantRead(id, reader);
+    expect((await callReader("get_document", { documentId: id })).card!.canSubmit).toBe(false);
+    // The owner's text result carries the candidates (people with access) whenever the card offers Submit.
+    expect((await callOwner("get_document", { documentId: id })).json.reviewCandidates).toEqual(
+      expect.arrayContaining([reader.id]),
+    );
+
+    const submitted = await callOwner("submit_for_review", {
+      documentId: id,
+      reviewers: [reviewer.id, reader.id],
+      finalApproverId: owner.id,
+    });
+    expect(submitted.isError).toBeFalsy();
+    await callReviewer("review_document", { documentId: id, verdict: "approve", versionNumber: 1 });
+
+    const view = await getReviewView(db, id, { kind: "principal", principalId: reviewer.id });
+    const asReviewer = (await callReviewer("get_document", { documentId: id })).card!;
+    expect(asReviewer.reviewers).toEqual(
+      view.reviewers.map((r) => ({ name: r.name, chip: reviewerChip(r), me: r.me })),
+    );
+    expect(asReviewer.reviewers.find((r) => r.me)).toEqual({ name: "Rae <b>x</b>", chip: "Approved v1", me: true });
+    expect(asReviewer.reviewers.find((r) => !r.me)).toEqual({ name: "Reed", chip: "Waiting", me: false });
+    expect(asReviewer.finalApprover).toBe(view.finalApprover!.name);
+    // A reviewer cannot submit or edit the reviewers.
+    expect(asReviewer.canSubmit).toBe(false);
+
+    await callReader("review_document", {
+      documentId: id,
+      verdict: "request_changes",
+      versionNumber: 1,
+      note: "more",
+    });
+    // In review (changes requested): the owner may still replace the reviewers (the page's Edit reviewers).
+    const asOwner = (await callOwner("get_document", { documentId: id })).card!;
+    expect(asOwner.state).toBe("changes_requested");
+    expect(asOwner.canSubmit).toBe(true);
+    expect(asOwner.reviewers.find((r) => r.name === "Reed")!.chip).toBe("Changes requested v1");
+    expect((await callOwner("get_document", { documentId: id })).json.reviewCandidates).toEqual(
+      expect.arrayContaining([reviewer.id, reader.id]),
+    );
+    // The reviewer's note is not card data.
+    expect(JSON.stringify(asOwner)).not.toContain("more");
   });
 
   it("review buttons only on the current version", async () => {

@@ -3,11 +3,14 @@
  * the card view (document-card.ts) renders, by the document page's own rules (review buttons, the set bar,
  * the Choose step's candidates). Never in structuredContent (Claude would show that to the model instead of
  * the text). Every string here is stored text that was redacted on write (titles, option labels, set names,
- * Markdown and board files), so the card opens no new secret path.
+ * Markdown and board files), so the card opens no new secret path. Reviewer and final-approver names are the
+ * names get_document's text result already gives (reviewText); the view shows them as text only and never puts
+ * them in a message to Claude.
  */
 import type { VersionContent } from "../../core/documents/content.js";
 import type { ReviewView } from "../../core/documents/review.js";
 import { chooseCandidates, type SetKind } from "../../core/documents/choose-candidates.js";
+import { reviewerChip } from "../../core/documents/reviewer-chip.js";
 import { markdownToSafeHtml } from "../../core/documents/markdown-export.js";
 import { versionFrames } from "../../core/documents/boards/frames.js";
 import { MANIFEST_PATH, parseManifest } from "../../core/documents/boards/format.js";
@@ -29,6 +32,15 @@ export interface DocumentCard {
   canReview: boolean;
   /** The person's own verdict on the current version, or null (Task 5 shows "You approved vN"). */
   myVerdict: "approved" | "changes_requested" | null;
+  /** The page's Reviewers list: every reviewer, with their chip in the page's wording (reviewerChip). */
+  reviewers: { name: string; chip: string; me: boolean }[];
+  /** The final approver's name, shown as the page does ("Final approver: <name>"), or null. */
+  finalApprover: string | null;
+  /**
+   * The person may submit for review or replace the reviewers (review.can.submit): the page's Start review on a
+   * draft, its Edit reviewers otherwise. The card's button asks Claude, who lists the candidates.
+   */
+  canSubmit: boolean;
   pageUrl: string | null;
   set: {
     name: string;
@@ -91,6 +103,9 @@ export async function documentCard(
     progress: { approved: review.progress.approved, total: review.progress.total },
     canReview: review.can.review && onCurrent,
     myVerdict: mine === "approved" || mine === "changes_requested" ? mine : null,
+    reviewers: review.reviewers.map((r) => ({ name: r.name, chip: reviewerChip(r), me: r.me })),
+    finalApprover: review.finalApprover?.name ?? null,
+    canSubmit: review.can.submit,
     pageUrl: pageLink(ctx, `/d/${doc.id}`).url ?? null,
     set:
       set && members.length >= 2
