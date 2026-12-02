@@ -652,6 +652,8 @@ async function mount(
     // Nothing reaches the canvas, its pins or outlines under the preview (an inert overlay lets pointer events
     // through) (#692).
     for (const layer of [canvasEl, pinsLayer, peopleLayer]) layer.inert = preview !== null;
+    // A writer's board shows but takes no edits yet: the pointer says so (syncReady keeps it from here on).
+    canvasWrap.classList.toggle("busy", canEdit && preview !== null);
   }
   const join = joining ? await joining : null;
   for (const b of needEditor) b.disabled = false;
@@ -930,6 +932,8 @@ async function mount(
       comments.suspend(viewing);
       // Nothing stays selected, and the Style and Settings panes cannot edit it (Comments and History stay live).
       if (viewing) boards.editor.select();
+      // An older version over the board: a held double-click is dropped.
+      if (viewing) pendingDouble = null;
       syncCanvasInput();
       leftSide.inert = viewing;
       panes.style.inert = viewing;
@@ -947,7 +951,76 @@ async function mount(
   const syncCanvasInput = () => {
     const off = preview !== null || measuring || designHistory.isViewing;
     for (const layer of [canvasEl, pinsLayer, peopleLayer]) layer.inert = off;
+    syncReady();
   };
+
+  // ---- a double-click before the board takes edits: held, then replayed on the same element ----
+  /**
+   * Whether a double-click in the canvas starts editing now: the board is unlocked (boards.editable: a live board
+   * is locked until this page is told to build or read it), the canvas takes input (no preview, fidelity pass or
+   * older version), and live, the board's connector is attached (session.ready).
+   */
+  const takesEdits = () => canEdit && !lockedNow && boards.editable && !canvasEl.inert && (!session || session.ready());
+  /** A writer's canvas that will take edits but does not yet: the pointer shows it is busy. */
+  const waitingForEdits = () => canEdit && !lockedNow && !designHistory.isViewing && !takesEdits();
+  /** The latest double-click made while waiting: its board, and the element as a path of child indexes. */
+  let pendingDouble: { board: string; path: number[]; tag: string } | null = null;
+  const watched = new WeakSet<Document>();
+  /** Holds early double-clicks in the canvas document, and gives it the busy cursor rule (once per document). */
+  const watchCanvas = () => {
+    const doc = boards.canvasDocument();
+    if (!doc?.head || watched.has(doc)) return;
+    watched.add(doc);
+    const busyRule = doc.createElement("style");
+    busyRule.setAttribute("data-wardby-busy", "");
+    busyRule.textContent = "html[data-wardby-busy], html[data-wardby-busy] * { cursor: progress !important; }";
+    doc.head.append(busyRule);
+    doc.addEventListener(
+      "dblclick",
+      (e) => {
+        if (!waitingForEdits()) return;
+        const root = boards.root();
+        // GrapesJS makes the canvas's elements with this page's document: an element of either realm.
+        let el = e.target && typeof (e.target as Partial<Element>).tagName === "string" ? (e.target as Element) : null;
+        const path: number[] = [];
+        const tag = el?.tagName ?? "";
+        while (el && el !== root) {
+          const parent: Element | null = el.parentElement;
+          if (!parent) break;
+          path.unshift(Array.prototype.indexOf.call(parent.children, el));
+          el = parent;
+        }
+        // GrapesJS would ignore it: it is kept for when the board takes edits (the latest one wins).
+        e.stopPropagation();
+        e.preventDefault();
+        pendingDouble = el === root && path.length ? { board: boards.currentBoard(), path, tag } : null;
+      },
+      true,
+    );
+  };
+  /** Follows whether the board takes edits: the busy cursor, and a held double-click replayed once it does. */
+  const syncReady = () => {
+    watchCanvas();
+    const busy = waitingForEdits();
+    canvasWrap.classList.toggle("busy", busy);
+    boards.canvasDocument()?.documentElement.toggleAttribute("data-wardby-busy", busy);
+    if (!pendingDouble || !takesEdits()) return;
+    const held = pendingDouble;
+    pendingDouble = null;
+    // Only into the board the list marks as current (#692), and only the element it was made on.
+    if (held.board !== (previewBoard ?? boards.currentBoard())) return;
+    let el: Element | null = boards.root();
+    for (const i of held.path) el = el?.children[i] ?? null;
+    const win = boards.canvasWindow();
+    if (!el || !win || el.tagName !== held.tag) return;
+    // The canvas's own MouseEvent (its realm), so GrapesJS takes it as a double-click made there.
+    const CanvasMouseEvent = (win as Window & { MouseEvent: typeof MouseEvent }).MouseEvent;
+    el.dispatchEvent(new CanvasMouseEvent("dblclick", { bubbles: true, cancelable: true, view: win, detail: 2 }));
+  };
+  // A board switch drops a held double-click (it was made on the board leaving); the new board's state shows.
+  boards.beforeBoard(() => (pendingDouble = null));
+  boards.onBoard(() => syncReady());
+  session?.onReady(() => syncReady());
   openHistory = () => void designHistory.open();
   // Arriving on History from another document of the plan (?tab=history), or History picked while the editor was on
   // its way: load it, as a click on the tab does.
@@ -1384,6 +1457,7 @@ async function mount(
         }
         if (!conflict) showSave(restingSaveText());
         renderReopenBanner();
+        syncReady();
       },
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
       lockBanner,

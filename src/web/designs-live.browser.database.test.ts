@@ -116,6 +116,32 @@ const THROW_IN_PASS = `addEventListener("DOMContentLoaded", () => {
   watch.observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-busy"] });
 });`;
 
+/** In the page: the canvas heading's centre in page coordinates (read at once; a locator would wait). */
+async function headingPoint(p: Page): Promise<{ x: number; y: number }> {
+  const at = await p.evaluate((sel: string) => {
+    type Rect = { x: number; y: number; width: number; height: number };
+    type El = { getBoundingClientRect(): Rect; contentDocument?: { querySelector(s: string): El | null } | null };
+    const frame = (
+      globalThis as unknown as { document: { querySelector(s: string): El | null } }
+    ).document.querySelector(sel);
+    const h = frame?.contentDocument?.querySelector("h1");
+    if (!frame || !h) return null;
+    const f = frame.getBoundingClientRect();
+    const r = h.getBoundingClientRect();
+    return { x: f.x + r.x + r.width / 2, y: f.y + r.y + r.height / 2 };
+  }, CANVAS);
+  if (!at) throw new Error("no canvas heading");
+  return at;
+}
+
+/** Holds the page's document refetches (GET /d/api/<id>) back by `ms`: a live board's build waits on one. */
+async function slowRefetch(p: Page, documentId: string, ms: number): Promise<void> {
+  await p.route(new RegExp(`/d/api/${documentId}$`), (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    setTimeout(() => void route.continue(), ms);
+  });
+}
+
 describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath()))(
   "live design page (browser)",
   () => {
@@ -290,6 +316,55 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => h1Text(b), { timeout: 10_000 }).toContain("SLOW-JOIN");
       expect(a.puts.filter((u) => u.includes("/content"))).toEqual([]);
       expect([...a.errors, ...b.errors]).toEqual([]);
+    }, 120_000);
+
+    it("a double-click made before the board takes edits is replayed on its element once it does, under a busy pointer", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      // This page builds Home: the board stays locked until its build starts, which waits on a held refetch.
+      const a = await openEarly(cookie, documentId, (p) => slowRefetch(p, documentId, 2500));
+      await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 20_000 }).toBe(0);
+      const h1 = a.frameLocator(CANVAS).locator("h1").first();
+      // The board shows but takes no edits: the pointer is busy over it, nothing else changes.
+      await expect.poll(() => a.locator(".canvas-wrap.busy").count()).toBe(1);
+      expect(
+        await h1.evaluate((el: { ownerDocument: { defaultView: unknown } }) => {
+          const win = el.ownerDocument.defaultView as { getComputedStyle(e: unknown): { cursor: string } };
+          return win.getComputedStyle(el).cursor;
+        }),
+      ).toBe("progress");
+      const at = await headingPoint(a);
+      await a.mouse.dblclick(at.x, at.y);
+      expect(await h1.getAttribute("contenteditable")).not.toBe("true");
+      // Once the board takes edits, editing starts on that heading by itself, and typing lands there.
+      await expect.poll(() => a.locator(".canvas-wrap.busy").count(), { timeout: 15_000 }).toBe(0);
+      await expect.poll(() => h1.getAttribute("contenteditable"), { timeout: 5000 }).toBe("true");
+      expect(
+        await h1.evaluate((el: { ownerDocument: { defaultView: unknown } }) => {
+          const win = el.ownerDocument.defaultView as { getComputedStyle(e: unknown): { cursor: string } };
+          return win.getComputedStyle(el).cursor;
+        }),
+      ).not.toBe("progress");
+      await a.keyboard.press("End");
+      await a.keyboard.type(" HELD-DBL");
+      await expect.poll(() => h1Text(a), { timeout: 5000 }).toContain("HELD-DBL");
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("a held double-click is dropped when the person switches board before the board takes edits", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      const a = await openEarly(cookie, documentId, (p) => slowRefetch(p, documentId, 2500));
+      await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 20_000 }).toBe(0);
+      await expect.poll(() => a.locator(".canvas-wrap.busy").count()).toBe(1);
+      const at = await headingPoint(a);
+      await a.mouse.dblclick(at.x, at.y);
+      // Another board, before Home took edits.
+      await a.locator(".boards .pick", { hasText: "Menu" }).first().click();
+      await expect.poll(() => a.locator(".boards li.on .name").textContent()).toBe("Menu");
+      await expect.poll(() => a.locator(".canvas-wrap.busy").count(), { timeout: 15_000 }).toBe(0);
+      // Nothing starts editing by itself on the board now shown.
+      await a.waitForTimeout(500);
+      expect(await a.frameLocator(CANVAS).locator("[contenteditable='true']").count()).toBe(0);
+      expect(a.errors).toEqual([]);
     }, 120_000);
 
     it("the preview comes down when the fidelity pass is done, without waiting for its results to be sent", async () => {

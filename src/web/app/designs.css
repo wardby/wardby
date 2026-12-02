@@ -236,6 +236,12 @@
 /* While the live join is in flight (designs.ts boardPreview): the first board, read-only, over the canvas until the
    editor's canvas is settled on its board (after the first fidelity pass) and has painted it. Laid out as
    GrapesJS's frame at the Desktop width. */
+/* A writer's board shows but does not take edits yet (designs.ts syncReady): only the pointer changes. The canvas
+   frame's own document has the same rule (it sets its own cursor). */
+.canvas-wrap.busy,
+.canvas-wrap.busy * {
+  cursor: progress;
+}
 .canvas-preview {
   position: absolute;
   inset: 0;
