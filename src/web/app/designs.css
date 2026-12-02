@@ -239,7 +239,9 @@
 /* A writer's board shows but does not take edits yet (designs.ts syncReady): only the pointer changes. The canvas
    frame's own document has the same rule (it sets its own cursor). */
 .canvas-wrap.busy,
-.canvas-wrap.busy * {
+.canvas-wrap.busy *,
+html.wardby-busy,
+html.wardby-busy::view-transition {
   cursor: progress;
 }
 .canvas-preview {

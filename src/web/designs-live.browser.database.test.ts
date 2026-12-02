@@ -15,7 +15,7 @@ import * as Y from "yjs";
 import { BOARD_ROOT, boardMaps, htmlOf } from "../core/documents/boards/live/model.js";
 import { buildBoard } from "./live/design.test-support.js";
 import { loadVersionFiles } from "../core/documents/files.js";
-import { publishVersion } from "../core/documents/service.js";
+import { createDocument, publishVersion } from "../core/documents/service.js";
 import { reopenDocument, reviewDocument, submitForReview } from "../core/documents/review.js";
 import { attachSecret, createSecret } from "../core/secrets.js";
 import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
@@ -171,6 +171,17 @@ async function nothingEditing(p: Page): Promise<void> {
   await p.waitForTimeout(500);
   expect(await p.frameLocator(CANVAS).locator("[contenteditable='true']").count()).toBe(0);
 }
+
+/** In-page: the crossfade between pages takes 1.5 s (styles.css says 140 ms), so a test can act inside it. */
+const SLOW_ARRIVAL = `(() => {
+  const add = () => {
+    const st = document.createElement("style");
+    st.textContent = "::view-transition-old(root), ::view-transition-new(root) { animation-duration: 1500ms !important; }";
+    (document.head || document.documentElement).append(st);
+  };
+  if (document.documentElement) add();
+  else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); add(); } }).observe(document, { childList: true });
+})();`;
 
 describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath()))(
   "live design page (browser)",
@@ -418,22 +429,87 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     it("a held double-click survives the board's own reload to the newest version before it takes edits", async () => {
       const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
-      const { a, release, heldAt } = await heldDoubleOnHome(cookie, documentId);
-      // An agent's newer version changes the paragraph under the heading: the page reloads Home from it (same board,
-      // the heading unchanged) while still locked.
-      await agentEditsHome(documentId, (home) => home.replace("is small on purpose", "is tiny on purpose"));
-      const para = a.frameLocator(CANVAS).locator("h1 + p").first();
-      await expect.poll(() => para.textContent(), { timeout: 1000, interval: 25 }).toContain("tiny on purpose");
-      // Still held after the reload (with room to spare before the expiry, so the replay below has time too).
-      expect(Date.now() - heldAt, "the reload came too close to the expiry").toBeLessThan(1000);
+      // The page hears of the newer version only from its build's own refetch (its live updates are held), so the
+      // reload comes in order: after the double-click, before the board takes edits.
+      let release: () => void = () => undefined;
+      const a = await openEarly(cookie, documentId, async (p) => {
+        release = await holdBoardRoles(p);
+        await p.route(/\/events$/, () => undefined);
+      });
+      await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 20_000 }).toBe(0);
+      await expect.poll(() => a.locator(".canvas-wrap.busy").count()).toBe(1);
+      const at = await headingPoint(a);
+      await a.mouse.dblclick(at.x, at.y);
+      const heldAt = Date.now();
       expect(await heldDouble(a)).toBe(1);
+      // An agent's newer version changes the paragraph under the heading (the heading is unchanged).
+      await agentEditsHome(documentId, (home) => home.replace("is small on purpose", "is tiny on purpose"));
       release();
+      // The build reloads Home from it, and then editing starts on the heading: the hold survived the reload.
       const h1 = a.frameLocator(CANVAS).locator("h1").first();
-      await expect.poll(() => h1.getAttribute("contenteditable"), { timeout: 15_000 }).toBe("true");
+      await expect.poll(() => h1.getAttribute("contenteditable"), { timeout: 5000 }).toBe("true");
+      expect(Date.now() - heldAt).toBeLessThan(2000);
+      expect(await a.frameLocator(CANVAS).locator("h1 + p").first().textContent()).toContain("tiny on purpose");
       await a.keyboard.press("End");
       await a.keyboard.type(" AFTER-RELOAD");
       await expect.poll(() => h1Text(a), { timeout: 5000 }).toContain("AFTER-RELOAD");
       expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("a double-click during the arrival transition from another page of the plan is held, then replayed (real flow)", async () => {
+      // A plan with a document and a design: the person moves from the document to the design by the plan rail,
+      // and the browser crossfades between them (a cross-document view transition), lengthened here so the
+      // double-click surely falls inside it. Nothing on the live socket is held.
+      const d = await server.design({ title: "Coffee", files: files(), access: "owner" });
+      const owner = d.principalIds.owner;
+      const doc = (
+        await createDocument(server.db, TEST_CIPHER, { ownerId: owner, title: "Notes", markdown: "# Notes\n" })
+      ).id;
+      const agent = await server.db.agent.create({
+        data: { name: `vt-${doc}`, systemPrompt: "p", model: "m", budgetUsd: 1, ownerId: owner },
+      });
+      const set = await server.db.planSet.create({
+        data: { agentId: agent.id, repository: `acme/${doc}`, number: 7, store: "wardby", createdByRunId: "run" },
+      });
+      await server.db.document.update({ where: { id: doc }, data: { planSetId: set.id, planPath: "notes.md" } });
+      await server.db.document.update({
+        where: { id: d.documentId },
+        data: { planSetId: set.id, planPath: "coffee" },
+      });
+      const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+      contexts.push(context);
+      await context.addCookies([d.ownerCookie]);
+      await context.addInitScript(SLOW_ARRIVAL);
+      const a = await context.newPage();
+      const errors: string[] = [];
+      a.on("pageerror", (e) => errors.push(e.message));
+      await a.goto(`${server.origin}/d/${doc}`);
+      await a.locator(".editor .ProseMirror[contenteditable=true]").waitFor({ timeout: 20_000 });
+      await a.locator(`a.plan-chip[href="/d/${d.documentId}"]`).first().click();
+      // As soon as the canvas shows the board (no preview over it), still inside the arrival transition.
+      await a.waitForFunction(
+        (sel: string) => {
+          type Doc = { querySelector(s: string): { contentDocument?: Doc | null } | null; readyState?: string };
+          const doc = (globalThis as unknown as { document: Doc }).document;
+          const canvas = doc.querySelector(sel)?.contentDocument;
+          return !!canvas?.querySelector("h1") && !doc.querySelector(".canvas-preview");
+        },
+        CANVAS,
+        { polling: "raf", timeout: 20_000 },
+      );
+      expect(await a.evaluate("!!document.activeViewTransition")).toBe(true);
+      // The pointer says the board is not ready; the double-click is held, not lost on the transition.
+      expect(await a.evaluate("getComputedStyle(document.documentElement).cursor")).toBe("progress");
+      const at = await headingPoint(a);
+      await a.mouse.dblclick(at.x, at.y);
+      expect(await heldDouble(a)).toBe(1);
+      const h1 = a.frameLocator(CANVAS).locator("h1").first();
+      await expect.poll(() => h1.getAttribute("contenteditable"), { timeout: 5000 }).toBe("true");
+      expect(await a.evaluate("!!document.activeViewTransition")).toBe(false);
+      await a.keyboard.press("End");
+      await a.keyboard.type(" AFTER-ARRIVAL");
+      await expect.poll(() => h1Text(a), { timeout: 5000 }).toContain("AFTER-ARRIVAL");
+      expect(errors).toEqual([]);
     }, 120_000);
 
     it("a held double-click is dropped on a board switch, even when the person comes back to its board", async () => {
@@ -490,7 +566,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       // Held well inside the 2 s, gone well after it.
       await a.waitForTimeout(Math.max(0, heldAt + 1200 - Date.now()));
       expect(await heldDouble(a)).toBe(1);
-      await expect.poll(() => heldDouble(a), { timeout: Math.max(0, heldAt + 3500 - Date.now()) }).toBe(0);
+      await expect.poll(() => heldDouble(a), { timeout: Math.max(500, heldAt + 3500 - Date.now()) }).toBe(0);
       release();
       await nothingEditing(a);
       expect(a.errors).toEqual([]);
@@ -513,12 +589,20 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       // Dropped by the lock, well before it would expire.
       await droppedBeforeExpiry(a, heldAt, 1500);
       await expect.poll(() => a.locator(".lock-banner").isVisible()).toBe(true);
-      // Reopened: the design takes edits again, and the old double-click does not come back.
+      // Reopened at once: the design takes edits again while the double-click would still be inside its 2 s, and it
+      // does not come back (the lock dropped it, not the expiry).
       await reopenDocument(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: { kind: "principal", principalId: d.principalIds.owner },
       });
       release();
+      await expect
+        .poll(() => a.locator(".canvas-wrap.busy").count(), {
+          timeout: Math.max(100, heldAt + 1900 - Date.now()),
+          interval: 25,
+        })
+        .toBe(0);
+      expect(Date.now() - heldAt, "too slow to tell the lock's drop from the expiry").toBeLessThan(2000);
       await nothingEditing(a);
       expect(a.errors).toEqual([]);
     }, 120_000);

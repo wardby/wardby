@@ -91,6 +91,25 @@ function fatal(root: HTMLElement, message: string): void {
   root.append(h("main", { class: "fatal" }, h("h1", {}, "This design can't be shown"), h("p", {}, message)));
 }
 
+/**
+ * The cross-document view transition this page arrived with (moving between a plan's pages), while it runs. Until
+ * it finishes, the browser hit-tests every click on the page's root (the transition's pseudo-elements cover it), so
+ * nothing reaches the canvas: a double-click made then is held like one made before the board takes edits.
+ */
+let arriving: ViewTransition | null = null;
+let onArrived: () => void = () => undefined;
+addEventListener("pagereveal", (e) => {
+  const vt = e.viewTransition;
+  if (!vt) return;
+  arriving = vt;
+  void vt.finished
+    .catch(() => undefined)
+    .then(() => {
+      arriving = null;
+      onArrived();
+    });
+});
+
 async function main(): Promise<void> {
   const root = document.getElementById("app");
   if (!root) return;
@@ -962,7 +981,8 @@ async function mount(
    * is locked until this page is told to build or read it), the canvas takes input (no preview, fidelity pass or
    * older version), and live, the board's connector is attached (session.ready).
    */
-  const takesEdits = () => canEdit && !lockedNow && boards.editable && !canvasEl.inert && (!session || session.ready());
+  const takesEdits = () =>
+    canEdit && !lockedNow && !arriving && boards.editable && !canvasEl.inert && (!session || session.ready());
   /** A writer's canvas that will take edits but does not yet: the pointer shows it is busy. */
   const waitingForEdits = () => canEdit && !lockedNow && !designHistory.isViewing && !takesEdits();
   /** The latest double-click made while waiting: its board, and the element as a path of child indexes. */
@@ -1002,31 +1022,53 @@ async function mount(
       "dblclick",
       (e) => {
         if (!waitingForEdits()) return;
-        const root = boards.root();
-        // GrapesJS makes the canvas's elements with this page's document: an element of either realm.
-        let el = e.target && typeof (e.target as Partial<Element>).tagName === "string" ? (e.target as Element) : null;
-        const path: number[] = [];
-        const tag = el?.tagName ?? "";
-        const text = el?.textContent ?? "";
-        while (el && el !== root) {
-          const parent: Element | null = el.parentElement;
-          if (!parent) break;
-          path.unshift(Array.prototype.indexOf.call(parent.children, el));
-          el = parent;
-        }
         // GrapesJS would ignore it: it is kept for when the board takes edits (the latest one wins).
         e.stopPropagation();
         e.preventDefault();
-        holdDouble(el === root && path.length ? { board: boards.currentBoard(), path, tag, text } : null);
+        // GrapesJS makes the canvas's elements with this page's document: an element of either realm.
+        holdAt(e.target && typeof (e.target as Partial<Element>).tagName === "string" ? (e.target as Element) : null);
       },
       true,
     );
   };
+  /** Holds a double-click made on canvas element `target` (or drops the one held, when it is not on the board). */
+  const holdAt = (target: Element | null) => {
+    const root = boards.root();
+    let el = target;
+    const path: number[] = [];
+    const tag = el?.tagName ?? "";
+    const text = el?.textContent ?? "";
+    while (el && el !== root) {
+      const parent: Element | null = el.parentElement;
+      if (!parent) break;
+      path.unshift(Array.prototype.indexOf.call(parent.children, el));
+      el = parent;
+    }
+    holdDouble(el === root && path.length ? { board: boards.currentBoard(), path, tag, text } : null);
+  };
+  // While the page's arrival transition runs, a double-click lands on this page's root, not in the canvas: the
+  // canvas element under it is found by its place and held the same way.
+  document.addEventListener(
+    "dblclick",
+    (e) => {
+      if (!arriving || !waitingForEdits()) return;
+      const frame = canvasEl.querySelector<HTMLIFrameElement>("iframe");
+      const doc = boards.canvasDocument();
+      if (!frame || !doc) return;
+      const r = frame.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom) return;
+      e.preventDefault();
+      holdAt(doc.elementFromPoint(e.clientX - r.left, e.clientY - r.top));
+    },
+    true,
+  );
   /** Follows whether the board takes edits: the busy cursor, and a held double-click replayed once it does. */
   const syncReady = () => {
     watchCanvas();
     const busy = waitingForEdits();
     canvasWrap.classList.toggle("busy", busy);
+    // The arrival transition covers the page: the busy pointer goes on its root then.
+    document.documentElement.classList.toggle("wardby-busy", busy && arriving !== null);
     boards.canvasDocument()?.documentElement.toggleAttribute("data-wardby-busy", busy);
     if (!pendingDouble || !takesEdits()) return;
     const held = pendingDouble;
@@ -1047,6 +1089,7 @@ async function mount(
     syncReady();
   });
   session?.onReady(() => syncReady());
+  onArrived = () => syncReady();
   // Opening History drops a held double-click.
   openHistory = () => {
     holdDouble(null);
