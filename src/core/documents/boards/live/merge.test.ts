@@ -451,3 +451,99 @@ describe("new elements inside an svg", () => {
     expect(untypedInSvg(doc)).toEqual([]);
   });
 });
+
+describe("edits layers that hold only the rules that differ from the base layer", () => {
+  /** A board built from `base`, with live rules added as the editor's loader orders them (base rules, then added). */
+  function board(base: string, body: string, rules: [string, string, [string, string][]][]) {
+    const doc = new Y.Doc();
+    buildBoard(
+      doc,
+      "home",
+      `<!doctype html><html lang="en"><head><title>T</title><style>${base}</style></head><body>${body}</body></html>`,
+    );
+    const maps = boardMaps(doc, "home");
+    doc.transact(() =>
+      applyBoardMerge(
+        maps,
+        rules.map(([selector, at, props]) => ({ kind: "css-add", selector, at, props })),
+        newId,
+      ),
+    );
+    return { doc, maps };
+  }
+  const withEdits = (file: string, edits: string) =>
+    file.replace(/<style data-wardby-edits>[\s\S]*?<\/style>/, `<style data-wardby-edits>${edits}</style>`);
+  const cssOps = (ops: ReturnType<typeof boardOps>) => ops.filter((o) => o.kind.startsWith("css"));
+  const prop = (maps: ReturnType<typeof boardMaps>, place: string, prop: string) =>
+    text((maps.rules.get(ruleOccurrences(maps).get(place)!)!.get("style") as Y.Map<string>).get(prop));
+
+  it("an agent's delta on an older full-copy version changes only what it changed, and keeps people's edits", () => {
+    const { doc, maps } = board(".card{color:red}.x{padding:1px}", '<div class="card x">Hi</div>', [
+      [".card", "", [["color", "red"]]],
+      [".x", "", [["padding", "1px"]]],
+    ]);
+    const stored = writeBoardFile(maps);
+    expect(stored).toContain("<style data-wardby-edits></style>");
+    // The version the agent read was written before deltas: its edits layer is a full copy.
+    const older = withEdits(stored, writeBoard(maps).css);
+    expect(cssOps(boardOps(maps, older, stored))).toEqual([]);
+    const agent = withEdits(stored, ".x{padding:2px;}");
+    const read = Y.encodeStateAsUpdate(doc);
+    // Ann changes the card's colour meanwhile.
+    doc.transact(() =>
+      (maps.rules.get(ruleOccurrences(maps).get(".card@@#0")!)!.get("style") as Y.Map<string>).set("color", "green"),
+    );
+    const scratch = new Y.Doc();
+    Y.applyUpdate(scratch, read);
+    const ops = boardOps(boardMaps(scratch, "home"), older, agent);
+    expect(cssOps(ops)).toEqual([{ kind: "css", key: ".x@@#0", set: [["padding", "2px"]], drop: [] }]);
+    doc.transact(() => applyBoardMerge(maps, ops, newId));
+    expect(writeBoard(maps).css).toBe(".card{color:green;}.x{padding:2px;}");
+  });
+
+  it("keys a base selector list as the live copy splits it", () => {
+    // The editor splits `.card, .x` into two rules; a change to one of them is a change to that rule only.
+    const { doc, maps } = board(".card, .x{color:red}", '<div class="card x">Hi</div>', [
+      [".card", "", [["color", "red"]]],
+      [".x", "", [["color", "red"]]],
+    ]);
+    const stored = writeBoardFile(maps);
+    expect(stored).toContain("<style data-wardby-edits></style>");
+    const ops = boardOps(maps, stored, withEdits(stored, ".x{color:blue;}"));
+    expect(cssOps(ops)).toEqual([{ kind: "css", key: ".x@@#0", set: [["color", "blue"]], drop: [] }]);
+    doc.transact(() => applyBoardMerge(maps, ops, newId));
+    expect(writeBoard(maps).css).toBe(".card{color:red;}.x{color:blue;}");
+  });
+
+  it("numbers a rule the editor added for a base selector as the live copy does", () => {
+    const base = ".card{color:red}@media (max-width:480px){.m{color:blue}}.card{padding:0}";
+    const { maps } = board(base, '<div class="card m">Hi</div>', [
+      [".card", "", [["color", "red"]]],
+      [".m", "@media (max-width:480px)", [["color", "blue"]]],
+      [".card", "", [["padding", "0"]]],
+      [".card", "", [["margin", "2px"]]],
+    ]);
+    const stored = writeBoardFile(maps);
+    // Saved as the editor saves it: the added `.card` ahead of the media rules.
+    expect(stored).toContain(".card{margin:2px;}@media");
+    // Against the stored file and against the live copy's own writing: no css change from a body edit.
+    const agent = stored.replace(">Hi<", ">Hello<");
+    expect(cssOps(boardOps(maps, stored, agent))).toEqual([]);
+    expect(cssOps(boardOps(maps, undefined, agent))).toEqual([]);
+    // A change to the base `.card` rule lands on that rule, not on the added one.
+    const changed = agent.replace(".card{padding:0;}", ".card{padding:1px;}");
+    expect(changed).not.toBe(agent);
+    for (const before of [stored, undefined]) {
+      const { doc: d, maps: m } = board(base, '<div class="card m">Hi</div>', [
+        [".card", "", [["color", "red"]]],
+        [".m", "@media (max-width:480px)", [["color", "blue"]]],
+        [".card", "", [["padding", "0"]]],
+        [".card", "", [["margin", "2px"]]],
+      ]);
+      const ops = boardOps(m, before === undefined ? undefined : writeBoardFile(m), changed);
+      d.transact(() => applyBoardMerge(m, ops, newId));
+      expect(prop(m, ".card@@#1", "padding")).toBe("1px");
+      expect(prop(m, ".card@@#2", "margin")).toBe("2px");
+    }
+  });
+});

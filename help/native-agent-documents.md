@@ -61,7 +61,7 @@ Names starting with `doc_` are reserved for these tools. `create_tool` and
 `wardby tool create` refuse a new tool with such a name, an import skips one
 with a warning, and `attach_mcp_server` refuses a server whose exposed tool
 names start with `doc_`. A tool created under such a name before the upgrade
-keeps working and can still be attached. But if its name is one of the nine
+keeps working and can still be attached. But if its name is one of the ten
 built-in names below and the agent has `documentTools`, every call to that
 name goes to the built-in document tool and your tool is never reached. Before
 turning `documentTools` on, create the tool again under another name, attach
@@ -72,7 +72,8 @@ it, and detach the old one.
 | Tool                    | Needs   | What it does                                                                                                                                                                                                                                              |
 | ----------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `doc_list`              | read    | The documents and designs the agent can reach (for a router, also those the agents it started made), with access, review state, latest version, set, option label and the `issues` they are on (`limit` 1-100; `set`, a set's name or id, keeps one set). |
-| `doc_get`               | read    | One document or design: content (Markdown, or files by path; `paths` for a few files of a design), review state, reviewers' verdicts and notes.                                                                                                           |
+| `doc_get`               | read    | One document or design: content (Markdown, or files by path; `paths` for a few files of a design), a document's `outline` (headings with line ranges; `section` reads one section), review state, reviewers' verdicts and notes.                          |
+| `doc_search`            | read    | Finds plain text in a document or in every file of a design (CSS too); each match's path, line, exact text (ready for an edit's `find`) and context. See the help article `document-search`.                                                              |
 | `doc_list_threads`      | read    | A document's comment threads (`open`, `resolved` or `all`).                                                                                                                                                                                               |
 | `doc_get_thread`        | read    | One thread with all its comments.                                                                                                                                                                                                                         |
 | `doc_create`            | write   | A new document or design linked to the agent, first version, in draft.                                                                                                                                                                                    |
@@ -171,14 +172,35 @@ id or email.
   in one call. Over that it refuses with
   [`document_too_large_for_agent`](errors/document-too-large-for-agent.md); for a
   design the error lists every file and its size, and `doc_get` `paths`
-  (`["manifest.json", "boards/flow-3.html"]`) reads a few files at a time. A
-  document that large is split into smaller documents.
+  (`["manifest.json", "boards/flow-3.html"]`) reads a few files at a time. For
+  a document the error includes its `outline`, and `doc_get` `section` (a
+  heading's text) reads one section at a time; see the help article
+  `document-outline`.
 - `doc_create` and `doc_publish_version` warn when a design is over 200,000
   characters, so the writer knows readers will need `paths`.
 - `doc_publish_version` `merge: true` (designs) takes only the files that
   changed, `manifest.json` too when boards are added or removed; every other
   file is kept from `baseNumber`, and a board the manifest no longer lists is
   deleted. Use it to revise a design too large to read or send whole.
+- `doc_publish_version` `edits` send exact text replacements instead of whole
+  files, and the result lists `editSummary` (each edit's index, path and
+  replacement count). Every publish and dry run also returns `diff`: a unified
+  diff from `baseNumber` to the result, to check how the text now reads (see
+  help article `publish-diff`). On a design, an `all: true` edit without `path` applies
+  to every file (`path: "all files"` in `editSummary`, with the files it
+  changed). For a document in review or with changes requested,
+  the result always has `reviewNote`: the verdicts that stop counting, or that
+  nobody approved or asked for changes on the version before, and whether the review router is told about it (counts and versions
+  only); see
+  [Review and approve documents](document-review.md).
+- `doc_publish_version` with `dryRun: true` publishes nothing and returns what
+  the publish would do (`wouldBeNumber`, `changedFiles`, `diff`, `editSummary`,
+  `warnings`, `reviewNote`), and a `dryRunId` that publishes exactly that
+  content once, for 30 minutes, for the same agent, document and
+  `baseNumber` (a newer dry run on the document replaces it; otherwise
+  `dry_run_not_found`). Its results are text,
+  so it has no board previews; see
+  [Design board format](design-boards-format.md#dry-run-check-a-publish-before-storing-it).
 - `doc_create` stops after `maxNewPerRun` documents in a run with
   [`document_run_limit`](errors/document-run-limit.md). The count survives a
   resumed run. The usual size limits of [documents](documents.md) apply.
@@ -213,4 +235,4 @@ setting is no longer `write` or the document's owner lost `execute` on it.
 
 ## Related
 
-[Documents](documents.md) · The work index (help article `work-index`) · Issue documents block (help article `issue-documents-block`) · [Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · [Use native agents, tools, and data](native-capabilities.md) · [Send comment threads to a coding agent](comment-threads-and-agents.md) · [The output limit of a reply](native-output-limit.md)
+[Documents](documents.md) · The work index (help article `work-index`) · Issue documents block (help article `issue-documents-block`) · [Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · See what a publish changes (help article `publish-diff`) · [Use native agents, tools, and data](native-capabilities.md) · [Send comment threads to a coding agent](comment-threads-and-agents.md) · [The output limit of a reply](native-output-limit.md)

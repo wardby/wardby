@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { BOARD_ROOT, boardMaps, F, R, type BoardMaps } from "./model.js";
-import { writeBoard } from "./writer.js";
+import { writeBoard, writeBoardFile } from "./writer.js";
 
 function el(
   maps: BoardMaps,
@@ -100,7 +100,7 @@ describe("board writer", () => {
     expect(out.spots.map((s) => `${s.kind}:${s.id}`)).toEqual(["leaf:i1", "el:i2", "el:i3", "text:t1"]);
   });
 
-  it("drops rules whose names are unused, groups media queries and sorts them desktop-first", () => {
+  it("keeps rules whose names are unused, groups media queries and sorts them desktop-first", () => {
     const doc = new Y.Doc();
     const m = boardMaps(doc, "home");
     doc.transact(() => {
@@ -147,7 +147,8 @@ describe("board writer", () => {
       );
     });
     expect(writeBoard(m).css).toBe(
-      ".card{padding:24px;padding-top:8px;}" +
+      ".gone{color:red;}" +
+        ".card{padding:24px;padding-top:8px;}" +
         "@media (max-width: 992px){.card{padding:12px;}}" +
         "@media (max-width: 480px){.card{padding:4px;}}",
     );
@@ -208,5 +209,32 @@ describe("board writer", () => {
         "@media (min-width: 400px){.em{color:blue !important;margin:0;}}" +
         "@media (min-width: 900px){.lead{color:red;}}",
     );
+  });
+
+  it("stores in the edits layer only the rules that differ from the base layer", () => {
+    const doc = new Y.Doc();
+    const m = boardMaps(doc, "home");
+    const style = (key: string) => m.rules.get(key)!.get(R.style) as Y.Map<string>;
+    doc.transact(() => {
+      el(m, BOARD_ROOT, { [F.gid]: "wrapper" }, ["i1"]);
+      el(m, "i1", { [F.tag]: "div", [F.type]: "", [F.ownId]: false, [F.classes]: "card lead" }, []);
+      m.meta.set("baseCss", ".card{padding:24px}.lead{color:red}");
+      rule(m, "k1", { ...plain, [R.sel]: ".card", [R.selNoAdd]: ".card", [R.names]: '[".card"]', [R.atRule]: "" }, [
+        ["padding", "24px"],
+      ]);
+      rule(m, "k2", { ...plain, [R.sel]: ".lead", [R.selNoAdd]: ".lead", [R.names]: '[".lead"]', [R.atRule]: "" }, [
+        ["color", "red"],
+      ]);
+    });
+    const edits = () => /<style data-wardby-edits>([\s\S]*?)<\/style>/.exec(writeBoardFile(m))?.[1];
+    expect(edits()).toBe("");
+    doc.transact(() => style("k1").set("padding", "8px"));
+    expect(edits()).toBe(".card{padding:8px;}");
+    // A change that a later rule's property could decide: that rule comes along, so it still wins after it.
+    doc.transact(() => {
+      style("k1").set("color", "blue");
+      (m.rules.get("k1")!.get(R.props) as Y.Array<string>).push(["color"]);
+    });
+    expect(edits()).toBe(".card{padding:8px;color:blue;}.lead{color:red;}");
   });
 });

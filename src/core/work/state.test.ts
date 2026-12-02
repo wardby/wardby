@@ -60,6 +60,29 @@ describe("setState", () => {
     const s = setState([doc("approved"), ...dead], optionGroup);
     expect(s).toMatchObject({ done: true, progress: { approved: 1, total: 1 } });
   });
+  it("a chosen group with an alternative reopened in review is a choice again", () => {
+    const s = setState(
+      [doc("in_review", "wireframes-a"), doc("rejected", "wireframes-b"), doc("approved", "wireframes-c")],
+      optionGroup,
+    );
+    expect(s).toMatchObject({ summary: "Choosing A · C", tone: "choose", done: false });
+    expect(s.progress).toEqual({ approved: 0, total: 1 });
+  });
+  it("a chosen group with an alternative reopened for changes asks for changes", () => {
+    const s = setState(
+      [doc("changes_requested", "wireframes-a"), doc("approved", "wireframes-c"), doc("archived", "wireframes-d")],
+      optionGroup,
+    );
+    expect(s).toMatchObject({ summary: "Changes requested", tone: "changes", done: false });
+    expect(s.progress).toEqual({ approved: 0, total: 1 });
+  });
+  it("a chosen group whose alternatives are rejected or archived stays decided", () => {
+    const s = setState(
+      [doc("rejected", "wireframes-a"), doc("archived", "wireframes-b"), doc("approved", "wireframes-c")],
+      optionGroup,
+    );
+    expect(s).toMatchObject({ summary: "Approved · chose C", tone: "approved", done: true });
+  });
   it("all approved", () => {
     expect(setState([doc("approved")], optionGroup)).toMatchObject({ summary: "Approved", done: true });
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { boardFormatRulesText } from "./documents/boards/rules.js";
-import { DOCUMENT_WRITE_TOOL_DEFS } from "./document-tools.js";
+import { boardFormatRulesText, STYLE_BLOCKS_NOTE } from "./documents/boards/rules.js";
+import { DOCUMENT_READ_TOOL_DEFS, DOCUMENT_WRITE_TOOL_DEFS } from "./document-tools.js";
 import { LINK_NOTE } from "./documents/link-check.js";
 
 describe("document write tools", () => {
@@ -16,6 +16,15 @@ describe("links between documents", () => {
   it("tell an agent to link by pagePath, never an invented address", () => {
     for (const name of ["doc_create", "doc_publish_version"]) {
       expect(DOCUMENT_WRITE_TOOL_DEFS.find((d) => d.name === name)?.description).toContain(LINK_NOTE);
+    }
+  });
+});
+
+describe("style blocks", () => {
+  it("are explained where a native agent reads or publishes a design", () => {
+    for (const name of ["doc_get", "doc_publish_version"]) {
+      const def = [...DOCUMENT_READ_TOOL_DEFS, ...DOCUMENT_WRITE_TOOL_DEFS].find((d) => d.name === name);
+      expect(def?.description).toContain(STYLE_BLOCKS_NOTE);
     }
   });
 });

@@ -20,6 +20,8 @@ import { getProject, listProjects } from "../../core/work/projects.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
 import { mapped } from "./documents.js";
 import { textResult } from "./text-result.js";
+import { DOCUMENT_CARD_URI } from "../apps/document-card.js";
+import { issueListCard, workListCard } from "../apps/card-data.js";
 
 /**
  * String fields that are ids, enums, refs or internal paths: they stay in the structure. `key` and `parentKey` are
@@ -166,6 +168,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "list_work",
     permission: "documents:read",
+    _meta: { ui: { resourceUri: DOCUMENT_CARD_URI } },
     description:
       "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
       "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (paged). " +
@@ -185,6 +188,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     },
     handler: async (args: unknown, ctx) => {
       const input = listWorkArgs.parse(args);
+      const q = input.q ?? "";
       const issue = input.issue !== undefined ? refOf(input.issue) : undefined;
       const result = await mapped(() =>
         listWork(ctx.db, viewerOf(ctx), {
@@ -199,15 +203,25 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       // The web page redirects to the issue's view; MCP has no page, so it names the issue to ask for.
       if ("redirect" in result) {
         const ref = new URL(result.redirect, "http://wardby.invalid").searchParams.get("issue");
-        return textResult({ issue: ref });
+        const text = textResult({ issue: ref });
+        // MCP Apps (#683): the list card's data rides in the result _meta (never structuredContent).
+        return ctx.clientSupportsApps
+          ? {
+              ...text,
+              _meta: { "wardby/list": issueListCard({ tab: input.tab, q, issue: ref }) },
+            }
+          : text;
       }
-      return textResult(
+      const text = textResult(
         present({
           ...result,
           rows: result.rows.map(mcpRow),
           ...(result.quiet ? { quiet: result.quiet.map(mcpRow) } : {}),
         }),
       );
+      return ctx.clientSupportsApps
+        ? { ...text, _meta: { "wardby/list": workListCard({ tab: input.tab, q, result }) } }
+        : text;
     },
   });
 

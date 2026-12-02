@@ -7,12 +7,20 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import { Prisma, type Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
 import { requestRenderedExport, runExport, type ExportDeps } from "../../core/documents/exports.js";
+import { parseManifest } from "../../core/documents/boards/format.js";
+import { setLiveManifest } from "../../core/documents/boards/live/design-doc.js";
+import { loadVersionFiles } from "../../core/documents/files.js";
+import { createLiveState, putVersionState } from "../../core/documents/live/store.js";
+import { diffFiles } from "../../core/documents/publish-files.js";
+import { setReviewActionHook } from "../../core/documents/review-hooks.js";
+import { RateLimitError } from "../auth/self-hosted/rate-limit.js";
 import type { McpProviders, McpRequestContext } from "../context.js";
 import { buildMcpServer } from "../server.js";
 import { awaitExport, registerDocumentTools } from "./documents.js";
@@ -138,6 +146,22 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       ),
     });
 
+    it("publish_version warns about the buttons and form fields a board lost, by path and count only", async () => {
+      const call = await connect(owner);
+      const created = await call("create_document", { kind: "design", title: "Rewards", files: coffeeFiles() });
+      const files = coffeeFiles();
+      files["boards/home.html"] = files["boards/home.html"].replace(
+        "</body>",
+        "<button>Redeem Points</button><button>View Benefits</button><input></body>",
+      );
+      const pub = await call("publish_version", { documentId: created.json.documentId, baseNumber: 1, files });
+      expect(pub.isError).toBe(false);
+      expect(pub.json.warnings).toEqual([
+        "boards/home.html: 2 buttons and 1 form field were turned into plain text or removed " +
+          "(boards are pictures: buttons, forms and fields are not kept). Use a styled <span> or <a> instead.",
+      ]);
+    });
+
     it("creates, reads, lists, publishes and restores a design", async () => {
       const call = await connect(owner);
       const created = await call("create_document", { kind: "design", title: "Coffee", files: coffeeFiles() });
@@ -180,6 +204,853 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect((await call("create_document", { title: "N", files: coffeeFiles() })).text).toContain(
         "document_format_mismatch",
       );
+    });
+
+    it("get_document paths reads only some files of a design and still lists every file", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Paths", files: coffeeFiles() })).json
+        .documentId as string;
+      const got = await call("get_document", { documentId: docId, paths: ["boards/menu.html"] });
+      expect(got.isError).toBe(false);
+      expect(got.json.documentText).toContain("--- boards/menu.html ---");
+      expect(got.json.documentText).not.toContain("--- boards/home.html ---");
+      expect(got.json.documentText).not.toContain("--- manifest.json ---");
+      expect(got.json.files).toHaveLength(6);
+      // Sections in the order the paths were given, as doc_get returns them.
+      const two = await call("get_document", {
+        documentId: docId,
+        paths: ["manifest.json", "boards/about.html"].reverse(),
+      });
+      const text = two.json.documentText as string;
+      expect(text.indexOf("--- boards/about.html ---")).toBeLessThan(text.indexOf("--- manifest.json ---"));
+      const three = await call("get_document", { documentId: docId, paths: ["manifest.json", "boards/about.html"] });
+      const text3 = three.json.documentText as string;
+      expect(text3.indexOf("--- manifest.json ---")).toBeLessThan(text3.indexOf("--- boards/about.html ---"));
+      // An unknown path is refused as doc_get refuses it.
+      const unknown = await call("get_document", { documentId: docId, paths: ["boards/menu.html", "boards/zzz.html"] });
+      expect(unknown.isError).toBe(true);
+      expect(unknown.text).toContain("document_file_not_found");
+      // A Markdown document has no files: invalid_arguments naming paths.
+      const md = (await call("create_document", { title: "P", markdown: "x" })).json.documentId as string;
+      const onDoc = await call("get_document", { documentId: md, paths: ["boards/menu.html"] });
+      expect(onDoc.isError).toBe(true);
+      expect(onDoc.text).toContain("invalid_arguments: paths");
+      // At most 50 paths, as doc_get.
+      const many = await call("get_document", {
+        documentId: docId,
+        paths: Array.from({ length: 51 }, (_, i) => `boards/b${i}.html`),
+      });
+      expect(many.isError).toBe(true);
+    });
+
+    it("search_document finds a colour in CSS and a word in text, exactly as stored, wrapped as untrusted", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Search", files: coffeeFiles() })).json
+        .documentId as string;
+      const v1 = await storedFiles(docId, 1);
+      const matchesOf = (r: { json: any }) => {
+        const text = r.json.matchesText as string;
+        expect(text).toMatch(/^<untrusted_tool_output>\n[\s\S]*\n<\/untrusted_tool_output>$/);
+        return JSON.parse(text.replace(/^<untrusted_tool_output>\n/, "").replace(/\n<\/untrusted_tool_output>$/, ""));
+      };
+      // A colour in CSS, case-insensitive by default: text is exactly what the file has.
+      const colour = await call("search_document", { documentId: docId, query: "#c1623b" });
+      expect(colour.isError).toBe(false);
+      const found = matchesOf(colour);
+      const expected = Object.entries(v1).reduce((n, [, t]) => n + t.split("#C1623B").length - 1, 0);
+      expect(colour.json.total).toBe(expected);
+      expect(colour.json.truncated).toBe(false);
+      expect(found[0]).toMatchObject({ path: "boards/about.html", text: "#C1623B" });
+      expect(found[0].context).toContain("--terracotta:#C1623B");
+      for (const m of found) expect(v1[m.path].split("\n")[m.line - 1]).toContain(m.context);
+      expect(colour.json.counts).toEqual(
+        expect.arrayContaining([
+          { path: "brand.md", matches: 1 },
+          { path: "boards/menu.html", matches: 2 },
+        ]),
+      );
+      // Only paths and counts outside the wrapper: no matched text in the plain fields.
+      const { matchesText: _m, ...outside } = colour.json;
+      expect(JSON.stringify(outside)).not.toContain("C1623B");
+      // The matched text is usable as an edit's find.
+      const edit = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        edits: [{ path: found[0].path, find: found[0].text, replace: "#0F766E", all: true }],
+        dryRun: true,
+      });
+      expect(edit.json.editSummary[0].replacements).toBe(4);
+      // A word in the visible text; matchCase; paths; limit.
+      expect((await call("search_document", { documentId: docId, query: "little fern" })).json.total).toBeGreaterThan(
+        0,
+      );
+      expect(
+        (await call("search_document", { documentId: docId, query: "little fern", matchCase: true })).json.total,
+      ).toBe(0);
+      const onePath = await call("search_document", { documentId: docId, query: "#C1623B", paths: ["brand.md"] });
+      expect(onePath.json.counts).toEqual([{ path: "brand.md", matches: 1 }]);
+      expect(matchesOf(onePath)).toHaveLength(1);
+      const limited = await call("search_document", { documentId: docId, query: "#C1623B", limit: 2 });
+      expect(matchesOf(limited)).toHaveLength(2);
+      expect(limited.json).toMatchObject({ total: expected, truncated: true });
+      const unknown = await call("search_document", { documentId: docId, query: "x", paths: ["boards/zzz.html"] });
+      expect(unknown.text).toContain("document_file_not_found");
+      expect((await call("search_document", { documentId: docId, query: "x", limit: 201 })).isError).toBe(true);
+      expect((await call("search_document", { documentId: docId, query: "" })).isError).toBe(true);
+      // A version other than the current one.
+      await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        edits: [{ path: "brand.md", find: "#C1623B", replace: "#0F766E" }],
+      });
+      expect((await call("search_document", { documentId: docId, query: "#0F766E" })).json.total).toBe(1);
+      expect(
+        (await call("search_document", { documentId: docId, query: "#0F766E", versionNumber: 1 })).json.total,
+      ).toBe(0);
+
+      // A Markdown document: matches without path, no counts; paths refused.
+      const md = (await call("create_document", { title: "Plan", markdown: "# Plan\n\nShip the plan." })).json
+        .documentId as string;
+      const onDoc = await call("search_document", { documentId: md, query: "plan" });
+      expect(matchesOf(onDoc)).toEqual([
+        { line: 1, text: "Plan", context: "# Plan" },
+        { line: 3, text: "plan", context: "Ship the plan." },
+      ]);
+      expect("counts" in onDoc.json).toBe(false);
+      expect((await call("search_document", { documentId: md, query: "x", paths: ["a"] })).text).toContain(
+        "invalid_arguments: paths",
+      );
+
+      // A document the caller cannot read is refused as get_document refuses it.
+      const stranger = await connect(other);
+      const denied = await stranger("search_document", { documentId: docId, query: "#C1623B" });
+      expect(denied.isError).toBe(true);
+      expect(denied.text).toContain("document_not_found");
+      expect(denied.text).toBe((await stranger("get_document", { documentId: docId })).text);
+    });
+
+    const storedFiles = async (documentId: string, number: number) =>
+      loadVersionFiles(
+        db,
+        (await db.documentVersion.findFirstOrThrow({ where: { documentId, number }, select: { id: true } })).id,
+      );
+
+    it("publish_version merge keeps every other file of baseNumber and lists changedFiles", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Merge", files: coffeeFiles() })).json
+        .documentId as string;
+      const menu = coffee("boards/menu.html").replace("</h1>", " Café</h1>");
+      const pub = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        files: { "boards/menu.html": menu },
+        merge: true,
+      });
+      expect(pub.isError).toBe(false);
+      expect(pub.json).toMatchObject({ number: 2 });
+      const [v1, v2] = [await storedFiles(docId, 1), await storedFiles(docId, 2)];
+      expect(Object.keys(v2).sort()).toEqual(Object.keys(v1).sort());
+      for (const p of Object.keys(v1)) if (p !== "boards/menu.html") expect(v2[p]).toBe(v1[p]);
+      expect(pub.json.changedFiles).toEqual([
+        { path: "boards/menu.html", change: "changed", bytes: Buffer.byteLength(v2["boards/menu.html"], "utf8") },
+      ]);
+
+      // A manifest without a board drops the board.
+      const manifest = JSON.parse(coffee("manifest.json")) as { boards: { id: string }[] };
+      manifest.boards = manifest.boards.filter((b) => b.id !== "visit");
+      const dropped = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        files: { "manifest.json": JSON.stringify(manifest) },
+        merge: true,
+      });
+      expect(dropped.isError).toBe(false);
+      expect(Object.keys(await storedFiles(docId, 3))).not.toContain("boards/visit.html");
+      expect(dropped.json.changedFiles).toEqual(
+        expect.arrayContaining([{ path: "boards/visit.html", change: "removed", bytes: 0 }]),
+      );
+
+      // A whole publish lists changedFiles too.
+      const whole = await call("publish_version", { documentId: docId, baseNumber: 3, files: coffeeFiles() });
+      expect(whole.json.changedFiles).toEqual(
+        expect.arrayContaining([
+          { path: "boards/visit.html", change: "added", bytes: expect.any(Number) },
+          { path: "boards/menu.html", change: "changed", bytes: expect.any(Number) },
+        ]),
+      );
+
+      // merge needs files, and a design.
+      const noFiles = await call("publish_version", { documentId: docId, baseNumber: 4, merge: true });
+      expect(noFiles.isError).toBe(true);
+      expect(noFiles.text).toContain("invalid_arguments: merge");
+      const plainId = (await call("create_document", { title: "Plain", markdown: "v1" })).json.documentId as string;
+      const onDoc = await call("publish_version", {
+        documentId: plainId,
+        baseNumber: 1,
+        files: { "boards/menu.html": menu },
+        merge: true,
+      });
+      expect(onDoc.isError).toBe(true);
+      expect(onDoc.text).toContain("invalid_arguments: merge");
+      expect(await db.documentVersion.count({ where: { documentId: plainId } })).toBe(1);
+      // A document's publish has no changedFiles at all.
+      const plain = await call("publish_version", { documentId: plainId, baseNumber: 1, markdown: "v2" });
+      expect(plain.json.number).toBe(2);
+      expect("changedFiles" in plain.json).toBe(false);
+    });
+
+    it("publish_version edits swap a colour in two boards, refuse by index and path only, and edit a document", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Edits", files: coffeeFiles() })).json
+        .documentId as string;
+      const pub = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        edits: [
+          { path: "boards/home.html", find: "#C1623B", replace: "#0F766E", all: true },
+          { path: "boards/menu.html", find: "#C1623B", replace: "#0F766E", all: true },
+        ],
+      });
+      expect(pub.isError).toBe(false);
+      const [v1, v2] = [await storedFiles(docId, 1), await storedFiles(docId, 2)];
+      const swapped = (p: string) => v1[p].split("#C1623B").join("#0F766E");
+      expect(v2).toEqual({
+        ...v1,
+        "boards/home.html": swapped("boards/home.html"),
+        "boards/menu.html": swapped("boards/menu.html"),
+      });
+      expect(pub.json.changedFiles.map((f: { path: string }) => f.path)).toEqual([
+        "boards/home.html",
+        "boards/menu.html",
+      ]);
+
+      // A find that does not occur: refused by index and path, nothing stored, the find text never echoed.
+      const missing = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [
+          { path: "boards/home.html", find: "#0F766E", replace: "#111111", all: true },
+          { path: "boards/menu.html", find: "fake-edit-secret-7c1d", replace: "x" },
+        ],
+      });
+      expect(missing.isError).toBe(true);
+      expect(missing.text).toContain("edit_not_found: edit 1 (boards/menu.html)");
+      expect(missing.text).toContain("Nothing was stored.");
+      expect(missing.text).not.toContain("fake-edit-secret-7c1d");
+      expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(2);
+      const ambiguous = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ path: "boards/home.html", find: "#0F766E", replace: "#111111" }],
+      });
+      expect(ambiguous.text).toContain("edit_ambiguous: edit 0 (boards/home.html)");
+      const withFiles = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        files: coffeeFiles(),
+        edits: [{ path: "boards/home.html", find: "#0F766E", replace: "#111111" }],
+      });
+      expect(withFiles.text).toContain("invalid_arguments: edits");
+
+      const plainId = (await call("create_document", { title: "Plain", markdown: "Hello world." })).json
+        .documentId as string;
+      const edited = await call("publish_version", {
+        documentId: plainId,
+        baseNumber: 1,
+        edits: [{ find: "world", replace: "there" }],
+      });
+      expect(edited.isError).toBe(false);
+      expect((await call("get_document", { documentId: plainId })).json.documentText).toContain("Hello there.");
+      expect("changedFiles" in edited.json).toBe(false);
+      const docMissing = await call("publish_version", {
+        documentId: plainId,
+        baseNumber: 2,
+        edits: [{ find: "fake-edit-secret-7c1d", replace: "x" }],
+      });
+      expect(docMissing.text).toContain("edit_not_found: edit 0 (the document)");
+      expect(docMissing.text).toContain("Nothing was stored.");
+    });
+
+    it("publish_version applies a design-wide all: true edit to every file and summarizes it under all files", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Wide", files: coffeeFiles() })).json
+        .documentId as string;
+      const v1 = await storedFiles(docId, 1);
+      const per = Object.keys(v1)
+        .sort()
+        .map((p) => ({ path: p, replacements: v1[p].split("#C1623B").length - 1 }))
+        .filter((f) => f.replacements > 0);
+      const pub = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        edits: [{ find: "#C1623B", replace: "#0F766E", all: true }],
+      });
+      expect(pub.isError).toBe(false);
+      expect(pub.json.editSummary).toEqual([
+        {
+          edit: 0,
+          path: "all files",
+          replacements: per.reduce((n, f) => n + f.replacements, 0),
+          files: per,
+        },
+      ]);
+      expect(per.map((f) => f.path)).toContain("brand.md");
+      const v2 = await storedFiles(docId, 2);
+      for (const p of Object.keys(v1)) expect(v2[p]).toBe(v1[p].split("#C1623B").join("#0F766E"));
+      // Nothing anywhere: skipped with a warning, and alone it is nothing to publish.
+      const none = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ find: "#C1623B", replace: "#0F766E", all: true }],
+      });
+      expect(none.text).toContain("invalid_arguments: edits (nothing to publish: every edit matched nothing)");
+      const dry = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ find: "#C1623B", replace: "#0F766E", all: true }],
+        dryRun: true,
+      });
+      expect(dry.json.warnings).toContain("edit 0 (all files): no matches, skipped");
+      // An exact edit without path on a design is still refused.
+      const exact = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ find: "Little Fern", replace: "Big Fern" }],
+      });
+      expect(exact.isError).toBe(true);
+      expect(exact.text).toContain("invalid_arguments: edits");
+      expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(2);
+    });
+
+    it("publish_version merge keeps a new board in files that a manifest edit adds, and a dry run agrees", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Add", files: coffeeFiles() })).json
+        .documentId as string;
+      const refer = coffee("boards/visit.html").replace("Visit</title>", "Refer</title>");
+      // The end of the boards list as stored (manifests are stored pretty-printed).
+      const end = '"width": 1280\n    }\n  ]';
+      const args = {
+        documentId: docId,
+        baseNumber: 1,
+        merge: true,
+        files: { "boards/refer.html": refer },
+        edits: [
+          {
+            path: "manifest.json",
+            find: end,
+            replace:
+              '"width": 1280\n    },\n    { "id": "refer", "name": "Refer", "file": "boards/refer.html", "width": 1280 }\n  ]',
+          },
+        ],
+      };
+      const dry = await call("publish_version", { ...args, dryRun: true });
+      expect(dry.isError).toBe(false);
+      expect(dry.json.changedFiles).toEqual(
+        expect.arrayContaining([{ path: "boards/refer.html", change: "added", bytes: expect.any(Number) }]),
+      );
+      const pub = await call("publish_version", args);
+      expect(pub.isError).toBe(false);
+      const v2 = await storedFiles(docId, 2);
+      expect(Object.keys(v2)).toContain("boards/refer.html");
+      expect(parseManifest(v2["manifest.json"]).boards.map((b) => b.file)).toContain("boards/refer.html");
+      // Unlisting a board by a manifest edit still removes it.
+      const m = v2["manifest.json"];
+      const from = m.lastIndexOf(",", m.indexOf('"id": "refer"'));
+      const entry = m.slice(from, m.indexOf("}", from) + 1);
+      const unlist = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ path: "manifest.json", find: entry, replace: "" }],
+      });
+      expect(unlist.isError).toBe(false);
+      expect(Object.keys(await storedFiles(docId, 3))).not.toContain("boards/refer.html");
+      expect(unlist.json.changedFiles).toEqual(
+        expect.arrayContaining([{ path: "boards/refer.html", change: "removed", bytes: 0 }]),
+      );
+    });
+
+    it("publish_version edits return editSummary: index, path and count, never the find or replace text", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Sum", files: coffeeFiles() })).json
+        .documentId as string;
+      const pub = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        edits: [
+          { path: "boards/home.html", find: "#C1623B", replace: "fake-edit-secret-7c1d", all: true },
+          { path: "boards/home.html", find: "fake-edit-secret-7c1d", replace: "#0F766E", all: true },
+        ],
+      });
+      expect(pub.isError).toBe(false);
+      expect(pub.json.editSummary).toHaveLength(2);
+      expect(pub.json.editSummary[0]).toMatchObject({ edit: 0, path: "boards/home.html" });
+      expect(pub.json.editSummary[0].replacements).toBeGreaterThan(0);
+      expect(pub.json.editSummary[1].replacements).toBe(pub.json.editSummary[0].replacements);
+      // The edit's text is never echoed; only diff shows content: the stored base and result, not the edits.
+      const { diff, ...rest } = pub.json;
+      expect(JSON.stringify(rest)).not.toContain("#C1623B");
+      expect(pub.text).not.toContain("fake-edit-secret-7c1d");
+      expect(diff).toMatch(/^-.*#C1623B/m);
+      const plainId = (await call("create_document", { title: "Sum", markdown: "Hello world." })).json
+        .documentId as string;
+      const edited = await call("publish_version", {
+        documentId: plainId,
+        baseNumber: 1,
+        edits: [{ find: "world", replace: "there" }],
+      });
+      expect(edited.json.editSummary).toEqual([{ edit: 0, path: "the document", replacements: 1 }]);
+      const whole = await call("publish_version", { documentId: plainId, baseNumber: 2, markdown: "Whole." });
+      expect("editSummary" in whole.json).toBe(false);
+    });
+
+    it("publish_version skips an all: true edit that matches nothing, and refuses when every edit is skipped", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Skip", files: coffeeFiles() })).json
+        .documentId as string;
+      const pub = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        edits: [
+          { path: "boards/about.html", find: "fake-edit-secret-7c1d", replace: "x", all: true },
+          { path: "boards/home.html", find: "#C1623B", replace: "#0F766E", all: true },
+        ],
+      });
+      expect(pub.isError).toBe(false);
+      expect(pub.json.editSummary[0]).toEqual({ edit: 0, path: "boards/about.html", replacements: 0 });
+      expect(pub.json.warnings).toContain("edit 0 (boards/about.html): no matches, skipped");
+      expect(pub.text).not.toContain("fake-edit-secret-7c1d");
+      const none = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ path: "boards/home.html", find: "#C1623B", replace: "#0F766E", all: true }],
+      });
+      expect(none.isError).toBe(true);
+      expect(none.text).toContain("invalid_arguments: edits (nothing to publish: every edit matched nothing)");
+      expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(2);
+    });
+
+    /** What a publish writes, to prove a dry run wrote none of it. */
+    const footprint = async (documentId: string) => ({
+      versions: await db.documentVersion.count({ where: { documentId } }),
+      contents: await db.documentContent.count({ where: { documentId } }),
+      events: await db.documentReviewEvent.count({ where: { documentId } }),
+      jobs: await db.reviewJob.count({ where: { documentId } }),
+      live: JSON.stringify(await db.documentLiveState.findMany({ where: { documentId } })),
+      doc: await db.document.findUniqueOrThrow({
+        where: { id: documentId },
+        select: { reviewState: true, currentVersionId: true },
+      }),
+    });
+    const swap = [
+      { path: "boards/home.html", find: "#C1623B", replace: "#0F766E", all: true },
+      { path: "boards/menu.html", find: "#C1623B", replace: "#0F766E", all: true },
+    ];
+    const fakeRenderer = () => {
+      const calls: { html: string; width: number }[] = [];
+      const renderer = {
+        png: async (input: { html: string; width: number }) => {
+          calls.push(input);
+          return Buffer.from("PNG");
+        },
+        pdf: async () => Buffer.from("PDF"),
+      };
+      return { calls, exports: { db, renderer } as ExportDeps };
+    };
+
+    it("publish_version dryRun stores nothing and says what the publish would do", async () => {
+      const call = await connect(owner);
+      const callOther = await connect(other);
+      const router = await db.agent.create({
+        data: {
+          name: `docmcp-dry-router-${s}`,
+          systemPrompt: "t",
+          model: "t",
+          budgetUsd: 1,
+          ownerId: owner.id,
+          router: true,
+          description: "routes",
+        },
+      });
+      const hooked: unknown[] = [];
+      setReviewActionHook(async (_db, action) => {
+        hooked.push(action);
+      });
+      try {
+        const docId = (await call("create_document", { kind: "design", title: "Dry", files: coffeeFiles() })).json
+          .documentId as string;
+        await db.document.update({ where: { id: docId }, data: { routerAgentId: router.id } });
+        await call("submit_for_review", { documentId: docId, reviewers: [other.id] });
+        await callOther("review_document", { documentId: docId, verdict: "request_changes", versionNumber: 1 });
+        hooked.length = 0;
+        const before = await footprint(docId);
+        const dry = await call("publish_version", { documentId: docId, baseNumber: 1, edits: swap, dryRun: true });
+        expect(dry.isError).toBe(false);
+        expect(dry.json).toMatchObject({
+          dryRun: true,
+          wouldBeNumber: 2,
+          editSummary: [
+            { edit: 0, path: "boards/home.html", replacements: expect.any(Number) },
+            { edit: 1, path: "boards/menu.html", replacements: expect.any(Number) },
+          ],
+          reviewNote:
+            "1 change request on v1 would stop counting: v2 would need review. The review router is told about it.",
+        });
+        expect(dry.json.changedFiles.map((f: { path: string; change: string }) => [f.path, f.change])).toEqual([
+          ["boards/home.html", "changed"],
+          ["boards/menu.html", "changed"],
+        ]);
+        expect("versionId" in dry.json).toBe(false);
+        expect("number" in dry.json).toBe(false);
+        // No renderer configured: the result without images, and a warning.
+        expect(dry.json.warnings).toContain("previews unavailable: export_renderer_unavailable");
+        expect(dry.content).toHaveLength(1);
+        expect(await footprint(docId)).toEqual(before);
+        expect(hooked).toEqual([]);
+
+        // With a renderer: one PNG per changed board, from the would-be board HTML at the manifest's width.
+        const { calls, exports } = fakeRenderer();
+        const withPreviews = await connect(owner, undefined, { exports });
+        const shown = await withPreviews("publish_version", {
+          documentId: docId,
+          baseNumber: 1,
+          edits: swap,
+          dryRun: true,
+        });
+        expect(shown.isError).toBe(false);
+        const images = shown.content.filter((c) => c.type === "image");
+        expect(images).toHaveLength(2);
+        expect(images[0]).toMatchObject({ mimeType: "image/png", data: Buffer.from("PNG").toString("base64") });
+        expect(calls).toHaveLength(2);
+        for (const c of calls) {
+          expect(c.width).toBe(1280);
+          expect(c.html).toContain("#0F766E");
+          expect(c.html).not.toContain("#C1623B");
+        }
+        expect(JSON.parse(shown.content[0].text).warnings).not.toContain(
+          "previews unavailable: export_renderer_unavailable",
+        );
+        // A full export bucket: no renders, and a warning saying why.
+        const full = fakeRenderer();
+        const limited = await connect(owner, undefined, {
+          exports: {
+            ...full.exports,
+            rateLimiter: {
+              check: async () => {
+                throw new RateLimitError("rate_limited");
+              },
+            },
+          },
+        });
+        const noRoom = await limited("publish_version", {
+          documentId: docId,
+          baseNumber: 1,
+          edits: swap,
+          dryRun: true,
+        });
+        expect(noRoom.isError).toBe(false);
+        expect(noRoom.content).toHaveLength(1);
+        expect(noRoom.json.warnings).toContain("previews unavailable: export_rate_limited");
+        expect(full.calls).toHaveLength(0);
+        // A failing renderer never fails the dry run.
+        const broken = await connect(owner, undefined, {
+          exports: {
+            db,
+            renderer: { png: async () => Promise.reject(new Error("x")), pdf: async () => Buffer.alloc(0) },
+          },
+        });
+        const noImages = await broken("publish_version", {
+          documentId: docId,
+          baseNumber: 1,
+          edits: swap,
+          dryRun: true,
+        });
+        expect(noImages.isError).toBe(false);
+        expect(noImages.content).toHaveLength(1);
+        expect(noImages.json.warnings).toContain("previews unavailable: export_renderer_unavailable");
+        expect(await footprint(docId)).toEqual(before);
+
+        // A stale baseNumber is refused as the publish would be.
+        expect((await call("publish_version", { documentId: docId, baseNumber: 1, edits: swap })).isError).toBe(false);
+        const stale = await call("publish_version", { documentId: docId, baseNumber: 1, edits: swap, dryRun: true });
+        expect(stale.isError).toBe(true);
+        expect(stale.text).toContain("document_version_conflict");
+      } finally {
+        setReviewActionHook(undefined);
+        await db.document.updateMany({ where: { routerAgentId: router.id }, data: { routerAgentId: null } });
+        await db.agent.delete({ where: { id: router.id } });
+      }
+    });
+
+    it("publish_version dryRun on a live design compares against the base and leaves the live copy alone", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "LiveDry", files: coffeeFiles() })).json
+        .documentId as string;
+      const v1 = await storedFiles(docId, 1);
+      const ydoc = new Y.Doc();
+      setLiveManifest(ydoc, parseManifest(v1["manifest.json"]));
+      const state = Y.encodeStateAsUpdate(ydoc);
+      await createLiveState(db, { documentId: docId, epoch: randomUUID(), state, versionNumber: 1 });
+      const about = coffee("boards/about.html").replace("</h1>", " Us</h1>");
+      await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        files: { "boards/about.html": about },
+        merge: true,
+      });
+      await putVersionState(db, { documentId: docId, versionNumber: 2, state });
+      const before = await footprint(docId);
+      const dry = await call("publish_version", { documentId: docId, baseNumber: 1, edits: [swap[1]], dryRun: true });
+      expect(dry.isError).toBe(false);
+      expect(dry.json).toMatchObject({ dryRun: true, wouldBeNumber: 3 });
+      expect(dry.json.warnings).toContain("live edits since v1 are not included in a dry run");
+      expect(dry.json.changedFiles.map((f: { path: string }) => f.path)).toEqual(["boards/menu.html"]);
+      expect("reviewNote" in dry.json).toBe(false);
+      expect(await footprint(docId)).toEqual(before);
+    });
+
+    it("publish_version dryRun never returns an agent secret value, in text or in a preview", async () => {
+      const secret = `fake-dry-secret-${s}-value`;
+      const secretRow = await db.secret.create({
+        data: { name: `docmcp-dry-${s}`, ciphertext: secret, keyId: "test", ownerId: owner.id },
+      });
+      await db.agentSecret.create({
+        data: { agentId: codingAgentId, secretId: secretRow.id, boundName: "DOCMCP_DRY_KEY" },
+      });
+      try {
+        const { calls, exports } = fakeRenderer();
+        const call = await connect(owner, undefined, { exports });
+        const docId = (await call("create_document", { kind: "design", title: "Sec", files: coffeeFiles() })).json
+          .documentId as string;
+        await db.document.update({ where: { id: docId }, data: { agentId: codingAgentId } });
+        const before = await footprint(docId);
+        const dry = await call("publish_version", {
+          documentId: docId,
+          baseNumber: 1,
+          edits: [{ path: "boards/home.html", find: "</h1>", replace: ` ${secret}</h1>` }],
+          dryRun: true,
+        });
+        expect(dry.isError).toBe(false);
+        expect(dry.json.changedFiles.map((f: { path: string }) => f.path)).toEqual(["boards/home.html"]);
+        expect(JSON.stringify(dry.content)).not.toContain(secret);
+        expect(calls).toHaveLength(1);
+        expect(calls[0].html).not.toContain(secret);
+        expect(await footprint(docId)).toEqual(before);
+      } finally {
+        await db.agentSecret.deleteMany({ where: { secretId: secretRow.id } });
+        await db.secret.delete({ where: { id: secretRow.id } });
+      }
+    });
+
+    const grantWrite = (documentId: string, p: Principal) =>
+      db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: documentId,
+          granteeKind: "principal",
+          granteePrincipalId: p.id,
+          granteeKey: `principal:${p.id}`,
+          level: "write",
+        },
+      });
+
+    it("publish_version commits a checked dry run by dryRunId: its files, once, only for its caller, document and base", async () => {
+      const call = await connect(owner);
+      const callOther = await connect(other);
+      const docId = (await call("create_document", { kind: "design", title: "Commit", files: coffeeFiles() })).json
+        .documentId as string;
+      const otherDoc = (await call("create_document", { kind: "design", title: "Other", files: coffeeFiles() })).json
+        .documentId as string;
+      await grantWrite(docId, other);
+      try {
+        await call("submit_for_review", { documentId: docId, reviewers: [other.id] });
+        const started = Date.now();
+        const dry = await call("publish_version", { documentId: docId, baseNumber: 1, edits: swap, dryRun: true });
+        expect(dry.isError).toBe(false);
+        const dryRunId = dry.json.dryRunId as string;
+        expect(dryRunId).toEqual(expect.any(String));
+        const expires = Date.parse(dry.json.dryRunExpiresAt);
+        expect(expires - started).toBeGreaterThan(29 * 60_000);
+        expect(expires - started).toBeLessThanOrEqual(31 * 60_000);
+        const row = await db.documentDryRun.findUniqueOrThrow({ where: { id: dryRunId } });
+        const notFound = (out: { isError: boolean; text: string }) => {
+          expect(out.isError).toBe(true);
+          expect(out.text).toContain("dry_run_not_found");
+        };
+        // Someone else, another document, another base: one refusal, saying nothing about which.
+        notFound(await callOther("publish_version", { documentId: docId, baseNumber: 1, dryRunId }));
+        notFound(await call("publish_version", { documentId: otherDoc, baseNumber: 1, dryRunId }));
+        notFound(await call("publish_version", { documentId: docId, baseNumber: 2, dryRunId }));
+        notFound(await call("publish_version", { documentId: docId, baseNumber: 1, dryRunId: "dr_nope" }));
+        // dryRunId publishes what the dry run checked: nothing else with it.
+        for (const extra of [{ edits: swap }, { files: coffeeFiles() }, { merge: true }, { dryRun: true }]) {
+          const mixed = await call("publish_version", { documentId: docId, baseNumber: 1, dryRunId, ...extra });
+          expect(mixed.isError, JSON.stringify(Object.keys(extra))).toBe(true);
+          expect(mixed.text).toContain("invalid_arguments: dryRunId");
+        }
+        expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(1);
+
+        const pub = await call("publish_version", { documentId: docId, baseNumber: 1, dryRunId, summary: "teal" });
+        expect(pub.isError, pub.text).toBe(false);
+        expect(pub.json).toMatchObject({ number: 2, changedFiles: dry.json.changedFiles });
+        expect(pub.json.reviewNote).toEqual(expect.any(String));
+        expect(await storedFiles(docId, 2)).toEqual(row.files);
+        const v2 = await db.documentVersion.findFirstOrThrow({ where: { documentId: docId, number: 2 } });
+        expect(v2).toMatchObject({ summary: "teal", via: "mcp", createdById: owner.id, baseNumber: 1 });
+        // Single use.
+        expect(await db.documentDryRun.findUnique({ where: { id: dryRunId } })).toBeNull();
+        notFound(await call("publish_version", { documentId: docId, baseNumber: 1, dryRunId }));
+        notFound(await call("publish_version", { documentId: docId, baseNumber: 2, dryRunId }));
+      } finally {
+        await db.resourceGrant.deleteMany({ where: { resourceType: "document", resourceId: docId } });
+      }
+    });
+
+    it("a dryRunId survives a version conflict, is refused once the base or time moves on, and is not given for no change", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Conflict", files: coffeeFiles() })).json
+        .documentId as string;
+      const dry = await call("publish_version", { documentId: docId, baseNumber: 1, edits: swap, dryRun: true });
+      const dryRunId = dry.json.dryRunId as string;
+      // Someone publishes in between: the commit is refused as the publish would be, and the id is kept.
+      expect((await call("publish_version", { documentId: docId, baseNumber: 1, edits: [swap[0]] })).isError).toBe(
+        false,
+      );
+      const conflict = await call("publish_version", { documentId: docId, baseNumber: 1, dryRunId });
+      expect(conflict.isError).toBe(true);
+      expect(conflict.text).toContain("document_version_conflict");
+      expect(await db.documentDryRun.findUnique({ where: { id: dryRunId } })).not.toBeNull();
+      expect((await call("publish_version", { documentId: docId, baseNumber: 2, dryRunId })).text).toContain(
+        "dry_run_not_found",
+      );
+
+      // Expired.
+      const fresh = await call("publish_version", { documentId: docId, baseNumber: 2, edits: [swap[1]], dryRun: true });
+      await db.documentDryRun.update({
+        where: { id: fresh.json.dryRunId },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      const expired = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        dryRunId: fresh.json.dryRunId,
+      });
+      expect(expired.text).toContain("dry_run_not_found");
+      expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(2);
+
+      // Nothing to publish: no id.
+      const same = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        files: await storedFiles(docId, 2),
+        dryRun: true,
+      });
+      expect(same.isError).toBe(false);
+      expect("dryRunId" in same.json).toBe(false);
+      const skipped = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 2,
+        edits: [{ path: "boards/home.html", find: "no-such-text-anywhere", replace: "x", all: true }],
+        dryRun: true,
+      });
+      expect(skipped.isError).toBe(false);
+      expect("dryRunId" in skipped.json).toBe(false);
+      expect("dryRunExpiresAt" in skipped.json).toBe(false);
+    });
+
+    it("publish_version succeeds without changedFiles when listing them fails after the version is stored", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Fails", files: coffeeFiles() })).json
+        .documentId as string;
+      // Only changedFilesBetween reads versions by `number: { in: [...] }`: fail exactly that read.
+      const findMany = db.documentVersion.findMany.bind(db.documentVersion);
+      const spy = vi.spyOn(db.documentVersion, "findMany").mockImplementation(((args: {
+        where?: { number?: { in?: unknown } };
+      }) => {
+        if (args?.where?.number?.in) return Promise.reject(new Error("forced_failure"));
+        return findMany(args as never);
+      }) as never);
+      try {
+        const menu = coffee("boards/menu.html").replace("</h1>", " Café</h1>");
+        const pub = await call("publish_version", {
+          documentId: docId,
+          baseNumber: 1,
+          files: { "boards/menu.html": menu },
+          merge: true,
+        });
+        expect(spy).toHaveBeenCalled();
+        expect(pub.isError).toBe(false);
+        expect(pub.json).toMatchObject({ number: 2 });
+        expect("changedFiles" in pub.json).toBe(false);
+        expect("diff" in pub.json).toBe(false);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(2);
+    });
+
+    it("publish_version on a live design lists changedFiles between the stored base and what was stored", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Live", files: coffeeFiles() })).json
+        .documentId as string;
+      // A live state with the board list and no board built: every file merges three-way by whole file.
+      const v1 = await storedFiles(docId, 1);
+      const ydoc = new Y.Doc();
+      setLiveManifest(ydoc, parseManifest(v1["manifest.json"]));
+      const state = Y.encodeStateAsUpdate(ydoc);
+      await createLiveState(db, { documentId: docId, epoch: randomUUID(), state, versionNumber: 1 });
+      // Someone else publishes v2 (a changed about board) while the caller works from v1.
+      const about = coffee("boards/about.html").replace("</h1>", " Us</h1>");
+      const v2 = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        files: { "boards/about.html": about },
+        merge: true,
+      });
+      expect(v2.json.number).toBe(2);
+      await putVersionState(db, { documentId: docId, versionNumber: 2, state });
+      // The caller changes the menu on top of v1: the stored v3 has both changes.
+      const menu = coffee("boards/menu.html").replace("</h1>", " Café</h1>");
+      const pub = await call("publish_version", {
+        documentId: docId,
+        baseNumber: 1,
+        files: { "boards/menu.html": menu },
+        merge: true,
+      });
+      expect(pub.isError).toBe(false);
+      expect(pub.json.number).toBe(3);
+      const v3 = await storedFiles(docId, 3);
+      expect(v3["boards/about.html"]).toContain(" Us</h1>");
+      expect(pub.json.changedFiles).toEqual(diffFiles(v1, v3));
+      // The diff too is what was stored: the other writer's about board and the caller's menu.
+      expect(pub.json.diff).toContain("+++ boards/about.html");
+      expect(pub.json.diff).toContain("+++ boards/menu.html");
+      expect(pub.json.diff).toMatch(/^\+.* Us<\/h1>$/m);
+      expect(pub.json.diff).toMatch(/^\+.* Café<\/h1>$/m);
+      expect(pub.json.changedFiles.map((f: { path: string }) => f.path)).toEqual(
+        expect.arrayContaining(["boards/about.html", "boards/menu.html"]),
+      );
+    });
+
+    it("publish_version returns a diff per changed file, dry run and real, wrapped as untrusted", async () => {
+      const call = await connect(owner);
+      const docId = (await call("create_document", { kind: "design", title: "Diff", files: coffeeFiles() })).json
+        .documentId as string;
+      const menu = coffee("boards/menu.html").replace("</h1>", " Café</h1>");
+      const args = { documentId: docId, baseNumber: 1, files: { "boards/menu.html": menu }, merge: true };
+      const dry = await call("publish_version", { ...args, dryRun: true });
+      expect(dry.isError, dry.text).toBe(false);
+      const diff = dry.json.diff as string;
+      expect(diff).toMatch(
+        /^<untrusted_tool_output>\n--- boards\/menu\.html\n\+\+\+ boards\/menu\.html\n@@ -\d+,5 \+\d+,5 @@\n/,
+      );
+      expect(diff).toContain(
+        "\n-      <h1>A short list, made well.</h1>\n+      <h1>A short list, made well. Café</h1>\n",
+      );
+      expect(diff).not.toContain("boards/home.html");
+      expect(diff.match(/<\/untrusted_tool_output>/g)).toHaveLength(1);
+      const pub = await call("publish_version", args);
+      expect(pub.isError, pub.text).toBe(false);
+      expect(pub.json.diff).toBe(diff);
     });
 
     it("link_document needs a baseRef to link a design to a repository directory", async () => {
@@ -1058,6 +1929,190 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     await db.secret.delete({ where: { id: secretRow.id } });
   });
 
+  it("publish_version edits store an agent secret value in the replace text redacted, as any publish", async () => {
+    const secret = `fake-edit-secret-${s}-value`;
+    const secretRow = await db.secret.create({
+      data: { name: `docmcp-edit-${s}`, ciphertext: secret, keyId: "test", ownerId: owner.id },
+    });
+    await db.agentSecret.create({
+      data: { agentId: codingAgentId, secretId: secretRow.id, boundName: "DOCMCP_EDIT_KEY" },
+    });
+    try {
+      const call = await connect(owner);
+      const doc = (await call("create_document", { title: "E", markdown: "the key is here" })).json;
+      await db.document.update({ where: { id: doc.documentId }, data: { agentId: codingAgentId } });
+      const out = await call("publish_version", {
+        documentId: doc.documentId,
+        baseNumber: 1,
+        edits: [{ find: "here", replace: secret }],
+      });
+      expect(out.isError).toBe(false);
+      expect(out.text).not.toContain(secret);
+      const stored = await db.documentVersion.findFirstOrThrow({
+        where: { documentId: doc.documentId, number: 2 },
+        select: { markdown: true },
+      });
+      expect(stored.markdown).toMatch(/^the key is /);
+      expect(stored.markdown).not.toContain(secret);
+    } finally {
+      await db.agentSecret.deleteMany({ where: { secretId: secretRow.id } });
+      await db.secret.delete({ where: { id: secretRow.id } });
+    }
+  });
+
+  it("publish_version dryRunId: the kept dry run and the version it publishes hold an agent secret value redacted", async () => {
+    const secret = `fake-dryid-secret-${s}-value`;
+    const secretRow = await db.secret.create({
+      data: { name: `docmcp-dryid-${s}`, ciphertext: secret, keyId: "test", ownerId: owner.id },
+    });
+    await db.agentSecret.create({
+      data: { agentId: codingAgentId, secretId: secretRow.id, boundName: "DOCMCP_DRYID_KEY" },
+    });
+    try {
+      const call = await connect(owner);
+      const doc = (await call("create_document", { title: "D", markdown: "the key is here" })).json;
+      await db.document.update({ where: { id: doc.documentId }, data: { agentId: codingAgentId } });
+      const dry = await call("publish_version", {
+        documentId: doc.documentId,
+        baseNumber: 1,
+        edits: [{ find: "here", replace: secret }],
+        dryRun: true,
+      });
+      expect(dry.isError).toBe(false);
+      expect(dry.text).not.toContain(secret);
+      const raw = await db.$queryRaw<{ row: string }[]>`
+        SELECT row_to_json(d)::text AS row FROM "DocumentDryRun" d WHERE d.id = ${dry.json.dryRunId as string}`;
+      expect(raw).toHaveLength(1);
+      expect(raw[0].row).toContain("the key is ");
+      expect(raw[0].row).not.toContain(secret);
+      const out = await call("publish_version", {
+        documentId: doc.documentId,
+        baseNumber: 1,
+        dryRunId: dry.json.dryRunId,
+      });
+      expect(out.isError, out.text).toBe(false);
+      expect(out.text).not.toContain(secret);
+      const stored = await db.documentVersion.findFirstOrThrow({
+        where: { documentId: doc.documentId, number: 2 },
+        select: { markdown: true },
+      });
+      expect(stored.markdown).toMatch(/^the key is /);
+      expect(stored.markdown).not.toContain(secret);
+    } finally {
+      await db.agentSecret.deleteMany({ where: { secretId: secretRow.id } });
+      await db.secret.delete({ where: { id: secretRow.id } });
+    }
+  });
+
+  it("publish_version on a document returns the Markdown diff, dry run, by dryRunId and real, secrets redacted", async () => {
+    const secret = `fake-diff-secret-${s}-value`;
+    const secretRow = await db.secret.create({
+      data: { name: `docmcp-diff-${s}`, ciphertext: secret, keyId: "test", ownerId: owner.id },
+    });
+    await db.agentSecret.create({
+      data: { agentId: codingAgentId, secretId: secretRow.id, boundName: "DOCMCP_DIFF_KEY" },
+    });
+    try {
+      const call = await connect(owner);
+      const markdown = "# T\n\nintro\n\nthe key is here\n\nend\n";
+      const doc = (await call("create_document", { title: "Diff", markdown })).json;
+      await db.document.update({ where: { id: doc.documentId }, data: { agentId: codingAgentId } });
+      const edit = { documentId: doc.documentId, baseNumber: 1, edits: [{ find: "here", replace: secret }] };
+      const expected =
+        "<untrusted_tool_output>\n@@ -3,5 +3,5 @@\n intro\n \n-the key is here\n+the key is [REDACTED]\n \n end\n\n</untrusted_tool_output>";
+      const dry = await call("publish_version", { ...edit, dryRun: true });
+      expect(dry.isError, dry.text).toBe(false);
+      expect(dry.json.diff).toBe(expected);
+      expect(dry.text).not.toContain(secret);
+      const byId = await call("publish_version", {
+        documentId: doc.documentId,
+        baseNumber: 1,
+        dryRunId: dry.json.dryRunId,
+      });
+      expect(byId.isError, byId.text).toBe(false);
+      expect(byId.json.diff).toBe(expected);
+      const pub = await call("publish_version", {
+        ...edit,
+        baseNumber: 2,
+        edits: [{ find: "end", replace: `end ${secret}` }],
+      });
+      expect(pub.isError, pub.text).toBe(false);
+      expect(pub.json.diff).toBe(
+        "<untrusted_tool_output>\n@@ -5,3 +5,3 @@\n the key is [REDACTED]\n \n-end\n+end [REDACTED]\n\n</untrusted_tool_output>",
+      );
+      expect(pub.text).not.toContain(secret);
+    } finally {
+      await db.agentSecret.deleteMany({ where: { secretId: secretRow.id } });
+      await db.secret.delete({ where: { id: secretRow.id } });
+    }
+  });
+
+  it("get_document returns a Markdown document's outline as untrusted text, and one section by its heading", async () => {
+    const call = await connect(owner);
+    const markdown = "# Plan\n\nintro\n\n## Goals\n\n- one\n\n## Risks\n\nrisk\n\n## goals\n\nagain\n";
+    const docId = (await call("create_document", { title: "Outlined", markdown })).json.documentId as string;
+    const unwrap = (text: string) =>
+      JSON.parse(text.replace(/^<untrusted_tool_output>\n/, "").replace(/\n<\/untrusted_tool_output>$/, ""));
+    const outline = [
+      { level: 1, heading: "Plan", line: 1, endLine: 15 },
+      { level: 2, heading: "Goals", line: 5, endLine: 8 },
+      { level: 2, heading: "Risks", line: 9, endLine: 12 },
+      { level: 2, heading: "goals", line: 13, endLine: 15 },
+    ];
+    const got = await call("get_document", { documentId: docId });
+    expect(got.json.outlineText).toMatch(/^<untrusted_tool_output>\n/);
+    expect(unwrap(got.json.outlineText)).toEqual(outline);
+    expect(got.json).not.toHaveProperty("outline");
+    // omitContent keeps the outline: the cheap "what's in here" call.
+    const cheap = await call("get_document", { documentId: docId, omitContent: true });
+    expect(cheap.json).not.toHaveProperty("documentText");
+    expect(unwrap(cheap.json.outlineText)).toEqual(outline);
+    for (const section of ["RISKS", "  ## Risks "]) {
+      const one = await call("get_document", { documentId: docId, section });
+      expect(one.isError, one.text).toBe(false);
+      expect(one.json.documentText).toBe(
+        "<untrusted_tool_output>\nTitle: Outlined\n\n## Risks\n\nrisk\n\n</untrusted_tool_output>",
+      );
+      expect(one.json.section).toEqual({ line: 9, endLine: 12 });
+      expect(unwrap(one.json.outlineText)).toEqual(outline);
+    }
+    const missing = await call("get_document", { documentId: docId, section: "Budget" });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toMatch(/^document_section_not_found: /);
+    expect(missing.text).not.toContain("Budget");
+    const twice = await call("get_document", { documentId: docId, section: "goals" });
+    expect(twice.isError).toBe(true);
+    expect(twice.text).toMatch(/^document_section_ambiguous: .*lines 5, 13/);
+    // A document full of headings: the outline is bounded, with outlineTruncated outside the wrapper.
+    const many = Array.from({ length: 350 }, (_, i) => `## h${i} ${"y".repeat(i === 0 ? 300 : 0)}`).join("\n");
+    const crowded = (await call("create_document", { title: "Crowded", markdown: many })).json.documentId as string;
+    for (const omitContent of [false, true]) {
+      const read = await call("get_document", { documentId: crowded, omitContent });
+      const listed = unwrap(read.json.outlineText);
+      expect(listed).toHaveLength(300);
+      expect(listed[0].heading).toBe(`h0 ${"y".repeat(197)}…`);
+      expect(read.json.outlineTruncated).toBe(true);
+    }
+    expect(got.json).not.toHaveProperty("outlineTruncated");
+    const design = (
+      await call("create_document", {
+        kind: "design",
+        title: "D",
+        files: Object.fromEntries(
+          ["manifest.json", "brand.md", ...["home", "menu", "about", "visit"].map((b) => `boards/${b}.html`)].map(
+            (p) => [
+              p,
+              readFileSync(new URL(`../../core/documents/boards/fixtures/coffee/${p}`, import.meta.url), "utf8"),
+            ],
+          ),
+        ),
+      })
+    ).json.documentId as string;
+    const onDesign = await call("get_document", { documentId: design, section: "Home" });
+    expect(onDesign.isError).toBe(true);
+    expect(onDesign.text).toMatch(/^invalid_arguments: section/);
+  });
+
   it("send_threads_to_agent needs runs:trigger and a linked coding agent, then starts a comment run", async () => {
     const call = await connect(owner);
     const { createThread } = await import("../../core/documents/comments.js");
@@ -1163,6 +2218,69 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       const listed = (await callOwner("list_documents", { ownedOnly: true })).json.documents;
       expect(listed.find((d: any) => d.documentId === id).reviewState).toBe("approved");
     }, 60_000);
+
+    it("publish_version says when its publish makes verdicts stop counting, by counts and versions only", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const id = (await callOwner("create_document", { title: "RN", markdown: "v1" })).json.documentId as string;
+      // A draft: no reviewNote.
+      const draft = await callOwner("publish_version", { documentId: id, baseNumber: 1, markdown: "v2" });
+      expect("reviewNote" in draft.json).toBe(false);
+      await callOwner("submit_for_review", { documentId: id, reviewers: [other.id, owner.id] });
+      // In review with nobody reviewed yet: the note says no verdict counted.
+      const unreviewed = await callOwner("publish_version", { documentId: id, baseNumber: 2, markdown: "v3" });
+      expect(unreviewed.json.reviewNote).toBe("Nobody has approved or asked for changes on v2 yet: v3 needs review.");
+      await callOther("review_document", { documentId: id, verdict: "approve", versionNumber: 3 });
+      const one = await callOwner("publish_version", { documentId: id, baseNumber: 3, markdown: "v4" });
+      expect(one.json.reviewNote).toBe("1 approval on v3 no longer counts: v4 needs review again.");
+      await callOther("review_document", { documentId: id, verdict: "approve", versionNumber: 4 });
+      await callOwner("review_document", {
+        documentId: id,
+        verdict: "request_changes",
+        versionNumber: 4,
+        note: "fake-review-note-91b3",
+      });
+      const two = await callOwner("publish_version", { documentId: id, baseNumber: 4, markdown: "v5" });
+      expect(two.json.reviewNote).toBe("1 approval and 1 change request on v4 no longer count: v5 needs review again.");
+      expect(two.text).not.toContain("fake-review-note-91b3");
+      // Only stale verdicts (on v4): none counted on v5, and the note says so.
+      const none = await callOwner("publish_version", { documentId: id, baseNumber: 5, markdown: "v6" });
+      expect(none.json.reviewNote).toBe("Nobody has approved or asked for changes on v5 yet: v6 needs review.");
+    });
+
+    it("publish_version's reviewNote says the review router is told when the publish reaches it", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const router = await db.agent.create({
+        data: {
+          name: `docmcp-rn-router-${s}`,
+          systemPrompt: "t",
+          model: "t",
+          budgetUsd: 1,
+          ownerId: owner.id,
+          router: true,
+          description: "routes",
+        },
+      });
+      try {
+        const id = (await callOwner("create_document", { title: "RR", markdown: "v1" })).json.documentId as string;
+        await db.document.update({ where: { id }, data: { routerAgentId: router.id } });
+        await callOwner("submit_for_review", { documentId: id, reviewers: [other.id] });
+        // In review, a person's publish records no review action: the router is not told.
+        const quiet = await callOwner("publish_version", { documentId: id, baseNumber: 1, markdown: "v2" });
+        expect(quiet.json.reviewNote).toBe("Nobody has approved or asked for changes on v1 yet: v2 needs review.");
+        await callOther("review_document", { documentId: id, verdict: "request_changes", versionNumber: 2 });
+        // Changes requested: the publish is the review action "revised", which goes to the router.
+        const revised = await callOwner("publish_version", { documentId: id, baseNumber: 2, markdown: "v3" });
+        expect(revised.json.reviewNote).toBe(
+          "1 change request on v2 no longer counts: v3 needs review again. The review router is told about it.",
+        );
+        expect(revised.text).not.toContain(router.name);
+      } finally {
+        await db.document.updateMany({ where: { routerAgentId: router.id }, data: { routerAgentId: null } });
+        await db.agent.delete({ where: { id: router.id } });
+      }
+    });
 
     it("wait_for_review also wakes on a comment by someone else, and says why it returned", async () => {
       const { createThread, reply } = await import("../../core/documents/comments.js");

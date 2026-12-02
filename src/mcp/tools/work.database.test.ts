@@ -16,6 +16,8 @@ import { handleDocumentTool } from "../../core/document-tools.js";
 import { attachSecret, createSecret } from "../../core/secrets.js";
 import { registerDocumentTools } from "./documents.js";
 import { registerWorkTools } from "./work.js";
+import { MCP_APP_MIME, MCP_APPS_EXTENSION_ID } from "../capabilities.js";
+import type { WorkListCard } from "../apps/card-data.js";
 import { resolveStanding } from "../../core/teams/standing.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { timeout: 120_000 }, () => {
@@ -40,7 +42,12 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
   let lone: string;
   const principals: string[] = [];
 
-  async function connect(p: Principal, scopes = ["documents:read", "documents:write"], actsFor?: readonly string[]) {
+  async function connect(
+    p: Principal,
+    scopes = ["documents:read", "documents:write"],
+    actsFor?: readonly string[],
+    capabilities: Record<string, unknown> = {},
+  ) {
     const providers = { secrets: cipher, executor: {} } as unknown as McpProviders;
     const canonicalUri = "https://wardby.example/mcp";
     const mcp = buildMcpServer({ providers, db, config: { canonicalUri } });
@@ -60,13 +67,15 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     registerWorkTools(mcp);
     const server = (await mcp.factory({ era: "modern" })) as import("@modelcontextprotocol/server").McpServer;
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    const client = new Client({ name: "t", version: "1" }, { versionNegotiation: { mode: "auto" } });
+    const client = new Client({ name: "t", version: "1" }, { versionNegotiation: { mode: "auto" }, capabilities });
     await server.connect(serverTransport);
     await client.connect(clientTransport);
     return async (name: string, args: Record<string, unknown> = {}) => {
       const result = (await client.callTool({ name, arguments: args })) as {
         isError?: boolean;
         content: { type: string; text: string }[];
+        structuredContent?: unknown;
+        _meta?: Record<string, unknown>;
       };
       const text = result.content[0].text;
       let json: any = null;
@@ -75,7 +84,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       } catch {
         // an error message
       }
-      return { isError: Boolean(result.isError), text, json };
+      return { isError: Boolean(result.isError), text, json, meta: result._meta, structured: result.structuredContent };
     };
   }
 
@@ -221,6 +230,49 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       }
     }
   };
+
+  it("list_work card data: only for a client that declared MCP Apps, same rows as the text", async () => {
+    const apps = { extensions: { [MCP_APPS_EXTENSION_ID]: { mimeTypes: [MCP_APP_MIME] } } };
+    const plain = await (await connect(owner))("list_work", { tab: "active" });
+    expect(plain.meta?.["wardby/list"]).toBeUndefined();
+    const withApps = await (await connect(owner, undefined, undefined, apps))("list_work", { tab: "active" });
+    expect(withApps.text).toBe(plain.text);
+    expect(withApps.structured).toBeUndefined();
+    const card = withApps.meta?.["wardby/list"] as WorkListCard;
+    expect(card.tab).toBe("active");
+    expect(card.q).toBe("");
+    // The same rows in the same order as the text result (rows and quiet), by each row's document ids.
+    const docIds = (rows: any[]) => rows.map((r) => r.documents.map((d: any) => d.id));
+    expect(card.rows.length).toBeGreaterThan(0);
+    expect(docIds(card.rows)).toEqual(docIds(withApps.json.rows));
+    expect(docIds(card.quiet)).toEqual(docIds(withApps.json.quiet ?? []));
+    const row = card.rows.find((r) => r.title === "Wm set")!;
+    expect(row.issue).toBe(`${project}-1`);
+    expect(row.agent).toBe(writer);
+    expect(card.counts.active).toBe(withApps.json.counts.active);
+    expect(card.counts).not.toHaveProperty("projects");
+    expect(card.quiet.length).toBe((withApps.json.quiet ?? []).length);
+    expect(row.documents.map((d) => d.id)).toEqual(
+      withApps.json.rows.find((r: any) => r.id === setId).documents.map((d: any) => d.id),
+    );
+    expect(JSON.stringify(card)).not.toContain(SECRET);
+    // An issue-key search names the ref to ask for, as the text does.
+    const byKey = await (
+      await connect(owner, undefined, undefined, apps)
+    )("list_work", {
+      tab: "active",
+      q: `${project}-1`,
+    });
+    expect(byKey.json.issue).toBeTruthy();
+    expect(byKey.meta?.["wardby/list"]).toEqual({
+      tab: "active",
+      q: `${project}-1`,
+      issue: byKey.json.issue,
+      counts: {},
+      rows: [],
+      quiet: [],
+    });
+  });
 
   it("list_work returns only what the caller can read, with titles inside the untrusted block", async () => {
     const asOwner = await connect(owner);

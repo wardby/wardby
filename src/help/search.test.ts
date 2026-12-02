@@ -630,6 +630,21 @@ describe("document edits help", () => {
   });
 });
 
+describe("document search help", () => {
+  it("is found for the tool names and the obvious queries", async () => {
+    const { buildHelpCatalog } = await import("./catalog.js");
+    const { fileURLToPath } = await import("node:url");
+    const corpus = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+    const top3 = (q: string) =>
+      searchHelp(corpus, q)
+        .slice(0, 3)
+        .map((r) => r.page.id);
+    for (const q of ["search document", "find text in design", "search_document", "doc_search"]) {
+      expect(top3(q), q).toContain("document-search");
+    }
+  });
+});
+
 describe("brokered secrets basic placement help", () => {
   it("is found for basic auth, jira token and base64", async () => {
     const { buildHelpCatalog } = await import("./catalog.js");

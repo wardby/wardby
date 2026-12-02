@@ -12,14 +12,16 @@ export function createRendererClient(baseUrl: string, opts: { timeoutMs?: number
   const base = baseUrl.replace(/\/+$/, "");
   const timeoutMs = opts.timeoutMs ?? DEFAULT_RENDERER_TIMEOUT_MS;
 
-  async function call(path: "/v1/png" | "/v1/pdf", body: unknown): Promise<Buffer> {
+  async function call(path: "/v1/png" | "/v1/pdf", body: unknown, cancel?: AbortSignal): Promise<Buffer> {
     let res: Response;
+    // The caller's signal (a dry run's preview wait) cancels the request, body read included, as the timeout does.
+    const signal = cancel ? AbortSignal.any([AbortSignal.timeout(timeoutMs), cancel]) : AbortSignal.timeout(timeoutMs);
     try {
       res = await fetch(`${base}${path}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
         redirect: "error",
       });
     } catch {
@@ -66,7 +68,7 @@ export function createRendererClient(baseUrl: string, opts: { timeoutMs?: number
   }
 
   return {
-    png: (input) => call("/v1/png", { html: input.html, width: input.width }),
+    png: (input) => call("/v1/png", { html: input.html, width: input.width }, input.signal),
     pdf: (input) =>
       call("/v1/pdf", {
         boards: input.boards.map((b) => ({ html: b.html, width: b.width })),

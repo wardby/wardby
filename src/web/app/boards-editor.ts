@@ -25,6 +25,7 @@ import grapesjs, {
 } from "grapesjs";
 import parserPostCSS from "grapesjs-parser-postcss";
 import { RULE_KEY } from "./live-board/read.js";
+import { editsDelta } from "../../core/documents/boards/edits-delta.js";
 import { BOARD_ID } from "../../core/documents/boards/ids.js";
 import {
   boardIdFor,
@@ -238,6 +239,9 @@ export function createBoardsEditor(opts: {
     deviceManager: { devices: DEVICES },
     blockManager: { blocks: [] },
     assetManager: { assets: [], upload: false },
+    // Every rule is saved, used on the board or not: a base rule left out would be taken for one removed in the
+    // editor (edits-delta.ts), and the server's writer (live/writer.ts) keeps them the same way.
+    keepUnusedStyles: true,
     // The page saves through the API; never prompt on unload from inside GrapesJS.
     noticeOnUnload: false,
   });
@@ -314,7 +318,8 @@ export function createBoardsEditor(opts: {
     const css = editor.getCss({ component: root }) ?? "";
     // cleanId: no ids GrapesJS made up only for selecting or styling (it keeps ids a rule or the board uses).
     const body = editor.getHtml({ component: root, cleanId: true }).replace(/^<body[^>]*>|<\/body>$/g, "");
-    return serializeBoardFile(state.parts, css, body);
+    // The edits layer holds only the rules that differ from the base layer (edits-delta.ts).
+    return serializeBoardFile(state.parts, editsDelta(state.parts.baseCss, css), body);
   };
 
   const injectBase = () => {
@@ -340,17 +345,20 @@ export function createBoardsEditor(opts: {
     style?: Record<string, string | string[]>;
   };
   /**
-   * Imports the base CSS, then merges the edits layer over it. The edits layer is the editor's whole
-   * CSS from the last save, so it repeats every base rule GrapesJS imported, in the same order.
-   * Importing the two as one stylesheet would keep both copies, and the next save would write the
-   * base rules twice. `Css.addRules` is no fix either: it resolves every rule to ONE rule per key
-   * (selectors, state, media, at-rule type, `selectorsAdd`), the one it has cached or else the first,
-   * so for a selector the base styles twice, both edits rules land on the same rule and the other
-   * rule's edits are lost.
+   * Imports the base CSS, then merges the edits layer over it. The edits layer holds only the rules that
+   * differ from the base layer (edits-delta.ts); an older board's holds the editor's whole CSS from its
+   * last save, repeating every base rule GrapesJS imported, in the same order. Either way, importing the
+   * two as one stylesheet would keep both copies of a rule, and the next save would write it twice.
+   * `Css.addRules` is no fix either: it resolves every rule to ONE rule per key (selectors, state, media,
+   * at-rule type, `selectorsAdd`), the one it has cached or else the first, so for a selector the base
+   * styles twice, both edits rules land on the same rule and the other rule's edits are lost.
    *
    * So the edits are matched by occurrence: the nth edits rule with a key replaces the style of the
-   * nth base rule with that key, the same way for at-rules with no selector (@font-face, @page). An
-   * edits rule with no base rule left to match was added in the editor, and is appended as a new rule.
+   * nth base rule with that key, the same way for at-rules with no selector (@font-face, @page). A delta
+   * keeps every earlier occurrence of a selector it changes, so the numbering lines up. An edits rule
+   * with no declarations (`.x{}`, a base rule emptied in the editor or one it does not write) sets an
+   * empty style. An edits rule with no base rule left to match was added in the editor, and is appended
+   * as a new rule.
    */
   const setBoardStyle = (baseCss: string, editsCss: string | null) => {
     editor.setStyle(baseCss);

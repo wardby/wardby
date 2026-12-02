@@ -34,6 +34,21 @@ function optionSuffix(option: string, group: string): string {
   return (lower.startsWith(group) ? option.slice(group.length) : option).toUpperCase();
 }
 
+/**
+ * One option group's decision. A group is decided when one member is approved and no other member is open again
+ * (in review or changes requested): `winner` is that member. Otherwise `winner` is null and `candidates` are the
+ * members still in the running: every non-rejected member, or, when an approved member has a reopened alternative,
+ * the approved member and the reopened ones. The work index (setState) and the loader's open choices share this rule.
+ */
+export function optionDecision<T extends { state: DocState }>(members: T[]): { winner: T | null; candidates: T[] } {
+  const live = members.filter((d) => d.state !== "archived");
+  const winner = live.find((d) => d.state === "approved") ?? null;
+  const reopened = live.filter((d) => d.state === "in_review" || d.state === "changes_requested");
+  if (winner && reopened.length === 0) return { winner, candidates: [winner] };
+  if (winner) return { winner: null, candidates: live.filter((d) => d === winner || reopened.includes(d)) };
+  return { winner: null, candidates: live.filter((d) => d.state !== "rejected") };
+}
+
 export function setState(docs: WorkDoc[], optionGroup: (option: string) => string): SetState {
   const readable = docs.filter((d) => d.readable);
   const live = readable.filter((d) => d.state !== "archived");
@@ -67,8 +82,8 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
     if (d.state === "changes_requested") changes = true;
   }
   for (const [group, members] of groups) {
-    const winner = members.find((d) => d.state === "approved");
-    if (!winner && members.every((d) => d.state === "rejected")) {
+    const { winner, candidates } = optionDecision(members);
+    if (candidates.length === 0) {
       // Every alternative rejected: a dead end that does not count toward progress.
       deadEnd = true;
       continue;
@@ -79,7 +94,7 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
       chose.push(optionSuffix(winner.option as string, group));
       continue;
     }
-    const candidates = members.filter((d) => d.state !== "rejected");
+    // Undecided (no winner yet, or a winner with an alternative reopened): a choice among the candidates.
     if (candidates.some((d) => d.state === "changes_requested")) changes = true;
     if (candidates.length >= 2 && candidates.some((d) => d.state === "in_review")) {
       choosing.push(...candidates.map((d) => optionSuffix(d.option as string, group)));

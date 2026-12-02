@@ -41,4 +41,31 @@ describe.skipIf(!process.env.DATABASE_URL)("expired document rows sweep (databas
     expect(await db.authRateLimit.findUnique({ where: { key: `sweep-${s}-dead` } })).toBeNull();
     expect(await db.authRateLimit.findUnique({ where: { key: `sweep-${s}-live` } })).not.toBeNull();
   });
+
+  it("deletes expired dry runs and keeps live ones", async () => {
+    const now = new Date();
+    const doc = await db.document.create({ data: { title: "Dry", ownerId: p.id } });
+    try {
+      const row = (id: string, expiresAt: Date) =>
+        db.documentDryRun.create({
+          data: {
+            id: `${id}-${s}`,
+            documentId: doc.id,
+            baseNumber: 1,
+            principalId: p.id,
+            format: "markdown",
+            markdown: "x",
+            expiresAt,
+          },
+        });
+      await row("dead", new Date(now.getTime() - 1000));
+      await row("live", new Date(now.getTime() + 60_000));
+      const out = await sweepExpiredDocumentRows(db, now);
+      expect(out.dryRuns).toBeGreaterThanOrEqual(1);
+      expect(await db.documentDryRun.findUnique({ where: { id: `dead-${s}` } })).toBeNull();
+      expect(await db.documentDryRun.findUnique({ where: { id: `live-${s}` } })).not.toBeNull();
+    } finally {
+      await db.document.delete({ where: { id: doc.id } });
+    }
+  });
 });

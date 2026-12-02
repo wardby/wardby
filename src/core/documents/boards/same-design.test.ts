@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { editsDelta } from "./edits-delta.js";
 import { comparableBoard, sameDesign } from "./same-design.js";
 
 const board = (base: string, edits: string | null, body: string) =>
@@ -33,6 +34,14 @@ describe("sameDesign", () => {
         { "boards/home.html": PRINTED, "manifest.json": "{}" },
       ),
     ).toBe(true);
+    // Nor is the printout stored as a delta (edits-delta.ts): the rules that differ, and an empty rule for each
+    // base rule it leaves out.
+    const css = /<style data-wardby-edits>([\s\S]*?)<\/style>/.exec(PRINTED)![1];
+    const delta = editsDelta(BASE, css);
+    expect(delta).toContain(".unused{}");
+    const stored = PRINTED.replace(css, delta);
+    expect(comparableBoard(stored)).toBe(comparableBoard(WRITTEN));
+    expect(comparableBoard(stored.replace(".unused{}", ".unused{color:blue}"))).not.toBe(comparableBoard(WRITTEN));
     // An empty edits block is no change either.
     expect(comparableBoard(board(BASE, "", "<p>x</p>"))).toBe(comparableBoard(board(BASE, null, "<p>x</p>")));
   });

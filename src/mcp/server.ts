@@ -37,7 +37,14 @@ import type { Agent, PrismaClient, Principal } from "#prisma";
 import type { McpRequestContext, McpProviders } from "./context.js";
 import { effectiveScopes, parseOwnerAllRoleOnly, authorize } from "./auth/resource-server.js";
 import { McpError, mapPrismaError } from "./errors.js";
-import { TASKS_EXTENSION_ID, clientSupportsTasks } from "./capabilities.js";
+import {
+  MCP_APP_MIME,
+  TASKS_EXTENSION_ID,
+  clientSupportsMcpApps,
+  clientSupportsTasks,
+  type ClientCapabilitiesLike,
+} from "./capabilities.js";
+import { DOCUMENT_CARD_HTML, DOCUMENT_CARD_URI } from "./apps/document-card.js";
 import { readableAgentsWhere } from "./auth/access.js";
 import { grantedIds } from "../core/grants.js";
 import { logger } from "../core/logger.js";
@@ -76,10 +83,14 @@ export interface ToolSpec<Args = Record<string, unknown>> {
    * JSON Schema has no such identity problem.
    */
   inputSchema?: Record<string, unknown>;
+  /** Tool-definition _meta, e.g. MCP Apps `ui.resourceUri`. */
+  _meta?: Record<string, unknown>;
   handler: (
     args: Args,
     ctx: McpRequestContext,
-  ) => Promise<{ content: ToolContent[]; structuredContent?: unknown } | InputRequiredResult>;
+  ) => Promise<
+    { content: ToolContent[]; structuredContent?: unknown; _meta?: Record<string, unknown> } | InputRequiredResult
+  >;
 }
 
 /** One item of a tool result: text, an image (base64) or an embedded resource (base64 blob). */
@@ -296,6 +307,23 @@ export function buildMcpServer(opts: BuildMcpServerOptions): WardbyMcpServer {
       },
     );
     mcpServer.server.registerCapabilities({ extensions: { [TASKS_EXTENSION_ID]: {} } });
+    // The MCP Apps view for document results (get_document, list_work): a client that declared the extension
+    // fetches it by the tool definition's _meta.ui.resourceUri and renders the result's card _meta in it.
+    mcpServer.registerResource(
+      "document-card",
+      DOCUMENT_CARD_URI,
+      { mimeType: MCP_APP_MIME, description: "Wardby document card" },
+      async () => ({
+        contents: [
+          {
+            uri: DOCUMENT_CARD_URI,
+            mimeType: MCP_APP_MIME,
+            text: DOCUMENT_CARD_HTML,
+            _meta: { ui: { prefersBorder: false } },
+          },
+        ],
+      }),
+    );
 
     for (const spec of specs) {
       const requiredPermissions = Array.isArray(spec.permission) ? spec.permission : [spec.permission];
@@ -304,9 +332,22 @@ export function buildMcpServer(opts: BuildMcpServerOptions): WardbyMcpServer {
         {
           description: spec.description,
           inputSchema: spec.inputSchema ? fromJsonSchema(spec.inputSchema) : undefined,
+          // Ruling (#683): the tool definition's _meta (e.g. ui.resourceUri) is static for every client, since tools
+          // are registered before initialize and a client without the extension ignores unknown _meta. Only the
+          // result's card data is gated, on ctx.clientSupportsApps.
+          ...(spec._meta ? { _meta: spec._meta } : {}),
         },
         async (args: unknown, sdkCtx: ServerContext) => {
-          const ctx = resolveCtx(sdkCtx);
+          // MCP Apps support: the per-request envelope's capabilities when present (modern era), else the
+          // session's initialize capabilities. Set here, not in resolveCtx, so stdio's fixedContext gets it too.
+          const envelopeCaps =
+            // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- ESLint's type-checked view of `envelope` disagrees with the real tsc build; the cast is load-bearing there.
+            (sdkCtx.mcpReq?.envelope as Record<string, unknown> | undefined)?.[CLIENT_CAPABILITIES_META_KEY] as
+              ClientCapabilitiesLike | undefined;
+          const ctx: McpRequestContext = {
+            ...resolveCtx(sdkCtx),
+            clientSupportsApps: clientSupportsMcpApps(envelopeCaps ?? mcpServer.server.getClientCapabilities()),
+          };
           authorize(ctx, ...requiredPermissions);
           try {
             return await spec.handler(args as never, ctx);

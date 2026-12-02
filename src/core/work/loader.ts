@@ -13,7 +13,7 @@ import { optionGroup } from "../documents/option-family.js";
 import { rejectablePlacement } from "../documents/review.js";
 import { isReviewState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
-import { setState, type DocState, type SetState, type WorkDoc } from "./state.js";
+import { optionDecision, setState, type DocState, type SetState, type WorkDoc } from "./state.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
 
 /**
@@ -354,7 +354,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     groups.set(k, [...(groups.get(k) ?? []), d]);
   }
 
-  // The open choices: as setState's "Choosing", no winner yet, two or more alternatives left, one of them in review.
+  // The open choices: as setState's "Choosing" (optionDecision): undecided, two or more candidates, one in review.
   const openGroups = new Map<string, (typeof loadedDocs)[]>();
   for (const [k, members] of groups) {
     const byGroup = new Map<string, typeof loadedDocs>();
@@ -365,9 +365,8 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     }
     const open: (typeof loadedDocs)[] = [];
     for (const group of byGroup.values()) {
-      if (group.some((d) => d.state === "approved")) continue;
-      const candidates = group.filter((d) => d.state !== "rejected");
-      if (candidates.length < 2 || !candidates.some((d) => d.state === "in_review")) continue;
+      const { winner, candidates } = optionDecision(group);
+      if (winner || candidates.length < 2 || !candidates.some((d) => d.state === "in_review")) continue;
       open.push(candidates);
     }
     if (open.length) openGroups.set(k, open);

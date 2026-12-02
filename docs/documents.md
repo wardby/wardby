@@ -42,37 +42,114 @@ directory.
 
 ## Tools
 
-| Tool                                                         | Scope             | Purpose                                                                                                           |
-| ------------------------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `create_document`                                            | `documents:write` | Create a document or a design (`kind`); optionally link it to a repository and coding agent                       |
-| `link_document`                                              | `documents:write` | Link a document you own to a repository and coding agent, or change or clear the link                             |
-| `publish_version`                                            | `documents:write` | Publish the next version: `markdown` or, for a design, `files`, and the required `baseNumber` (needs `write`)     |
-| `get_document`                                               | `documents:read`  | Read the current or a numbered version (`versionNumber`)                                                          |
-| `list_document_versions`                                     | `documents:read`  | List versions, newest first: who, how, when, the run and threads it answered                                      |
-| `restore_document_version`                                   | `documents:write` | Publish an earlier version's content as a new version (needs `write`)                                             |
-| `list_documents`                                             | `documents:read`  | Documents you own or were granted (200 newest; `truncated` past that)                                             |
-| `list_comment_threads`, `get_comment_thread`                 | `documents:read`  | Read threads (`open`, `resolved`, `sent`, `mine`, `all`)                                                          |
-| `reply_to_thread`, `resolve_thread`                          | `documents:write` | Reply (needs `comment`), resolve                                                                                  |
-| `create_share_link`, `list_share_links`, `revoke_share_link` | write / read      | Manage share links (owner, or writer: own links)                                                                  |
-| `send_threads_to_agent`                                      | `documents:write` | Start a coding run from threads; also needs `runs:trigger`                                                        |
-| `submit_for_review`                                          | `documents:write` | Submit a document you own for review, or replace its reviewers (`reviewers`, `finalApproverId`, `note`)           |
-| `review_document`                                            | `documents:write` | Give a verdict as a named reviewer (`approve` or `request_changes`, on `versionNumber`)                           |
-| `force_approve_document`                                     | `documents:write` | Owner or final approver approves the current version over missing verdicts (`note` required)                      |
-| `reject_document`                                            | `documents:write` | Reject a document in a set (not a plan's `plan.md`): it leaves the set; owner, final approver, reviewers (`note`) |
-| `choose_plan_option`                                         | `documents:write` | Approve one option of a plan and reject the listed others, in one transaction (`versionNumber`, `reject`)         |
-| `reopen_document`                                            | `documents:write` | Reopen an approved or rejected document for review as a new version, a copy of the current one (`write`)          |
-| `archive_document`                                           | `documents:write` | Archive or unarchive a document you own                                                                           |
-| `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                       |
-| `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run, or starts one (`router`) with your request            |
-| `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                       |
-| `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `q`); see Work index                             |
-| `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                 |
-| `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets                                                       |
-| `attach_issue`                                               | `documents:write` | Put a set or document on a tracked issue                                                                          |
-| `detach_issue`                                               | `documents:write` | Take a set or document off its issue                                                                              |
+| Tool                                                         | Scope             | Purpose                                                                                                                                                                                       |
+| ------------------------------------------------------------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create_document`                                            | `documents:write` | Create a document or a design (`kind`); optionally link it to a repository and coding agent                                                                                                   |
+| `link_document`                                              | `documents:write` | Link a document you own to a repository and coding agent, or change or clear the link                                                                                                         |
+| `publish_version`                                            | `documents:write` | Publish the next version: `markdown` or, for a design, `files` (optionally `merge`), or exact text `edits`, and the required `baseNumber` (needs `write`)                                     |
+| `get_document`                                               | `documents:read`  | Read the current or a numbered version (`versionNumber`); `omitContent` leaves the text out; `paths` reads only some files of a design; a document's outline, and `section` reads one section |
+| `search_document`                                            | `documents:read`  | Find plain text in a document or every file of a design (CSS too): each match's path, line, exact text and context, ready for an edit's `find`                                                |
+| `list_document_versions`                                     | `documents:read`  | List versions, newest first: who, how, when, the run and threads it answered                                                                                                                  |
+| `restore_document_version`                                   | `documents:write` | Publish an earlier version's content as a new version (needs `write`)                                                                                                                         |
+| `list_documents`                                             | `documents:read`  | Documents you own or were granted (200 newest; `truncated` past that)                                                                                                                         |
+| `list_comment_threads`, `get_comment_thread`                 | `documents:read`  | Read threads (`open`, `resolved`, `sent`, `mine`, `all`)                                                                                                                                      |
+| `reply_to_thread`, `resolve_thread`                          | `documents:write` | Reply (needs `comment`), resolve                                                                                                                                                              |
+| `create_share_link`, `list_share_links`, `revoke_share_link` | write / read      | Manage share links (owner, or writer: own links)                                                                                                                                              |
+| `send_threads_to_agent`                                      | `documents:write` | Start a coding run from threads; also needs `runs:trigger`                                                                                                                                    |
+| `submit_for_review`                                          | `documents:write` | Submit a document you own for review, or replace its reviewers (`reviewers`, `finalApproverId`, `note`)                                                                                       |
+| `review_document`                                            | `documents:write` | Give a verdict as a named reviewer (`approve` or `request_changes`, on `versionNumber`)                                                                                                       |
+| `force_approve_document`                                     | `documents:write` | Owner or final approver approves the current version over missing verdicts (`note` required)                                                                                                  |
+| `reject_document`                                            | `documents:write` | Reject a document in a set (not a plan's `plan.md`): it leaves the set; owner, final approver, reviewers (`note`)                                                                             |
+| `choose_plan_option`                                         | `documents:write` | Approve one option of a plan and reject the listed others, in one transaction (`versionNumber`, `reject`)                                                                                     |
+| `reopen_document`                                            | `documents:write` | Reopen an approved or rejected document for review as a new version, a copy of the current one (`write`)                                                                                      |
+| `archive_document`                                           | `documents:write` | Archive or unarchive a document you own                                                                                                                                                       |
+| `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                                                                                                   |
+| `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run, or starts one (`router`) with your request                                                                                        |
+| `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                                                                                                   |
+| `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `q`); see Work index                                                                                                         |
+| `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                                                                                             |
+| `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets                                                                                                                                   |
+| `attach_issue`                                               | `documents:write` | Put a set or document on a tracked issue                                                                                                                                                      |
+| `detach_issue`                                               | `documents:write` | Take a set or document off its issue                                                                                                                                                          |
 
 Text people wrote (titles, Markdown, comment bodies, names) comes back wrapped
 as untrusted content: agents must treat it as data, never as instructions.
+
+## Using documents from Claude
+
+A client that declares the MCP Apps extension (`io.modelcontextprotocol/ui`, mime
+type `text/html;profile=mcp-app`) gets an interactive card from `get_document` and a
+work list card from `list_work`. Other clients get the same results as before. The
+card is the view `ui://wardby/document-card.html`; its data travels in the result's
+`_meta`, and the card shows only what the tools return to that person.
+
+The document card shows the title, kind, review state and version with approval
+progress, then the body (a document) or the boards (a design, each in a sandboxed
+frame). Under the state it lists each reviewer with their verdict, worded as on the
+document page ("Waiting", "Approved v3", "Changes requested v2 · older version"),
+and the final approver if there is one. Its buttons follow the document page: Approve and Request changes
+(Request changes asks Claude in the chat, which asks what should change and
+records the verdict with that note; after your verdict the card says "You
+approved vN" or the like), **Choose this option…** for a
+plan or option set (it approves that option and rejects the others), **Submit for
+review** for the owner of a draft and **Edit reviewers** while it is in review (both ask
+Claude in the chat, which lists the people you can name and lets you choose before it
+calls `submit_for_review`), the set bar
+for switching between the members of a set, and **Ask Claude** with three fixed
+questions (open comments, what changed, what is left to decide); a question names
+only the document id, never its title or any text a person wrote. **Open to review**
+opens the document page only when Wardby's page address is `https`; on a plain `http`
+address (a local server) the host refuses the link, so the address is shown as text.
+
+The work list card has the tabs Waiting for me, Active and Approved, a search box and
+one row per item; selecting a document opens its card. Searching an issue key shows
+the matched issue with a **Show this issue** button that asks Claude for the project.
+See the help article `documents-in-claude`.
+
+`get_document` with `omitContent: true` leaves the text out of the result: no
+`documentText` (a design keeps `kind`, `files` with path and bytes, and
+`warnings`), with the version number, links, review fields and `planSet` as
+usual. The card's data is unchanged, so the card still shows the body or the
+boards. Use it to show the card, or check a document's state, without sending
+its text to the model.
+
+For a design, `get_document` with `paths` (1 to 50 file paths, such as
+`boards/home.html` or `manifest.json`) puts only those files in
+`documentText`; `files` still lists every file with its size. A path the
+design does not have is refused with `document_file_not_found`, and `paths` on
+a Markdown document with `invalid_arguments`, as a native agent's `doc_get`
+`paths` are. The card is unchanged.
+
+For a Markdown document, `get_document` also returns `outlineText`: a JSON
+array of `{ level, heading, line, endLine }`, one per ATX heading (`#` to
+`######`, not inside fenced code), wrapped as untrusted tool output because
+headings are document text. `line` is 1-based in the Markdown; `endLine` is the
+line before the next heading of the same or a higher level, or the last line.
+`omitContent: true` keeps `outlineText`. It lists at most 300 headings (then
+`outlineTruncated: true`, outside the wrapper), each cut at 200 characters with
+`…`; underlined (setext) headings are not listed, so the section before one
+runs on through it. With `section` (a heading's text, 1 to
+500 characters, matched exactly but ignoring case and surrounding spaces;
+the heading marker, `#`s followed by a space, optional), `documentText` holds only that section, from its
+heading to its `endLine`, and `section` gives `{ line, endLine }`. No match is
+refused with `document_section_not_found`, several with
+`document_section_ambiguous` and their line numbers (never the text), and
+`section` on a design with `invalid_arguments`. A native agent's `doc_get`
+takes the same `section` and returns the outline as `outline`. See the help
+article `document-outline`.
+
+`search_document` (a native agent's `doc_search` is the same) finds plain text,
+never a pattern, of 1 to 200 characters: in a document's Markdown, or in every
+text file of a design in path order (boards with their CSS, `manifest.json`,
+`brand.md`), or only `paths`. It is case-insensitive unless `matchCase`, reads
+the current version unless `versionNumber` (`version` for `doc_search`, as
+`doc_get` names it), and returns `matches` (`path`,
+none for a document; `line`; `text`, the exact text as stored, which can be
+pasted into an edit's `find`; `context`, the line around it, up to about 80
+characters each side), `counts` per design file, `total` and `truncated` (over
+`limit`, default 50, at most 200). Over MCP the matches are one `matchesText`
+field wrapped as untrusted tool output; counts and totals are outside it. See
+the help article `document-search`.
 
 ## Links between documents
 
@@ -499,6 +576,113 @@ read (`get_document` returns it). It is refused with
 `document_version_conflict` when a newer version was published since; read
 the document again and redo the change on the new version.
 
+For a design, `files` is normally every file. With `merge: true`, `files` holds
+only the changed files (plus `manifest.json` when boards are added or removed)
+and every other file is kept from `baseNumber`; a board the manifest no longer
+lists is removed. `merge` on a document or without `files` is refused with
+`invalid_arguments`. For a design, `publish_version` and a native agent's
+`doc_publish_version` both return `changedFiles`: `[{ path, change, bytes }]`
+with `change` one of `added`, `changed` or `removed`, as stored against
+`baseNumber`.
+
+For a small change, `publish_version` and `doc_publish_version` take `edits`
+instead of whole content: exact text replacements in the version
+`baseNumber`, `[{ path, find, replace, all }]` (1 to 100 edits). A design's
+edits name the file's `path`; a document's name none. Each `find` must occur
+exactly once in its file, or at least once with `all: true` (every occurrence
+is replaced), and edits apply in order. A `find` that matches nothing, or a
+`path` the version does not have, is refused with `edit_not_found`; one that
+matches more than once without `all` with `edit_ambiguous`. Both name the
+edit's index and path only, never its text, and nothing is stored unless every
+edit applies. An `all: true` edit that matches nothing is skipped instead of
+refused: its `editSummary` entry has `replacements: 0` and `warnings` lists
+`edit <index> (<path>): no matches, skipped`. When every edit is skipped and
+nothing else changes, the publish is refused with `invalid_arguments: edits`
+(nothing to publish). On a design, an `all: true` edit without `path` is
+design-wide: it applies to every file (boards, `manifest.json`, `brand.md`) in
+path order, skipping files with no match, and its `editSummary` entry is
+`{ edit, path: "all files", replacements, files: [{ path, replacements }] }`
+with only the files it changed (a theme change is one such edit per colour);
+an exact edit without `path` on a design is refused with
+`invalid_arguments: edits`. On a design, `edits` alone keep every other file of
+`baseNumber`, and editing `manifest.json` to unlist a board removes that board's
+file, as with `merge`; with `files` they need `merge: true` (the files apply first,
+then the edits, and a board is removed only when the final manifest does not
+list it, so an edit can add a board sent in `files` to the manifest).
+`edits` with `markdown`, or with `files` without `merge`, are refused with
+`invalid_arguments`. The result goes through the same checks, sanitising and
+secret redaction as any publish, and lists `editSummary`: one
+`{ edit, path, replacements }` per edit, in order, with `path` "the document"
+for a Markdown document and `replacements` the number of occurrences replaced
+(counts only, never the find or replace text). See
+[Design boards](../help/design-boards-format.md#patch-mode-exact-text-edits).
+
+Both tools also return `diff` with every publish and dry run: a unified diff
+(`@@ -a,b +c,d @@` hunks, 2 lines of context) from `baseNumber` to the result,
+so the caller sees how the text now reads, not only the counts. A Markdown
+document gets one diff of its Markdown; a design gets one part per changed
+file with `--- <path>` and `+++ <path>` headers (an added file against
+`/dev/null`, a removed one as `+++ /dev/null` with no lines). A dry run
+compares against what the version would store (sanitised and secret-redacted,
+never the request); a real publish compares the stored base with the stored
+version, so on a document edited live it includes what the merge brought in.
+It is at most 400 lines (then `… diff truncated (N more lines)`, counting
+every line left out), each line cut at 300 characters with `…`; a document or
+file over 5,000 lines, or a change too large to compare line by line, shows as
+one whole-file hunk, which does not show the change: check such a change with a
+`section` read or a search instead. It is empty
+when nothing changes, and left out (with `changedFiles`) when it cannot be
+read back after a publish that succeeded. Over MCP it is wrapped as untrusted
+tool output, like `documentText`. See
+[See what a publish changes](../help/publish-diff.md).
+
+Both tools take `dryRun: true` to check a publish without publishing it. The
+same steps run (files, `merge` and `edits`, board checks, sanitising, secret
+redaction), but no version, review event, router notification or live-copy
+change is made. The result has `dryRun: true`, `wouldBeNumber` instead of
+`number`, `changedFiles` and `diff` against `baseNumber`, `editSummary`,
+`warnings` and,
+for a document in review, a `reviewNote` saying what would happen ("1 approval
+on v15 would stop counting: v16 would need review."). A stale `baseNumber` is
+refused with `document_version_conflict`, as the publish would be. On a
+document being edited live, the dry run compares against `baseNumber` without
+merging the versions since, and a warning says so; it cannot see a board
+that also changed since, so the real publish can still be refused with
+`document_version_conflict`. For a design,
+`publish_version` also returns a PNG preview of each added or changed board
+(at most 6) as image content, rendered by the export renderer (see
+[Exports](#exports)) from the HTML the version would store; without a renderer,
+or when it fails, the warning `previews unavailable:
+export_renderer_unavailable` replaces the images. Previews are not stored.
+Each board rendered counts as one export against the document's hourly export
+limit; when that is used up the previews are skipped with the warning
+`previews unavailable: export_rate_limited`. A preview wait is capped at 45
+seconds, and renders still running then are cancelled. A native agent's
+`doc_publish_version` returns the same JSON without images.
+
+A dry run with something to publish also returns `dryRunId` and
+`dryRunExpiresAt` (30 minutes on). Calling either tool again with
+`documentId`, the same `baseNumber`, `dryRunId` and optionally `summary` (and
+no `markdown`, `files`, `merge`, `edits` or `dryRun`, else
+`invalid_arguments: dryRunId`) publishes exactly the content the dry run
+checked, without the caller sending it again and without applying the edits
+again, through the normal publish: version conflict or live merge, review
+effects, `changedFiles`, `diff`, `reviewNote` and `warnings` as for any publish. A
+`dryRunId` is bound to the document, the `baseNumber` and the caller (the MCP
+principal, or the native agent and the owner it publishes as), works once,
+and is refused with `dry_run_not_found` otherwise or once expired, with no
+detail about which. A newer dry run by the same caller on the same document
+replaces the previous `dryRunId`. A publish refused before anything is stored
+(`document_version_conflict`, `document_locked`, `document_base_unavailable`,
+`board_format_invalid`, `document_summary_invalid`, `document_not_found`)
+leaves it usable; any other failure uses it up, so a publish whose answer was
+lost is never applied twice. A dry run that would publish
+nothing returns no `dryRunId`. The checked content is kept in the
+`DocumentDryRun` table as the version would store it (sanitised and
+secret-redacted, never the request), with the document's other content,
+until it is published, its document is deleted, or the reconciler's sweep
+deletes it after it expires.
+
 **Upgrading.** `publish_version` now requires `baseNumber`. A client that
 calls it without one gets an error naming the field: read the document first
 and pass the version number it returns.
@@ -525,7 +709,19 @@ The state is computed from the verdicts on the **current version** only: a force
 approval gives approved; otherwise any current changes-requested verdict gives
 changes requested; otherwise every reviewer's current approval gives approved;
 otherwise in review. Publishing a new version while the document is in review or
-has changes requested recomputes it, so earlier verdicts stop counting. A
+has changes requested recomputes it, so earlier verdicts stop counting.
+`publish_version` and a native agent's `doc_publish_version` say so in the
+result: for a document in review or with changes requested, the result always
+carries `reviewNote`. When the publish made verdicts stop counting it names
+them, for example "1 approval and 1 change request on v12 no longer count: v13
+needs review again."; when nobody approved or asked for changes on the version
+before (nobody had reviewed it yet, or every verdict was on an older version) it says "Nobody has
+approved or asked for changes on v12 yet: v13 needs review." When the publish is a review action that
+goes to the document's review router (a publish onto changes requested, or a
+native agent's publish in review), the note ends "The review router is
+told about it." (the router may still skip the action, for example a repeat or
+one over its start limit). Counts and version numbers only, never names or notes. A draft gets
+no `reviewNote`. A
 reviewer's verdict names the version they read (`review_document` takes
 `versionNumber`); if a newer version was published first it is refused with
 `document_version_conflict`. On the page, the version read is the one shown:
@@ -646,14 +842,18 @@ links, unsupported elements) are listed as warnings on the version.
 
 ### Board format v1
 
-The files an agent or a person supplies must follow seven rules: the
+The files an agent or a person supplies must follow eight rules: the
 `manifest.json` shape and board ids, no JavaScript, all CSS in the file with no
 external resources, responsive layout, `#board:<id>` links between boards, CSS
-variables on `body`, and a size budget per board. The exact rules, a manifest
+variables on `body`, a size budget per board, and how a saved board layers its styles (`<style data-wardby-base>`, then `<style data-wardby-edits>` holding only the editor's differences). The exact rules, a manifest
 example and a copy-ready agent skill are in the help article
 `design-boards-format` ([source](../help/design-boards-format.md); read it with
 `get_help_article`). Send-to-agent puts the same rules in the task, so a coding
 agent follows them without extra setup.
+The `get_document`, `publish_version`, `doc_get` and `doc_publish_version`
+tool descriptions also say that a value can be in either style block or both,
+so a colour or style change made with `edits` should use `all: true` across
+the file rather than change one block only.
 
 ### Editing designs
 
@@ -829,7 +1029,8 @@ public.
 ## Documents from native agents
 
 A native agent whose owner sets `documentTools` gets built-in `doc_*` tools in
-its runs: `doc_list`, `doc_get`, `doc_list_threads` and `doc_get_thread`, and at
+its runs: `doc_list`, `doc_get`, `doc_search`, `doc_list_threads` and
+`doc_get_thread`, and at
 `access: "write"` also `doc_create`, `doc_publish_version`,
 `doc_reply_to_thread`, `doc_resolve_thread` and `doc_submit_for_review`. They run
 in the control plane, never in the sandbox, and act as the agent, not as its
@@ -862,7 +1063,7 @@ these tools: `create_tool` and `wardby tool create` refuse a new one, an import
 skips one with a warning, and `attach_mcp_server` refuses a server whose exposed
 tool names start with `doc_`. A tool created under such a name before the
 upgrade keeps working and can still be attached, but if its name is one of the
-nine built-in names and the agent has `documentTools`, every call to that name
+ten built-in names and the agent has `documentTools`, every call to that name
 goes to the built-in tool and yours is never reached. Create it again under
 another name, attach that, and detach the old one before turning
 `documentTools` on.
@@ -891,10 +1092,12 @@ model as untrusted tool-result text.
 **Limits.** `doc_get` reads a document of up to 60,000 characters (the same cap
 as send to agent) and a design of up to 200,000 characters (all its files) in
 one call; a larger one is refused with `document_too_large_for_agent`, which for
-a design lists every file and its size. `doc_get` `paths` reads a few files of a
+a design lists every file and its size and for a document gives its `outline`
+(`doc_get` `section` then reads one section at a time). `doc_get` `paths` reads a few files of a
 design at a time, `doc_publish_version` `merge: true` sends only the files that
 changed (every other file is kept from `baseNumber`; a board the manifest no
-longer lists is deleted), and `doc_create` and `doc_publish_version` warn when a
+longer lists is deleted), `doc_publish_version` `edits` send only exact text
+changes, and `doc_create` and `doc_publish_version` warn when a
 design is over the read limit. `doc_publish_version` requires `baseNumber`, the version the agent read; a newer
 version means `document_version_conflict`. An approved or archived document is
 locked (`document_locked`). Tool failures are JSON results with an `error` code.
@@ -1300,6 +1503,8 @@ is never trusted markup:
   `javascript:` and `vbscript:` URLs, forms and inputs, frames, `object`,
   `embed`, media elements, `<link>`, `<meta>`, `<base>`, `srcset`,
   SMIL animation, `foreignObject`, and the editor's `data-gjs-*` attributes.
+  Buttons, form fields and forms get their own warning per board, with the
+  board's file and how many of each (a button's text stays as plain text).
 - Refused with `board_format_invalid`: any external reference, that is a
   stylesheet, image, font or `url()`/`@import` that is not a `data:` image or a
   `#fragment` (links to `https://` pages are fine), script-like CSS

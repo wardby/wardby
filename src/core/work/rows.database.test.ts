@@ -164,6 +164,27 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(owner.rows.map((r) => r.id)).not.toContain(choiceSet);
   });
 
+  it("a chosen set with an alternative reopened in review is waiting on its reviewer again, not approved", async () => {
+    const setId = await newSet("Reopened choice");
+    const optA = await doc("Reopen A", { setId, option: "reopen-a" });
+    const optC = await doc("Reopen C", { setId, option: "reopen-c" });
+    await setReview(optC, "approved");
+    await setReview(optA, "in_review");
+    for (const id of [optA, optC]) await grant(id, viewerId, "comment");
+    await reviewer(optC, viewerId, { verdict: "approved", versionNumber: 1 });
+    await reviewer(optA, viewerId);
+
+    const waiting = await list(viewerId, { tab: "waiting" });
+    const row = waiting.rows.find((r) => r.id === setId);
+    expect(row).toBeDefined();
+    expect(row?.state).toMatchObject({ summary: "Choosing A · C", tone: "choose", done: false });
+    expect(row?.ask).toBe("choose");
+    expect(row?.documents.find((d) => d.id === optA)).toMatchObject({ canChoose: true });
+
+    const approved = await list(viewerId, { tab: "approved" });
+    expect(approved.rows.map((r) => r.id)).not.toContain(setId);
+  });
+
   it("the row actions' booleans follow the document page's rules: reviewer, owner, outsider, final approver, read-only reviewer", async () => {
     const outsiderId = (await db.principal.create({ data: { subject: `wr-outsider-${s}` } })).id;
     // A final approver who is not one of the reviewers (Reject is theirs), and a reviewer whose grant is only read.

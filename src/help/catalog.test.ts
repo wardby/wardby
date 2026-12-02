@@ -295,6 +295,20 @@ describe("buildHelpCatalog", () => {
     ).toContain("join-runs");
   });
 
+  it.each([
+    ["mcp app", "documents-in-claude"],
+    ["claude card", "documents-in-claude"],
+    ["get_document card", "documents-in-claude"],
+    ["publish merge", "design-boards-format"],
+  ])("finds the MCP Apps card and merge articles for %s", async (query, id) => {
+    const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+    expect(
+      searchHelp(catalog, query)
+        .slice(0, 5)
+        .map((r) => r.page.id),
+    ).toContain(id);
+  });
+
   it.each(["native_run_timeout", "timeoutSec native"])("finds the native run time limit for %s", async (query) => {
     const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
     expect(
@@ -366,4 +380,56 @@ describe("buildHelpCatalog", () => {
       expect(searchHelp(catalog, code)[0]?.page.id).toBe(`errors/${code.replaceAll("_", "-")}`);
     },
   );
+  it.each(["dry run", "dryRun", "publish dry run", "preview a publish"])(
+    "finds the publish dry run in the board format article for %s",
+    async (query) => {
+      const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+      expect(
+        searchHelp(catalog, query)
+          .slice(0, 3)
+          .map((r) => r.page.id),
+      ).toContain("design-boards-format");
+    },
+  );
+  it.each(["diff", "publish diff", "what a publish changes", "publish_version diff"])(
+    "finds the publish diff article for %s",
+    async (query) => {
+      const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+      expect(
+        searchHelp(catalog, query)
+          .slice(0, 3)
+          .map((r) => r.page.id),
+      ).toContain("publish-diff");
+    },
+  );
+  it("finds the outline article and the section error articles", async () => {
+    const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+    for (const code of ["document_section_not_found", "document_section_ambiguous"]) {
+      expect(searchHelp(catalog, code)[0]?.page.id, code).toBe(`errors/${code.replaceAll("_", "-")}`);
+    }
+    for (const query of ["outline", "read one section", "document outline", "get_document section"]) {
+      expect(
+        searchHelp(catalog, query)
+          .slice(0, 3)
+          .map((r) => r.page.id),
+        query,
+      ).toContain("document-outline");
+    }
+  });
+  it("finds publish patch mode (edits) and its error articles", async () => {
+    const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+    for (const code of ["edit_not_found", "edit_ambiguous"]) {
+      expect(searchHelp(catalog, code)[0]?.page.id, code).toBe(`errors/${code.replaceAll("_", "-")}`);
+    }
+    for (const query of ["publish edits", "publish_version edits", "patch mode"]) {
+      const top = searchHelp(catalog, query)
+        .slice(0, 3)
+        .map((r) => r.page.id);
+      expect(top, query).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^(design-boards-format|errors\/edit-not-found|errors\/edit-ambiguous)$/),
+        ]),
+      );
+    }
+  });
 });
