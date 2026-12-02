@@ -272,6 +272,15 @@ function visit(editor: Editor, editing: ReadOptions["editing"], put: (key: strin
 }
 
 /** The snapshot `readBoard` compares against next time. */
+/**
+ * Whether two forms of a text box's HTML differ only in how spaces are written: the browser writes a typed space as
+ * "&nbsp;" (or U+00A0) where GrapesJS's model of the same box writes " ".
+ */
+export function sameSpaces(a: string, b: string): boolean {
+  const plain = (x: string) => x.replace(/&nbsp;|\u00a0/g, " ");
+  return a === b || plain(a) === plain(b);
+}
+
 export function snapshotBoard(editor: Editor, editing?: ReadOptions["editing"]): Snapshot {
   const out: Snapshot = new Map();
   visit(editor, editing, (k, v) => out.set(k, enc(v)));
@@ -347,6 +356,13 @@ export function readBoard(editor: Editor, maps: BoardMaps, opts: ReadOptions = {
         const seen = since?.get(key);
         const base = seen === undefined ? undefined : (JSON.parse(seen) as unknown);
         const live = htmlOf(n);
+        // Different only in how a space is written (the box as typed has "&nbsp;" where GrapesJS's model has " "):
+        // no change of this page's. Merged, that difference would win at its spot over another person's newer words
+        // there, and take them out of the live copy.
+        if (typeof base === "string" && sameSpaces(base, page)) {
+          set(n, F.names, `n|${id}|${F.names}`, JSON.stringify(namesInside(c)));
+          return;
+        }
         const value = typeof base === "string" && live !== undefined && live !== base ? merge3(base, live, page) : page;
         if (setHtml(n, value)) changes++;
       }

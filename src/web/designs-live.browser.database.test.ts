@@ -1212,6 +1212,65 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect([...a.errors, ...b.errors]).toEqual([]);
     }, 120_000);
 
+    it("a person's words typed next to a space another person's box still shows as &nbsp; survive that box closing", async () => {
+      // Ann types a space at the end of a paragraph (it goes out as "&nbsp;"). Bo opens the paragraph then (his box
+      // shows Ann's "&nbsp;") and types after it. Ann goes on typing her word there; both close. GrapesJS's model of
+      // Bo's box writes that "&nbsp;" as a plain space: a difference Bo never made, which must not take Ann's word
+      // out of the live copy when Bo's box closes.
+      const { documentId, cookie, secondCookie } = await server.design({
+        title: "Coffee",
+        files: files(),
+        access: "write",
+      });
+      const a = await open(cookie, documentId);
+      const b = await open(secondCookie, documentId);
+      const para = (p: Page) => p.frameLocator(CANVAS).locator(".hero p").first();
+      const openAtEnd = async (p: Page) => {
+        const el = para(p);
+        for (let tries = 0; tries < 4; tries++) {
+          await el.dblclick();
+          await p.waitForTimeout(200);
+          if (await el.evaluate((n) => !!n.closest("[contenteditable=true]"))) break;
+        }
+        await el.evaluate((node) => {
+          const r = node.ownerDocument.createRange();
+          r.selectNodeContents(node);
+          r.collapse(false);
+          const s = node.ownerDocument.getSelection()!;
+          s.removeAllRanges();
+          s.addRange(r);
+        });
+      };
+      const close = (p: Page) =>
+        p
+          .frameLocator(CANVAS)
+          .locator("body")
+          .click({ position: { x: 5, y: 5 } });
+      await openAtEnd(a);
+      await a.keyboard.type(" ");
+      // Bo's page has Ann's space before he opens the box.
+      await expect
+        .poll(() => para(b).evaluate((n) => (n as { innerHTML: string }).innerHTML), { timeout: 5000 })
+        .toMatch(/&nbsp;$/);
+      await openAtEnd(b);
+      await b.keyboard.type(" BO-NBSP", { delay: 35 });
+      await a.keyboard.type("ANN-NBSP", { delay: 35 });
+      await close(a);
+      await close(b);
+      // Well past the time a closed box waits for GrapesJS to catch up (1.5 s): both words stay, everywhere.
+      await a.waitForTimeout(2500);
+      for (const p of [a, b]) {
+        const text = (await para(p).textContent()) ?? "";
+        expect(text).toContain("ANN-NBSP");
+        expect(text).toContain("BO-NBSP");
+      }
+      const c = await open(cookie, documentId);
+      const text = (await para(c).textContent()) ?? "";
+      expect(text).toContain("ANN-NBSP");
+      expect(text).toContain("BO-NBSP");
+      expect([...a.errors, ...b.errors, ...c.errors]).toEqual([]);
+    }, 120_000);
+
     it("while a page waits for someone else to build a board, the board is not editable; then it is, and typing goes out", async () => {
       const { documentId, cookie, secondCookie } = await server.design({
         title: "Coffee",
