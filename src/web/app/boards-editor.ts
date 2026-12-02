@@ -184,7 +184,7 @@ export class ManifestUnreadableError extends Error {
 }
 
 /** The files' manifest, read leniently (the server checked it when the version was stored). */
-function readManifest(text: string | undefined): Manifest {
+export function readManifest(text: string | undefined): Manifest {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text ?? "{}");

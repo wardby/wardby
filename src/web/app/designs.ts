@@ -26,7 +26,14 @@ import {
   type FrameBoard,
   type Viewer,
 } from "./api.js";
-import { createBoardsEditor, ManifestUnreadableError, type BoardsEditor, type DeviceId } from "./boards-editor.js";
+import {
+  createBoardsEditor,
+  ManifestUnreadableError,
+  readManifest,
+  type BoardsEditor,
+  type DeviceId,
+} from "./boards-editor.js";
+import type { Manifest } from "./board-file.js";
 import { joinLiveDocument, type LiveJoin } from "./live-join.js";
 import { drawOutlines } from "./live-board/outlines.js";
 import { startDesignSession, type DesignSession } from "./live-board/session.js";
@@ -105,20 +112,67 @@ async function main(): Promise<void> {
     return fatal(root, errorMessage(err));
   }
   if (payload.version.format !== "boards-v1") return fatal(root, "This page shows designs only. Reload to try again.");
-  // Live editing, joined before the boards are drawn. Null (no session, no WebSocket): the page saves versions the
-  // usual way. The server's board messages may arrive before the session starts: they wait in `early`.
+  // Live editing: the boards editor is created once the join settles (mount draws the rest of the page first). Null
+  // (no session, no WebSocket): the page saves versions the usual way. The server's board messages may arrive
+  // before the session starts: they wait in `early`.
   const early: Record<string, unknown>[] = [];
   let toSession: ((msg: Record<string, unknown>) => void) | null = null;
-  const join =
+  const joining =
     payload.me.kind !== "anonymous"
-      ? await joinLiveDocument(boot, api, payload.me.name ?? "Someone", {
+      ? joinLiveDocument(boot, api, payload.me.name ?? "Someone", {
           onMessage: (msg) => (toSession ? toSession(msg) : early.push(msg)),
         })
       : null;
-  mount(root, boot, api, payload, payload.version.files, join, (deliver) => {
+  await mount(root, boot, api, payload, payload.version.files, joining, (deliver) => {
     toSession = deliver;
     for (const msg of early.splice(0)) deliver(msg);
   });
+}
+
+/**
+ * While the live join is in flight: the first board as stored, read-only, over the canvas, and the board tabs (the
+ * first one current). The board goes only into a frame with an empty sandbox (no script, no same-origin, no
+ * navigation) through srcdoc, as in Overview; names are set as text. Null when there is nothing to show (no board,
+ * or a manifest that can't be read: the editor then says so).
+ */
+function boardPreview(
+  files: Record<string, string>,
+  boardsList: HTMLElement,
+  addBoardItem: HTMLElement,
+): HTMLElement | null {
+  let manifest: Manifest;
+  try {
+    manifest = readManifest(files["manifest.json"]);
+  } catch {
+    return null;
+  }
+  const first = manifest.boards[0];
+  const text = first ? files[first.file] : undefined;
+  if (!first || typeof text !== "string") return null;
+  clear(boardsList);
+  for (const b of manifest.boards) {
+    const tab = h(
+      "li",
+      { class: b.id === first.id ? "on" : "" },
+      h("button", { type: "button", class: "pick", tabIndex: -1 }, h("span", { class: "name" }, b.name)),
+    );
+    tab.inert = true;
+    boardsList.append(tab);
+  }
+  boardsList.append(addBoardItem);
+  const frame = h("iframe", { class: "preview-frame", title: `${first.name} (preview)` });
+  frame.setAttribute("sandbox", "");
+  frame.setAttribute("tabindex", "-1");
+  frame.srcdoc = text;
+  const preview = h("div", { class: "canvas-preview", aria: { busy: "true" } }, frame);
+  preview.inert = true;
+  return preview;
+}
+
+/** Resolves once `win` has painted the frame after this one (at once without a window). */
+function painted(win: Window | null): Promise<void> {
+  if (!win) return Promise.resolve();
+  return new Promise((resolve) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
 }
 
 /** A small modal in the page's own style (never confirm() or prompt()). Resolves null on cancel. */
@@ -163,15 +217,20 @@ function askDialog(opts: {
   });
 }
 
-function mount(
+/**
+ * Draws the page at once: the top bar, plan rail, board tabs and side panel and, while the live join is in flight
+ * (`joining`), the first board read-only where the canvas goes. The boards editor (live, or saving versions when
+ * the join resolves null) is created when the join settles, as before; with no join it is created at once.
+ */
+async function mount(
   root: HTMLElement,
   boot: Bootstrap,
   api: Api,
   payload: DocumentPayload,
   files: Record<string, string>,
-  join: LiveJoin | null = null,
+  joining: Promise<LiveJoin | null> | null,
   onSessionMessages: (deliver: (msg: Record<string, unknown>) => void) => void = () => undefined,
-): void {
+): Promise<void> {
   let viewer: Viewer = payload.me;
   let baseNumber = payload.version.number;
   let warnings: VersionWarning[] = payload.version.warnings ?? [];
@@ -313,10 +372,12 @@ function mount(
     }
     setPlanBarTab(planBar, which);
   };
+  /** Loads the History tab's list: once the editor is there (a tab picked before then loads it then). */
+  let openHistory: () => void = () => undefined;
   for (const k of TABS) {
     tabs[k].addEventListener("click", () => {
       showTab(k);
-      if (k === "history") void designHistory.open();
+      if (k === "history") openHistory();
     });
   }
   // Arriving from another document of the plan: open the tab that was open there; Style and Settings
@@ -436,7 +497,58 @@ function mount(
     ),
   );
 
-  // ---- editor ----
+  // ---- who is viewing ----
+  const renderViewer = () => {
+    share.setAllowed(canShare());
+    clear(who);
+    clear(account);
+    if (viewer.kind === "member") who.append(`Signed in as ${viewer.name ?? "member"}`);
+    else if (viewer.kind === "guest") who.append(`${viewer.name ?? "Guest"} (guest)`);
+    if (viewer.kind === "anonymous") {
+      account.append(h("a", { class: "button", attrs: { href: boot.loginUrl } }, "Sign in"));
+    } else {
+      account.append(
+        h(
+          "button",
+          {
+            type: "button",
+            onClick: () => {
+              api
+                .logout()
+                .catch(() => undefined)
+                .finally(() => location.reload());
+            },
+          },
+          "Sign out",
+        ),
+      );
+    }
+    // Share-link visitors who are not signed in as members.
+    clear(banner);
+    banner.hidden = !boot.shareToken || viewer.kind === "member";
+    if (!banner.hidden) {
+      const canGuest = viewer.kind === "anonymous" && atLeast(viewer.access, "comment");
+      append(
+        banner,
+        h("a", { attrs: { href: boot.loginUrl } }, "Sign in to comment as yourself"),
+        canGuest ? " · or continue as guest" : viewer.kind === "anonymous" ? " · this link is view-only" : "",
+      );
+    }
+  };
+
+  renderViewer();
+
+  // ---- editor: once the live join settles; until then, the first board read-only where the canvas goes ----
+  /** What acts on the boards editor: disabled until it is there. */
+  const needEditor = [...deviceButtons, undoBtn, redoBtn, overviewBtn, playBtn, exportBtn, commentBtn, addBoardBtn];
+  let preview: HTMLElement | null = null;
+  if (joining) {
+    for (const b of needEditor) b.disabled = true;
+    preview = boardPreview(files, boardsList, addBoardItem);
+    if (preview) canvasWrap.append(preview);
+  }
+  const join = joining ? await joining : null;
+  for (const b of needEditor) b.disabled = false;
   let boards: BoardsEditor;
   try {
     boards = createBoardsEditor({
@@ -704,45 +816,6 @@ function mount(
     });
   });
 
-  // ---- who is viewing ----
-  const renderViewer = () => {
-    share.setAllowed(canShare());
-    clear(who);
-    clear(account);
-    if (viewer.kind === "member") who.append(`Signed in as ${viewer.name ?? "member"}`);
-    else if (viewer.kind === "guest") who.append(`${viewer.name ?? "Guest"} (guest)`);
-    if (viewer.kind === "anonymous") {
-      account.append(h("a", { class: "button", attrs: { href: boot.loginUrl } }, "Sign in"));
-    } else {
-      account.append(
-        h(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              api
-                .logout()
-                .catch(() => undefined)
-                .finally(() => location.reload());
-            },
-          },
-          "Sign out",
-        ),
-      );
-    }
-    // Share-link visitors who are not signed in as members.
-    clear(banner);
-    banner.hidden = !boot.shareToken || viewer.kind === "member";
-    if (!banner.hidden) {
-      const canGuest = viewer.kind === "anonymous" && atLeast(viewer.access, "comment");
-      append(
-        banner,
-        h("a", { attrs: { href: boot.loginUrl } }, "Sign in to comment as yourself"),
-        canGuest ? " · or continue as guest" : viewer.kind === "anonymous" ? " · this link is view-only" : "",
-      );
-    }
-  };
-
   // ---- comments ----
   let startLive: () => void = () => undefined;
   // One surface for the page: board switches and new versions reuse it (no listeners pile up).
@@ -802,8 +875,10 @@ function mount(
     },
     onRestored: () => void refresh(),
   });
-  // Arriving on History from another document of the plan (?tab=history): load it, as a click on the tab does.
-  if (askedTab === "history") void designHistory.open();
+  openHistory = () => void designHistory.open();
+  // Arriving on History from another document of the plan (?tab=history), or History picked while the editor was on
+  // its way: load it, as a click on the tab does.
+  if (!panes.history.hidden) openHistory();
   let historyNumber = baseNumber;
   /** Threads, the boards list and History; the mount shows the first payload's review through the panel itself. */
   const applyThreads = (p: DocumentPayload) => {
@@ -827,7 +902,6 @@ function mount(
     if (refused && !lockedNow && !conflict && !saving) showSave(restingSaveText());
   };
 
-  renderViewer();
   applyThreads(payload);
   void comments.loadMentions();
   // The agent-run poll is a fallback for when live updates are not connected.
@@ -1304,6 +1378,11 @@ function mount(
 
   void boards.ready.then(async () => {
     renderBoards();
+    // The canvas has its board: the preview goes once that has been painted, so the swap shows no empty frame.
+    if (preview) {
+      const shown = preview;
+      void painted(boards.canvasWindow()).then(() => shown.remove());
+    }
     // Live: the fidelity pass switches through every board, which would rebuild each one's live connection; it runs
     // for designs saved the usual way.
     if (session) session.boardShown(boards.currentBoard());

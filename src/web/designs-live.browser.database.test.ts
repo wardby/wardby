@@ -30,6 +30,43 @@ const files = (): Record<string, string> => ({
   ),
 });
 
+/**
+ * Holds the server's side of the page's live WebSocket back for `ms` (the join waits that long), then passes it
+ * through in order: the page's own messages go out at once.
+ */
+async function slowLive(page: Page, ms: number): Promise<void> {
+  await page.routeWebSocket(/\/d\/live\//, (ws) => {
+    const server = ws.connectToServer();
+    let queue = new Promise<void>((resolve) => setTimeout(resolve, ms));
+    server.onMessage((m) => {
+      queue = queue.then(() => ws.send(m));
+    });
+  });
+}
+
+/**
+ * In-page, before the bundle: what the first frame after DOMContentLoaded showed (window.__firstFrame), and what
+ * the editor's canvas held when the preview went (window.__previewGone).
+ */
+const PREVIEW_WATCH = `addEventListener("DOMContentLoaded", () => {
+  requestAnimationFrame(() => {
+    window.__firstFrame = {
+      title: document.querySelector(".topbar .title")?.textContent ?? null,
+      preview: document.querySelectorAll(".canvas-preview iframe").length,
+      tabs: [...document.querySelectorAll(".boards li .name")].map((n) => n.textContent),
+      canvas: document.querySelectorAll("${CANVAS}").length,
+    };
+  });
+  if (!document.querySelector(".canvas-preview")) return;
+  const watcher = new MutationObserver(() => {
+    if (document.querySelector(".canvas-preview")) return;
+    watcher.disconnect();
+    const canvas = document.querySelector("${CANVAS}");
+    window.__previewGone = { heading: canvas?.contentDocument?.querySelector("h1")?.textContent ?? null };
+  });
+  watcher.observe(document.body, { childList: true, subtree: true });
+});`;
+
 describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath()))(
   "live design page (browser)",
   () => {
@@ -116,6 +153,92 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         .toBe(true);
       expect([...a.puts, ...b.puts].filter((u) => u.includes("/content"))).toEqual([]);
       expect([...a.errors, ...b.errors]).toEqual([]);
+    }, 120_000);
+
+    /** A page of `cookie`'s on the design, opened with `prepare` set up first; returns once the HTML is parsed. */
+    async function openEarly(
+      cookie: BrowserCookie,
+      documentId: string,
+      prepare: (p: Page) => Promise<void>,
+    ): Promise<Page & { errors: string[]; puts: string[] }> {
+      const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+      contexts.push(context);
+      await context.addCookies([cookie]);
+      const page = (await context.newPage()) as Page & { errors: string[]; puts: string[] };
+      page.errors = [];
+      page.puts = [];
+      page.on("pageerror", (e) => page.errors.push(e.message));
+      page.on("console", (m) => {
+        if (/Content Security Policy|Refused to/i.test(m.text())) page.errors.push(m.text());
+      });
+      page.on("request", (r) => {
+        if (r.method() === "PUT") page.puts.push(r.url());
+      });
+      await page.addInitScript(PREVIEW_WATCH);
+      await prepare(page);
+      await page.goto(`${server.origin}/d/${documentId}`, { waitUntil: "domcontentloaded" });
+      return page;
+    }
+
+    it("draws the page and the first board before the live join settles, read-only; the canvas takes over once it shows the board", async () => {
+      const { documentId, cookie, secondCookie } = await server.design({
+        title: "Coffee",
+        files: files(),
+        access: "write",
+      });
+      const b = await open(secondCookie, documentId);
+      const a = await openEarly(cookie, documentId, (p) => slowLive(p, 2000));
+      // The first frame already has the title, the board tabs and the first board (no editor yet: the join is held).
+      await expect.poll(() => a.evaluate("window.__firstFrame ?? null")).not.toBeNull();
+      const first: { title: string; preview: number; tabs: string[]; canvas: number } =
+        await a.evaluate("window.__firstFrame");
+      expect(first).toEqual({ title: "Coffee", preview: 1, tabs: ["Home", "Menu", "About", "Visit"], canvas: 0 });
+      // While the join waits: the board shows read-only, and nothing that needs the editor can be used.
+      const preview = a.frameLocator(".canvas-preview iframe");
+      await expect.poll(() => preview.locator("h1").first().textContent(), { timeout: 5000 }).toMatch(/\S/);
+      expect(await a.locator(".canvas-preview").evaluate((el: { inert: boolean }) => el.inert)).toBe(true);
+      expect(await a.locator(".canvas-preview iframe").getAttribute("sandbox")).toBe("");
+      expect(await a.locator(CANVAS).count()).toBe(0);
+      for (const action of ["overview", "play", "export", "comment"])
+        expect(await a.locator(`button[data-action="${action}"]`).isDisabled()).toBe(true);
+      // The side panel's tabs work meanwhile.
+      await a.locator(".tray-tabs button", { hasText: "Review" }).click();
+      expect(await a.locator(".tray-tabs button", { hasText: "Review" }).getAttribute("aria-selected")).toBe("true");
+      // Then the editor's canvas takes the preview's place, only once it shows the board.
+      await expect.poll(() => a.locator("[data-fidelity-done]").count(), { timeout: 20_000 }).toBe(1);
+      await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 10_000 }).toBe(0);
+      const gone: { heading: string | null } | null = await a.evaluate("window.__previewGone ?? null");
+      expect(gone?.heading ?? "").toMatch(/\S/);
+      await expect.poll(() => a.locator(".save .save-text").textContent(), { timeout: 10_000 }).toBe("Live");
+      expect(await a.locator('button[data-action="overview"]').isDisabled()).toBe(false);
+      await typeInHeading(a, " SLOW-JOIN");
+      await expect.poll(() => h1Text(b), { timeout: 10_000 }).toContain("SLOW-JOIN");
+      expect(a.puts.filter((u) => u.includes("/content"))).toEqual([]);
+      expect([...a.errors, ...b.errors]).toEqual([]);
+    }, 120_000);
+
+    it("when the live join fails, the preview gives way to the editor that saves versions", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      // No live server behind the socket: it closes after a while, before any sync.
+      const a = await openEarly(cookie, documentId, (p) =>
+        p.routeWebSocket(/\/d\/live\//, (ws) => {
+          setTimeout(() => void ws.close(), 1500);
+        }),
+      );
+      await expect.poll(() => a.locator(".canvas-preview").count()).toBe(1);
+      expect(await a.locator(CANVAS).count()).toBe(0);
+      await expect.poll(() => a.locator("[data-fidelity-done]").count(), { timeout: 20_000 }).toBe(1);
+      await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 10_000 }).toBe(0);
+      await expect.poll(() => a.locator(".save .save-text").textContent(), { timeout: 10_000 }).toBe("Saved");
+      // An edit is saved by the page as a new version (the text box closes with a click outside the canvas).
+      const h1 = a.frameLocator(CANVAS).locator("h1").first();
+      await h1.dblclick();
+      await a.keyboard.press("End");
+      await a.keyboard.type(" FALLBACK");
+      await a.locator(".topbar .crumbs").click();
+      await expect.poll(() => a.locator(".badge.version").textContent(), { timeout: 20_000 }).toContain("v2");
+      expect(a.puts.filter((u) => u.includes("/content"))).toHaveLength(1);
+      expect(a.errors).toEqual([]);
     }, 120_000);
 
     it("shows who selected what, and Undo removes your own change only", async () => {

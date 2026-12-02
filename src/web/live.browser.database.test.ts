@@ -73,6 +73,29 @@ const editorText = (page: Page): Promise<string> =>
     return copy.textContent || "";
   })()`);
 
+/**
+ * Holds the server's side of the page's live WebSocket back for `ms` (the join waits that long), then passes it
+ * through in order: the page's own messages go out at once.
+ */
+async function slowLive(page: Page, ms: number): Promise<void> {
+  await page.routeWebSocket(/\/d\/live\//, (ws) => {
+    const server = ws.connectToServer();
+    let queue = new Promise<void>((resolve) => setTimeout(resolve, ms));
+    server.onMessage((m) => {
+      queue = queue.then(() => ws.send(m));
+    });
+  });
+}
+
+/** In-page, before the bundle: what the first frame after DOMContentLoaded showed (window.__firstFrame). */
+const FIRST_FRAME = `addEventListener("DOMContentLoaded", () => requestAnimationFrame(() => {
+  window.__firstFrame = {
+    title: document.querySelector(".topbar .title")?.textContent ?? null,
+    preview: document.querySelector(".doc-preview")?.textContent ?? null,
+    editors: document.querySelectorAll(".ProseMirror").length,
+  };
+}));`;
+
 describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath()))(
   "live co-editing (browser)",
   () => {
@@ -187,6 +210,88 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await owner.keyboard.type(" OWNER-EDIT");
       await expect.poll(() => editorText(reader), { timeout: 10_000 }).toContain("OWNER-EDIT");
       expect(await reader.locator(".ProseMirror").getAttribute("contenteditable")).toBe("false");
+    }, 60_000);
+
+    it("draws the page and the saved text before the live join settles, read-only, then the live editor", async () => {
+      const { documentId, cookie, secondCookie } = await server.design({
+        kind: "document",
+        title: "Plan",
+        markdown: MD,
+        access: "write",
+      });
+      const b = await open(secondCookie, documentId);
+      const context = await browser.newContext();
+      contexts.push(context);
+      await context.addCookies([cookie]);
+      const a = await context.newPage();
+      const seen = watch(a);
+      await a.addInitScript(FIRST_FRAME);
+      await slowLive(a, 2000);
+      await a.goto(`${server.origin}/d/${documentId}`, { waitUntil: "domcontentloaded" });
+      // The first frame already has the title and the text (no editor yet: the join is held back).
+      await expect.poll(() => a.evaluate("window.__firstFrame ?? null")).not.toBeNull();
+      const first: { title: string; preview: string; editors: number } = await a.evaluate("window.__firstFrame");
+      expect(first.title).toBe("Plan");
+      expect(first.preview).toContain("Ann writes here.");
+      expect(first.editors).toBe(0);
+      // While the join waits: the text shows read-only, and nothing that needs the editor can be used.
+      expect(await a.locator(".doc-preview").innerText()).toContain("Bo writes here.");
+      expect(
+        await a
+          .locator(".doc-preview")
+          .evaluate((el: { isContentEditable: boolean; inert: boolean }) => [el.isContentEditable, el.inert]),
+      ).toEqual([false, true]);
+      expect(await a.locator("[contenteditable='true']").count()).toBe(0);
+      expect(await a.locator(".toolbar button:not(:disabled)").count()).toBe(0);
+      expect(await a.locator(".page-actions .primary").isDisabled()).toBe(true);
+      expect(await a.locator(".ProseMirror").count()).toBe(0);
+      // Navigation and the side panel's tabs work meanwhile.
+      await a.locator(".tray-tabs button", { hasText: "Review" }).click();
+      expect(await a.locator("#tray-review").evaluate((el: { hidden: boolean }) => el.hidden)).toBe(false);
+      expect(await a.locator("#tray-comments").evaluate((el: { hidden: boolean }) => el.hidden)).toBe(true);
+      await a.locator(".tray-tabs button", { hasText: "Comments" }).click();
+      // Then the live editor takes the preview's place, and typing reaches the other page.
+      await expect.poll(() => a.locator(".save").innerText(), { timeout: 15_000 }).toContain("Live");
+      expect(await a.locator(".doc-preview").count()).toBe(0);
+      expect(await a.locator(".ProseMirror").getAttribute("contenteditable")).toBe("true");
+      await select(a, "Ann writes here.", "Ann writes here.".length);
+      await a.keyboard.type(" SLOW-JOIN");
+      await expect.poll(() => editorText(b), { timeout: 10_000 }).toContain("Ann writes here. SLOW-JOIN");
+      expect(seen.puts).toEqual([]);
+      expect(seen.violations).toEqual([]);
+      expect(seen.errors).toEqual([]);
+    }, 60_000);
+
+    it("when the live join fails, the preview gives way to the editor that saves versions", async () => {
+      const { documentId, cookie } = await server.design({
+        kind: "document",
+        title: "Plan",
+        markdown: MD,
+        access: "write",
+      });
+      const context = await browser.newContext();
+      contexts.push(context);
+      await context.addCookies([cookie]);
+      const a = await context.newPage();
+      const seen = watch(a);
+      // No live server behind the socket: it closes after a while, before any sync.
+      await a.routeWebSocket(/\/d\/live\//, (ws) => {
+        setTimeout(() => void ws.close(), 1500);
+      });
+      await a.goto(`${server.origin}/d/${documentId}`, { waitUntil: "domcontentloaded" });
+      await expect.poll(() => a.locator(".doc-preview").count()).toBe(1);
+      expect(await a.locator(".doc-preview").innerText()).toContain("Ann writes here.");
+      expect(await a.locator(".ProseMirror").count()).toBe(0);
+      await expect.poll(() => a.locator(".save").innerText(), { timeout: 15_000 }).toContain("Saved");
+      expect(await a.locator(".doc-preview").count()).toBe(0);
+      await select(a, "Bo writes here.", "Bo writes here.".length);
+      await a.keyboard.type(" FALLBACK");
+      await expect.poll(() => seen.puts.filter((u) => u.includes("/content")).length, { timeout: 15_000 }).toBe(1);
+      await expect
+        .poll(async () => (await server.db.documentVersion.count({ where: { documentId } })) > 1, { timeout: 15_000 })
+        .toBe(true);
+      expect(seen.violations).toEqual([]);
+      expect(seen.errors).toEqual([]);
     }, 60_000);
 
     it("a document with formatting the editor cannot keep opens comment-only, not live", async () => {

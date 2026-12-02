@@ -334,8 +334,9 @@ a {
   }
 }
 
-/* ---- editor (the base rules Tiptap would inject; the CSP allows no inline <style>) ---- */
-.ProseMirror {
+/* ---- editor (the base rules Tiptap would inject; the CSP allows no inline <style>). The same rules draw the
+   read-only preview shown while the live join is in flight (editor.ts renderPreview). ---- */
+:is(.ProseMirror, .doc-preview) {
   position: relative;
   outline: none;
   word-wrap: break-word;
@@ -349,10 +350,10 @@ a {
     "Segoe UI",
     sans-serif;
 }
-.ProseMirror [contenteditable="false"] {
+:is(.ProseMirror, .doc-preview) [contenteditable="false"] {
   white-space: normal;
 }
-.ProseMirror pre {
+:is(.ProseMirror, .doc-preview) pre {
   white-space: pre-wrap;
 }
 .ProseMirror-hideselection *::selection {
@@ -384,27 +385,27 @@ img.ProseMirror-separator {
   width: 0 !important;
   height: 0 !important;
 }
-.ProseMirror h1,
-.ProseMirror h2,
-.ProseMirror h3 {
+:is(.ProseMirror, .doc-preview) h1,
+:is(.ProseMirror, .doc-preview) h2,
+:is(.ProseMirror, .doc-preview) h3 {
   line-height: 1.25;
 }
-.ProseMirror table {
+:is(.ProseMirror, .doc-preview) table {
   border-collapse: collapse;
   width: 100%;
   margin: 14px 0;
 }
-.ProseMirror th,
-.ProseMirror td {
+:is(.ProseMirror, .doc-preview) th,
+:is(.ProseMirror, .doc-preview) td {
   border: 1px solid var(--border);
   padding: 5px 10px;
   text-align: left;
   vertical-align: top;
 }
-.ProseMirror th {
+:is(.ProseMirror, .doc-preview) th {
   background: color-mix(in srgb, var(--text) 5%, transparent);
 }
-.ProseMirror code {
+:is(.ProseMirror, .doc-preview) code {
   font:
     0.9em ui-monospace,
     Menlo,
@@ -413,16 +414,16 @@ img.ProseMirror-separator {
   padding: 0 0.25rem;
   border-radius: 4px;
 }
-.ProseMirror pre {
+:is(.ProseMirror, .doc-preview) pre {
   background: color-mix(in srgb, var(--text) 6%, transparent);
   padding: 0.6rem 0.8rem;
   border-radius: 6px;
 }
-.ProseMirror pre code {
+:is(.ProseMirror, .doc-preview) pre code {
   background: none;
   padding: 0;
 }
-.ProseMirror blockquote {
+:is(.ProseMirror, .doc-preview) blockquote {
   margin-left: 0;
   padding-left: 1rem;
   border-left: 3px solid var(--border);
