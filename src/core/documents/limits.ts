@@ -3,9 +3,10 @@ export const MAX_COMMENT_CHARS = 10_000;
 export const MAX_QUOTE_CHARS = 10_000;
 export const MAX_CONTEXT_CHARS = 64;
 /**
- * Serializable attempts for a document publish or a new thread (the shared default is 3). Both are
- * short, but several run on one document at once (an editor, MCP and the agent loop), and with the
- * backoff in withSerializableRetry six attempts span about half a second before a 409.
+ * Attempts for a document transaction that hits a conflict (the shared default is 3): a publish or review
+ * action (inDocumentTx, a deadlock) or a new thread (Serializable). All are short, but several run on one
+ * document at once (an editor, MCP and the agent loop), and with the backoff in withSerializableRetry six
+ * attempts span about half a second before a 409.
  */
 export const DOCUMENT_WRITE_ATTEMPTS = 6;
 /** Named reviewers per document (submit_for_review). */

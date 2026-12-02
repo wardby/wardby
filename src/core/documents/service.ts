@@ -1,17 +1,15 @@
 import { loadVersionFiles } from "./files.js";
 import { emptiedBoardProblems } from "./boards/emptied.js";
 import { BoardFormatError } from "./boards/errors.js";
-import { Prisma } from "#prisma";
 import type { Document, DocumentVersion, PrismaClient } from "#prisma";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { routerForRun } from "../review-routing/lineage.js";
 import { joinInputsOfDocument, linkCreatedWork } from "../work/issue-links.js";
-import { preferIndexScans, withSerializableRetry } from "../serializable-retry.js";
+import { inDocumentTx } from "./document-lock.js";
 import type { VersionContent } from "./content.js";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
-import { DOCUMENT_WRITE_ATTEMPTS } from "./limits.js";
 import { loadContent, storeVersionFiles } from "./files.js";
 import { formatFor, type DocumentKind } from "./formats/index.js";
 import { documentSecretValues } from "./redact.js";
@@ -189,30 +187,22 @@ export async function publishVersion(
   }
   const summary = input.summary === undefined ? null : redactExactSecretValues(input.summary, secrets);
   const staged = await stageVersion(db, input.documentId, fmt, prepared, expectedNumber);
-  const published = await withSerializableRetry(
-    () =>
-      db.$transaction(
-        async (tx) => {
-          await preferIndexScans(tx);
-          await assertNotLocked(tx, input.documentId);
-          const written = await writeVersion(tx, input.documentId, staged, {
-            via: input.via,
-            createdById: input.createdById,
-            runId: input.runId,
-            summary,
-            expectedNumber,
-          });
-          const revisedEventId = await recomputeAfterPublish(tx, input.documentId, {
-            principalId: input.createdById,
-            runId: input.runId,
-            agentId: doc.agentId,
-          });
-          return { ...written, warnings: prepared.warnings, revisedEventId };
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
-    { attempts: DOCUMENT_WRITE_ATTEMPTS },
-  );
+  const published = await inDocumentTx(db, [input.documentId], async (tx) => {
+    await assertNotLocked(tx, input.documentId);
+    const written = await writeVersion(tx, input.documentId, staged, {
+      via: input.via,
+      createdById: input.createdById,
+      runId: input.runId,
+      summary,
+      expectedNumber,
+    });
+    const revisedEventId = await recomputeAfterPublish(tx, input.documentId, {
+      principalId: input.createdById,
+      runId: input.runId,
+      agentId: doc.agentId,
+    });
+    return { ...written, warnings: prepared.warnings, revisedEventId };
+  });
   // After the commit: the editor, MCP and the agent loop all publish here.
   await notifyDocumentChange(db, input.documentId, "version");
   // A new version of a set's document may link new Inputs to the set's issue (work/issue-links.ts rule 3).

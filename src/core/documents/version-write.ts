@@ -1,8 +1,8 @@
 /**
  * Writing a new version of a document: the part every route that makes a version shares (publishVersion, and
  * reopening for review, which copies the approved version). The caller prepares the content (normalised and
- * redacted by the format adapter, or an existing version's content as stored), stages it before its Serializable
- * transaction, and writes it inside that transaction after its own checks (the review lock, for a publish).
+ * redacted by the format adapter, or an existing version's content as stored), stages it before its
+ * transaction (inDocumentTx, which holds the document's row lock), and writes it inside that transaction after its own checks (the review lock, for a publish).
  */
 import type { Prisma, PrismaClient } from "#prisma";
 import { contentHash, type VersionContent } from "./content.js";
@@ -68,7 +68,7 @@ export async function stageVersion(
 }
 
 /**
- * Inside the caller's Serializable transaction: writes the staged content as the next version, makes it current
+ * Inside the caller's document transaction (inDocumentTx): writes the staged content as the next version, makes it current
  * and re-anchors the open threads. `expectedNumber`: document_version_conflict unless it is still the latest.
  */
 export async function writeVersion(
