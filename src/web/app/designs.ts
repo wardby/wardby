@@ -271,9 +271,11 @@ function boardPreview(
 
 /**
  * A still copy of a board over the canvas (appended to `host`): an inert frame, same-origin only so this page can
- * write into it, with no allow-scripts. `board` (a document element, never connected to this page) is copied in with
- * its scripts, frames, plugins and on* attributes removed, after a doctype, so it lays out in standards mode as in
- * the canvas.
+ * write into it, with no allow-scripts. `board` is a document element not in any page: one parsed inert by DOMParser
+ * (a stored board), or a fresh clone of the canvas's own (a later fidelity pass's cover; its images may start loading
+ * as it is cloned, the same requests the canvas made). Its scripts, frames, plugins and on* attributes are removed in
+ * the same task as it was made, before anything could run or fire, and it is copied in after a doctype, so it lays
+ * out in standards mode as in the canvas.
  */
 function previewOver(host: HTMLElement, name: string, board: Element): HTMLElement {
   const frame = h("iframe", { class: "preview-frame", title: `${name} (preview)` });
@@ -1291,13 +1293,31 @@ async function mount(
       w.kind === "fidelity" ? [{ board: w.board, mismatches: w.mismatches, samples: [...w.samples] }] : [],
     );
   const nextFrame = (win: Window) => new Promise<void>((r) => win.requestAnimationFrame(() => r()));
-  /** Covers the canvas with a still copy of what it shows now (the board in it); false when there is none. */
+  /**
+   * Covers the canvas with a still copy of what it shows now (the board in it), drawn where the canvas frame is
+   * (its device width) and scrolled as it is; false when there is nothing to copy.
+   */
   const coverCanvas = (): boolean => {
+    const win = boards.canvasWindow();
     const shown = boards.canvasDocument()?.documentElement;
     if (!shown) return false;
     const board = boards.currentBoard();
     preview = previewOver(canvasWrap, boardNames().get(board) ?? board, shown.cloneNode(true) as Element);
     previewBoard = board;
+    const copy = preview.querySelector<HTMLIFrameElement>("iframe");
+    const frame = win?.frameElement;
+    if (copy && frame) {
+      const f = frame.getBoundingClientRect();
+      const w = canvasWrap.getBoundingClientRect();
+      Object.assign(copy.style, {
+        position: "absolute",
+        left: `${f.left - w.left}px`,
+        top: `${f.top - w.top}px`,
+        width: `${f.width}px`,
+        height: `${f.height}px`,
+      });
+      copy.contentWindow?.scrollTo(win.scrollX, win.scrollY);
+    }
     return true;
   };
   /**
@@ -1312,19 +1332,21 @@ async function mount(
     settled: () => void = () => undefined,
   ): Promise<void> => {
     if (!canEdit || measuring || warnings.some((w) => w.kind === "fidelity")) return settled();
-    // A later pass (the page's own preview is gone): a still copy of the board in the canvas covers it, and the list
-    // keeps marking that board, so the pass's trips through the other boards are never shown or marked (#692).
-    const covered = preview === null && coverCanvas();
+    const start = boards.currentBoard();
+    const list = boards.manifest().boards;
+    const order = [...list.filter((b) => b.id === start), ...list.filter((b) => b.id !== start)];
+    // The pass takes over any preview up now (the page's own, or a pass's cover still on its way out): it is this
+    // pass's to release. With none, a pass that will load another board than this one covers the canvas with a still
+    // copy of it, and the list keeps marking it, so its trips through the other boards are never shown or marked
+    // (#692). A pass that measures only this board, in place, changes nothing on screen.
+    const own = preview ?? (order.some((b) => b.id !== start && !carried.has(b.id)) && coverCanvas() ? preview : null);
     measuring = true;
     renderBoards();
     // The pass loads every board in turn: nothing can be typed or picked in the canvas (inert also takes the focus
     // out of it) until it is back on the board the list marks (#692).
     syncCanvasInput();
-    const start = boards.currentBoard();
     const results: FidelityEntry[] = [];
     try {
-      const list = boards.manifest().boards;
-      const order = [...list.filter((b) => b.id === start), ...list.filter((b) => b.id !== start)];
       for (const b of order) {
         const kept = carried.get(b.id);
         if (kept) {
@@ -1346,7 +1368,7 @@ async function mount(
       // is shown).
       syncCanvasInput();
       renderBoards();
-      if (covered) void releasePreview();
+      if (own) void releasePreview(own);
       settled();
     }
     if (results.length && forVersion === baseNumber) {
@@ -1665,18 +1687,26 @@ async function mount(
    * goes once that has been painted, so the swap shows no empty frame and no click reaches a board not shown.
    * Called more than once (the pass settling, and whatever ends the first steps); the first call takes it down.
    */
-  let releasing = false;
-  const releasePreview = async () => {
-    if (!preview || releasing) return;
-    releasing = true;
+  /** Previews on their way out (each waits two canvas frames). */
+  const releasing = new WeakSet<HTMLElement>();
+  /**
+   * Takes preview `target` down once the canvas has painted the board it covers: only that preview (never another
+   * that replaced it), and not while a fidelity pass runs (the pass took it over and releases it when it ends).
+   */
+  const releasePreview = async (target: HTMLElement | null) => {
+    if (!target || target !== preview || releasing.has(target)) return;
+    releasing.add(target);
     await painted(boards.canvasWindow());
-    preview.remove();
+    releasing.delete(target);
+    if (preview !== target || measuring) return;
+    target.remove();
     preview = null;
     previewBoard = null;
-    releasing = false;
     syncCanvasInput();
     renderBoards();
   };
+  /** The page's own preview, drawn before the editor: released by the first steps below. */
+  const startPreview = preview;
   void boards.ready.then(async () => {
     renderBoards();
     try {
@@ -1687,7 +1717,7 @@ async function mount(
         try {
           openBoardFromHash();
         } finally {
-          void releasePreview();
+          void releasePreview(startPreview);
         }
       };
       if (session) {
@@ -1705,7 +1735,7 @@ async function mount(
       }
     } finally {
       // Also when the pass threw: the editor is never left under the preview.
-      void releasePreview();
+      void releasePreview(startPreview);
       // Marks the first fidelity pass done (it switches boards), for page tests and later steps.
       root.dataset.fidelityDone = "";
     }

@@ -208,14 +208,39 @@ const STALL_PASS = `addEventListener("DOMContentLoaded", () => {
  * In-page: every animation frame, the board the list marks, whether a preview covers the canvas, and the canvas's
  * heading (window.__boardFrames), from `window.__sampleBoards = true` on.
  */
+/** One sampled frame (BOARD_FRAMES). */
+interface BoardFrame {
+  marked: string | null;
+  busy: boolean;
+  preview: boolean;
+  heading: string | null;
+  cover: [number, number] | null;
+}
+/**
+ * A pass was seen (some frame had the list busy, under the cover), and in every frame the list marks Home and what is
+ * seen is Home: the canvas, or a cover of it drawn exactly where the canvas frame is.
+ */
+function expectHomeOnly(frames: BoardFrame[], homeHeading: string | null): void {
+  expect(frames.some((f) => f.busy)).toBe(true);
+  expect(frames.some((f) => f.busy && f.preview)).toBe(true);
+  expect(frames.filter((f) => f.marked !== "home")).toEqual([]);
+  expect(frames.filter((f) => !f.preview && f.heading !== homeHeading)).toEqual([]);
+  expect(frames.filter((f) => f.cover && (Math.abs(f.cover[0]) > 1 || Math.abs(f.cover[1]) > 1))).toEqual([]);
+}
+
 const BOARD_FRAMES = `window.__boardFrames = [];
 const sample = () => {
   if (window.__sampleBoards) {
-    const canvas = document.querySelector("${CANVAS}")?.contentDocument;
+    const frame = document.querySelector("${CANVAS}");
+    const canvas = frame?.contentDocument;
+    const cover = document.querySelector(".canvas-preview iframe");
     window.__boardFrames.push({
       marked: document.querySelector(".boards li.on")?.getAttribute("data-board") ?? null,
+      busy: document.querySelector(".boards")?.getAttribute("aria-busy") === "true",
       preview: !!document.querySelector(".canvas-preview"),
       heading: canvas?.querySelector("h1, h2")?.textContent ?? null,
+      // Where the cover is drawn against the canvas frame (left and width, in pixels).
+      cover: cover && frame ? [Math.round(cover.getBoundingClientRect().left - frame.getBoundingClientRect().left), Math.round(cover.getBoundingClientRect().width - frame.getBoundingClientRect().width)] : null,
     });
   }
   requestAnimationFrame(sample);
@@ -643,20 +668,19 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => a.locator("[data-fidelity-done]").count(), { timeout: 20_000 }).toBe(1);
       await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 10_000 }).toBe(0);
       const homeHeading = await h1Text(a);
+      // On Tablet width: the cover must sit where the (narrower) canvas frame is.
+      await a.locator(".design-toolbar button", { hasText: "Tablet" }).click();
+      await a.waitForTimeout(500);
       await a.evaluate("window.__sampleBoards = true");
       // Another person's version arrives: the page loads it and measures it.
       await agentEditsHome(documentId, (home) => home.replace("is small on purpose", "is tiny on purpose"));
       await expect.poll(() => a.locator(".badge.version").textContent(), { timeout: 20_000 }).toContain("v2");
+      await expect.poll(() => a.evaluate("window.__boardFrames.some((f) => f.busy)"), { timeout: 20_000 }).toBe(true);
       await expect.poll(() => a.locator(".boards").getAttribute("aria-busy"), { timeout: 20_000 }).toBe("false");
       await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 10_000 }).toBe(0);
       await a.waitForTimeout(300);
-      const frames: { marked: string | null; preview: boolean; heading: string | null }[] =
-        await a.evaluate("window.__boardFrames");
-      // The pass ran (the list was busy at some point is not observable here; the frames cover it).
-      expect(frames.length).toBeGreaterThan(5);
-      // Every frame: the list marks Home, and what is seen is Home (the canvas, or a preview of it over the canvas).
-      expect(frames.filter((f) => f.marked !== "home")).toEqual([]);
-      expect(frames.filter((f) => !f.preview && f.heading !== homeHeading)).toEqual([]);
+      const frames: BoardFrame[] = await a.evaluate("window.__boardFrames");
+      expectHomeOnly(frames, homeHeading);
       // And a double-click edits Home, the board the list marks.
       const h1 = a.frameLocator(CANVAS).locator("h1").first();
       await h1.dblclick({ timeout: 5000 });
@@ -664,6 +688,75 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await a.keyboard.type(" AFTER-PASS");
       await expect.poll(() => h1Text(a), { timeout: 5000 }).toContain("AFTER-PASS");
       expect(await a.locator(".boards li.on").getAttribute("data-board")).toBe("home");
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("two fidelity passes in a row (the second starting before the first's results are sent) never show or mark another board", async () => {
+      // Many boards, so the second pass lasts long enough for the first steps to end while it runs.
+      const many = files();
+      const manifest = JSON.parse(many["manifest.json"]) as { boards: { id: string; name: string; file: string }[] };
+      for (let n = 1; n <= 40; n++) {
+        manifest.boards.push({ id: `extra-${n}`, name: `Extra ${n}`, file: `boards/extra-${n}.html` });
+        many[`boards/extra-${n}.html`] = coffee("boards/menu.html");
+      }
+      many["manifest.json"] = JSON.stringify(manifest);
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: many, access: "write" });
+      // The first pass's results wait until let go; the page's first steps end only after they are sent.
+      let sendResults: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (sendResults = resolve));
+      const a = await openEarly(cookie, documentId, async (p) => {
+        await p.routeWebSocket(/\/d\/live\//, (ws) => void ws.close());
+        await p.addInitScript(BOARD_FRAMES);
+        let first = true;
+        await p.route(/\/fidelity$/, async (route) => {
+          if (first) {
+            first = false;
+            await held;
+          }
+          await route.continue();
+        });
+      });
+      await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 20_000 }).toBe(0);
+      expect(await a.locator("[data-fidelity-done]").count()).toBe(0);
+      const homeHeading = await h1Text(a);
+      await a.evaluate("window.__sampleBoards = true");
+      // Another person's version: a second pass starts (covered) while the first's results are still on their way.
+      await agentEditsHome(documentId, (home) => home.replace("is small on purpose", "is tiny on purpose"));
+      await expect.poll(() => a.locator(".boards").getAttribute("aria-busy"), { timeout: 20_000 }).toBe("true");
+      // Now the first steps end (they release the page's own preview, never the second pass's cover).
+      sendResults();
+      await expect.poll(() => a.locator("[data-fidelity-done]").count(), { timeout: 20_000 }).toBe(1);
+      await expect.poll(() => a.locator(".boards").getAttribute("aria-busy"), { timeout: 20_000 }).toBe("false");
+      await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 10_000 }).toBe(0);
+      await a.waitForTimeout(300);
+      const frames: BoardFrame[] = await a.evaluate("window.__boardFrames");
+      expectHomeOnly(frames, homeHeading);
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("a fidelity check after a save that measures only the board in place draws no cover", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      const a = await openEarly(cookie, documentId, async (p) => {
+        await p.routeWebSocket(/\/d\/live\//, (ws) => void ws.close());
+        await p.addInitScript(BOARD_FRAMES);
+      });
+      await expect.poll(() => a.locator("[data-fidelity-done]").count(), { timeout: 20_000 }).toBe(1);
+      await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 10_000 }).toBe(0);
+      // This person's own edit on Home, saved: the check that follows measures Home only (the other boards keep
+      // their results), in place.
+      const h1 = a.frameLocator(CANVAS).locator("h1").first();
+      await h1.dblclick({ timeout: 5000 });
+      await a.keyboard.press("End");
+      await a.keyboard.type(" SAVED-HERE");
+      await a.locator(".topbar .crumbs").click();
+      await expect.poll(() => a.locator(".badge.version").textContent(), { timeout: 20_000 }).toContain("v2");
+      await a.evaluate("window.__sampleBoards = true");
+      await expect.poll(() => a.evaluate("window.__boardFrames.some((f) => f.busy)"), { timeout: 20_000 }).toBe(true);
+      await expect.poll(() => a.locator(".boards").getAttribute("aria-busy"), { timeout: 20_000 }).toBe("false");
+      await a.waitForTimeout(300);
+      const frames: BoardFrame[] = await a.evaluate("window.__boardFrames");
+      expect(frames.filter((f) => f.preview)).toEqual([]);
+      expect(frames.filter((f) => f.marked !== "home")).toEqual([]);
       expect(a.errors).toEqual([]);
     }, 120_000);
 
