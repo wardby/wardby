@@ -17,6 +17,8 @@ import { buildBoard } from "./live/design.test-support.js";
 import { loadVersionFiles } from "../core/documents/files.js";
 import { createDocument, publishVersion } from "../core/documents/service.js";
 import { reopenDocument, reviewDocument, submitForReview } from "../core/documents/review.js";
+import { createThread } from "../core/documents/comments.js";
+import { anchorForElement } from "../core/documents/element-anchors.js";
 import { attachSecret, createSecret } from "../core/secrets.js";
 import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
 
@@ -172,16 +174,33 @@ async function nothingEditing(p: Page): Promise<void> {
   expect(await p.frameLocator(CANVAS).locator("[contenteditable='true']").count()).toBe(0);
 }
 
-/** In-page: the crossfade between pages takes 1.5 s (styles.css says 140 ms), so a test can act inside it. */
+/**
+ * In-page: the crossfade between pages takes 4 s (styles.css says 140 ms), so a test can act inside it; the test ends
+ * it early with skipTransition() (a held double-click expires after 2 s).
+ */
 const SLOW_ARRIVAL = `(() => {
   const add = () => {
     const st = document.createElement("style");
-    st.textContent = "::view-transition-old(root), ::view-transition-new(root) { animation-duration: 1500ms !important; }";
+    st.textContent = "::view-transition-old(root), ::view-transition-new(root) { animation-duration: 4000ms !important; }";
     (document.head || document.documentElement).append(st);
   };
   if (document.documentElement) add();
   else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); add(); } }).observe(document, { childList: true });
 })();`;
+
+/**
+ * In-page: once the first fidelity pass starts (the board list turns busy), the canvas's animation frames stop, so
+ * the pass waits on its first board for good (the preview stays up over the canvas).
+ */
+const STALL_PASS = `addEventListener("DOMContentLoaded", () => {
+  const watch = new MutationObserver(() => {
+    if (document.querySelector(".boards")?.getAttribute("aria-busy") !== "true") return;
+    watch.disconnect();
+    const win = document.querySelector("${CANVAS}")?.contentWindow;
+    if (win) win.requestAnimationFrame = () => 0;
+  });
+  watch.observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-busy"] });
+});`;
 
 describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath()))(
   "live design page (browser)",
@@ -456,11 +475,17 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(a.errors).toEqual([]);
     }, 120_000);
 
-    it("a double-click during the arrival transition from another page of the plan is held, then replayed (real flow)", async () => {
-      // A plan with a document and a design: the person moves from the document to the design by the plan rail,
-      // and the browser crossfades between them (a cross-document view transition), lengthened here so the
-      // double-click surely falls inside it. Nothing on the live socket is held.
-      const d = await server.design({ title: "Coffee", files: files(), access: "owner" });
+    /**
+     * A plan with a Markdown document and the design (`designFiles`): the person opens the document and moves to the
+     * design by the plan rail, so the browser crossfades between them (a cross-document view transition, lengthened
+     * by SLOW_ARRIVAL). Nothing on the live socket is held unless `prepare` does it. Returns once `ready` holds.
+     */
+    async function arriveByRail(opts: {
+      designFiles?: Record<string, string>;
+      prepare?: (p: Page, d: { documentId: string; principalIds: { owner: string } }) => Promise<void>;
+      ready: (p: Page) => Promise<unknown>;
+    }) {
+      const d = await server.design({ title: "Coffee", files: opts.designFiles ?? files(), access: "owner" });
       const owner = d.principalIds.owner;
       const doc = (
         await createDocument(server.db, TEST_CIPHER, { ownerId: owner, title: "Notes", markdown: "# Notes\n" })
@@ -472,44 +497,116 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         data: { agentId: agent.id, repository: `acme/${doc}`, number: 7, store: "wardby", createdByRunId: "run" },
       });
       await server.db.document.update({ where: { id: doc }, data: { planSetId: set.id, planPath: "notes.md" } });
-      await server.db.document.update({
-        where: { id: d.documentId },
-        data: { planSetId: set.id, planPath: "coffee" },
-      });
+      await server.db.document.update({ where: { id: d.documentId }, data: { planSetId: set.id, planPath: "coffee" } });
       const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
       contexts.push(context);
       await context.addCookies([d.ownerCookie]);
       await context.addInitScript(SLOW_ARRIVAL);
-      const a = await context.newPage();
-      const errors: string[] = [];
-      a.on("pageerror", (e) => errors.push(e.message));
+      const a = (await context.newPage()) as Page & { errors: string[] };
+      a.errors = [];
+      a.on("pageerror", (e) => a.errors.push(e.message));
+      await opts.prepare?.(a, d);
       await a.goto(`${server.origin}/d/${doc}`);
       await a.locator(".editor .ProseMirror[contenteditable=true]").waitFor({ timeout: 20_000 });
       await a.locator(`a.plan-chip[href="/d/${d.documentId}"]`).first().click();
-      // As soon as the canvas shows the board (no preview over it), still inside the arrival transition.
-      await a.waitForFunction(
-        (sel: string) => {
-          type Doc = { querySelector(s: string): { contentDocument?: Doc | null } | null; readyState?: string };
-          const doc = (globalThis as unknown as { document: Doc }).document;
-          const canvas = doc.querySelector(sel)?.contentDocument;
-          return !!canvas?.querySelector("h1") && !doc.querySelector(".canvas-preview");
-        },
-        CANVAS,
-        { polling: "raf", timeout: 20_000 },
-      );
+      await expect.poll(() => opts.ready(a), { timeout: 20_000, interval: 25 }).toBe(true);
+      // Still inside the arrival transition.
       expect(await a.evaluate("!!document.activeViewTransition")).toBe(true);
+      return { a, d };
+    }
+    /** The canvas has its board's heading and no preview over it. */
+    const canvasShown = (p: Page) =>
+      p.evaluate(
+        `!!document.querySelector("${CANVAS}")?.contentDocument?.querySelector("h1") && !document.querySelector(".canvas-preview")`,
+      );
+    /** Ends the (lengthened) arrival transition now, as the browser would at its end. */
+    const endArrival = (p: Page) => p.evaluate("document.activeViewTransition?.skipTransition()");
+    /** The centre of the first element matching `sel` on the page, in page coordinates. */
+    async function centreOf(p: Page, sel: string): Promise<{ x: number; y: number }> {
+      const box = await p.locator(sel).first().boundingBox();
+      if (!box) throw new Error(`no ${sel}`);
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    }
+
+    it("a double-click during the arrival transition from another page of the plan is held, then replayed (real flow)", async () => {
+      const { a } = await arriveByRail({ ready: canvasShown });
       // The pointer says the board is not ready; the double-click is held, not lost on the transition.
       expect(await a.evaluate("getComputedStyle(document.documentElement).cursor")).toBe("progress");
       const at = await headingPoint(a);
       await a.mouse.dblclick(at.x, at.y);
+      const heldAt = Date.now();
       expect(await heldDouble(a)).toBe(1);
+      await endArrival(a);
       const h1 = a.frameLocator(CANVAS).locator("h1").first();
       await expect.poll(() => h1.getAttribute("contenteditable"), { timeout: 5000 }).toBe("true");
+      expect(Date.now() - heldAt).toBeLessThan(2000);
       expect(await a.evaluate("!!document.activeViewTransition")).toBe(false);
       await a.keyboard.press("End");
       await a.keyboard.type(" AFTER-ARRIVAL");
       await expect.poll(() => h1Text(a), { timeout: 5000 }).toContain("AFTER-ARRIVAL");
-      expect(errors).toEqual([]);
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("a double-click outside the canvas during the arrival transition is not held", async () => {
+      const { a } = await arriveByRail({ ready: canvasShown });
+      // A board tab: outside the canvas.
+      const at = await centreOf(a, ".boards li.on .pick");
+      await a.mouse.dblclick(at.x, at.y);
+      expect(await heldDouble(a)).toBe(0);
+      await endArrival(a);
+      await nothingEditing(a);
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("a double-click on a comment pin over the canvas during the arrival transition is not held", async () => {
+      const { a } = await arriveByRail({
+        // A comment pinned on Home's heading.
+        prepare: async (_p, d) => {
+          const home = new JSDOM(coffee("boards/home.html")).window.document;
+          await createThread(server.db, TEST_CIPHER, {
+            documentId: d.documentId,
+            viewer: { kind: "principal", principalId: d.principalIds.owner },
+            anchor: anchorForElement("home", home.querySelector("h1")!, 0.5, 0.5, home.body),
+            body: "A pin on the heading",
+          });
+        },
+        ready: async (p) => (await canvasShown(p)) && (await p.locator(".pins .pin").count()) > 0,
+      });
+      const at = await centreOf(a, ".pins .pin");
+      // Over the heading: without the pin there, this double-click would be held for the heading.
+      expect(
+        await a.evaluate(
+          `(([x, y]) => { const f = document.querySelector("${CANVAS}"); const r = f.getBoundingClientRect(); return f.contentDocument.elementFromPoint(x - r.left, y - r.top)?.closest("h1") !== null; })([${at.x}, ${at.y}])`,
+        ),
+      ).toBe(true);
+      await a.mouse.dblclick(at.x, at.y);
+      expect(await heldDouble(a)).toBe(0);
+      await endArrival(a);
+      await nothingEditing(a);
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("a double-click on the read-only preview during the arrival transition is not held", async () => {
+      // Saved the usual way (no live socket), and the fidelity pass stalls on its first board (Home, measured in
+      // place): the preview stays up over the editor's canvas, which shows Home under it.
+      const { a } = await arriveByRail({
+        prepare: async (p) => {
+          await p.routeWebSocket(/\/d\/live\//, (ws) => void ws.close());
+          await p.addInitScript(STALL_PASS);
+        },
+        ready: (p) =>
+          p.evaluate(
+            `!!document.querySelector(".canvas-preview") && document.querySelector(".boards")?.getAttribute("aria-busy") === "true"`,
+          ),
+      });
+      // On the preview, over the heading of the hidden canvas under it.
+      const at = await headingPoint(a);
+      await a.mouse.dblclick(at.x, at.y);
+      expect(await heldDouble(a)).toBe(0);
+      await endArrival(a);
+      expect(await heldDouble(a)).toBe(0);
+      expect(await a.frameLocator(CANVAS).locator("[contenteditable='true']").count()).toBe(0);
+      expect(a.errors).toEqual([]);
     }, 120_000);
 
     it("a held double-click is dropped on a board switch, even when the person comes back to its board", async () => {

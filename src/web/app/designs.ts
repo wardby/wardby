@@ -97,17 +97,23 @@ function fatal(root: HTMLElement, message: string): void {
  * nothing reaches the canvas: a double-click made then is held like one made before the board takes edits.
  */
 let arriving: ViewTransition | null = null;
+/** Called when the arrival transition starts and when it ends (the page's syncReady, once it exists). */
 let onArrived: () => void = () => undefined;
+/** The longest an arrival transition counts: a transition whose `finished` never settled cannot block edits. */
+const ARRIVAL_MAX_MS = 5000;
 addEventListener("pagereveal", (e) => {
   const vt = e.viewTransition;
   if (!vt) return;
   arriving = vt;
-  void vt.finished
-    .catch(() => undefined)
-    .then(() => {
-      arriving = null;
-      onArrived();
-    });
+  // Only this transition ends itself (a stale one, from before a back/forward restore, never clears a newer one).
+  const ended = () => {
+    if (arriving !== vt) return;
+    arriving = null;
+    onArrived();
+  };
+  void vt.finished.catch(() => undefined).then(ended);
+  setTimeout(ended, ARRIVAL_MAX_MS);
+  onArrived();
 });
 
 async function main(): Promise<void> {
@@ -1048,20 +1054,39 @@ async function mount(
   };
   // While the page's arrival transition runs, a double-click lands on this page's root, not in the canvas: the
   // canvas element under it is found by its place and held the same way.
+  // Only a point where the canvas would have taken the click: not one under a comment pin, an open menu or popover,
+  // or anything else of the page's over the canvas; and not over the read-only preview or an inert canvas (outside
+  // the transition those take no double-click either).
   document.addEventListener(
     "dblclick",
     (e) => {
-      if (!arriving || !waitingForEdits()) return;
+      if (!arriving || canvasEl.inert || !waitingForEdits()) return;
       const frame = canvasEl.querySelector<HTMLIFrameElement>("iframe");
       const doc = boards.canvasDocument();
       if (!frame || !doc) return;
       const r = frame.getBoundingClientRect();
       if (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom) return;
+      if (pageAbove(e.clientX, e.clientY)) return;
       e.preventDefault();
       holdAt(doc.elementFromPoint(e.clientX - r.left, e.clientY - r.top));
     },
     true,
   );
+  /**
+   * Whether something of the page (not the canvas, nor what holds it) is drawn at a point and would take a click there:
+   * the browser cannot be asked during the transition (it hit-tests everything on the page's root), so this checks
+   * every element whose box holds the point and that takes pointer events.
+   */
+  const pageAbove = (x: number, y: number): boolean => {
+    for (const el of Array.from(document.body.querySelectorAll<HTMLElement>("*"))) {
+      if (canvasEl.contains(el) || el.contains(canvasEl) || el.closest("[inert]")) continue;
+      const b = el.getBoundingClientRect();
+      if (!b.width || !b.height || x < b.left || x >= b.right || y < b.top || y >= b.bottom) continue;
+      const st = getComputedStyle(el);
+      if (st.pointerEvents !== "none" && st.visibility === "visible") return true;
+    }
+    return false;
+  };
   /** Follows whether the board takes edits: the busy cursor, and a held double-click replayed once it does. */
   const syncReady = () => {
     watchCanvas();
