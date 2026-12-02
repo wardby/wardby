@@ -207,7 +207,7 @@
     "@hocuspocus/common": "4.8.0",
     "deepmerge-ts": "8.0.2",
     "effect": "3.22.5",
-    "minimatch": "11.0.4",
+    "minimatch": "11.0.9",
     "mysql2": "3.24.4",
     "uuid": "11.1.1"
   }
