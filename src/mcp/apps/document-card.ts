@@ -45,7 +45,12 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   .setbar button[aria-current="true"] { border-color:var(--fg); font-weight:600; }
   .setbar .st { color:var(--muted); font-weight:400; }
   .reviewers { margin:0; padding:0; list-style:none; display:grid; gap:2px; font-size:13px; }
-  .reviewers .me { font-weight:600; }
+  .reviewers li { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .reviewers .me .rv-name { font-weight:600; }
+  .chip { font-size:11px; border:1px solid var(--line); border-radius:999px; padding:1px 8px; color:var(--muted); }
+  .chip.verdict-approved { color:var(--ok); border-color:var(--ok); }
+  .chip.verdict-changes_requested { color:var(--warn); border-color:var(--warn); }
+  .chip.older { color:var(--muted); border-color:var(--line); }
 </style></head>
 <body><div class="card" id="listView" hidden>
   <div class="kind">Wardby work</div>
@@ -155,11 +160,17 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
 
   // The page's Reviewers list: "<name> — <chip>", and its "Final approver: <name>" line. Names are person-written:
   // text only (textContent), and never part of a message to Claude.
+  const VERDICT_CLASS = { approved: "verdict-approved", changes_requested: "verdict-changes_requested", none: "verdict-none" };
   function renderReviewers(reviewers, finalApprover) {
     $("reviewers").hidden = reviewers.length === 0;
     $("reviewers").replaceChildren(...reviewers.map((r) => {
       const li = document.createElement("li"); if (r.me) li.className = "me";
-      li.textContent = r.name + " — " + r.chip; return li;
+      const name = document.createElement("span"); name.className = "rv-name"; name.textContent = r.name;
+      // The page's chip: its colour from a fixed list only, never from a data string.
+      const chip = document.createElement("span");
+      chip.className = "chip " + (VERDICT_CLASS[r.verdict] || "verdict-none") + (r.older ? " older" : "");
+      chip.textContent = r.chip;
+      li.append(name, chip); return li;
     }));
     $("final").hidden = !finalApprover;
     $("final").textContent = finalApprover ? "Final approver: " + finalApprover : "";

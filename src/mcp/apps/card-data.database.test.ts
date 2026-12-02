@@ -292,10 +292,16 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     const view = await getReviewView(db, id, { kind: "principal", principalId: reviewer.id });
     const asReviewer = (await callReviewer("get_document", { documentId: id })).card!;
     expect(asReviewer.reviewers).toEqual(
-      view.reviewers.map((r) => ({ name: r.name, chip: reviewerChip(r), me: r.me })),
+      view.reviewers.map((r) => ({
+        name: r.name,
+        chip: reviewerChip(r),
+        me: r.me,
+        verdict: r.verdict,
+        older: r.verdict !== "none" && !r.current,
+      })),
     );
-    expect(asReviewer.reviewers.find((r) => r.me)).toEqual({ name: "Rae <b>x</b>", chip: "Approved v1", me: true });
-    expect(asReviewer.reviewers.find((r) => !r.me)).toEqual({ name: "Reed", chip: "Waiting", me: false });
+    expect(asReviewer.reviewers.find((r) => r.me)).toEqual({ name: "Rae <b>x</b>", chip: "Approved v1", me: true, verdict: "approved", older: false });
+    expect(asReviewer.reviewers.find((r) => !r.me)).toEqual({ name: "Reed", chip: "Waiting", me: false, verdict: "none", older: false });
     expect(asReviewer.finalApprover).toBe(view.finalApprover!.name);
     // A reviewer cannot submit or edit the reviewers.
     expect(asReviewer.canSubmit).toBe(false);

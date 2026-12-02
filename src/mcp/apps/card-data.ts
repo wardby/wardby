@@ -33,7 +33,14 @@ export interface DocumentCard {
   /** The person's own verdict on the current version, or null (Task 5 shows "You approved vN"). */
   myVerdict: "approved" | "changes_requested" | null;
   /** The page's Reviewers list: every reviewer, with their chip in the page's wording (reviewerChip). */
-  reviewers: { name: string; chip: string; me: boolean }[];
+  reviewers: {
+    name: string;
+    chip: string;
+    me: boolean;
+    /** The chip colour, as the page: the verdict, and older when it is on an earlier version. */
+    verdict: "none" | "approved" | "changes_requested";
+    older: boolean;
+  }[];
   /** The final approver's name, shown as the page does ("Final approver: <name>"), or null. */
   finalApprover: string | null;
   /**
@@ -103,7 +110,13 @@ export async function documentCard(
     progress: { approved: review.progress.approved, total: review.progress.total },
     canReview: review.can.review && onCurrent,
     myVerdict: mine === "approved" || mine === "changes_requested" ? mine : null,
-    reviewers: review.reviewers.map((r) => ({ name: r.name, chip: reviewerChip(r), me: r.me })),
+    reviewers: review.reviewers.map((r) => ({
+      name: r.name,
+      chip: reviewerChip(r),
+      me: r.me,
+      verdict: r.verdict,
+      older: r.verdict !== "none" && !r.current,
+    })),
     finalApprover: review.finalApprover?.name ?? null,
     canSubmit: review.can.submit,
     pageUrl: pageLink(ctx, `/d/${doc.id}`).url ?? null,

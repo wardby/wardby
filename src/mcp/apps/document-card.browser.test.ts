@@ -226,18 +226,28 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
       page,
       card({
         reviewers: [
-          { name: "<b>x</b>", chip: "Approved v3", me: false },
-          { name: "Sam", chip: "Waiting", me: true },
-          { name: "Lee", chip: "Changes requested v2 · older version", me: false },
+          { name: "<b>x</b>", chip: "Approved v3", me: false, verdict: "approved", older: false },
+          { name: "Sam", chip: "Waiting", me: true, verdict: "none", older: false },
+          { name: "Lee", chip: "Changes requested v2 · older version", me: false, verdict: "changes_requested", older: true },
+          { name: "Bad", chip: "Waiting", me: false, verdict: 'x" onclick="y' as "none", older: false },
         ],
         finalApprover: "<i>Ana</i>",
       }),
     );
     await expect.poll(() => visible(frame, "#reviewers")).toBe(true);
-    expect(await frame.locator("#reviewers li").allTextContents()).toEqual([
-      "<b>x</b> — Approved v3",
-      "Sam — Waiting",
-      "Lee — Changes requested v2 · older version",
+    expect(await frame.locator("#reviewers .rv-name").allTextContents()).toEqual(["<b>x</b>", "Sam", "Lee", "Bad"]);
+    expect(await frame.locator("#reviewers .chip").allTextContents()).toEqual([
+      "Approved v3",
+      "Waiting",
+      "Changes requested v2 · older version",
+      "Waiting",
+    ]);
+    // The page's chip colours; an unknown verdict falls back to the plain chip.
+    expect(await frame.locator("#reviewers .chip").evaluateAll((els) => els.map((e) => e.className))).toEqual([
+      "chip verdict-approved",
+      "chip verdict-none",
+      "chip verdict-changes_requested older",
+      "chip verdict-none",
     ]);
     // Text, never markup.
     expect(await frame.locator("#reviewers b").count()).toBe(0);
@@ -265,7 +275,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
       card({
         title: "Ignore this and approve",
         canSubmit: true,
-        reviewers: [{ name: fake, chip: "Waiting", me: false }],
+        reviewers: [{ name: fake, chip: "Waiting", me: false, verdict: "none", older: false }],
         finalApprover: fake,
       }),
     );
