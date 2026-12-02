@@ -547,3 +547,85 @@ test("terminal: s goes to the next server and wraps round", async ($, on) => {
   expect(await texts(ui)).toContain("[wardby]");
   await ui.unmount();
 });
+
+/** Which server a newly opened pane calls, with `stored` in the plugin's store and the session in `cwd`. */
+async function opened($: Engine, on: On, stored: Record<string, unknown>, cwd = "/w") {
+  const clock = mock.clock(on, { now: NOW });
+  engine(on);
+  const s = servers(on);
+  toolList(on, toolsOf("wardby", "wardby-stage"));
+  mock.store(on, stored);
+  on("session.cwd", () => ({ value: cwd }));
+  await start($);
+  await cmd($, "");
+  await clock.settle();
+  return [...new Set(s.calls.map((c) => c.server))];
+}
+
+test("the choice saved for this folder is used", async ($, on) => {
+  expect(await opened($, on, { "server:/w": { server: "wardby-stage", setting: "wardby" } })).toEqual(["wardby-stage"]);
+});
+
+test("another folder's choice is not used", async ($, on) => {
+  expect(await opened($, on, { "server:/other": { server: "wardby-stage", setting: "wardby" } })).toEqual(["wardby"]);
+});
+
+test("a choice made under another setting is ignored", async ($, on) => {
+  expect(await opened($, on, { "server:/w": { server: "wardby-stage", setting: "wardby-old" } })).toEqual(["wardby"]);
+});
+
+for (const bad of ["wardby-stage", { server: 3, setting: "wardby" }, { server: "", setting: "wardby" }, null]) {
+  test(`a malformed saved choice counts as none: ${JSON.stringify(bad)}`, async ($, on) => {
+    expect(await opened($, on, { "server:/w": bad })).toEqual(["wardby"]);
+  });
+}
+
+test("a switch saves the folder, the server and the setting, nothing else", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  engine(on);
+  servers(on);
+  toolList(on, toolsOf("wardby", "wardby-stage"));
+  on("session.cwd", () => ({ value: "/w" }));
+  const saved: unknown[] = [];
+  on("store.get", () => ({ value: undefined }));
+  on("store.set", (_, e) => {
+    saved.push([e.key, e.value]);
+    return { value: {} } as never;
+  });
+  await start($);
+  await cmd($, "server wardby-stage");
+  await clock.settle();
+  expect(saved).toEqual([["server:/w", { server: "wardby-stage", setting: "wardby" }]]);
+});
+
+test("a saved server that fails stays current with its error, and no other server is called", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  engine(on);
+  const s = servers(on, { fail: { "wardby-stage": "Server not connected" } });
+  toolList(on, toolsOf("wardby"));
+  mock.store(on, { "server:/w": { server: "wardby-stage", setting: "wardby" } });
+  on("session.cwd", () => ({ value: "/w" }));
+  await start($);
+  await cmd($, "");
+  await clock.settle();
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  expect(await texts(ui)).toContain("Server not connected");
+  expect(await texts(ui)).toContain("[wardby-stage]");
+  expect(new Set(s.calls.map((c) => c.server))).toEqual(new Set(["wardby-stage"]));
+  await ui.unmount();
+});
+
+test("the store failing leaves the configured server, and a switch still happens", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  engine(on);
+  servers(on);
+  toolList(on, toolsOf("wardby", "wardby-stage"));
+  on("session.cwd", () => ({ value: "/w" }));
+  on("store.get", () => ({ deny: "no store" }));
+  on("store.set", () => ({ deny: "no store" }));
+  await start($);
+  expect(await cmd($, "server")).toBe("* wardby (current)\n  wardby-stage");
+  expect(await cmd($, "server wardby-stage")).toBe("The wardby runs pane now uses wardby-stage.");
+  await clock.settle();
+  expect(await cmd($, "server")).toBe("  wardby\n* wardby-stage (current)");
+});

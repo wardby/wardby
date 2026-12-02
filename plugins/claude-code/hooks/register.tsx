@@ -2156,8 +2156,25 @@ export const register: Register = (on, options) => {
   on("session.start", async ($, e, next) => {
     const connect = (name: string): Connection =>
       newConnection(name, async (tool, args) => parseResult(tool, await $.mcp.call(name, tool, args)));
+    /** The store's key for this folder's chosen server; null when the folder isn't known. */
+    async function savedKey(): Promise<string | null> {
+      const cwd = await $.session.cwd().catch(() => "");
+      return cwd ? `server:${cwd}` : null;
+    }
+
+    /** The server chosen in this folder before, unless the plugin's server setting has changed since. */
+    async function savedServer(): Promise<string | null> {
+      try {
+        const key = await savedKey();
+        const saved = key ? ((await $.store.get(key)) as { server?: unknown; setting?: unknown } | null) : null;
+        return saved?.setting === configured ? str(saved.server) || null : null;
+      } catch {
+        return null;
+      }
+    }
+
     // session.start can run again: the server in use stays, with a call bound to this start.
-    const startServer = (await read($, chosenServer)) ?? configured;
+    const startServer = (await read($, chosenServer)) ?? (await savedServer()) ?? configured;
     if (connection.server === startServer) connection.call = connect(startServer).call;
     else connection = connect(startServer);
 
@@ -2208,6 +2225,13 @@ export const register: Register = (on, options) => {
       await update($, promptOpen, () => null);
       await update($, flowCursor, () => null);
       await update($, chosenServer, () => to);
+      // Only for the next session here; the switch stands without it.
+      try {
+        const key = await savedKey();
+        if (key) await $.store.set(key, { server: to, setting: configured });
+      } catch {
+        // No store: the choice lasts for this session.
+      }
       $.ui.status(undefined);
       conn.nextAt = 0;
       // A closed pane calls no server.
