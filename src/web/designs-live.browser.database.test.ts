@@ -56,6 +56,7 @@ const PREVIEW_WATCH = `addEventListener("DOMContentLoaded", () => {
       preview: document.querySelectorAll(".canvas-preview iframe").length,
       heading: board?.querySelector("h1")?.textContent ?? null,
       styled: board ? board.querySelectorAll("style").length > 0 : false,
+      mode: board?.compatMode ?? null,
       tabs: [...document.querySelectorAll(".boards li .name")].map((n) => n.textContent),
       canvas: document.querySelectorAll("${CANVAS}").length,
     };
@@ -87,6 +88,33 @@ setInterval(() => {
     true,
   );
 }, 1);`;
+
+/** Whether the canvas, the comment pins and others' outlines are inert (take no clicks or keys). */
+const layersInert = (p: Page): Promise<boolean[]> =>
+  Promise.all(
+    [".canvas", ".pins", ".people"].map((sel) =>
+      p.locator(`.canvas-wrap > ${sel}`).evaluate((el: { inert: boolean }) => el.inert),
+    ),
+  );
+
+/**
+ * In-page: once the first fidelity pass starts (the board list turns busy), the canvas's getComputedStyle throws
+ * once, so the pass fails part-way ("pass-broke").
+ */
+const THROW_IN_PASS = `addEventListener("DOMContentLoaded", () => {
+  const watch = new MutationObserver(() => {
+    if (document.querySelector(".boards")?.getAttribute("aria-busy") !== "true") return;
+    watch.disconnect();
+    const win = document.querySelector("${CANVAS}")?.contentWindow;
+    if (!win) return;
+    const real = win.getComputedStyle;
+    win.getComputedStyle = function () {
+      win.getComputedStyle = real;
+      throw new Error("pass-broke");
+    };
+  });
+  watch.observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-busy"] });
+});`;
 
 describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath()))(
   "live design page (browser)",
@@ -216,6 +244,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         preview: number;
         heading: string | null;
         styled: boolean;
+        mode: string | null;
         tabs: string[];
         canvas: number;
       } = await a.evaluate("window.__firstFrame");
@@ -227,10 +256,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         preview: 1,
         heading: homeHeading,
         styled: true,
+        // Standards mode, as in the canvas (a quirks-mode preview would lay out differently).
+        mode: "CSS1Compat",
         tabs: ["Home", "Menu", "About", "Visit"],
         canvas: 0,
       });
       // While the join waits: the board shows read-only, and nothing that needs the editor can be used.
+      expect(await layersInert(a)).toEqual([true, true, true]);
       expect(await a.locator(".canvas-preview").evaluate((el: { inert: boolean }) => el.inert)).toBe(true);
       // No scripts can run in the preview's frame.
       expect(await a.locator(".canvas-preview iframe").getAttribute("sandbox")).toBe("allow-same-origin");
@@ -253,10 +285,47 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         .toContain("v1");
       await expect.poll(() => a.locator(".save .save-text").textContent(), { timeout: 10_000 }).toBe("Live");
       expect(await a.locator('button[data-action="overview"]').isDisabled()).toBe(false);
+      expect(await layersInert(a)).toEqual([false, false, false]);
       await typeInHeading(a, " SLOW-JOIN");
       await expect.poll(() => h1Text(b), { timeout: 10_000 }).toContain("SLOW-JOIN");
       expect(a.puts.filter((u) => u.includes("/content"))).toEqual([]);
       expect([...a.errors, ...b.errors]).toEqual([]);
+    }, 120_000);
+
+    it("the preview comes down when the fidelity pass is done, without waiting for its results to be sent", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      const a = await openEarly(cookie, documentId, async (p) => {
+        await p.routeWebSocket(/\/d\/live\//, (ws) => void ws.close());
+        // The pass's report never gets an answer (a stalled network).
+        await p.route(/\/fidelity$/, () => undefined);
+      });
+      await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 20_000 }).toBe(0);
+      expect(await layersInert(a)).toEqual([false, false, false]);
+      // Still waiting for the report: the first steps are not done, but the editor already is usable.
+      expect(await a.locator("[data-fidelity-done]").count()).toBe(0);
+      await expect.poll(() => a.locator(".save .save-text").textContent(), { timeout: 10_000 }).toBe("Saved");
+      const h1 = a.frameLocator(CANVAS).locator("h1").first();
+      await h1.dblclick({ timeout: 5000 });
+      await a.keyboard.press("End");
+      await a.keyboard.type(" NO-WAIT");
+      await expect.poll(() => h1Text(a), { timeout: 5000 }).toContain("NO-WAIT");
+    }, 120_000);
+
+    it("a fidelity pass that throws still takes the preview down and leaves the canvas usable", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      const a = await openEarly(cookie, documentId, async (p) => {
+        await p.routeWebSocket(/\/d\/live\//, (ws) => void ws.close());
+        await p.addInitScript(THROW_IN_PASS);
+      });
+      await expect.poll(() => a.errors.some((e) => e.includes("pass-broke")), { timeout: 20_000 }).toBe(true);
+      await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 10_000 }).toBe(0);
+      expect(await layersInert(a)).toEqual([false, false, false]);
+      expect(await a.locator(".boards").getAttribute("aria-busy")).toBe("false");
+      const h1 = a.frameLocator(CANVAS).locator("h1").first();
+      await h1.dblclick({ timeout: 5000 });
+      await a.keyboard.press("End");
+      await a.keyboard.type(" AFTER-THROW");
+      await expect.poll(() => h1Text(a), { timeout: 5000 }).toContain("AFTER-THROW");
     }, 120_000);
 
     it("when the live join fails, the preview gives way to the editor that saves versions", async () => {

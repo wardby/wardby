@@ -200,12 +200,16 @@ function fitBoardTabs(
 
 /**
  * While the live join is in flight: the first board as stored, read-only, over the canvas (appended to `host`),
- * and the board tabs fitted as the editor fits them (the first one current). Nothing in it can be used: it is inert,
- * and the board's frame has a sandbox with no scripts, forms, popups or navigation. The board is written into the
- * frame's own empty document at once (not through srcdoc, which loads later), so the first paint already shows it:
- * parsed inert by DOMParser, with scripts, frames, plugins and on* attributes removed first (stored boards are
- * sanitised already; the page CSP applies too). Names are set as text. Null when there is nothing to show (no
- * board, or a manifest that can't be read: the editor then says so).
+ * and the board tabs fitted as the editor fits them (the first one current). Nothing in it can be used: it is inert.
+ * The board's frame is same-origin (so this page can write into it), so its isolation rests on running no script:
+ * its sandbox has no allow-scripts (nor forms, popups or top navigation), stored boards are sanitised, and it
+ * inherits the page CSP, which is what stops the frame navigating itself (default-src 'none') or loading anything
+ * from elsewhere. The board is written into the frame's own empty document at once (not through srcdoc, which loads
+ * later), so the first paint already shows it: in standards mode, as the canvas is, parsed inert by DOMParser, with
+ * scripts, frames, plugins and on* attributes removed first. This relies on the engine keeping the frame's initial
+ * about:blank document (Chromium does; an engine that replaced it would show an empty preview, then the canvas).
+ * Names are set as text. Null when there is nothing to show (no board, or a manifest that can't be read: the editor
+ * then says so).
  */
 function boardPreview(
   files: Record<string, string>,
@@ -248,6 +252,10 @@ function boardPreview(
       x.remove();
     for (const x of Array.from(board.querySelectorAll("*")))
       for (const a of Array.from(x.attributes)) if (/^on/i.test(a.name)) x.removeAttribute(a.name);
+    // A doctype first, so the board lays out in standards mode as in the canvas (the initial document is in quirks).
+    doc.open();
+    doc.write("<!doctype html>");
+    doc.close();
     doc.replaceChild(doc.importNode(board.documentElement, true), doc.documentElement);
   }
   return { el, board: first.id };
@@ -641,8 +649,9 @@ async function mount(
     const shown = boardPreview(files, moreBoards, addBoardItem, canvasWrap);
     preview = shown?.el ?? null;
     previewBoard = shown?.board ?? null;
-    // Nothing reaches the canvas under the preview (an inert overlay lets pointer events through) (#692).
-    canvasEl.inert = preview !== null;
+    // Nothing reaches the canvas, its pins or outlines under the preview (an inert overlay lets pointer events
+    // through) (#692).
+    for (const layer of [canvasEl, pinsLayer, peopleLayer]) layer.inert = preview !== null;
   }
   const join = joining ? await joining : null;
   for (const b of needEditor) b.disabled = false;
@@ -921,7 +930,7 @@ async function mount(
       comments.suspend(viewing);
       // Nothing stays selected, and the Style and Settings panes cannot edit it (Comments and History stay live).
       if (viewing) boards.editor.select();
-      canvasEl.inert = viewing || measuring || preview !== null;
+      syncCanvasInput();
       leftSide.inert = viewing;
       panes.style.inert = viewing;
       panes.settings.inert = viewing;
@@ -931,6 +940,14 @@ async function mount(
     },
     onRestored: () => void refresh(),
   });
+  /**
+   * The canvas, its comment pins and others' outlines take input only when the canvas shows the board the list marks:
+   * not under the preview, during a fidelity pass, or under an older version (#692).
+   */
+  const syncCanvasInput = () => {
+    const off = preview !== null || measuring || designHistory.isViewing;
+    for (const layer of [canvasEl, pinsLayer, peopleLayer]) layer.inert = off;
+  };
   openHistory = () => void designHistory.open();
   // Arriving on History from another document of the plan (?tab=history), or History picked while the editor was on
   // its way: load it, as a click on the tab does.
@@ -1096,13 +1113,18 @@ async function mount(
    * result they had (their text is unchanged since it was measured); the board in the canvas is
    * measured first and in place, so a check after a save on that board switches nothing.
    */
-  const runFidelity = async (forVersion: number, carried = new Map<string, FidelityEntry>()): Promise<void> => {
-    if (!canEdit || measuring || warnings.some((w) => w.kind === "fidelity")) return;
+  const runFidelity = async (
+    forVersion: number,
+    carried = new Map<string, FidelityEntry>(),
+    /** Called once the canvas is back on its board (or no pass ran), before the results are reported. */
+    settled: () => void = () => undefined,
+  ): Promise<void> => {
+    if (!canEdit || measuring || warnings.some((w) => w.kind === "fidelity")) return settled();
     measuring = true;
     renderBoards();
     // The pass loads every board in turn: nothing can be typed or picked in the canvas (inert also takes the focus
     // out of it) until it is back on the board the list marks (#692).
-    canvasEl.inert = true;
+    syncCanvasInput();
     const start = boards.currentBoard();
     const results: FidelityEntry[] = [];
     try {
@@ -1127,8 +1149,9 @@ async function mount(
       measuring = false;
       // Back on the board the list marks: the canvas takes input again (unless an older version or the preview
       // is shown).
-      canvasEl.inert = designHistory.isViewing || preview !== null;
+      syncCanvasInput();
       renderBoards();
+      settled();
     }
     if (results.length && forVersion === baseNumber) {
       await api.fidelity(forVersion, results).catch(() => undefined);
@@ -1438,22 +1461,39 @@ async function mount(
   };
   addEventListener("hashchange", openBoardFromHash);
 
+  /**
+   * The canvas shows the board it stays on (the first pass, which flips through every board, is over): the preview
+   * goes once that has been painted, so the swap shows no empty frame and no click reaches a board not shown.
+   * Called more than once (the pass settling, and whatever ends the first steps); the first call takes it down.
+   */
+  let releasing = false;
+  const releasePreview = async () => {
+    if (!preview || releasing) return;
+    releasing = true;
+    await painted(boards.canvasWindow());
+    preview.remove();
+    preview = null;
+    previewBoard = null;
+    syncCanvasInput();
+    renderBoards();
+  };
   void boards.ready.then(async () => {
     renderBoards();
-    // Live: the fidelity pass switches through every board, which would rebuild each one's live connection; it runs
-    // for designs saved the usual way.
-    if (session) session.boardShown(boards.currentBoard());
-    else await runFidelity(baseNumber);
-    openBoardFromHash();
-    // The canvas now shows the board it stays on (the pass, which flips through every board, is over): the preview
-    // goes once that has been painted, so the swap shows no empty frame and no click reaches a board not shown.
-    if (preview) {
-      await painted(boards.canvasWindow());
-      preview.remove();
-      preview = null;
-      previewBoard = null;
-      canvasEl.inert = measuring || designHistory.isViewing;
-      renderBoards();
+    try {
+      // Live: the fidelity pass switches through every board, which would rebuild each one's live connection; it
+      // runs for designs saved the usual way. The preview goes when the canvas is back on its board, not after the
+      // pass's results are sent.
+      const settled = () => {
+        openBoardFromHash();
+        void releasePreview();
+      };
+      if (session) {
+        session.boardShown(boards.currentBoard());
+        settled();
+      } else await runFidelity(baseNumber, undefined, settled);
+    } finally {
+      // Also when the pass threw: the editor is never left under the preview.
+      void releasePreview();
     }
     // Marks the first fidelity pass done (it switches boards), for page tests and later steps.
     root.dataset.fidelityDone = "";
