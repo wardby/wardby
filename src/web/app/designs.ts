@@ -265,7 +265,18 @@ function boardPreview(
   }
   more.list.append(more.item, addBoardItem);
   fitBoardTabs(more, manifest.boards, null);
-  const frame = h("iframe", { class: "preview-frame", title: `${first.name} (preview)` });
+  const el = previewOver(host, first.name, new DOMParser().parseFromString(text, "text/html").documentElement);
+  return { el, board: first.id };
+}
+
+/**
+ * A still copy of a board over the canvas (appended to `host`): an inert frame, same-origin only so this page can
+ * write into it, with no allow-scripts. `board` (a document element, never connected to this page) is copied in with
+ * its scripts, frames, plugins and on* attributes removed, after a doctype, so it lays out in standards mode as in
+ * the canvas.
+ */
+function previewOver(host: HTMLElement, name: string, board: Element): HTMLElement {
+  const frame = h("iframe", { class: "preview-frame", title: `${name} (preview)` });
   // Same origin only so this page can write the board in; no allow-scripts, so nothing in it can run.
   frame.setAttribute("sandbox", "allow-same-origin");
   frame.setAttribute("tabindex", "-1");
@@ -274,18 +285,17 @@ function boardPreview(
   host.append(el);
   const doc = frame.contentDocument;
   if (doc) {
-    const board = new DOMParser().parseFromString(text, "text/html");
     for (const x of Array.from(board.querySelectorAll("script, iframe, frame, object, embed, base, meta, link")))
       x.remove();
-    for (const x of Array.from(board.querySelectorAll("*")))
+    for (const x of [board, ...Array.from(board.querySelectorAll("*"))])
       for (const a of Array.from(x.attributes)) if (/^on/i.test(a.name)) x.removeAttribute(a.name);
     // A doctype first, so the board lays out in standards mode as in the canvas (the initial document is in quirks).
     doc.open();
     doc.write("<!doctype html>");
     doc.close();
-    doc.replaceChild(doc.importNode(board.documentElement, true), doc.documentElement);
+    doc.replaceChild(doc.importNode(board, true), doc.documentElement);
   }
-  return { el, board: first.id };
+  return el;
 }
 
 /** Resolves once `win` has painted the frame after this one (at once without a window). */
@@ -1078,6 +1088,8 @@ async function mount(
    * every element whose box holds the point and that takes pointer events.
    */
   const pageAbove = (x: number, y: number): boolean => {
+    // A modal dialog covers the whole page (its backdrop is not an element, so it has no box to find).
+    if (document.querySelector("dialog:modal")) return true;
     for (const el of Array.from(document.body.querySelectorAll<HTMLElement>("*"))) {
       if (canvasEl.contains(el) || el.contains(canvasEl) || el.closest("[inert]")) continue;
       const b = el.getBoundingClientRect();
@@ -1279,6 +1291,15 @@ async function mount(
       w.kind === "fidelity" ? [{ board: w.board, mismatches: w.mismatches, samples: [...w.samples] }] : [],
     );
   const nextFrame = (win: Window) => new Promise<void>((r) => win.requestAnimationFrame(() => r()));
+  /** Covers the canvas with a still copy of what it shows now (the board in it); false when there is none. */
+  const coverCanvas = (): boolean => {
+    const shown = boards.canvasDocument()?.documentElement;
+    if (!shown) return false;
+    const board = boards.currentBoard();
+    preview = previewOver(canvasWrap, boardNames().get(board) ?? board, shown.cloneNode(true) as Element);
+    previewBoard = board;
+    return true;
+  };
   /**
    * Measures every board of version `forVersion` and reports them once. Boards in `carried` keep the
    * result they had (their text is unchanged since it was measured); the board in the canvas is
@@ -1291,6 +1312,9 @@ async function mount(
     settled: () => void = () => undefined,
   ): Promise<void> => {
     if (!canEdit || measuring || warnings.some((w) => w.kind === "fidelity")) return settled();
+    // A later pass (the page's own preview is gone): a still copy of the board in the canvas covers it, and the list
+    // keeps marking that board, so the pass's trips through the other boards are never shown or marked (#692).
+    const covered = preview === null && coverCanvas();
     measuring = true;
     renderBoards();
     // The pass loads every board in turn: nothing can be typed or picked in the canvas (inert also takes the focus
@@ -1322,6 +1346,7 @@ async function mount(
       // is shown).
       syncCanvasInput();
       renderBoards();
+      if (covered) void releasePreview();
       settled();
     }
     if (results.length && forVersion === baseNumber) {
@@ -1648,6 +1673,7 @@ async function mount(
     preview.remove();
     preview = null;
     previewBoard = null;
+    releasing = false;
     syncCanvasInput();
     renderBoards();
   };

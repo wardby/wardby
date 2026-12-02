@@ -190,7 +190,9 @@ const SLOW_ARRIVAL = `(() => {
 
 /**
  * In-page: once the first fidelity pass starts (the board list turns busy), the canvas's animation frames stop, so
- * the pass waits on its first board for good (the preview stays up over the canvas).
+ * the pass stalls for good with the preview up over the canvas. The pass asks for its first frame in the same task as
+ * the list turns busy, before this stub goes in, so it stalls on a later frame: the canvas under the preview may show
+ * a board other than Home by then (any board will do: the test only needs an element of the canvas under the point).
  */
 const STALL_PASS = `addEventListener("DOMContentLoaded", () => {
   const watch = new MutationObserver(() => {
@@ -201,6 +203,24 @@ const STALL_PASS = `addEventListener("DOMContentLoaded", () => {
   });
   watch.observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-busy"] });
 });`;
+
+/**
+ * In-page: every animation frame, the board the list marks, whether a preview covers the canvas, and the canvas's
+ * heading (window.__boardFrames), from `window.__sampleBoards = true` on.
+ */
+const BOARD_FRAMES = `window.__boardFrames = [];
+const sample = () => {
+  if (window.__sampleBoards) {
+    const canvas = document.querySelector("${CANVAS}")?.contentDocument;
+    window.__boardFrames.push({
+      marked: document.querySelector(".boards li.on")?.getAttribute("data-board") ?? null,
+      preview: !!document.querySelector(".canvas-preview"),
+      heading: canvas?.querySelector("h1, h2")?.textContent ?? null,
+    });
+  }
+  requestAnimationFrame(sample);
+};
+requestAnimationFrame(sample);`;
 
 describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath()))(
   "live design page (browser)",
@@ -552,6 +572,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       // A board tab: outside the canvas.
       const at = await centreOf(a, ".boards li.on .pick");
       await a.mouse.dblclick(at.x, at.y);
+      expect(await a.evaluate("!!document.activeViewTransition")).toBe(true);
       expect(await heldDouble(a)).toBe(0);
       await endArrival(a);
       await nothingEditing(a);
@@ -580,6 +601,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         ),
       ).toBe(true);
       await a.mouse.dblclick(at.x, at.y);
+      expect(await a.evaluate("!!document.activeViewTransition")).toBe(true);
       expect(await heldDouble(a)).toBe(0);
       await endArrival(a);
       await nothingEditing(a);
@@ -599,13 +621,74 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
             `!!document.querySelector(".canvas-preview") && document.querySelector(".boards")?.getAttribute("aria-busy") === "true"`,
           ),
       });
-      // On the preview, over the heading of the hidden canvas under it.
+      // On the preview, over the heading of the hidden canvas under it. The preview is inert, so the page's own
+      // hit test passes over it: only the canvas's inertness keeps this double-click from being held.
       const at = await headingPoint(a);
       await a.mouse.dblclick(at.x, at.y);
+      expect(await a.evaluate("!!document.activeViewTransition")).toBe(true);
       expect(await heldDouble(a)).toBe(0);
       await endArrival(a);
       expect(await heldDouble(a)).toBe(0);
       expect(await a.frameLocator(CANVAS).locator("[contenteditable='true']").count()).toBe(0);
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("a later fidelity pass (another person's version) never marks or shows another board than the current one (#692)", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      // Saved the usual way: each newer version is measured by a fidelity pass that loads every board in turn.
+      const a = await openEarly(cookie, documentId, async (p) => {
+        await p.routeWebSocket(/\/d\/live\//, (ws) => void ws.close());
+        await p.addInitScript(BOARD_FRAMES);
+      });
+      await expect.poll(() => a.locator("[data-fidelity-done]").count(), { timeout: 20_000 }).toBe(1);
+      await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 10_000 }).toBe(0);
+      const homeHeading = await h1Text(a);
+      await a.evaluate("window.__sampleBoards = true");
+      // Another person's version arrives: the page loads it and measures it.
+      await agentEditsHome(documentId, (home) => home.replace("is small on purpose", "is tiny on purpose"));
+      await expect.poll(() => a.locator(".badge.version").textContent(), { timeout: 20_000 }).toContain("v2");
+      await expect.poll(() => a.locator(".boards").getAttribute("aria-busy"), { timeout: 20_000 }).toBe("false");
+      await expect.poll(() => a.locator(".canvas-preview").count(), { timeout: 10_000 }).toBe(0);
+      await a.waitForTimeout(300);
+      const frames: { marked: string | null; preview: boolean; heading: string | null }[] =
+        await a.evaluate("window.__boardFrames");
+      // The pass ran (the list was busy at some point is not observable here; the frames cover it).
+      expect(frames.length).toBeGreaterThan(5);
+      // Every frame: the list marks Home, and what is seen is Home (the canvas, or a preview of it over the canvas).
+      expect(frames.filter((f) => f.marked !== "home")).toEqual([]);
+      expect(frames.filter((f) => !f.preview && f.heading !== homeHeading)).toEqual([]);
+      // And a double-click edits Home, the board the list marks.
+      const h1 = a.frameLocator(CANVAS).locator("h1").first();
+      await h1.dblclick({ timeout: 5000 });
+      await a.keyboard.press("End");
+      await a.keyboard.type(" AFTER-PASS");
+      await expect.poll(() => h1Text(a), { timeout: 5000 }).toContain("AFTER-PASS");
+      expect(await a.locator(".boards li.on").getAttribute("data-board")).toBe("home");
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
+    it("a double-click on a modal dialog's backdrop over the canvas during the arrival transition is not held", async () => {
+      const { a } = await arriveByRail({ ready: canvasShown });
+      // A modal dialog is open (as the page's own dialogs are: showModal); its backdrop covers the canvas.
+      await a.evaluate(`(() => {
+        const d = document.createElement("dialog");
+        d.className = "wdialog";
+        d.append("A question");
+        document.body.append(d);
+        d.showModal();
+      })()`);
+      // Over the canvas heading, outside the dialog's own box: on the backdrop.
+      const at = await headingPoint(a);
+      const box = await a.locator("dialog").boundingBox();
+      expect(box && at.x >= box.x && at.x < box.x + box.width && at.y >= box.y && at.y < box.y + box.height).toBe(
+        false,
+      );
+      await a.mouse.dblclick(at.x, at.y);
+      expect(await a.evaluate("!!document.activeViewTransition")).toBe(true);
+      expect(await heldDouble(a)).toBe(0);
+      await endArrival(a);
+      await a.evaluate('document.querySelector("dialog").close()');
+      await nothingEditing(a);
       expect(a.errors).toEqual([]);
     }, 120_000);
 
