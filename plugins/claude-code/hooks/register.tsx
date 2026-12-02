@@ -3197,6 +3197,7 @@ export const register: Register = (on, options) => {
     // Beside the transcript in a fullscreen terminal (the dock); above the prompt otherwise.
     await $.ui.open({ id: PANE, title: "wardby runs", focus: true, closeOnEscape: true, columns: 56 });
     pane.start();
+    void pane.findServers();
 
     return { text: "wardby runs pane opened. Escape, x or /wardby-runs close closes it." };
   });
@@ -3305,6 +3306,44 @@ export const register: Register = (on, options) => {
         .catch(() => $.ui.toast("Couldn't copy"));
     const opened = await read($, agentOpen);
 
+    // Which server the pane is on, once there is more than one: a button each on the desktop, s for the next
+    // in the terminal.
+    const known = await read($, servers);
+    const current = connection.server;
+    const toServer = (name: string) =>
+      void pane.switchServer(name).then((result) => {
+        if (!result.ok) $.ui.toast(result.text);
+      });
+    const serverRow =
+      known.length < 2 ? null : isDesktop ? (
+        <Box key="server-bar" gap={1} alignItems="center" flexWrap="wrap">
+          <Text dimColor>Server:</Text>
+          {known.map((name) => (
+            <Button
+              key={`server-${name}`}
+              label={name}
+              variant={name === current ? "primary" : "secondary"}
+              onPress={() => toServer(name)}
+            />
+          ))}
+        </Box>
+      ) : (
+        <Button
+          key="server-next"
+          hotkey="s"
+          onPress={() => toServer(known[(known.indexOf(current) + 1) % known.length])}
+        >
+          <Text wrap="wrap">
+            <Text dimColor>Server: </Text>
+            {known.map((name, i) => (
+              <Text key={`name-${name}`} bold={name === current} dimColor={name !== current}>
+                {`${i > 0 ? " " : ""}${name === current ? `[${name}]` : name}`}
+              </Text>
+            ))}
+          </Text>
+        </Button>
+      );
+
     const header = (
       <Box flexDirection="column">
         <Box gap={1}>
@@ -3313,6 +3352,7 @@ export const register: Register = (on, options) => {
             label="Refresh"
             {...(e.surface === "desktop" ? {} : { hotkey: "r" })}
             onPress={() => {
+              void pane.findServers();
               if (currentTab !== "agents") return void pane.refresh();
               void pane.refreshLinks(true);
               // An agent open on Detail reads get_agent again too.
@@ -3328,6 +3368,7 @@ export const register: Register = (on, options) => {
             {updatedAt ? `Updated ${ago(new Date(updatedAt).toISOString(), now)} ago` : "Loading…"}
           </Text>
         </Box>
+        {serverRow}
         {currentTab === "runs" && status.error && <Text color={FAILED_COLOR}>wardby: {status.error}</Text>}
         {currentTab === "runs" && status.limited && (
           <Box key="limited-notice">
@@ -4624,6 +4665,7 @@ export const register: Register = (on, options) => {
       const tree = treeOf(rows, open.id);
       return (
         <Box flexDirection="column" gap={1}>
+          {serverRow}
           <Box flexDirection="column">
             {/* The header: back, the agent, its status, and the short run id at the right. */}
             <Box gap={1} alignItems="center" flexWrap="wrap">

@@ -408,3 +408,142 @@ for (const phase of ["running", "cloning"] as const) {
     await ui.unmount();
   });
 }
+
+for (const surface of SURFACES) {
+  test(`${surface}: one server draws no switcher`, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW });
+    engine(on);
+    servers(on);
+    toolList(on, toolsOf("wardby"));
+    await start($);
+    await cmd($, "");
+    await clock.settle();
+    const ui = await $.ui.mount({ ...PANE, surface });
+    expect(await ui.find({ key: "server-wardby" })).toBeUndefined();
+    expect(await ui.find({ key: "server-next" })).toBeUndefined();
+    expect(await texts(ui)).not.toContain("Server:");
+    await ui.unmount();
+  });
+
+  test(`${surface}: Refresh finds a server that appeared after the pane opened`, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW });
+    engine(on);
+    servers(on);
+    const names = toolsOf("wardby");
+    toolList(on, names);
+    await start($);
+    await cmd($, "");
+    await clock.settle();
+    const ui = await $.ui.mount({ ...PANE, surface });
+    const key = surface === "desktop" ? "server-wardby-stage" : "server-next";
+    expect(await ui.find({ key })).toBeUndefined();
+    names.push(...toolsOf("wardby-stage"));
+    await ui.press({ key: "refresh" });
+    await clock.settle();
+    expect(await ui.find({ key })).toBeDefined();
+    await ui.unmount();
+  });
+
+  for (const open of ["run", "agent"] as const) {
+    test(`${surface}: switching with a ${open} open draws the list, with no old detail`, async ($, on) => {
+      const clock = mock.clock(on, { now: NOW });
+      engine(on);
+      servers(on);
+      toolList(on, toolsOf("wardby", "wardby-stage"));
+      await start($);
+      await cmd($, "");
+      await clock.settle();
+      const ui = await $.ui.mount({ ...PANE, surface });
+      if (open === "run") await openRun(ui, surface);
+      else {
+        await ui.press({ key: "tab-agents" });
+        await clock.settle();
+        await ui.press({ key: "agent-d" });
+      }
+      await clock.settle();
+      const old = open === "run" ? "request of wardby" : "prompt of wardby";
+      const drawn = async () =>
+        JSON.stringify(await ui.findAll({ type: "Text" })) + JSON.stringify(await ui.findAll({ type: "Markdown" }));
+      expect(await drawn()).toContain(old);
+      await ui.press({ key: surface === "desktop" ? "server-wardby-stage" : "server-next" });
+      await clock.settle();
+      expect(await drawn()).not.toContain(old);
+      expect(await ui.find({ key: open === "run" ? "run-r1" : "agent-d" })).toBeDefined();
+      await ui.unmount();
+    });
+  }
+
+  test(`${surface}: a switch refused during an import raises a toast`, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW });
+    const toasts: string[] = [];
+    engine(on, toasts);
+    servers(on);
+    toolList(on, toolsOf("wardby", "wardby-stage"));
+    on("session.cwd", () => ({ value: "/home/me/code/wardby" }));
+    on("fs.stat", () => ({ value: { kind: "dir", size: 0, mtimeMs: 0, isLink: false } }));
+    let finish = () => {};
+    const gate = new Promise<void>((r) => (finish = r));
+    let begun = () => {};
+    const started = new Promise<void>((r) => (begun = r));
+    on("process.run", async () => {
+      begun();
+      await gate;
+      return { value: { exitCode: 1, stdout: "", stderr: "stopped" } };
+    });
+    await start($);
+    await cmd($, "");
+    await clock.settle();
+    const ui = await $.ui.mount({ ...PANE, surface });
+    await openRun(ui, surface);
+    await clock.settle();
+    const pressed = ui.press({ key: "continue-locally" }).catch(() => {});
+    await started;
+    await ui.press({ key: surface === "desktop" ? "server-wardby-stage" : "server-next" });
+    expect(toasts).toEqual(["Finish or wait for Continue locally before switching servers."]);
+    finish();
+    await pressed;
+    await clock.settle();
+    await ui.unmount();
+  });
+}
+
+test("desktop: a button per server, the current one primary; pressing one switches", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  engine(on);
+  servers(on);
+  toolList(on, toolsOf("wardby", "wardby-stage"));
+  await start($);
+  await cmd($, "");
+  await clock.settle();
+  const ui = await $.ui.mount({ ...PANE, surface: "desktop" });
+  expect((await ui.find({ key: "server-wardby" }))?.props.variant).toBe("primary");
+  expect((await ui.find({ key: "server-wardby-stage" }))?.props.variant).toBe("secondary");
+  await ui.press({ key: "server-wardby-stage" });
+  await clock.settle();
+  expect((await ui.find({ key: "server-wardby" }))?.props.variant).toBe("secondary");
+  expect((await ui.find({ key: "server-wardby-stage" }))?.props.variant).toBe("primary");
+  expect(JSON.stringify(await ui.find({ key: "run-r1" }))).toContain("agent-of-wardby-stage");
+  await ui.unmount();
+});
+
+test("terminal: s goes to the next server and wraps round", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  engine(on);
+  servers(on);
+  toolList(on, toolsOf("wardby", "wardby-stage"));
+  await start($);
+  await cmd($, "");
+  await clock.settle();
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  expect((await ui.find({ key: "server-next" }))?.props.hotkey).toBe("s");
+  expect(await texts(ui)).toContain("Server:");
+  expect(await texts(ui)).toContain("[wardby]");
+  await ui.press({ key: "server-next" });
+  await clock.settle();
+  expect(await texts(ui)).toContain("[wardby-stage]");
+  expect(JSON.stringify(await ui.find({ key: "run-r1" }))).toContain("agent-of-wardby-stage");
+  await ui.press({ key: "server-next" });
+  await clock.settle();
+  expect(await texts(ui)).toContain("[wardby]");
+  await ui.unmount();
+});
