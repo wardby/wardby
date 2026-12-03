@@ -124,6 +124,8 @@ with [`secret_link_superseded`](errors/secret-link-superseded.md).
   secrets
 - [Remote MCP servers](../docs/mcp-servers.md) (0.8.0+): a server's credentials are brokered secrets
 - Full guide: [`docs/tool-secrets.md`](../docs/tool-secrets.md)
+- Tools that declare requirements (`tool-requirements`): attach a shared tool with its
+  secrets in one call
 - [Use native agents, tools, and data](native-capabilities.md)
 - Errors: [`secret_link_superseded`](errors/secret-link-superseded.md),
   [`secret_brokered`](errors/secret-brokered.md),

@@ -4,7 +4,7 @@
  * /coding-mcp). Dispatch pins each tool's name, description and schema next to the MCP pins
  * (loadNativeToolPins); Claude Code sees one as `mcp__wardby_mcp__<tool name>`. As in a native run, a
  * run keeps the tool version it started with: the pin also fixes the tool's code, parameter schema,
- * time limit and the attachment's consented grants (consentedToolGrants) at dispatch, so update_tool
+ * time limit and the attachment's consented grants (effectiveToolGrants) at dispatch, so update_tool
  * or a grant change mid-run applies to the next run. Those fixed fields are the gateway's alone: the
  * listed form (tools/list, the coding proxy's ledger read) carries the name, description and schema
  * only. Every call still checks the attachment exists (a detached tool is refused) and reads the
@@ -26,16 +26,13 @@ import type { Datastore } from "../providers/datastore/types.js";
 import type { LoadedTool } from "../providers/engine/types.js";
 import type { SecretCipher } from "../providers/secrets/types.js";
 import type { safeFetch } from "../sandbox/safe-fetch.js";
-import { encodedForms } from "../sandbox/secret-broker.js";
-import { runUserToolCall } from "../sandbox/user-tool.js";
 import { buildSharedDatastoreAccessor } from "./datastores.js";
 import type { Logger } from "./logger.js";
 import type { McpToolPin } from "./mcp-tools.js";
-import { readRedactionValues } from "./runner.js";
-import { buildSecretsAccessor, scopeSecretsAccessor } from "./secrets.js";
-import { redactExactSecretValues, withEscapedForms } from "./secret-spans.js";
+import { buildSecretsAccessor } from "./secrets.js";
 import { duplicateToolNames, NATIVE_TOOL_DESCRIPTION_MAX_CHARS, NATIVE_TOOL_NAME } from "./tool-names.js";
-import { consentedToolGrants, userToolHost, userToolLimitMs, type UserToolGrants } from "./user-tool-host.js";
+import { runRedactedUserToolCall } from "./user-tool-call.js";
+import { effectiveToolGrants, userToolLimitMs, type UserToolGrants } from "./user-tool-host.js";
 
 export { NATIVE_TOOL_NAME, nativeToolNameMessage } from "./tool-names.js";
 
@@ -137,6 +134,8 @@ export async function loadNativeToolPins(
       allowedDatastorePrefixes: true,
       allowedHosts: true,
       allowedSharedDatastorePrefixes: true,
+      requirementsAcceptedById: true,
+      acceptedRequirements: true,
       agent: { select: { ownerId: true } },
       tool: {
         select: {
@@ -147,6 +146,7 @@ export async function loadNativeToolPins(
           code: true,
           paramsZod: true,
           timeoutMs: true,
+          requires: true,
         },
       },
     },
@@ -190,7 +190,7 @@ export async function loadNativeToolPins(
         code: tool.code,
         paramsZod: tool.paramsZod,
         ...(typeof tool.timeoutMs === "number" ? { timeoutMs: tool.timeoutMs } : {}),
-        grants: consentedToolGrants(row.agent.ownerId, row),
+        grants: effectiveToolGrants(row.agent.ownerId, row),
       },
     });
   }
@@ -257,17 +257,6 @@ export const NATIVE_TOOL_SECRETS_UNAVAILABLE_MESSAGE =
 
 const error = (code: string, message: string): string => JSON.stringify({ error: code, message });
 
-/** True for runUserToolCall's error shape (`{ error, message }`), as coding-mcp's isMcpErrorText reads it. */
-function isErrorText(text: string): boolean {
-  if (!text.startsWith('{"error":')) return false;
-  try {
-    const value = JSON.parse(text) as Record<string, unknown>;
-    return Object.keys(value).length === 2 && typeof value.error === "string" && typeof value.message === "string";
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Never throws. Re-reads the live attachment, runs the tool with the attachment's consented grants
  * under its time limit (never past the session deadline), and returns the redacted result text or a
@@ -316,40 +305,23 @@ export async function handleNativeTool(pin: NativeToolPin, argsJson: string, ctx
     if (ctx.signal.aborted) return fail("mcp_call_timeout", "The call was stopped.");
     if (limitMs <= 0) return fail("mcp_call_timeout", "The run's time limit has been reached.");
 
-    const secrets = buildSecretsAccessor(ctx.agentId, ctx.secrets, ctx.db);
-    // Every value the tool may use, read before it runs: no complete list, no call (fail closed).
-    let values: string[];
-    try {
-      const base = await readRedactionValues(
-        scopeSecretsAccessor(secrets, grants.allowedSecrets),
-        grants.allowedSecrets,
-      );
-      values = withEscapedForms([...new Set([...base, ...base.flatMap(encodedForms)])]);
-    } catch {
+    const result = await runRedactedUserToolCall({
+      agentId: ctx.agentId,
+      name: pin.toolName,
+      tool,
+      limitMs,
+      argsJson,
+      secrets: buildSecretsAccessor(ctx.agentId, ctx.secrets, ctx.db),
+      datastore: ctx.datastore,
+      sharedDatastore: buildSharedDatastoreAccessor(ctx.agentId, ctx.datastore, ctx.db),
+      signal: ctx.signal,
+      sandboxFetch: ctx.sandboxFetch,
+      consoleLogger: ctx.consoleLogger,
+    });
+    if (result.kind === "secrets_unavailable") {
       return fail("secret_check_unavailable", NATIVE_TOOL_SECRETS_UNAVAILABLE_MESSAGE);
     }
-    const sharedDatastore = buildSharedDatastoreAccessor(ctx.agentId, ctx.datastore, ctx.db);
-    const raw = await runUserToolCall(
-      { code: tool.code, paramsZod: tool.paramsZod, timeoutMs: limitMs },
-      argsJson,
-      (signal) =>
-        userToolHost({
-          agentId: ctx.agentId,
-          name: pin.toolName,
-          tool,
-          limitMs,
-          signal,
-          redactSecretValues: values,
-          datastore: ctx.datastore,
-          sharedDatastore,
-          secrets,
-          fetchImpl: ctx.sandboxFetch,
-          logger: ctx.consoleLogger,
-        }),
-      { signal: ctx.signal },
-    );
-    const text = redactExactSecretValues(raw, values);
-    return done(text, isErrorText(text) ? "tool_error" : "ok");
+    return done(result.text, result.outcome);
   } catch {
     // Nothing of the error leaves: its message could carry anything the call touched.
     return fail("native_tool_failed", "The tool call failed.");

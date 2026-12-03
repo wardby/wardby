@@ -76,5 +76,5 @@ A readable org secret can be read by any owner's tool code that binds it, so
 `set_secret_org_wide` warns when the secret is readable. Broker it
 (`set_secret_broker`) to limit it to chosen hosts. See `brokered-secrets`.
 
-Related: `brokered-secrets`, `sharing-agents`, `teams`,
+Related: `brokered-secrets`, `tool-requirements`, `sharing-agents`, `teams`,
 `identity-and-access`.

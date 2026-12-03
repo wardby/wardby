@@ -3789,6 +3789,7 @@ describe("agent tools under grants", () => {
       description: "owner-tool description",
       public: false,
       ownerIsCaller: false,
+      health: { status: "unknown", checkedAt: null, code: null },
     });
     expect(JSON.stringify(body)).not.toContain("owner-tool SECRET SOURCE");
     expect(JSON.stringify(body)).not.toContain("owner-tool schema");

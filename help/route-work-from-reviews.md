@@ -81,7 +81,7 @@ A router with `documentTools` lists, in `doc_list`, the documents made by the ag
 
 ## Ask for work in plain words
 
-`request_work` takes a `request`. Without `router`, it ranks up to 5 routers you can run by their descriptions and starts nothing (no match: it lists your routers, at most 20). With `router`, it starts that router with your request as its task. `router: true` means people who can run the agent may send it requests. Assistants are told to start the router when one clearly fits and to ask you when several do. Documents the work produces route back to that router.
+`request_work` takes a `request`. Without `router`, it ranks up to 5 routers you can run by the words your request shares with their names and descriptions (common words such as "the" or "which" don't count) and starts nothing (no match: it lists your routers, at most 20). Its answer also lists up to 5 exposed Wardby tools you can call yourself that fit the request (`tools`); for a question one of them answers, call it with `call_exposed_tool` instead of starting a router (search help for "tools over MCP", article `tools-over-mcp`, Wardby 0.12.0 and later). With `router`, it starts that router with your request as its task. `router: true` means people who can run the agent may send it requests. Assistants are told to start the router when one clearly fits and to ask you when several do. Documents the work produces route back to that router.
 
 ## Link other work to a router
 

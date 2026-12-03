@@ -12,6 +12,7 @@ import { asPrefixMap, asStringArray } from "../sandbox/tool-capabilities.js";
 import { effectiveToolTimeoutMs, fetchTimeoutFor } from "../sandbox/tool-timeout.js";
 import { scopeSharedDatastoreAccessor, type SharedDatastoreAccessor } from "./datastores.js";
 import type { Logger } from "./logger.js";
+import { readRequirements, requirementsWithin } from "./tool-requirements.js";
 import { scopeSecretsAccessor, type SecretsAccessor } from "./secrets.js";
 
 /** An attachment's four capability fields, as the runtime honours them. */
@@ -44,6 +45,40 @@ export function consentedToolGrants(agentOwnerId: string | null, attachment: Too
     allowedDatastorePrefixes: consented ? asStringArray(attachment.allowedDatastorePrefixes) : [],
     allowedHosts: consented ? asStringArray(attachment.allowedHosts) : [],
     allowedSharedDatastorePrefixes: consented ? asPrefixMap(attachment.allowedSharedDatastorePrefixes) : {},
+  };
+}
+
+/** The stored fields effectiveToolGrants adds: what the agent owner accepted, and the tool's current declaration. */
+export interface ToolAttachmentRequirements extends ToolAttachmentGrants {
+  requirementsAcceptedById: string | null;
+  acceptedRequirements: unknown;
+  /** The tool's current `requires`. */
+  tool: { requires: unknown };
+}
+
+const union = (a: readonly string[], b: readonly string[]): string[] => [...new Set([...a, ...b])];
+
+/**
+ * consentedToolGrants plus the tool's declared requirements the agent's CURRENT owner accepted
+ * (attach_tool acceptRequirements): only what the tool still declares AND was accepted, so a widened
+ * declaration grants nothing new, a narrowed one drops, and a rotated secret changes nothing. An owner
+ * change leaves the acceptance unhonoured until the new owner re-accepts.
+ */
+export function effectiveToolGrants(
+  agentOwnerId: string | null,
+  attachment: ToolAttachmentRequirements,
+): UserToolGrants {
+  const explicit = consentedToolGrants(agentOwnerId, attachment);
+  if (agentOwnerId === null || attachment.requirementsAcceptedById !== agentOwnerId) return explicit;
+  const granted = requirementsWithin(
+    readRequirements(attachment.tool.requires),
+    readRequirements(attachment.acceptedRequirements),
+  );
+  return {
+    ...explicit,
+    allowedSecrets: union(explicit.allowedSecrets, granted.secrets),
+    allowedHosts: union(explicit.allowedHosts, granted.hosts),
+    allowedDatastorePrefixes: union(explicit.allowedDatastorePrefixes, granted.datastorePrefixes),
   };
 }
 

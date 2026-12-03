@@ -26,6 +26,7 @@ import {
   snapshotOf,
   type McpServerRow,
 } from "../../core/mcp-servers.js";
+import { healthCodeOf, healthData, healthView, type McpHealthCode } from "../../core/mcp-server-health.js";
 import { isCodexCoding, isMarkedReadOnly } from "../../core/mcp-tools.js";
 import { REVIEW_HOST_TOOL_NAMES } from "../../core/review-host-tools.js";
 import { preferIndexScans, withSerializableRetry } from "../../core/serializable-retry.js";
@@ -52,7 +53,13 @@ export { MCP_SERVERS_OFF_MESSAGE };
 const DESCRIPTION_PREVIEW_CHARS = 300;
 const MIN_CALL_TIMEOUT_MS = 1000;
 
-type ServerRecord = McpServerRow & { toolSnapshot: unknown; serverInfo: unknown; snapshotAt: Date | null };
+type ServerRecord = McpServerRow & {
+  toolSnapshot: unknown;
+  serverInfo: unknown;
+  snapshotAt: Date | null;
+  healthCheckedAt: Date | null;
+  healthError: string | null;
+};
 
 /**
  * Refuses when the mode is off, except for cleanup (delete and detach stay possible so an operator who
@@ -139,9 +146,21 @@ async function requireServerAccess(
   return server;
 }
 
-function takeSnapshot(ctx: McpRequestContext, server: McpServerRow) {
+/** onFailure (refresh only) records the failed check's code before the error is mapped. */
+function takeSnapshot(
+  ctx: McpRequestContext,
+  server: McpServerRow,
+  onFailure?: (code: McpHealthCode) => Promise<unknown>,
+) {
   return mapped(() =>
-    fetchSnapshot(server, { db: ctx.db, cipher: ctx.providers.secrets, fetchImpl: ctx.providers.sandboxFetch }),
+    fetchSnapshot(server, {
+      db: ctx.db,
+      cipher: ctx.providers.secrets,
+      fetchImpl: ctx.providers.sandboxFetch,
+    }).catch(async (err: unknown) => {
+      await onFailure?.(healthCodeOf(err));
+      throw err;
+    }),
   );
 }
 
@@ -150,6 +169,7 @@ function snapshotData(snapshot: { serverInfo: McpServerInfo; tools: McpToolEntry
     toolSnapshot: snapshot.tools as unknown as Prisma.InputJsonValue,
     serverInfo: snapshot.serverInfo as unknown as Prisma.InputJsonValue,
     snapshotAt: new Date(),
+    ...healthData(null),
   };
 }
 
@@ -161,6 +181,7 @@ function serverView(server: ServerRecord) {
     secretNames: server.secretNames,
     serverInfo: server.serverInfo,
     snapshotAt: server.snapshotAt,
+    health: healthView(server),
     tools: snapshotOf(server).map((t) => ({
       name: t.name,
       description: t.description.slice(0, DESCRIPTION_PREVIEW_CHARS),
@@ -329,7 +350,9 @@ export function registerMcpServerTools(mcp: WardbyMcpServer): void {
       gate(ctx, "configure");
       const { id } = parse(IdSchema, "refresh_mcp_server arguments", rawArgs);
       const current = await requireOwnedServer(ctx, id);
-      const snapshot = await takeSnapshot(ctx, current);
+      const snapshot = await takeSnapshot(ctx, current, (code) =>
+        ctx.db.mcpServer.updateMany({ where: { id }, data: healthData(code) }),
+      );
       const server = await ctx.db.mcpServer.update({ where: { id }, data: snapshotData(snapshot) });
       audit(ctx, "refresh", server);
       const present = new Set(snapshot.tools.map((t) => t.name));
@@ -357,7 +380,7 @@ export function registerMcpServerTools(mcp: WardbyMcpServer): void {
     name: "list_mcp_servers",
     permission: "agents:read",
     description:
-      "Your registered MCP servers and the ones shared with you: id, name, host, tool count, when the tool list was saved and yours (false for shared ones, which show no secret names).",
+      "Your registered MCP servers and the ones shared with you: id, name, host, tool count, when the tool list was saved, health ({ status: unknown | healthy | failing, checkedAt, code }: code is a fixed error code from the last check, never text) and yours (false for shared ones, which show no secret names).",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
     handler: async (_rawArgs: unknown, ctx) => {
       gate(ctx, "other");
@@ -374,6 +397,7 @@ export function registerMcpServerTools(mcp: WardbyMcpServer): void {
           ownerId: s.ownerId,
           toolCount: snapshotOf(s).length,
           snapshotAt: s.snapshotAt,
+          health: healthView(s),
           yours: ownsResource(ctx, s.ownerId),
           // Secret names stay with the owner.
           ...(ownsResource(ctx, s.ownerId) ? { secretNames: s.secretNames } : {}),
@@ -386,7 +410,7 @@ export function registerMcpServerTools(mcp: WardbyMcpServer): void {
     name: "get_mcp_server",
     permission: "agents:read",
     description:
-      "One of your MCP servers, or one shared with you (read or higher), with its full saved tool list (name, description, inputSchema, annotations). Secret names show for the owner only.",
+      "One of your MCP servers, or one shared with you (read or higher), with its full saved tool list (name, description, inputSchema, annotations) and its health ({ status: unknown | healthy | failing, checkedAt, code }: code is a fixed error code from the last check, never text). Secret names show for the owner only.",
     inputSchema: ID_ONLY,
     handler: async (rawArgs: unknown, ctx) => {
       gate(ctx, "other");

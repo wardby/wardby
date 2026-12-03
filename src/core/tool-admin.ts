@@ -28,6 +28,7 @@ import { removeSolutionGroupMemberships } from "./solution-groups.js";
 import { Prisma, type PrismaClient, type Tool } from "#prisma";
 import { deriveJsonSchema } from "../sandbox/zod-params.js";
 import { deleteGrantsFor } from "./grants.js";
+import type { ToolProbe, ToolRequirements } from "./tool-requirements.js";
 
 export type AttachedAgent = { id: string; name: string; ownerId: string | null };
 
@@ -37,6 +38,10 @@ export interface ToolChanges {
   code?: string;
   /** null clears it (back to the default limit). Checked against the ceiling by the caller (toolTimeoutProblem). */
   timeoutMs?: number | null;
+  /** Already validated by the caller (ToolRequirementsSchema); null clears it. */
+  requires?: ToolRequirements | null;
+  /** Already validated by the caller (ToolProbeSchema, args against paramsZod); null clears it. */
+  probe?: ToolProbe | null;
 }
 
 /**
@@ -64,7 +69,9 @@ export function hasToolChanges(changes: ToolChanges): boolean {
     changes.description !== undefined ||
     changes.paramsZod !== undefined ||
     changes.code !== undefined ||
-    changes.timeoutMs !== undefined
+    changes.timeoutMs !== undefined ||
+    changes.requires !== undefined ||
+    changes.probe !== undefined
   );
 }
 
@@ -82,6 +89,15 @@ export async function prepareToolUpdate(
     ...(changes.description !== undefined ? { description: changes.description } : {}),
     ...(changes.code !== undefined ? { code: changes.code } : {}),
     ...(changes.timeoutMs !== undefined ? { timeoutMs: changes.timeoutMs } : {}),
+    ...(changes.requires !== undefined ? { requires: changes.requires ?? Prisma.DbNull } : {}),
+    ...(changes.probe !== undefined ? { probe: changes.probe ?? Prisma.DbNull } : {}),
+    // Changed text is rechecked by the next health pass (src/core/tool-health.ts).
+    ...(changes.code !== undefined ||
+    changes.paramsZod !== undefined ||
+    changes.requires !== undefined ||
+    changes.probe !== undefined
+      ? { healthCheckedAt: null, healthError: null }
+      : {}),
   };
   if (changes.paramsZod !== undefined) {
     const schemaResult = await deriveJsonSchema(changes.paramsZod);
