@@ -271,25 +271,82 @@ function visit(editor: Editor, editing: ReadOptions["editing"], put: (key: strin
   );
 }
 
+/** Attributes GrapesJS puts on elements in its canvas for its own use: never part of a board's content. */
+const EDITOR_ATTR = /^(?:data-gjs-[\w-]*|draggable|contenteditable|spellcheck)$/i;
+/** GrapesJS's own classes in the canvas (selected, hovered, …). */
+const EDITOR_CLASS = /^gjs-/;
+
 /**
- * Whether two forms of a text box's HTML differ only in how the browser and GrapesJS write the same thing: a typed
- * space ("&nbsp;" or U+00A0 in the box, " " in GrapesJS's model) and a void tag ("<br>" in the box, "<br/>" in the
- * model; the server's merge unifies void tags the same way).
+ * Whether two forms of a text box's HTML hold the same content, written two ways: the box as the browser has it in
+ * the canvas, and GrapesJS's model of it (or either of them twice). Both are parsed (inert, into a template) and
+ * compared node by node, so how a thing is written never counts:
+ * - entities and characters (`&amp;` / `&`, `&nbsp;` / U+00A0), and a typed space: the browser types U+00A0 where
+ *   GrapesJS's model writes " ", so U+00A0 counts as a space;
+ * - void-tag syntax (`<br>` / `<br/>` / `<br />`), attribute quoting and order;
+ * - GrapesJS's own bookkeeping in the canvas: its attributes (`data-gjs-*`, `draggable`, `contenteditable`,
+ *   `spellcheck`), its classes (`gjs-*`), and the id it gives every element there (an id counts only when both
+ *   forms have one).
+ * Everything else counts: tags, other attributes, and every text character, whitespace included. Whitespace is not
+ * collapsed: whether a run of spaces or a newline shows depends on the board's CSS (`white-space`, `<pre>`), which
+ * the HTML alone cannot tell, so a person's added or removed space is always a change.
  */
-export function sameSpaces(a: string, b: string): boolean {
-  const plain = (x: string) => x.replace(/&nbsp;|\u00a0/g, " ").replace(/\s*\/>/g, ">");
-  return a === b || plain(a) === plain(b);
+export function sameBoxContent(a: string, b: string): boolean {
+  if (a === b) return true;
+  const parse = (html: string) => {
+    const t = document.createElement("template");
+    t.innerHTML = html;
+    return t.content;
+  };
+  return sameChildren(parse(a), parse(b));
 }
+
+const sameChildren = (x: Node, y: Node): boolean => {
+  const xs = Array.from(x.childNodes);
+  const ys = Array.from(y.childNodes);
+  return xs.length === ys.length && xs.every((n, i) => sameNode(n, ys[i]));
+};
+
+const sameNode = (x: Node, y: Node): boolean => {
+  if (x.nodeType !== y.nodeType) return false;
+  if (x.nodeType === Node.TEXT_NODE)
+    return (x.nodeValue ?? "").replace(/\u00a0/g, " ") === (y.nodeValue ?? "").replace(/\u00a0/g, " ");
+  if (x.nodeType !== Node.ELEMENT_NODE) return x.nodeValue === y.nodeValue;
+  const [ex, ey] = [x as Element, y as Element];
+  if (ex.tagName !== ey.tagName) return false;
+  const attrs = (e: Element) => {
+    const out = new Map<string, string>();
+    for (const a of Array.from(e.attributes)) {
+      if (EDITOR_ATTR.test(a.name)) continue;
+      if (a.name === "class") {
+        const cls = a.value.split(/\s+/).filter((c) => c && !EDITOR_CLASS.test(c));
+        if (cls.length) out.set("class", cls.sort().join(" "));
+      } else out.set(a.name, a.value);
+    }
+    return out;
+  };
+  const [ax, ay] = [attrs(ex), attrs(ey)];
+  // GrapesJS writes every element's id into the canvas, its model only the ids an element owns.
+  if (!(ax.has("id") && ay.has("id"))) {
+    ax.delete("id");
+    ay.delete("id");
+  }
+  if (ax.size !== ay.size || [...ax].some(([k, v]) => ay.get(k) !== v)) return false;
+  return sameChildren(
+    ex instanceof HTMLTemplateElement ? ex.content : ex,
+    ey instanceof HTMLTemplateElement ? ey.content : ey,
+  );
+};
 
 /**
  * What a text box that is not being typed in sends to the live copy (null: nothing): this page's own change since it
  * last saw the box (`base`), merged into the box as it is now (`live`). This page's copy may be a moment old
- * (someone's newest words not shown here yet), and writing it whole would remove them. A box that differs from `base`
- * only in how the browser and GrapesJS write a space or a void tag (sameSpaces) has no change of this page's: merged,
- * that difference would win at its spot over another person's newer words there and take them out of the live copy.
+ * (someone's newest words not shown here yet), and writing it whole would remove them. A box whose content is the
+ * same as `base`, only written another way (sameBoxContent: the browser's form of the box against GrapesJS's model of
+ * it) has no change of this page's: merged, that difference would win at its spot over another person's newer words
+ * there and take them out of the live copy.
  */
 export function boxChange(base: string | undefined, live: string | undefined, page: string): string | null {
-  if (base !== undefined && sameSpaces(base, page)) return null;
+  if (base !== undefined && sameBoxContent(base, page)) return null;
   return base !== undefined && live !== undefined && live !== base ? merge3(base, live, page) : page;
 }
 

@@ -1,7 +1,8 @@
+// @vitest-environment jsdom
 /** Shared lists (children, rule order, property and attribute order): a page applies only its own changes. */
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { boxChange, mergeList, sameSpaces } from "./read.js";
+import { boxChange, mergeList, sameBoxContent } from "./read.js";
 
 const list = (items: string[]) => {
   const doc = new Y.Doc();
@@ -58,10 +59,21 @@ describe("mergeList", () => {
   });
 });
 
+/** The P4x44 paragraph (a board's text box with a line break and the file's own line breaks and indentation). */
+const P = "Little Fern Coffee is small on purpose — a handful of tables,";
+const REST =
+  "a reading\n        nook by the window, and a kitchen that starts baking before the sun is up.\n        The kettle's always on, and so is the oven.";
+
 describe("boxChange: a closed box's own change, merged into the live copy", () => {
+  it("P4x44: the box as the browser has it (GrapesJS's id and attributes on its <br>, a typed &nbsp;) against GrapesJS's model of it sends nothing, so another person's word stays", () => {
+    // Bo's box as closed (the canvas DOM), the live copy with Ann's word typed meanwhile, and GrapesJS's model of Bo's box.
+    const base = `${P}<br id="iinb7o" data-gjs-type="default" draggable="true">${REST}&nbsp; B7x1`;
+    const live = `${P}<br/>${REST} A7x1 B7x1`;
+    const page = `${P}<br/>${REST}  B7x1`;
+    expect(boxChange(base, live, page)).toBeNull();
+  });
+
   it("sends nothing when the box differs from what the page saw only in &nbsp; vs a space (another person's words stay)", () => {
-    // The box as typed (the page last saw it): "&nbsp;"; GrapesJS's model of it: " "; the live copy has Ann's words
-    // at that spot since.
     expect(boxChange("C2x1&nbsp; B2x1", "C2x1&nbsp; A2x1 B2x1", "C2x1  B2x1")).toBeNull();
     expect(boxChange("C2x1\u00a0 B2x1", "C2x1\u00a0 A2x1 B2x1", "C2x1  B2x1")).toBeNull();
   });
@@ -71,8 +83,10 @@ describe("boxChange: a closed box's own change, merged into the live copy", () =
     expect(boxChange("L1<br>L2", "L1 ANN<br>L2", "L1<br />L2")).toBeNull();
   });
 
-  it("still sends a real change of this page's, merged with another person's newer words", () => {
+  it("still sends a real change of this page's: an added character or an added space", () => {
     expect(boxChange("one two three", "one two three ANN", "one TWO three")).toBe("one TWO three ANN");
+    expect(boxChange(`${P}<br>${REST}`, `${P}<br>${REST}`, `${P}<br/>${REST}!`)).toBe(`${P}<br/>${REST}!`);
+    expect(boxChange("a b", "a b", "a  b")).toBe("a  b");
     expect(boxChange("a&nbsp;b", "a&nbsp;b ANN", "a c")).not.toBeNull();
   });
 
@@ -80,10 +94,25 @@ describe("boxChange: a closed box's own change, merged into the live copy", () =
     expect(boxChange(undefined, "anything", "page")).toBe("page");
     expect(boxChange("same", "same", "same text")).toBe("same text");
   });
+});
 
-  it("sameSpaces tells the two forms of one box apart from a real difference", () => {
-    expect(sameSpaces("a&nbsp; b<br>c", "a  b<br/>c")).toBe(true);
-    expect(sameSpaces("a b", "a c")).toBe(false);
-    expect(sameSpaces("a<br>b", "a<p>b")).toBe(false);
+describe("sameBoxContent", () => {
+  it("is the same content written two ways: entities, void tags, attribute order and quoting, GrapesJS's own marks", () => {
+    expect(sameBoxContent("a &amp; b", "a & b")).toBe(true);
+    expect(sameBoxContent("a&nbsp; b<br>c", "a  b<br/>c")).toBe(true);
+    expect(sameBoxContent('<b class="x gjs-selected" id="iab12" draggable="true">w</b>', "<b class='x'>w</b>")).toBe(
+      true,
+    );
+    expect(sameBoxContent('<a href="#x" title="t">w</a>', "<a title='t' href='#x'>w</a>")).toBe(true);
+  });
+
+  it("is different content: a character, a visible space, whitespace in <pre>, a tag, an attribute, an owned id", () => {
+    expect(sameBoxContent("a b", "a c")).toBe(false);
+    expect(sameBoxContent("a b", "a  b")).toBe(false);
+    expect(sameBoxContent("a b", "a b ")).toBe(false);
+    expect(sameBoxContent("<pre>a  b</pre>", "<pre>a b</pre>")).toBe(false);
+    expect(sameBoxContent("a<br>b", "a<p>b</p>")).toBe(false);
+    expect(sameBoxContent('<a href="#x">w</a>', '<a href="#y">w</a>')).toBe(false);
+    expect(sameBoxContent('<span id="one">w</span>', '<span id="two">w</span>')).toBe(false);
   });
 });
