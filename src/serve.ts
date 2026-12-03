@@ -16,6 +16,8 @@
  * locks regardless (core/scheduler.ts); the reconciler is deliberately not
  * lease-gated and is safe under concurrency (core/reconciler.ts).
  */
+import { probeMcpServers, startMcpHealthLoop } from "./core/mcp-server-health.js";
+import { probeTools, startToolHealthLoop } from "./core/tool-health.js";
 import type { Server } from "node:http";
 import { loadCodingConcurrencyConfig, loadMcpConfig } from "./config/providers.js";
 import { drainCodingQueue } from "./core/coding-queue.js";
@@ -218,6 +220,17 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
       }),
   });
 
+  // Remote MCP server health (docs/mcp-servers.md, "Health checks"): its own leader-only loop, like the block drain.
+  const mcpHealth = startMcpHealthLoop({
+    isLeader: () => scheduler.isLeader(),
+    probe: () => probeMcpServers({ db: prisma, cipher: providers.secrets, fetchImpl: providers.sandboxFetch }),
+  });
+  // Custom tool health (docs/security-deployment.md, "Custom tool health"): a static check, leader only.
+  const toolHealth = startToolHealthLoop({
+    isLeader: () => scheduler.isLeader(),
+    probe: () => probeTools({ db: prisma, cipher: providers.secrets, fetchImpl: providers.sandboxFetch }),
+  });
+
   return {
     isLeader: () => scheduler.isLeader(),
     close: async () => {
@@ -226,7 +239,14 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
       // Metrics close last so the drain's final cleanup events are still served.
       // All three stop taking new passes at once; then wait for a pass already in flight, so
       // nothing starts a run or writes to the database once the drain below has begun.
-      await Promise.all([scheduler.stop(), reconciler.stop(), notifications.stop(), blockDrain.stop()]);
+      await Promise.all([
+        scheduler.stop(),
+        reconciler.stop(),
+        notifications.stop(),
+        blockDrain.stop(),
+        mcpHealth.stop(),
+        toolHealth.stop(),
+      ]);
       runHooks.stop();
       // Before mcp.close(), which flushes the run-steps writer: no batch arrives after the flush.
       const ingress = runStepIngress;

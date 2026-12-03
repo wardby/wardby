@@ -616,6 +616,33 @@ tool whose schema the next release (Zod 4 only) would reject is flagged with a
 and `get_agent` results (on tools the caller owns) and in one server log line
 per tool at startup; a warning names only the tool and the removed Zod 3 methods.
 
+**Custom tool health.** Every 5 minutes the scheduler leader checks custom tools
+that are new, changed, or not checked since the server started (up to 20 per
+pass). The check is static: it compiles `paramsZod` and derives its JSON Schema,
+parses `code` as an async function body without calling it, and checks the
+schema compiles with Zod 4. It runs in the same QuickJS sandbox with no host API
+(no network, secrets or datastores). The result is a fixed code, never error
+text: `tool_params_invalid` (fix the schema), `tool_code_invalid` (fix the
+code's syntax), `tool_params_zod3` (rewrite the schema with Zod 4 before the
+next release) or `tool_check_failed` (the check hit a sandbox limit). Changing a
+tool's `code` or `paramsZod` resets it to unknown until the next pass. The
+result appears as `health` (`status`, `checkedAt`, `code`) in `list_tools` and
+`get_agent`; a change of status logs one `tool.health` line with the tool id and code. A tool without a
+`probe` can still fail at run time: hosts, secrets and remote APIs are not
+checked. A tool that declares a `probe` (see
+[tools that declare requirements](tool-secrets.md#tools-that-declare-requirements))
+is also called once on every pass with the probe's arguments, the declared
+secrets, hosts and datastore prefixes and the tool's own time limit, with a
+throwaway private datastore. It is Healthy only when the call ends without an
+error, without an object result that has an `error` key and without
+`ok: false`. A declared secret must resolve the way a consumer gets it: an
+org-wide secret for a public or shared tool, the owner's own or an org-wide one
+for a private tool. The extra codes are `tool_probe_failed`,
+`tool_probe_timeout`, `tool_requirement_secret_missing`,
+`tool_requirement_host_invalid` and `tool_probe_args_invalid`. Nothing the call
+returns, prints or throws is stored or logged, and secret values are redacted by
+exact value. See [custom tool health](../help/tool-health.md).
+
 Every resolved address must be global. A tool's own `allowedHosts` only
 narrows egress; it never opens a private, loopback or link-local destination.
 Only the operator's `WARDBY_FETCH_ALLOWED_HOSTS` (exact normalized hosts) can,

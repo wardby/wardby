@@ -284,6 +284,17 @@ model Tool {
   /// still owned).
   publishedById    String?
   publishedAt      DateTime?
+  /// When the last health check (periodic static check) finished; null when never checked or
+  /// since code/paramsZod last changed.
+  healthCheckedAt  DateTime?
+  /// Fixed code of the last check's failure (e.g. tool_code_invalid); null when it passed. Never error text.
+  healthError      String?
+  /// What the tool needs to run (secret names, hosts, private datastore prefixes), declared by its
+  /// owner (ToolRequirementsSchema). A request only: an agent owner's attach_tool acceptRequirements
+  /// turns it into grants (AgentTool.acceptedRequirements). Null = declares nothing.
+  requires         Json?
+  /// `{ args }` of one read-only call of the tool's own code that proves it works (ToolProbeSchema). Null = static check only.
+  probe            Json?
 
   // Phase 4: ownership. Null = owner-less (a transition state; tool grants
   // arrive in the resource-sharing grants Phase 2, see ResourceGrant).
@@ -324,6 +335,11 @@ model AgentTool {
   /// for runs with no secrets, no datastore and no fetch until the owner
   /// re-grants with attach_tool. Plain text, no FK.
   capabilitiesGrantedById String?
+  /// The tool's declared `requires` as the agent owner accepted it; honoured only while
+  /// requirementsAcceptedById equals the agent's current owner. Null = nothing accepted.
+  acceptedRequirements     Json?
+  /// Who accepted it. Plain text, no FK (same convention as capabilitiesGrantedById).
+  requirementsAcceptedById String?
 
   @@id([agentId, toolId])
 }
@@ -2222,23 +2238,27 @@ model AgentIssueProject {
 
 /// A remote MCP server an owner registered (Streamable HTTP, HTTPS only).
 model McpServer {
-  id           String           @id @default(cuid())
-  ownerId      String
-  owner        Principal        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  id              String           @id @default(cuid())
+  ownerId         String
+  owner           Principal        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   /// Unique per owner; the prefix of the tool names the model sees.
-  name         String
+  name            String
   /// https only; no userinfo, no fragment; the query string is kept.
-  url          String
+  url             String
   /// The owner's brokered secrets sent on every request (each brokered to the URL's host).
-  secretNames  String[]         @default([])
+  secretNames     String[]         @default([])
   /// Last tools/list result, redacted: [{ name, description, inputSchema, annotations? }].
-  toolSnapshot Json             @default("[]")
-  snapshotAt   DateTime?
+  toolSnapshot    Json             @default("[]")
+  snapshotAt      DateTime?
   /// From initialize: { name?, version?, protocolVersion }.
-  serverInfo   Json?
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
-  agents       AgentMcpServer[]
+  serverInfo      Json?
+  /// When the last health check (probe, register, update or refresh) finished; null when never checked.
+  healthCheckedAt DateTime?
+  /// Fixed code of the last check's failure (e.g. mcp_server_unreachable); null when it passed. Never error text.
+  healthError     String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  agents          AgentMcpServer[]
 
   @@unique([ownerId, name])
   @@index([ownerId])

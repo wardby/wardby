@@ -371,6 +371,33 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP server tools (PostgreSQL)", () =
     ]);
   });
 
+  it("records health: register passes, a failed refresh stores the code and still errors, a good one clears it", async () => {
+    const p = await principal();
+    const call = await connect(p);
+    const registered = await register(call);
+    const { id } = registered;
+    expect((registered as unknown as { health: unknown }).health).toMatchObject({ status: "healthy", code: null });
+
+    fake.failWith = `bad key ${SECRET}`;
+    const failed = await call("refresh_mcp_server", { id });
+    expect(failed.isError).toBe(true);
+    expect(failed.text).toContain("mcp_server_error");
+    const row = await db.mcpServer.findUniqueOrThrow({ where: { id } });
+    expect(row.healthError).toBe("mcp_server_error");
+    expect(row.healthCheckedAt).not.toBeNull();
+    expect(JSON.stringify(row)).not.toContain(SECRET);
+    const listed = ok(await call("list_mcp_servers"));
+    expect(listed.servers[0].health).toEqual({
+      status: "failing",
+      checkedAt: row.healthCheckedAt!.toISOString(),
+      code: "mcp_server_error",
+    });
+
+    fake.failWith = undefined;
+    ok(await call("refresh_mcp_server", { id }));
+    expect(ok(await call("get_mcp_server", { id })).health).toMatchObject({ status: "healthy", code: null });
+  });
+
   it("lists only the caller's servers, with host and tool count, never the URL's query", async () => {
     const p = await principal();
     const call = await connect(p);
