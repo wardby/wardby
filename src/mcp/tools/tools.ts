@@ -52,6 +52,17 @@ import { textResult } from "./text-result.js";
 import { brokerCompatibilityWarnings } from "./secret-broker-compat.js";
 import { check } from "../../authz/index.js";
 import { liveAgentWhere } from "../../core/live-agent.js";
+import { attachSecret, findSecretForOwner } from "../../core/secrets.js";
+import { healthView } from "../../core/mcp-server-health.js";
+import {
+  type ToolProbe,
+  ToolProbeSchema,
+  ToolRequirementsSchema,
+  issueMessages,
+  normalizeRequirements,
+  readRequirements,
+  validateProbeArgs,
+} from "../../core/tool-requirements.js";
 
 /**
  * Names the agents the caller can read (its own and ones granted to it)
@@ -74,10 +85,24 @@ async function describeAgents(agents: AttachedAgent[], ctx: McpRequestContext): 
  * owner, not globally). Shared by list_tools and get_agent.
  */
 export function projectTool(tool: ToolWithGrants, principal: Acting, ownerAll = false) {
-  const { connectionGrants, ...row } = tool;
-  if (ownerAll || actsForOwner(principal, row.ownerId)) return row;
+  const { connectionGrants, healthCheckedAt, healthError, ...row } = tool;
+  // A fixed code from a static check (src/core/tool-health.ts): reveals nothing of the code or schema.
+  const health = healthView({ healthCheckedAt, healthError });
+  if (ownerAll || actsForOwner(principal, row.ownerId)) return { ...row, health };
   // timeoutMs is not code: anyone who sees the tool sees how long its calls may take.
-  const shown = { id: row.id, name: row.name, description: row.description, timeoutMs: row.timeoutMs };
+  // What the tool declares it needs and how it is tested are not code either: attaching it means accepting them.
+  const declared = {
+    ...(row.requires != null ? { requires: row.requires } : {}),
+    ...(row.probe != null ? { probe: row.probe } : {}),
+  };
+  const shown = {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    timeoutMs: row.timeoutMs,
+    ...declared,
+    health,
+  };
   if (row.ownerId !== null) return { ...shown, public: false, ownerIsCaller: false };
   // A public tool shows the server connections an admin granted it (#529): what
   // attaching or hooking it can reach is the agent owner's to know.
@@ -173,6 +198,35 @@ export async function codexUnavailableNativeTools(
   return [...new Set(rows.map((row) => row.tool.name))].sort();
 }
 
+const REQUIRES_DESCRIPTION =
+  'What the tool needs to run, as { secrets?: names (max 20), hosts?: bare hostnames, never "*" (max 20), datastorePrefixes?: private datastore key prefixes (max 20) }. A request only: the agent owner gets it granted by attach_tool with acceptRequirements: true. null clears it.';
+const PROBE_DESCRIPTION =
+  'How to test the tool: { args } for one read-only call of its own code (they must satisfy paramsZod). The tool is healthy only while that call ends without an error, without an object result that has an "error" key and without ok: false. null clears it.';
+
+/** Validates the optional requires / probe of create_tool and update_tool; 400 on a problem. null passes through (clear). */
+async function parseDeclaration(args: { requires?: unknown; probe?: unknown }, paramsZod: string | undefined) {
+  let requires: ReturnType<typeof normalizeRequirements> | null | undefined;
+  if (args.requires === null) requires = null;
+  else if (args.requires !== undefined) {
+    const parsed = ToolRequirementsSchema.safeParse(args.requires);
+    if (!parsed.success) throw new McpError(400, `Invalid requires: ${issueMessages(parsed.error)}`);
+    requires = normalizeRequirements(parsed.data);
+  }
+  let probe: ToolProbe | null | undefined;
+  if (args.probe === null) probe = null;
+  else if (args.probe !== undefined) {
+    const parsed = ToolProbeSchema.safeParse(args.probe);
+    if (!parsed.success) throw new McpError(400, `Invalid probe: ${issueMessages(parsed.error)}`);
+    probe = parsed.data;
+  }
+  if (probe && paramsZod !== undefined) {
+    const valid = await validateProbeArgs(paramsZod, probe.args);
+    if (!valid.ok)
+      throw new McpError(400, `tool_probe_args_invalid: probe args do not satisfy paramsZod: ${valid.message}`);
+  }
+  return { requires, probe };
+}
+
 /** Refuses a name one of the runner's built-ins would shadow (see core/tool-names.ts). */
 function assertToolNameAllowed(name: string): void {
   const reason = reservedToolNameReason(name);
@@ -191,15 +245,26 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
         paramsZod: { type: "string" },
         code: { type: "string" },
         timeoutMs: { type: "integer", description: TIMEOUT_MS_DESCRIPTION },
+        requires: { type: ["object", "null"], description: REQUIRES_DESCRIPTION },
+        probe: { type: ["object", "null"], description: PROBE_DESCRIPTION },
       },
       required: ["name", "description", "paramsZod", "code"],
     },
     handler: async (
-      args: { name: string; description: string; paramsZod: string; code: string; timeoutMs?: number },
+      args: {
+        name: string;
+        description: string;
+        paramsZod: string;
+        code: string;
+        timeoutMs?: number;
+        requires?: unknown;
+        probe?: unknown;
+      },
       ctx,
     ) => {
       assertToolNameAllowed(args.name);
       if (args.timeoutMs !== undefined) assertToolTimeout(args.timeoutMs);
+      const declared = await parseDeclaration(args, args.paramsZod);
       const schemaResult = await deriveJsonSchema(args.paramsZod);
       if (!schemaResult.ok) {
         return textResult({ ok: false, errorKind: schemaResult.errorKind, errorMessage: schemaResult.errorMessage });
@@ -214,6 +279,8 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
             jsonSchema: schemaResult.value as object,
             ownerId: ctx.principal.id,
             ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}),
+            ...(declared.requires ? { requires: declared.requires } : {}),
+            ...(declared.probe ? { probe: declared.probe } : {}),
           },
         });
         const warnings = await zod3ToolWarnings(toolSubject(tool.name), args.paramsZod);
@@ -231,7 +298,7 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
     name: "update_tool",
     permission: "tools:write",
     description:
-      "Replaces a tool's description, paramsZod, code and/or timeoutMs (null: back to the default limit) in place (its name can't change: agents' prompts call it by name). Your own tools; a public tool only for an admin (agents:admin with the admin role). An owned tool is refused while it is attached to (or hooked on) any agent you don't own, including owner-less ones and agents shared with you, since the change would reach another owner's agent; detach it there first or create a new tool. A public tool is updated anyway, and every attachment and run hook on an agent with an owner loses that owner's capability grants (secrets, hosts) until they grant them again; the result's consentCleared counts them. Runs already started keep the version they loaded for their whole lifetime; the next run picks up the new one.",
+      "Replaces a tool's description, paramsZod, code, timeoutMs (null: back to the default limit), requires and/or probe (null clears each; see create_tool) in place (its name can't change: agents' prompts call it by name). Your own tools; a public tool only for an admin (agents:admin with the admin role). An owned tool is refused while it is attached to (or hooked on) any agent you don't own, including owner-less ones and agents shared with you, since the change would reach another owner's agent; detach it there first or create a new tool. A public tool is updated anyway, and every attachment and run hook on an agent with an owner loses that owner's capability grants (secrets, hosts) until they grant them again; the result's consentCleared counts them. Runs already started keep the version they loaded for their whole lifetime; the next run picks up the new one.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -244,26 +311,55 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
           type: ["integer", "null"],
           description: `${TIMEOUT_MS_DESCRIPTION} Pass null to go back to the default.`,
         },
+        requires: { type: ["object", "null"], description: REQUIRES_DESCRIPTION },
+        probe: { type: ["object", "null"], description: PROBE_DESCRIPTION },
       },
       required: ["toolId"],
     },
     handler: async (
-      args: { toolId: string; description?: string; paramsZod?: string; code?: string; timeoutMs?: number | null },
+      args: {
+        toolId: string;
+        description?: string;
+        paramsZod?: string;
+        code?: string;
+        timeoutMs?: number | null;
+        requires?: unknown;
+        probe?: unknown;
+      },
       ctx,
     ) => {
+      const declared = await parseDeclaration(args, undefined);
       const changes = {
+        ...declared,
         description: args.description,
         paramsZod: args.paramsZod,
         code: args.code,
         timeoutMs: args.timeoutMs,
       };
       if (!hasToolChanges(changes)) {
-        throw new McpError(400, "update_tool needs at least one of description, paramsZod, code or timeoutMs.");
+        throw new McpError(
+          400,
+          "update_tool needs at least one of description, paramsZod, code, timeoutMs, requires or probe.",
+        );
       }
       if (args.timeoutMs !== undefined && args.timeoutMs !== null) assertToolTimeout(args.timeoutMs);
       // Checked once up front so a non-owner never gets as far as a sandbox
       // compile, and again (with the attachments) inside the transaction.
-      assertChangeableTool(await ctx.db.tool.findUnique({ where: { id: args.toolId } }), args.toolId, ctx);
+      const existing = assertChangeableTool(
+        await ctx.db.tool.findUnique({ where: { id: args.toolId } }),
+        args.toolId,
+        ctx,
+      );
+      // The probe must keep satisfying the schema it will run against: the new probe against the
+      // new or stored paramsZod, or the stored probe when only paramsZod changes.
+      const probeToCheck =
+        declared.probe ?? (declared.probe === undefined ? ToolProbeSchema.safeParse(existing.probe).data : undefined);
+      if (probeToCheck && (declared.probe || args.paramsZod !== undefined)) {
+        const valid = await validateProbeArgs(args.paramsZod ?? existing.paramsZod, probeToCheck.args);
+        if (!valid.ok) {
+          throw new McpError(400, `tool_probe_args_invalid: probe args do not satisfy paramsZod: ${valid.message}`);
+        }
+      }
       const prepared = await prepareToolUpdate(changes);
       if (!prepared.ok) {
         return textResult({ ok: false, errorKind: prepared.errorKind, errorMessage: prepared.errorMessage });
@@ -413,12 +509,16 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
     name: "attach_tool",
     permission: "tools:write",
     description:
-      "Attaches a tool to an agent (needs write on the agent). The four capability fields (allowedSecrets, allowedDatastorePrefixes, allowedHosts, allowedSharedDatastorePrefixes) are the agent owner's to grant: anyone else passing one gets 403, and their attachment runs with none until the owner re-runs attach_tool with the capabilities. When the owner grants an attachment it had not granted before (someone else attached it, or the agent changed owner), every capability not passed is reset to empty, so state each one you want. Granting capabilities to a tool someone else owns vouches for code you can't read (only its owner sees it); the tool's owner can't change it while it's attached to your agent, and detaching drops your grant. Granting a brokered secret lets the tool send it only via fetch(url, { secrets: [name] }), never read it; the result includes warnings when the tool calls secrets.get() on one. A coding agent can take native tools only when it runs Claude Code: its runs call the tool as mcp__wardby_mcp__<tool name>, through the same gateway and per-run call limit as its MCP tools (Codex agents are refused for now).",
+      "Attaches a tool to an agent (needs write on the agent). The four capability fields (allowedSecrets, allowedDatastorePrefixes, allowedHosts, allowedSharedDatastorePrefixes) are the agent owner's to grant: anyone else passing one gets 403, and their attachment runs with none until the owner re-runs attach_tool with the capabilities. When the owner grants an attachment it had not granted before (someone else attached it, or the agent changed owner), every capability not passed is reset to empty, so state each one you want. Granting capabilities to a tool someone else owns vouches for code you can't read (only its owner sees it); the tool's owner can't change it while it's attached to your agent, and detaching drops your grant. Granting a brokered secret lets the tool send it only via fetch(url, { secrets: [name] }), never read it; the result includes warnings when the tool calls secrets.get() on one. A coding agent can take native tools only when it runs Claude Code: its runs call the tool as mcp__wardby_mcp__<tool name>, through the same gateway and per-run call limit as its MCP tools (Codex agents are refused for now). acceptRequirements: true (the agent's owner only) grants exactly what the tool declares in `requires` (secrets, hosts, private datastore prefixes) and binds those secrets to the agent, so no other argument is needed; it is refused (409, naming each) while a declared secret is neither the owner's own nor org-wide, and nothing is attached then. The result's `granted` lists what was granted. The grant follows the declaration: only what the tool still declares and the owner accepted is honoured, so a widened declaration needs another attach_tool with acceptRequirements, while a rotated secret or an update that keeps `requires` needs no action. Explicit capability fields keep working beside it.",
     inputSchema: {
       type: "object",
       properties: {
         agentId: { type: "string" },
         toolId: { type: "string" },
+        acceptRequirements: {
+          type: "boolean",
+          description: "Grant the tool's declared `requires` (agent owner only).",
+        },
         allowedSecrets: { type: "array", items: { type: "string" } },
         allowedDatastorePrefixes: { type: "array", items: { type: "string" } },
         allowedHosts: { type: "array", items: { type: "string" } },
@@ -437,6 +537,7 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
       args: {
         agentId: string;
         toolId: string;
+        acceptRequirements?: boolean;
         allowedSecrets?: string[];
         allowedDatastorePrefixes?: string[];
         allowedHosts?: string[];
@@ -453,8 +554,10 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
       if (!patch.success) {
         throw new McpError(400, `Invalid tool capabilities: ${patch.error.issues.map((i) => i.message).join("; ")}`);
       }
-      const capabilitiesPassed = Object.values(patch.data).some((value) => value !== undefined);
+      const accept = args.acceptRequirements === true;
+      const capabilitiesPassed = Object.values(patch.data).some((value) => value !== undefined) || accept;
       let attachedTool: { name: string; code: string } | undefined;
+      let granted: ReturnType<typeof readRequirements> | undefined;
       await ctx.db.$transaction(
         async (tx) => {
           const { agent } = await assertAgentAccess(
@@ -521,8 +624,45 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
           const keepUnstated = existing?.capabilitiesGrantedById === agent.ownerId;
           const field = <K extends keyof typeof patch.data>(key: K, empty: NonNullable<(typeof patch.data)[K]>) =>
             patch.data[key] !== undefined ? { [key]: patch.data[key] } : keepUnstated ? {} : { [key]: empty };
+          // The declared set, accepted whole: secrets are resolved (own, else org-wide) and bound before
+          // any write, so a missing one leaves nothing half-attached.
+          let accepted: { acceptedRequirements: object; requirementsAcceptedById: string | null } | undefined;
+          if (accept) {
+            if (tool.requires == null)
+              throw new McpError(400, `Tool "${tool.name}" declares no requirements to accept.`);
+            if (agent.ownerId === null) {
+              throw new McpError(
+                409,
+                `Agent "${agent.id}" has no owner, so there is nobody to accept the requirements.`,
+              );
+            }
+            granted = readRequirements(tool.requires);
+            const resolved = await Promise.all(
+              granted.secrets.map(async (name) => ({
+                name,
+                secret: await findSecretForOwner(tx, agent.ownerId!, name),
+              })),
+            );
+            const missing = resolved.filter((r) => !r.secret).map((r) => r.name);
+            if (missing.length > 0) {
+              throw new McpError(
+                409,
+                `Missing secret(s): ${missing.join(", ")}; create it or ask a wardby owner to make it org-wide.`,
+              );
+            }
+            const bound = new Set(
+              (await tx.agentSecret.findMany({ where: { agentId: agent.id, boundName: { in: granted.secrets } } })).map(
+                (b) => b.boundName,
+              ),
+            );
+            for (const { name } of resolved) {
+              if (!bound.has(name)) await attachSecret(agent.id, name, agent.ownerId, tx, name);
+            }
+            accepted = { acceptedRequirements: granted, requirementsAcceptedById: agent.ownerId };
+          }
           const ownerGrant = isOwner
             ? {
+                ...accepted,
                 ...field("allowedSecrets", []),
                 ...field("allowedDatastorePrefixes", []),
                 ...field("allowedHosts", []),
@@ -541,6 +681,7 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
               allowedSharedDatastorePrefixes: (isOwner && patch.data.allowedSharedDatastorePrefixes) || {},
               attachedById: ctx.principal.id,
               capabilitiesGrantedById: isOwner ? agent.ownerId : null,
+              ...accepted,
             },
             // A non-owner's re-attach leaves an existing attachment's
             // capabilities and consent stamp untouched.
@@ -550,7 +691,7 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
       const warnings = await brokeredSecretWarnings(ctx.db, args.agentId, attachedTool, patch.data.allowedSecrets);
-      return textResult(warnings.length ? { attached: true, warnings } : { attached: true });
+      return textResult({ attached: true, ...(granted ? { granted } : {}), ...(warnings.length ? { warnings } : {}) });
     },
   });
 

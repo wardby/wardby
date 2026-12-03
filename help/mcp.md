@@ -3,7 +3,7 @@ id: mcp-access
 title: Connect a client to Wardby
 summary: Use Wardby's local stdio or protected HTTP MCP transport safely.
 audience: developer
-tags: [mcp, oauth, codex, claude-code, whoami, roles, scopes]
+tags: [mcp, oauth, codex, claude-code, whoami, roles, scopes, request_work, call_exposed_tool]
 appliesTo: >=0.2.1
 ---
 
@@ -31,7 +31,9 @@ description, tell them to search the help by tool name, feature or error code
 the code with its underscores, such as `errors/mcp_unavailable`) before guessing how a feature
 works or why a call was refused or a run failed.
 
-Call `request_work` (`runs:trigger`) to ask for work in plain words: without `router` it lists the routers you can run that fit your request; with `router` it starts that router with your request. See [Route work from reviews](route-work-from-reviews.md).
+Call `request_work` (`runs:trigger`) to ask for work in plain words: without `router` it lists the routers you can run that fit your request, plus any Wardby tools you can call yourself that fit it (`tools`); with `router` it starts that router with your request. See [Route work from reviews](route-work-from-reviews.md).
+
+Tools their owners have exposed can be called straight from your session, with no agent run: `list_exposed_tools` lists them and `call_exposed_tool` calls one. Search help for "tools over MCP" (article `tools-over-mcp`, Wardby 0.12.0 and later).
 
 Call `get_version` (also `agents:read`) to see which Wardby version the server
 is running. It returns `{ "version": "<semver>" }`, the same value as

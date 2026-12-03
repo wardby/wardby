@@ -153,6 +153,33 @@ describe.skipIf(!process.env.DATABASE_URL)("sharing tools (PostgreSQL)", () => {
     await asUser.close();
   });
 
+  it("list_tools shows health as a status and code to the owner and a reader, never the raw columns", async () => {
+    const owner = await principal("owner-health");
+    const reader = await principal("reader-health");
+    const t = await tool(owner.id);
+    await db.tool.update({
+      where: { id: t.id },
+      data: { healthCheckedAt: new Date("2026-12-01T10:00:00.000Z"), healthError: "tool_code_invalid" },
+    });
+    const health = { status: "failing", checkedAt: "2026-12-01T10:00:00.000Z", code: "tool_code_invalid" };
+
+    const asOwner = await connect(owner);
+    await asOwner.call("grant_access", share(t.id, reader, "read"));
+    const own = (JSON.parse(text(await asOwner.call("list_tools", {}))) as { id: string }[]).find((x) => x.id === t.id);
+    expect(own).toMatchObject({ health });
+    expect(own).not.toHaveProperty("healthError");
+    expect(own).not.toHaveProperty("healthCheckedAt");
+    await asOwner.close();
+
+    const asReader = await connect(reader);
+    const seen = (JSON.parse(text(await asReader.call("list_tools", {}))) as { id: string }[]).find(
+      (x) => x.id === t.id,
+    );
+    expect(seen).toMatchObject({ health });
+    expect(seen).not.toHaveProperty("healthError");
+    await asReader.close();
+  });
+
   it("lowering or revoking a grant detaches the tool from agents whose owner can no longer use it", async () => {
     const owner = await principal("owner3");
     const user = await principal("user3");

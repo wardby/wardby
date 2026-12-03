@@ -3,7 +3,8 @@ import { atLeast } from "../../core/grants.js";
 import { MAX_REVIEW_NOTE_CHARS } from "../../core/documents/limits.js";
 import { claimJob } from "../../core/review-routing/jobs.js";
 import { startRouterRun } from "../../core/review-routing/start.js";
-import { rankRouters } from "../../core/review-routing/request.js";
+import { rankByWords, rankRouters } from "../../core/review-routing/request.js";
+import { exposedToolsFor } from "./exposed-tools.js";
 import { agentAccessResolver } from "../auth/access.js";
 import { McpError } from "../errors.js";
 import type { McpRequestContext } from "../context.js";
@@ -41,6 +42,20 @@ async function runnableRouters(ctx: McpRequestContext) {
     }));
 }
 
+/** Longest tool description request_work repeats; list_exposed_tools has the full text. */
+const MAX_TOOL_DESCRIPTION = 300;
+
+/** The exposed tools the caller can call that fit the request (#701), best first. */
+async function callableTools(ctx: McpRequestContext, request: string) {
+  const items = (await exposedToolsFor(ctx, { callableOnly: true })).map(({ row }) => ({
+    toolId: row.id,
+    name: row.name,
+    description: row.description,
+  }));
+  // Rank on the whole description; only the answer is shortened.
+  return rankByWords(request, items).map((t) => ({ ...t, description: t.description.slice(0, MAX_TOOL_DESCRIPTION) }));
+}
+
 /**
  * request_work (#646, spec §5): a person asks for work without knowing which agent does it. Without `router`, it
  * ranks the routers the caller can run and starts nothing; with `router`, it starts that router with the request as
@@ -52,7 +67,8 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
     name: "request_work",
     permission: "runs:trigger",
     description:
-      "Ask for work in plain words. Without router: returns up to 5 routers you can run that fit the request (none started). " +
+      "Ask for work in plain words. Without router: returns up to 5 routers you can run that fit the request (none started), and up to 5 Wardby tools you can call yourself (tools) when some fit. " +
+      "For a question a listed tool can answer, call it with call_exposed_tool (inputSchema from list_exposed_tools) instead of starting a router: it runs no agent. " +
       "If one router clearly fits, start it by calling again with router, and tell the person which one; ask the person only when several fit. " +
       "With router: starts it with your request.",
     inputSchema: {
@@ -82,11 +98,13 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
       const request = args.request;
 
       if (args.router === undefined) {
-        const routers = await runnableRouters(ctx);
+        const [routers, tools] = await Promise.all([runnableRouters(ctx), callableTools(ctx, request)]);
         const ranked = rankRouters(request, routers);
-        if (ranked.length > 0) return textResult({ routers: ranked });
+        const toolHint = tools.length > 0 ? { tools } : {};
+        if (ranked.length > 0) return textResult({ routers: ranked, ...toolHint });
         return textResult({
           routers: [],
+          ...toolHint,
           yours: routers
             .map((r) => r.name)
             .sort()

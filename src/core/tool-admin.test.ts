@@ -105,6 +105,16 @@ describe("prepareToolUpdate / hasToolChanges", () => {
     const bad = await prepareToolUpdate({ paramsZod: "not valid zod {{{" });
     expect(bad.ok).toBe(false);
   });
+
+  it("resets health when code or paramsZod changes, not for other fields", async () => {
+    const reset = { healthCheckedAt: null, healthError: null };
+    for (const changes of [{ code: "return 2;" }, { paramsZod: "z.object({})" }]) {
+      const result = await prepareToolUpdate(changes);
+      expect(result.ok && result.data).toMatchObject(reset);
+    }
+    const description = await prepareToolUpdate({ description: "new" });
+    expect(description.ok && description.data).not.toHaveProperty("healthCheckedAt");
+  });
 });
 
 describe("updateToolGuarded", () => {

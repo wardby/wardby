@@ -22,8 +22,8 @@ attachments and `agents:read` to list and get them.
 | `register_mcp_server` | anyone (see mode)     | Registers a server from `name`, `url` (e.g. `https://mcp.example.com/mcp`) and `secretNames`; saves its tool list. |
 | `update_mcp_server`   | the server's owner    | Changes the URL or secret names, saves a fresh tool list and returns what changed.                                 |
 | `refresh_mcp_server`  | the server's owner    | Saves a fresh tool list straight away; returns added, removed and changed tools and the agents left missing tools. |
-| `list_mcp_servers`    | anyone                | Your servers and those shared with you: id, name, host, tool count, saved-at, `yours`.                             |
-| `get_mcp_server`      | owner, or `read`+     | One server with its full saved tool list (secret names and URL only for the owner).                                |
+| `list_mcp_servers`    | anyone                | Your servers and those shared with you: id, name, host, tool count, saved-at, `health`, `yours`.                   |
+| `get_mcp_server`      | owner, or `read`+     | One server with its full saved tool list and `health` (secret names and URL only for the owner).                   |
 | `delete_mcp_server`   | the server's owner    | Deletes a server and detaches it from every agent. Works when the mode is `off`.                                   |
 | `attach_mcp_server`   | agent's owner; `use`+ | Lets a native or coding agent call the named tools (`allowedTools`, exact names) with an optional `callTimeoutMs`. |
 | `detach_mcp_server`   | the agent's owner     | Removes a server's tools from an agent. Works when the mode is `off`.                                              |
@@ -367,6 +367,42 @@ detached and listed under `bindingsRemoved` with `kind: "mcp_server"`.
 `wardby grants adopt-public` and `wardby grants prune-bindings` remove them the
 same way. An agent that holds an MCP server can't be made writable by
 everyone.
+
+## Health checks
+
+Wardby checks each registered server in the background, so a broken server
+(an expired token, a host that is down) shows up before an agent's run calls
+it.
+
+- **What is checked:** the same read-only calls `refresh_mcp_server` makes,
+  `initialize` and `tools/list`, with the server's brokered secrets. A check
+  never saves the tool list, so it never changes what runs see; only
+  `register_mcp_server`, `update_mcp_server` and `refresh_mcp_server` do.
+- **When:** every 5 minutes, from the scheduler leader, up to 20 servers per
+  pass, least recently checked first (never-checked servers first). Each
+  request has 10 seconds. With more than about 1,200 servers, each one is
+  checked less often than once an hour.
+- **Not checked** when `WARDBY_MCP_SERVERS=off`; the last result is kept.
+- `register_mcp_server`, `update_mcp_server` and `refresh_mcp_server` also
+  record a result: a saved tool list counts as a passing check, and a failed
+  `refresh_mcp_server` records its error code before returning the same error
+  as before.
+
+`list_mcp_servers` and `get_mcp_server` show `health`:
+
+| Field       | Meaning                                                                                   |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| `status`    | `unknown` (never checked), `healthy` (the last check passed) or `failing` (it failed).    |
+| `checkedAt` | When the last check finished, or `null`.                                                  |
+| `code`      | The last failure's error code, or `null`. Only this fixed code is stored, never the text. |
+
+The codes are [`mcp_server_unreachable`](../help/errors/mcp-server-unreachable.md),
+[`mcp_server_auth_failed`](../help/errors/mcp-server-auth-failed.md),
+[`mcp_server_error`](../help/errors/mcp-server-error.md) (also any other failure),
+[`mcp_call_timeout`](../help/errors/mcp-call-timeout.md) and
+[`mcp_server_credentials_unavailable`](../help/errors/mcp-server-credentials-unavailable.md).
+The server logs one `mcp.server.health` line (server id, status and code) each
+time a server's status changes; it never includes the URL or an error message.
 
 ## Troubleshooting
 

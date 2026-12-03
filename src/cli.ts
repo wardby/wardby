@@ -19,6 +19,8 @@
  */
 
 import "./env.js";
+import { probeMcpServers, startMcpHealthLoop } from "./core/mcp-server-health.js";
+import { probeTools, startToolHealthLoop } from "./core/tool-health.js";
 import { readFileSync } from "node:fs";
 import { execFile as execFileCallback } from "node:child_process";
 import { parseArgs } from "node:util";
@@ -1114,6 +1116,18 @@ async function scheduler(args: string[]): Promise<void> {
     },
   });
 
+  // Remote MCP server health (docs/mcp-servers.md, "Health checks"), from the leader only.
+  const mcpHealth = startMcpHealthLoop({
+    isLeader: () => sched.isLeader(),
+    probe: () =>
+      probeMcpServers({ db: prisma, cipher: nativeProviders.secrets, fetchImpl: nativeProviders.sandboxFetch }),
+  });
+  // Custom tool health (docs/security-deployment.md, "Custom tool health"), from the leader only.
+  const toolHealth = startToolHealthLoop({
+    isLeader: () => sched.isLeader(),
+    probe: () => probeTools({ db: prisma, cipher: nativeProviders.secrets, fetchImpl: nativeProviders.sandboxFetch }),
+  });
+
   console.log(`wardby scheduler started (scope "${scope}"). Press Ctrl+C to stop.`);
 
   await new Promise<void>((resolve) => {
@@ -1121,7 +1135,7 @@ async function scheduler(args: string[]): Promise<void> {
       console.log("\nwardby scheduler shutting down...");
       // Wait for a pass already in flight before the executor closes under it.
       runHooks.stop();
-      void Promise.all([sched.stop(), reconciler.stop(), notifications.stop()])
+      void Promise.all([sched.stop(), reconciler.stop(), notifications.stop(), mcpHealth.stop(), toolHealth.stop()])
         .then(() => executor.close?.())
         .catch((err: unknown) => cliLog.warn({ err }, "executor close failed during scheduler shutdown"))
         .finally(() => {
