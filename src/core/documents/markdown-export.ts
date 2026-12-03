@@ -17,7 +17,8 @@ const PRINT_CSS =
   "h1{font-size:22pt}h2{font-size:16pt}h3{font-size:13pt}pre,code{font-family:ui-monospace,Menlo,monospace;font-size:9.5pt}" +
   "pre{background:#f3f4f7;padding:8px 10px;border-radius:4px;white-space:pre-wrap;page-break-inside:avoid}" +
   "blockquote{margin:0;padding-left:12px;border-left:3px solid #d6dae1;color:#4a5160}" +
-  "table{border-collapse:collapse}th,td{border:1px solid #d6dae1;padding:4px 8px}img{max-width:100%}";
+  "table{border-collapse:collapse;max-width:100%}th,td{border:1px solid #d6dae1;padding:4px 8px;overflow-wrap:anywhere}" +
+  "img{max-width:100%}";
 
 /** The sanitised HTML body for Markdown, and how many external references were dropped. */
 export function markdownToSafeHtml(markdown: string): { html: string; droppedImages: number } {
