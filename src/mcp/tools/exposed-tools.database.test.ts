@@ -304,3 +304,92 @@ describe("tools over MCP", () => {
     expect(gone.text).toContain("tool_not_exposed");
   });
 });
+
+describe("tool requirements on an exposure", () => {
+  const declaring = async (requires: Record<string, string[]>) => {
+    const t = await tool(
+      owner.id,
+      `declared_${randomUUID().slice(0, 6)}`,
+      `const v = await secrets.get(${JSON.stringify(`api-${tag}`)});
+       return { secret: v ? "read" : "none" };`,
+    );
+    await db.tool.update({ where: { id: t.id }, data: { requires } });
+    await grant(t.id, user.id, "use");
+    return t;
+  };
+
+  it("grants exactly the declared secrets and hosts, never the datastore prefixes", async () => {
+    const t = await declaring({ secrets: [`api-${tag}`], hosts: ["api.example.com"], datastorePrefixes: ["kb/"] });
+    const asOwner = await connect(owner);
+    const exposed = json((await asOwner("expose_tool", { toolId: t.id, acceptRequirements: true })).text);
+    expect(exposed.granted).toEqual({ secrets: [`api-${tag}`], hosts: ["api.example.com"] });
+    expect(exposed.allowedSecrets).toEqual([]);
+    expect((exposed.warnings as string[])[0]).toContain("kb/");
+    expect(JSON.stringify(exposed)).not.toContain(SECRET);
+
+    const asUser = await connect(user);
+    const called = await asUser("call_exposed_tool", { toolId: t.id, arguments: {} });
+    expect(json(called.text)).toEqual({ secret: "read" });
+    expect(called.text).not.toContain(SECRET);
+
+    const listed = json((await asOwner("list_exposed_tools")).text).tools as Record<string, unknown>[];
+    expect(listed.find((x) => x.toolId === t.id)?.acceptedRequirements).toEqual({
+      secrets: [`api-${tag}`],
+      hosts: ["api.example.com"],
+      datastorePrefixes: [],
+    });
+  });
+
+  it("refuses a declared secret the owner can't use and changes nothing", async () => {
+    const t = await declaring({ secrets: [`private-${tag}`] });
+    const asOwner = await connect(owner);
+    const refused = await asOwner("expose_tool", { toolId: t.id, acceptRequirements: true });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain(`Missing secret(s): private-${tag}`);
+    expect(await db.toolExposure.findUnique({ where: { toolId: t.id } })).toBeNull();
+  });
+
+  it("refuses acceptRequirements on a tool that declares nothing", async () => {
+    const asOwner = await connect(owner);
+    const t = await tool(owner.id, `bare_${randomUUID().slice(0, 6)}`, "return 1;");
+    const refused = await asOwner("expose_tool", { toolId: t.id, acceptRequirements: true });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("declares no requirements");
+  });
+
+  it("follows the declaration: a narrowed one drops at once, a widened one grants nothing new", async () => {
+    const t = await declaring({ secrets: [`api-${tag}`] });
+    const asOwner = await connect(owner);
+    await asOwner("expose_tool", { toolId: t.id, acceptRequirements: true });
+    const asUser = await connect(user);
+    await db.tool.update({ where: { id: t.id }, data: { requires: { secrets: [] } } });
+    expect(json((await asUser("call_exposed_tool", { toolId: t.id, arguments: {} })).text)).toEqual({
+      secret: "none",
+    });
+    // Accepted while declaring nothing; declaring the secret again grants nothing until re-accepted.
+    await asOwner("expose_tool", { toolId: t.id, acceptRequirements: true });
+    await db.tool.update({ where: { id: t.id }, data: { requires: { secrets: [`api-${tag}`] } } });
+    expect(json((await asUser("call_exposed_tool", { toolId: t.id, arguments: {} })).text)).toEqual({
+      secret: "none",
+    });
+    await asOwner("expose_tool", { toolId: t.id, acceptRequirements: true });
+    expect(json((await asUser("call_exposed_tool", { toolId: t.id, arguments: {} })).text)).toEqual({
+      secret: "read",
+    });
+  });
+
+  it("stops honouring an acceptance when the tool changes owner", async () => {
+    const t = await declaring({ secrets: [`api-${tag}`] });
+    const asOwner = await connect(owner);
+    await asOwner("expose_tool", { toolId: t.id, acceptRequirements: true });
+    await db.tool.update({ where: { id: t.id }, data: { ownerId: writer.id } });
+    try {
+      const asUser = await connect(user);
+      expect(json((await asUser("call_exposed_tool", { toolId: t.id, arguments: {} })).text)).toEqual({
+        secret: "none",
+      });
+    } finally {
+      await db.tool.update({ where: { id: t.id }, data: { ownerId: owner.id } });
+    }
+  });
+});

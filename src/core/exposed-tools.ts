@@ -21,6 +21,7 @@ import type { safeFetch } from "../sandbox/safe-fetch.js";
 import type { SharedDatastoreAccessor } from "./datastores.js";
 import type { Logger } from "./logger.js";
 import { buildOwnerSecretsAccessor } from "./secrets.js";
+import { readRequirements, requirementsWithin } from "./tool-requirements.js";
 import { runRedactedUserToolCall } from "./user-tool-call.js";
 import { userToolLimitMs, type UserToolGrants } from "./user-tool-host.js";
 
@@ -51,6 +52,29 @@ const NO_SHARED_DATASTORE: SharedDatastoreAccessor = {
   delete: () => Promise.reject(new Error("datastore_not_attached")),
   list: () => Promise.resolve([]),
 };
+
+/**
+ * consentedExposureGrants plus the tool's declared requirements its CURRENT owner accepted on
+ * expose_tool (acceptRequirements): only what the tool still declares AND was accepted, as
+ * effectiveToolGrants does for attachments. Secrets and hosts only: an exposed tool has no
+ * datastore, so declared datastore prefixes are never granted.
+ */
+export function effectiveExposureGrants(
+  tool: Pick<Tool, "ownerId" | "requires">,
+  exposure: Pick<
+    ToolExposure,
+    "grantedById" | "allowedSecrets" | "allowedHosts" | "acceptedRequirements" | "requirementsAcceptedById"
+  >,
+): UserToolGrants {
+  const explicit = consentedExposureGrants(tool, exposure);
+  if (tool.ownerId === null || exposure.requirementsAcceptedById !== tool.ownerId) return explicit;
+  const granted = requirementsWithin(readRequirements(tool.requires), readRequirements(exposure.acceptedRequirements));
+  return {
+    ...explicit,
+    allowedSecrets: [...new Set([...explicit.allowedSecrets, ...granted.secrets])],
+    allowedHosts: [...new Set([...explicit.allowedHosts, ...granted.hosts])],
+  };
+}
 
 const running = new Map<string, number>();
 
@@ -121,7 +145,7 @@ export async function callExposedTool(
   const fail = (code: string, message: string) => done(errorText(code, message), code);
   try {
     if (tool.ownerId === null) return fail(TOOL_NOT_EXPOSED, "The tool is not exposed to MCP clients.");
-    const grants = consentedExposureGrants(tool, exposure);
+    const grants = effectiveExposureGrants(tool, exposure);
     const definition = {
       code: tool.code,
       paramsZod: tool.paramsZod,

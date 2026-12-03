@@ -17,6 +17,7 @@ import {
 } from "../../core/exposed-tools.js";
 import { logger } from "../../core/logger.js";
 import { findSecretForOwner } from "../../core/secrets.js";
+import { readRequirements } from "../../core/tool-requirements.js";
 import { ToolCapabilitiesPatchSchema } from "../../sandbox/tool-capabilities.js";
 import { actsForOf } from "../auth/access.js";
 import { requireToolAccess } from "../auth/ownership.js";
@@ -30,6 +31,17 @@ const ExposeCapabilities = ToolCapabilitiesPatchSchema.pick({ allowedSecrets: tr
 
 const notExposed = (toolId: string) =>
   new McpError(403, `${TOOL_NOT_EXPOSED}: tool "${toolId}" is not exposed to MCP clients.`);
+
+/** The names among `names` that resolve to no secret the owner owns or that is org-wide (a host provider's webhook secret counts as none). */
+async function unusableSecrets(tx: Prisma.TransactionClient, ownerId: string, names: readonly string[]) {
+  const missing: string[] = [];
+  for (const name of names) {
+    const secret = await findSecretForOwner(tx, ownerId, name);
+    const webhook = secret ? await tx.hostProvider.count({ where: { webhookSecretId: secret.id } }) : 0;
+    if (!secret || webhook > 0) missing.push(name);
+  }
+  return missing;
+}
 
 /** The tool, when the caller is its owner (strictly: an owner-all caller is not). */
 async function requireToolOwner(ctx: McpRequestContext, toolId: string, db: Prisma.TransactionClient) {
@@ -71,7 +83,7 @@ export function registerExposedToolTools(mcp: WardbyMcpServer): void {
     name: "expose_tool",
     permission: "tools:write",
     description:
-      "Exposes a tool you own to people's own MCP clients (Claude Code, claude.ai, Claude Desktop): everyone with use on the tool (grant_access) can then list it with list_exposed_tools and call it with call_exposed_tool, with no agent, model or budget involved. allowedSecrets (secret names: your own, or org-wide) and allowedHosts are what the tool may use, as on attach_tool; a brokered secret can only be sent with fetch, never read. Calling again changes them; when you had not granted the exposure before (the tool changed owner), a field you don't pass is reset to empty, so state each one. enabled: false stops every call and keeps the settings. A call runs the tool's current code, so an update_tool reaches callers on their next call. Exposing does not make a tool read-only: anyone with use can make it do whatever its code does with these secrets and hosts.",
+      "Exposes a tool you own to people's own MCP clients (Claude Code, claude.ai, Claude Desktop): everyone with use on the tool (grant_access) can then list it with list_exposed_tools and call it with call_exposed_tool, with no agent, model or budget involved. allowedSecrets (secret names: your own, or org-wide) and allowedHosts are what the tool may use, as on attach_tool; a brokered secret can only be sent with fetch, never read. Calling again changes them; when you had not granted the exposure before (the tool changed owner), a field you don't pass is reset to empty, so state each one. enabled: false stops every call and keeps the settings. A call runs the tool's current code, so an update_tool reaches callers on their next call. acceptRequirements: true grants what the tool declares in `requires` (its secrets and hosts; declared datastore prefixes are not granted, since an exposed tool has no datastore), as on attach_tool: refused (409, naming each) while a declared secret is neither your own nor org-wide, and the result's `granted` lists what was granted. The grant follows the declaration: only what the tool still declares and you accepted is honoured, so widening `requires` needs another expose_tool with acceptRequirements. Exposing does not make a tool read-only: anyone with use can make it do whatever its code does with these secrets and hosts.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -80,11 +92,21 @@ export function registerExposedToolTools(mcp: WardbyMcpServer): void {
         allowedSecrets: { type: "array", items: { type: "string" } },
         allowedHosts: { type: "array", items: { type: "string" } },
         enabled: { type: "boolean" },
+        acceptRequirements: {
+          type: "boolean",
+          description: "Grant the secrets and hosts the tool declares in `requires`.",
+        },
       },
       required: ["toolId"],
     },
     handler: async (
-      args: { toolId: string; allowedSecrets?: string[]; allowedHosts?: string[]; enabled?: boolean },
+      args: {
+        toolId: string;
+        allowedSecrets?: string[];
+        allowedHosts?: string[];
+        enabled?: boolean;
+        acceptRequirements?: boolean;
+      },
       ctx,
     ) => {
       const patch = ExposeCapabilities.safeParse({
@@ -97,25 +119,51 @@ export function registerExposedToolTools(mcp: WardbyMcpServer): void {
       if (args.enabled !== undefined && typeof args.enabled !== "boolean") {
         throw new McpError(400, "Invalid expose_tool arguments: enabled must be true or false.");
       }
+      if (args.acceptRequirements !== undefined && typeof args.acceptRequirements !== "boolean") {
+        throw new McpError(400, "Invalid expose_tool arguments: acceptRequirements must be true or false.");
+      }
+      const accept = args.acceptRequirements === true;
+      let granted: { secrets: string[]; hosts: string[] } | undefined;
+      let notGranted: string[] = [];
       const exposure = await ctx.db.$transaction(
         async (tx) => {
           const tool = await requireToolOwner(ctx, args.toolId, tx);
           const ownerId = tool.ownerId!;
-          for (const name of patch.data.allowedSecrets ?? []) {
-            const secret = await findSecretForOwner(tx, ownerId, name);
-            const webhook = secret ? await tx.hostProvider.count({ where: { webhookSecretId: secret.id } }) : 0;
-            if (!secret || webhook > 0) {
+          const unknown = await unusableSecrets(tx, ownerId, patch.data.allowedSecrets ?? []);
+          if (unknown.length > 0) {
+            throw new McpError(
+              400,
+              `No secret named "${unknown[0].slice(0, 200)}" that the tool's owner owns or that is shared org-wide.`,
+            );
+          }
+          // The declared set, accepted whole: a missing secret refuses the call and changes nothing.
+          let accepted: { acceptedRequirements: object; requirementsAcceptedById: string } | undefined;
+          if (accept) {
+            if (tool.requires == null)
+              throw new McpError(400, `Tool "${tool.name}" declares no requirements to accept.`);
+            const declared = readRequirements(tool.requires);
+            const missing = await unusableSecrets(tx, ownerId, declared.secrets);
+            if (missing.length > 0) {
               throw new McpError(
-                400,
-                `No secret named "${name.slice(0, 200)}" that the tool's owner owns or that is shared org-wide.`,
+                409,
+                `Missing secret(s): ${missing.join(", ")}; create it or ask a wardby owner to make it org-wide.`,
               );
             }
+            granted = { secrets: declared.secrets, hosts: declared.hosts };
+            notGranted = declared.datastorePrefixes;
+            accepted = {
+              acceptedRequirements: { ...granted, datastorePrefixes: [] },
+              requirementsAcceptedById: ownerId,
+            };
           }
           const existing = await tx.toolExposure.findUnique({ where: { toolId: tool.id } });
           // A grant this owner never made: what is not restated is reset, never silently adopted.
           const keep = existing?.grantedById === ownerId;
           const field = (key: "allowedSecrets" | "allowedHosts") =>
             patch.data[key] !== undefined ? { [key]: patch.data[key] } : keep ? {} : { [key]: [] };
+          // An acceptance another owner made is dropped with the rest of their grant.
+          const requirements =
+            accepted ?? (keep ? {} : { acceptedRequirements: Prisma.DbNull, requirementsAcceptedById: null });
           return tx.toolExposure.upsert({
             where: { toolId: tool.id },
             create: {
@@ -124,11 +172,13 @@ export function registerExposedToolTools(mcp: WardbyMcpServer): void {
               allowedHosts: patch.data.allowedHosts ?? [],
               enabled: args.enabled ?? true,
               grantedById: ownerId,
+              ...accepted,
             },
             update: {
               ...field("allowedSecrets"),
               ...field("allowedHosts"),
               ...(args.enabled !== undefined ? { enabled: args.enabled } : {}),
+              ...requirements,
               grantedById: ownerId,
             },
           });
@@ -140,6 +190,14 @@ export function registerExposedToolTools(mcp: WardbyMcpServer): void {
         enabled: exposure.enabled,
         allowedSecrets: exposure.allowedSecrets,
         allowedHosts: exposure.allowedHosts,
+        ...(granted ? { granted } : {}),
+        ...(notGranted.length > 0
+          ? {
+              warnings: [
+                `The tool also declares datastore prefixes (${notGranted.join(", ")}); an exposed tool has no datastore, so they are not granted.`,
+              ],
+            }
+          : {}),
       });
     },
   });
@@ -166,7 +224,7 @@ export function registerExposedToolTools(mcp: WardbyMcpServer): void {
     name: "list_exposed_tools",
     permission: "agents:read",
     description:
-      "Lists the Wardby tools you can call from this MCP session with call_exposed_tool: each one's toolId, name, description and inputSchema. Tools you own are listed even when paused (enabled: false), with the secrets and hosts you granted them.",
+      "Lists the Wardby tools you can call from this MCP session with call_exposed_tool: each one's toolId, name, description and inputSchema. Tools you own are listed even when paused (enabled: false), with the secrets and hosts you granted them and any requirements you accepted (acceptedRequirements).",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
     handler: async (_args: Record<string, never>, ctx) => {
       const acting = actsForOf(ctx);
@@ -179,6 +237,9 @@ export function registerExposedToolTools(mcp: WardbyMcpServer): void {
           enabled: exposure.enabled,
           allowedSecrets: exposure.allowedSecrets,
           allowedHosts: exposure.allowedHosts,
+          ...(exposure.requirementsAcceptedById === row.ownerId && exposure.acceptedRequirements
+            ? { acceptedRequirements: readRequirements(exposure.acceptedRequirements) }
+            : {}),
         };
       });
       return textResult({ tools });

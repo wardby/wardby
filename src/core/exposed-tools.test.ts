@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   acquireExposedCallSlot,
   consentedExposureGrants,
+  effectiveExposureGrants,
   EXPOSED_TOOL_MAX_CONCURRENT_PER_CALLER,
 } from "./exposed-tools.js";
 
@@ -37,5 +38,31 @@ describe("consentedExposureGrants", () => {
     });
     expect(consentedExposureGrants({ ownerId: "someone-else" }, exposure).allowedSecrets).toEqual([]);
     expect(consentedExposureGrants({ ownerId: null }, exposure).allowedHosts).toEqual([]);
+  });
+});
+
+describe("effectiveExposureGrants", () => {
+  const base = { grantedById: "owner", allowedSecrets: ["A"], allowedHosts: [] as string[] };
+  const accepted = {
+    acceptedRequirements: { secrets: ["B"], hosts: ["x.example.com"], datastorePrefixes: [] },
+    requirementsAcceptedById: "owner",
+  };
+  const requires = { secrets: ["B"], hosts: ["x.example.com"], datastorePrefixes: ["kb/"] };
+
+  it("adds what the current owner accepted and the tool still declares, never datastore prefixes", () => {
+    expect(effectiveExposureGrants({ ownerId: "owner", requires }, { ...base, ...accepted })).toEqual({
+      allowedSecrets: ["A", "B"],
+      allowedHosts: ["x.example.com"],
+      allowedDatastorePrefixes: [],
+      allowedSharedDatastorePrefixes: {},
+    });
+  });
+  it("ignores an acceptance by someone other than the current owner, or of what is no longer declared", () => {
+    expect(
+      effectiveExposureGrants({ ownerId: "new-owner", requires }, { ...base, ...accepted }).allowedSecrets,
+    ).toEqual([]);
+    expect(
+      effectiveExposureGrants({ ownerId: "owner", requires: { secrets: [] } }, { ...base, ...accepted }).allowedSecrets,
+    ).toEqual(["A"]);
   });
 });

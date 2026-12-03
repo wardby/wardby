@@ -505,8 +505,10 @@ names (their own or org-wide) and hosts once, on the exposure. People with `use`
 call it with `call_exposed_tool`, and it runs in the Wardby server's sandbox. A brokered secret
 works as in a run: the tool names it in `fetch`, and the value never reaches the tool, the caller
 or their assistant. Before the result goes back, Wardby removes every value of the granted secrets
-(readable and brokered) from it. The grants stop working if the tool changes owner, until the new
-owner exposes it again. See [Call Wardby tools from your own MCP client](../help/tools-over-mcp.md).
+(readable and brokered) from it. Instead of listing secrets and hosts by hand, the owner can pass
+`acceptRequirements: true` to grant what the tool declares in `requires` (secrets and hosts; an exposed tool has no
+datastore), with the same rules as on `attach_tool`. The grants stop working if
+the tool changes owner, until the new owner exposes it again. See [Call Wardby tools from your own MCP client](../help/tools-over-mcp.md).
 
 ## What the host enforces
 

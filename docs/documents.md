@@ -64,7 +64,7 @@ directory.
 | `reopen_document`                                            | `documents:write` | Reopen an approved or rejected document for review as a new version, a copy of the current one (`write`)                                                                                      |
 | `archive_document`                                           | `documents:write` | Archive or unarchive a document you own                                                                                                                                                       |
 | `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                                                                                                   |
-| `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run, or starts one (`router`) with your request                                                                                        |
+| `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run and the exposed tools you can call (`tools`), or starts a router (`router`) with your request                                      |
 | `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                                                                                                   |
 | `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `q`); see Work index                                                                                                         |
 | `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                                                                                             |
@@ -1119,14 +1119,14 @@ next piece of work, each with its own task, using its `delegate_to_*` tools
 start nothing. The short guide is the help article
 [Route work from reviews](../help/route-work-from-reviews.md).
 
-| Setting or tool                             | Who                           | Meaning                                                                                                                                     |
-| ------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `router` on `create_agent` / `update_agent` | Agent owner                   | The agent routes work. Native agents only; needs a `description` and `documentTools`. Refused with `review_router_invalid`.                 |
-| `description`                               | Anyone who can edit the agent | What work the router takes; `request_work` ranks routers by it.                                                                             |
-| `reviewRouter`                              | Agent owner                   | On a writer or planner: the router that gets reviews of its documents when no router started the work. A router the owner can run.          |
-| `maxStartsPerDecision` (1 to 100)           | Agent owner                   | The most agents one person decision may start (default 20).                                                                                 |
-| `link_document` `routerAgentId`             | Document owner                | Change or clear (`null`) the router of a document not in a set; a router the caller can run.                                                |
-| `request_work`                              | Anyone with `runs:trigger`    | Without `router`, ranks up to 5 routers you can run by their descriptions and starts nothing; with `router`, starts it with your `request`. |
+| Setting or tool                             | Who                           | Meaning                                                                                                                                                                                         |
+| ------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `router` on `create_agent` / `update_agent` | Agent owner                   | The agent routes work. Native agents only; needs a `description` and `documentTools`. Refused with `review_router_invalid`.                                                                     |
+| `description`                               | Anyone who can edit the agent | What work the router takes; `request_work` ranks routers by it.                                                                                                                                 |
+| `reviewRouter`                              | Agent owner                   | On a writer or planner: the router that gets reviews of its documents when no router started the work. A router the owner can run.                                                              |
+| `maxStartsPerDecision` (1 to 100)           | Agent owner                   | The most agents one person decision may start (default 20).                                                                                                                                     |
+| `link_document` `routerAgentId`             | Document owner                | Change or clear (`null`) the router of a document not in a set; a router the caller can run.                                                                                                    |
+| `request_work`                              | Anyone with `runs:trigger`    | Without `router`, ranks up to 5 routers you can run by their descriptions, plus up to 5 exposed tools you can call (`tools`), and starts nothing; with `router`, starts it with your `request`. |
 
 **Which router.** The router whose work produced the document, found up the run
 tree when the document is created (router, then lead, then writer, at any
@@ -1233,6 +1233,9 @@ agents it starts, and it can start only its attached agents that its owner can
 run.
 
 **Asking for work.** `request_work` lets a person describe work in plain words.
+Without `router` it also lists the exposed tools the person can call that fit
+the request (`tools`), so a quick question can go to `call_exposed_tool` instead
+of a router run (see [tools over MCP](../help/tools-over-mcp.md)).
 With `router` the router starts with the request as its task; `router: true`
 means people who can run it may send requests. Assistants are told to start the
 router when one clearly fits and to ask when several do. Documents the work

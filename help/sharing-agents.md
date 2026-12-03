@@ -51,7 +51,11 @@ owns). Levels, lowest first:
   its code.
 - `use`: also attach it to your own agents (`attach_tool`) and use it in run
   hooks. The tool's code then runs in your agent with the capabilities you grant
-  it, so read the owner's description and trust them first.
+  it, so read the owner's description and trust them first. If the owner has
+  exposed the tool (`expose_tool`), `use` also lets you call it from your own
+  MCP client with `call_exposed_tool`, with the secrets and hosts the owner
+  granted it. As the owner, grant `use` only to people you're happy to have run
+  the tool that way.
 - `write`: adds nothing beyond `use`. Only the owner updates or deletes a tool,
   or grants access to it, and not while it is attached to someone else's agent.
 

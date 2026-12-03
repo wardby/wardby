@@ -8,6 +8,7 @@ tags:
     tools over mcp,
     exposed tools,
     expose_tool,
+    acceptRequirements,
     unexpose_tool,
     list_exposed_tools,
     call_exposed_tool,
@@ -48,8 +49,16 @@ an internal host, where starting an agent run for every question would be slow a
   [brokered secret](brokered-secrets.md) can only be sent with `fetch`, never read.
 - `allowedHosts` works as on `attach_tool`: `fetch` reaches only these hosts.
 - An exposed tool has no datastore.
+- `acceptRequirements: true` grants what the tool declares in `requires` (see the `tool-requirements`
+  article), so you don't list its secrets and hosts by hand. It works as on `attach_tool`: each
+  declared secret must be your own or org-wide, or the call is refused with 409 naming each one and
+  nothing changes. The result's `granted` lists what was granted. Declared datastore prefixes aren't
+  granted, because an exposed tool has no datastore; the result warns when there are any. The grant
+  follows the declaration: narrowing `requires` takes effect at once, and widening it grants nothing
+  new until you call `expose_tool` with `acceptRequirements` again.
 - Calling `expose_tool` again changes the settings. If the tool has changed owner since it was
-  exposed, every field you don't pass is reset to empty, so state each one you want.
+  exposed, every field you don't pass is reset to empty, and the earlier owner's accepted
+  requirements are dropped, so state each one you want.
 - `enabled: false` pauses it: every call is refused and the settings are kept. `unexpose_tool`
   removes the exposure.
 
