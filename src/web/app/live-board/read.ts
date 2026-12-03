@@ -271,16 +271,29 @@ function visit(editor: Editor, editing: ReadOptions["editing"], put: (key: strin
   );
 }
 
-/** The snapshot `readBoard` compares against next time. */
 /**
- * Whether two forms of a text box's HTML differ only in how spaces are written: the browser writes a typed space as
- * "&nbsp;" (or U+00A0) where GrapesJS's model of the same box writes " ".
+ * Whether two forms of a text box's HTML differ only in how the browser and GrapesJS write the same thing: a typed
+ * space ("&nbsp;" or U+00A0 in the box, " " in GrapesJS's model) and a void tag ("<br>" in the box, "<br/>" in the
+ * model; the server's merge unifies void tags the same way).
  */
 export function sameSpaces(a: string, b: string): boolean {
-  const plain = (x: string) => x.replace(/&nbsp;|\u00a0/g, " ");
+  const plain = (x: string) => x.replace(/&nbsp;|\u00a0/g, " ").replace(/\s*\/>/g, ">");
   return a === b || plain(a) === plain(b);
 }
 
+/**
+ * What a text box that is not being typed in sends to the live copy (null: nothing): this page's own change since it
+ * last saw the box (`base`), merged into the box as it is now (`live`). This page's copy may be a moment old
+ * (someone's newest words not shown here yet), and writing it whole would remove them. A box that differs from `base`
+ * only in how the browser and GrapesJS write a space or a void tag (sameSpaces) has no change of this page's: merged,
+ * that difference would win at its spot over another person's newer words there and take them out of the live copy.
+ */
+export function boxChange(base: string | undefined, live: string | undefined, page: string): string | null {
+  if (base !== undefined && sameSpaces(base, page)) return null;
+  return base !== undefined && live !== undefined && live !== base ? merge3(base, live, page) : page;
+}
+
+/** The snapshot `readBoard` compares against next time. */
 export function snapshotBoard(editor: Editor, editing?: ReadOptions["editing"]): Snapshot {
   const out: Snapshot = new Map();
   visit(editor, editing, (k, v) => out.set(k, enc(v)));
@@ -348,23 +361,11 @@ export function readBoard(editor: Editor, maps: BoardMaps, opts: ReadOptions = {
       // any other box's text replaces only the run that changed.
       const key = `n|${id}|${F.html}`;
       if (opts.editing?.id !== id && mine(key)) {
-        // Only this page's own change since it last saw the box goes in, merged into the box as it is now: this
-        // page's copy may be a moment old (someone's newest words not shown here yet), and writing it whole would
-        // remove them. (The browser and GrapesJS also write a typed space differently, &nbsp; or " ", which makes
-        // a page see a change it did not make: merged, that costs nothing.)
-        const page = c.getInnerHTML();
+        // Only this page's own change since it last saw the box goes in (boxChange).
         const seen = since?.get(key);
         const base = seen === undefined ? undefined : (JSON.parse(seen) as unknown);
-        const live = htmlOf(n);
-        // Different only in how a space is written (the box as typed has "&nbsp;" where GrapesJS's model has " "):
-        // no change of this page's. Merged, that difference would win at its spot over another person's newer words
-        // there, and take them out of the live copy.
-        if (typeof base === "string" && sameSpaces(base, page)) {
-          set(n, F.names, `n|${id}|${F.names}`, JSON.stringify(namesInside(c)));
-          return;
-        }
-        const value = typeof base === "string" && live !== undefined && live !== base ? merge3(base, live, page) : page;
-        if (setHtml(n, value)) changes++;
+        const value = boxChange(typeof base === "string" ? base : undefined, htmlOf(n), c.getInnerHTML());
+        if (value !== null && setHtml(n, value)) changes++;
       }
       set(n, F.names, `n|${id}|${F.names}`, JSON.stringify(namesInside(c)));
       return;

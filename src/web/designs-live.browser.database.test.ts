@@ -204,10 +204,6 @@ const STALL_PASS = `addEventListener("DOMContentLoaded", () => {
   watch.observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-busy"] });
 });`;
 
-/**
- * In-page: every animation frame, the board the list marks, whether a preview covers the canvas, and the canvas's
- * heading (window.__boardFrames), from `window.__sampleBoards = true` on.
- */
 /** One sampled frame (BOARD_FRAMES). */
 interface BoardFrame {
   marked: string | null;
@@ -228,6 +224,11 @@ function expectHomeOnly(frames: BoardFrame[], homeHeading: string | null): void 
   expect(frames.filter((f) => f.cover && (Math.abs(f.cover[0]) > 1 || Math.abs(f.cover[1]) > 1))).toEqual([]);
 }
 
+/**
+ * In-page: every animation frame, from `window.__sampleBoards = true` on (window.__boardFrames): the board the list
+ * marks, whether the list is busy (a fidelity pass), whether a preview covers the canvas, the canvas's heading, and
+ * where the cover is drawn against the canvas frame.
+ */
 const BOARD_FRAMES = `window.__boardFrames = [];
 const sample = () => {
   if (window.__sampleBoards) {
