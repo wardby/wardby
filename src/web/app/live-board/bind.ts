@@ -30,6 +30,7 @@ import {
   classesOf,
   isTextBox,
   readBoard,
+  sameBoxContent,
   RULE_KEY,
   rulesInOrder,
   snapshotBoard,
@@ -125,7 +126,8 @@ export function bindBoard(
     if (applying || destroyed) return;
     if (closing) {
       const c = index.get(closing.id) ?? (reindex(), index.get(closing.id));
-      if (!c || c.getInnerHTML() === closing.el.innerHTML || Date.now() > closing.until) closing = null;
+      // Caught up: the model has the box's content (written its own way: sameBoxContent).
+      if (!c || sameBoxContent(c.getInnerHTML(), closing.el.innerHTML) || Date.now() > closing.until) closing = null;
     }
     const held = editing ?? closing;
     stats.out += readBoard(editor, maps, { since, editing: held, origin: LOCAL, created, structureOrigin: STRUCTURE });

@@ -35,6 +35,13 @@ export interface DesignSession {
   peers(): Peer[];
   /** Called when someone else's presence or the board list changes. */
   onChange(cb: () => void): void;
+  /**
+   * Whether the board in the canvas is kept live (its connector is attached, so an edit made now goes out). Until
+   * then a page that may edit has the board locked (it waits to be told to build or read it).
+   */
+  ready(): boolean;
+  /** Called each time a board's connector is attached (the board in the canvas then takes edits). */
+  onReady(cb: () => void): void;
   /** The element a peer has selected, in this page's canvas (for drawing their outline). */
   elementOf(id: string): Component | undefined;
   /** The live id of a canvas element (a comment pin remembers it). */
@@ -70,6 +77,7 @@ export function startDesignSession(o: {
   let waiting: (() => void) | null = null;
   const listeners: (() => void)[] = [];
   const notify = () => listeners.forEach((cb) => cb());
+  const readyListeners: (() => void)[] = [];
 
   /**
    * Whether this page locked the canvas while a board had no live copy yet: what is typed before the connector is
@@ -98,6 +106,7 @@ export function startDesignSession(o: {
       baseCss: parts?.baseCss,
       parts: parts ? { lang: parts.lang, title: parts.title, bodyAttrs: parts.bodyAttrs } : undefined,
     });
+    for (const cb of readyListeners) cb();
   };
 
   /** Reads board `id` once someone has built it (the server told this page to wait). */
@@ -223,6 +232,8 @@ export function startDesignSession(o: {
     },
 
     onChange: (cb) => void listeners.push(cb),
+    ready: () => binding !== null && !lockedForWait,
+    onReady: (cb) => void readyListeners.push(cb),
     elementOf: (id) => binding?.componentById(id),
     idOfElement: (el) => binding?.idOfElement(el) ?? null,
 

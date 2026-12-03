@@ -271,6 +271,91 @@ function visit(editor: Editor, editing: ReadOptions["editing"], put: (key: strin
   );
 }
 
+/** Attributes GrapesJS puts on elements in its canvas for its own use: never part of a board's content. */
+/** GrapesJS's mark on an element of its canvas: an element carrying one is the canvas copy, not the model's form. */
+const CANVAS_MARK = /^data-gjs-[\w-]*$/i;
+/** What GrapesJS adds to a canvas element for its own use (counted on the model's form, where a person sets it). */
+const CANVAS_ATTR = /^(?:draggable|contenteditable|spellcheck)$/i;
+/** GrapesJS's own classes on a canvas element (selected, hovered, …). */
+const CANVAS_CLASS = /^gjs-/;
+
+/**
+ * Whether two forms of a text box's HTML hold the same content, written two ways: the box as the browser has it in
+ * the canvas, and GrapesJS's model of it (or either of them twice). Both are parsed (inert, into a template) and
+ * compared node by node, so how a thing is written never counts:
+ * - entities and characters (`&amp;` / `&`, `&nbsp;` / U+00A0), and a typed space: the browser types U+00A0 where
+ *   GrapesJS's model writes " ", so U+00A0 counts as a space;
+ * - void-tag syntax (`<br>` / `<br/>` / `<br />`), attribute quoting and order;
+ * - GrapesJS's own bookkeeping on an element of its canvas (one carrying a `data-gjs-*` mark): its attributes
+ *   (`data-gjs-*`, `draggable`, `contenteditable`, `spellcheck`), its classes (`gjs-*`), and the id it gives every
+ *   element there (that id counts only when the other form has one too). On an element without the mark (the
+ *   model's form), all of these count: a person styling an element gives it an id, and setting such an attribute is
+ *   an edit.
+ * Everything else counts: tags, other attributes, and every text character, whitespace included. Whitespace is not
+ * collapsed: whether a run of spaces or a newline shows depends on the board's CSS (`white-space`, `<pre>`), which
+ * the HTML alone cannot tell, so a person's added or removed space is always a change.
+ */
+export function sameBoxContent(a: string, b: string): boolean {
+  if (a === b) return true;
+  const parse = (html: string) => {
+    const t = document.createElement("template");
+    t.innerHTML = html;
+    return t.content;
+  };
+  return sameChildren(parse(a), parse(b));
+}
+
+const sameChildren = (x: Node, y: Node): boolean => {
+  const xs = Array.from(x.childNodes);
+  const ys = Array.from(y.childNodes);
+  return xs.length === ys.length && xs.every((n, i) => sameNode(n, ys[i]));
+};
+
+const sameNode = (x: Node, y: Node): boolean => {
+  if (x.nodeType !== y.nodeType) return false;
+  if (x.nodeType === Node.TEXT_NODE)
+    return (x.nodeValue ?? "").replace(/\u00a0/g, " ") === (y.nodeValue ?? "").replace(/\u00a0/g, " ");
+  if (x.nodeType !== Node.ELEMENT_NODE) return x.nodeValue === y.nodeValue;
+  const [ex, ey] = [x as Element, y as Element];
+  if (ex.tagName !== ey.tagName) return false;
+  const canvasCopy = (e: Element) => Array.from(e.attributes).some((a) => CANVAS_MARK.test(a.name));
+  const attrs = (e: Element) => {
+    const canvas = canvasCopy(e);
+    const out = new Map<string, string>();
+    for (const a of Array.from(e.attributes)) {
+      if (CANVAS_MARK.test(a.name) || (canvas && CANVAS_ATTR.test(a.name))) continue;
+      if (a.name === "class") {
+        const cls = a.value.split(/\s+/).filter((c) => c && !(canvas && CANVAS_CLASS.test(c)));
+        if (cls.length) out.set("class", cls.sort().join(" "));
+      } else out.set(a.name, a.value);
+    }
+    return out;
+  };
+  const [ax, ay] = [attrs(ex), attrs(ey)];
+  // GrapesJS writes every element's id into its canvas, its model only the ids an element owns: a canvas copy's id
+  // counts only when the other form has one too.
+  if (canvasCopy(ex) && !ay.has("id")) ax.delete("id");
+  if (canvasCopy(ey) && !ax.has("id")) ay.delete("id");
+  if (ax.size !== ay.size || [...ax].some(([k, v]) => ay.get(k) !== v)) return false;
+  return sameChildren(
+    ex instanceof HTMLTemplateElement ? ex.content : ex,
+    ey instanceof HTMLTemplateElement ? ey.content : ey,
+  );
+};
+
+/**
+ * What a text box that is not being typed in sends to the live copy (null: nothing): this page's own change since it
+ * last saw the box (`base`), merged into the box as it is now (`live`). This page's copy may be a moment old
+ * (someone's newest words not shown here yet), and writing it whole would remove them. A box whose content is the
+ * same as `base`, only written another way (sameBoxContent: the browser's form of the box against GrapesJS's model of
+ * it) has no change of this page's: merged, that difference would win at its spot over another person's newer words
+ * there and take them out of the live copy.
+ */
+export function boxChange(base: string | undefined, live: string | undefined, page: string): string | null {
+  if (base !== undefined && sameBoxContent(base, page)) return null;
+  return base !== undefined && live !== undefined && live !== base ? merge3(base, live, page) : page;
+}
+
 /** The snapshot `readBoard` compares against next time. */
 export function snapshotBoard(editor: Editor, editing?: ReadOptions["editing"]): Snapshot {
   const out: Snapshot = new Map();
@@ -339,16 +424,11 @@ export function readBoard(editor: Editor, maps: BoardMaps, opts: ReadOptions = {
       // any other box's text replaces only the run that changed.
       const key = `n|${id}|${F.html}`;
       if (opts.editing?.id !== id && mine(key)) {
-        // Only this page's own change since it last saw the box goes in, merged into the box as it is now: this
-        // page's copy may be a moment old (someone's newest words not shown here yet), and writing it whole would
-        // remove them. (The browser and GrapesJS also write a typed space differently, &nbsp; or " ", which makes
-        // a page see a change it did not make: merged, that costs nothing.)
-        const page = c.getInnerHTML();
+        // Only this page's own change since it last saw the box goes in (boxChange).
         const seen = since?.get(key);
         const base = seen === undefined ? undefined : (JSON.parse(seen) as unknown);
-        const live = htmlOf(n);
-        const value = typeof base === "string" && live !== undefined && live !== base ? merge3(base, live, page) : page;
-        if (setHtml(n, value)) changes++;
+        const value = boxChange(typeof base === "string" ? base : undefined, htmlOf(n), c.getInnerHTML());
+        if (value !== null && setHtml(n, value)) changes++;
       }
       set(n, F.names, `n|${id}|${F.names}`, JSON.stringify(namesInside(c)));
       return;

@@ -26,7 +26,14 @@ import {
   type FrameBoard,
   type Viewer,
 } from "./api.js";
-import { createBoardsEditor, ManifestUnreadableError, type BoardsEditor, type DeviceId } from "./boards-editor.js";
+import {
+  createBoardsEditor,
+  ManifestUnreadableError,
+  readManifest,
+  type BoardsEditor,
+  type DeviceId,
+} from "./boards-editor.js";
+import type { Manifest } from "./board-file.js";
 import { joinLiveDocument, type LiveJoin } from "./live-join.js";
 import { drawOutlines } from "./live-board/outlines.js";
 import { startDesignSession, type DesignSession } from "./live-board/session.js";
@@ -67,6 +74,8 @@ const SAVE_DELAY_MS = 1500;
 /** After a writer's own save, the new version's fidelity check waits for this long with no edits. */
 const FIDELITY_IDLE_MS = 3000;
 const DEVICE_IDS: DeviceId[] = ["Desktop", "Tablet", "Phone"];
+/** How long a double-click made before the board takes edits is kept for it (designs.ts holdDouble). */
+const HELD_DOUBLE_MS = 2000;
 
 declare global {
   interface Window {
@@ -81,6 +90,31 @@ function fatal(root: HTMLElement, message: string): void {
   clear(root);
   root.append(h("main", { class: "fatal" }, h("h1", {}, "This design can't be shown"), h("p", {}, message)));
 }
+
+/**
+ * The cross-document view transition this page arrived with (moving between a plan's pages), while it runs. Until
+ * it finishes, the browser hit-tests every click on the page's root (the transition's pseudo-elements cover it), so
+ * nothing reaches the canvas: a double-click made then is held like one made before the board takes edits.
+ */
+let arriving: ViewTransition | null = null;
+/** Called when the arrival transition starts and when it ends (the page's syncReady, once it exists). */
+let onArrived: () => void = () => undefined;
+/** The longest an arrival transition counts: a transition whose `finished` never settled cannot block edits. */
+const ARRIVAL_MAX_MS = 5000;
+addEventListener("pagereveal", (e) => {
+  const vt = e.viewTransition;
+  if (!vt) return;
+  arriving = vt;
+  // Only this transition ends itself (a stale one, from before a back/forward restore, never clears a newer one).
+  const ended = () => {
+    if (arriving !== vt) return;
+    arriving = null;
+    onArrived();
+  };
+  void vt.finished.catch(() => undefined).then(ended);
+  setTimeout(ended, ARRIVAL_MAX_MS);
+  onArrived();
+});
 
 async function main(): Promise<void> {
   const root = document.getElementById("app");
@@ -105,20 +139,171 @@ async function main(): Promise<void> {
     return fatal(root, errorMessage(err));
   }
   if (payload.version.format !== "boards-v1") return fatal(root, "This page shows designs only. Reload to try again.");
-  // Live editing, joined before the boards are drawn. Null (no session, no WebSocket): the page saves versions the
-  // usual way. The server's board messages may arrive before the session starts: they wait in `early`.
+  // Live editing: the boards editor is created once the join settles (mount draws the rest of the page first). Null
+  // (no session, no WebSocket): the page saves versions the usual way. The server's board messages may arrive
+  // before the session starts: they wait in `early`.
   const early: Record<string, unknown>[] = [];
   let toSession: ((msg: Record<string, unknown>) => void) | null = null;
-  const join =
+  const joining =
     payload.me.kind !== "anonymous"
-      ? await joinLiveDocument(boot, api, payload.me.name ?? "Someone", {
+      ? joinLiveDocument(boot, api, payload.me.name ?? "Someone", {
           onMessage: (msg) => (toSession ? toSession(msg) : early.push(msg)),
         })
       : null;
-  mount(root, boot, api, payload, payload.version.files, join, (deliver) => {
+  await mount(root, boot, api, payload, payload.version.files, joining, (deliver) => {
     toSession = deliver;
     for (const msg of early.splice(0)) deliver(msg);
   });
+}
+
+/** The board strip and its "+N more" menu (mount builds them). */
+interface MoreBoards {
+  list: HTMLElement;
+  item: HTMLElement;
+  button: HTMLButtonElement;
+  filter: HTMLInputElement;
+  menuList: HTMLElement;
+  menu: HTMLElement;
+}
+
+/**
+ * Two lines of tabs at most: boards that would start a third line are hidden from the strip (the current one
+ * never is) and listed under "+N more", in their order, with a filter. `pick` opens a board from that list (null:
+ * its entries are disabled).
+ */
+function fitBoardTabs(
+  more: MoreBoards,
+  boards: readonly { id: string; name: string }[],
+  pick: ((id: string) => void) | null,
+): void {
+  const tabs = Array.from(more.list.querySelectorAll<HTMLLIElement>(":scope > li[data-board]"));
+  for (const t of tabs) t.hidden = false;
+  more.item.hidden = true;
+  const rows = () =>
+    new Set(
+      Array.from(more.list.children)
+        .filter((c): c is HTMLElement => c instanceof HTMLElement && !c.hidden)
+        .map((c) => c.offsetTop),
+    ).size;
+  const hiddenTabs: HTMLLIElement[] = [];
+  if (rows() > 2) {
+    more.item.hidden = false;
+    for (let k = tabs.length - 1; k >= 0 && rows() > 2; k--) {
+      if (tabs[k].classList.contains("on")) continue;
+      tabs[k].hidden = true;
+      hiddenTabs.unshift(tabs[k]);
+    }
+  }
+  more.button.textContent = `+${hiddenTabs.length} more ▾`;
+  const list = boards.filter((b) => hiddenTabs.some((t) => t.dataset.board === b.id));
+  const renderMore = () => {
+    clear(more.menuList);
+    const q = more.filter.value.trim().toLowerCase();
+    for (const b of list.filter((x) => !q || x.name.toLowerCase().includes(q))) {
+      more.menuList.append(
+        h(
+          "li",
+          {},
+          h(
+            "button",
+            {
+              type: "button",
+              role: "menuitem",
+              disabled: !pick,
+              onClick: () => {
+                more.menu.hidden = true;
+                pick?.(b.id);
+              },
+            },
+            b.name,
+          ),
+        ),
+      );
+    }
+  };
+  more.filter.oninput = renderMore;
+  renderMore();
+}
+
+/**
+ * While the live join is in flight: the first board as stored, read-only, over the canvas (appended to `host`),
+ * and the board tabs fitted as the editor fits them (the first one current). Nothing in it can be used: it is inert.
+ * The board's frame is same-origin (so this page can write into it), so its isolation rests on running no script:
+ * its sandbox has no allow-scripts (nor forms, popups or top navigation), stored boards are sanitised, and it
+ * inherits the page CSP, which is what stops the frame navigating itself (default-src 'none') or loading anything
+ * from elsewhere. The board is written into the frame's own empty document at once (not through srcdoc, which loads
+ * later), so the first paint already shows it: in standards mode, as the canvas is, parsed inert by DOMParser, with
+ * scripts, frames, plugins and on* attributes removed first. This relies on the engine keeping the frame's initial
+ * about:blank document (Chromium does; an engine that replaced it would show an empty preview, then the canvas).
+ * Names are set as text. Null when there is nothing to show (no board, or a manifest that can't be read: the editor
+ * then says so).
+ */
+function boardPreview(
+  files: Record<string, string>,
+  more: MoreBoards,
+  addBoardItem: HTMLElement,
+  host: HTMLElement,
+): { el: HTMLElement; board: string } | null {
+  let manifest: Manifest;
+  try {
+    manifest = readManifest(files["manifest.json"]);
+  } catch {
+    return null;
+  }
+  const first = manifest.boards[0];
+  const text = first ? files[first.file] : undefined;
+  if (!first || typeof text !== "string") return null;
+  clear(more.list);
+  for (const b of manifest.boards) {
+    const tab = h(
+      "li",
+      { class: b.id === first.id ? "on" : "", data: { board: b.id } },
+      h("button", { type: "button", class: "pick", tabIndex: -1 }, h("span", { class: "name" }, b.name)),
+    );
+    tab.inert = true;
+    more.list.append(tab);
+  }
+  more.list.append(more.item, addBoardItem);
+  fitBoardTabs(more, manifest.boards, null);
+  const el = previewOver(host, first.name, new DOMParser().parseFromString(text, "text/html").documentElement);
+  return { el, board: first.id };
+}
+
+/**
+ * A still copy of a board over the canvas (appended to `host`): an inert frame, same-origin only so this page can
+ * write into it, with no allow-scripts. `board` is a document element not in any page: one parsed inert by DOMParser
+ * (a stored board), or a fresh clone of the canvas's own (a later fidelity pass's cover; its images may start loading
+ * as it is cloned, the same requests the canvas made). Its scripts, frames, plugins and on* attributes are removed in
+ * the same task as it was made, before anything could run or fire, and it is copied in after a doctype, so it lays
+ * out in standards mode as in the canvas.
+ */
+function previewOver(host: HTMLElement, name: string, board: Element): HTMLElement {
+  const frame = h("iframe", { class: "preview-frame", title: `${name} (preview)` });
+  // Same origin only so this page can write the board in; no allow-scripts, so nothing in it can run.
+  frame.setAttribute("sandbox", "allow-same-origin");
+  frame.setAttribute("tabindex", "-1");
+  const el = h("div", { class: "canvas-preview", aria: { busy: "true" } }, frame);
+  el.inert = true;
+  host.append(el);
+  const doc = frame.contentDocument;
+  if (doc) {
+    for (const x of Array.from(board.querySelectorAll("script, iframe, frame, object, embed, base, meta, link")))
+      x.remove();
+    for (const x of [board, ...Array.from(board.querySelectorAll("*"))])
+      for (const a of Array.from(x.attributes)) if (/^on/i.test(a.name)) x.removeAttribute(a.name);
+    // A doctype first, so the board lays out in standards mode as in the canvas (the initial document is in quirks).
+    doc.open();
+    doc.write("<!doctype html>");
+    doc.close();
+    doc.replaceChild(doc.importNode(board, true), doc.documentElement);
+  }
+  return el;
+}
+
+/** Resolves once `win` has painted the frame after this one (at once without a window). */
+function painted(win: Window | null): Promise<void> {
+  if (!win) return Promise.resolve();
+  return new Promise((resolve) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
 }
 
 /** A small modal in the page's own style (never confirm() or prompt()). Resolves null on cancel. */
@@ -163,15 +348,20 @@ function askDialog(opts: {
   });
 }
 
-function mount(
+/**
+ * Draws the page at once: the top bar, plan rail, board tabs and side panel and, while the live join is in flight
+ * (`joining`), the first board read-only where the canvas goes. The boards editor (live, or saving versions when
+ * the join resolves null) is created when the join settles, as before; with no join it is created at once.
+ */
+async function mount(
   root: HTMLElement,
   boot: Bootstrap,
   api: Api,
   payload: DocumentPayload,
   files: Record<string, string>,
-  join: LiveJoin | null = null,
+  joining: Promise<LiveJoin | null> | null,
   onSessionMessages: (deliver: (msg: Record<string, unknown>) => void) => void = () => undefined,
-): void {
+): Promise<void> {
   let viewer: Viewer = payload.me;
   let baseNumber = payload.version.number;
   let warnings: VersionWarning[] = payload.version.warnings ?? [];
@@ -269,6 +459,14 @@ function mount(
     moreBoardsList,
   );
   const moreBoardsItem = h("li", { class: "more-boards", hidden: true }, moreBoardsBtn, moreBoardsMenu);
+  const moreBoards: MoreBoards = {
+    list: boardsList,
+    item: moreBoardsItem,
+    button: moreBoardsBtn,
+    filter: moreBoardsFilter,
+    menuList: moreBoardsList,
+    menu: moreBoardsMenu,
+  };
   const addBoardItem = h("li", { class: "add-board-item", hidden: !canEdit }, addBoardBtn);
   const layersPanel = h("div", { class: "gjs-host layers" });
   const stylesPanel = h("div", { class: "gjs-host styles" });
@@ -313,10 +511,12 @@ function mount(
     }
     setPlanBarTab(planBar, which);
   };
+  /** Loads the History tab's list: once the editor is there (a tab picked before then loads it then). */
+  let openHistory: () => void = () => undefined;
   for (const k of TABS) {
     tabs[k].addEventListener("click", () => {
       showTab(k);
-      if (k === "history") void designHistory.open();
+      if (k === "history") openHistory();
     });
   }
   // Arriving from another document of the plan: open the tab that was open there; Style and Settings
@@ -436,7 +636,66 @@ function mount(
     ),
   );
 
-  // ---- editor ----
+  // ---- who is viewing ----
+  const renderViewer = () => {
+    share.setAllowed(canShare());
+    clear(who);
+    clear(account);
+    if (viewer.kind === "member") who.append(`Signed in as ${viewer.name ?? "member"}`);
+    else if (viewer.kind === "guest") who.append(`${viewer.name ?? "Guest"} (guest)`);
+    if (viewer.kind === "anonymous") {
+      account.append(h("a", { class: "button", attrs: { href: boot.loginUrl } }, "Sign in"));
+    } else {
+      account.append(
+        h(
+          "button",
+          {
+            type: "button",
+            onClick: () => {
+              api
+                .logout()
+                .catch(() => undefined)
+                .finally(() => location.reload());
+            },
+          },
+          "Sign out",
+        ),
+      );
+    }
+    // Share-link visitors who are not signed in as members.
+    clear(banner);
+    banner.hidden = !boot.shareToken || viewer.kind === "member";
+    if (!banner.hidden) {
+      const canGuest = viewer.kind === "anonymous" && atLeast(viewer.access, "comment");
+      append(
+        banner,
+        h("a", { attrs: { href: boot.loginUrl } }, "Sign in to comment as yourself"),
+        canGuest ? " · or continue as guest" : viewer.kind === "anonymous" ? " · this link is view-only" : "",
+      );
+    }
+  };
+
+  renderViewer();
+
+  // ---- editor: once the live join settles; until then, the first board read-only where the canvas goes ----
+  /** What acts on the boards editor: disabled until it is there. */
+  const needEditor = [...deviceButtons, undoBtn, redoBtn, overviewBtn, playBtn, exportBtn, commentBtn, addBoardBtn];
+  let preview: HTMLElement | null = null;
+  /** The board the preview shows, while it shows. */
+  let previewBoard: string | null = null;
+  if (joining) {
+    for (const b of needEditor) b.disabled = true;
+    const shown = boardPreview(files, moreBoards, addBoardItem, canvasWrap);
+    preview = shown?.el ?? null;
+    previewBoard = shown?.board ?? null;
+    // Nothing reaches the canvas, its pins or outlines under the preview (an inert overlay lets pointer events
+    // through) (#692).
+    for (const layer of [canvasEl, pinsLayer, peopleLayer]) layer.inert = preview !== null;
+    // A writer's board shows but takes no edits yet: the pointer says so (syncReady keeps it from here on).
+    canvasWrap.classList.toggle("busy", canEdit && preview !== null);
+  }
+  const join = joining ? await joining : null;
+  for (const b of needEditor) b.disabled = false;
   let boards: BoardsEditor;
   try {
     boards = createBoardsEditor({
@@ -553,7 +812,8 @@ function mount(
     const list = boards.manifest().boards;
     if (openMenu !== null && !list.some((b) => b.id === openMenu)) openMenu = null;
     list.forEach((b, i) => {
-      const on = b.id === boards.currentBoard();
+      // While the preview shows, the list marks its board (the canvas under it may be on another).
+      const on = b.id === (previewBoard ?? boards.currentBoard());
       const pick = h(
         "button",
         { type: "button", class: "pick", disabled: measuring, aria: { current: String(on) } },
@@ -627,62 +887,20 @@ function mount(
       boardsList.append(li);
     });
     boardsList.append(moreBoardsItem, addBoardItem);
-    fitBoardTabs();
+    fitTabs();
     surface?.refreshCounts();
   };
-  /**
-   * Two lines of tabs at most: boards that would start a third line are hidden from the strip (the current one
-   * never is) and listed under "+N more", in their order, with a filter.
-   */
-  const fitBoardTabs = () => {
-    const tabs = Array.from(boardsList.querySelectorAll<HTMLLIElement>(":scope > li[data-board]"));
-    for (const t of tabs) t.hidden = false;
-    moreBoardsItem.hidden = true;
-    const rows = () =>
-      new Set(
-        Array.from(boardsList.children)
-          .filter((c): c is HTMLElement => c instanceof HTMLElement && !c.hidden)
-          .map((c) => c.offsetTop),
-      ).size;
-    const hiddenTabs: HTMLLIElement[] = [];
-    if (rows() > 2) {
-      moreBoardsItem.hidden = false;
-      for (let k = tabs.length - 1; k >= 0 && rows() > 2; k--) {
-        if (tabs[k].classList.contains("on")) continue;
-        tabs[k].hidden = true;
-        hiddenTabs.unshift(tabs[k]);
-      }
-    }
-    moreBoardsBtn.textContent = `+${hiddenTabs.length} more ▾`;
-    const list = boards.manifest().boards.filter((b) => hiddenTabs.some((t) => t.dataset.board === b.id));
-    const renderMore = () => {
-      clear(moreBoardsList);
-      const q = moreBoardsFilter.value.trim().toLowerCase();
-      for (const b of list.filter((x) => !q || x.name.toLowerCase().includes(q))) {
-        moreBoardsList.append(
-          h(
-            "li",
-            {},
-            h(
-              "button",
-              {
-                type: "button",
-                role: "menuitem",
-                disabled: measuring,
-                onClick: () => {
-                  moreBoardsMenu.hidden = true;
-                  if (!measuring) boards.selectBoard(b.id);
-                },
-              },
-              b.name,
-            ),
-          ),
-        );
-      }
-    };
-    moreBoardsFilter.oninput = renderMore;
-    renderMore();
-  };
+  /** The strip's two-line fitting (fitBoardTabs); the "+N more" menu opens boards once no fidelity pass runs. */
+  const fitTabs = () =>
+    fitBoardTabs(
+      moreBoards,
+      boards.manifest().boards,
+      measuring
+        ? null
+        : (id) => {
+            if (!measuring) boards.selectBoard(id);
+          },
+    );
   moreBoardsBtn.addEventListener("click", () => {
     moreBoardsMenu.hidden = !moreBoardsMenu.hidden;
     if (!moreBoardsMenu.hidden) {
@@ -691,7 +909,7 @@ function mount(
       moreBoardsFilter.focus();
     }
   });
-  window.addEventListener("resize", () => fitBoardTabs());
+  window.addEventListener("resize", () => fitTabs());
   document.addEventListener("mousedown", (e) => {
     if (!(e.target as Element).closest?.(".boards li")) closeMenus();
     if (!(e.target as Element).closest?.(".more-boards")) moreBoardsMenu.hidden = true;
@@ -703,45 +921,6 @@ function mount(
       if (name) afterMeasuring(() => boards.addBoard(name));
     });
   });
-
-  // ---- who is viewing ----
-  const renderViewer = () => {
-    share.setAllowed(canShare());
-    clear(who);
-    clear(account);
-    if (viewer.kind === "member") who.append(`Signed in as ${viewer.name ?? "member"}`);
-    else if (viewer.kind === "guest") who.append(`${viewer.name ?? "Guest"} (guest)`);
-    if (viewer.kind === "anonymous") {
-      account.append(h("a", { class: "button", attrs: { href: boot.loginUrl } }, "Sign in"));
-    } else {
-      account.append(
-        h(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              api
-                .logout()
-                .catch(() => undefined)
-                .finally(() => location.reload());
-            },
-          },
-          "Sign out",
-        ),
-      );
-    }
-    // Share-link visitors who are not signed in as members.
-    clear(banner);
-    banner.hidden = !boot.shareToken || viewer.kind === "member";
-    if (!banner.hidden) {
-      const canGuest = viewer.kind === "anonymous" && atLeast(viewer.access, "comment");
-      append(
-        banner,
-        h("a", { attrs: { href: boot.loginUrl } }, "Sign in to comment as yourself"),
-        canGuest ? " · or continue as guest" : viewer.kind === "anonymous" ? " · this link is view-only" : "",
-      );
-    }
-  };
 
   // ---- comments ----
   let startLive: () => void = () => undefined;
@@ -792,7 +971,9 @@ function mount(
       comments.suspend(viewing);
       // Nothing stays selected, and the Style and Settings panes cannot edit it (Comments and History stay live).
       if (viewing) boards.editor.select();
-      canvasEl.inert = viewing;
+      // An older version over the board: a held double-click is dropped.
+      if (viewing) holdDouble(null);
+      syncCanvasInput();
       leftSide.inert = viewing;
       panes.style.inert = viewing;
       panes.settings.inert = viewing;
@@ -802,8 +983,160 @@ function mount(
     },
     onRestored: () => void refresh(),
   });
-  // Arriving on History from another document of the plan (?tab=history): load it, as a click on the tab does.
-  if (askedTab === "history") void designHistory.open();
+  /**
+   * The canvas, its comment pins and others' outlines take input only when the canvas shows the board the list marks:
+   * not under the preview, during a fidelity pass, or under an older version (#692).
+   */
+  const syncCanvasInput = () => {
+    const off = preview !== null || measuring || designHistory.isViewing;
+    for (const layer of [canvasEl, pinsLayer, peopleLayer]) layer.inert = off;
+    syncReady();
+  };
+
+  // ---- a double-click before the board takes edits: held, then replayed on the same element ----
+  /**
+   * Whether a double-click in the canvas starts editing now: the board is unlocked (boards.editable: a live board
+   * is locked until this page is told to build or read it), the canvas takes input (no preview, fidelity pass or
+   * older version), and live, the board's connector is attached (session.ready).
+   */
+  const takesEdits = () =>
+    canEdit && !lockedNow && !arriving && boards.editable && !canvasEl.inert && (!session || session.ready());
+  /** A writer's canvas that will take edits but does not yet: the pointer shows it is busy. */
+  const waitingForEdits = () => canEdit && !lockedNow && !designHistory.isViewing && !takesEdits();
+  /** The latest double-click made while waiting: its board, and the element as a path of child indexes. */
+  type HeldDouble = { board: string; path: number[]; tag: string; text: string };
+  let pendingDouble: HeldDouble | null = null;
+  let heldExpiry: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Holds a double-click (or drops the one held, with null). It stands for "make this double-click work", so it
+   * expires after HELD_DOUBLE_MS. `data-held-double` on the page root says one is held (for page tests).
+   */
+  const holdDouble = (next: HeldDouble | null) => {
+    pendingDouble = next;
+    clearTimeout(heldExpiry);
+    if (next) heldExpiry = setTimeout(() => holdDouble(null), HELD_DOUBLE_MS);
+    root.toggleAttribute("data-held-double", next !== null);
+  };
+  /**
+   * The element a held double-click was made on, in the canvas now: the same place, kind and text. Null when it is
+   * gone, or something else is there now (another person's element inserted above it shifts what is at that place).
+   */
+  const heldElement = (held: HeldDouble): Element | null => {
+    let el: Element | null = boards.root();
+    for (const i of held.path) el = el?.children[i] ?? null;
+    return el && el.tagName === held.tag && (el.textContent ?? "") === held.text ? el : null;
+  };
+  const watched = new WeakSet<Document>();
+  /** Holds early double-clicks in the canvas document, and gives it the busy cursor rule (once per document). */
+  const watchCanvas = () => {
+    const doc = boards.canvasDocument();
+    if (!doc?.head || watched.has(doc)) return;
+    watched.add(doc);
+    const busyRule = doc.createElement("style");
+    busyRule.setAttribute("data-wardby-busy", "");
+    busyRule.textContent = "html[data-wardby-busy], html[data-wardby-busy] * { cursor: progress !important; }";
+    doc.head.append(busyRule);
+    doc.addEventListener(
+      "dblclick",
+      (e) => {
+        if (!waitingForEdits()) return;
+        // GrapesJS would ignore it: it is kept for when the board takes edits (the latest one wins).
+        e.stopPropagation();
+        e.preventDefault();
+        // GrapesJS makes the canvas's elements with this page's document: an element of either realm.
+        holdAt(e.target && typeof (e.target as Partial<Element>).tagName === "string" ? (e.target as Element) : null);
+      },
+      true,
+    );
+  };
+  /** Holds a double-click made on canvas element `target` (or drops the one held, when it is not on the board). */
+  const holdAt = (target: Element | null) => {
+    const root = boards.root();
+    let el = target;
+    const path: number[] = [];
+    const tag = el?.tagName ?? "";
+    const text = el?.textContent ?? "";
+    while (el && el !== root) {
+      const parent: Element | null = el.parentElement;
+      if (!parent) break;
+      path.unshift(Array.prototype.indexOf.call(parent.children, el));
+      el = parent;
+    }
+    holdDouble(el === root && path.length ? { board: boards.currentBoard(), path, tag, text } : null);
+  };
+  // While the page's arrival transition runs, a double-click lands on this page's root, not in the canvas: the
+  // canvas element under it is found by its place and held the same way.
+  // Only a point where the canvas would have taken the click: not one under a comment pin, an open menu or popover,
+  // or anything else of the page's over the canvas; and not over the read-only preview or an inert canvas (outside
+  // the transition those take no double-click either).
+  document.addEventListener(
+    "dblclick",
+    (e) => {
+      if (!arriving || canvasEl.inert || !waitingForEdits()) return;
+      const frame = canvasEl.querySelector<HTMLIFrameElement>("iframe");
+      const doc = boards.canvasDocument();
+      if (!frame || !doc) return;
+      const r = frame.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom) return;
+      if (pageAbove(e.clientX, e.clientY)) return;
+      e.preventDefault();
+      holdAt(doc.elementFromPoint(e.clientX - r.left, e.clientY - r.top));
+    },
+    true,
+  );
+  /**
+   * Whether something of the page (not the canvas, nor what holds it) is drawn at a point and would take a click there:
+   * the browser cannot be asked during the transition (it hit-tests everything on the page's root), so this checks
+   * every element whose box holds the point and that takes pointer events.
+   */
+  const pageAbove = (x: number, y: number): boolean => {
+    // A modal dialog covers the whole page (its backdrop is not an element, so it has no box to find).
+    if (document.querySelector("dialog:modal")) return true;
+    for (const el of Array.from(document.body.querySelectorAll<HTMLElement>("*"))) {
+      if (canvasEl.contains(el) || el.contains(canvasEl) || el.closest("[inert]")) continue;
+      const b = el.getBoundingClientRect();
+      if (!b.width || !b.height || x < b.left || x >= b.right || y < b.top || y >= b.bottom) continue;
+      const st = getComputedStyle(el);
+      if (st.pointerEvents !== "none" && st.visibility === "visible") return true;
+    }
+    return false;
+  };
+  /** Follows whether the board takes edits: the busy cursor, and a held double-click replayed once it does. */
+  const syncReady = () => {
+    watchCanvas();
+    const busy = waitingForEdits();
+    canvasWrap.classList.toggle("busy", busy);
+    // The arrival transition covers the page: the busy pointer goes on its root then.
+    document.documentElement.classList.toggle("wardby-busy", busy && arriving !== null);
+    boards.canvasDocument()?.documentElement.toggleAttribute("data-wardby-busy", busy);
+    if (!pendingDouble || !takesEdits()) return;
+    const held = pendingDouble;
+    holdDouble(null);
+    // Only into the board the list marks as current (#692), and only the element it was made on.
+    if (held.board !== (previewBoard ?? boards.currentBoard())) return;
+    const el = heldElement(held);
+    const win = boards.canvasWindow();
+    if (!el || !win) return;
+    // The canvas's own MouseEvent (its realm), so GrapesJS takes it as a double-click made there.
+    const CanvasMouseEvent = (win as Window & { MouseEvent: typeof MouseEvent }).MouseEvent;
+    el.dispatchEvent(new CanvasMouseEvent("dblclick", { bubbles: true, cancelable: true, view: win, detail: 2 }));
+  };
+  boards.onBoard((id) => {
+    // Another board drops a held double-click (it was made on the board left). The same board loaded again (a live
+    // build first takes the newest version's file) keeps it while its element is still there.
+    if (pendingDouble && (id !== pendingDouble.board || !heldElement(pendingDouble))) holdDouble(null);
+    syncReady();
+  });
+  session?.onReady(() => syncReady());
+  onArrived = () => syncReady();
+  // Opening History drops a held double-click.
+  openHistory = () => {
+    holdDouble(null);
+    void designHistory.open();
+  };
+  // Arriving on History from another document of the plan (?tab=history), or History picked while the editor was on
+  // its way: load it, as a click on the tab does.
+  if (!panes.history.hidden) openHistory();
   let historyNumber = baseNumber;
   /** Threads, the boards list and History; the mount shows the first payload's review through the panel itself. */
   const applyThreads = (p: DocumentPayload) => {
@@ -827,7 +1160,6 @@ function mount(
     if (refused && !lockedNow && !conflict && !saving) showSave(restingSaveText());
   };
 
-  renderViewer();
   applyThreads(payload);
   void comments.loadMentions();
   // The agent-run poll is a fallback for when live updates are not connected.
@@ -962,19 +1294,59 @@ function mount(
     );
   const nextFrame = (win: Window) => new Promise<void>((r) => win.requestAnimationFrame(() => r()));
   /**
+   * Covers the canvas with a still copy of what it shows now (the board in it), drawn where the canvas frame is
+   * (its device width) and scrolled as it is; false when there is nothing to copy.
+   */
+  const coverCanvas = (): boolean => {
+    const win = boards.canvasWindow();
+    const shown = boards.canvasDocument()?.documentElement;
+    if (!shown) return false;
+    const board = boards.currentBoard();
+    preview = previewOver(canvasWrap, boardNames().get(board) ?? board, shown.cloneNode(true) as Element);
+    previewBoard = board;
+    const copy = preview.querySelector<HTMLIFrameElement>("iframe");
+    const frame = win?.frameElement;
+    if (copy && frame) {
+      const f = frame.getBoundingClientRect();
+      const w = canvasWrap.getBoundingClientRect();
+      Object.assign(copy.style, {
+        position: "absolute",
+        left: `${f.left - w.left}px`,
+        top: `${f.top - w.top}px`,
+        width: `${f.width}px`,
+        height: `${f.height}px`,
+      });
+      copy.contentWindow?.scrollTo(win.scrollX, win.scrollY);
+    }
+    return true;
+  };
+  /**
    * Measures every board of version `forVersion` and reports them once. Boards in `carried` keep the
    * result they had (their text is unchanged since it was measured); the board in the canvas is
    * measured first and in place, so a check after a save on that board switches nothing.
    */
-  const runFidelity = async (forVersion: number, carried = new Map<string, FidelityEntry>()): Promise<void> => {
-    if (!canEdit || measuring || warnings.some((w) => w.kind === "fidelity")) return;
+  const runFidelity = async (
+    forVersion: number,
+    carried = new Map<string, FidelityEntry>(),
+    /** Called once the canvas is back on its board (or no pass ran), before the results are reported. */
+    settled: () => void = () => undefined,
+  ): Promise<void> => {
+    if (!canEdit || measuring || warnings.some((w) => w.kind === "fidelity")) return settled();
+    const start = boards.currentBoard();
+    const list = boards.manifest().boards;
+    const order = [...list.filter((b) => b.id === start), ...list.filter((b) => b.id !== start)];
+    // The pass takes over any preview up now (the page's own, or a pass's cover still on its way out): it is this
+    // pass's to release. With none, a pass that will load another board than this one covers the canvas with a still
+    // copy of it, and the list keeps marking it, so its trips through the other boards are never shown or marked
+    // (#692). A pass that measures only this board, in place, changes nothing on screen.
+    const own = preview ?? (order.some((b) => b.id !== start && !carried.has(b.id)) && coverCanvas() ? preview : null);
     measuring = true;
     renderBoards();
-    const start = boards.currentBoard();
+    // The pass loads every board in turn: nothing can be typed or picked in the canvas (inert also takes the focus
+    // out of it) until it is back on the board the list marks (#692).
+    syncCanvasInput();
     const results: FidelityEntry[] = [];
     try {
-      const list = boards.manifest().boards;
-      const order = [...list.filter((b) => b.id === start), ...list.filter((b) => b.id !== start)];
       for (const b of order) {
         const kept = carried.get(b.id);
         if (kept) {
@@ -992,7 +1364,12 @@ function mount(
     } finally {
       boards.selectBoard(start);
       measuring = false;
+      // Back on the board the list marks: the canvas takes input again (unless an older version or the preview
+      // is shown).
+      syncCanvasInput();
       renderBoards();
+      if (own) void releasePreview(own);
+      settled();
     }
     if (results.length && forVersion === baseNumber) {
       await api.fidelity(forVersion, results).catch(() => undefined);
@@ -1193,6 +1570,8 @@ function mount(
       loadLatest: () => refresh(),
       onLock: (on, state) => {
         lockedNow = on;
+        // A lock drops a held double-click: it never opens later, when the design is reopened.
+        if (on) holdDouble(null);
         const reworded = state !== lockState;
         lockState = state;
         if (on === shownLock) {
@@ -1225,6 +1604,7 @@ function mount(
         }
         if (!conflict) showSave(restingSaveText());
         renderReopenBanner();
+        syncReady();
       },
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
       lockBanner,
@@ -1302,15 +1682,63 @@ function mount(
   };
   addEventListener("hashchange", openBoardFromHash);
 
+  /**
+   * The canvas shows the board it stays on (the first pass, which flips through every board, is over): the preview
+   * goes once that has been painted, so the swap shows no empty frame and no click reaches a board not shown.
+   * Called more than once (the pass settling, and whatever ends the first steps); the first call takes it down.
+   */
+  /** Previews on their way out (each waits two canvas frames). */
+  const releasing = new WeakSet<HTMLElement>();
+  /**
+   * Takes preview `target` down once the canvas has painted the board it covers: only that preview (never another
+   * that replaced it), and not while a fidelity pass runs (the pass took it over and releases it when it ends).
+   */
+  const releasePreview = async (target: HTMLElement | null) => {
+    if (!target || target !== preview || releasing.has(target)) return;
+    releasing.add(target);
+    await painted(boards.canvasWindow());
+    releasing.delete(target);
+    if (preview !== target || measuring) return;
+    target.remove();
+    preview = null;
+    previewBoard = null;
+    syncCanvasInput();
+    renderBoards();
+  };
+  /** The page's own preview, drawn before the editor: released by the first steps below. */
+  const startPreview = preview;
   void boards.ready.then(async () => {
     renderBoards();
-    // Live: the fidelity pass switches through every board, which would rebuild each one's live connection; it runs
-    // for designs saved the usual way.
-    if (session) session.boardShown(boards.currentBoard());
-    else await runFidelity(baseNumber);
-    openBoardFromHash();
-    // Marks the first fidelity pass done (it switches boards), for page tests and later steps.
-    root.dataset.fidelityDone = "";
+    try {
+      // Live: the fidelity pass switches through every board, which would rebuild each one's live connection; it
+      // runs for designs saved the usual way. The preview goes when the canvas is back on its board, not after the
+      // pass's results are sent.
+      const settled = () => {
+        try {
+          openBoardFromHash();
+        } finally {
+          void releasePreview(startPreview);
+        }
+      };
+      if (session) {
+        session.boardShown(boards.currentBoard());
+        settled();
+      } else {
+        // Out of the pass's own promise, so an error here is not taken for a failed pass.
+        const afterPass = () => queueMicrotask(settled);
+        await runFidelity(baseNumber, undefined, afterPass).catch(() => {
+          // A pass that failed part-way reports nothing (its boards are measured again on the next version). A fixed
+          // text only: nothing from the board or the error goes into the console.
+          // eslint-disable-next-line no-console -- the reader's own browser console (no server log), fixed text only
+          console.warn("wardby: the design's fidelity check stopped part-way; it runs again on the next version");
+        });
+      }
+    } finally {
+      // Also when the pass threw: the editor is never left under the preview.
+      void releasePreview(startPreview);
+      // Marks the first fidelity pass done (it switches boards), for page tests and later steps.
+      root.dataset.fidelityDone = "";
+    }
   });
 }
 

@@ -28,7 +28,8 @@ import { pdfExportButton } from "./exports-menu.js";
 import { shareButton } from "./share-ui.js";
 import { EditsTray } from "./edits-ui.js";
 import { caretColor, joinLive, type Coedit } from "./coedit.js";
-import { createEditor } from "./editor.js";
+import { createEditor, renderPreview } from "./editor.js";
+import type { Editor } from "@tiptap/core";
 import {
   coalesce,
   HiddenStopper,
@@ -92,23 +93,28 @@ async function main(): Promise<void> {
     return fatal(root, errorMessage(err));
   }
   if (payload.version.format !== "markdown") return fatal(root, "This page shows documents only. Reload to try again.");
-  // Live co-editing, joined before the editor is drawn. Null (no session, no WebSocket, formatting the editor
-  // cannot keep): the page saves versions the usual way.
-  const coedit =
+  // Live co-editing: the editor is created once the join settles (mount draws the rest of the page first). Null
+  // (no session, no WebSocket, formatting the editor cannot keep): the page saves versions the usual way.
+  const join =
     payload.me.kind !== "anonymous" && !hasUnkeepableSyntax(payload.version.markdown)
-      ? await joinLive(boot, api, payload.me.name ?? "Someone")
+      ? joinLive(boot, api, payload.me.name ?? "Someone")
       : null;
-  mount(root, boot, api, payload, payload.version.markdown, coedit);
+  await mount(root, boot, api, payload, payload.version.markdown, join);
 }
 
-function mount(
+/**
+ * Draws the page at once: the top bar, plan rail, side panel and, while the live join is in flight (`join`), the
+ * saved text read-only where the editor goes. The editor (live, or saving versions when the join resolves null) is
+ * created when the join settles, as before; with no join it is created at once.
+ */
+async function mount(
   root: HTMLElement,
   boot: Bootstrap,
   api: Api,
   payload: DocumentPayload,
   markdown: string,
-  coedit: Coedit | null,
-): void {
+  join: Promise<Coedit | null> | null,
+): Promise<void> {
   let viewer: Viewer = payload.me;
   let baseNumber = payload.version.number;
   const canWrite = viewer.kind === "member" && atLeast(viewer.access, "write");
@@ -201,7 +207,48 @@ function mount(
     "Comment",
   );
   commentBtn.addEventListener("mousedown", (e) => e.preventDefault());
+  // Comment and the formatting buttons act on the editor: disabled until it is there.
+  commentBtn.disabled = true;
   const toolbar = h("div", { class: "toolbar", role: "toolbar", aria: { label: "Formatting" }, hidden: !canWrite });
+  /** The editor, once created: the toolbar is drawn with the page, before it. */
+  let editorNow: Editor | null = null;
+  /** An icon-only toolbar button: the icon, the action as its accessible name, the shortcut in the tooltip. */
+  const iconTb = (glyph: IconName, tip: string, aria: string, run: (e: Editor) => boolean) => {
+    const b = tb("", aria, run);
+    b.title = tip;
+    b.classList.add("icon-only");
+    b.append(icon(glyph));
+    return b;
+  };
+  const tb = (label: string, aria: string, run: (e: Editor) => boolean) =>
+    h(
+      "button",
+      {
+        type: "button",
+        aria: { label: aria },
+        title: aria,
+        disabled: true,
+        onMouseDown: (e) => e.preventDefault(),
+        onClick: () => {
+          if (editorNow) run(editorNow);
+        },
+      },
+      label,
+    );
+  append(
+    toolbar,
+    tb("B", "Bold", (e) => e.chain().focus().toggleBold().run()),
+    tb("I", "Italic", (e) => e.chain().focus().toggleItalic().run()),
+    h("span", { class: "sep" }),
+    tb("H2", "Heading 2", (e) => e.chain().focus().toggleHeading({ level: 2 }).run()),
+    tb("H3", "Heading 3", (e) => e.chain().focus().toggleHeading({ level: 3 }).run()),
+    tb("• List", "Bulleted list", (e) => e.chain().focus().toggleBulletList().run()),
+    tb("1. List", "Numbered list", (e) => e.chain().focus().toggleOrderedList().run()),
+    tb("❝", "Quote", (e) => e.chain().focus().toggleBlockquote().run()),
+    h("span", { class: "sep" }),
+    iconTb("undo", "Undo (⌘Z)", "Undo", (e) => e.chain().focus().undo().run()),
+    iconTb("redo", "Redo (⇧⌘Z)", "Redo", (e) => e.chain().focus().redo().run()),
+  );
   clear(root);
   append(
     root,
@@ -253,68 +300,6 @@ function mount(
   };
   renderPlan(payload);
 
-  // ---- editor ----
-  const editor = createEditor(
-    editorEl,
-    markdown,
-    canWrite,
-    payload.planSet ? () => planTargets : undefined,
-    coedit
-      ? {
-          ydoc: coedit.ydoc,
-          provider: coedit.provider,
-          user: { name: viewer.name ?? "Someone", color: caretColor(viewer.name ?? "Someone") },
-        }
-      : undefined,
-  );
-  // A document the editor can't keep as written opens comment-only for everyone (ruling R17).
-  // Live: the server only lets documents the editor can keep go live, and the content comes from it.
-  const lossless = coedit !== null || isLosslessRoundTrip(markdown, editor.getMarkdown());
-  const editable = canWrite && lossless;
-  let lossyLocked = false;
-  const lockLossy = () => {
-    lossyLocked = true;
-    lossyNotice.hidden = false;
-    toolbar.hidden = true;
-    editor.setEditable(false, false);
-  };
-  if (!lossless) lockLossy();
-
-  /** An icon-only toolbar button: the icon, the action as its accessible name, the shortcut in the tooltip. */
-  const iconTb = (glyph: IconName, tip: string, aria: string, run: () => boolean) => {
-    const b = tb("", aria, run);
-    b.title = tip;
-    b.classList.add("icon-only");
-    b.append(icon(glyph));
-    return b;
-  };
-  const tb = (label: string, aria: string, run: () => boolean) =>
-    h(
-      "button",
-      {
-        type: "button",
-        aria: { label: aria },
-        title: aria,
-        onMouseDown: (e) => e.preventDefault(),
-        onClick: () => void run(),
-      },
-      label,
-    );
-  append(
-    toolbar,
-    tb("B", "Bold", () => editor.chain().focus().toggleBold().run()),
-    tb("I", "Italic", () => editor.chain().focus().toggleItalic().run()),
-    h("span", { class: "sep" }),
-    tb("H2", "Heading 2", () => editor.chain().focus().toggleHeading({ level: 2 }).run()),
-    tb("H3", "Heading 3", () => editor.chain().focus().toggleHeading({ level: 3 }).run()),
-    tb("• List", "Bulleted list", () => editor.chain().focus().toggleBulletList().run()),
-    tb("1. List", "Numbered list", () => editor.chain().focus().toggleOrderedList().run()),
-    tb("❝", "Quote", () => editor.chain().focus().toggleBlockquote().run()),
-    h("span", { class: "sep" }),
-    iconTb("undo", "Undo (⌘Z)", "Undo", () => editor.chain().focus().undo().run()),
-    iconTb("redo", "Redo (⇧⌘Z)", "Redo", () => editor.chain().focus().redo().run()),
-  );
-
   // ---- who is viewing ----
   const renderViewer = () => {
     share.setAllowed(canShare());
@@ -353,6 +338,77 @@ function mount(
       );
     }
   };
+
+  renderViewer();
+
+  // ---- the side panel's tabs (History loads its list once the editor is there) ----
+  let openHistory: () => void = () => undefined;
+  const trays = [
+    { which: "comments", tab: commentsTab, panel },
+    { which: "review", tab: reviewTab, panel: reviewPanel },
+    { which: "history", tab: historyTab, panel: editsPanel },
+  ] as const;
+  const showTray = (which: (typeof trays)[number]["which"]) => {
+    for (const t of trays) {
+      const on = t.which === which;
+      t.panel.hidden = !on;
+      t.tab.className = on ? "on" : "";
+      t.tab.setAttribute("aria-selected", String(on));
+    }
+    setPlanBarTab(planBar, which);
+    if (which === "history") openHistory();
+  };
+  commentsTab.addEventListener("click", () => showTray("comments"));
+  reviewTab.addEventListener("click", () => showTray("review"));
+  historyTab.addEventListener("click", () => showTray("history"));
+  // Arriving from another document of the plan: open the tab that was open there (a design's Style
+  // and Settings have no counterpart here).
+  const askedTray = requestedTab(["comments", "review", "history"] as const, {
+    style: "comments",
+    settings: "comments",
+  });
+  if (askedTray && askedTray !== "comments") showTray(askedTray);
+  // The step the work index's Choose… asked for (opened once the Review panel exists).
+  const askedStep = requestedStep();
+
+  // ---- editor: once the live join settles; until then, the saved text read-only in its place ----
+  let coedit: Coedit | null = null;
+  if (join) {
+    const preview = renderPreview(markdown, payload.planSet ? () => planTargets : undefined);
+    editorEl.before(preview);
+    editorEl.hidden = true;
+    coedit = await join;
+    preview.remove();
+    editorEl.hidden = false;
+  }
+  const editor = createEditor(
+    editorEl,
+    markdown,
+    canWrite,
+    payload.planSet ? () => planTargets : undefined,
+    coedit
+      ? {
+          ydoc: coedit.ydoc,
+          provider: coedit.provider,
+          user: { name: viewer.name ?? "Someone", color: caretColor(viewer.name ?? "Someone") },
+        }
+      : undefined,
+  );
+  // A document the editor can't keep as written opens comment-only for everyone (ruling R17).
+  // Live: the server only lets documents the editor can keep go live, and the content comes from it.
+  const lossless = coedit !== null || isLosslessRoundTrip(markdown, editor.getMarkdown());
+  const editable = canWrite && lossless;
+  let lossyLocked = false;
+  const lockLossy = () => {
+    lossyLocked = true;
+    lossyNotice.hidden = false;
+    toolbar.hidden = true;
+    editor.setEditable(false, false);
+  };
+  if (!lossless) lockLossy();
+  editorNow = editor;
+  for (const b of Array.from(toolbar.querySelectorAll("button"))) b.disabled = false;
+  commentBtn.disabled = false;
 
   let startLive: () => void = () => undefined;
   // Badge tooltips name mentioned people as the dialog does.
@@ -418,35 +474,9 @@ function mount(
       comments.revealNumber(n);
     },
   });
-  const trays = [
-    { which: "comments", tab: commentsTab, panel },
-    { which: "review", tab: reviewTab, panel: reviewPanel },
-    { which: "history", tab: historyTab, panel: editsPanel },
-  ] as const;
-  const showTray = (which: (typeof trays)[number]["which"]) => {
-    for (const t of trays) {
-      const on = t.which === which;
-      t.panel.hidden = !on;
-      t.tab.className = on ? "on" : "";
-      t.tab.setAttribute("aria-selected", String(on));
-    }
-    setPlanBarTab(planBar, which);
-    if (which === "history") void edits.open();
-  };
-  commentsTab.addEventListener("click", () => showTray("comments"));
-  reviewTab.addEventListener("click", () => showTray("review"));
-  historyTab.addEventListener("click", () => showTray("history"));
-  // Arriving from another document of the plan: open the tab that was open there (a design's Style
-  // and Settings have no counterpart here).
-  const askedTray = requestedTab(["comments", "review", "history"] as const, {
-    style: "comments",
-    settings: "comments",
-  });
-  if (askedTray && askedTray !== "comments") showTray(askedTray);
-  // The step the work index's Choose… asked for (opened once the Review panel exists).
-  const askedStep = requestedStep();
-
-  renderViewer();
+  openHistory = () => void edits.open();
+  // History asked for on arrival (or picked while the editor was on its way): load it now.
+  if (!editsPanel.hidden) openHistory();
   comments.apply(payload);
   void comments.loadMentions();
   // The agent-run poll is a fallback for when live updates are not connected.

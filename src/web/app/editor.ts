@@ -139,6 +139,29 @@ export function createEditor(
   return editor;
 }
 
+/**
+ * The saved Markdown as the editor draws it, read-only: what the document page shows where the editor goes while
+ * the live join is in flight (documents.ts). A static copy (the viewer that drew it is destroyed): nothing in it is
+ * editable, and its root is `.doc-preview`, styled as the editor's (styles.css) but never taken for the editor.
+ */
+export function renderPreview(markdown: string, planLinks?: () => PlanLinkTargets | null): HTMLElement {
+  const viewer = new Editor({
+    element: document.createElement("div"),
+    injectCSS: false,
+    editable: false,
+    extensions: [...documentExtensions(planLinks), Markdown],
+    content: markdown,
+    contentType: "markdown",
+  });
+  const preview = document.createElement("div");
+  preview.className = "doc-preview";
+  preview.append(...Array.from(viewer.view.dom.cloneNode(true).childNodes));
+  viewer.destroy();
+  preview.inert = true;
+  preview.setAttribute("aria-busy", "true");
+  return preview;
+}
+
 export function getHighlights(editor: Editor): Highlight[] {
   return key.getState(editor.state)?.ranges ?? [];
 }
