@@ -481,6 +481,50 @@ export function buildSecretsAccessor(
     const { id, name: secretName, ciphertext, broker, oauth } = attachment.secret;
     return { id, name: secretName, ciphertext, broker: broker ?? null, oauth: oauth ?? null };
   }
+  return accessorFromLoader(load, cipher, db, fetch);
+}
+
+/**
+ * The secrets a tool exposed to MCP clients may use (#701): `name` is the secret's own name and
+ * resolves to the owner's own secret first, else the org-wide one, exactly as attach_secret picks
+ * it. A host provider's webhook secret never resolves, as attach_secret refuses it. The caller
+ * scopes the accessor to the exposure's consented names (scopeSecretsAccessor).
+ */
+export function buildOwnerSecretsAccessor(
+  ownerId: string,
+  cipher: SecretCipher,
+  db: Pick<PrismaClient, "$queryRaw" | "$transaction" | "secret">,
+  fetch: SecretFetchSettings = {},
+): SecretsAccessor {
+  async function load(name: string): Promise<StoredSecretRow | undefined> {
+    boundedString(name, 1024);
+    const rows = await db.$queryRaw<
+      { id: string; name: string; ciphertext: string | null; broker: unknown; oauth: unknown }[]
+    >`
+      SELECT s."id" AS "id", s."name" AS "name",
+             CASE WHEN octet_length(s."ciphertext") <= 262144 THEN s."ciphertext" ELSE NULL END AS "ciphertext",
+             s."broker" AS "broker", s."oauth" AS "oauth"
+      FROM "Secret" s
+      WHERE s."name" = ${name}
+        AND (s."ownerId" = ${ownerId} OR s."orgWideAt" IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM "HostProvider" h WHERE h."webhookSecretId" = s."id")
+      ORDER BY (s."ownerId" IS NOT DISTINCT FROM ${ownerId}) DESC, s."id" ASC
+      LIMIT 1`;
+    if (!rows.length) return undefined;
+    const row = rows[0];
+    if (row.ciphertext === null) throw new Error("secret_value_limit");
+    return { ...row, ciphertext: row.ciphertext };
+  }
+  return accessorFromLoader(load, cipher, db, fetch);
+}
+
+/** The accessor around one lookup rule: decrypt-on-demand, brokered `get` refused, OAuth refresh. */
+function accessorFromLoader(
+  load: (name: string) => Promise<StoredSecretRow | undefined>,
+  cipher: SecretCipher,
+  db: Partial<Pick<PrismaClient, "$transaction" | "secret">>,
+  fetch: SecretFetchSettings,
+): SecretsAccessor {
   function entryOf(row: StoredSecretRow, call?: SecretCallOptions, forceRefreshIfStill?: string): Promise<SecretEntry> {
     const isOAuth = row.oauth !== null && row.oauth !== undefined;
     // Refreshing needs a transaction; only a provider double lacks one.

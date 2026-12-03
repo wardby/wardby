@@ -302,8 +302,29 @@ model Tool {
   owner   Principal? @relation(fields: [ownerId], references: [id])
 
   hostProviderOperations HostProviderOperation[]
+  /// Set when the owner exposed the tool to MCP clients with expose_tool (#701).
+  exposure               ToolExposure?
 
   @@unique([ownerId, name])
+}
+
+/// A tool its owner exposed to people's own MCP clients (#701): anyone with `use` on the tool
+/// lists it with list_exposed_tools and calls it with call_exposed_tool. No agent and no model
+/// is involved; the call runs the tool's current code in the same sandbox as a run.
+model ToolExposure {
+  toolId         String   @id
+  tool           Tool     @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  /// Secret names (the owner's own, or org-wide) the tool may use, as on attach_tool.
+  allowedSecrets String[] @default([])
+  /// Hosts the tool's fetch may reach, as on attach_tool.
+  allowedHosts   String[] @default([])
+  /// false: listed to nobody and every call refused (tool_not_exposed), grants kept.
+  enabled        Boolean  @default(true)
+  /// The principal whose consent the two capability fields carry. Honoured only while it
+  /// equals the tool's CURRENT ownerId, as AgentTool.capabilitiesGrantedById. Plain text, no FK.
+  grantedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 /// Phase 3: explicit many-to-many join between Agent and Tool.
