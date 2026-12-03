@@ -95,6 +95,34 @@ settings is not a Claude Code MCP server and the pane doesn't use it. With anoth
 name, install with `--server-name <name>` so the allow rules match it, and the
 pane's own hints name it too.
 
+### More than one server
+
+With several wardby servers in Claude Code (for example `wardby` and
+`wardby-stage`), the pane shows one at a time and lets you choose which:
+
+- In the desktop app, press the server's button in the pane's header.
+- In the terminal, press `s` for the next server.
+- Anywhere, run `/wardby-runs server wardby-stage`. `/wardby-runs server` alone
+  lists the servers and marks the current one.
+
+The pane lists the connected servers that have `list_runs`, `list_agents` and
+`get_run`, along with the one in the **wardby MCP server** option, and looks again
+when it opens and on **Refresh**. The header shows the choice only when there is
+more than one. Switching clears what the other server sent, and is refused while
+**Continue locally** is importing or cloning.
+
+The pane remembers your choice per folder, so each worktree has its own; a folder
+without one starts on the option's server. Changing the option drops the choices
+made under the old value. The pane never changes server by itself: when the chosen
+one can't be reached, it stays selected and shows the error.
+
+Each server needs its own allow rules for auto mode. Run the install once per
+server; it keeps the rules already there:
+
+```sh
+npx @wardby/cli@latest claude-plugin install --server-name wardby-stage --allow-tools
+```
+
 ## Permissions
 
 The pane reads only, with the caller's own access:

@@ -21,6 +21,8 @@ what those tools show you.
 - Continue a finished Claude Code run in your own terminal with
   `wardby resume`.
 - Filters, adaptive refreshing, and a toast when a run finishes.
+- A server switcher when the session has more than one wardby server (also
+  `/wardby-runs server <name>`).
 
 Against a server older than 0.8.0 the pane runs in a limited mode (each agent's
 latest runs, no pull-request grouping, outcomes or run steps) and says so at the
