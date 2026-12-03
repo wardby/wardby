@@ -100,9 +100,13 @@ describe("sameBoxContent", () => {
   it("is the same content written two ways: entities, void tags, attribute order and quoting, GrapesJS's own marks", () => {
     expect(sameBoxContent("a &amp; b", "a & b")).toBe(true);
     expect(sameBoxContent("a&nbsp; b<br>c", "a  b<br/>c")).toBe(true);
-    expect(sameBoxContent('<b class="x gjs-selected" id="iab12" draggable="true">w</b>', "<b class='x'>w</b>")).toBe(
-      true,
-    );
+    // GrapesJS's canvas copy of an element (its data-gjs-* mark) against the model's form of it.
+    expect(
+      sameBoxContent(
+        '<b class="x gjs-selected" id="iab12" data-gjs-type="default" draggable="true" contenteditable="false">w</b>',
+        "<b class='x'>w</b>",
+      ),
+    ).toBe(true);
     expect(sameBoxContent('<a href="#x" title="t">w</a>', "<a title='t' href='#x'>w</a>")).toBe(true);
   });
 
@@ -114,5 +118,18 @@ describe("sameBoxContent", () => {
     expect(sameBoxContent("a<br>b", "a<p>b</p>")).toBe(false);
     expect(sameBoxContent('<a href="#x">w</a>', '<a href="#y">w</a>')).toBe(false);
     expect(sameBoxContent('<span id="one">w</span>', '<span id="two">w</span>')).toBe(false);
+  });
+
+  it("counts edits made through the model on an element inside the box: an id it gains, a set attribute, nested text", () => {
+    // Styling an inline element: GrapesJS gives it an id, written in the model's form (no canvas mark).
+    expect(sameBoxContent("a <b>word</b> c", 'a <b id="i8xq2">word</b> c')).toBe(false);
+    expect(boxChange("a <b>word</b> c", "a <b>word</b> c ANN", 'a <b id="i8xq2">word</b> c')).not.toBeNull();
+    // An attribute GrapesJS also uses in its canvas, set on the model's form.
+    expect(sameBoxContent("a <b>w</b>", 'a <b contenteditable="false">w</b>')).toBe(false);
+    expect(sameBoxContent("a <b>w</b>", 'a <b draggable="true">w</b>')).toBe(false);
+    expect(sameBoxContent('a <b class="x">w</b>', 'a <b class="x gjs-note">w</b>')).toBe(false);
+    // A change of text deep inside inline elements.
+    expect(sameBoxContent("<b><i>a</i></b>", "<b><i>b</i></b>")).toBe(false);
+    expect(boxChange("<b><i>a</i></b>", "<b><i>a</i></b> ANN", "<b><i>b</i></b>")).not.toBeNull();
   });
 });

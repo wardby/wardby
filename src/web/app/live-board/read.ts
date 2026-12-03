@@ -272,9 +272,12 @@ function visit(editor: Editor, editing: ReadOptions["editing"], put: (key: strin
 }
 
 /** Attributes GrapesJS puts on elements in its canvas for its own use: never part of a board's content. */
-const EDITOR_ATTR = /^(?:data-gjs-[\w-]*|draggable|contenteditable|spellcheck)$/i;
-/** GrapesJS's own classes in the canvas (selected, hovered, …). */
-const EDITOR_CLASS = /^gjs-/;
+/** GrapesJS's mark on an element of its canvas: an element carrying one is the canvas copy, not the model's form. */
+const CANVAS_MARK = /^data-gjs-[\w-]*$/i;
+/** What GrapesJS adds to a canvas element for its own use (counted on the model's form, where a person sets it). */
+const CANVAS_ATTR = /^(?:draggable|contenteditable|spellcheck)$/i;
+/** GrapesJS's own classes on a canvas element (selected, hovered, …). */
+const CANVAS_CLASS = /^gjs-/;
 
 /**
  * Whether two forms of a text box's HTML hold the same content, written two ways: the box as the browser has it in
@@ -283,9 +286,11 @@ const EDITOR_CLASS = /^gjs-/;
  * - entities and characters (`&amp;` / `&`, `&nbsp;` / U+00A0), and a typed space: the browser types U+00A0 where
  *   GrapesJS's model writes " ", so U+00A0 counts as a space;
  * - void-tag syntax (`<br>` / `<br/>` / `<br />`), attribute quoting and order;
- * - GrapesJS's own bookkeeping in the canvas: its attributes (`data-gjs-*`, `draggable`, `contenteditable`,
- *   `spellcheck`), its classes (`gjs-*`), and the id it gives every element there (an id counts only when both
- *   forms have one).
+ * - GrapesJS's own bookkeeping on an element of its canvas (one carrying a `data-gjs-*` mark): its attributes
+ *   (`data-gjs-*`, `draggable`, `contenteditable`, `spellcheck`), its classes (`gjs-*`), and the id it gives every
+ *   element there (that id counts only when the other form has one too). On an element without the mark (the
+ *   model's form), all of these count: a person styling an element gives it an id, and setting such an attribute is
+ *   an edit.
  * Everything else counts: tags, other attributes, and every text character, whitespace included. Whitespace is not
  * collapsed: whether a run of spaces or a newline shows depends on the board's CSS (`white-space`, `<pre>`), which
  * the HTML alone cannot tell, so a person's added or removed space is always a change.
@@ -313,23 +318,24 @@ const sameNode = (x: Node, y: Node): boolean => {
   if (x.nodeType !== Node.ELEMENT_NODE) return x.nodeValue === y.nodeValue;
   const [ex, ey] = [x as Element, y as Element];
   if (ex.tagName !== ey.tagName) return false;
+  const canvasCopy = (e: Element) => Array.from(e.attributes).some((a) => CANVAS_MARK.test(a.name));
   const attrs = (e: Element) => {
+    const canvas = canvasCopy(e);
     const out = new Map<string, string>();
     for (const a of Array.from(e.attributes)) {
-      if (EDITOR_ATTR.test(a.name)) continue;
+      if (CANVAS_MARK.test(a.name) || (canvas && CANVAS_ATTR.test(a.name))) continue;
       if (a.name === "class") {
-        const cls = a.value.split(/\s+/).filter((c) => c && !EDITOR_CLASS.test(c));
+        const cls = a.value.split(/\s+/).filter((c) => c && !(canvas && CANVAS_CLASS.test(c)));
         if (cls.length) out.set("class", cls.sort().join(" "));
       } else out.set(a.name, a.value);
     }
     return out;
   };
   const [ax, ay] = [attrs(ex), attrs(ey)];
-  // GrapesJS writes every element's id into the canvas, its model only the ids an element owns.
-  if (!(ax.has("id") && ay.has("id"))) {
-    ax.delete("id");
-    ay.delete("id");
-  }
+  // GrapesJS writes every element's id into its canvas, its model only the ids an element owns: a canvas copy's id
+  // counts only when the other form has one too.
+  if (canvasCopy(ex) && !ay.has("id")) ax.delete("id");
+  if (canvasCopy(ey) && !ax.has("id")) ay.delete("id");
   if (ax.size !== ay.size || [...ax].some(([k, v]) => ay.get(k) !== v)) return false;
   return sameChildren(
     ex instanceof HTMLTemplateElement ? ex.content : ex,
