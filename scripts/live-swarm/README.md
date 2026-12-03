@@ -42,6 +42,10 @@ Run each setup again before each swarm run: every run needs a fresh document (or
    DATABASE_URL=<url> MCP_TRANSPORT=http MCP_HTTP_BIND=127.0.0.1:<port> MCP_CANONICAL_URI=http://localhost:<port>/mcp AUTH_AUDIENCE=http://localhost:<port>/mcp AUTH_PROVIDER=self-hosted node dist/cli.js serve
    ```
 
+   The server also loads the checkout's `.env` files, so integrations configured there (Slack notifications, for
+   example) are live during the run. Use a checkout without them, or turn them off, so the swarm's activity reaches
+   no real channel.
+
 4. Run a setup, then its swarm, with the same environment:
 
    ```sh
