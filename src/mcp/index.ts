@@ -94,6 +94,7 @@ import { registerHelpTools } from "./tools/help.js";
 import { registerTriggerTool } from "./tools/trigger.js";
 import { registerRequestWorkTool } from "./tools/request-work.js";
 import { registerToolAuthoringTools } from "./tools/tools.js";
+import { registerExposedToolTools } from "./tools/exposed-tools.js";
 import { registerSchedulingTools } from "./tools/scheduling.js";
 import { registerRunTools } from "./tools/runs.js";
 import { registerStopRunTool } from "./tools/stop-run.js";
@@ -213,6 +214,7 @@ export function registerAllTools(
   registerTriggerTool(mcp);
   registerRequestWorkTool(mcp);
   registerToolAuthoringTools(mcp);
+  registerExposedToolTools(mcp);
   registerSchedulingTools(mcp);
   registerRunTools(mcp);
   const runTranscriptUrl = opts.runTranscriptUrl;

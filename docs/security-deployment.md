@@ -668,6 +668,35 @@ bound connection pools and concurrent invocations, and review a cancellable
 database adapter or isolated worker if strict immediate termination is required.
 Do not claim these per-invocation caps establish a whole-process memory ceiling.
 
+### Tools exposed to MCP clients
+
+A tool its owner exposed with `expose_tool` runs in the process that serves MCP
+(`wardby serve` with `MCP_TRANSPORT=http`; in the reference deployments, the
+control plane), not in a run. Each `call_exposed_tool` runs the tool once in the
+same sandbox, with the same fetch policy and time limit as a run, and with the
+secrets and hosts the tool's owner granted on the exposure. Plan for that
+process:
+
+- **Network.** It makes the tool's `fetch` calls, so it needs outbound access to
+  each exposed tool's hosts. A host that resolves to a private address (for
+  example a service inside your cluster) also needs to be in
+  `WARDBY_FETCH_ALLOWED_HOSTS` on this process, and your network policy must
+  allow that egress. The GKE Autopilot overlay's control-plane policy allows
+  HTTPS to public addresses only, so an in-cluster host needs an extra egress
+  rule there.
+- **Time limit.** `WARDBY_TOOL_MAX_TIMEOUT_MS` (below) applies to these calls
+  too, so set it on this process.
+- **Load.** Each caller may have at most 4 calls running at once on each
+  replica. A call holds a sandbox for up to the tool's time limit, so size the
+  process for the tools you expose.
+- **Logs.** One `exposed tool call` line per call: the caller, the tool, a fixed
+  outcome, the duration and sizes. It never logs the arguments, the result or
+  a secret value.
+
+Exposing a tool doesn't make it read-only: anyone with `use` on it can make it
+do whatever its code does with the granted secrets and hosts. See
+[Call Wardby tools from your own MCP client](../help/tools-over-mcp.md).
+
 ### Public (system) tools and server connections
 
 A public tool has no owner: everyone can see and attach it, never read its
@@ -705,7 +734,8 @@ sandboxed run's deadline cuts it off.
 | `WARDBY_TOOL_MAX_TIMEOUT_MS` | `300000` | The longest `timeoutMs` a tool may set, in milliseconds (at least `10000`). A larger value is refused when the tool is saved. A run uses the lower of the tool's `timeoutMs` and this value, so lowering it also covers existing tools. |
 
 Set it on every process that runs tools or serves the native sandbox gateway:
-`wardby serve`, `wardby scheduler` and the gateway. An invalid value stops
+`wardby serve` (which also runs [tools exposed to MCP clients](#tools-exposed-to-mcp-clients)),
+`wardby scheduler` and the gateway. An invalid value stops
 start-up. On the native sandbox the gateway gives each of a tool's host calls
 its limit plus 20 seconds, never past the run's deadline. A long limit lets one
 call hold its run (and a sandboxed run's worker) for longer, so raise the

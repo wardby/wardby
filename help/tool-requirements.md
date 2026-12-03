@@ -38,6 +38,10 @@ to the agent and returns `granted`. Each declared secret must be the owner's own
 or org-wide; otherwise the call fails with 409 naming each one and attaches
 nothing. A non-owner gets 403.
 
+**Exposing to MCP clients**: the tool's owner can do the same on `expose_tool`
+with `acceptRequirements: true` (secrets and hosts only; an exposed tool has no
+datastore). Search help for "tools over MCP" (Wardby 0.12.0 and later).
+
 **After that**: rotating a secret or updating the tool with the same `requires`
 needs no action. Widening `requires` grants only what was accepted until the
 owner attaches with `acceptRequirements` again; narrowing takes effect at once.
