@@ -14,7 +14,8 @@ import { fileParts } from "../../src/core/documents/boards/live/merge.js";
 import { writeBoard } from "../../src/core/documents/boards/live/writer.js";
 import { buildSecretCipher } from "../../src/providers/secrets/index.js";
 
-import { BASE, HOST, OUT, WS_BASE } from "./config.js";
+import { BASE, HOST, OUT, WS_BASE, finish, guardTarget } from "./config.js";
+guardTarget();
 const { documentId: DOC, people } = JSON.parse(readFileSync(`${OUT}/swarm.json`, "utf8")) as {
   documentId: string;
   people: Record<string, string>;
@@ -575,4 +576,4 @@ console.log("RESULT", JSON.stringify(summary, null, 2));
 await browser.close();
 await db.$disconnect();
 // The recorder's connection would keep the process alive.
-process.exit(0);
+finish(lost.length > 0 || problems.length > 0);

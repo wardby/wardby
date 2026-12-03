@@ -3,7 +3,8 @@
 // Uses <SWARM_OUT>/doc-swarm.json (doc-swarm-setup.ts). SWARM_BASE (default http://localhost:3430).
 import { readFileSync } from "node:fs";
 import { chromium, type Page } from "playwright";
-import { BASE, HOST, OUT } from "./config.js";
+import { BASE, HOST, OUT, guardTarget } from "./config.js";
+guardTarget();
 const ROUNDS = Number(process.env.ROUNDS ?? 6);
 const { documentId, people } = JSON.parse(readFileSync(`${OUT}/doc-swarm.json`, "utf8"));
 const b = await chromium.launch();
@@ -53,9 +54,6 @@ for (const busy of [false, true]) {
     stop = true;
     await bTyping;
     const text = (await para(A)) ?? "";
-    const left = text.slice(
-      text.lastIndexOf(" W") >= 0 && text.endsWith(word.trim().slice(0, 1)) ? text.lastIndexOf(" W") : text.length,
-    );
     const tail = text.slice(-14);
     console.log(
       `${busy ? "B typing" : "B idle  "} typed ${JSON.stringify(word)} -> undo left paragraph ending ${JSON.stringify(tail)}`,

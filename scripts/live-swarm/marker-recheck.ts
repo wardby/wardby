@@ -3,14 +3,16 @@
 // board. Prints, per run, the markers not found exactly, with what is around their first characters. The swarm's
 // own "interleaved" test is loose (characters in order within a short window) and can count a lost marker as kept.
 import "../../src/env.js";
+import { basename } from "node:path";
 import { readFileSync } from "node:fs";
 import * as Y from "yjs";
 import { createPrismaClient } from "../../src/core/db.js";
 import { loadVersionFiles } from "../../src/core/documents/files.js";
 import { liveDocToMarkdown } from "../../src/core/documents/live/markdown.js";
 import { boardMaps, htmlOf } from "../../src/core/documents/boards/live/model.js";
+import { stripTags, escapeRegExp } from "./config.js";
 const db = createPrismaClient();
-const strip = (s: string) => s.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ");
+const strip = (s: string) => stripTags(s).replace(/&nbsp;/g, " ");
 const cache = new Map<string, string>();
 /** Whether `s` is a merge (shuffle keeping each one's order) of `a` and `b`. */
 function isMerge(s: string, a: string, b: string): boolean {
@@ -61,11 +63,8 @@ for (const file of process.argv.slice(2)) {
       undone?: boolean;
     }[];
   };
-  const base = file.endsWith("doc-swarm-result.json")
-    ? "doc-swarm"
-    : file.endsWith("/swarm-result.json")
-      ? "swarm"
-      : null;
+  const name = basename(file);
+  const base = name === "doc-swarm-result.json" ? "doc-swarm" : name === "swarm-result.json" ? "swarm" : null;
   if (base) {
     const { documentId } = JSON.parse(readFileSync(file.replace(/[^/]+$/, `${base}.json`), "utf8")) as {
       documentId: string;
@@ -98,11 +97,11 @@ for (const file of process.argv.slice(2)) {
   let refusedMiss = 0;
   for (const t of r.typed) {
     const text = await textOf(t.page, t.kind, mode);
-    const hits = (text.match(new RegExp(`${t.marker}(?!\\d)`, "g")) ?? []).length;
+    const hits = (text.match(new RegExp(`${escapeRegExp(t.marker)}(?!\\d)`, "g")) ?? []).length;
     if (hits > 1 && t.who !== "agent") {
       dups++;
       // Partial-undo leftover: a later marker by the same person, undone, that starts with this one and is not
-      // intact (one undo removed only its last characters; see doc-duplicates-analysis.md).
+      // intact (one undo removed only its last characters).
       const shrunk = r.typed.some(
         (o) =>
           o.who === t.who &&

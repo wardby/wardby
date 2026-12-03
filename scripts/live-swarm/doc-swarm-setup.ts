@@ -7,7 +7,8 @@ import { createDocument } from "../../src/core/documents/service.js";
 import { buildSecretCipher } from "../../src/providers/secrets/index.js";
 import { createWebSession } from "../../src/web/session.js";
 
-import { ensureOut, requireOwner } from "./config.js";
+import { ensureOut, requireOwner, guardTarget } from "./config.js";
+guardTarget();
 const OUT = ensureOut();
 const markdown = `# Nook opening plan
 

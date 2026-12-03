@@ -5,6 +5,10 @@ import { createPrismaClient } from "../../src/core/db.js";
 import { boardMaps, htmlOf } from "../../src/core/documents/boards/live/model.js";
 import { writeBoard } from "../../src/core/documents/boards/live/writer.js";
 import { OUT } from "./config.js";
+if (!process.argv[2] || !process.argv[3]) {
+  console.error("usage: subseq.ts <result file in SWARM_OUT> <documentId>");
+  process.exit(1);
+}
 const res = JSON.parse(readFileSync(`${OUT}/${process.argv[2]}`, "utf8")) as {
   summary: { lost: string[] };
   typed: { marker: string; board: string; elementId?: string }[];

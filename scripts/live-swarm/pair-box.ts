@@ -9,7 +9,8 @@ import * as Y from "yjs";
 import { createPrismaClient } from "../../src/core/db.js";
 import { boardMaps, htmlOf } from "../../src/core/documents/boards/live/model.js";
 
-import { BASE, HOST, OUT } from "./config.js";
+import { BASE, HOST, OUT, stripTags, finish, guardTarget } from "./config.js";
+guardTarget();
 const ROUNDS = Number(process.env.PAIR_ROUNDS ?? 40);
 const { pages, people } = JSON.parse(readFileSync(`${OUT}/switch.json`, "utf8")) as {
   pages: { id: string; kind: string }[];
@@ -115,7 +116,7 @@ await Promise.all(
 console.log("done; quiet 20 s");
 await new Promise((r) => setTimeout(r, 20000));
 const db = createPrismaClient();
-const strip = (s: string) => s.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ");
+const strip = (s: string) => stripTags(s).replace(/&nbsp;/g, " ");
 function isMerge(s: string, x: string, y: string): boolean {
   const ok: boolean[][] = Array.from({ length: x.length + 1 }, () => Array(y.length + 1).fill(false));
   ok[0][0] = true;
@@ -176,4 +177,4 @@ writeFileSync(`${OUT}/pair-box-result.json`, JSON.stringify({ summary, typed }, 
 console.log("RESULT", JSON.stringify(summary, null, 2));
 await b.close();
 await db.$disconnect();
-process.exit(0);
+finish(lost.length > 0 || dup > 0);

@@ -3,7 +3,8 @@
 // no preview over it, and poll up to 3 s for editing. TRIES (12), PRE (ms to wait before the double-click, 0).
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
-import { BASE, HOST, OUT } from "./config.js";
+import { BASE, HOST, OUT, guardTarget } from "./config.js";
+guardTarget();
 const TRIES = Number(process.env.TRIES ?? 12);
 const { pages, people } = JSON.parse(readFileSync(`${OUT}/switch.json`, "utf8"));
 const b = await chromium.launch();

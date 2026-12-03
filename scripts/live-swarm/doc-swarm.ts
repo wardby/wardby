@@ -10,7 +10,8 @@ import { liveDocToMarkdown, normalMarkdown } from "../../src/core/documents/live
 import { publishVersion } from "../../src/core/documents/service.js";
 import { buildSecretCipher } from "../../src/providers/secrets/index.js";
 
-import { BASE, HOST, OUT, WS_BASE } from "./config.js";
+import { BASE, HOST, OUT, WS_BASE, stripTags, finish, guardTarget } from "./config.js";
+guardTarget();
 const { documentId: DOC, people } = JSON.parse(readFileSync(`${OUT}/doc-swarm.json`, "utf8")) as {
   documentId: string;
   people: Record<string, string>;
@@ -26,7 +27,6 @@ const log = (who: string, s: string) =>
   console.log(`${String(Math.round((Date.now() - t0) / 1000)).padStart(4)}s ${who.padEnd(5)} ${s}`);
 let seed = 11;
 const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
-const pick = <T>(xs: T[]) => xs[Math.floor(rnd() * xs.length)];
 
 interface Typed {
   who: string;
@@ -47,7 +47,7 @@ const problems: string[] = [];
 const plain = (doc: Y.Doc) => {
   const out: string[] = [];
   const walk = (n: Y.XmlElement | Y.XmlFragment | Y.XmlText) => {
-    if (n instanceof Y.XmlText) out.push(n.toString().replace(/<[^>]+>/g, ""));
+    if (n instanceof Y.XmlText) out.push(stripTags(n.toString()));
     else for (const c of n.toArray()) walk(c as Y.XmlElement | Y.XmlText);
     if (n instanceof Y.XmlElement) out.push(" ");
   };
@@ -355,4 +355,4 @@ for (const t of lost) {
 }
 await browser.close();
 await db.$disconnect();
-process.exit(0);
+finish(lost.length > 0 || problems.length > 0);

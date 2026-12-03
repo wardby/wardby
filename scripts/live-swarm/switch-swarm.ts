@@ -17,7 +17,8 @@ import { isBuilt, liveManifest } from "../../src/core/documents/boards/live/desi
 import { fileParts } from "../../src/core/documents/boards/live/merge.js";
 import { writeBoard } from "../../src/core/documents/boards/live/writer.js";
 
-import { BASE, HOST, OUT } from "./config.js";
+import { BASE, HOST, OUT, stripTags, finish, guardTarget } from "./config.js";
+guardTarget();
 const { pages, people } = JSON.parse(readFileSync(`${OUT}/switch.json`, "utf8")) as {
   pages: { id: string; kind: "document" | "design"; title: string; path: string }[];
   people: Record<string, string>;
@@ -694,7 +695,7 @@ for (const t of typed.filter((x) => x.kind === "design" && x.clickedId)) {
   if (live) {
     const n = boardMaps(live, t.board.toLowerCase()).nodes.get(t.clickedId!);
     const h = n ? htmlOf(n) : undefined;
-    inLive = h !== undefined && (occurrences(h, t.marker) > 0 || mergedWithConcurrent(h.replace(/<[^>]+>/g, ""), t));
+    inLive = h !== undefined && (occurrences(h, t.marker) > 0 || mergedWithConcurrent(stripTags(h), t));
   }
   if (t.inClicked === false || inLive === false)
     wrongElement.push(
@@ -782,4 +783,4 @@ writeFileSync(`${OUT}/switch-result-${MODE}.json`, JSON.stringify({ summary, nav
 console.log("RESULT", JSON.stringify(summary, null, 2));
 await browser.close();
 await db.$disconnect();
-process.exit(0);
+finish(lost.length > 0 || duplicated.length > 0 || problems.length > 0);

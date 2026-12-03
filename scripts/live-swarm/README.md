@@ -20,7 +20,7 @@ database and Playwright browsers.
 | `dblclick-probe.ts`   | same                                        | One person double-clicks a text element right after arriving.         |
 | `undo-split-repro.ts` | same                                        | One person types and undoes while another is idle or typing.          |
 | `ctx.ts`, `subseq.ts` | same                                        | Helpers for lost markers (see "Reading the results").                 |
-| `config.ts`           | -                                           | Shared settings: `SWARM_BASE`, `SWARM_OUT`, `SWARM_OWNER`.            |
+| `config.ts`           | -                                           | Shared settings and helpers (target guard, exit code).                |
 
 Run each setup again before each swarm run: every run needs a fresh document (or plan set).
 
@@ -63,20 +63,25 @@ Stop the server while running `npm test`: together they can use up Postgres conn
 
 ### Environment
 
-| Variable        | Default                      | Meaning                                                                          |
-| --------------- | ---------------------------- | -------------------------------------------------------------------------------- |
-| `DATABASE_URL`  | from your environment        | The swarm database (the scripts read and write it directly).                     |
-| `SWARM_BASE`    | `http://localhost:3430`      | The server under test, for every script.                                         |
-| `SWARM_OUT`     | `scripts/live-swarm/out`     | Where sessions and results go (created mode 700; the default folder is ignored). |
-| `SWARM_OWNER`   | required by the setups       | Sign-in name that owns the documents (created if missing).                       |
-| `SWARM_SECONDS` | 180 (design, documents), 120 | Run length in seconds (switch swarm: counted after everyone has joined).         |
-| `SWARM_HOT`     | off                          | `1` = overlap mode, see below.                                                   |
-| `SWARM_BR`      | off                          | `1` (setups) = line breaks in text boxes, test data only.                        |
-| `SWARM_DELETES` | off                          | `1` (design swarm) = people also delete text.                                    |
-| `SWITCH_JOIN`   | `normal`                     | Switch swarm: `normal`, `slow` or `fail`, see below.                             |
-| `PAIR_ROUNDS`   | 40                           | `pair-box.ts` rounds.                                                            |
-| `TRIES`, `PRE`  | 12, 0                        | `dblclick-probe.ts` tries, and ms to wait before the double-click.               |
-| `ROUNDS`        | 6                            | `undo-split-repro.ts` rounds.                                                    |
+| Variable        | Default                      | Meaning                                                                           |
+| --------------- | ---------------------------- | --------------------------------------------------------------------------------- |
+| `DATABASE_URL`  | from your environment        | The swarm database (the scripts read and write it directly).                      |
+| `SWARM_BASE`    | `http://localhost:3430`      | The server under test, for every script.                                          |
+| `SWARM_OUT`     | `scripts/live-swarm/out`     | Where sessions and results go (created mode 700; the default folder is ignored).  |
+| `SWARM_OWNER`   | required by the setups       | Sign-in name that owns the documents (created if missing).                        |
+| `SWARM_SECONDS` | 180 (design, documents), 120 | Run length in seconds (switch swarm: counted after everyone has joined).          |
+| `SWARM_HOT`     | off                          | `1` = overlap mode, see below.                                                    |
+| `SWARM_BR`      | off                          | `1` (setups) = line breaks in text boxes, test data only.                         |
+| `SWARM_DELETES` | off                          | `1` (design swarm) = people also delete text.                                     |
+| `SWITCH_JOIN`   | `normal`                     | Switch swarm: `normal`, `slow` or `fail`, see below.                              |
+| `PAIR_ROUNDS`   | 40                           | `pair-box.ts` rounds.                                                             |
+| `TRIES`, `PRE`  | 12, 0                        | `dblclick-probe.ts` tries, and ms to wait before the double-click.                |
+| `ROUNDS`        | 6                            | `undo-split-repro.ts` rounds.                                                     |
+| `SWARM_I_KNOW`  | off                          | `1` = allow a database without `swarm` in its name, or a server off this machine. |
+
+The setups and swarms refuse to start unless the database name contains `swarm` and `SWARM_BASE` is on this machine,
+because they create people, grants, sessions and versions. `SWARM_I_KNOW=1` overrides this. The swarms (and
+`pair-box.ts`) exit with code 1 when they find lost or duplicated text or other problems, and 0 on a clean run.
 
 **The output folder holds browser session cookies** (`swarm.json`, `doc-swarm.json`, `switch.json`). Keep it private,
 never commit or share it, and delete it when you are done. The session files are written mode 600.
