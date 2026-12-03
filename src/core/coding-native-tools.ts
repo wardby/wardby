@@ -4,7 +4,7 @@
  * /coding-mcp). Dispatch pins each tool's name, description and schema next to the MCP pins
  * (loadNativeToolPins); Claude Code sees one as `mcp__wardby_mcp__<tool name>`. As in a native run, a
  * run keeps the tool version it started with: the pin also fixes the tool's code, parameter schema,
- * time limit and the attachment's consented grants (consentedToolGrants) at dispatch, so update_tool
+ * time limit and the attachment's consented grants (effectiveToolGrants) at dispatch, so update_tool
  * or a grant change mid-run applies to the next run. Those fixed fields are the gateway's alone: the
  * listed form (tools/list, the coding proxy's ledger read) carries the name, description and schema
  * only. Every call still checks the attachment exists (a detached tool is refused) and reads the
@@ -35,7 +35,7 @@ import { readRedactionValues } from "./runner.js";
 import { buildSecretsAccessor, scopeSecretsAccessor } from "./secrets.js";
 import { redactExactSecretValues, withEscapedForms } from "./secret-spans.js";
 import { duplicateToolNames, NATIVE_TOOL_DESCRIPTION_MAX_CHARS, NATIVE_TOOL_NAME } from "./tool-names.js";
-import { consentedToolGrants, userToolHost, userToolLimitMs, type UserToolGrants } from "./user-tool-host.js";
+import { effectiveToolGrants, userToolHost, userToolLimitMs, type UserToolGrants } from "./user-tool-host.js";
 
 export { NATIVE_TOOL_NAME, nativeToolNameMessage } from "./tool-names.js";
 
@@ -137,6 +137,8 @@ export async function loadNativeToolPins(
       allowedDatastorePrefixes: true,
       allowedHosts: true,
       allowedSharedDatastorePrefixes: true,
+      requirementsAcceptedById: true,
+      acceptedRequirements: true,
       agent: { select: { ownerId: true } },
       tool: {
         select: {
@@ -147,6 +149,7 @@ export async function loadNativeToolPins(
           code: true,
           paramsZod: true,
           timeoutMs: true,
+          requires: true,
         },
       },
     },
@@ -190,7 +193,7 @@ export async function loadNativeToolPins(
         code: tool.code,
         paramsZod: tool.paramsZod,
         ...(typeof tool.timeoutMs === "number" ? { timeoutMs: tool.timeoutMs } : {}),
-        grants: consentedToolGrants(row.agent.ownerId, row),
+        grants: effectiveToolGrants(row.agent.ownerId, row),
       },
     });
   }

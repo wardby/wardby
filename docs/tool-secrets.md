@@ -24,6 +24,49 @@ ever reading its value.
 Only the agent's owner can bind secrets and grant them to tools. A binding
 resolves only while the secret's owner is the agent's current owner.
 
+A tool that declares its requirements (next section) replaces steps 2 and 3 with
+one `attach_tool` call.
+
+## Tools that declare requirements
+
+A tool's owner can declare what it needs, so a tool and its secrets travel as one
+package and consumers do not work out secrets, hosts or datastores themselves.
+Pass these to `create_tool` or `update_tool` (`null` clears either):
+
+- `requires`: `{ "secrets": ["YOUR_API_KEY"], "hosts": ["api.example.com"],
+"datastorePrefixes": ["your-tool/"] }`. Each list is optional and holds at most
+  20 entries. Hosts are bare hostnames: `*`, patterns, schemes, ports and paths
+  are refused, so a declaration cannot open the fetch allowlist. Datastore
+  prefixes apply to the agent's private datastore; shared datastores cannot be
+  declared.
+- `probe`: `{ "args": { ... } }`, the arguments of one read-only call of the
+  tool's own code (for example `{ "action": "version" }`). They must satisfy the
+  tool's `paramsZod`. See [custom tool health](../help/tool-health.md).
+
+A declaration is a request and grants nothing by itself. The agent's owner
+accepts it with `attach_tool { agentId, toolId, acceptRequirements: true }`, with
+no other argument. That grants exactly the declared secrets, hosts and datastore
+prefixes to the attachment, binds the declared secrets to the agent, and lists
+what was granted in the result's `granted`. Only the agent's owner can do this;
+anyone else gets the same 403 as for any capability field, and an agent that
+everyone can write is refused.
+
+- Each declared secret must be the owner's own or an
+  [org-wide secret](#org-secrets); if any is neither, the call fails with 409
+  naming each missing secret and attaches nothing. Prefer a brokered org-wide
+  secret: the tool then sends it with `fetch(url, { secrets: [name] })` and the
+  consumer never holds or sees the value.
+- The grant follows the declaration, evaluated on every run. Rotating a secret's
+  value, or the tool's owner updating its code while keeping `requires`, needs no
+  action. If `requires` is widened, only what the owner already accepted is
+  granted until the owner runs `attach_tool` with `acceptRequirements` again. If
+  it is narrowed, the removed items stop at once. When the agent changes owner,
+  the new owner accepts again.
+- Capability fields you pass explicitly (`allowedSecrets`, `allowedHosts`, ...)
+  keep working beside it. Lowering a tool's sharing grant to `read` detaches it
+  from the agents that can no longer use it, and the acceptance goes with the
+  attachment. Detaching does not unbind the secrets.
+
 ### Changing a secret's value
 
 To change a value, for example after pasting the wrong token, call

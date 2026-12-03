@@ -83,7 +83,9 @@ describe.skipIf(!process.env.DATABASE_URL)("repository access authorization sche
       await admin.query(`DROP DATABASE IF EXISTS "${name}"`);
       await admin.end();
     }
-  });
+    // Replaying the whole migration chain grows with every migration and competes with the other workers
+    // for the database server, so the default 10 s cannot hold; this is the cost, not a wait.
+  }, 120_000);
 
   it("a check name is unique per repository across all links; unnamed links never collide", async () => {
     const repository = `test/${randomUUID()}`;

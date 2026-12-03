@@ -99,7 +99,7 @@ export interface StoredSecretRow {
 function brokerOf(secret: Pick<Secret, "broker">): SecretBrokerConfig | null {
   return secret.broker === null || secret.broker === undefined ? null : parseSecretBrokerConfig(secret.broker);
 }
-const BROKERED_GET_MESSAGE =
+export const BROKERED_GET_MESSAGE =
   'secret_brokered: this secret is brokered; send it with fetch(url, { secrets: ["NAME"] }) instead of reading it';
 
 /** A webhook secret signs what a host sends us, so a short one is refused at registration and at rotation. */
@@ -313,7 +313,7 @@ export async function attachSecret(
   agentId: string,
   name: string,
   ownerId: string,
-  db: PrismaClient,
+  db: Pick<PrismaClient, "secret" | "hostProvider" | "agentSecret">,
   boundName: string = name,
 ): Promise<void> {
   const secret = await findSecretForOwner(db, ownerId, name);

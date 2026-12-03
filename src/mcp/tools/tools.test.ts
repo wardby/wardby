@@ -21,6 +21,8 @@ interface FakeToolRow {
   code: string;
   ownerId: string | null;
   timeoutMs?: number | null;
+  requires?: unknown;
+  probe?: unknown;
 }
 interface FakeAgentRow {
   id: string;
@@ -301,7 +303,13 @@ describe("tool authoring tools", () => {
       expect(rows[0].code).toBe("source0");
       // `public: true` tells a public tool apart from the caller's own
       // same-named one now that names are only unique per owner.
-      expect(rows[1]).toEqual({ id: "t2", name: "tool2", description: "description", public: true });
+      expect(rows[1]).toEqual({
+        id: "t2",
+        name: "tool2",
+        description: "description",
+        public: true,
+        health: { status: "unknown", checkedAt: null, code: null },
+      });
     }
     await client.close();
   });
@@ -326,6 +334,87 @@ describe("tool authoring tools", () => {
     expect(body.name).toBe("greet");
     expect(body.jsonSchema).toBeTruthy();
     expect(body.ownerId).toBe("p1");
+    await client.close();
+  });
+
+  it("create_tool, update_tool and list_tools carry requires and probe; null clears; bad input is a 400", async () => {
+    const db = fakeDb([
+      {
+        id: "pub",
+        name: "shared",
+        description: "d",
+        paramsZod: "z.object({})",
+        jsonSchema: {},
+        code: "c",
+        ownerId: null,
+        requires: { secrets: ["K"], hosts: ["h.example.com"], datastorePrefixes: [] },
+        probe: { args: {} },
+      },
+    ]);
+    const mcp = buildMcpServer({ providers: fakeProviders, db, config: { canonicalUri: CANONICAL_URI } });
+    mcp.setFixedContext(fakeCtx(db, "p1", ["tools:write"]));
+    registerToolAuthoringTools(mcp);
+    const client = await connectClient(mcp);
+    const create = (extra: Record<string, unknown>) =>
+      client.callTool({
+        name: "create_tool",
+        arguments: {
+          name: `t${Math.random()}`,
+          description: "d",
+          paramsZod: 'z.object({ action: z.enum(["version"]) })',
+          code: "return 1;",
+          ...extra,
+        },
+      });
+
+    const made = parseText(
+      (await create({
+        requires: { secrets: ["B", "A", "A"], hosts: ["Sourcebot.Example.com"] },
+        probe: { args: { action: "version" } },
+      })) as never,
+    ) as { id: string; requires: unknown; probe: unknown };
+    expect(made.requires).toEqual({ secrets: ["A", "B"], hosts: ["sourcebot.example.com"], datastorePrefixes: [] });
+    expect(made.probe).toEqual({ args: { action: "version" } });
+
+    for (const bad of [
+      { requires: { hosts: ["*"] } },
+      { requires: { nope: [] } },
+      { probe: { args: { action: "x" } } },
+    ]) {
+      const res = await create(bad);
+      expect(res.isError).toBe(true);
+    }
+
+    const updated = parseText(
+      (await client.callTool({
+        name: "update_tool",
+        arguments: { toolId: made.id, requires: null, probe: { args: { action: "version" } } },
+      })) as never,
+    ) as { requires: unknown; probe: unknown };
+    expect(updated.probe).toEqual({ args: { action: "version" } });
+    // The fake keeps the DbNull marker the real database turns into NULL.
+    expect(updated.requires).not.toHaveProperty("secrets");
+    const badProbe = await client.callTool({
+      name: "update_tool",
+      arguments: { toolId: made.id, probe: { args: { action: "nope" } } },
+    });
+    expect(badProbe.isError).toBe(true);
+    // Changing paramsZod so the stored probe no longer fits is refused too.
+    const breaksProbe = await client.callTool({
+      name: "update_tool",
+      arguments: { toolId: made.id, paramsZod: "z.object({ other: z.string() })" },
+    });
+    expect(breaksProbe.isError).toBe(true);
+
+    // A reader who does not own the tool still sees what it declares, never its code.
+    const listed = parseText((await client.callTool({ name: "list_tools", arguments: {} })) as never) as Record<
+      string,
+      unknown
+    >[];
+    const shared = listed.find((t) => t.id === "pub")!;
+    expect(shared.requires).toEqual({ secrets: ["K"], hosts: ["h.example.com"], datastorePrefixes: [] });
+    expect(shared.probe).toEqual({ args: {} });
+    expect(shared).not.toHaveProperty("code");
     await client.close();
   });
 
@@ -1206,6 +1295,7 @@ describe("tool authoring tools", () => {
         description: "w-tool description",
         public: false,
         ownerIsCaller: false,
+        health: { status: "unknown", checkedAt: null, code: null },
       });
       await client.close();
     });

@@ -3,7 +3,19 @@ id: mcp-servers
 title: Remote MCP server tools for native and coding agents
 summary: Register a remote MCP server, then attach an allowlist of its tools to a native, Claude Code or Codex agent; credentials stay in brokered secrets.
 audience: operator
-tags: [mcp, codex, register_mcp_server, attach_mcp_server, WARDBY_MCP_SERVERS, X-Wardby-Mcp-Token, substrate]
+tags:
+  [
+    mcp,
+    codex,
+    register_mcp_server,
+    attach_mcp_server,
+    WARDBY_MCP_SERVERS,
+    X-Wardby-Mcp-Token,
+    substrate,
+    health,
+    health check,
+    mcp server health,
+  ]
 appliesTo: ">=0.8.0"
 ---
 
@@ -30,6 +42,15 @@ oauth-secrets help article.
 
 Each call opens a fresh MCP session, so a server that keeps state between calls in one session
 won't see it. Arguments that aren't a JSON object return `invalid_arguments`.
+
+## Health
+
+Every 5 minutes the scheduler leader checks registered servers (up to 20 per pass, least recently
+checked first) with the same read-only `initialize` and `tools/list` calls `refresh_mcp_server`
+makes, without saving the tool list. Registering, updating and refreshing also record a result.
+`list_mcp_servers` and `get_mcp_server` show `health`: `status`
+(`unknown`, `healthy` or `failing`), `checkedAt` and `code`, the last failure's error code (one of
+the MCP server codes below, never the error text). No checks run when `WARDBY_MCP_SERVERS=off`.
 
 ## Coding agents
 

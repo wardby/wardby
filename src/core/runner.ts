@@ -75,7 +75,7 @@ import {
   WITHHELD_TEXT_NOTICE,
 } from "./secret-guard.js";
 import { buildSharedDatastoreAccessor } from "./datastores.js";
-import { consentedToolGrants, userToolHost, userToolLimitMs } from "./user-tool-host.js";
+import { effectiveToolGrants, userToolHost, userToolLimitMs } from "./user-tool-host.js";
 import { effectiveBudgetForRun } from "./budget-groups.js";
 import { stopChildrenOfLostRun } from "./lost-run-children.js";
 import { createDelegationSiblings } from "./delegation-siblings.js";
@@ -1301,7 +1301,7 @@ export async function loadNativeRun(options: LoadNativeRunOptions) {
       // §3.4.2): a write-grantee's attachment, a make_owner transfer and a
       // pre-grants row nobody vouched for all run with no secrets, no
       // datastore and no fetch until the owner re-grants with attach_tool.
-      // (consentedToolGrants, shared with a Claude Code run's native tool calls.)
+      // (effectiveToolGrants, shared with a Claude Code run's native tool calls.)
       toolsByName: Object.fromEntries(
         attached.map((attachment) => {
           return [
@@ -1309,7 +1309,7 @@ export async function loadNativeRun(options: LoadNativeRunOptions) {
             {
               code: attachment.tool.code,
               paramsZod: attachment.tool.paramsZod,
-              ...consentedToolGrants(agent.ownerId, attachment),
+              ...effectiveToolGrants(agent.ownerId, attachment),
               // Only when set, so a default tool's pinned step result is unchanged. The ceiling
               // (WARDBY_TOOL_MAX_TIMEOUT_MS) is applied when the tool runs (toolTimeoutMs below).
               ...(typeof attachment.tool.timeoutMs === "number" ? { timeoutMs: attachment.tool.timeoutMs } : {}),
