@@ -134,6 +134,7 @@ import { parseImportArgs } from "./import/cli-args.js";
 import { runImport } from "./import/index.js";
 import { CLI_USAGE } from "./cli-help.js";
 import { recordPromptVersion } from "./core/agent-prompt-versions.js";
+import { recordToolVersion } from "./core/tool-versions.js";
 import { parseCliNativeExecutionMode } from "./cli-native-mode.js";
 import { helpCommand } from "./help/cli.js";
 import { LIVE_AGENT, liveAgentWhere } from "./core/live-agent.js";
@@ -388,15 +389,20 @@ async function toolCreate(args: string[]): Promise<void> {
     fail(`a public tool named "${values.name}" already exists.`);
   }
 
-  const tool = await prisma.tool.create({
-    data: {
-      name: values.name,
-      description: values.description,
-      paramsZod: paramsZod!,
-      jsonSchema: schemaResult.value as object,
-      code: code!,
-      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-    },
+  const { name, description } = values as { name: string; description: string };
+  const tool = await prisma.$transaction(async (tx) => {
+    const created = await tx.tool.create({
+      data: {
+        name,
+        description,
+        paramsZod: paramsZod!,
+        jsonSchema: schemaResult.value as object,
+        code: code!,
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      },
+    });
+    await recordToolVersion(tx, { toolId: created.id, via: "cli" });
+    return created;
   });
   for (const warning of await zod3ToolWarnings(toolSubject(tool.name), paramsZod!))
     console.error(`warning: ${warning}`);
@@ -586,7 +592,9 @@ async function toolUpdate(args: string[]): Promise<void> {
 
   let consentCleared: { attachments: number; hooks: number } | undefined;
   try {
-    ({ consentCleared } = await updateToolGuarded(prisma, resolved.tool.id, prepared.data, operatorAuthorize(ref)));
+    ({ consentCleared } = await updateToolGuarded(prisma, resolved.tool.id, prepared.data, operatorAuthorize(ref), {
+      version: { via: "cli" },
+    }));
   } catch (err) {
     if (err instanceof ToolAttachedError) {
       fail(
