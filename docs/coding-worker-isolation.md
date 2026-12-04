@@ -277,12 +277,33 @@ attached. The worker still reaches only the proxy:
    (`WARDBY_MCP_MAX_CALLS_PER_RUN`, default 100; failed calls count), runs it,
    and removes the server's secret values from the result before it leaves.
    Logs for the route carry the method, status and session id, never bodies,
-   arguments, results or the token.
+   arguments, results or the token. The proxy logs each `/mcp` request as
+   `coding proxy mcp request`: at `info` when it was answered, at `warn` when
+   the proxy answered `5xx` (the gateway unreachable or too slow, or `/mcp` not
+   configured), with a fixed `reason`.
+
+Before the agent starts, the worker (Claude Code and Codex alike) sends `/mcp`
+an MCP `initialize` and waits for an answer. It retries a temporary failure
+(no connection, a timeout, `502`, `503`, `504`) after 1, 2, 4, 8, 15 and 30
+seconds, about a minute in all, which covers a native gateway rollout. Any other
+answer, `401` and `403` included, fails at once. If `/mcp` never answers, the
+run fails with
+[`coding_failure_mcp_unreachable`](../help/errors/coding-mcp-unreachable.md)
+instead of starting without the tools its prompt describes. A Claude Code run
+also fails that way if Claude Code reports the `wardby_mcp` server as anything
+but connected or pending when it starts. Each failed attempt is one
+`mcp_preflight_failed` line in the worker's log, with the attempt number and a
+fixed outcome (`network`, `timeout`, `status_<code>`, `invalid_answer`).
 
 The proxy can reach the gateway's HTTP port. It holds no gateway credentials,
 and each route authenticates separately. The Anthropic allowlist accepts the
 run's own MCP tools as plain client tools named
-`mcp__wardby_mcp__<server>__<tool>`, and only those the run pinned.
+`mcp__wardby_mcp__<server>__<tool>`, and only those the run pinned. In the
+conversation history it also accepts an earlier call to an `mcp__...` name the
+run has no pin for, but only when that call's `tool_result` is an error. That is
+how Claude Code answers a model that calls a tool it doesn't have, so the model
+can carry on. The tool definitions sent to the model still include only the
+run's own tools.
 
 A Claude Code run's attached native Wardby tools
 ([Native tools on Claude Code agents](mcp-servers.md#native-tools-on-claude-code-agents)) use the
@@ -1518,6 +1539,7 @@ values. The list is kept only when every entry matches
 | `kubernetes_tool_runner_unready`                                             | (Claude Code only) The tool runner sidecar never started (its socket startup probe never passed) by the pod-start bound (`readyTimeoutMs`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `worker_tool_runner_failed`                                                  | (Claude Code only; also seen on the Docker launcher) The tool runner died mid-run, after the pod/containers started successfully.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `worker_tool_runner_unreachable`                                             | (Claude Code only; both launchers) The Claude worker could not connect to the tool runner's socket before calling the model, or Claude Code reported its command tool as not connected. On Kubernetes, check that the pod has the `tool-socket` volume mounted in both the `worker` and `tool-runner` containers. Under a gVisor you run yourself (not a managed sandbox such as GKE Sandbox), also allow Unix sockets on shared volumes (`host-uds = "all"`; see [Docker in coding runs](coding-services.md#docker-in-coding-runs-docker-kind)).                                                                                                                                            |
+| `coding_mcp_unreachable`                                                     | (Both workers) The run has MCP tools and the proxy's `/mcp` route did not answer an `initialize` within about a minute, or Claude Code reported the `wardby_mcp` server as not connected. The run fails as `coding_failure_mcp_unreachable` instead of starting without its tools. See [the help article](../help/errors/coding-mcp-unreachable.md).                                                                                                                                                                                                                                                                                                                                         |
 | `claude_tool_setup_too_large`                                                | (Claude Code only) The run's tool-runner setup (registry settings plus every service test variable) would exceed the tool runner's bounds (1024 variables, 4096 bytes per value, 96 KiB in total), so the launch fails before the tool runner is created.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `kubernetes_isolation_unsupported:tool-image-not-registry-digest`            | (Claude Code only) `CODING_CLAUDE_TOOL_RUNNER_IMAGE` isn't a registry digest. Checked on every launch, not only preflight.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `kubernetes_isolation_unsupported:claude-limits-too-small`                   | (Claude Code only) The run's `cpus`/`memoryMb` are too small to leave the tool runner its fixed floor: Claude Code needs `cpus ≥ 0.35` and `memoryMb ≥ 256`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |

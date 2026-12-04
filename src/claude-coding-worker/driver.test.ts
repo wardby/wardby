@@ -19,6 +19,7 @@ import {
   runClaudeCodingWorker,
   type ClaudeQueryFactory,
   type ClaudeQueryOptions,
+  type ClaudeWorkerRunOptions,
   WorkflowStoppedError,
 } from "./driver.js";
 import { callGitCheck, callResultBundle } from "./tool-socket.js";
@@ -772,12 +773,19 @@ describe("runClaudeCodingWorker with MCP tools", () => {
 
   async function capture(
     mcpToken: string | undefined,
-    servers: Array<{ name: string; status: string }> = [{ name: "wardby_tools", status: "connected" }],
+    servers: Array<{ name: string; status: string }> = [
+      { name: "wardby_tools", status: "connected" },
+      { name: "wardby_mcp", status: "connected" },
+    ],
     mcpTokenHeader?: "x-wardby-mcp-token",
+    checkMcp: ClaudeWorkerRunOptions["checkMcp"] = async () => undefined,
+    operatorLog?: (event: Record<string, string>) => void,
   ) {
     let captured: ClaudeQueryOptions | undefined;
     const progress = vi.fn();
     const result = await runClaudeCodingWorker({
+      checkMcp,
+      ...(operatorLog ? { operatorLog } : {}),
       input,
       proxyBaseUrl: "http://wardby-proxy:8787/",
       capability: "rrp_worker_capability",
@@ -855,12 +863,76 @@ describe("runClaudeCodingWorker with MCP tools", () => {
     expect(config.developerInstructions).not.toContain("wardby_mcp");
   });
 
-  it("still finishes when the wardby_mcp server failed: only wardby_tools must connect", async () => {
-    const { result } = await capture(TOKEN, [
+  it("fails with coding_mcp_unreachable when the wardby_mcp server did not connect (#710)", async () => {
+    const logged: Array<Record<string, string>> = [];
+    for (const servers of [
+      [
+        { name: "wardby_tools", status: "connected" },
+        { name: "wardby_mcp", status: "failed" },
+      ],
+      [{ name: "wardby_tools", status: "connected" }],
+    ]) {
+      await expect(capture(TOKEN, servers, undefined, undefined, (event) => logged.push(event))).rejects.toThrow(
+        "coding_mcp_unreachable",
+      );
+    }
+    // Only the statuses reach the operator log: never the token.
+    expect(logged[0]).toEqual({ warning: "mcp_server_not_connected", wardby_tools: "connected", wardby_mcp: "failed" });
+    expect(JSON.stringify(logged)).not.toContain(TOKEN);
+    // A pending server can still connect, and a run without MCP tools never needs wardby_mcp.
+    const pending = await capture(TOKEN, [
       { name: "wardby_tools", status: "connected" },
-      { name: "wardby_mcp", status: "failed" },
+      { name: "wardby_mcp", status: "pending" },
     ]);
-    expect(result.outcome).toBe("no_changes");
+    expect(pending.result.outcome).toBe("no_changes");
+    expect((await capture(undefined)).result.outcome).toBe("no_changes");
+  });
+
+  it("waits for the proxy's /mcp before the agent starts, with the run's token and signal (#710)", async () => {
+    const checks: Array<{ url: string; token: string; header?: string }> = [];
+    const logged: Array<Record<string, string>> = [];
+    const { config } = await capture(
+      TOKEN,
+      undefined,
+      undefined,
+      async (url, mcp, options) => {
+        checks.push({ url, ...mcp });
+        expect(options?.signal).toBeInstanceOf(AbortSignal);
+        options?.onAttempt?.(1, "status_502");
+        options?.onAttempt?.(2, "ok");
+      },
+      (event) => logged.push(event),
+    );
+    expect(checks).toEqual([{ url: "http://wardby-proxy:8787/mcp", token: TOKEN }]);
+    expect(config).toBeDefined();
+    expect(logged).toEqual([{ warning: "mcp_preflight_failed", attempt: "1", outcome: "status_502" }]);
+  });
+
+  it("never starts the agent when /mcp does not answer, and never checks it on a run without MCP tools", async () => {
+    let started = false;
+    await expect(
+      runClaudeCodingWorker({
+        input,
+        proxyBaseUrl: "http://wardby-proxy:8787/",
+        capability: "rrp_worker_capability",
+        signal: new AbortController().signal,
+        mcpToken: TOKEN,
+        checkMcp: async () => {
+          throw new Error("coding_mcp_unreachable");
+        },
+        createQuery: () => {
+          started = true;
+          return (async function* () {})();
+        },
+      }),
+    ).rejects.toThrow("coding_mcp_unreachable");
+    expect(started).toBe(false);
+    const checkMcp = vi.fn();
+    await capture(undefined, undefined, undefined, checkMcp);
+    expect(checkMcp).not.toHaveBeenCalled();
+  });
+
+  it("still fails with worker_tool_runner_unreachable when wardby_tools did not connect", async () => {
     await expect(
       capture(TOKEN, [
         { name: "wardby_tools", status: "failed" },

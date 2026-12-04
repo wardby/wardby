@@ -26,7 +26,15 @@ function fakeDb(
   let attachments = agents.map((agent) => ({ toolId: tool?.id ?? "", agent }));
   let hooks = hookedAgents.map((agent) => ({ toolId: tool?.id ?? "", agent }));
   const isolationLevels: unknown[] = [];
+  let versions = 0;
   const tx = {
+    // recordToolVersion: one more version per write (the SQL dedupe is covered by the database tests).
+    $executeRaw: async (strings: TemplateStringsArray) => {
+      if (!strings[0].includes("INSERT")) return 0;
+      versions++;
+      return 1;
+    },
+    toolVersion: { findFirst: async () => (versions ? { number: versions } : null) },
     tool: {
       findUnique: async () => current,
       update: async ({ data }: { data: Partial<Row> }) => (current = { ...current!, ...data }),
@@ -76,6 +84,8 @@ function fakeDb(
   };
 }
 
+const stamp = { version: { via: "update" as const } };
+
 const allow: AuthorizeTool = (tool) => {
   if (!tool) throw new Error("unknown tool");
 };
@@ -120,7 +130,7 @@ describe("prepareToolUpdate / hasToolChanges", () => {
 describe("updateToolGuarded", () => {
   it("updates in a Serializable transaction when every attached agent shares the tool's owner", async () => {
     const fake = fakeDb({ id: "t1", ownerId: "p1", code: "old" }, [{ id: "a1", name: "mine", ownerId: "p1" }]);
-    await updateToolGuarded(fake.db, "t1", { code: "new" }, allow);
+    await updateToolGuarded(fake.db, "t1", { code: "new" }, allow, stamp);
     expect(fake.tool()?.code).toBe("new");
     expect(fake.isolationLevels).toEqual([Prisma.TransactionIsolationLevel.Serializable]);
   });
@@ -130,7 +140,7 @@ describe("updateToolGuarded", () => {
       { id: "a1", name: "mine", ownerId: "p1" },
       { id: "a2", name: "shared", ownerId: null },
     ]);
-    const err = await rejection(updateToolGuarded(fake.db, "t1", { code: "new" }, allow));
+    const err = await rejection(updateToolGuarded(fake.db, "t1", { code: "new" }, allow, stamp));
     expect(err.reason).toBe("other_owners");
     expect(err.agents.map((a) => a.id)).toEqual(["a2"]);
     expect(fake.tool()?.code).toBe("old");
@@ -138,7 +148,7 @@ describe("updateToolGuarded", () => {
 
   it("updates a public tool on owned agents too, clearing their owners' consent", async () => {
     const onPublic = fakeDb({ id: "t1", ownerId: null, code: "old" }, [{ id: "a1", name: "shared", ownerId: null }]);
-    await updateToolGuarded(onPublic.db, "t1", { code: "new" }, allow);
+    await updateToolGuarded(onPublic.db, "t1", { code: "new" }, allow, stamp);
     expect(onPublic.tool()?.code).toBe("new");
 
     const onOwned = fakeDb(
@@ -146,17 +156,48 @@ describe("updateToolGuarded", () => {
       [{ id: "a1", name: "theirs", ownerId: "p2" }],
       [{ id: "a2", name: "hooked", ownerId: "p3" }],
     );
-    const updated = await updateToolGuarded(onOwned.db, "t1", { code: "new" }, allow);
+    const updated = await updateToolGuarded(onOwned.db, "t1", { code: "new" }, allow, stamp);
     expect(onOwned.tool()?.code).toBe("new");
     expect(updated.consentCleared).toEqual({ attachments: 1, hooks: 1 });
+  });
+
+  it("records a version with every write and returns its number", async () => {
+    const fake = fakeDb({ id: "t1", ownerId: "p1", code: "old" }, []);
+    const updated = await updateToolGuarded(fake.db, "t1", { code: "new" }, allow, stamp);
+    expect(updated.version).toBe(1);
+  });
+
+  it("with keep, writes an owned tool used by other owners and touches no consent", async () => {
+    const fake = fakeDb(
+      { id: "t1", ownerId: "p1", code: "old" },
+      [{ id: "a2", name: "theirs", ownerId: "p2" }],
+      [{ id: "a3", name: "hooked", ownerId: "p3" }],
+    );
+    const updated = await updateToolGuarded(fake.db, "t1", { code: "new" }, allow, { ...stamp, otherOwners: "keep" });
+    expect(fake.tool()?.code).toBe("new");
+    expect(updated.consentCleared).toBeUndefined();
+  });
+
+  it("refuses with tool_version_conflict when baseNumber is not the latest version", async () => {
+    const fake = fakeDb({ id: "t1", ownerId: "p1", code: "old" }, []);
+    await expect(updateToolGuarded(fake.db, "t1", { code: "new" }, allow, { ...stamp, baseNumber: 3 })).rejects.toThrow(
+      "tool_version_conflict",
+    );
+    expect(fake.tool()?.code).toBe("old");
   });
 
   it("lets the caller's authorize refuse before anything is read or written", async () => {
     const fake = fakeDb({ id: "t1", ownerId: "p1", code: "old" }, []);
     await expect(
-      updateToolGuarded(fake.db, "t1", { code: "new" }, () => {
-        throw new Error("denied");
-      }),
+      updateToolGuarded(
+        fake.db,
+        "t1",
+        { code: "new" },
+        () => {
+          throw new Error("denied");
+        },
+        stamp,
+      ),
     ).rejects.toThrow("denied");
     expect(fake.tool()?.code).toBe("old");
   });

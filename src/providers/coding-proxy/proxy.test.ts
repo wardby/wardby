@@ -3441,6 +3441,64 @@ describe("MCP tool names in the model-request allowlist", () => {
     expect(h.fetch).not.toHaveBeenCalled();
   });
 
+  // #710: a model that guessed an MCP tool name (wardby_mcp did not connect) gets Claude Code's
+  // error tool_result, and the run carries on instead of being refused on its next request.
+  const withFailedToolTurn =
+    (name: string, isError: boolean | "absent" = true) =>
+    (value: Record<string, unknown>) => {
+      (value.messages as unknown[]).push(
+        { role: "assistant", content: [{ type: "tool_use", id: "toolu_guess_1", name, input: { query: "x" } }] },
+        {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "toolu_guess_1",
+              content: "<tool_use_error>Error: No such tool available</tool_use_error>",
+              ...(isError === "absent" ? {} : { is_error: isError }),
+            },
+          ],
+        },
+      );
+    };
+
+  it("forwards an earlier call to an MCP tool the run does not have when its result is an error (#710)", async () => {
+    for (const pins of [[mcpPin("github__list_issues")], undefined]) {
+      const h = await claude(pins);
+      await execute(
+        h,
+        `mcp-guessed-${pins ? "pinned" : "none"}`,
+        new TestSink(),
+        await body((v) => {
+          v.tools = [runCommandTool];
+          withFailedToolTurn("mcp__wardby_tools__sourcebot")(v);
+        }),
+      );
+      expect(h.fetch).toHaveBeenCalledTimes(1);
+      const forwarded = JSON.parse((h.fetch.mock.calls[0][1] as RequestInit).body as string);
+      // The model is still offered only the run's own tools.
+      expect(forwarded.tools.map((tool: { name: string }) => tool.name)).toEqual([runCommandTool.name]);
+    }
+  });
+
+  it("still refuses an earlier unpinned MCP call whose result is not an error, and any non-MCP name", async () => {
+    const h = await claude([mcpPin("github__list_issues")]);
+    for (const [label, change] of [
+      ["ok-result", withFailedToolTurn("mcp__wardby_mcp__github__delete_repo", false)],
+      ["no-flag", withFailedToolTurn("mcp__wardby_mcp__github__delete_repo", "absent")],
+      ["bash", withFailedToolTurn("Bash")],
+      ["bad-name", withFailedToolTurn("mcp__wardby mcp")],
+    ] as const) {
+      await expect(execute(h, `mcp-guessed-${label}`, new TestSink(), await body(change)), label).rejects.toMatchObject(
+        {
+          status: 400,
+          code: "unsupported_anthropic_feature",
+        },
+      );
+    }
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
+
   it("refuses a pinned MCP tool whose definition carries keys Claude Code never sends", async () => {
     const h = await claude([mcpPin("github__list_issues")]);
     await expect(

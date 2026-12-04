@@ -13,8 +13,10 @@ appliesTo: ">=0.8.0"
 
 The coding proxy's `/mcp` route answered `503` or `502` with `mcp_unavailable`. A coding worker reaches its MCP tools only through that route, which forwards to the native gateway. It fails in one of two ways:
 
-- `WARDBY_MCP_GATEWAY_URL` is not set on the proxy (`503`). The coding agent then runs without MCP tools; the run does not fail.
+- `WARDBY_MCP_GATEWAY_URL` is not set on the proxy (`503`).
 - The gateway could not be reached, timed out or answered too much (`502`). Only that request fails.
+
+When this happens as a run starts, the worker retries for about a minute and then fails the run with [`coding_failure_mcp_unreachable`](coding-mcp-unreachable.md) instead of starting it without its MCP tools. Older worker images start the run without them.
 
 ## What to do
 

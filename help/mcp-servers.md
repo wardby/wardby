@@ -65,8 +65,11 @@ the coding proxy and the native gateway; the worker never sees the server's URL 
   server's claim, which Wardby can't verify, so the allowlist stays your control.
 - A run may make `WARDBY_MCP_MAX_CALLS_PER_RUN` calls (default `100`, failed calls count); more are
   refused with [`mcp_call_limit`](errors/mcp-call-limit.md).
-- The proxy needs `WARDBY_MCP_GATEWAY_URL`. Without it coding agents get no MCP tools
-  ([`mcp_unavailable`](errors/mcp-unavailable.md)).
+- The proxy needs `WARDBY_MCP_GATEWAY_URL` ([`mcp_unavailable`](errors/mcp-unavailable.md)).
+- Before the agent starts, the worker checks that the proxy's `/mcp` answers, retrying for about a
+  minute. If it never does, the run fails with
+  [`coding_failure_mcp_unreachable`](errors/coding-mcp-unreachable.md) rather than start without
+  its MCP tools. Runs with older worker images skip the check.
 - MCP for coding agents needs this release's Claude worker image and a new Codex driver image.
   Older images get no MCP tools, and runs don't fail.
 - On the Substrate launcher (0.9.15 and later) the token never enters the worker: Substrate's egress

@@ -689,8 +689,8 @@ process:
 - **Load.** Each caller may have at most 4 calls running at once on each
   replica. A call holds a sandbox for up to the tool's time limit, so size the
   process for the tools you expose.
-- **Logs.** One `exposed tool call` line per call: the caller, the tool, a fixed
-  outcome, the duration and sizes. It never logs the arguments, the result or
+- **Logs.** One `exposed tool call` line per call: the caller, the tool and the
+  version of it that ran (`toolVersion`), a fixed outcome, the duration and sizes. It never logs the arguments, the result or
   a secret value.
 
 Exposing a tool doesn't make it read-only: anyone with `use` on it can make it
@@ -705,7 +705,8 @@ MCP (`make_tool_public`, `update_tool`, `delete_tool`; `agents:admin` with the
 admin role) can create or change one. Updating a public tool clears the
 capability grants (secrets, hosts) of every attachment and run hook on an
 agent with an owner, in the same transaction, so changed code never runs with
-an owner's secrets that owner didn't re-approve.
+an owner's secrets that owner didn't re-approve. Restoring an earlier version
+is the exception (next section).
 
 An admin can grant a public tool a server connection (`grant_tool_connection`,
 `wardby tool grant-connection`). Slack is the only one: a run hook on the tool
@@ -719,6 +720,28 @@ never the text. Agents' own tool calls never get the connection.
 **Upgrading:** 0.9.12 adds the `ToolConnectionGrant` table and the nullable
 `Tool.publishedById` / `Tool.publishedAt` columns; apply the migration with
 `prisma migrate deploy`.
+
+### Tool version history
+
+Every change to a tool's `description`, `paramsZod`, `code`, `timeoutMs`,
+`requires` or `probe` is kept as a numbered `ToolVersion` row, written in the
+same transaction as the change; the latest 100 are kept per tool.
+`list_tool_versions` shows metadata to anyone who can see the tool (the code's
+size and the changed fields only to its owner); `get_tool_version` returns
+`code` and `paramsZod` only to the tool's owner, the same rule as
+`list_tools`. Snapshots are stored raw, as `Tool.code` is.
+
+`restore_tool_version` (whoever may `update_tool` the tool) writes an earlier
+version back as a new one. Unlike `update_tool`, it is not refused while the
+tool is attached to other owners' agents, and it clears no one's capability
+grants, on owned and public tools alike: an agent owner who granted the tool
+secrets or hosts also trusts its owner to restore any earlier version of it,
+including one from before they attached it. A restored `requires` wider than
+what an agent owner accepted is still not granted until they accept it again.
+See [Tool version history and rollback](../help/tool-versions.md).
+
+**Upgrading:** 0.12.0 adds the `ToolVersion` table and backfills version 1 for
+every existing tool; apply the migration with `prisma migrate deploy`.
 
 ### Tool time limits
 

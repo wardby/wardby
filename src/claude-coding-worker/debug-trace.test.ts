@@ -89,7 +89,10 @@ describe("Claude Code debug trace", () => {
       trace,
     });
     const records = parsed();
-    expect(records.map((r) => r.kind)).toEqual(["message", "message", "message", "message"]);
+    // The init message's MCP server statuses follow it (#710).
+    expect(records.map((r) => r.kind)).toEqual(["message", "mcp_servers", "message", "message", "message"]);
+    expect(records[1].data).toEqual({ wardby_tools: "connected" });
+    records.splice(1, 1);
     expect(records.map((r) => (r.data as { type: string }).type)).toEqual(["system", "assistant", "user", "result"]);
     for (const record of records) {
       expect(record).toMatchObject({ runId: input.runId, at: expect.any(Number) });

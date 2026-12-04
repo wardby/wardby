@@ -70,7 +70,10 @@ export interface McpRouteOptions {
   gatewayUrl: string | undefined;
   fetchImpl?: typeof fetch;
   now?: () => Date;
-  log?: { info(fields: Record<string, unknown>, message: string): void };
+  log?: {
+    info(fields: Record<string, unknown>, message: string): void;
+    warn(fields: Record<string, unknown>, message: string): void;
+  };
 }
 
 type Reason = "gateway_timeout" | "gateway_unreachable" | "gateway_response_too_large" | "client_disconnected";
@@ -197,7 +200,10 @@ export function createMcpRoute(options: McpRouteOptions): (req: IncomingMessage,
       if (!res.headersSent) send(502, JSON.stringify({ error: "mcp_unavailable", message: MCP_UNREACHABLE_MESSAGE }));
       else res.destroy();
     } finally {
-      log.info(
+      // A 5xx (the gateway unreachable or timing out, /mcp not configured) is logged at warn, so a
+      // deployment that drops info lines still sees why a run's MCP tools were missing (#710).
+      const level = res.statusCode >= 500 ? "warn" : "info";
+      log[level](
         {
           event: "mcp.request",
           ...(seen.sessionId ? { sessionId: seen.sessionId } : {}),

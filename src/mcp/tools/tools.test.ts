@@ -54,6 +54,9 @@ function fakeDb(
   const isolationLevels: unknown[] = [];
 
   const transactionDb = {
+    // The tool history (core/tool-versions.ts): nothing recorded in these fakes.
+    $executeRaw: async () => 0,
+    toolVersion: { findFirst: async () => null },
     solutionGroupMember: { deleteMany: async () => ({ count: 0 }) },
     resourceGrant: fakeResourceGrants(grants),
     agentMcpServer: {
