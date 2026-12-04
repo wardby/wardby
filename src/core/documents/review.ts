@@ -87,6 +87,8 @@ export interface ReviewEventView {
   versionNumber: number;
   note: string | null;
   overridden: string[];
+  /** On a `rejected` event: a person's Reject, or a choice of another option. Null on every other event. */
+  declinedBy: "person" | "choice" | null;
   createdAt: Date;
 }
 
@@ -113,6 +115,8 @@ export interface ReviewView {
   forced: { byName: string; versionNumber: number; notes: string[] } | null;
   /** Newest first, at most MAX_REVIEW_EVENTS. */
   events: ReviewEventView[];
+  /** Who declined it: from the latest `rejected` event on the current version; null when there is none. */
+  declinedBy: "person" | "choice" | null;
   /** Where review actions go now and where the newest went (names are stored, redacted text). */
   /** Null for a share-link guest (named or anonymous): the page shows them no Routing section. */
   routing: ReviewRoutingView | null;
@@ -258,6 +262,7 @@ async function record(
     at: Date;
     note?: string | null;
     overridden?: string[];
+    declinedBy?: "person" | "choice";
     extra?: Prisma.DocumentUpdateInput;
   },
 ): Promise<string> {
@@ -278,6 +283,7 @@ async function record(
       note: input.note ?? null,
       createdAt: input.at,
       ...(input.overridden ? { overridden: input.overridden } : {}),
+      ...(input.declinedBy ? { declinedBy: input.declinedBy } : {}),
     },
   });
   return event.id;
@@ -499,7 +505,13 @@ async function applyVerdict(
  */
 async function applyReject(
   tx: Tx,
-  input: { documentId: string; viewer: Viewer & { kind: "principal" }; note: string | null; memberOf?: string },
+  input: {
+    documentId: string;
+    viewer: Viewer & { kind: "principal" };
+    note: string | null;
+    declinedBy: "person" | "choice";
+    memberOf?: string;
+  },
 ): Promise<string> {
   const { viewer } = input;
   const principalId = viewer.principalId;
@@ -523,6 +535,7 @@ async function applyReject(
     versionNumber: rule.currentVersion,
     at: await actionTime(tx, lastEventAt),
     note: input.note,
+    declinedBy: input.declinedBy,
     extra: { removedFromPlan: true },
   });
 }
@@ -658,7 +671,7 @@ export async function rejectDocument(
   await inReviewTx(
     db,
     async (tx) => {
-      eventIds.push(await applyReject(tx, { documentId: input.documentId, viewer, note }));
+      eventIds.push(await applyReject(tx, { documentId: input.documentId, viewer, note, declinedBy: "person" }));
     },
     eventIds,
   );
@@ -738,7 +751,15 @@ export async function chooseOption(
         if (approved !== null) eventIds.push(approved);
       }
       for (const id of rejectIds) {
-        eventIds.push(await applyReject(tx, { documentId: id, viewer, note: notes.get(id) ?? null, memberOf: set }));
+        eventIds.push(
+          await applyReject(tx, {
+            documentId: id,
+            viewer,
+            note: notes.get(id) ?? null,
+            declinedBy: "choice",
+            memberOf: set,
+          }),
+        );
       }
     },
     eventIds,
@@ -1078,6 +1099,11 @@ async function routingView(
  * `cipher` reads the secret values a routed agent's task line is redacted against; without it the routing block
  * shows no task text.
  */
+/** The stored marker of a `rejected` event; null for any other event (or one recorded before the marker). */
+function eventDeclinedBy(e: { kind: string; declinedBy: string | null } | null): "person" | "choice" | null {
+  return e?.kind === "rejected" && (e.declinedBy === "person" || e.declinedBy === "choice") ? e.declinedBy : null;
+}
+
 export async function getReviewView(
   db: PrismaClient,
   documentId: string,
@@ -1197,8 +1223,12 @@ export async function getReviewView(
       versionNumber: e.versionNumber,
       note: e.note,
       overridden: (e.overridden as string[] | null) ?? [],
+      declinedBy: eventDeclinedBy(e),
       createdAt: e.createdAt,
     })),
+    declinedBy: eventDeclinedBy(
+      events.find((e) => e.kind === "rejected" && e.versionNumber === rule.currentVersion) ?? null,
+    ),
     routing: await routingView(db, documentId, viewer, owner, cipher),
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
