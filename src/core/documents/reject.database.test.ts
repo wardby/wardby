@@ -176,6 +176,7 @@ describe.skipIf(!process.env.DATABASE_URL)("rejectDocument (database)", () => {
     expect(view.state).toBe("in_review");
     expect(view.currentVersion).toBe(2);
     expect(view.events[0]).toMatchObject({ kind: "reopened", fromState: "rejected", toState: "in_review" });
+    expect(view.declinedBy).toBeNull();
     const row = await db.document.findUniqueOrThrow({ where: { id: documentIds["option-c/"] } });
     expect(row.removedFromPlan).toBe(false);
     // Back in the plan and waiting again: the builder's gate refuses.

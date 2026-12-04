@@ -115,12 +115,12 @@ export interface ReviewView {
   forced: { byName: string; versionNumber: number; notes: string[] } | null;
   /** Newest first, at most MAX_REVIEW_EVENTS. */
   events: ReviewEventView[];
-  /** Who declined it: from the latest `rejected` event on the current version; null when there is none. */
-  declinedBy: "person" | "choice" | null;
   /** Where review actions go now and where the newest went (names are stored, redacted text). */
   /** Null for a share-link guest (named or anonymous): the page shows them no Routing section. */
   routing: ReviewRoutingView | null;
   can: ReviewCan;
+  /** Who declined it now: from the latest `rejected` event on the current version, only while the state is rejected; else null. */
+  declinedBy: "person" | "choice" | null;
 }
 
 export interface ReviewRoutingView {
@@ -1095,15 +1095,15 @@ async function routingView(
   };
 }
 
-/**
- * `cipher` reads the secret values a routed agent's task line is redacted against; without it the routing block
- * shows no task text.
- */
 /** The stored marker of a `rejected` event; null for any other event (or one recorded before the marker). */
 function eventDeclinedBy(e: { kind: string; declinedBy: string | null } | null): "person" | "choice" | null {
   return e?.kind === "rejected" && (e.declinedBy === "person" || e.declinedBy === "choice") ? e.declinedBy : null;
 }
 
+/**
+ * `cipher` reads the secret values a routed agent's task line is redacted against; without it the routing block
+ * shows no task text.
+ */
 export async function getReviewView(
   db: PrismaClient,
   documentId: string,
@@ -1226,9 +1226,10 @@ export async function getReviewView(
       declinedBy: eventDeclinedBy(e),
       createdAt: e.createdAt,
     })),
-    declinedBy: eventDeclinedBy(
-      events.find((e) => e.kind === "rejected" && e.versionNumber === rule.currentVersion) ?? null,
-    ),
+    declinedBy:
+      state === "rejected"
+        ? eventDeclinedBy(events.find((e) => e.kind === "rejected" && e.versionNumber === rule.currentVersion) ?? null)
+        : null,
     routing: await routingView(db, documentId, viewer, owner, cipher),
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
