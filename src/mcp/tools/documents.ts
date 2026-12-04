@@ -104,6 +104,12 @@ import {
   type ReviewView,
 } from "../../core/documents/review.js";
 import { FINISH_REFUSAL_TEXT, finishDocument, finishRefusalOf } from "../../core/documents/finish.js";
+import {
+  MAX_REPLACES,
+  REPLACE_REFUSAL_TEXT,
+  replaceDocuments,
+  replaceRefusalOf,
+} from "../../core/documents/replace.js";
 import { REVIEW_STATES, type ReviewState } from "../../core/documents/review-state.js";
 import {
   MAX_FILE_PATH_CHARS,
@@ -143,6 +149,7 @@ const EXACT_STATUS: Record<string, number> = {
   document_reject_not_plan_document: 409,
   document_choice_not_alternative: 409,
   document_finish_refused: 409,
+  document_replace_refused: 409,
   issue_not_tracked: 400,
   work_not_found: 404,
 };
@@ -197,6 +204,10 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
     // A refused finish: its reason and the fixed words doc_finish gives too.
     const refusal = finishRefusalOf(error);
     if (refusal) throw new McpError(409, `document_finish_refused: ${refusal}: ${FINISH_REFUSAL_TEXT[refusal]}`);
+    const replaceRefusal = replaceRefusalOf(error);
+    if (replaceRefusal) {
+      throw new McpError(409, `document_replace_refused: ${replaceRefusal}: ${REPLACE_REFUSAL_TEXT[replaceRefusal]}`);
+    }
     const status = documentErrorStatus(error.message);
     if (status === undefined) throw error;
     throw new McpError(status, error.message);
@@ -572,6 +583,7 @@ const verdictArgs = z.object({
 const forceArgs = z.object({ documentId: id, note: z.string().trim().min(1).max(MAX_REVIEW_NOTE_CHARS) });
 const rejectArgs = forceArgs;
 const finishArgs = z.object({ documentId: id, note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional() });
+const replaceArgs = z.object({ documentIds: z.array(id).min(1).max(MAX_REPLACES), byDocumentId: id });
 const chooseArgs = z.object({
   documentId: id,
   versionNumber: z.number().int().min(1),
@@ -1533,6 +1545,32 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         }),
       );
       return textResult(reviewPayload(view));
+    },
+  });
+
+  mcp.registerTool({
+    name: "replace_document",
+    permission: "documents:write",
+    description: `Marks older documents as replaced by a newer one (for example QA round 2 by round 3): each becomes replaced, read-only, with the newer document linked, and the review router is told once. documentIds (at most ${MAX_REPLACES}) must each be in the same set as byDocumentId or written by the same agent, and you must be able to write them. Unlike an agent, you may replace a document that is in review. A plan's documents are never replaced. Refused with document_replace_refused and a reason: scope, state (archived or already replaced), plan or self; then nothing is replaced. reopen_document takes a replaced document back. Returns replaced: the ids that were replaced.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        documentIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MAX_REPLACES },
+        byDocumentId: { type: "string" },
+      },
+      required: ["documentIds", "byDocumentId"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = replaceArgs.parse(args);
+      const viewer = viewerOf(ctx);
+      const replaced = await mapped(() =>
+        replaceDocuments(ctx.db, ctx.providers.secrets, {
+          byDocumentId: input.byDocumentId,
+          replacedIds: input.documentIds,
+          viewer,
+        }),
+      );
+      return textResult({ byDocumentId: input.byDocumentId, replaced });
     },
   });
 

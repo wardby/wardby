@@ -1456,6 +1456,44 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     expect(Object.keys(def.jsonSchema.properties as object)).toEqual(["documentId"]);
   });
 
+  it("replaces on doc_create and doc_publish_version replace older documents; a refusal keeps the version", async () => {
+    const older = (await createDocument(db, cipher, { ownerId: o.id, title: "QA 1", markdown: "x", agentId: W })).id;
+    const created = await call("doc_create", { title: "QA 2", markdown: "# QA 2", replaces: [older] });
+    expect(created.replaced).toEqual([older]);
+    expect(created.replaceRefused).toBeUndefined();
+    expect(await db.document.findUniqueOrThrow({ where: { id: older } })).toMatchObject({
+      reviewState: "replaced",
+      replacedById: created.id,
+    });
+    // A published version with replaces: replaces the older one after the version is stored.
+    const older2 = (await createDocument(db, cipher, { ownerId: o.id, title: "QA 2b", markdown: "x", agentId: W })).id;
+    const published = await call("doc_publish_version", {
+      documentId: created.id,
+      baseNumber: 1,
+      markdown: "# QA 2 v2",
+      replaces: [older2],
+    });
+    expect(published.number).toBe(2);
+    expect(published.replaced).toEqual([older2]);
+    // A document a person is deciding: refused with its reason, in the result, and the version stays.
+    const waiting = (await createDocument(db, cipher, { ownerId: o.id, title: "QA w", markdown: "x", agentId: W })).id;
+    await call("doc_submit_for_review", { documentId: waiting });
+    const refused = await call("doc_publish_version", {
+      documentId: created.id,
+      baseNumber: 2,
+      markdown: "# QA 2 v3",
+      replaces: [waiting],
+    });
+    expect(refused.number).toBe(3);
+    expect(refused.error).toBeUndefined();
+    expect(refused.replaceRefused).toMatchObject({ cause: "state", message: expect.any(String) });
+    expect((await db.document.findUniqueOrThrow({ where: { id: waiting } })).reviewState).toBe("in_review");
+    for (const name of ["doc_create", "doc_publish_version"]) {
+      const def = documentToolDefsFor(setting("write")).find((t) => t.name === name)!;
+      expect(Object.keys(def.jsonSchema.properties as object)).toContain("replaces");
+    }
+  });
+
   it("doc_finish closes the agent's own draft with a redacted note; refused with its reason after a submit", async () => {
     const d = (await createDocument(db, cipher, { ownerId: o.id, title: "Fin", markdown: "x", agentId: W })).id;
     expect(await call("doc_finish", { documentId: d, note: `done, ${SECRET}` })).toEqual({

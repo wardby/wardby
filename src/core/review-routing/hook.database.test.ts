@@ -22,6 +22,7 @@ import {
 } from "../documents/review.js";
 import { documentSecretValues } from "../documents/redact.js";
 import { finishDocument } from "../documents/finish.js";
+import { replaceDocuments } from "../documents/replace.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { createPlanReviewHook, setPlanReviewHook } from "../plans/approval.js";
 import { createPlanSetFixture } from "../plans/build.test-support.js";
@@ -754,6 +755,24 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await settle();
     expect(calls).toHaveLength(2);
     expect(calls[1].task).toContain(`Review action: finished on Sketches ${s} (version 2).`);
+  });
+
+  it("replaced documents route once, as one action, for the newer document's set", async () => {
+    install();
+    const setId = await nativeSet(`Rounds ${s}`);
+    const r1 = await doc({ setId, option: null, title: "Round 1" });
+    const r2 = await doc({ setId, option: null, title: "Round 2" });
+    const r3 = await doc({ setId, option: null, title: "Round 3" });
+    await replaceDocuments(db, cipher, { byDocumentId: r3, replacedIds: [r1, r2], viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].task).toContain("Review action: replaced on Round 3");
+    expect(calls[0].documentIds.sort()).toEqual([r1, r2, r3].sort());
+    // Reopening a replaced document routes as any reopen does.
+    await reopenDocument(db, cipher, { documentId: r1, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].task).toContain("Review action: reopened on Round 1");
   });
 
   it("a finished alternative routes nothing while another of its group is waiting", async () => {

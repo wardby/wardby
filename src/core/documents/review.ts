@@ -123,6 +123,8 @@ export interface ReviewView {
   can: ReviewCan;
   /** Who declined it now: from the latest `rejected` event on the current version, only while the state is rejected; else null. */
   declinedBy: "person" | "choice" | null;
+  /** The newer document that replaced this one, while the state is replaced; else null. */
+  replacedBy: { id: string; title: string } | null;
 }
 
 export interface ReviewRoutingView {
@@ -149,8 +151,8 @@ const SUBMITTABLE = new Set<string>(["draft", "in_review", "changes_requested"])
 const REVIEWABLE = new Set<string>(["in_review", "changes_requested", "approved"]);
 const FORCEABLE = new Set<string>(["in_review", "changes_requested"]);
 const REJECTABLE = new Set<string>(["in_review", "changes_requested", "approved"]);
-/** Reopen takes these back to review (a rejected document also back into its plan). */
-const REOPENABLE = new Set<string>(["approved", "rejected"]);
+/** Reopen takes these back to review (a rejected document also back into its plan; a replaced one loses its link). */
+const REOPENABLE = new Set<string>(["approved", "rejected", "replaced"]);
 const invalid = (): never => {
   throw new Error("document_review_state_invalid");
 };
@@ -873,6 +875,8 @@ export async function reopenDocument(
           at: await actionTime(tx, lastEventAt),
           // A rejected document goes back into its plan (rejectDocument took it out).
           ...(doc.reviewState === "rejected" ? { extra: { removedFromPlan: false } } : {}),
+          // A replaced document is no longer replaced by anything.
+          ...(doc.reviewState === "replaced" ? { extra: { replacedBy: { disconnect: true } } } : {}),
         });
         eventIds.length = 0;
         eventIds.push(eventId);
@@ -1155,6 +1159,17 @@ function eventDeclinedBy(e: { kind: string; declinedBy: string | null } | null):
   return e?.kind === "rejected" && (e.declinedBy === "person" || e.declinedBy === "choice") ? e.declinedBy : null;
 }
 
+/** The document that replaced this one, when the viewer can read it (its title is redacted when written); else null. */
+async function replacedByOf(db: PrismaClient, documentId: string, viewer: Viewer) {
+  const row = await db.document.findUnique({
+    where: { id: documentId },
+    select: { replacedBy: { select: { id: true, title: true } } },
+  });
+  const by = row?.replacedBy;
+  if (!by || (await documentAccess(db, by.id, viewer)) === "none") return null;
+  return { id: by.id, title: by.title };
+}
+
 /**
  * `cipher` reads the secret values a routed agent's task line is redacted against; without it the routing block
  * shows no task text.
@@ -1295,6 +1310,7 @@ export async function getReviewView(
       state === "rejected"
         ? eventDeclinedBy(events.find((e) => e.kind === "rejected" && e.versionNumber === rule.currentVersion) ?? null)
         : null,
+    replacedBy: state === "replaced" ? await replacedByOf(db, documentId, viewer) : null,
     routing: await routingView(db, documentId, viewer, owner, cipher),
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),

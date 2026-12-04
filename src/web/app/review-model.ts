@@ -8,17 +8,12 @@ export {
   type ChooseCandidate,
   type SetKind,
 } from "../../core/documents/choose-candidates.js";
+import { isLocked, STATE_LABELS } from "../../core/documents/review-state.js";
 import type { ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
 
-export const STATE_LABEL: Record<ReviewState, string> = {
-  draft: "Draft",
-  in_review: "In review",
-  changes_requested: "Changes requested",
-  approved: "Approved",
-  rejected: "Rejected",
-  archived: "Archived",
-};
-export const isLockedState = (s: ReviewState) => s === "approved" || s === "rejected" || s === "archived";
+// One definition of the states, their labels and which are locked: the server's (core/documents/review-state.ts).
+export const STATE_LABEL: Record<ReviewState, string> = STATE_LABELS;
+export const isLockedState = (s: ReviewState) => isLocked(s);
 
 export const EVENT_LABEL: Record<string, string> = {
   submitted: "submitted for review",
@@ -32,6 +27,9 @@ export const EVENT_LABEL: Record<string, string> = {
   reopened: "reopened for review",
   archived: "archived",
   unarchived: "unarchived",
+  finished: "finished",
+  replaced: "replaced",
+  reworked: "published a new version of a finished document",
 };
 
 export function bannerText(r: ReviewPayload): string {

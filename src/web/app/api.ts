@@ -96,8 +96,10 @@ export interface DocumentPayload {
   working?: { agentName: string; startedAt: string; status: "starting" | "working" | "failed" } | null;
 }
 
-/** A document's review state (the page shows it in the banner and the Review tab). */
-export type ReviewState = "draft" | "in_review" | "changes_requested" | "approved" | "rejected" | "archived";
+import type { ReviewState } from "../../core/documents/review-state.js";
+
+/** A document's review state (the page shows it in the banner and the Review tab); the server's definition. */
+export type { ReviewState };
 
 export interface ReviewerPayload {
   id: string;

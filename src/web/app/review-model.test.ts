@@ -95,6 +95,9 @@ describe("review model", () => {
     expect(EVENT_LABEL.rejected).toBe("rejected");
     expect(isLockedState("rejected")).toBe(true);
     expect(isLockedState("in_review")).toBe(false);
+    expect(isLockedState("replaced")).toBe(true);
+    expect(isLockedState("finished")).toBe(false);
+    expect(STATE_LABEL.replaced).toBe("Replaced");
   });
 
   it("words each reviewer's chip", () => {

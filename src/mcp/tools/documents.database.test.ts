@@ -2429,6 +2429,37 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       }
     }, 60_000);
 
+    it("replace_document replaces older documents of the same agent or set, in review too; reopen takes one back", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const make = async (title: string) =>
+        (await callOwner("create_document", { title, markdown: `# ${title}` })).json.documentId as string;
+      const older = await make("Replace old");
+      const waiting = await make("Replace waiting");
+      await callOwner("submit_for_review", { documentId: waiting, reviewers: [other.id] });
+      const newer = await make("Replace new");
+      // Documents with no agent and no set share neither: refused with its reason, nothing replaced.
+      const scoped = await callOwner("replace_document", { documentIds: [older, waiting], byDocumentId: newer });
+      expect(scoped.isError).toBe(true);
+      expect(scoped.text).toContain("document_replace_refused: scope");
+      const agent = await db.agent.create({
+        data: { name: `rep-${older}`.slice(0, 40), systemPrompt: "p", model: "m", budgetUsd: 1, ownerId: owner.id },
+      });
+      for (const id of [older, waiting, newer])
+        await db.document.update({ where: { id }, data: { agentId: agent.id } });
+      const done = await callOwner("replace_document", { documentIds: [older, waiting], byDocumentId: newer });
+      expect(done.isError).toBe(false);
+      expect(done.json.replaced.sort()).toEqual([older, waiting].sort());
+      expect(await db.documentReviewEvent.count({ where: { documentId: older, kind: "replaced" } })).toBe(1);
+      expect((await db.document.findUniqueOrThrow({ where: { id: waiting } })).reviewState).toBe("replaced");
+      expect((await callOther("replace_document", { documentIds: [newer], byDocumentId: older })).isError).toBe(true);
+      const reopened = await callOwner("reopen_document", { documentId: older });
+      expect(reopened.json.reviewState).toBe("in_review");
+      expect((await db.document.findUniqueOrThrow({ where: { id: older } })).replacedById).toBeNull();
+      const readOnly = await connect(owner, ["documents:read"]);
+      expect((await readOnly("replace_document", { documentIds: [older], byDocumentId: newer })).isError).toBe(true);
+    });
+
     it("finish_document closes the owner's draft; another person and a submitted document are refused with the reason", async () => {
       const callOwner = await connect(owner);
       const callOther = await connect(other);
