@@ -5,9 +5,12 @@
 const { spawnSync } = require("node:child_process");
 
 const fill = "const held = []; for (;;) held.push(Buffer.alloc(8 << 20, 1));";
+// The child makes itself the kernel's first choice, so the memory kill never lands on the main
+// process instead (any process may raise its own oom_score_adj).
+const childFill = `require("node:fs").writeFileSync("/proc/self/oom_score_adj", "1000"); ${fill}`;
 
 if (process.argv[2] === "child") {
-  spawnSync(process.execPath, ["-e", fill], { stdio: "ignore" });
+  spawnSync(process.execPath, ["-e", childFill], { stdio: "ignore" });
   process.stdout.write(`${JSON.stringify({ error: "worker_execution_failed" })}\n`);
   process.exit(1);
 }

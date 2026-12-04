@@ -89,14 +89,18 @@ async function settle(launcher: DockerJobLauncher, handle: Awaited<ReturnType<Do
 
 describe.skipIf(!enabled || !mainImage || !childImage)("Docker JobLauncher out of memory", () => {
   afterAll(async () => {
-    for (const runId of runIds) {
-      const names = isolationNames(runId);
-      await cleanup(["container", "rm", "--force", names.workerContainer]);
-      await cleanup(["container", "rm", "--force", names.keeperContainer]);
-      await cleanup(["network", "rm", names.network]);
-      await cleanup(["volume", "rm", names.storageVolume]);
+    const names = runIds.map((runId) => isolationNames(runId));
+    for (const name of names) {
+      await cleanup(["container", "rm", "--force", name.workerContainer]);
+      await cleanup(["container", "rm", "--force", name.keeperContainer]);
     }
+    // The proxy leaves the run networks before they go: a network with a container on it stays,
+    // and the next run's launcher refuses a network it did not label.
     await cleanup(["container", "rm", "--force", proxy]);
+    for (const name of names) {
+      await cleanup(["network", "rm", name.network]);
+      await cleanup(["volume", "rm", name.storageVolume]);
+    }
     if (root) await rm(root, { recursive: true, force: true });
   }, 30_000);
 
