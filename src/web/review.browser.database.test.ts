@@ -1507,5 +1507,47 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await x.cleanup();
       }
     }, 90_000);
+
+    it("a wide table stays inside the editor: long links wrap, many columns scroll in the table, a small table fills the width", async () => {
+      const cols = 14;
+      const wide =
+        `| ${Array.from({ length: cols }, (_, i) => `Column ${i + 1}`).join(" | ")} |\n|${" --- |".repeat(cols)}\n` +
+        `|${" value |".repeat(cols)}\n`;
+      const link = `| Link | Note |\n| --- | --- |\n| https://example.com/${"a".repeat(160)} | short |\n`;
+      const small = "| A | B |\n| --- | --- |\n| 1 | 2 |\n";
+      const d = await server.design({
+        title: "Tables",
+        kind: "document",
+        markdown: `# Tables\n\n${wide}\n${link}\n${small}`,
+        access: "comment",
+      });
+      const o = await open(d.ownerCookie, d.documentId);
+      await expect.poll(() => o.locator(".editor .ProseMirror table").count()).toBe(3);
+      const sizes = await o.locator(".editor .ProseMirror").evaluate((editor) => {
+        const root = editor.ownerDocument.documentElement;
+        return {
+          editor: editor.clientWidth,
+          editorScroll: editor.scrollWidth,
+          page: root.scrollWidth - root.clientWidth,
+          tables: [...editor.querySelectorAll("table")].map((t) => ({
+            box: t.getBoundingClientRect().width,
+            scroll: t.scrollWidth,
+            client: t.clientWidth,
+            rows: t.querySelector("tbody")!.getBoundingClientRect().width,
+          })),
+        };
+      });
+      expect(sizes.editorScroll).toBeLessThanOrEqual(sizes.editor);
+      expect(sizes.page).toBe(0);
+      const [many, links, two] = sizes.tables;
+      // Many columns: the table box keeps the editor's width and its rows scroll inside it.
+      expect(many.box).toBeLessThanOrEqual(sizes.editor);
+      expect(many.scroll).toBeGreaterThan(many.client);
+      // A long link wraps inside its cell: nothing to scroll.
+      expect(links.scroll).toBeLessThanOrEqual(links.client);
+      // A small table still spans the editor, with no scrollbar.
+      expect(two.rows).toBe(two.client);
+      expect(two.scroll).toBeLessThanOrEqual(two.client);
+    });
   },
 );

@@ -390,10 +390,21 @@ img.ProseMirror-separator {
 :is(.ProseMirror, .doc-preview) h3 {
   line-height: 1.25;
 }
+/* A table never grows past the page: long words and links wrap inside their cell, and a table with more columns
+   than fit scrolls sideways in its own box. The table element is that box; its tbody (Tiptap draws every row in
+   one tbody) lays the rows out at full width. border-box keeps the collapsed outer border inside that width, so a
+   table that fits shows no scrollbar. */
 :is(.ProseMirror, .doc-preview) table {
-  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
   width: 100%;
   margin: 14px 0;
+}
+:is(.ProseMirror, .doc-preview) table > tbody {
+  display: table;
+  width: 100%;
+  box-sizing: border-box;
+  border-collapse: collapse;
 }
 :is(.ProseMirror, .doc-preview) th,
 :is(.ProseMirror, .doc-preview) td {
@@ -401,6 +412,8 @@ img.ProseMirror-separator {
   padding: 5px 10px;
   text-align: left;
   vertical-align: top;
+  min-width: 4em;
+  overflow-wrap: anywhere;
 }
 :is(.ProseMirror, .doc-preview) th {
   background: color-mix(in srgb, var(--text) 5%, transparent);
