@@ -1746,6 +1746,8 @@ components:
                   - approved
                   - rejected
                   - archived
+                  - finished
+                  - replaced
               pagePath:
                 type: string
             required:

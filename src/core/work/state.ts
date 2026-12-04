@@ -4,7 +4,9 @@
  * `src/core/documents/option-family.ts`) so this module stays import-light.
  */
 
-export type DocState = "draft" | "in_review" | "changes_requested" | "approved" | "rejected" | "archived";
+import type { ReviewState } from "../documents/review-state.js";
+
+export type DocState = ReviewState;
 
 export interface WorkDoc {
   id: string;

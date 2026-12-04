@@ -74,7 +74,9 @@
                   "changes_requested",
                   "approved",
                   "rejected",
-                  "archived"
+                  "archived",
+                  "finished",
+                  "replaced"
                 ]
               },
               "pagePath": {

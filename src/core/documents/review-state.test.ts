@@ -4,6 +4,10 @@ import {
   computeReviewState,
   forceCounts,
   isLocked,
+  outcome,
+  stateText,
+  superState,
+  REVIEW_STATES,
   overriddenReviewerIds,
   overrideSentence,
   type RuleInput,
@@ -25,7 +29,7 @@ const input = (over: Partial<RuleInput>): RuleInput => ({
 });
 
 describe("review state rule", () => {
-  it("locks approved, rejected and archived only", () => {
+  it("locks approved, rejected, replaced and archived only", () => {
     expect(["draft", "in_review", "changes_requested", "approved", "rejected", "archived"].map(isLocked)).toEqual([
       false,
       false,
@@ -34,6 +38,29 @@ describe("review state rule", () => {
       true,
       true,
     ]);
+    expect(isLocked("finished")).toBe(false);
+    expect(isLocked("replaced")).toBe(true);
+  });
+
+  it("maps every stored state to a super state and outcome", () => {
+    expect(REVIEW_STATES.map((s) => [s, superState(s), outcome(s)])).toEqual([
+      ["draft", "working", null],
+      ["in_review", "waiting", null],
+      ["changes_requested", "working", null],
+      ["approved", "closed", "accepted"],
+      ["rejected", "closed", "declined"],
+      ["archived", "archived", null],
+      ["finished", "closed", "finished"],
+      ["replaced", "closed", "replaced"],
+    ]);
+  });
+
+  it("words the state for people", () => {
+    expect(stateText("rejected", "choice")).toBe("Closed · Not chosen");
+    expect(stateText("rejected", "person")).toBe("Closed · Declined");
+    expect(stateText("finished", null)).toBe("Closed · Finished");
+    expect(stateText("in_review", null)).toBe("Waiting");
+    expect(stateText("draft", null)).toBe("Working");
   });
 
   it("is in_review until every reviewer approved the current version", () => {

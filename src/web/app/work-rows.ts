@@ -234,6 +234,8 @@ const DOC_STATE: Record<WorkRowView["documents"][number]["state"], string> = {
   approved: "Approved",
   rejected: "Rejected",
   archived: "Archived",
+  finished: "Finished",
+  replaced: "Replaced",
 };
 
 /** The views' refreshes, numbered in the order they start (WorkIndex and WorkProject loads). */

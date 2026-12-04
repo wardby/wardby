@@ -10,10 +10,19 @@
  * before a reopen is on the current version and none of it counts. `rejected` is set only by an explicit action
  * on a document of a plan set (review.ts rejectDocument): it is locked like `approved` and leaves the plan.
  */
-export const REVIEW_STATES = ["draft", "in_review", "changes_requested", "approved", "rejected", "archived"] as const;
+export const REVIEW_STATES = [
+  "draft",
+  "in_review",
+  "changes_requested",
+  "approved",
+  "rejected",
+  "archived",
+  "finished",
+  "replaced",
+] as const;
 export type ReviewState = (typeof REVIEW_STATES)[number];
 export type ComputedState = "in_review" | "changes_requested" | "approved";
-export type LockedState = "approved" | "rejected" | "archived";
+export type LockedState = "approved" | "rejected" | "replaced" | "archived";
 export type Verdict = "none" | "approved" | "changes_requested";
 
 export const REVIEW_EVENT_KINDS = [
@@ -28,6 +37,13 @@ export const REVIEW_EVENT_KINDS = [
   "reopened",
   "archived",
   "unarchived",
+  "finished",
+  "replaced",
+  "reworked",
+  "parked",
+  "stopped",
+  "work_reopened",
+  "input_change_cleared",
 ] as const;
 export type ReviewEventKind = (typeof REVIEW_EVENT_KINDS)[number];
 
@@ -38,13 +54,74 @@ export const STATE_LABELS: Record<ReviewState, string> = {
   approved: "Approved",
   rejected: "Rejected",
   archived: "Archived",
+  finished: "Finished",
+  replaced: "Replaced",
 };
+
+/** The fixed state model: every stored state maps to one super state and, once closed, one outcome. */
+export type SuperState = "working" | "waiting" | "closed" | "archived";
+export type Outcome = "accepted" | "declined" | "finished" | "replaced";
+
+export function superState(state: ReviewState): SuperState {
+  switch (state) {
+    case "draft":
+    case "changes_requested":
+      return "working";
+    case "in_review":
+      return "waiting";
+    case "approved":
+    case "rejected":
+    case "finished":
+    case "replaced":
+      return "closed";
+    case "archived":
+      return "archived";
+  }
+}
+
+export function outcome(state: ReviewState): Outcome | null {
+  switch (state) {
+    case "approved":
+      return "accepted";
+    case "rejected":
+      return "declined";
+    case "finished":
+      return "finished";
+    case "replaced":
+      return "replaced";
+    default:
+      return null;
+  }
+}
+
+export const SUPER_STATE_LABELS: Record<SuperState, string> = {
+  working: "Working",
+  waiting: "Waiting",
+  closed: "Closed",
+  archived: "Archived",
+};
+
+export const OUTCOME_LABELS: Record<Outcome, string> = {
+  accepted: "Accepted",
+  declined: "Declined",
+  finished: "Finished",
+  replaced: "Replaced",
+};
+
+/** Wording for people and tools; a decline made by a choice reads "Not chosen". */
+export function stateText(state: ReviewState, declinedBy: "person" | "choice" | null): string {
+  const sup = SUPER_STATE_LABELS[superState(state)];
+  const out = outcome(state);
+  if (out === null) return sup;
+  const word = out === "declined" && declinedBy === "choice" ? "Not chosen" : OUTCOME_LABELS[out];
+  return `${sup} · ${word}`;
+}
 
 export const isReviewState = (v: string): v is ReviewState => (REVIEW_STATES as readonly string[]).includes(v);
 
-/** Approved, rejected and archived documents take no new version by any route. */
+/** Approved, rejected, replaced and archived documents take no new version by any route; finished does. */
 export const isLocked = (state: string): state is LockedState =>
-  state === "approved" || state === "rejected" || state === "archived";
+  state === "approved" || state === "rejected" || state === "replaced" || state === "archived";
 
 export interface Mark {
   versionNumber: number;
