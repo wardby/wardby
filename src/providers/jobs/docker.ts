@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { normalizeCollectExclusions, type CollectExclusions } from "../../coding/collect-exclude.js";
 import { pruneCollectExcluded } from "./collect-prune.js";
-import { OUT_OF_MEMORY_DIAGNOSTIC } from "./out-of-memory.js";
+import { OUT_OF_MEMORY_DIAGNOSTIC, readsWorkerDiagnostic } from "./out-of-memory.js";
 import { parseWorkerDiagnosticLine, type WorkerDiagnostic } from "./worker-diagnostic.js";
 import { spawn } from "node:child_process";
 import {
@@ -702,9 +702,12 @@ function terminalResult(
   if (phase === "succeeded") return { exitCode: 0, reason: "completed" };
   if (phase === "failed")
     return {
-      exitCode: inspection?.State?.OOMKilled ? 137 : Math.max(1, inspection?.State?.ExitCode ?? 1),
+      // Docker reports 137 itself when the main process was killed for memory; a child killed
+      // for memory still sets OOMKilled while the main process exits on its own code.
+      exitCode: Math.max(1, inspection?.State?.ExitCode ?? (inspection?.State?.OOMKilled ? 137 : 1)),
       reason: "failed",
-      // The worker container was killed for memory (#326): named, so the run says so.
+      // A process in the worker container was killed for memory (#326): named, so the run says
+      // so, unless the worker wrote its own diagnostic (see readsWorkerDiagnostic).
       ...(inspection?.State?.OOMKilled ? { diagnostic: OUT_OF_MEMORY_DIAGNOSTIC.agent } : {}),
     };
   if (phase === "stopped" || phase === "lost") return resultFor(phase);
@@ -781,7 +784,7 @@ export class DockerJobLauncher implements WorkspaceJobLauncher {
       await this.refresh(current);
       if (!isTerminal(current)) throw new Error("job_not_terminal");
       if (!current.result) current.result = resultFor(current.phase as "succeeded" | "failed" | "stopped" | "lost");
-      if (current.phase === "failed" && !current.result.diagnostic) {
+      if (current.phase === "failed" && readsWorkerDiagnostic(current.result.diagnostic)) {
         const diagnostic = await this.readWorkerFailureDiagnostic(current);
         if (diagnostic) {
           current.result = { ...current.result, ...diagnostic };

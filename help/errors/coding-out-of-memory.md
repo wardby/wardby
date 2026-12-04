@@ -62,6 +62,10 @@ generic code such as `coding_failure_executor`. A command that exits with 137
 (killed) or 134 (`Aborted`, a Node.js heap limit) in a debug trace points to
 the same problem.
 
+The platform flags the container when any process in it is killed for memory.
+If the worker then failed for another reason and wrote its own diagnostic, the
+run keeps that code instead, and the debug trace shows the killed command.
+
 A command the kernel kills while the container's own process lives on doesn't
 end the run: the agent sees the command fail (exit 137) and may try again or
 work around it.

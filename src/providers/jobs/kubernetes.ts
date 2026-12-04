@@ -98,7 +98,7 @@ import {
   type WorkspaceJobLauncher,
 } from "./types.js";
 import { expectedRepositoryHostPath } from "./storage-init.js";
-import { OUT_OF_MEMORY_DIAGNOSTIC } from "./out-of-memory.js";
+import { OUT_OF_MEMORY_DIAGNOSTIC, readsWorkerDiagnostic } from "./out-of-memory.js";
 import { replaceDirectoryFromStaging, RESULT_BUNDLE_FILE } from "./workspace-swap.js";
 import {
   collectExclusions,
@@ -949,7 +949,7 @@ export class KubernetesJobLauncher implements WorkspaceJobLauncher {
     if (!isTerminal(record.phase)) throw new Error("job_not_terminal");
     const phase = record.phase as ResultPhase;
     let result = record.result ?? resultFor(phase);
-    if (phase === "failed" && !result.diagnostic) {
+    if (phase === "failed" && readsWorkerDiagnostic(result.diagnostic)) {
       const diagnostic = await this.readWorkerDiagnostic(names);
       if (diagnostic) result = { ...result, ...diagnostic };
     }

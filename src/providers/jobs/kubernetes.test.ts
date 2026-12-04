@@ -366,6 +366,14 @@ describe("KubernetesJobLauncher", () => {
     });
   });
 
+  it("keeps the worker's own diagnostic over the OOMKilled reason", async () => {
+    const h = await harness();
+    const handle = await h.launcher.launch(h.spec);
+    h.api.logs.set(`wardby-coding/${h.names.pod}/worker`, '{"error":"worker_execution_failed"}');
+    h.fail(137, "OOMKilled");
+    expect(await h.launcher.collect(handle)).toMatchObject({ diagnostic: "worker_execution_failed" });
+  });
+
   it("does not call an exit 137 without the OOMKilled reason out of memory", async () => {
     const h = await harness();
     const handle = await h.launcher.launch(h.spec);
@@ -1139,6 +1147,7 @@ describe("Claude Code", () => {
     const h = await harness("run-claude-tool-oom-worker-exit");
     const handle = await h.launcher.launch(claudeOf(h.spec));
     setToolRunner(h, toolStatus({ state: { terminated: { exitCode: 137, reason: "OOMKilled" } } }));
+    h.api.logs.set(`wardby-coding/${h.names.pod}/worker`, '{"error":"worker_execution_failed"}');
     h.fail(1);
     expect(await h.launcher.collect(handle)).toMatchObject({
       exitCode: 1,

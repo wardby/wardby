@@ -18,6 +18,18 @@ export const OUT_OF_MEMORY_DIAGNOSTIC = {
 
 export type OutOfMemoryContainer = keyof typeof OUT_OF_MEMORY_DIAGNOSTIC;
 
+/**
+ * Whether the worker's own diagnostic should still be read for a failed job with this launcher
+ * diagnostic: none at all, or the worker container's out-of-memory one. The platform marks a container
+ * out-of-memory when any process in it was killed for memory, so a worker that lost a command that way,
+ * carried on and then failed for its own reason is still flagged; a worker that was itself killed
+ * writes no diagnostic. Its own code, when it wrote one, is the more precise. A tool runner killed for
+ * memory keeps its code: losing the tool runner is what ended the run.
+ */
+export function readsWorkerDiagnostic(diagnostic: string | undefined): boolean {
+  return diagnostic === undefined || diagnostic === OUT_OF_MEMORY_DIAGNOSTIC.agent;
+}
+
 /** The container a diagnostic names, when it is an out-of-memory one. */
 export function outOfMemoryContainer(diagnostic: string | undefined): OutOfMemoryContainer | undefined {
   if (diagnostic === OUT_OF_MEMORY_DIAGNOSTIC.agent) return "agent";

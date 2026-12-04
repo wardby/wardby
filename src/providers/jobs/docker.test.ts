@@ -192,6 +192,8 @@ class FakeDocker implements DockerCommandRunner {
     status: "created",
     running: false,
   };
+  /** What `docker container logs` prints for the worker container. */
+  workerLog = "";
   private keeperRemoved = false;
   private workerRemoved = false;
   toolRemoved = false;
@@ -272,6 +274,9 @@ class FakeDocker implements DockerCommandRunner {
     if (group === "container" && action === "logs" && args.at(-1) === this.plan.names.keeperContainer) {
       return { stdout: "wardby_storage_ready\n", stderr: "" };
     }
+    if (group === "container" && action === "logs" && args.at(-1) === this.plan.names.workerContainer) {
+      return { stdout: this.workerLog, stderr: "" };
+    }
     if (group === "container" && action === "logs" && args.at(-1) === this.plan.names.toolContainer) {
       return { stdout: "wardby_tool_runner_ready\n", stderr: "" };
     }
@@ -301,9 +306,12 @@ class FakeDocker implements DockerCommandRunner {
     this.toolState = { status: "exited", running: false, ...(options.oomKilled ? { oomKilled: true } : {}) };
   }
 
-  /** The worker container killed for memory: Docker's exit 137 with State.OOMKilled. */
-  oomKill(): void {
-    this.workerState = { status: "exited", running: false, exitCode: 137, oomKilled: true };
+  /**
+   * The worker container flagged for memory. Docker sets State.OOMKilled when any process in
+   * the container is killed for memory, so the main process may still exit on its own code.
+   */
+  oomKill(exitCode = 137): void {
+    this.workerState = { status: "exited", running: false, exitCode, oomKilled: true };
   }
 
   private inspect(name: string): DockerCommandResult {
@@ -948,6 +956,33 @@ describe("DockerJobLauncher", () => {
       exitCode: 137,
       reason: "failed",
       diagnostic: "coding_out_of_memory_agent",
+    });
+  });
+
+  it("keeps the worker's own diagnostic when Docker also flags a memory kill", async () => {
+    const created = await harness("docker-worker-oom-own-diagnostic");
+    const handle = await created.launcher.launch(created.spec);
+    created.docker.workerLog = '{"error":"worker_execution_failed"}\n';
+    created.docker.oomKill(1);
+    await expect(created.launcher.status(handle)).resolves.toMatchObject({ state: "failed" });
+    await expect(created.launcher.collect(handle)).resolves.toMatchObject({
+      exitCode: 1,
+      diagnostic: "worker_execution_failed",
+    });
+  });
+
+  it("names a tool runner killed for memory over the worker's own diagnostic", async () => {
+    const created = await harness("docker-claude-tool-oom-worker-log", {
+      provider: "claude-code",
+      toolImage,
+      limits: claudeLimits,
+    });
+    const handle = await created.launcher.launch(created.spec);
+    created.docker.workerLog = '{"error":"worker_execution_failed"}\n';
+    created.docker.failTool({ oomKilled: true });
+    await expect(created.launcher.status(handle)).resolves.toEqual({ state: "failed" });
+    await expect(created.launcher.collect(handle)).resolves.toMatchObject({
+      diagnostic: "coding_out_of_memory_tool_runner",
     });
   });
 

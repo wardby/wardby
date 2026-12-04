@@ -731,7 +731,11 @@ that restarted after one (its last state). Docker reads `State.OOMKilled`,
 which Docker does not set on every cgroup v2 host; there, and on Substrate,
 which reports no reason, the run keeps its generic failure code. Only the
 platform's own report counts: an exit 137 alone is also what a deadline or a
-deletion leaves. See
+deletion leaves. Both platforms flag the container when any process in it is
+killed for memory, not only its main one, so when the worker wrote its own
+diagnostic before it exited, that diagnostic is kept instead of
+`coding_out_of_memory_agent`. A tool runner killed for memory is always
+named. See
 [`coding_failure_out_of_memory`](../help/errors/coding-out-of-memory.md).
 
 `CODING_MAX_CONCURRENT` (default `4`) caps coding runs that hold a slot at
