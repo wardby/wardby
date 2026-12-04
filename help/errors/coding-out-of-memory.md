@@ -62,10 +62,16 @@ generic code such as `coding_failure_executor`. A command that exits with 137
 (killed) or 134 (`Aborted`, a Node.js heap limit) in a debug trace points to
 the same problem.
 
-The platform flags the container when any process in it is killed for memory.
-If the worker then failed for another reason and wrote its own diagnostic, the
-run keeps that code instead, and the debug trace shows the killed command.
+What one command running out of memory does depends on the platform:
 
-A command the kernel kills while the container's own process lives on doesn't
-end the run: the agent sees the command fail (exit 137) and may try again or
-work around it.
+- **Kubernetes** (1.28 and later, on cgroup v2 nodes, which includes GKE): the
+  kubelet kills every process in the container when any one of them runs out
+  of memory, unless the cluster turns on the kubelet's `singleProcessOOMKill`
+  setting. A test command that runs out of memory in a Codex run's worker ends
+  the whole run with this code. In a Claude Code run the tool runner, where
+  commands run, is killed and the run is named for it.
+- **Docker**: only the process that ran out of memory is killed. The agent sees
+  the command fail (exit 137) and may try again or work around it. Docker still
+  flags the container, so if the worker later fails for another reason and
+  writes its own diagnostic, the run keeps that code instead, and the debug
+  trace shows the killed command.

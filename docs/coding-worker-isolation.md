@@ -731,11 +731,16 @@ that restarted after one (its last state). Docker reads `State.OOMKilled`,
 which Docker does not set on every cgroup v2 host; there, and on Substrate,
 which reports no reason, the run keeps its generic failure code. Only the
 platform's own report counts: an exit 137 alone is also what a deadline or a
-deletion leaves. Both platforms flag the container when any process in it is
-killed for memory, not only its main one, so when the worker wrote its own
-diagnostic before it exited, that diagnostic is kept instead of
-`coding_out_of_memory_agent`. A tool runner killed for memory is always
-named. See
+deletion leaves. A tool runner killed for memory is always named.
+
+One command running out of memory ends differently per platform. On
+Kubernetes 1.28 and later with cgroup v2 nodes (GKE included), the kubelet
+kills every process in the container when any one runs out of memory, unless
+its `singleProcessOOMKill` setting is on: a command that runs out of memory in
+a Codex worker ends the run as `coding_out_of_memory_agent`. On Docker only
+that process is killed and the agent sees the command fail; Docker still flags
+the container, so when the worker later fails for another reason and writes its
+own diagnostic, that diagnostic is kept instead. See
 [`coding_failure_out_of_memory`](../help/errors/coding-out-of-memory.md).
 
 `CODING_MAX_CONCURRENT` (default `4`) caps coding runs that hold a slot at
@@ -1513,6 +1518,12 @@ the admin kubeconfig; a kubeconfig scoped to only the two launcher roles
 above needs `get endpoints` (coding namespace and `kube-system`) and
 `delete configmaps` (coding namespace) added before the integration suite
 will pass against it.
+
+The suite's memory-kill cases run only when their fixture images are set:
+`node scripts/kind-oom-fixtures.mjs` builds them from your registry's worker
+and tool-runner images, pushes them, and prints `WARDBY_K8S_OOM_IMAGE`,
+`WARDBY_K8S_CHILD_OOM_IMAGE`, `WARDBY_K8S_TOOL_OOM_IMAGE` and
+`WARDBY_K8S_CLAUDE_WAIT_IMAGE` to set alongside the suite's other variables.
 
 ### Diagnostics
 
