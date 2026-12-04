@@ -2428,6 +2428,29 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       }
     }, 60_000);
 
+    it("finish_document closes the owner's draft; another person and a submitted document are refused with the reason", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const make = async (title: string) =>
+        (await callOwner("create_document", { title, markdown: `# ${title}` })).json.documentId as string;
+      const id = await make("Fin notes");
+      const notOwner = await callOther("finish_document", { documentId: id });
+      expect(notOwner.isError).toBe(true);
+      const done = await callOwner("finish_document", { documentId: id, note: "used downstream" });
+      expect(done.isError).toBe(false);
+      expect(done.json.reviewState).toBe("finished");
+      expect(done.json.events[0]).toMatchObject({ kind: "finished", fromState: "draft", toState: "finished" });
+      expect(done.json.reviewText).toContain("used downstream");
+      const sub = await make("Fin submitted");
+      await callOwner("submit_for_review", { documentId: sub, reviewers: [other.id] });
+      const refused = await callOwner("finish_document", { documentId: sub });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("document_finish_refused");
+      expect(refused.text).toContain("state");
+      const readOnly = await connect(owner, ["documents:read"]);
+      expect((await readOnly("finish_document", { documentId: sub })).isError).toBe(true);
+    });
+
     it("reject_document takes a plan option out of its plan; plan.md and loose documents are refused", async () => {
       const callOwner = await connect(owner);
       const callOther = await connect(other);

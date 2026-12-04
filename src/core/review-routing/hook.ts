@@ -129,6 +129,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
   if (!doc || events.length === 0) return;
   const firstEventId = events[0].id;
   const kinds = events.map((e) => e.kind);
+  // A finished document's new version (reworked) is never routed: whoever asked for the rework already knows.
+  if (kinds.every((k) => k === "reworked")) return;
   // chooseOption rejects other documents of the set; rejectDocument rejects only its own.
   const chose = events.some((e) => e.kind === "rejected" && e.documentId !== doc.id);
   const approvalsOnly = !chose && kinds.every((k) => k === "approved");
@@ -148,14 +150,20 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     await claimSetApproval(db, { kind: "documents", setId: set.id }, action.actorId);
   }
   // A plan, or a native set's group of alternatives, enters review once per round (spec §3.1): a submit after another
-  // member's in the same round routes nothing. A native set's other documents route every submit.
-  if (kinds.every(entersReview)) {
+  // member's in the same round routes nothing. A native set's other documents route every submit. A group whose
+  // alternatives are finished (#721) routes once the same way, as its own kind.
+  const onceKinds = kinds.every(entersReview)
+    ? ENTERS_REVIEW_KINDS
+    : kinds.every((k) => k === "finished")
+      ? ["finished"]
+      : null;
+  if (onceKinds) {
     const round = planSet
       ? await planMembers(db, planSet.id)
       : set && doc.option
         ? await groupMembers(db, set.id, doc.option)
         : null;
-    if (round && (await setAlreadySubmitted(db, doc.id, round, events[0]))) return;
+    if (round && (await setAlreadySubmitted(db, doc.id, round, events[0], onceKinds))) return;
   }
 
   // Archiving a set's documents routes once for the set (archiving an old set's five documents is one decision):
@@ -367,7 +375,8 @@ async function ownerReadable(db: PrismaClient, ids: string[], ownerId: string): 
 }
 
 /** A submit, or a revision answering requested changes: the set (re-)enters review. */
-const entersReview = (kind: string) => kind === "submitted" || kind === "revised";
+const ENTERS_REVIEW_KINDS = ["submitted", "revised"];
+const entersReview = (kind: string) => ENTERS_REVIEW_KINDS.includes(kind);
 
 /**
  * A decision that sends a set member back for work: the set's next submit or revision starts a new review round.
@@ -376,15 +385,17 @@ const entersReview = (kind: string) => kind === "submitted" || kind === "revised
 const ROUND_ENDING_KINDS = ["changes_requested", "rejected", "reopened", "archived", "unarchived"];
 
 /**
- * Whether another of `memberIds` (a plan's documents, or a native set's group of alternatives) was submitted or
- * revised earlier in this review round (by time, then id): they entered review then. A round starts after the last
- * decision on any of them (ROUND_ENDING_KINDS), so a revision after changes were requested routes again, once.
+ * Whether another of `memberIds` (a plan's documents, or a native set's group of alternatives) had an event of
+ * `kinds` earlier in this review round (by time, then id): submitted or revised (they entered review then), or
+ * finished (the group was finished then). A round starts after the last decision on any of them
+ * (ROUND_ENDING_KINDS), so a revision after changes were requested routes again, once.
  */
 async function setAlreadySubmitted(
   db: PrismaClient,
   documentId: string,
   memberIds: string[],
   first: { id: string; createdAt: Date },
+  kinds: string[],
 ): Promise<boolean> {
   const members = memberIds.map((id) => ({ id }));
   const others = memberIds.filter((id) => id !== documentId);
@@ -401,7 +412,7 @@ async function setAlreadySubmitted(
   const earlier = await db.documentReviewEvent.findFirst({
     where: {
       documentId: { in: others },
-      kind: { in: ["submitted", "revised"] },
+      kind: { in: kinds },
       AND: [
         { OR: before(first) },
         ...(decision

@@ -197,6 +197,7 @@ const STATUS = {
   document_not_agent_linked: 400,
   document_repo_link_invalid: 400,
   document_choice_not_alternative: 409,
+  document_finish_refused: 409,
   guest_name_invalid: 400,
   guest_email_invalid: 400,
   web_login_failed: 400,

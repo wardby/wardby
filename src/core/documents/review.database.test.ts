@@ -922,6 +922,8 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       choose: false,
       archive: true,
       unarchive: false,
+      // In review: only a draft is finished (finish.database.test.ts covers Finish).
+      finish: false,
     });
     expect((await getReviewView(db, id, as(ann))).can).toEqual({
       submit: false,
@@ -932,6 +934,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       choose: false,
       archive: false,
       unarchive: false,
+      finish: false,
     });
     expect((await getReviewView(db, id, as(cat))).can.force).toBe(true);
     await expect(getReviewView(db, id, as(outsider))).rejects.toThrow("document_not_found");

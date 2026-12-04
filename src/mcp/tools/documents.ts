@@ -103,6 +103,7 @@ import {
   submitForReview,
   type ReviewView,
 } from "../../core/documents/review.js";
+import { FINISH_REFUSAL_TEXT, finishDocument, finishRefusalOf } from "../../core/documents/finish.js";
 import { REVIEW_STATES, type ReviewState } from "../../core/documents/review-state.js";
 import {
   MAX_FILE_PATH_CHARS,
@@ -141,6 +142,7 @@ const EXACT_STATUS: Record<string, number> = {
   document_review_forbidden: 403,
   document_reject_not_plan_document: 409,
   document_choice_not_alternative: 409,
+  document_finish_refused: 409,
   issue_not_tracked: 400,
   work_not_found: 404,
 };
@@ -192,6 +194,9 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
         `document_version_conflict: the current version is v${error.currentVersion}; read it with get_document and review that version`,
       );
     }
+    // A refused finish: its reason and the fixed words doc_finish gives too.
+    const refusal = finishRefusalOf(error);
+    if (refusal) throw new McpError(409, `document_finish_refused: ${refusal}: ${FINISH_REFUSAL_TEXT[refusal]}`);
     const status = documentErrorStatus(error.message);
     if (status === undefined) throw error;
     throw new McpError(status, error.message);
@@ -566,6 +571,7 @@ const verdictArgs = z.object({
 });
 const forceArgs = z.object({ documentId: id, note: z.string().trim().min(1).max(MAX_REVIEW_NOTE_CHARS) });
 const rejectArgs = forceArgs;
+const finishArgs = z.object({ documentId: id, note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional() });
 const chooseArgs = z.object({
   documentId: id,
   versionNumber: z.number().int().min(1),
@@ -1500,6 +1506,29 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           viewer: viewerOf(ctx),
           verdict: input.verdict,
           versionNumber: input.versionNumber,
+          ...(input.note !== undefined ? { note: input.note } : {}),
+        }),
+      );
+      return textResult(reviewPayload(view));
+    },
+  });
+
+  mcp.registerTool({
+    name: "finish_document",
+    permission: "documents:write",
+    description:
+      "Marks a draft you own as finished, without review: for working material the next stage reads, not work a person should decide. The review router is told, as after a submit. Refused with document_finish_refused and a reason: state (it is not a draft), author (you do not own it), plan (a plan's document) or status_page; an agent is also refused on gate and submitted, a person who owns the document is not. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. Returns the review: reviewState, events; names and notes are in reviewText, wrapped as untrusted tool output.",
+    inputSchema: {
+      type: "object",
+      properties: { documentId: { type: "string" }, note: { type: "string", maxLength: MAX_REVIEW_NOTE_CHARS } },
+      required: ["documentId"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = finishArgs.parse(args);
+      const view = await mapped(() =>
+        finishDocument(ctx.db, ctx.providers.secrets, {
+          documentId: input.documentId,
+          viewer: viewerOf(ctx),
           ...(input.note !== undefined ? { note: input.note } : {}),
         }),
       );

@@ -21,6 +21,7 @@ import {
   submitForReview,
 } from "../documents/review.js";
 import { documentSecretValues } from "../documents/redact.js";
+import { finishDocument } from "../documents/finish.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { createPlanReviewHook, setPlanReviewHook } from "../plans/approval.js";
 import { createPlanSetFixture } from "../plans/build.test-support.js";
@@ -682,6 +683,61 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       `Reject ${s}`,
     );
     expect(seen).toHaveLength(8);
+  });
+
+  it("finished_routes_once_with_task_action_finished", async () => {
+    install();
+    const id = await doc({ title: "Research notes" });
+    await routed(id);
+    await finishDocument(db, cipher, {
+      documentId: id,
+      viewer: { kind: "agent", agentId: writer, runId: `rr-fin-${s}` },
+      note: `read it, key ${SECRET}`,
+    });
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].task).toContain("Review action: finished on Research notes (version 1).");
+    expect(calls[0].task).toContain(`Documents: ${id} (Research notes, finished).`);
+    // The finish note reaches the router as stored: redacted.
+    expect(calls[0].task).not.toContain(SECRET);
+    expect(calls[0].task).toContain("read it, key [REDACTED]");
+    // The same action's hooks again: the event already has its job, so nothing starts.
+    const finished = (await eventsOf(id)).find((e) => e.kind === "finished")!;
+    await runReviewHooks(db, { documentId: id, eventIds: [finished.id], actorId: null });
+    await settle();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("reworked_not_routed", async () => {
+    install();
+    const id = await doc({ title: "Rework" });
+    await routed(id);
+    await finishDocument(db, cipher, { documentId: id, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(1);
+    await publishVersion(db, cipher, {
+      documentId: id,
+      markdown: "# Spec\n\nv2",
+      via: "editor",
+      createdById: owner.id,
+    });
+    await settle();
+    expect((await eventsOf(id)).map((e) => e.kind)).toEqual(["finished", "reworked"]);
+    expect(calls).toHaveLength(1);
+    const reworked = (await eventsOf(id)).find((e) => e.kind === "reworked")!;
+    expect(await db.reviewJob.count({ where: { reviewEventId: reworked.id } })).toBe(0);
+  });
+
+  it("group_of_finished_alternatives_routes_once", async () => {
+    install();
+    const setId = await nativeSet(`Sketches ${s}`);
+    const a = await doc({ setId, option: "sketch-a" });
+    const b = await doc({ setId, option: "sketch-b" });
+    await finishDocument(db, cipher, { documentId: a, viewer: as(owner) });
+    await finishDocument(db, cipher, { documentId: b, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].task).toContain(`Review action: finished on Sketches ${s} (version 1).`);
   });
 
   it("the note in the task is the stored one, redacted against the document agent's secret values", async () => {

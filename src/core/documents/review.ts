@@ -23,7 +23,7 @@ import { Prisma, type PrismaClient } from "#prisma";
 import { accessFor, atLeast, principalGranteeKey } from "../grants.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { preferIndexScans, withSerializableRetry } from "../serializable-retry.js";
-import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js";
+import { documentAccess, requireDocumentAccess, type DocumentAccess, type Viewer } from "./access.js";
 import { mentionCandidates, principalNames } from "./comments.js";
 import { resolveRouter } from "../review-routing/lineage.js";
 import { notifyDocumentChange } from "./events.js";
@@ -103,6 +103,8 @@ export interface ReviewCan {
   choose: boolean;
   archive: boolean;
   unarchive: boolean;
+  /** Finish this document without review (finish.ts): finishRefusal finds nothing to refuse. */
+  finish: boolean;
 }
 
 export interface ReviewView {
@@ -153,7 +155,8 @@ const invalid = (): never => {
   throw new Error("document_review_state_invalid");
 };
 
-async function inReviewTx<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>, eventIds?: string[]): Promise<T> {
+/** One review action's Serializable transaction (exported for the other review actions, finish.ts). */
+export async function inReviewTx<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>, eventIds?: string[]): Promise<T> {
   return withSerializableRetry(
     () =>
       db.$transaction(
@@ -192,8 +195,41 @@ export function rejectablePlacement(doc: Placement) {
   return doc.setId !== null;
 }
 
+/** Why Finish is refused (finish.ts), as the `cause` of document_finish_refused. */
+export type FinishRefusal = "gate" | "submitted" | "state" | "author" | "plan" | "status_page";
+
+/**
+ * The Finish rule (#721): only the document's own agent, or the person who owns it, closes a draft as finished
+ * without review. Never a plan document (its approval starts the coding chain) or a status page. An agent is also
+ * refused once the document was ever submitted (a person was asked, so only people move it) and in a gate set.
+ */
+export function finishRefusal(input: {
+  viewer: Viewer;
+  access: DocumentAccess;
+  doc: {
+    agentId: string | null;
+    reviewState: string;
+    planSetId: string | null;
+    statusPage: boolean;
+    set: { gate: boolean } | null;
+  };
+  /** Any `submitted` event on the document (read only for an agent). */
+  submitted: boolean;
+}): FinishRefusal | null {
+  const { viewer, doc } = input;
+  const agent = viewer.kind === "agent";
+  const author = agent ? doc.agentId !== null && viewer.agentId === doc.agentId : input.access === "owner";
+  if (!author) return "author";
+  if (doc.planSetId !== null) return "plan";
+  if (doc.statusPage) return "status_page";
+  if (agent && input.submitted) return "submitted";
+  if (agent && doc.set?.gate) return "gate";
+  if (doc.reviewState !== "draft") return "state";
+  return null;
+}
+
 /** Everything the state rule reads, inside the caller's transaction. */
-async function readReview(tx: Tx, documentId: string) {
+export async function readReview(tx: Tx, documentId: string) {
   const doc = await tx.document.findUnique({
     where: { id: documentId },
     select: {
@@ -209,6 +245,9 @@ async function readReview(tx: Tx, documentId: string) {
       setId: true,
       option: true,
       removedFromPlan: true,
+      // For Finish (finish.ts and the view's can.finish), in the same snapshot.
+      statusPage: true,
+      set: { select: { gate: true } },
     },
   });
   if (!doc) throw new Error("document_not_found");
@@ -243,13 +282,13 @@ async function readReview(tx: Tx, documentId: string) {
  * after the document's newest review event (the columns keep milliseconds), so ordering by timestamp
  * matches the order the transactions saw each other in.
  */
-async function actionTime(tx: Tx, lastEventAt: Date | null): Promise<Date> {
+export async function actionTime(tx: Tx, lastEventAt: Date | null): Promise<Date> {
   const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
   return lastEventAt && now.getTime() <= lastEventAt.getTime() ? new Date(lastEventAt.getTime() + 1) : now;
 }
 
 /** Writes the new state (when it changed) and one event stamped `at`. */
-async function record(
+export async function record(
   tx: Tx,
   input: {
     documentId: string;
@@ -290,7 +329,7 @@ async function record(
 }
 
 /** A note as it will be stored: length-checked, then redacted against the document agent's secret values. */
-async function storedNote(
+export async function storedNote(
   db: PrismaClient,
   cipher: Cipher,
   agentId: string | null,
@@ -903,7 +942,10 @@ export async function setArchived(
   return getReviewView(db, input.documentId, input.viewer, input.cipher);
 }
 
-/** In publishVersion's transaction, before the version is written: refuses an approved or archived document. */
+/**
+ * In publishVersion's transaction, before the version is written: refuses a locked document (isLocked: approved,
+ * rejected, replaced, archived). A finished one is not locked: its new version takes it back to draft.
+ */
 export async function assertNotLocked(tx: Tx, documentId: string): Promise<void> {
   const row = await tx.document.findUnique({ where: { id: documentId }, select: { reviewState: true } });
   if (!row) throw new Error("document_not_found");
@@ -915,8 +957,8 @@ export async function assertNotLocked(tx: Tx, documentId: string): Promise<void>
  * recomputed (older verdicts stop counting). A publish onto a document with changes requested answers them: it is
  * the review action "revised" (#646), recorded once per round of requested changes. An agent's publish onto a
  * document still in review is the review action "updated", so a fix round routes the next step; a person's edit
- * in review (the editor checkpoints often) records nothing. The event id is returned for the caller's review
- * hooks; any other publish records no event.
+ * in review (the editor checkpoints often) records nothing. A publish onto a finished document takes it back to
+ * draft ("reworked"). The event id is returned for the caller's review hooks; any other publish records no event.
  */
 export async function recomputeAfterPublish(
   tx: Tx,
@@ -924,13 +966,26 @@ export async function recomputeAfterPublish(
   author: { principalId?: string; runId?: string; agentId?: string | null } = {},
 ): Promise<string | null> {
   const { doc, rule, lastEventAt } = await readReview(tx, documentId);
-  if (doc.reviewState !== "in_review" && doc.reviewState !== "changes_requested") return null;
-  const to = computeReviewState(rule);
   const viewer: Viewer | null = author.runId
     ? { kind: "agent", agentId: author.agentId ?? doc.agentId ?? "", runId: author.runId }
     : author.principalId
       ? { kind: "principal", principalId: author.principalId }
       : null;
+  // A new version of finished working material reopens it as a draft (#721): "reworked", which the router ignores
+  // (whoever asked for the rework already knows) and which does not enter review.
+  if (doc.reviewState === "finished") {
+    return record(tx, {
+      documentId,
+      viewer,
+      kind: "reworked",
+      from: doc.reviewState,
+      to: "draft",
+      versionNumber: rule.currentVersion,
+      at: await actionTime(tx, lastEventAt),
+    });
+  }
+  if (doc.reviewState !== "in_review" && doc.reviewState !== "changes_requested") return null;
+  const to = computeReviewState(rule);
   if (doc.reviewState === "in_review") {
     if (to !== doc.reviewState) await tx.document.update({ where: { id: documentId }, data: { reviewState: to } });
     if (!author.runId) return null;
@@ -1187,6 +1242,16 @@ export async function getReviewView(
   const owner = access === "owner";
   const listed = reviewerViews.some((r) => r.me);
   const rejectablePlanDocument = rejectablePlacement(doc);
+  // An agent's Finish needs to know whether the document was ever submitted: the events read are all of them unless
+  // the list was cut at MAX_REVIEW_EVENTS.
+  const submitted =
+    viewer.kind === "agent" &&
+    (events.some((e) => e.kind === "submitted") ||
+      (events.length >= MAX_REVIEW_EVENTS &&
+        (await db.documentReviewEvent.count({ where: { documentId, kind: "submitted" } })) > 0));
+  const canFinish =
+    finishRefusal({ viewer, access, doc, submitted }) === null &&
+    (viewer.kind !== "agent" || atLeast("document", access, "write"));
   const canReview =
     listed &&
     REVIEWABLE.has(state) &&
@@ -1243,6 +1308,7 @@ export async function getReviewView(
       choose: canReject && (state === "approved" || canReview),
       archive: owner && state !== "archived",
       unarchive: owner && state === "archived",
+      finish: canFinish,
     },
   };
 }
