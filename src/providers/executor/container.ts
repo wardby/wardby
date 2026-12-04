@@ -3169,8 +3169,6 @@ export class ContainerExecutor implements Executor {
         const collected = await this.options.jobs.collect(handle).catch(() => null);
         const reason = collected?.diagnostic ?? collected?.reason ?? jobState;
         this.emit({ stage: "collected", runId: run.runId, jobId: handle.id });
-        const outOfMemory = outOfMemoryContainer(collected?.diagnostic);
-        if (outOfMemory) this.logOutOfMemory(run, outOfMemory);
         // The worker usually fails outright when the proxy refuses a model
         // request for budget; the session records that refusal.
         if (await this.outOfBudget(sessionId)) {
@@ -3196,6 +3194,9 @@ export class ContainerExecutor implements Executor {
           // The continuation comment says what stop() says for a cancelled run (outcome stays "failed").
           return;
         }
+        // Only a run that fails here can fail for memory: not one ended for budget or stopped above.
+        const outOfMemory = outOfMemoryContainer(collected?.diagnostic);
+        if (outOfMemory) this.logOutOfMemory(run, outOfMemory);
         const status = jobState === "lost" ? "lost" : "failed";
         const provider = status === "failed" ? await this.providerFailure(sessionId) : null;
         // The proxy refused one of the run's requests (a tool or request shape it does not allow): name

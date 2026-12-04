@@ -1408,7 +1408,10 @@ A run keeps the size it was dispatched with, and `get_run` shows it as
 
 In a Claude Code run, Claude Code keeps at most 1024 MiB and 0.5 CPU and the
 commands get the rest, so raising `memoryMb` raises the memory available to
-builds and tests by the same amount. A run killed for memory fails with
+builds and tests by the same amount. The tool runner always keeps at least a
+third of the pod (128 to 512 MiB), so below 1536 MiB Claude Code itself gets
+less than 1024 MiB: give a Claude Code agent at least 1536 MiB. A run killed
+for memory fails with
 [`coding_failure_out_of_memory`](../help/errors/coding-out-of-memory.md).
 
 ## Command time limit (Claude Code)

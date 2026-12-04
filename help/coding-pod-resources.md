@@ -70,6 +70,11 @@ where every command (installs, builds, tests) runs, gets the rest. So on a
 2048 MiB pod the commands get about 1 GiB; with `memoryMb: 4096` they get about
 3 GiB.
 
+Below 1536 MiB Claude Code gets less than its 1024 MiB, because the tool runner
+always keeps a floor: a third of the pod, between 128 and 512 MiB. At the
+smallest size, `memoryMb: 512`, Claude Code is left about 340 MiB. Give a
+Claude Code agent at least 1536 MiB so Claude Code keeps its full share.
+
 ## See what a run got
 
 `get_run` shows a coding run's `resources`: its `memoryMb`, `cpus` and

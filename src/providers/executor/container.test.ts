@@ -2706,6 +2706,17 @@ describe("ContainerExecutor", () => {
     });
   });
 
+  it("logs no memory kill for a run that ends on its budget", async () => {
+    const created = await harness({});
+    created.jobs.statusValue = { state: "failed" };
+    created.jobs.result = { exitCode: 137, reason: "failed", diagnostic: "coding_out_of_memory_agent" };
+    created.sessions.exhausted.add("session-1");
+    logged.length = 0;
+    await created.executor.start("run-1");
+    expect(created.store.run.status).toBe("budget_exhausted");
+    expect(logged.some((entry) => entry.payload.event === "coding.out_of_memory")).toBe(false);
+  });
+
   it("allows a workspaceDiskMb exactly at the operator's maxDiskMb ceiling", async () => {
     const created = await harness({ workspaceDiskMb: 8192 }, IMAGE, new InMemoryCodingRunObserver(), undefined, {
       maxDiskMb: 8192,
