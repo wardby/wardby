@@ -413,6 +413,76 @@ describe.skipIf(!requested)("KubernetesJobLauncher against a real cluster", () =
       );
     }, 180_000);
 
+    // Memory kills (#326), with fixture worker images whose main.js is scripts/docker-job-oom-fixture.js:
+    // WARDBY_K8S_OOM_IMAGE fills memory in the main process, WARDBY_K8S_CHILD_OOM_IMAGE in a child
+    // the worker outlives. Both registry-digest references, built FROM the worker image.
+    const oomImage = process.env.WARDBY_K8S_OOM_IMAGE ?? "";
+    const childOomImage = process.env.WARDBY_K8S_CHILD_OOM_IMAGE ?? "";
+    describe.runIf(isRegistryDigest(oomImage) && isRegistryDigest(childOomImage))("memory kills", () => {
+      async function runToEnd(image: string) {
+        const { spec, launcher, names } = await setup();
+        const handle = await launcher.launch({ ...spec, image, limits: { ...spec.limits, memoryMb: 640, cpus: 0.75 } });
+        const status = await until(
+          () => launcher.status(handle),
+          (s) => s.state === "failed" || s.state === "succeeded",
+        );
+        const pod = await rawApi.readPod(namespace, names.pod);
+        const result = await launcher.collect(handle);
+        await launcher.remove(handle);
+        return { status, pod, result };
+      }
+
+      it("sizes the worker from the run's limits and names a worker killed for memory", async () => {
+        const { status, pod, result } = await runToEnd(oomImage);
+        expect(status.state).toBe("failed");
+        const worker = pod?.spec?.containers.find((container) => container.name === "worker");
+        expect(worker?.resources?.limits).toMatchObject({ memory: "640Mi", cpu: "750m" });
+        expect(result).toEqual({ exitCode: 137, reason: "failed", diagnostic: "coding_out_of_memory_agent" });
+      }, 240_000);
+
+      const toolOomImage = process.env.WARDBY_K8S_TOOL_OOM_IMAGE ?? "";
+      const claudeWaitImage = process.env.WARDBY_K8S_CLAUDE_WAIT_IMAGE ?? "";
+      it.runIf(isRegistryDigest(toolOomImage) && isRegistryDigest(claudeWaitImage))(
+        "names a Claude tool runner the kubelet killed for memory and restarted",
+        async () => {
+          const { spec, launcher, names } = await setup();
+          const handle = await launcher.launch({
+            ...spec,
+            provider: "claude-code",
+            image: claudeWaitImage,
+            toolImage: toolOomImage,
+            limits: { ...spec.limits, memoryMb: 1536, cpus: 1, pids: 256 },
+          });
+          const status = await until(
+            () => launcher.status(handle),
+            (s) => s.state === "failed" || s.state === "succeeded",
+          );
+          const pod = await rawApi.readPod(namespace, names.pod);
+          const result = await launcher.collect(handle);
+          await launcher.remove(handle);
+          expect(status.state).toBe("failed");
+          const tool = pod?.spec?.initContainers?.find((container) => container.name === "tool-runner");
+          const agent = pod?.spec?.containers.find((container) => container.name === "worker");
+          expect(tool?.resources?.limits).toMatchObject({ memory: "512Mi", cpu: "500m" });
+          expect(agent?.resources?.limits).toMatchObject({ memory: "1Gi", cpu: "500m" });
+          expect(result).toMatchObject({
+            exitCode: 137,
+            reason: "failed",
+            diagnostic: "coding_out_of_memory_tool_runner",
+          });
+        },
+        240_000,
+      );
+
+      it("loses the whole worker when only a child process runs out of memory, and names it", async () => {
+        // Unlike Docker: on cgroup v2 the kubelet sets memory.oom.group (unless singleProcessOOMKill
+        // is on), so a child's memory kill takes every process in the container with it.
+        const { status, result } = await runToEnd(childOomImage);
+        expect(status.state).toBe("failed");
+        expect(result).toEqual({ exitCode: 137, reason: "failed", diagnostic: "coding_out_of_memory_agent" });
+      }, 240_000);
+    });
+
     it("rejects a conflicting relaunch of the same run", async () => {
       const { spec, launcher } = await setup();
       const handle = await launcher.launch(spec);

@@ -34,9 +34,10 @@ describe.skipIf(!enabled || !image)("Docker JobLauncher smoke", () => {
     const names = isolationNames(runId);
     await cleanup(["container", "rm", "--force", names.workerContainer]);
     await cleanup(["container", "rm", "--force", names.keeperContainer]);
+    // The proxy goes first: a network with a container still on it is not removed.
+    await cleanup(["container", "rm", "--force", proxy]);
     await cleanup(["network", "rm", names.network]);
     await cleanup(["volume", "rm", names.storageVolume]);
-    await cleanup(["container", "rm", "--force", proxy]);
     if (root) await rm(root, { recursive: true, force: true });
   }, 30_000);
 

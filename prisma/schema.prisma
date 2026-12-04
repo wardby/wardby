@@ -652,6 +652,10 @@ model CodingAgentProfile {
   workerImageRef           String?
   /// Per-agent workspace size in MiB; null = CODING_DISK_MB.
   workspaceDiskMb          Int?
+  /// Per-agent pod memory in MiB (#326); null = CODING_MEMORY_MB. Capped by CODING_MAX_MEMORY_MB.
+  memoryMb                 Int?
+  /// Per-agent pod CPUs (#326); null = CODING_CPUS. Capped by CODING_MAX_CPUS.
+  cpus                     Float?
   /// Git history in runs (#536): the clone depth (1..100000) when gitHistoryFull is false. Null with full false = off.
   gitHistoryDepth          Int?
   /// Owner-set through update_agent: where this planner's plan goes and who reviews it (PlanDocumentSchema).
@@ -771,6 +775,10 @@ model CodingRun {
   queuedAt              DateTime?
   /// Per-agent workspace size in MiB; null = CODING_DISK_MB.
   workspaceDiskMb       Int?
+  /// Pod memory in MiB, fixed at dispatch from the profile's memoryMb; null = CODING_MEMORY_MB.
+  memoryMb              Int?
+  /// Pod CPUs, fixed at dispatch from the profile's cpus; null = CODING_CPUS.
+  cpus                  Float?
   /// Fixed at dispatch from the profile's gitHistoryDepth (null with full false = history off).
   gitHistoryDepth       Int?
   /// Fixed at dispatch from the profile's gitHistoryFull.

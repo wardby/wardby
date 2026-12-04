@@ -216,6 +216,39 @@ describe("loadContainerExecutorConfig", () => {
     expect(loadContainerExecutorConfig({ CODING_DISK_MB: "4096", CODING_MAX_DISK_MB: "4096" }).maxDiskMb).toBe(4096);
   });
 
+  it("defaults CODING_MAX_MEMORY_MB and CODING_MAX_CPUS to the deployment's own pod size (#326)", () => {
+    expect(loadContainerExecutorConfig({})).toMatchObject({ maxMemoryMb: 2048, maxCpus: 1 });
+    expect(loadContainerExecutorConfig({ CODING_MEMORY_MB: "3072", CODING_CPUS: "1.5" })).toMatchObject({
+      maxMemoryMb: 3072,
+      maxCpus: 1.5,
+    });
+    expect(loadContainerExecutorConfig({ CODING_MAX_MEMORY_MB: "8192", CODING_MAX_CPUS: "4" })).toMatchObject({
+      maxMemoryMb: 8192,
+      maxCpus: 4,
+    });
+  });
+
+  it.each(["127", "65537", "1.5", "nope"])("rejects CODING_MAX_MEMORY_MB out of the 128-65536 bounds (%s)", (value) => {
+    expect(() => loadContainerExecutorConfig({ CODING_MAX_MEMORY_MB: value })).toThrow(
+      "CODING_MAX_MEMORY_MB must be an integer between 128 and 65536",
+    );
+  });
+
+  it.each(["0.05", "33", "", "nope"])("rejects CODING_MAX_CPUS out of the 0.1-32 bounds (%s)", (value) => {
+    expect(() => loadContainerExecutorConfig({ CODING_MAX_CPUS: value })).toThrow(
+      "CODING_MAX_CPUS must be a number between 0.1 and 32",
+    );
+  });
+
+  it("rejects ceilings below the deployment's own pod size", () => {
+    expect(() => loadContainerExecutorConfig({ CODING_MEMORY_MB: "4096", CODING_MAX_MEMORY_MB: "2048" })).toThrow(
+      "CODING_MAX_MEMORY_MB (2048) must be at least the effective CODING_MEMORY_MB (4096)",
+    );
+    expect(() => loadContainerExecutorConfig({ CODING_CPUS: "2", CODING_MAX_CPUS: "1" })).toThrow(
+      "CODING_MAX_CPUS (1) must be at least the effective CODING_CPUS (2)",
+    );
+  });
+
   describe("Claude Code per-command timeouts (CODING_BASH_*_TIMEOUT_MS)", () => {
     const timeouts = (env: NodeJS.ProcessEnv) => loadContainerExecutorConfig(env).claudeCommandTimeouts;
 

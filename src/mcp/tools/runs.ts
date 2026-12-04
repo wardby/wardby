@@ -4,7 +4,7 @@ import { agentAccessResolver, readableAgentsWhere, requireAgentAccess } from "..
 import { isOwnerAll, authorize } from "../auth/resource-server.js";
 import { McpError } from "../errors.js";
 import { loadGraphRuns, type IssueSites } from "../../viewer/graph.js";
-import { loadJiraConfig } from "../../config/providers.js";
+import { loadContainerExecutorConfig, loadJiraConfig } from "../../config/providers.js";
 import { findReadableRun } from "./run-access.js";
 import { RUN_REPOSITORY_SELECT, publicRunRepository } from "../../coding/run-repositories.js";
 import { publicCodingRunResult, sanitizeDependencyCacheReport } from "../../coding/protocol.js";
@@ -439,6 +439,9 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
           budgetReservedUsd: true,
           budgetLimitUsd: true,
           warmStart: true,
+          memoryMb: true,
+          cpus: true,
+          workspaceDiskMb: true,
         },
       });
       const localPr = await ctx.db.localPullRequest.findUnique({
@@ -548,6 +551,7 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
         ...(failureCategory ? { failureCategory } : {}),
         ...(diagnosticId ? { diagnosticId } : {}),
         ...(codingQueuedAt ? { codingQueuedAt } : {}),
+        ...(codingRun ? { resources: codingPodResources(codingRun) } : {}),
         // An admin turned on the debug trace: the worker's full trace is in its pod log.
         ...(codingRun?.debugTrace ? { debugTrace: true } : {}),
         ...(codingRun?.debugTrace && codingRun.debugTraceMaxMb ? { debugTraceMaxMb: codingRun.debugTraceMaxMb } : {}),
@@ -650,4 +654,30 @@ export function registerRunTools(mcp: WardbyMcpServer): void {
       return textResult({ runId: run.id, field, ...textPiece(value.text, offset, limit) });
     },
   });
+}
+
+/**
+ * A coding run's pod size (#326): the memory, CPUs and workspace disk fixed on the run at dispatch,
+ * else the deployment's current defaults (CODING_MEMORY_MB, CODING_CPUS, CODING_DISK_MB), which a run
+ * with no setting of its own launches with. Sizes only.
+ */
+export function codingPodResources(
+  run: { memoryMb: number | null; cpus: number | null; workspaceDiskMb: number | null },
+  env: NodeJS.ProcessEnv = process.env,
+): { memoryMb?: number; cpus?: number; diskMb?: number } {
+  let defaults: { memoryMb?: number; cpus?: number; diskMb?: number } = {};
+  try {
+    const config = loadContainerExecutorConfig(env);
+    defaults = { memoryMb: config.memoryMb, cpus: config.cpus, diskMb: config.diskMb };
+  } catch {
+    // An invalid coding environment: the run's own values only.
+  }
+  const memoryMb = run.memoryMb ?? defaults.memoryMb;
+  const cpus = run.cpus ?? defaults.cpus;
+  const diskMb = run.workspaceDiskMb ?? defaults.diskMb;
+  return {
+    ...(memoryMb !== undefined ? { memoryMb } : {}),
+    ...(cpus !== undefined ? { cpus } : {}),
+    ...(diskMb !== undefined ? { diskMb } : {}),
+  };
 }

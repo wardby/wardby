@@ -2632,6 +2632,91 @@ describe("ContainerExecutor", () => {
     expect(created.jobs.specs[0]?.limits.diskMb).toBe(512);
   });
 
+  describe("pod memory and CPUs (#326)", () => {
+    it("sizes the job from the run's own memoryMb and cpus, and from the deployment's without them", async () => {
+      const sized = await harness({ memoryMb: 2048, cpus: 1.5 }, IMAGE, new InMemoryCodingRunObserver(), undefined, {
+        maxMemoryMb: 4096,
+        maxCpus: 2,
+      });
+      await sized.executor.start("run-1");
+      expect(sized.jobs.specs[0]?.limits).toMatchObject({ memoryMb: 2048, cpus: 1.5, diskMb: 512 });
+      const plain = await harness({});
+      await plain.executor.start("run-1");
+      expect(plain.jobs.specs[0]?.limits).toMatchObject({ memoryMb: 1024, cpus: 1 });
+    });
+
+    it.each([
+      { label: "memory", run: { memoryMb: 2049 }, ceilings: { maxMemoryMb: 2048 } },
+      { label: "CPUs", run: { cpus: 2.5 }, ceilings: { maxCpus: 2 } },
+      // No ceilings configured: the deployment's own limits are the cap.
+      { label: "memory with no ceiling set", run: { memoryMb: 2048 }, ceilings: {} },
+    ])("refuses a run whose $label is over the operator's ceiling before launch", async ({ run, ceilings }) => {
+      const created = await harness(run, IMAGE, new InMemoryCodingRunObserver(), undefined, ceilings);
+      await created.executor.start("run-1");
+      expect(created.jobs.launches).toBe(0);
+      expect(created.store.run.status).toBe("failed");
+      expect(created.store.terminations).toEqual([
+        expect.objectContaining({ status: "failed", error: expect.stringContaining("coding_failure_preflight:") }),
+      ]);
+    });
+
+    it.each([
+      {
+        label: "a Claude Code tool runner",
+        run: { provider: "claude-code" as const, memoryMb: 3072 },
+        diagnostic: "coding_out_of_memory_tool_runner",
+        expected: { container: "tool_runner", containerMemoryMb: 2048, podMemoryMb: 3072 },
+      },
+      {
+        label: "a Claude Code agent",
+        run: { provider: "claude-code" as const, memoryMb: 3072 },
+        diagnostic: "coding_out_of_memory_agent",
+        expected: { container: "agent", containerMemoryMb: 1024, podMemoryMb: 3072 },
+      },
+      {
+        label: "a Codex worker",
+        run: {},
+        diagnostic: "coding_out_of_memory_agent",
+        expected: { container: "agent", containerMemoryMb: 1024, podMemoryMb: 1024 },
+      },
+    ])("fails $label killed for memory as out_of_memory and logs its sizes", async ({ run, diagnostic, expected }) => {
+      const claude = "provider" in run;
+      const created = await harness(
+        claude ? { model: "claude-sonnet-5", workerImage: CLAUDE_IMAGE, ...run } : run,
+        IMAGE,
+        new InMemoryCodingRunObserver(),
+        claude ? { workerImage: CLAUDE_IMAGE, toolImage: CLAUDE_TOOL_IMAGE } : undefined,
+        { maxMemoryMb: 4096 },
+      );
+      created.jobs.statusValue = { state: "failed" };
+      created.jobs.result = { exitCode: 137, reason: "failed", diagnostic };
+      logged.length = 0;
+      await created.executor.start("run-1");
+      expect(created.store.run.status).toBe("failed");
+      expect(created.store.terminations).toEqual([
+        expect.objectContaining({ status: "failed", error: expect.stringMatching(/^coding_failure_out_of_memory:/) }),
+      ]);
+      const line = logged.find((entry) => entry.payload.event === "coding.out_of_memory");
+      expect(line?.payload).toEqual({
+        event: "coding.out_of_memory",
+        runId: "run-1",
+        ...expected,
+        setting: "codingProfile.memoryMb (capped by CODING_MAX_MEMORY_MB)",
+      });
+    });
+  });
+
+  it("logs no memory kill for a run that ends on its budget", async () => {
+    const created = await harness({});
+    created.jobs.statusValue = { state: "failed" };
+    created.jobs.result = { exitCode: 137, reason: "failed", diagnostic: "coding_out_of_memory_agent" };
+    created.sessions.exhausted.add("session-1");
+    logged.length = 0;
+    await created.executor.start("run-1");
+    expect(created.store.run.status).toBe("budget_exhausted");
+    expect(logged.some((entry) => entry.payload.event === "coding.out_of_memory")).toBe(false);
+  });
+
   it("allows a workspaceDiskMb exactly at the operator's maxDiskMb ceiling", async () => {
     const created = await harness({ workspaceDiskMb: 8192 }, IMAGE, new InMemoryCodingRunObserver(), undefined, {
       maxDiskMb: 8192,
@@ -8281,6 +8366,10 @@ describe("CATEGORY_BY_PREFIX", () => {
       job_result_bundle_limit_invalid: "preflight",
       // #710: the worker's MCP preflight or init check.
       job_coding_mcp_unreachable: "mcp_unreachable",
+      // #326: a container killed for memory, and a size over the operator's ceiling.
+      job_coding_out_of_memory_agent: "out_of_memory",
+      job_coding_out_of_memory_tool_runner: "out_of_memory",
+      coding_resources_exceed_limit: "preflight",
     };
     for (const [code, category] of Object.entries(expected)) {
       expect(failureCategory(new Error(code)), code).toBe(category);

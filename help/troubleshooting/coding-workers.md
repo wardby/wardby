@@ -3,7 +3,7 @@ id: troubleshooting/coding-workers
 title: Troubleshoot coding workers
 summary: Investigate coding-worker setup, isolation preflight, and safe failure handling.
 audience: operator
-tags: [coding-agents, command_too_large, run_command, get_run, request, requestUnavailable, quota, coding_queue_timeout, docker, kubernetes, isolation, services, debug-trace, debugTraceMinutes, debugTraceMaxMb, maxOutputTokens, output-tokens, claude-code, codex, memory, CODING_MEMORY_MB, CODING_CPUS, out-of-memory, command-timeout, timeout_ms, exit-code-124, CODING_BASH_DEFAULT_TIMEOUT_MS, CODING_BASH_MAX_TIMEOUT_MS, package-registry, coding-proxy, wardby_package_limit, wardby_plan_in_progress, wardby_package_not_allowed, proxy-restart]
+tags: [coding-agents, command_too_large, run_command, get_run, request, requestUnavailable, quota, coding_queue_timeout, docker, kubernetes, isolation, services, debug-trace, debugTraceMinutes, debugTraceMaxMb, maxOutputTokens, output-tokens, claude-code, codex, memory, CODING_MEMORY_MB, CODING_CPUS, memoryMb, cpus, coding_failure_out_of_memory, out-of-memory, command-timeout, timeout_ms, exit-code-124, CODING_BASH_DEFAULT_TIMEOUT_MS, CODING_BASH_MAX_TIMEOUT_MS, package-registry, coding-proxy, wardby_package_limit, wardby_plan_in_progress, wardby_package_not_allowed, proxy-restart]
 appliesTo: >=0.2.1
 ---
 
@@ -90,21 +90,31 @@ account fails the same way until the limit is raised; see the help article
 
 ## Runs that die while running checks (out of memory)
 
-A run that fails with `coding_failure_executor` while it runs a linter, a type
-check or a test suite has often run out of memory. Each coding pod gets
-`CODING_MEMORY_MB` (2048 MiB by default) and `CODING_CPUS` (1 by default). In a
+A run that fails with `coding_failure_out_of_memory` was killed for running out
+of memory, usually while it ran a linter, a type check or a test suite; see
+the help article `errors/coding-out-of-memory`. Where the
+platform doesn't report the kill (Docker on some cgroup v2 hosts, Substrate),
+the same run fails with `coding_failure_executor` instead.
+
+Each coding pod gets `CODING_MEMORY_MB` (2048 MiB by default) and `CODING_CPUS`
+(1 by default), or the agent's own `codingProfile.memoryMb` and `cpus`. In a
 Codex run the agent and its commands share that pod. In a Claude Code run the
 commands run in a tool-runner container that gets all of the run's CPU and
-memory except the agent's share (at most 0.5 CPU and 1024 MiB), so raising
-`CODING_MEMORY_MB` and `CODING_CPUS` gives the commands the room.
+memory except Claude Code's share (at most 0.5 CPU and 1024 MiB), so a larger
+pod gives the commands the room.
 
-1. Turn on a debug trace (below) and run it again. A Node.js crash shows as
-   `Aborted` with exit code 134 in a command's output.
-2. Raise `CODING_MEMORY_MB` and `CODING_CPUS` on the control plane. On GKE, deploy
-   with `CODING_MEMORY_MB=6144 CODING_CPUS=2 deploy/gke/up.sh` (see the GKE deploy
-   guide). This applies to every coding run.
-3. For a Claude Code agent with heavy checks, run it on Codex instead, since raising
-   the pod's memory doesn't raise the tool runner's limit.
+1. Check what the run had: `get_run` shows its `resources`.
+2. Give that agent a larger pod with `update_agent`, for example
+   `{ "codingProfile": { "memoryMb": 6144, "cpus": 2 } }`. The operator's
+   `CODING_MAX_MEMORY_MB` and `CODING_MAX_CPUS` cap it; see
+   the help article `coding-pod-resources`.
+3. To raise it for every coding run instead, raise `CODING_MEMORY_MB` and
+   `CODING_CPUS` on the control plane. On GKE, deploy with
+   `CODING_MEMORY_MB=6144 CODING_CPUS=2 deploy/gke/up.sh` (see the GKE deploy
+   guide).
+4. Without an `out_of_memory` code, turn on a debug trace (below) and run it
+   again. A Node.js crash shows as `Aborted` with exit code 134 in a command's
+   output, and a killed command as exit code 137.
 
 ## Runs that fail when the coding proxy stops mid-request
 

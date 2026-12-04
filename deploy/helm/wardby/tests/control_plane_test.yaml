@@ -53,6 +53,29 @@ tests:
       - notContains:
           path: spec.template.spec.containers[0].env
           content: { name: CODING_MAX_CONCURRENT, value: "3" }
+  - it: passes the per-agent memory and CPU ceilings to the control plane
+    documentIndex: 1
+    set:
+      codingRuns.maxMemoryMb: "8192"
+      codingRuns.maxCpus: "4"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CODING_MAX_MEMORY_MB, value: "8192" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CODING_MAX_CPUS, value: "4" }
+  - it: leaves the memory and CPU ceilings to the control plane's defaults when unset
+    documentIndex: 1
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CODING_MAX_MEMORY_MB }
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CODING_MAX_CPUS }
+          any: true
   - it: pins images by digest when one is set
     documentIndex: 1
     set:

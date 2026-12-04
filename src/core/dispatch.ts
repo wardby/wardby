@@ -1638,6 +1638,8 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
               rootCodingRunId,
               mergeOrder,
               workspaceDiskMb: agent.codingProfile.workspaceDiskMb,
+              memoryMb: agent.codingProfile.memoryMb,
+              cpus: agent.codingProfile.cpus,
               maxTurns: agent.codingProfile.maxTurns,
               maxOutputTokens: agent.codingProfile.maxOutputTokens,
               repoSkills: agent.codingProfile.repoSkills,

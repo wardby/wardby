@@ -737,6 +737,30 @@ describe("dispatchRun", () => {
     ]);
   });
 
+  it("copies the profile's per-agent memoryMb and cpus onto the run at dispatch (#326)", async () => {
+    const agent = {
+      ...nativeAgent(),
+      kind: "coding",
+      budgetUsd: 1.25,
+      codingProfile: {
+        provider: "codex",
+        repository: "openai/wardby",
+        baseRef: "main",
+        defaultTask: "Fix the failing tests",
+        timeoutSec: 900,
+        protectedPaths: [],
+        memoryMb: 6144,
+        cpus: 2.5,
+      },
+    };
+    const state = fakeDb(agent);
+    const executor: Executor = { async start() {}, async stop() {} };
+
+    const result = await dispatchRun({ db: state.db, executor, agentId: agent.id });
+
+    expect(state.codingRuns).toEqual([expect.objectContaining({ runId: result?.run.id, memoryMb: 6144, cpus: 2.5 })]);
+  });
+
   it("copies the profile's per-agent workspaceDiskMb onto the run at dispatch", async () => {
     const agent = {
       ...nativeAgent(),
