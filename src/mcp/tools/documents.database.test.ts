@@ -13,6 +13,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import { Prisma, type Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
+import { principalGranteeKey } from "../../core/grants.js";
 import { requestRenderedExport, runExport, type ExportDeps } from "../../core/documents/exports.js";
 import { parseManifest } from "../../core/documents/boards/format.js";
 import { setLiveManifest } from "../../core/documents/boards/live/design-doc.js";
@@ -2434,8 +2435,20 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       const make = async (title: string) =>
         (await callOwner("create_document", { title, markdown: `# ${title}` })).json.documentId as string;
       const id = await make("Fin notes");
+      // Another person who can write it is still not its owner.
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: id,
+          granteeKind: "principal",
+          granteePrincipalId: other.id,
+          granteeKey: principalGranteeKey(other.id),
+          level: "write",
+        },
+      });
       const notOwner = await callOther("finish_document", { documentId: id });
       expect(notOwner.isError).toBe(true);
+      expect(notOwner.text).toContain("document_finish_refused: author:");
       const done = await callOwner("finish_document", { documentId: id, note: "used downstream" });
       expect(done.isError).toBe(false);
       expect(done.json.reviewState).toBe("finished");

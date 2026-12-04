@@ -728,16 +728,76 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(await db.reviewJob.count({ where: { reviewEventId: reworked.id } })).toBe(0);
   });
 
-  it("group_of_finished_alternatives_routes_once", async () => {
+  it("a group of finished alternatives routes from the finish that completes it, with the whole group", async () => {
     install();
     const setId = await nativeSet(`Sketches ${s}`);
     const a = await doc({ setId, option: "sketch-a" });
     const b = await doc({ setId, option: "sketch-b" });
     await finishDocument(db, cipher, { documentId: a, viewer: as(owner) });
+    await settle();
+    // b is still Working: a's finish does not route.
+    expect(calls).toHaveLength(0);
     await finishDocument(db, cipher, { documentId: b, viewer: as(owner) });
     await settle();
     expect(calls).toHaveLength(1);
+    const bFinished = (await eventsOf(b)).find((e) => e.kind === "finished")!;
+    expect((await db.reviewJob.findUniqueOrThrow({ where: { id: calls[0].jobId } })).reviewEventId).toBe(bFinished.id);
     expect(calls[0].task).toContain(`Review action: finished on Sketches ${s} (version 1).`);
+    expect(calls[0].task).toContain(`${a} (sketch-a, Spec, finished)`);
+    expect(calls[0].task).toContain(`${b} (sketch-b, Spec, finished)`);
+    expect(calls[0].documentIds.sort()).toEqual([a, b].sort());
+    // Rework a (not routed), then finish it again: the group is complete again, so it routes again.
+    await publishVersion(db, cipher, { documentId: a, markdown: "# Spec\n\nv2", via: "editor", createdById: owner.id });
+    await settle();
+    expect(calls).toHaveLength(1);
+    await finishDocument(db, cipher, { documentId: a, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].task).toContain(`Review action: finished on Sketches ${s} (version 2).`);
+  });
+
+  it("a finished alternative routes nothing while another of its group is waiting", async () => {
+    install();
+    const setId = await nativeSet(`Drafts ${s}`);
+    const a = await doc({ setId, option: "draft-a" });
+    const b = await doc({ setId, option: "draft-b" });
+    await submit(b);
+    await settle();
+    calls = [];
+    await finishDocument(db, cipher, { documentId: a, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(0);
+  });
+
+  it("a finished document of a set that is not an option routes every time", async () => {
+    install();
+    const setId = await nativeSet(`Work ${s}`);
+    const a = await doc({ setId, option: null, title: "Notes" });
+    await doc({ setId, option: null, title: "Other" });
+    await finishDocument(db, cipher, { documentId: a, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(1);
+    await publishVersion(db, cipher, { documentId: a, markdown: "# Spec\n\nv2", via: "editor", createdById: owner.id });
+    await finishDocument(db, cipher, { documentId: a, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(2);
+  });
+
+  it("a rework keeps the native set's approval current: a document leaving Closed ends a claimed approval", async () => {
+    install();
+    const setId = await nativeSet(`Approved ${s}`);
+    const a = await doc({ setId, option: null });
+    await submit(a);
+    await approve(a);
+    await settle();
+    expect((await db.documentSet.findUniqueOrThrow({ where: { id: setId } })).approvedAt).not.toBeNull();
+    // Stand-in for a set whose approval is claimed with a finished member (Task 7 owns the claim rule): mark a
+    // finished, then publish onto it.
+    await db.document.update({ where: { id: a }, data: { reviewState: "finished" } });
+    await publishVersion(db, cipher, { documentId: a, markdown: "# Spec\n\nv2", via: "editor", createdById: owner.id });
+    await settle();
+    expect((await db.document.findUniqueOrThrow({ where: { id: a } })).reviewState).toBe("draft");
+    expect((await db.documentSet.findUniqueOrThrow({ where: { id: setId } })).approvedAt).toBeNull();
   });
 
   it("the note in the task is the stored one, redacted against the document agent's secret values", async () => {

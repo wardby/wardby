@@ -182,6 +182,24 @@ describe.skipIf(!process.env.DATABASE_URL)("finishDocument (database)", { timeou
     });
   });
 
+  it("an agent's publish onto its finished document returns it to draft with reworked, by that run", async () => {
+    const id = await doc();
+    await finishDocument(db, cipher, { documentId: id, viewer: asWriter });
+    const runId = `fin-rework-${s}`;
+    await publishVersion(db, cipher, {
+      documentId: id,
+      markdown: "# Notes\n\nv2",
+      via: "agent",
+      createdById: owner,
+      runId,
+    });
+    expect((await db.document.findUniqueOrThrow({ where: { id } })).reviewState).toBe("draft");
+    const event = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: id, kind: "reworked" } });
+    expect(event).toMatchObject({ fromState: "finished", toState: "draft", versionNumber: 2, actorRunId: runId });
+    // A draft again: the agent may finish it again.
+    expect((await finishDocument(db, cipher, { documentId: id, viewer: asWriter })).state).toBe("finished");
+  });
+
   it("finish_and_submit_race_one_wins", async () => {
     for (let i = 0; i < 3; i++) {
       const id = await doc();
