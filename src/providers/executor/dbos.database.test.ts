@@ -1425,29 +1425,33 @@ describe.skipIf(!process.env.DATABASE_URL)("DbosExecutor (database)", () => {
     30_000,
   );
 
-  it("a run started in the background from inside another run's step fails, unless started outside its context", async () => {
-    // What a coding child's terminal hook does when it finishes inside its lead's delegation
-    // step: it starts a held review in the background. The background work keeps the step's
-    // async context, and DBOS refuses a workflow started from inside a step.
+  it("starts a run asked for from inside another run's step as its own workflow", async () => {
+    // An agent's tool call runs inside its turn's step; a review action it takes there starts the
+    // document's router (#700), and a coding child's terminal hook starts a held review from inside
+    // its lead's delegation step. The start keeps the step's async context, from which DBOS refuses
+    // to start a workflow, so start() leaves that context: the run is its own top-level workflow,
+    // started in the background or awaited, and wrapped by the caller or not.
     await executor?.close();
-    const inside = await db.run.create({ data: { agentId, executionManaged: true } });
-    const outside = await db.run.create({ data: { agentId, executionManaged: true } });
-    let started: Promise<[unknown, unknown]> | undefined;
+    const awaited = await db.run.create({ data: { agentId, executionManaged: true } });
+    const background = await db.run.create({ data: { agentId, executionManaged: true } });
+    const wrapped = await db.run.create({ data: { agentId, executionManaged: true } });
+    let started: Promise<unknown[]> | undefined;
     let leadTurns = 0;
     const llm: LlmProvider = {
       async *stream() {
         if (leadTurns++ === 0) {
           // The first call is the lead's, inside its turn:1:llm step.
           expect(DBOS.isInStep()).toBe(true);
+          const settle = (p: Promise<void>) =>
+            p.then(
+              () => "started",
+              (err: unknown) => err,
+            );
+          const inStep = await settle(executor!.start(awaited.id));
           started = Promise.all([
-            executor!.start(inside.id).then(
-              () => "started",
-              (err: unknown) => err,
-            ),
-            outsideRunContext(() => executor!.start(outside.id)).then(
-              () => "started",
-              (err: unknown) => err,
-            ),
+            inStep,
+            settle(Promise.resolve().then(() => executor!.start(background.id))),
+            settle(outsideRunContext(() => executor!.start(wrapped.id))),
           ]);
         }
         for (const event of finalAnswer("done")) yield event;
@@ -1464,12 +1468,16 @@ describe.skipIf(!process.env.DATABASE_URL)("DbosExecutor (database)", () => {
     const lead = await db.run.create({ data: { agentId, executionManaged: true } });
 
     await executor.start(lead.id);
-    const [fromInside, fromOutside] = await started!;
-
-    // dispatchRun marks such a run failed; started directly, it stays pending.
-    expect(String(fromInside)).toContain("Invalid call to a `workflow` function from within a `step`");
-    expect(fromOutside).toBe("started");
-    expect((await db.run.findUniqueOrThrow({ where: { id: outside.id } })).status).toBe("succeeded");
+    expect(await started!).toEqual(["started", "started", "started"]);
+    for (const run of [lead, awaited, background, wrapped]) {
+      expect((await db.run.findUniqueOrThrow({ where: { id: run.id } })).status).toBe("succeeded");
+    }
+    // Each is its own workflow, not a child recorded in the lead's steps.
+    const children = await db.$queryRawUnsafe<{ n: bigint }[]>(
+      "SELECT count(*) AS n FROM dbos_test.operation_outputs WHERE workflow_uuid = $1 AND child_workflow_id IS NOT NULL",
+      lead.id,
+    );
+    expect(Number(children[0].n)).toBe(0);
   }, 30_000);
 
   it("refuses to launch a second executor with a different id in a process where DBOS is already launched", async () => {

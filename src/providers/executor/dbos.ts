@@ -42,6 +42,7 @@ import { prisma as defaultDb } from "../../core/db.js";
 import { HEARTBEAT_INTERVAL_MS } from "../../core/timing.js";
 import { DRIVABLE } from "../../core/run-status.js";
 import { logger } from "../../core/logger.js";
+import { outsideRunContext } from "../../core/async-context.js";
 import { type DatabaseAuth, type PgAuthOptions, databaseAuthFromEnv, pgConnectionConfig } from "../../core/pg-auth.js";
 import {
   ADOPTION_EXHAUSTED_REASON,
@@ -417,7 +418,12 @@ export class DbosExecutor implements Executor {
     // a queueName") when passed without `queueName`/`enqueueOptions.
     // deduplicationID`, which don't apply to this non-queued, direct-start
     // workflow. See dist/src/dbos.js `#invokeSingletonWorkflow`.
-    const handle = await DBOS.startWorkflow(runWorkflow, { workflowID: runId })(runId);
+    //
+    // Started outside the caller's async context: a run is never part of the run that asked for it.
+    // A start from inside another run's step (an agent's review action starting a router, #700; a
+    // coding child's terminal hook) keeps that step's context, from which DBOS refuses to start a
+    // workflow; from a workflow body it would record the run as that workflow's child.
+    const handle = await outsideRunContext(() => DBOS.startWorkflow(runWorkflow, { workflowID: runId })(runId));
     try {
       await handle.getResult();
     } catch (err) {
