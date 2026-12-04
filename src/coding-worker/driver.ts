@@ -33,7 +33,7 @@ import { describeError } from "./debug-trace.js";
 import { placePlanFiles } from "./plan-folder.mjs";
 import { safeWorkerErrorCode, streamFailureCode } from "./errors.js";
 import { disabledCodexSkills } from "./skills.js";
-import { WARDBY_MCP_INSTRUCTIONS } from "./mcp-config.js";
+import { WARDBY_MCP_INSTRUCTIONS, waitForWardbyMcp, wardbyMcpUrl } from "./mcp-config.js";
 import type {
   DependencyCacheModule,
   ResultBundleModule,
@@ -486,6 +486,23 @@ export async function runCodingWorker(options: WorkerRunOptions): Promise<Coding
         "use git only to commit your work; never fetch, push, or change Git configuration or hooks",
       )
     : WORKER_SECURITY_INSTRUCTIONS;
+  // A run with MCP tools never starts without them (#710): wait for the proxy's /mcp to answer, as
+  // the Claude Code worker does. Each attempt's outcome is a fixed word; the token and any error
+  // text stay out of the log.
+  if (options.mcpToken) {
+    const log = options.operatorLog ?? stderrLog;
+    await (options.checkMcp ?? waitForWardbyMcp)(
+      wardbyMcpUrl(options.proxyBaseUrl),
+      { token: options.mcpToken, ...(options.mcpTokenHeader ? { header: options.mcpTokenHeader } : {}) },
+      {
+        signal: options.signal,
+        onAttempt: (attempt, outcome) => {
+          options.trace?.record("mcp_preflight", { attempt, outcome });
+          if (outcome !== "ok") log({ warning: "mcp_preflight_failed", attempt: String(attempt), outcome });
+        },
+      },
+    );
+  }
   const client = options.createClient({
     proxyBaseUrl: options.proxyBaseUrl,
     capability: options.capability,

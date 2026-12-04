@@ -33,5 +33,7 @@ the run's). The code never includes the request itself.
 
 ## See also
 
+- [`coding_failure_mcp_unreachable`](coding-mcp-unreachable.md): a run whose
+  MCP tools could not be reached at startup.
 - [Run a Claude Code workflow script](../coding-workflows.md)
 - [Repository instructions and skills](../repo-instructions-and-skills.md)

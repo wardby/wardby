@@ -5913,6 +5913,9 @@ export const CATEGORY_BY_PREFIX: ReadonlyArray<readonly [prefix: string, categor
   ["job_coding_workflow_failed", "workflow_failed"],
   // Claude Code reached the agent's turn limit (codingProfile.maxTurns) before finishing.
   ["job_coding_turn_limit", "turn_limit"],
+  // A run with MCP tools whose wardby_mcp server never answered or never connected (#710): the
+  // worker failed it before (or as soon as) the agent started, rather than run without the tools.
+  ["job_coding_mcp_unreachable", "mcp_unreachable"],
   // A service sidecar never became ready (src/providers/jobs/kubernetes.ts).
   [SERVICE_UNREADY_ERROR, SERVICE_UNREADY_CATEGORY],
   // A setup job (#589) exited non-zero: the launcher's diagnostic arrives as job_<code>.

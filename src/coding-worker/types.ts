@@ -1,6 +1,6 @@
 import type { CodingAgentOutput, CodingTaskInput } from "../coding/protocol.js";
 import type { DebugTracer } from "./debug-trace.js";
-import type { MCP_TOKEN_HEADER } from "./mcp-config.js";
+import type { MCP_TOKEN_HEADER, waitForWardbyMcp } from "./mcp-config.js";
 import type {
   dependencyCacheBudget,
   dependencyCacheTimeLimit,
@@ -105,4 +105,9 @@ export interface WorkerRunOptions {
   capabilityHeader?: "x-api-key";
   /** Substrate: send the (placeholder) MCP token in this header (WARDBY_MCP_TOKEN_HEADER); forwarded to createClient. */
   mcpTokenHeader?: typeof MCP_TOKEN_HEADER;
+  /**
+   * On a run with MCP tools: waits until the proxy's /mcp route answers, before the agent starts
+   * (#710). Defaults to waitForWardbyMcp (mcp-config.ts); tests replace it.
+   */
+  checkMcp?: typeof waitForWardbyMcp;
 }
