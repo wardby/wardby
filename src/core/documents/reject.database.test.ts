@@ -341,6 +341,40 @@ describe.skipIf(!process.env.DATABASE_URL)("rejectDocument (database)", () => {
       expect((await state(other.ids["option-b/"])).reviewState).toBe("in_review");
     });
 
+    it("two choices made at once over the same options: one wins, the other is refused, no deadlock", async () => {
+      // Each choice locks all three options. Locked in id order, they queue instead of deadlocking.
+      const sets = await Promise.all([1, 2, 3, 4].map(() => optionsInReview()));
+      const results = await Promise.all(
+        sets.map(({ ids }) =>
+          Promise.allSettled([
+            chooseOption(db, cipher, {
+              documentId: ids["option-a/"],
+              viewer: asOwner,
+              versionNumber: 1,
+              reject: [ids["option-b/"], ids["option-c/"]],
+            }),
+            chooseOption(db, cipher, {
+              documentId: ids["option-c/"],
+              viewer: asOwner,
+              versionNumber: 1,
+              reject: [ids["option-b/"], ids["option-a/"]],
+            }),
+          ]),
+        ),
+      );
+      for (const [i, settled] of results.entries()) {
+        const won = settled.filter((r) => r.status === "fulfilled");
+        const lost = settled.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+        expect(won).toHaveLength(1);
+        expect(lost).toHaveLength(1);
+        expect(String(lost[0].reason)).not.toMatch(/deadlock|40P01|40001|P2034|P2028|serializ/i);
+        const { ids } = sets[i];
+        const states = await Promise.all(["option-a/", "option-b/", "option-c/"].map((p) => state(ids[p])));
+        expect(states.filter((s) => s.reviewState === "approved")).toHaveLength(1);
+        expect(states.filter((s) => s.reviewState === "rejected" && s.removedFromPlan)).toHaveLength(2);
+      }
+    });
+
     it("refuses an empty list, the chosen document in its own list, and plan.md as the choice", async () => {
       const { ids } = await optionsInReview();
       const choose = (documentId: string, reject: string[]) =>

@@ -4,7 +4,7 @@
  * Skipped without DATABASE_URL.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../db.js";
 import { attachSecret, createSecret } from "../secrets.js";
@@ -433,6 +433,67 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     expect(await stateOf(id)).toBe("approved");
     const into = (await eventsOf(id)).filter((e) => e.toState === "approved" && e.fromState !== "approved");
     expect(into).toHaveLength(1);
+  });
+
+  it("review actions and publishes on different documents at once never conflict: no transaction is retried", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 8; i++) ids.push(await doc());
+    let transactions = 0;
+    const counting = new Proxy(db, {
+      get(target, prop) {
+        if (prop !== "$transaction") return Reflect.get(target, prop);
+        return (...args: Parameters<typeof db.$transaction>) => {
+          // The view each review action returns is read in a RepeatableRead transaction of its own.
+          const { isolationLevel } = (args[1] ?? {}) as { isolationLevel?: string };
+          if (isolationLevel !== "RepeatableRead") transactions++;
+          return target.$transaction(...args);
+        };
+      },
+    });
+    const each = (act: (id: string) => Promise<unknown>) => Promise.all(ids.map(act));
+    await each((id) =>
+      submitForReview(counting, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] }),
+    );
+    await each((id) =>
+      publishVersion(counting, cipher, { documentId: id, markdown: `# v2 of ${id}`, via: "editor", expectedNumber: 1 }),
+    );
+    await each((id) =>
+      reviewDocument(counting, cipher, { documentId: id, viewer: as(ann), verdict: "approve", versionNumber: 2 }),
+    );
+    expect(transactions).toBe(3 * ids.length);
+    expect(await Promise.all(ids.map(stateOf))).toEqual(ids.map(() => "in_review"));
+  });
+
+  it("a grant made while a submit runs is never lowered by it", async () => {
+    const id = await doc();
+    let submit!: Promise<unknown>;
+    // The submit reads no grant, then waits on the uncommitted one below: it must leave that one as it is.
+    await db.$transaction(async (tx) => {
+      await tx.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: id,
+          granteeKind: "principal",
+          granteePrincipalId: ben.id,
+          granteeKey: `principal:${ben.id}`,
+          level: "write",
+        },
+      });
+      submit = submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ben.id] });
+      submit.catch(() => {});
+      await vi.waitFor(
+        async () => {
+          const [{ waiting }] = await db.$queryRaw<{ waiting: bigint }[]>`
+            SELECT count(*) AS waiting FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%"ResourceGrant"%'`;
+          expect(Number(waiting)).toBeGreaterThan(0);
+        },
+        { timeout: 4_000, interval: 20 },
+      );
+    });
+    await submit;
+    const [grant] = await db.resourceGrant.findMany({ where: { resourceType: "document", resourceId: id } });
+    expect(grant.level).toBe("write");
   });
 
   it("force approves over missing and changes-requested verdicts, with a required note, and records who it overrode", async () => {

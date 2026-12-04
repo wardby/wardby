@@ -1,6 +1,6 @@
 /**
  * Document review actions (spec "States", "Roles", "Concurrency"). Every action runs in one
- * Serializable transaction (withSerializableRetry + preferIndexScans, as publishVersion) that reads
+ * transaction that first locks the document's row (document-lock.ts, as publishVersion), reads
  * the document row, the current version number, the reviewers and the latest force event,
  * checks the action, writes, recomputes the state with the pure rule (review-state.ts) and
  * appends one event. Live pages are told after the commit (`review`; a reopen, which also writes a version,
@@ -22,7 +22,7 @@ import { optionGroup } from "./option-family.js";
 import { Prisma, type PrismaClient } from "#prisma";
 import { accessFor, atLeast, principalGranteeKey } from "../grants.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
-import { preferIndexScans, withSerializableRetry } from "../serializable-retry.js";
+import { inDocumentTx } from "./document-lock.js";
 import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js";
 import { mentionCandidates, principalNames } from "./comments.js";
 import { resolveRouter } from "../review-routing/lineage.js";
@@ -149,20 +149,17 @@ const invalid = (): never => {
   throw new Error("document_review_state_invalid");
 };
 
-async function inReviewTx<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>, eventIds?: string[]): Promise<T> {
-  return withSerializableRetry(
-    () =>
-      db.$transaction(
-        async (tx) => {
-          // A retry re-runs fn: the ids of an aborted attempt's events (rolled back) must not survive it.
-          if (eventIds) eventIds.length = 0;
-          await preferIndexScans(tx);
-          return fn(tx);
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
-    { attempts: DOCUMENT_WRITE_ATTEMPTS },
-  );
+async function inReviewTx<T>(
+  db: PrismaClient,
+  documentIds: string[],
+  fn: (tx: Tx) => Promise<T>,
+  eventIds?: string[],
+): Promise<T> {
+  return inDocumentTx(db, documentIds, (tx) => {
+    // A retry re-runs fn: the ids of an aborted attempt's events (rolled back) must not survive it.
+    if (eventIds) eventIds.length = 0;
+    return fn(tx);
+  });
 }
 
 export type Placement = {
@@ -312,19 +309,23 @@ async function ensureCommentAccess(tx: Tx, doc: { id: string; ownerId: string },
   const held = await documentAccess(tx, doc.id, { kind: "principal", principalId });
   if (atLeast("document", held, "comment")) return;
   const granteeKey = principalGranteeKey(principalId);
-  await tx.resourceGrant.upsert({
-    where: { resourceType_resourceId_granteeKey: { resourceType: "document", resourceId: doc.id, granteeKey } },
-    create: {
+  const raise = { level: "comment", source: "document_review", grantedById: by };
+  // Insert, else raise only a read grant: one made (or raised) since the check above is never lowered.
+  const { count } = await tx.resourceGrant.createMany({
+    data: {
       resourceType: "document",
       resourceId: doc.id,
       granteeKind: "principal",
       granteePrincipalId: principalId,
       granteeKey,
-      level: "comment",
-      source: "document_review",
-      grantedById: by,
+      ...raise,
     },
-    update: { level: "comment", source: "document_review", grantedById: by },
+    skipDuplicates: true,
+  });
+  if (count > 0) return;
+  await tx.resourceGrant.updateMany({
+    where: { resourceType: "document", resourceId: doc.id, granteeKey, level: "read" },
+    data: raise,
   });
 }
 
@@ -370,6 +371,7 @@ export async function submitForReview(
   const eventIds: string[] = [];
   await inReviewTx(
     db,
+    [input.documentId],
     async (tx) => {
       await requireDocumentAccess(tx, input.documentId, input.viewer, need);
       const { doc, reviewers, rule, lastEventAt } = await readReview(tx, input.documentId);
@@ -546,6 +548,7 @@ export async function reviewDocument(
   const eventIds: string[] = [];
   const changed = await inReviewTx(
     db,
+    [input.documentId],
     async (tx) => {
       const id = await applyVerdict(tx, {
         documentId: input.documentId,
@@ -596,6 +599,7 @@ export async function forceApprove(
   const eventIds: string[] = [];
   const overridden = await inReviewTx(
     db,
+    [input.documentId],
     async (tx) => {
       // Force rights follow live access, the current owner and the current final approver, read in the transaction.
       const accessNow = await documentAccess(tx, input.documentId, viewer);
@@ -657,6 +661,7 @@ export async function rejectDocument(
   const eventIds: string[] = [];
   await inReviewTx(
     db,
+    [input.documentId],
     async (tx) => {
       eventIds.push(await applyReject(tx, { documentId: input.documentId, viewer, note }));
     },
@@ -723,6 +728,7 @@ export async function chooseOption(
   const eventIds: string[] = [];
   await inReviewTx(
     db,
+    [input.documentId, ...rejectIds],
     async (tx) => {
       const { doc: chosen } = await readReview(tx, input.documentId);
       const set = memberOf(chosen);
@@ -792,7 +798,7 @@ export async function reopenDocument(
     const prepared = fmt.prepare(await loadContent(db, approved), secrets);
     const staged = await stageVersion(db, input.documentId, fmt, prepared);
     try {
-      await inReviewTx(db, async (tx) => {
+      await inReviewTx(db, [input.documentId], async (tx) => {
         await requireDocumentAccess(tx, input.documentId, input.viewer, "write");
         const { doc, lastEventAt } = await readReview(tx, input.documentId);
         if (!REOPENABLE.has(doc.reviewState)) invalid();
@@ -849,6 +855,7 @@ export async function setArchived(
   const eventIds: string[] = [];
   await inReviewTx(
     db,
+    [input.documentId],
     async (tx) => {
       await requireDocumentAccess(tx, input.documentId, input.viewer, "owner");
       const { doc, rule, lastEventAt } = await readReview(tx, input.documentId);
