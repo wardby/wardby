@@ -894,11 +894,27 @@ function validateApprovedTool(value: unknown, mcpTools: ReadonlySet<string>, wor
   throw new CodingProxyError(400, "tools_not_allowed");
 }
 
+/**
+ * An MCP-shaped tool name (`mcp__<server>__<tool>`) the run has no pin for. Claude Code answers a
+ * model's call to a tool it does not have with an error tool_result and sends both in the history.
+ */
+const UNPINNED_MCP_TOOL_NAME = /^mcp__[A-Za-z0-9_-]{1,200}$/;
+
+/**
+ * What one request's history says about tool calls (#710): the ids of calls to an MCP tool the run
+ * has no pin for, and the ids whose tool_result is an error. Every such call must have failed.
+ */
+interface ToolHistory {
+  unpinnedMcpUses: Set<string>;
+  errorResults: Set<string>;
+}
+
 function validateToolUseBlock(
   value: Record<string, unknown>,
   mcpTools: ReadonlySet<string>,
   workflow: boolean,
   skills = false,
+  history?: ToolHistory,
 ): void {
   onlyKeys(value, ["type", "id", "name", "input"]);
   if (typeof value.id !== "string" || value.id.length < 1 || value.id.length > 512) {
@@ -915,10 +931,19 @@ function validateToolUseBlock(
   if (workflow && value.name === TASK_STOP_TOOL) return void record(value.input, "unsupported_anthropic_feature");
   // A skills session's earlier Skill call, replayed in the conversation history.
   if (skills && value.name === SKILL_TOOL) return void record(value.input, "unsupported_anthropic_feature");
+  // A model's earlier call to an MCP tool the run does not have (#710): a guessed name, typically
+  // when the wardby_mcp server did not connect. It never ran, so it is accepted in the history only
+  // when its tool_result is an error (parseAnthropicRequest checks), and the model can carry on.
+  // The tool definitions are unchanged: the model is still offered only the run's own tools.
+  if (history && typeof value.name === "string" && UNPINNED_MCP_TOOL_NAME.test(value.name)) {
+    record(value.input, "unsupported_anthropic_feature");
+    history.unpinnedMcpUses.add(value.id);
+    return;
+  }
   throw new CodingProxyError(400, "unsupported_anthropic_feature");
 }
 
-function validateToolResultBlock(value: Record<string, unknown>): void {
+function validateToolResultBlock(value: Record<string, unknown>, history?: ToolHistory): void {
   onlyKeys(value, ["type", "tool_use_id", "content", "is_error", "cache_control"]);
   if (typeof value.tool_use_id !== "string" || value.tool_use_id.length < 1 || value.tool_use_id.length > 512) {
     throw new CodingProxyError(400, "unsupported_anthropic_feature");
@@ -931,6 +956,7 @@ function validateToolResultBlock(value: Record<string, unknown>): void {
   if (value.is_error !== undefined && typeof value.is_error !== "boolean") {
     throw new CodingProxyError(400, "unsupported_anthropic_feature");
   }
+  if (value.is_error === true) history?.errorResults.add(value.tool_use_id);
   if (value.cache_control !== undefined) validateCacheControl(value.cache_control);
 }
 
@@ -947,6 +973,7 @@ function validateMessageBlocks(
   mcpTools: ReadonlySet<string>,
   workflow: boolean,
   skills = false,
+  history?: ToolHistory,
 ): void {
   if (!Array.isArray(value) || value.length > 10_000) throw new CodingProxyError(400, "invalid_anthropic_request");
   for (const candidate of value) {
@@ -954,9 +981,9 @@ function validateMessageBlocks(
     if (block.type === "text") {
       validateTextBlock(block);
     } else if (block.type === "tool_use" && role === "assistant") {
-      validateToolUseBlock(block, mcpTools, workflow, skills);
+      validateToolUseBlock(block, mcpTools, workflow, skills, history);
     } else if (block.type === "tool_result" && role === "user") {
-      validateToolResultBlock(block);
+      validateToolResultBlock(block, history);
     } else if (block.type === "thinking" && role === "assistant") {
       validateThinkingBlock(block);
     } else {
@@ -1069,6 +1096,7 @@ function parseAnthropicRequest(
     throw new CodingProxyError(400, "invalid_anthropic_request");
   }
   if (body.system !== undefined) validateTextBlocks(body.system);
+  const history: ToolHistory = { unpinnedMcpUses: new Set(), errorResults: new Set() };
   for (const value of body.messages) {
     const message = record(value);
     onlyKeys(message, message.role === "system" ? ["role", "content", "output_config"] : ["role", "content"]);
@@ -1104,7 +1132,11 @@ function parseAnthropicRequest(
       }
       continue;
     }
-    validateMessageBlocks(message.content, message.role, mcpTools, workflow, skills);
+    validateMessageBlocks(message.content, message.role, mcpTools, workflow, skills, history);
+  }
+  // A call to an unpinned MCP tool stays in the history only as a call that failed (#710).
+  for (const id of history.unpinnedMcpUses) {
+    if (!history.errorResults.has(id)) throw new CodingProxyError(400, "unsupported_anthropic_feature");
   }
   if (body.tools !== undefined) {
     // run_command and StructuredOutput, plus one per pinned MCP tool.

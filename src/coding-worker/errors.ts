@@ -29,6 +29,9 @@ const SAFE_WORKER_ERROR_CODES = new Set([
   "coding_pypi_lockfile_unresolved",
   // Claude Code: its command tool (the relay to the tool runner's socket) never connected.
   "worker_tool_runner_unreachable",
+  // A run with MCP tools whose wardby_mcp server could not be reached before the agent started, or
+  // that the agent reported as not connected (#710): both workers, never started without the tools.
+  "coding_mcp_unreachable",
   // A run with git history (#536) on an image (or tool runner) without git.
   "worker_git_unavailable",
   // The input plan files could not be placed in the plan folder.

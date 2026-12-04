@@ -1,3 +1,4 @@
+import type { WorkerRunOptions } from "./types.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -745,6 +746,7 @@ describe("runCodingWorker with MCP tools", () => {
       capability: "rrp_worker_capability",
       ...(mcpToken !== undefined ? { mcpToken } : {}),
       ...(mcpTokenHeader !== undefined ? { mcpTokenHeader } : {}),
+      checkMcp: async () => undefined,
       signal: new AbortController().signal,
       onProgress: progress,
       createClient: clientFor(
@@ -786,6 +788,51 @@ describe("runCodingWorker with MCP tools", () => {
     const { config } = await capture("rmt_placeholder_injected_by_gateway", "x-wardby-mcp-token");
     expect(config?.mcpTokenHeader).toBe("x-wardby-mcp-token");
     expect(config?.mcpToken).toBe("rmt_placeholder_injected_by_gateway");
+  });
+
+  it("waits for the proxy's /mcp before the client exists, and never starts it when /mcp does not answer (#710)", async () => {
+    const checks: Array<{ url: string; token: string; header?: string }> = [];
+    const logged: Array<Record<string, string>> = [];
+    let created = false;
+    const workspace = await tempWorkspace();
+    const run = (checkMcp: NonNullable<WorkerRunOptions["checkMcp"]>, mcpTokenHeader?: "x-wardby-mcp-token") =>
+      runCodingWorker({
+        input,
+        workspace,
+        proxyBaseUrl: "http://proxy:8080",
+        capability: "rrp_worker_capability",
+        mcpToken: mcpTokenHeader ? "rmt_placeholder_injected_by_gateway" : TOKEN,
+        ...(mcpTokenHeader ? { mcpTokenHeader } : {}),
+        checkMcp,
+        operatorLog: (event) => logged.push(event),
+        signal: new AbortController().signal,
+        createClient: () => {
+          created = true;
+          throw new Error("not reached");
+        },
+      });
+    await expect(
+      run(async (url, mcp, options) => {
+        checks.push({ url, ...mcp });
+        options?.onAttempt?.(1, "network");
+        throw new Error("coding_mcp_unreachable");
+      }),
+    ).rejects.toThrow("coding_mcp_unreachable");
+    expect(created).toBe(false);
+    expect(checks).toEqual([{ url: "http://proxy:8080/mcp", token: TOKEN }]);
+    expect(logged).toContainEqual({ warning: "mcp_preflight_failed", attempt: "1", outcome: "network" });
+    expect(JSON.stringify(logged)).not.toContain(TOKEN);
+    await expect(
+      run(async (url, mcp) => {
+        checks.push({ url, ...mcp });
+        throw new Error("coding_mcp_unreachable");
+      }, "x-wardby-mcp-token"),
+    ).rejects.toThrow("coding_mcp_unreachable");
+    expect(checks[1]).toEqual({
+      url: "http://proxy:8080/mcp",
+      token: "rmt_placeholder_injected_by_gateway",
+      header: "x-wardby-mcp-token",
+    });
   });
 
   it("sets no MCP header mode without it", async () => {

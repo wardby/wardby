@@ -51,6 +51,9 @@ Use `attach_tool` exactly as for a native agent, with the same capability fields
 - Only the agent's owner can grant capabilities, as for native agents.
 - Two attached tools with the same name fail the run before launch with
   [`coding_failure_native_tool_duplicate_names`](errors/coding-native-tool-duplicate-names.md).
+- If the worker can't reach the proxy's `/mcp` when the run starts, the run fails with
+  [`coding_failure_mcp_unreachable`](errors/coding-mcp-unreachable.md) rather than start without
+  the tool.
 
 ## How a call runs
 

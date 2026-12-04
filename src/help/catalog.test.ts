@@ -231,6 +231,13 @@ describe("buildHelpCatalog", () => {
     }
   });
 
+  it("ranks the MCP-unreachable article first for its run error code and the obvious query (#710)", async () => {
+    const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+    for (const query of ["coding_failure_mcp_unreachable", "coding_mcp_unreachable", "wardby_mcp not connected"]) {
+      expect(searchHelp(catalog, query)[0]?.page.id, query).toBe("errors/coding-mcp-unreachable");
+    }
+  });
+
   it("leaves invalid_arguments (shared by many built-in tools) out of the MCP error articles", async () => {
     const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
     for (const page of catalog.pages.filter((entry) => entry.id.startsWith("errors/mcp-"))) {

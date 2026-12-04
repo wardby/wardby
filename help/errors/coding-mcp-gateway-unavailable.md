@@ -43,4 +43,6 @@ usually [`low_power_wake_timeout`](low-power-wake-timeout.md) or
 Runs without MCP tools do not wake the gateway and never fail this way.
 
 See [Remote MCP servers for coding agents](../../docs/mcp-servers.md#coding-agents)
-and [Low-power mode](../low-power-mode.md).
+and [Low-power mode](../low-power-mode.md). A gateway that is up at launch but
+can't be reached when the worker starts fails the run with
+[`coding_failure_mcp_unreachable`](coding-mcp-unreachable.md) instead.

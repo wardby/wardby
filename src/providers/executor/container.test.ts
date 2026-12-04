@@ -8279,6 +8279,8 @@ describe("CATEGORY_BY_PREFIX", () => {
       job_worker_git_unavailable: "preflight",
       worker_git_unavailable: "preflight",
       job_result_bundle_limit_invalid: "preflight",
+      // #710: the worker's MCP preflight or init check.
+      job_coding_mcp_unreachable: "mcp_unreachable",
     };
     for (const [code, category] of Object.entries(expected)) {
       expect(failureCategory(new Error(code)), code).toBe(category);

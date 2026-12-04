@@ -77,3 +77,138 @@ export function assertMcpHeaderPlaceholder(token: string | undefined, header: st
     throw new Error("worker_mcp_header_needs_placeholder");
   }
 }
+
+/**
+ * The worker's code when the run has MCP tools and the proxy's /mcp route could not be reached
+ * before the agent started, or the agent reported the wardby_mcp server as not connected (#710).
+ * The run fails rather than start without the tools its prompt describes: a model that guesses a
+ * tool name fails the run later, after spending tokens, with a cause that names nothing.
+ */
+export const MCP_UNREACHABLE_ERROR = "coding_mcp_unreachable";
+
+/**
+ * How long the preflight waits before each retry: about a minute in all, which covers a native
+ * gateway rollout (a 10s preStop sleep and a readiness check) and a short gap in reaching it.
+ */
+export const MCP_PREFLIGHT_WAITS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
+/** One preflight attempt's time limit. */
+export const MCP_PREFLIGHT_ATTEMPT_MS = 10_000;
+
+/** One preflight attempt's result, as a fixed word: never a value, a header or an error's text. */
+export type McpPreflightOutcome = "ok" | "network" | "timeout" | "invalid_answer" | `status_${number}`;
+
+export interface McpPreflightOptions {
+  /** The run's signal: an aborted run stops waiting. */
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  waits?: readonly number[];
+  attemptMs?: number;
+  /** Each attempt's outcome, for the operator's trace and log. */
+  onAttempt?: (attempt: number, outcome: McpPreflightOutcome) => void;
+}
+
+/** Statuses worth another try: the proxy (502 when the gateway is unreachable) or the gateway is restarting. */
+const MCP_PREFLIGHT_RETRY_STATUSES = new Set([502, 503, 504]);
+
+const defaultSleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    }
+    signal?.addEventListener("abort", done, { once: true });
+  });
+
+/**
+ * Checks that the proxy's /mcp route answers an MCP `initialize` before the agent starts (#710),
+ * retrying a temporary failure (no connection, a timeout, 502, 503, 504) after each of `waits`.
+ * Anything else (401 and 403 included) fails at once. Resolves when it answers; otherwise throws
+ * Error(MCP_UNREACHABLE_ERROR). The token goes only in the request's header, as the agent sends
+ * it; nothing of a response or an error's text is kept.
+ */
+export async function waitForWardbyMcp(
+  url: string,
+  config: McpConfig,
+  options: McpPreflightOptions = {},
+): Promise<void> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const sleep = options.sleep ?? defaultSleep;
+  const waits = options.waits ?? MCP_PREFLIGHT_WAITS_MS;
+  const attemptMs = options.attemptMs ?? MCP_PREFLIGHT_ATTEMPT_MS;
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+    ...(config.header ? { [config.header]: config.token } : { authorization: `Bearer ${config.token}` }),
+  };
+  const body = JSON.stringify({
+    jsonrpc: "2.0",
+    id: "wardby-preflight",
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "wardby-worker-preflight", version: "1" },
+    },
+  });
+  for (let attempt = 1; ; attempt += 1) {
+    if (options.signal?.aborted) throw new Error(MCP_UNREACHABLE_ERROR);
+    const outcome = await preflightAttempt(fetchImpl, url, headers, body, attemptMs, options.signal);
+    options.onAttempt?.(attempt, outcome);
+    if (outcome === "ok") return;
+    const retryable =
+      outcome === "network" ||
+      outcome === "timeout" ||
+      MCP_PREFLIGHT_RETRY_STATUSES.has(Number(outcome.slice("status_".length)));
+    const wait = waits[attempt - 1];
+    if (!retryable || wait === undefined) throw new Error(MCP_UNREACHABLE_ERROR);
+    await sleep(wait, options.signal);
+  }
+}
+
+async function preflightAttempt(
+  fetchImpl: typeof fetch,
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+  attemptMs: number,
+  signal: AbortSignal | undefined,
+): Promise<McpPreflightOutcome> {
+  const timeout = AbortSignal.timeout(attemptMs);
+  try {
+    const response = await fetchImpl(url, {
+      method: "POST",
+      headers,
+      body,
+      redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    if (response.status !== 200) {
+      void response.body?.cancel().catch(() => undefined);
+      return `status_${response.status}`;
+    }
+    const text = await response.text();
+    return answersInitialize(text) ? "ok" : "invalid_answer";
+  } catch {
+    return timeout.aborted ? "timeout" : "network";
+  }
+}
+
+/** A JSON-RPC result for the preflight's own id, as JSON or as one server-sent event. */
+function answersInitialize(text: string): boolean {
+  const json = text.trimStart().startsWith("{")
+    ? text
+    : text
+        .split("\n")
+        .find((line) => line.startsWith("data:"))
+        ?.slice("data:".length);
+  if (json === undefined) return false;
+  try {
+    const value = JSON.parse(json) as { id?: unknown; result?: unknown } | null;
+    return value?.id === "wardby-preflight" && typeof value.result === "object" && value.result !== null;
+  } catch {
+    return false;
+  }
+}

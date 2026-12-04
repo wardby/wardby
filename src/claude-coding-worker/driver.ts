@@ -32,8 +32,11 @@ import { JOIN_INSTRUCTIONS_BASE } from "../core/join-wording.js";
 import { JoinedInput, type ClaudeUserMessage, type JoinSource } from "./join.js";
 import {
   assertMcpHeaderPlaceholder,
+  MCP_UNREACHABLE_ERROR,
   type MCP_TOKEN_HEADER,
   WARDBY_MCP_INSTRUCTIONS,
+  WARDBY_MCP_SERVER,
+  waitForWardbyMcp,
   wardbyMcpUrl,
 } from "../coding-worker/mcp-config.js";
 import { safeWorkerErrorCode, streamFailureCode } from "../coding-worker/errors.js";
@@ -164,8 +167,8 @@ export interface ClaudeSdkMessage {
 }
 
 /**
- * The MCP server (sdk.ts) whose one tool runs commands through the tool runner's socket. Only this
- * one must connect: a run whose wardby_mcp server failed still works, without those tools.
+ * The MCP server (sdk.ts) whose one tool runs commands through the tool runner's socket. It must
+ * connect on every run; wardby_mcp must too, on a run with MCP tools (mcpServerUnreachable).
  */
 const TOOL_SERVER = "wardby_tools";
 /** How the Claude Agent SDK words a turn-limit stop when it throws rather than returning error_max_turns. */
@@ -182,6 +185,29 @@ function toolServerUnreachable(message: ClaudeSdkMessage): boolean {
   if (message.type !== "system" || message.subtype !== "init") return false;
   const server = message.mcp_servers?.find((candidate) => candidate.name === TOOL_SERVER);
   return !server || !TOOL_SERVER_USABLE.has(server.status);
+}
+
+/**
+ * A run with MCP tools whose wardby_mcp server did not connect (#710): its prompt still describes
+ * the tools, so the model guesses a name it is not registered under and the proxy refuses the next
+ * request. The run fails with MCP_UNREACHABLE_ERROR instead, before spending more tokens.
+ */
+function mcpServerUnreachable(message: ClaudeSdkMessage): boolean {
+  if (message.type !== "system" || message.subtype !== "init") return false;
+  const server = message.mcp_servers?.find((candidate) => candidate.name === WARDBY_MCP_SERVER);
+  return !server || !TOOL_SERVER_USABLE.has(server.status);
+}
+
+/** The init message's MCP server statuses, for the operator log: only Wardby's servers, only known words. */
+const MCP_STATUS_WORD = /^[a-z_-]{1,32}$/;
+function mcpServerStatuses(message: ClaudeSdkMessage): Record<string, string> {
+  const statuses: Record<string, string> = {};
+  for (const server of message.mcp_servers ?? []) {
+    if (server.name !== TOOL_SERVER && server.name !== WARDBY_MCP_SERVER) continue;
+    statuses[server.name] =
+      typeof server.status === "string" && MCP_STATUS_WORD.test(server.status) ? server.status : "other";
+  }
+  return statuses;
 }
 
 /** Where Claude Code keeps its configuration and, on a session-resume run, the session file. */
@@ -302,6 +328,11 @@ export interface ClaudeWorkerRunOptions {
   resultBundle?: (repository: GitHistoryInput["repositories"][number], timeoutMs: number) => Promise<unknown>;
   /** One operator log line (a fixed-code JSON object); stderr by default. */
   operatorLog?: (event: Record<string, string>) => void;
+  /**
+   * On a run with MCP tools: waits until the proxy's /mcp route answers, before the agent starts
+   * (#710). Defaults to waitForWardbyMcp (mcp-config.ts); tests replace it.
+   */
+  checkMcp?: typeof waitForWardbyMcp;
   /**
    * Join (phase 1): where joined messages come from (ProxyJoinChannel in a run). Absent, or on a
    * workflow run, the session takes the task as a string prompt and nobody can join.
@@ -715,6 +746,18 @@ export async function runClaudeCodingWorker(options: ClaudeWorkerRunOptions): Pr
         ...(options.mcpTokenHeader ? { header: options.mcpTokenHeader } : {}),
       }
     : undefined;
+  // A run with MCP tools never starts without them (#710): wait for the proxy's /mcp to answer.
+  // Each attempt's outcome is a fixed word; the token and any error text stay out of the log.
+  if (mcp) {
+    const log = options.operatorLog ?? stderrLog;
+    await (options.checkMcp ?? waitForWardbyMcp)(mcp.url, mcp, {
+      signal: options.signal,
+      onAttempt: (attempt, outcome) => {
+        options.trace?.record("mcp_preflight", { attempt, outcome });
+        if (outcome !== "ok") log({ warning: "mcp_preflight_failed", attempt: String(attempt), outcome });
+      },
+    });
+  }
   // Join: any run with a join source, workflow runs included (#657).
   const joinable = options.join !== undefined;
   const security = claudeWorkerSecurityInstructions(
@@ -836,6 +879,7 @@ export async function runClaudeCodingWorker(options: ClaudeWorkerRunOptions): Pr
   let streamFailed: string | false = false;
   let budgetRefused = false;
   let toolUnreachable = false;
+  let mcpUnreachable = false;
   // A workflow run whose session could not give a valid final answer after the workflow completed:
   // the worker builds it from the workflow's own value instead of failing a finished run (#582).
   let workflowAnswerMissing = false;
@@ -853,8 +897,20 @@ export async function runClaudeCodingWorker(options: ClaudeWorkerRunOptions): Pr
       // Every SDK message, raw: init, assistant (tool_use with the command), user (tool_result), result.
       options.trace?.record("message", message);
       apiError = latestApiError(apiError, message);
+      if (message.type === "system" && message.subtype === "init") {
+        const statuses = mcpServerStatuses(message);
+        options.trace?.record("mcp_servers", statuses);
+        // Only a server that did not connect reaches the operator log on an untraced run.
+        if (Object.values(statuses).some((status) => !TOOL_SERVER_USABLE.has(status))) {
+          (options.operatorLog ?? stderrLog)({ warning: "mcp_server_not_connected", ...statuses });
+        }
+      }
       if (toolServerUnreachable(message)) {
         toolUnreachable = true;
+        break;
+      }
+      if (mcp && mcpServerUnreachable(message)) {
+        mcpUnreachable = true;
         break;
       }
       if (workflow && message.type === "system") {
@@ -997,6 +1053,7 @@ export async function runClaudeCodingWorker(options: ClaudeWorkerRunOptions): Pr
   if (streamFailed) throw new Error(streamFailed);
   if (turnLimit) throw new Error("coding_turn_limit");
   if (toolUnreachable) throw new Error("worker_tool_runner_unreachable");
+  if (mcpUnreachable) throw new Error(MCP_UNREACHABLE_ERROR);
   if (failed) throw new Error(apiError ?? "coding_turn_failed");
   // A joined person had the lead stop the workflow, and it was not started again (#657): the run ends
   // cancelled, as a stop would (the executor maps the code), and nothing is collected.
