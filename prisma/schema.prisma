@@ -38,6 +38,10 @@ model Agent {
   /// Built-in doc_* tools for native agents (#625): { access, reviewers, finalApproverId, maxNewPerRun, plans }.
   /// Null = off. Validated at save (src/core/documents/tools-setting.ts).
   documentTools         Json?
+  /// Display names for the agent's loop stages, keyed by stage (#721).
+  loopLabels            Json?
+  /// Days a document may wait before it shows as waiting (#721); null = the default.
+  waitingThresholdDays  Int?
   documentGrants        ResourceGrant[]      @relation("AgentResourceGrants")
 
   // Phase 2: scheduling. `schedule` is a cron expression; null = manual-only.
@@ -384,14 +388,14 @@ model AgentTool {
 
   /// Who created the attachment. Audit only: plain text, no FK (same
   /// convention as AgentRepository.authorizedById).
-  attachedById            String?
+  attachedById             String?
   /// The principal whose consent the four capability fields above carry.
   /// The runner honours them only while this equals the agent's CURRENT
   /// ownerId (resource-sharing grants spec §3.4.2): a write-grantee's
   /// attachment, a make_owner transfer, or a pre-grants row nobody vouched
   /// for runs with no secrets, no datastore and no fetch until the owner
   /// re-grants with attach_tool. Plain text, no FK.
-  capabilitiesGrantedById String?
+  capabilitiesGrantedById  String?
   /// The tool's declared `requires` as the agent owner accepted it; honoured only while
   /// requirementsAcceptedById equals the agent's current owner. Null = nothing accepted.
   acceptedRequirements     Json?
@@ -2464,27 +2468,32 @@ model RunIssueStatus {
 /// Linear). Shared by every run attributed to it; titles are refreshed by the
 /// next snapshot, so reports always show current names.
 model WorkItem {
-  id             String               @id @default(cuid())
+  id              String               @id @default(cuid())
   /// "jira" | "linear" | ...
-  provider       String
+  provider        String
   /// PAY-241, ENG-123
-  key            String
-  title          String?
-  type           String?
-  url            String?
+  key             String
+  title           String?
+  type            String?
+  url             String?
   /// Jira project / Linear team.
-  scopeKey       String
+  scopeKey        String
   /// The current parent (epic or parent issue), refreshed on each snapshot.
-  parentKey      String?
+  parentKey       String?
   /// "epic" | "parent" | ...
-  parentKind     String?
+  parentKind      String?
   /// Last successful snapshot; null = key-only (never snapshotted).
-  refreshedAt    DateTime?
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
-  attributions   RunAttribution[]
-  workIssueLinks WorkIssueLink[]
-  documentBlock  IssueDocumentsBlock?
+  refreshedAt     DateTime?
+  /// Work-level state set by a person (#721); null = none.
+  workState       String?
+  workStateById   String?
+  workStateAt     DateTime?
+  workStateReason String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  attributions    RunAttribution[]
+  workIssueLinks  WorkIssueLink[]
+  documentBlock   IssueDocumentsBlock?
 
   @@unique([provider, key])
   @@index([provider, parentKey])
@@ -2903,7 +2912,7 @@ model Document {
   /// repo-relative Markdown file (documents) or design directory (designs)
   path                     String?
   baseRef                  String?
-  /// draft | in_review | changes_requested | approved | archived (src/core/documents/review-state.ts)
+  /// draft | in_review | changes_requested | approved | rejected | finished | replaced | archived (src/core/documents/review-state.ts)
   reviewState              String                     @default("draft")
   /// the state when it was archived; unarchive returns to it
   reviewStateBeforeArchive String?
@@ -2938,6 +2947,18 @@ model Document {
   option                   String?
   workIssueLinks           WorkIssueLink[]
   visits                   DocumentVisit[]
+  /// A short name for the document within a loop (#721).
+  label                    String?
+  /// The document that replaced this one; null when it was not replaced (#721).
+  replacedById             String?
+  replacedBy               Document?                  @relation("DocumentReplacement", fields: [replacedById], references: [id], onDelete: SetNull)
+  replaces                 Document[]                 @relation("DocumentReplacement")
+  /// A status page: a document that reports progress rather than asking for review (#721).
+  statusPage               Boolean                    @default(false)
+  /// { [documentId]: versionNumber }: the input versions an operator cleared a changed-input flag for (#721).
+  inputVersionsCleared     Json?
+  inputChangeClearedAt     DateTime?
+  inputChangeClearedById   String?
 
   /// One document per plan path in a set. Postgres treats NULLs as distinct, so documents outside a set are unaffected.
   @@unique([planSetId, planPath])
@@ -2946,6 +2967,7 @@ model Document {
   @@index([planSetId])
   @@index([routerAgentId])
   @@index([setId])
+  @@index([replacedById])
 }
 
 /// A planner's plan for one repository and number (docs/private spec §4): its documents are Documents with planSetId.
@@ -3008,29 +3030,31 @@ model AgentPromptVersion {
 }
 
 model DocumentVersion {
-  id          String         @id @default(cuid())
-  documentId  String
-  document    Document       @relation("DocumentVersions", fields: [documentId], references: [id], onDelete: Cascade)
-  number      Int
+  id            String         @id @default(cuid())
+  documentId    String
+  document      Document       @relation("DocumentVersions", fields: [documentId], references: [id], onDelete: Cascade)
+  number        Int
   /// "markdown" | "boards-v1"
-  format      String         @default("markdown")
+  format        String         @default("markdown")
   /// Markdown versions only (<= 1 MiB, checked in code); design versions keep their files in DocumentFile
-  markdown    String?
+  markdown      String?
   /// kind check, sanitiser, size and fidelity warnings (src/core/documents/warnings.ts)
-  warnings    Json?
-  files       DocumentFile[]
+  warnings      Json?
+  files         DocumentFile[]
   /// sha256 hex of the content (see src/core/documents/content.ts)
-  contentHash String
+  contentHash   String
   /// "editor" | "agent" | "mcp" | "import" | "review"
-  via         String
-  createdById String?
-  runId       String?
-  summary     String?
+  via           String
+  createdById   String?
+  runId         String?
+  summary       String?
   /// The version the writer read (its expectedNumber); null for version 1 and writes without one.
   /// Live editing merges a publish into the live document from this version's state.
-  baseNumber  Int?
-  createdAt   DateTime       @default(now())
-  currentOf   Document?      @relation("CurrentVersion")
+  baseNumber    Int?
+  /// { [documentId]: versionNumber }: the input documents' versions this version was written from (#721).
+  inputVersions Json?
+  createdAt     DateTime       @default(now())
+  currentOf     Document?      @relation("CurrentVersion")
 
   @@unique([documentId, number])
   /// doc_create counts a run's new documents by runId (#625).
@@ -3281,7 +3305,7 @@ model DocumentReviewEvent {
   actorGuestId     String?
   /// The run when an agent acted (doc_submit_for_review); actorPrincipalId is then null.
   actorRunId       String?
-  /// submitted | reviewers_changed | revised | approved | changes_requested | force_approved | reopened | archived | unarchived
+  /// submitted | reviewers_changed | revised | updated | approved | changes_requested | force_approved | rejected | reworked | finished | replaced | reopened | archived | unarchived
   kind             String
   fromState        String
   toState          String
@@ -3290,6 +3314,8 @@ model DocumentReviewEvent {
   note             String?
   /// force_approved only: DocumentReviewer ids that had not approved the current version
   overridden       Json?
+  /// rejected events only: "person" (someone declined it) | "choice" (declined because another option was chosen) (#721).
+  declinedBy       String?
   createdAt        DateTime @default(now())
 
   @@index([documentId, createdAt])
@@ -3450,24 +3476,33 @@ model SubstrateRelayEvent {
 
 /// A set of documents reviewed together: a plan set's documents or a native writer's options (spec §6).
 model DocumentSet {
-  id             String          @id @default(cuid())
+  id              String          @id @default(cuid())
   /// The writer or planner whose run made the set.
-  agentId        String
-  agent          Agent           @relation("DocumentSetAgent", fields: [agentId], references: [id], onDelete: Cascade)
-  ownerId        String?
+  agentId         String
+  agent           Agent           @relation("DocumentSetAgent", fields: [agentId], references: [id], onDelete: Cascade)
+  ownerId         String?
   /// A native writer's set name (unique per creating run); null for plan sets.
-  name           String?
-  routerAgentId  String?
-  routerAgent    Agent?          @relation("DocumentSetRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
-  createdByRunId String?
+  name            String?
+  routerAgentId   String?
+  routerAgent     Agent?          @relation("DocumentSetRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
+  createdByRunId  String?
   /// Set when the last counted document became approved; cleared by a reopen.
-  approvedAt     DateTime?
-  approvedById   String?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  documents      Document[]
-  planSet        PlanSet?
-  workIssueLinks WorkIssueLink[]
+  approvedAt      DateTime?
+  approvedById    String?
+  /// A gate: the set holds its loop until it is approved (#721).
+  gate            Boolean         @default(false)
+  /// Work-level state set by a person (#721); null = none.
+  workState       String?
+  workStateById   String?
+  workStateAt     DateTime?
+  workStateReason String?
+  /// The WorkItem whose park parked this set; null when parked on its own (#721).
+  parkedByIssueId String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  documents       Document[]
+  planSet         PlanSet?
+  workIssueLinks  WorkIssueLink[]
 
   @@unique([createdByRunId, name])
   @@index([agentId])
