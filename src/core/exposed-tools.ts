@@ -14,6 +14,7 @@
  * value the exposure may use, and the per-call log line carries ids, the tool's name, a fixed outcome
  * and sizes only (never the arguments or the result).
  */
+import { versionOfToolForm } from "./tool-versions.js";
 import type { PrismaClient, Tool, ToolExposure } from "#prisma";
 import type { Datastore } from "../providers/datastore/types.js";
 import type { SecretCipher } from "../providers/secrets/types.js";
@@ -126,6 +127,8 @@ export async function callExposedTool(
   ctx: ExposedToolCallContext,
 ): Promise<string> {
   const startedAt = Date.now();
+  // The version that runs (#707), so a bad one can be found from the logs; null if it can't be told.
+  const toolVersion = await versionOfToolForm(ctx.db, tool).catch(() => null);
   const done = (text: string, outcome: string): string => {
     // Ids, the tool's name, a fixed outcome and sizes only: never the arguments or the result.
     ctx.log.info(
@@ -133,6 +136,7 @@ export async function callExposedTool(
         callerId: ctx.callerId,
         toolId: tool.id,
         tool: tool.name,
+        toolVersion,
         outcome,
         durationMs: Date.now() - startedAt,
         argsChars: argsJson.length,

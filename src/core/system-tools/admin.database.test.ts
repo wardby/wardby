@@ -118,7 +118,9 @@ describe.skipIf(!process.env.DATABASE_URL)("system tool admin (database)", () =>
     await db.runHook.create({
       data: { agentId: bobAgent, toolId: id("system"), createdById: bob, capabilitiesGrantedById: bob },
     });
-    const updated = await updateToolGuarded(db, id("system"), { code: "return 2;" }, () => undefined);
+    const updated = await updateToolGuarded(db, id("system"), { code: "return 2;" }, () => undefined, {
+      version: { via: "cli" },
+    });
     expect(updated.code).toBe("return 2;");
     expect(updated.consentCleared).toEqual({ attachments: 1, hooks: 1 });
     expect(await db.agentTool.findFirst({ where: { toolId: id("system") } })).toMatchObject({
@@ -132,8 +134,8 @@ describe.skipIf(!process.env.DATABASE_URL)("system tool admin (database)", () =>
   it("still refuses an owned tool used by another owner", async () => {
     await tool("owned2", alice);
     await db.agentTool.create({ data: { agentId: bobAgent, toolId: id("owned2") } });
-    await expect(updateToolGuarded(db, id("owned2"), { code: "x" }, () => undefined)).rejects.toThrow(
-      "tool_attached_other_owners",
-    );
+    await expect(
+      updateToolGuarded(db, id("owned2"), { code: "x" }, () => undefined, { version: { via: "cli" } }),
+    ).rejects.toThrow("tool_attached_other_owners");
   });
 });
