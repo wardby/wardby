@@ -1549,5 +1549,72 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(two.rows).toBe(two.client);
       expect(two.scroll).toBeLessThanOrEqual(two.client);
     });
+
+    it("Wide view gives tables the window's width: words never break mid-word, the choice is kept, very wide tables still scroll", async () => {
+      const header = (n: number, w: string) =>
+        `| ${Array.from({ length: n }, (_, i) => `${w} ${i + 1}`).join(" | ")} |\n|${" --- |".repeat(n)}\n`;
+      const seven = header(7, "Milestone") + `|${" Deliver the onboarding flow |".repeat(7)}\n`;
+      const many = header(14, "Column") + `|${" value |".repeat(14)}\n`;
+      const d = await server.design({
+        title: "Wide tables",
+        kind: "document",
+        markdown: `# Wide tables\n\n${seven}\n${many}`,
+        access: "comment",
+      });
+      const o = await open(d.ownerCookie, d.documentId);
+      await o.setViewportSize({ width: 1440, height: 900 });
+      await expect.poll(() => o.locator(".editor .ProseMirror table").count()).toBe(2);
+      const button = o.locator(".page-actions .page-width");
+      const measure = () =>
+        o.locator(".editor .ProseMirror").evaluate((editor) => {
+          const root = editor.ownerDocument.documentElement;
+          // Each table's first header word ("Milestone", "Column") stays on one line: one rect, not two halves.
+          const wordRects = [...editor.querySelectorAll("table")].map((t) => {
+            const th = t.querySelector("th")!;
+            const text = th.querySelector("p")!.firstChild!; // a cell holds a paragraph
+            const range = th.ownerDocument.createRange();
+            range.setStart(text, 0);
+            range.setEnd(text, text.textContent!.indexOf(" "));
+            return range.getClientRects().length;
+          });
+          return {
+            editor: editor.clientWidth,
+            page: root.scrollWidth - root.clientWidth,
+            wordRects,
+            tables: [...editor.querySelectorAll("table")].map((t) => ({
+              scroll: t.scrollWidth,
+              client: t.clientWidth,
+              // A styled scrollbar, which macOS keeps visible (an unstyled one hides until a trackpad scroll).
+              bar: editor.ownerDocument.defaultView!.getComputedStyle(t, "::-webkit-scrollbar").height,
+            })),
+          };
+        });
+
+      // Normal width (the default): the seven columns keep whole words and scroll in their box.
+      expect(await button.getAttribute("aria-pressed")).toBe("false");
+      const normal = await measure();
+      expect(normal.page).toBe(0);
+      expect(normal.wordRects).toEqual([1, 1]);
+      expect(normal.tables[0].scroll).toBeGreaterThan(normal.tables[0].client);
+      expect(normal.tables[0].bar).toBe("10px");
+
+      // Wide: the editor grows and the seven columns fit; fourteen still scroll inside the table, not the page.
+      await button.click();
+      expect(await button.getAttribute("aria-pressed")).toBe("true");
+      await expect.poll(async () => (await measure()).editor).toBeGreaterThan(normal.editor + 100);
+      const wide = await measure();
+      expect(wide.page).toBe(0);
+      expect(wide.wordRects).toEqual([1, 1]);
+      expect(wide.tables[0].scroll).toBeLessThanOrEqual(wide.tables[0].client);
+      expect(wide.tables[1].scroll).toBeGreaterThan(wide.tables[1].client);
+      expect(wide.tables[1].client).toBe(wide.editor);
+
+      // The choice is kept in this browser: a reload opens wide; switching back restores the reading width.
+      await o.reload();
+      await expect.poll(() => o.locator(".editor .ProseMirror table").count()).toBe(2);
+      expect(await button.getAttribute("aria-pressed")).toBe("true");
+      await button.click();
+      await expect.poll(async () => (await measure()).editor).toBe(normal.editor);
+    });
   },
 );

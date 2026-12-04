@@ -14,6 +14,11 @@ tags:
     share,
     send_threads_to_agent,
     live updates,
+    wide view,
+    full width,
+    tables,
+    table columns,
+    squished tables,
   ]
 appliesTo: ">=0.10.0"
 ---
@@ -59,6 +64,10 @@ Type `@` in a comment to mention someone. Members can mention members and the gu
 ## Live updates
 
 Open pages update without a refresh: new comments, replies, resolved threads and new versions appear as they happen. A new version loads in place unless you have unsaved edits (then the page asks you to reload). "Offline — reconnecting" shows while the page is not connected; a tab hidden for 5 minutes stops listening and catches up when you return. One browser session can hold at most 5 live pages on each server replica. Behind a proxy, the stream `GET /d/api/<id>/events` (`text/event-stream`) must not be buffered and needs an idle timeout above the 15-second heartbeat. Details: [Live updates](../docs/documents.md#live-updates).
+
+## Wide view and tables
+
+A Markdown document's page uses a reading width by default. **Wide view** in the top bar widens the page to the space beside the side panel, so a table with many columns has room; press it again to go back. Your browser remembers the choice for every document. A table that is still too wide scrolls sideways inside its own box, never the page, and a column is never narrower than its longest word (long links and code wrap anywhere). On a narrow window the page already fills it, so the button is hidden. Wide view changes only the screen: a [PDF export](document-exports.md) lays tables out for its paper page.
 
 ## History tab and restore
 

@@ -26,6 +26,7 @@ import { append, clear, h } from "./dom.js";
 import { renderCrumbs, workingBarHost } from "./crumbs.js";
 import { pdfExportButton } from "./exports-menu.js";
 import { shareButton } from "./share-ui.js";
+import { pageWidthToggle } from "./page-width.js";
 import { EditsTray } from "./edits-ui.js";
 import { caretColor, joinLive, type Coedit } from "./coedit.js";
 import { createEditor, renderPreview } from "./editor.js";
@@ -159,6 +160,7 @@ async function mount(
   const margin = h("div", { class: "margin" });
   const page = h("div", { class: "page" }, editorEl, margin);
   const stage = h("div", { class: "stage" }, page);
+  const widthBtn = pageWidthToggle(stage);
   const panel = h("div", { class: "panel", role: "tabpanel", attrs: { id: "tray-comments" } });
   const editsPanel = h("div", { class: "panel", role: "tabpanel", hidden: true, attrs: { id: "tray-edits" } });
   const reviewPanel = h("div", { class: "panel", role: "tabpanel", hidden: true, attrs: { id: "tray-review" } });
@@ -261,7 +263,7 @@ async function mount(
         renderCrumbs(payload.crumbs ?? [], title, version),
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
-        h("div", { class: "group page-actions" }, exportPdfBtn, share.el, commentBtn),
+        h("div", { class: "group page-actions" }, widthBtn, exportPdfBtn, share.el, commentBtn),
         exportNote,
         saveState,
         liveNote,

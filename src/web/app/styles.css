@@ -235,6 +235,15 @@ a {
   border-radius: 8px;
   padding: 44px 64px 56px 64px;
 }
+/* Wide view (page-width.ts): the page and the version bar fill the stage, so wide tables get their room. */
+.stage.wide .page,
+.stage.wide .vbar {
+  max-width: none;
+}
+.page-actions .page-width[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: var(--accent);
+}
 .margin {
   position: absolute;
   top: 0;
@@ -332,6 +341,10 @@ a {
   .page {
     padding: 28px 24px 40px;
   }
+  /* The page already fills a narrow window: nothing to widen. */
+  .page-actions .page-width {
+    display: none;
+  }
 }
 
 /* ---- editor (the base rules Tiptap would inject; the CSP allows no inline <style>). The same rules draw the
@@ -390,8 +403,9 @@ img.ProseMirror-separator {
 :is(.ProseMirror, .doc-preview) h3 {
   line-height: 1.25;
 }
-/* A table never grows past the page: long words and links wrap inside their cell, and a table with more columns
-   than fit scrolls sideways in its own box. The table element is that box; its tbody (Tiptap draws every row in
+/* A table never grows past the page: a column is never narrower than its longest word (words do not break
+   mid-word), long links and code wrap anywhere inside their cell, and a table with more columns than fit scrolls
+   sideways in its own box. Wide view (.stage.wide) gives the table the window's width before it scrolls. The table element is that box; its tbody (Tiptap draws every row in
    one tbody) lays the rows out at full width. border-box keeps the collapsed outer border inside that width, so a
    table that fits shows no scrollbar. */
 :is(.ProseMirror, .doc-preview) table {
@@ -399,6 +413,22 @@ img.ProseMirror-separator {
   overflow-x: auto;
   width: 100%;
   margin: 14px 0;
+}
+/* A table that scrolls says so: a styled scrollbar stays visible (macOS otherwise hides it until a trackpad
+   scroll, so a mouse user never learns the table goes on). Only a table wider than its box gets the bar. */
+:is(.ProseMirror, .doc-preview) table::-webkit-scrollbar {
+  height: 10px;
+}
+:is(.ProseMirror, .doc-preview) table::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border-radius: 5px;
+}
+:is(.ProseMirror, .doc-preview) table::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text) 35%, transparent);
+  border-radius: 5px;
+}
+:is(.ProseMirror, .doc-preview) table::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text) 50%, transparent);
 }
 :is(.ProseMirror, .doc-preview) table > tbody {
   display: table;
@@ -413,6 +443,9 @@ img.ProseMirror-separator {
   text-align: left;
   vertical-align: top;
   min-width: 4em;
+  overflow-wrap: break-word;
+}
+:is(.ProseMirror, .doc-preview) :is(th, td) :is(a, code) {
   overflow-wrap: anywhere;
 }
 :is(.ProseMirror, .doc-preview) th {
