@@ -57,6 +57,9 @@ capability grants (secrets, hosts) until they grant them again
 (`attach_tool`, `update_run_hook`); the result's `consentCleared` counts them.
 Hooks that only use `slack.post` keep working.
 
+`restore_tool_version` is the exception: putting back an earlier version keeps
+every grant.
+
 CLI equivalents: `wardby tool make-public`, `wardby tool grant-connection
 <tool> slack --channels <C1,C2|linked|*>`, `wardby tool revoke-connection`.
 

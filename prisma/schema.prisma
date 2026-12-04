@@ -304,8 +304,37 @@ model Tool {
   hostProviderOperations HostProviderOperation[]
   /// Set when the owner exposed the tool to MCP clients with expose_tool (#701).
   exposure               ToolExposure?
+  /// Every distinct stored form of the tool, numbered per tool (#707).
+  versions               ToolVersion[]
 
   @@unique([ownerId, name])
+}
+
+/// A tool's history (#707): one row per distinct stored form (description, paramsZod, code, timeoutMs,
+/// requires, probe), numbered per tool, the highest number always equal to the live row. Written in the
+/// same transaction as the Tool write, from the row itself (src/core/tool-versions.ts). The oldest rows
+/// past the retention limit are dropped.
+model ToolVersion {
+  id          String   @id @default(cuid())
+  toolId      String
+  tool        Tool     @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  number      Int
+  description String
+  paramsZod   String
+  /// Raw, like Tool.code; output only where Tool.code is (its owner, or an admin for a public tool).
+  code        String
+  timeoutMs   Int?
+  requires    Json?
+  probe       Json?
+  /// sha256 hex of the six fields above (TOOL_VERSION_HASH_SQL)
+  contentHash String
+  /// "create" | "update" | "restore" | "import" | "cli" | "backfill"
+  via         String
+  createdById String?
+  summary     String?
+  createdAt   DateTime @default(now())
+
+  @@unique([toolId, number])
 }
 
 /// A tool its owner exposed to people's own MCP clients (#701): anyone with `use` on the tool

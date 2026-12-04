@@ -41,6 +41,9 @@ function fakeDb() {
     resourceGrant: [],
   };
   const fake: any = {
+    // The tool history (core/tool-versions.ts): nothing recorded in these fakes.
+    $executeRaw: async () => 0,
+    toolVersion: { findFirst: async () => null },
     calls,
     $queryRaw: vi.fn(async () => [{ now: new Date() }]),
     agentPromptVersion: { findFirst: async () => null, create: async () => ({}) },

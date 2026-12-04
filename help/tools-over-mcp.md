@@ -72,7 +72,8 @@ Everyone with `use` on the tool. Grant it with `grant_access` to people, teams o
 attaching. The owner can always call it. `read` access isn't enough.
 
 A change takes effect on the next call: lowering or revoking `use`, pausing, unexposing,
-`update_tool` (calls always run the tool's current code), or changing a secret's value. If the
+`update_tool` or `restore_tool_version` (calls always run the tool's current code; see
+[Tool version history and rollback](tool-versions.md) to undo a bad change), or changing a secret's value. If the
 tool changes owner, its secret and host grants stop working until the new owner runs
 `expose_tool` again.
 

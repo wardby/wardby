@@ -40,6 +40,7 @@ import {
   updateToolGuarded,
   type AttachedAgent,
 } from "../../core/tool-admin.js";
+import { recordToolVersion } from "../../core/tool-versions.js";
 import type { WardbyMcpServer } from "../server.js";
 import { McpError } from "../errors.js";
 import { actsForOwner, grantedIds, type Acting } from "../../core/grants.js";
@@ -130,7 +131,7 @@ export type ToolWithGrants = Tool & { connectionGrants?: { connection: string; c
 export const TOOL_GRANTS_INCLUDE = { connectionGrants: { select: { connection: true, channels: true } } } as const;
 
 /** agents:admin with the admin role: may change and delete public tools over MCP (#529). */
-function isToolAdmin(ctx: McpRequestContext): boolean {
+export function isToolAdmin(ctx: McpRequestContext): boolean {
   return check(ctx, ["agents:admin"]) === null;
 }
 
@@ -138,9 +139,20 @@ function isToolAdmin(ctx: McpRequestContext): boolean {
  * The tool update_tool/delete_tool may change: the caller's own, or -- for an
  * admin -- a public one. Everyone else gets the strict owner rule.
  */
-function assertChangeableTool(tool: Tool | null, id: string, ctx: McpRequestContext): Tool {
+export function assertChangeableTool(tool: Tool | null, id: string, ctx: McpRequestContext): Tool {
   if (tool && tool.ownerId === null && isToolAdmin(ctx)) return tool;
   return assertStrictlyOwnedTool(tool, id, actsForOf(ctx), isOwnerAll(ctx));
+}
+
+export const SUMMARY_MAX_CHARS = 500;
+const SUMMARY_DESCRIPTION = "Optional note on this change, kept with the version (list_tool_versions shows it).";
+
+/** Refuses (400) a summary over SUMMARY_MAX_CHARS. */
+export function assertSummary(summary: unknown): void {
+  if (summary === undefined) return;
+  if (typeof summary !== "string" || summary.length > SUMMARY_MAX_CHARS) {
+    throw new McpError(400, `summary must be a string of at most ${SUMMARY_MAX_CHARS} characters.`);
+  }
 }
 
 const TIMEOUT_MS_DESCRIPTION =
@@ -270,18 +282,22 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
         return textResult({ ok: false, errorKind: schemaResult.errorKind, errorMessage: schemaResult.errorMessage });
       }
       try {
-        const tool = await ctx.db.tool.create({
-          data: {
-            name: args.name,
-            description: args.description,
-            paramsZod: args.paramsZod,
-            code: args.code,
-            jsonSchema: schemaResult.value as object,
-            ownerId: ctx.principal.id,
-            ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}),
-            ...(declared.requires ? { requires: declared.requires } : {}),
-            ...(declared.probe ? { probe: declared.probe } : {}),
-          },
+        const tool = await ctx.db.$transaction(async (tx) => {
+          const created = await tx.tool.create({
+            data: {
+              name: args.name,
+              description: args.description,
+              paramsZod: args.paramsZod,
+              code: args.code,
+              jsonSchema: schemaResult.value as object,
+              ownerId: ctx.principal.id,
+              ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}),
+              ...(declared.requires ? { requires: declared.requires } : {}),
+              ...(declared.probe ? { probe: declared.probe } : {}),
+            },
+          });
+          await recordToolVersion(tx, { toolId: created.id, via: "create", createdById: ctx.principal.id });
+          return { ...created, version: 1 };
         });
         const warnings = await zod3ToolWarnings(toolSubject(tool.name), args.paramsZod);
         return textResult(warnings.length ? { ...tool, warnings } : tool);
@@ -298,7 +314,7 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
     name: "update_tool",
     permission: "tools:write",
     description:
-      "Replaces a tool's description, paramsZod, code, timeoutMs (null: back to the default limit), requires and/or probe (null clears each; see create_tool) in place (its name can't change: agents' prompts call it by name). Your own tools; a public tool only for an admin (agents:admin with the admin role). An owned tool is refused while it is attached to (or hooked on) any agent you don't own, including owner-less ones and agents shared with you, since the change would reach another owner's agent; detach it there first or create a new tool. A public tool is updated anyway, and every attachment and run hook on an agent with an owner loses that owner's capability grants (secrets, hosts) until they grant them again; the result's consentCleared counts them. Runs already started keep the version they loaded for their whole lifetime; the next run picks up the new one.",
+      "Replaces a tool's description, paramsZod, code, timeoutMs (null: back to the default limit), requires and/or probe (null clears each; see create_tool) in place (its name can't change: agents' prompts call it by name). Your own tools; a public tool only for an admin (agents:admin with the admin role). An owned tool is refused while it is attached to (or hooked on) any agent you don't own, including owner-less ones and agents shared with you, since the change would reach another owner's agent; detach it there first or create a new tool. A public tool is updated anyway, and every attachment and run hook on an agent with an owner loses that owner's capability grants (secrets, hosts) until they grant them again; the result's consentCleared counts them. Runs already started keep the version they loaded for their whole lifetime; the next run picks up the new one. Every change is kept as a numbered version (the result's `version`; list_tool_versions, restore_tool_version); an optional summary describes it.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -313,6 +329,7 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
         },
         requires: { type: ["object", "null"], description: REQUIRES_DESCRIPTION },
         probe: { type: ["object", "null"], description: PROBE_DESCRIPTION },
+        summary: { type: "string", maxLength: SUMMARY_MAX_CHARS, description: SUMMARY_DESCRIPTION },
       },
       required: ["toolId"],
     },
@@ -325,9 +342,11 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
         timeoutMs?: number | null;
         requires?: unknown;
         probe?: unknown;
+        summary?: string;
       },
       ctx,
     ) => {
+      assertSummary(args.summary);
       const declared = await parseDeclaration(args, undefined);
       const changes = {
         ...declared,
@@ -369,8 +388,12 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
       // for the Serializable transaction that keeps a concurrent attach from
       // landing between the check and the write.
       try {
-        const tool = await updateToolGuarded(ctx.db, args.toolId, prepared.data, (row) =>
-          assertChangeableTool(row, args.toolId, ctx),
+        const tool = await updateToolGuarded(
+          ctx.db,
+          args.toolId,
+          prepared.data,
+          (row) => assertChangeableTool(row, args.toolId, ctx),
+          { version: { via: "update", createdById: ctx.principal.id, summary: args.summary ?? null } },
         );
         const warnings =
           args.paramsZod === undefined ? [] : await zod3ToolWarnings(toolSubject(tool.name), args.paramsZod);
