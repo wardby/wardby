@@ -1154,8 +1154,12 @@ plan approval routes only for the action that completed it, and an approval
 completed without a review action (for example removing the last waiting
 document) does not route. A native agent's set routes each of its documents'
 actions on their own, except that a group of alternatives enters review once
-per round and a choice between them routes once (below). Each action routes
-once; a failure to start the router never fails or undoes the person's action.
+per round and a choice between them routes once (below). An action an agent
+takes in its own run (`doc_submit_for_review`, or `doc_publish_version` on a
+document in review) routes the same way as a person's: the router starts as its
+own run, not as part of the agent's, so a handoff from draft to review to the
+next agent needs no one to start it. Each action routes once; a failure to
+start the router never fails or undoes the action.
 
 **One router run at a time.** A set (or a document outside one) has at most one
 router run starting or running. An action that arrives meanwhile waits (the
