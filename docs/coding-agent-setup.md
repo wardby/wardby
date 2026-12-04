@@ -1389,6 +1389,28 @@ release that supports them (Wardby 0.7.0 or later). An older pinned image still
 caps each reply at 4096 tokens, and rejects the input of a run whose agent sets
 `maxOutputTokens` as invalid.
 
+## Memory and CPUs
+
+Each run's pod gets the deployment's `CODING_MEMORY_MB` and `CODING_CPUS`
+unless the agent sets its own in `codingProfile`:
+
+```json
+{ "id": "<agent id>", "codingProfile": { "memoryMb": 6144, "cpus": 2 } }
+```
+
+`memoryMb` is 512-65536 MiB and `cpus` 0.5-32 (two decimal places); `null`
+uses the deployment's value. The operator caps both with `CODING_MAX_MEMORY_MB`
+and `CODING_MAX_CPUS`, which default to the deployment's own size, so an agent
+can ask for more only after the operator raises them (see
+[Per-agent memory and CPUs](coding-worker-isolation.md#per-agent-memory-and-cpus)).
+A run keeps the size it was dispatched with, and `get_run` shows it as
+`resources`.
+
+In a Claude Code run, Claude Code keeps at most 1024 MiB and 0.5 CPU and the
+commands get the rest, so raising `memoryMb` raises the memory available to
+builds and tests by the same amount. A run killed for memory fails with
+[`coding_failure_out_of_memory`](../help/errors/coding-out-of-memory.md).
+
 ## Command time limit (Claude Code)
 
 A Claude Code run gives each shell command it runs 10 minutes by default, and a

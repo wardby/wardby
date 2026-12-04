@@ -119,6 +119,24 @@ function validateWorkspaceDiskMb(workspaceDiskMb: number | null | undefined): vo
   }
 }
 
+/** A coding pod's memory and CPUs (#326), checked against the operator's ceilings when saved. */
+function validatePodResources(profile: { memoryMb?: number | null; cpus?: number | null } | undefined): void {
+  if (profile?.memoryMb == null && profile?.cpus == null) return;
+  const { maxMemoryMb, maxCpus } = loadContainerExecutorConfig();
+  if (profile.memoryMb != null && profile.memoryMb > maxMemoryMb) {
+    throw new McpError(
+      400,
+      `memoryMb (${profile.memoryMb} MiB) exceeds the deployment cap (${maxMemoryMb} MiB). Raise CODING_MAX_MEMORY_MB to allow this size.`,
+    );
+  }
+  if (profile.cpus != null && profile.cpus > maxCpus) {
+    throw new McpError(
+      400,
+      `cpus (${profile.cpus}) exceeds the deployment cap (${maxCpus}). Raise CODING_MAX_CPUS to allow this size.`,
+    );
+  }
+}
+
 // workerImageRef is the BYO-arbitrary-image escape hatch (see
 // resolveCodingWorkerImage/resolveCodingToolImage in container.ts). For a Codex agent it
 // replaces the one container that runs the whole agent; for a Claude Code agent it replaces
@@ -151,6 +169,8 @@ interface WarmFingerprintSource {
     toolchainVersion: string | null;
     workerImageRef: string | null;
     workspaceDiskMb: number | null;
+    memoryMb: number | null;
+    cpus: number | null;
   } | null;
 }
 
@@ -170,7 +190,9 @@ export function warmFingerprintChanged(before: WarmFingerprintSource, after: War
     a.toolchain !== b.toolchain ||
     a.toolchainVersion !== b.toolchainVersion ||
     a.workerImageRef !== b.workerImageRef ||
-    a.workspaceDiskMb !== b.workspaceDiskMb
+    a.workspaceDiskMb !== b.workspaceDiskMb ||
+    a.memoryMb !== b.memoryMb ||
+    a.cpus !== b.cpus
   );
 }
 
@@ -620,6 +642,20 @@ export const profileJsonSchema = {
       description:
         "Workspace disk size in MiB. Null uses the deployment default (CODING_DISK_MB), capped by the operator's CODING_MAX_DISK_MB.",
     },
+    memoryMb: {
+      type: ["integer", "null"],
+      minimum: 512,
+      maximum: 65536,
+      description:
+        "Memory for each run's pod in MiB. Null uses the deployment default (CODING_MEMORY_MB), capped by the operator's CODING_MAX_MEMORY_MB. In a Claude Code run the agent keeps at most 1024 MiB and its commands get the rest.",
+    },
+    cpus: {
+      type: ["number", "null"],
+      minimum: 0.5,
+      maximum: 32,
+      description:
+        "CPUs for each run's pod, to two decimal places. Null uses the deployment default (CODING_CPUS), capped by the operator's CODING_MAX_CPUS. In a Claude Code run the agent keeps at most 0.5 CPU and its commands get the rest.",
+    },
     gitHistory: {
       type: ["object", "null"],
       additionalProperties: false,
@@ -899,6 +935,8 @@ function storedProfile(profile: CodingAgentProfile): CodingProfile {
     toolchainVersion: profile.toolchainVersion,
     workerImageRef: profile.workerImageRef,
     workspaceDiskMb: profile.workspaceDiskMb,
+    memoryMb: profile.memoryMb,
+    cpus: profile.cpus,
     gitHistory: profile.gitHistoryFull
       ? { depth: "full" }
       : profile.gitHistoryDepth != null
@@ -1060,6 +1098,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       validateNativeExecutionMode(ctx, args.kind, args.nativeExecutionMode);
       if (args.timeoutSec !== undefined && args.kind !== "native") throw new McpError(400, NATIVE_TIMEOUT_CODING);
       validateWorkspaceDiskMb(args.codingProfile?.workspaceDiskMb);
+      validatePodResources(args.codingProfile);
       if (args.codingProfile) await requireCatalogServiceNames(ctx.db, args.codingProfile.services);
       if (args.budgetGroupId) {
         await requireBudgetGroupUsableBy(ctx, args.budgetGroupId, ctx.principal.id);
@@ -1532,6 +1571,14 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             if (typeof args.codingProfile?.workspaceDiskMb === "number" || nextKind !== existing.kind) {
               validateWorkspaceDiskMb(nextProfile.workspaceDiskMb);
             }
+            // Only a value being set (or the agent becoming a coding agent) is checked, as for the disk: an
+            // agent saved before the operator lowered a ceiling can still be edited, and fails at run start.
+            if (nextKind !== existing.kind) validatePodResources(nextProfile);
+            else
+              validatePodResources({
+                memoryMb: typeof args.codingProfile?.memoryMb === "number" ? nextProfile.memoryMb : null,
+                cpus: typeof args.codingProfile?.cpus === "number" ? nextProfile.cpus : null,
+              });
             if (args.codingProfile?.services !== undefined) await requireCatalogServiceNames(tx, nextProfile.services);
             tunnelStamp = tunnelHostsStamp(ctx, nextProfile.tunnelHosts, existing.codingProfile);
             const nextModel = args.model ?? existing.model;

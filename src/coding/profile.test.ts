@@ -9,6 +9,29 @@ describe("CodingProfileSchema", () => {
     expect(CodingProfileSchema.safeParse({ repository: "https://token@github.com/o/r" }).success).toBe(false);
   });
 
+  it("accepts pod memory and CPUs in range (#326) and refuses them outside it", () => {
+    const base = { repository: "openai/example" };
+    expect(CodingProfileSchema.parse({ ...base, memoryMb: 512, cpus: 0.5 })).toMatchObject({
+      memoryMb: 512,
+      cpus: 0.5,
+    });
+    expect(CodingProfileSchema.parse({ ...base, memoryMb: 65_536, cpus: 32 })).toMatchObject({
+      memoryMb: 65_536,
+      cpus: 32,
+    });
+    expect(CodingProfileSchema.parse({ ...base, cpus: 1.35 }).cpus).toBe(1.35);
+    for (const bad of [
+      { memoryMb: 511 },
+      { memoryMb: 65_537 },
+      { memoryMb: 1024.5 },
+      { cpus: 0.49 },
+      { cpus: 32.01 },
+      { cpus: 1.005 },
+    ]) {
+      expect(CodingProfileSchema.safeParse({ ...base, ...bad }).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
   it("normalizes identifiers and applies fail-safe defaults", () => {
     expect(CodingProfileSchema.parse({ repository: "OpenAI/Example.git" })).toEqual({
       provider: "codex",
@@ -22,6 +45,8 @@ describe("CodingProfileSchema", () => {
       toolchainVersion: null,
       workerImageRef: null,
       workspaceDiskMb: null,
+      memoryMb: null,
+      cpus: null,
       gitHistory: null,
       maxTurns: null,
       maxOutputTokens: null,

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { normalizeCollectExclusions, type CollectExclusions } from "../../coding/collect-exclude.js";
 import { pruneCollectExcluded } from "./collect-prune.js";
+import { OUT_OF_MEMORY_DIAGNOSTIC } from "./out-of-memory.js";
 import { parseWorkerDiagnosticLine, type WorkerDiagnostic } from "./worker-diagnostic.js";
 import { spawn } from "node:child_process";
 import {
@@ -703,6 +704,8 @@ function terminalResult(
     return {
       exitCode: inspection?.State?.OOMKilled ? 137 : Math.max(1, inspection?.State?.ExitCode ?? 1),
       reason: "failed",
+      // The worker container was killed for memory (#326): named, so the run says so.
+      ...(inspection?.State?.OOMKilled ? { diagnostic: OUT_OF_MEMORY_DIAGNOSTIC.agent } : {}),
     };
   if (phase === "stopped" || phase === "lost") return resultFor(phase);
   return undefined;
@@ -1348,7 +1351,9 @@ export class DockerJobLauncher implements WorkspaceJobLauncher {
       throw new Error("docker_resource_attestation_failed");
     if (record.spec.provider === "claude-code") {
       assertClaudeAgentContainerInspection(inspection, record.spec, capability, mcpToken);
-      const tool = await this.inspect<DockerContainerInspection & { State?: { Running?: boolean; Status?: string } }>([
+      const tool = await this.inspect<
+        DockerContainerInspection & { State?: { Running?: boolean; Status?: string; OOMKilled?: boolean } }
+      >([
         "container",
         "inspect",
         buildDockerIsolationPlan(record.spec, this.options.proxyContainer).names.toolContainer,
@@ -1361,7 +1366,10 @@ export class DockerJobLauncher implements WorkspaceJobLauncher {
       );
       if (tool.State?.Running !== true || tool.State?.Status !== "running") {
         record.phase = "failed";
-        record.result = { exitCode: 1, reason: "failed", diagnostic: "worker_tool_runner_failed" };
+        // Killed for memory (#326): named, so the run says so; any other exit is the generic tool-runner failure.
+        record.result = tool.State?.OOMKilled
+          ? { exitCode: 137, reason: "failed", diagnostic: OUT_OF_MEMORY_DIAGNOSTIC.toolRunner }
+          : { exitCode: 1, reason: "failed", diagnostic: "worker_tool_runner_failed" };
         await this.writeRecord(record);
         this.clearDeadline(record);
         return;

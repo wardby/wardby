@@ -188,7 +188,10 @@ class FakeDocker implements DockerCommandRunner {
     status: "created",
     running: false,
   };
-  private toolState: { status: string; running: boolean } = { status: "created", running: false };
+  private toolState: { status: string; running: boolean; oomKilled?: boolean } = {
+    status: "created",
+    running: false,
+  };
   private keeperRemoved = false;
   private workerRemoved = false;
   toolRemoved = false;
@@ -294,8 +297,13 @@ class FakeDocker implements DockerCommandRunner {
     this.workerRemoved = true;
   }
 
-  failTool(): void {
-    this.toolState = { status: "exited", running: false };
+  failTool(options: { oomKilled?: boolean } = {}): void {
+    this.toolState = { status: "exited", running: false, ...(options.oomKilled ? { oomKilled: true } : {}) };
+  }
+
+  /** The worker container killed for memory: Docker's exit 137 with State.OOMKilled. */
+  oomKill(): void {
+    this.workerState = { status: "exited", running: false, exitCode: 137, oomKilled: true };
   }
 
   private inspect(name: string): DockerCommandResult {
@@ -531,6 +539,7 @@ class FakeDocker implements DockerCommandRunner {
       State: {
         Running: this.toolState.running,
         Status: this.toolState.status,
+        ...(this.toolState.oomKilled ? { OOMKilled: true } : {}),
       },
     };
   }
@@ -913,6 +922,33 @@ describe("DockerJobLauncher", () => {
     created.docker.failTool();
     await expect(created.launcher.status(handle)).resolves.toEqual({ state: "failed" });
     await expect(created.launcher.collect(handle)).resolves.toMatchObject({ diagnostic: "worker_tool_runner_failed" });
+  });
+
+  it("names a Claude tool runner killed for memory", async () => {
+    const created = await harness("docker-claude-tool-oom", {
+      provider: "claude-code",
+      toolImage,
+      limits: claudeLimits,
+    });
+    const handle = await created.launcher.launch(created.spec);
+    created.docker.failTool({ oomKilled: true });
+    await expect(created.launcher.status(handle)).resolves.toEqual({ state: "failed" });
+    await expect(created.launcher.collect(handle)).resolves.toMatchObject({
+      exitCode: 137,
+      diagnostic: "coding_out_of_memory_tool_runner",
+    });
+  });
+
+  it("names a worker container killed for memory", async () => {
+    const created = await harness("docker-worker-oom");
+    const handle = await created.launcher.launch(created.spec);
+    created.docker.oomKill();
+    await expect(created.launcher.status(handle)).resolves.toMatchObject({ state: "failed" });
+    await expect(created.launcher.collect(handle)).resolves.toEqual({
+      exitCode: 137,
+      reason: "failed",
+      diagnostic: "coding_out_of_memory_agent",
+    });
   });
 
   it("never looks for a network keeper in a Claude run without services", async () => {

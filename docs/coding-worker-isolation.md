@@ -50,8 +50,9 @@ tool runner can reach the proxy, but the proxy accepts nothing from it for a
 model call. Both containers, the socket volume, keeper, network, and
 artifacts are attested and cleaned as one persisted handle. On every launcher, the
 agent, which only relays model calls, keeps at most 0.5 CPU, 1024 MiB and 64
-PIDs, and the tool runner, where every command runs, gets the rest of
-`CODING_CPUS`, `CODING_MEMORY_MB` and `CODING_PIDS`. A small run never gives
+PIDs, and the tool runner, where every command runs, gets the rest of the
+run's CPUs and memory (the agent's `codingProfile.cpus` and `memoryMb`, else
+`CODING_CPUS` and `CODING_MEMORY_MB`) and of `CODING_PIDS`. A small run never gives
 the tool runner less than 0.25 CPU, a third of the run's memory (clamped
 between 128 and 512 MiB) and 64 PIDs. So raising those three settings gives a
 Claude Code run's installs, builds and tests the room; with the defaults (1
@@ -681,6 +682,57 @@ The run-time check runs after the workspace has been cloned onto the control
 plane and before the worker starts; the run record shows the sanitized
 `coding_failure_workspace:<id>`. Lower the profile's size or raise the
 operator ceiling before running the agent again.
+
+#### Per-agent memory and CPUs
+
+A coding agent's profile also carries optional `memoryMb` (512-65536 MiB) and
+`cpus` (0.5-32, to two decimal places); `null` means the deployment's
+`CODING_MEMORY_MB` / `CODING_CPUS`. Like `workspaceDiskMb`, both are fixed on
+the `CodingRun` at dispatch and replace the deployment's values in the run's
+job limits on every launcher (Docker, Kubernetes and Substrate). Two operator
+ceilings cap them:
+
+| Variable               | Default                          | Range                                          |
+| ---------------------- | -------------------------------- | ---------------------------------------------- |
+| `CODING_MAX_MEMORY_MB` | the effective `CODING_MEMORY_MB` | integer 128-65536, at least `CODING_MEMORY_MB` |
+| `CODING_MAX_CPUS`      | the effective `CODING_CPUS`      | number 0.1-32, at least `CODING_CPUS`          |
+
+The control plane refuses to start on a value out of range or below the
+deployment's own size, naming the variable. Defaulting each ceiling to the
+deployment's own size means no agent can ask for a larger pod until an operator
+raises it. `create_agent` and `update_agent` check the ceilings exactly as they
+check the disk ceiling: a numeric value above one is refused with a message
+naming the size, the ceiling and the variable; unrelated edits to an agent
+saved above a lowered ceiling stay allowed, and its runs fail before launch
+with `coding_resources_exceed_limit` (`coding_failure_preflight:<id>` on the
+run). `get_run` shows a coding run's `resources` (`memoryMb`, `cpus`, `diskMb`),
+the deployment's current defaults for a run with no size of its own.
+
+A larger pod costs more where the platform bills requests (GKE Autopilot), and
+takes more of a namespace `ResourceQuota` or a node; a run that does not fit
+waits for capacity as any other. On Autopilot the pod builder raises CPUs to
+fit the platform's memory-per-CPU range, so a large `memoryMb` with few `cpus`
+is not refused but may be billed for more CPU than it asked for.
+
+#### Runs killed for memory
+
+When a launcher reads that the platform killed one of a run's containers for
+memory, it ends the job with a fixed diagnostic naming the container:
+`coding_out_of_memory_agent` (the worker container: a Codex run's agent and
+commands, or Claude Code itself) or `coding_out_of_memory_tool_runner` (a
+Claude Code run's tool runner). The run fails with
+`coding_failure_out_of_memory:<id>`, and the control plane logs one
+`coding.out_of_memory` line with the run id, the container, the memory that
+container had (`containerMemoryMb`), the pod's (`podMemoryMb`) and the setting
+to raise. The line carries sizes and names only, never container output.
+
+Kubernetes reads the container's `OOMKilled` reason, including a tool runner
+that restarted after one (its last state). Docker reads `State.OOMKilled`,
+which Docker does not set on every cgroup v2 host; there, and on Substrate,
+which reports no reason, the run keeps its generic failure code. Only the
+platform's own report counts: an exit 137 alone is also what a deadline or a
+deletion leaves. See
+[`coding_failure_out_of_memory`](../help/errors/coding-out-of-memory.md).
 
 `CODING_MAX_CONCURRENT` (default `4`) caps coding runs that hold a slot at
 once, across every control-plane replica: the cap is enforced in Postgres
@@ -1538,6 +1590,9 @@ values. The list is kept only when every entry matches
 | `kubernetes_tool_runner_failed`                                              | (Claude Code only) The tool runner sidecar restarted, exited, or its image could not be pulled before the keeper started. A malformed `WARDBY_TOOL_SETUP` makes the tool runner exit before it is ready (`tool_setup_invalid` in its log), which surfaces as this code on Kubernetes and as `docker_tool_runner_not_ready` on Docker.                                                                                                                                                                                                                                                                                                                                                        |
 | `kubernetes_tool_runner_unready`                                             | (Claude Code only) The tool runner sidecar never started (its socket startup probe never passed) by the pod-start bound (`readyTimeoutMs`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `worker_tool_runner_failed`                                                  | (Claude Code only; also seen on the Docker launcher) The tool runner died mid-run, after the pod/containers started successfully.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `coding_out_of_memory_agent`                                                 | The platform killed the run's worker container for memory (a Codex run's agent and commands, or Claude Code itself); the run fails with `coding_failure_out_of_memory:<id>`. Raise the agent's `codingProfile.memoryMb`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `coding_out_of_memory_tool_runner`                                           | (Claude Code only) The platform killed the tool runner, where the run's commands run, for memory; the run fails with `coding_failure_out_of_memory:<id>`. Raise the agent's `codingProfile.memoryMb`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `coding_resources_exceed_limit`                                              | The run's `memoryMb` or `cpus` exceeds `CODING_MAX_MEMORY_MB` / `CODING_MAX_CPUS` (an agent saved before a ceiling was lowered); surfaces on the run record as `coding_failure_preflight:<id>`. Nothing launched.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `worker_tool_runner_unreachable`                                             | (Claude Code only; both launchers) The Claude worker could not connect to the tool runner's socket before calling the model, or Claude Code reported its command tool as not connected. On Kubernetes, check that the pod has the `tool-socket` volume mounted in both the `worker` and `tool-runner` containers. Under a gVisor you run yourself (not a managed sandbox such as GKE Sandbox), also allow Unix sockets on shared volumes (`host-uds = "all"`; see [Docker in coding runs](coding-services.md#docker-in-coding-runs-docker-kind)).                                                                                                                                            |
 | `coding_mcp_unreachable`                                                     | (Both workers) The run has MCP tools and the proxy's `/mcp` route did not answer an `initialize` within about a minute, or Claude Code reported the `wardby_mcp` server as not connected. The run fails as `coding_failure_mcp_unreachable` instead of starting without its tools. See [the help article](../help/errors/coding-mcp-unreachable.md).                                                                                                                                                                                                                                                                                                                                         |
 | `claude_tool_setup_too_large`                                                | (Claude Code only) The run's tool-runner setup (registry settings plus every service test variable) would exceed the tool runner's bounds (1024 variables, 4096 bytes per value, 96 KiB in total), so the launch fails before the tool runner is created.                                                                                                                                                                                                                                                                                                                                                                                                                                    |

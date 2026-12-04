@@ -94,18 +94,19 @@ failed coding run's `error` looks like
 `coding_failure_repo_access:coding_diag_…`: the middle part is the stage that
 failed, and the ID is what an operator searches for.
 
-| What you see                    | Likely cause                                              | What to do                                                           |
-| ------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------- |
-| `repo_access`                   | The agent's owner lost access, or a repo link was removed | Check `list_repositories` and the owner's GitHub access              |
-| `repo_access_unavailable`       | GitHub couldn't be reached reliably                       | Try again later                                                      |
-| `workspace`                     | Often a workspace disk size above the server's limit      | Lower `workspaceDiskMb`, or ask an operator to raise the limit       |
-| `executor` while running checks | The run may have run out of memory, among other causes    | Reduce what the checks run; send the ID to an operator if it repeats |
-| `merge_conflict`                | The branch conflicts with its target                      | Read the `merge-conflict` help article                               |
-| `service_unready`               | A service the run needs, such as Postgres, didn't start   | Check `.wardby/services.yaml` and the agent's `services`             |
-| `proxy_refused`                 | The coding proxy refused one of the run's model requests  | Read the `coding.proxy_refused` log line's code; check versions      |
-| `coding_turn_limit`             | The run used all its turns                                | Raise `maxTurns` or narrow the task                                  |
-| `budgetEvents`, or `refused`    | The run, run tree or budget group ran out of money        | Raise the budget or check spend with `cost_report`                   |
-| `packageRefusals`               | A package isn't allowed or is too new                     | Add it to `packageAllowlist`, or wait out the release age limit      |
+| What you see                    | Likely cause                                                | What to do                                                                                       |
+| ------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `repo_access`                   | The agent's owner lost access, or a repo link was removed   | Check `list_repositories` and the owner's GitHub access                                          |
+| `repo_access_unavailable`       | GitHub couldn't be reached reliably                         | Try again later                                                                                  |
+| `workspace`                     | Often a workspace disk size above the server's limit        | Lower `workspaceDiskMb`, or ask an operator to raise the limit                                   |
+| `out_of_memory`                 | A container of the run was killed for running out of memory | Raise the agent's `codingProfile.memoryMb` (read the help article `errors/coding-out-of-memory`) |
+| `executor` while running checks | The run may have run out of memory, among other causes      | Reduce what the checks run; send the ID to an operator if it repeats                             |
+| `merge_conflict`                | The branch conflicts with its target                        | Read the `merge-conflict` help article                                                           |
+| `service_unready`               | A service the run needs, such as Postgres, didn't start     | Check `.wardby/services.yaml` and the agent's `services`                                         |
+| `proxy_refused`                 | The coding proxy refused one of the run's model requests    | Read the `coding.proxy_refused` log line's code; check versions                                  |
+| `coding_turn_limit`             | The run used all its turns                                  | Raise `maxTurns` or narrow the task                                                              |
+| `budgetEvents`, or `refused`    | The run, run tree or budget group ran out of money          | Raise the budget or check spend with `cost_report`                                               |
+| `packageRefusals`               | A package isn't allowed or is too new                       | Add it to `packageAllowlist`, or wait out the release age limit                                  |
 
 For anything else, call `search_help` with the code or category. If that doesn't
 explain it, see [When you need an operator](#when-you-need-an-operator).

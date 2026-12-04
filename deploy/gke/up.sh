@@ -17,6 +17,8 @@
 #   CODING_MAX_DISK_MB=8192   # optional: largest per-agent workspaceDiskMb the control plane accepts (default 2048)
 #   CODING_MEMORY_MB=6144   # optional: memory for each coding run's pod, in MiB (default 2048)
 #   CODING_CPUS=2   # optional: CPUs for each coding run's pod (default 1)
+#   CODING_MAX_MEMORY_MB=8192   # optional: largest per-agent codingProfile.memoryMb the control plane accepts (default CODING_MEMORY_MB)
+#   CODING_MAX_CPUS=4   # optional: largest per-agent codingProfile.cpus the control plane accepts (default CODING_CPUS)
 #   CODING_BASH_DEFAULT_TIMEOUT_MS=900000   # optional: Claude Code runs' time per command, in ms (default 600000)
 #   CODING_BASH_MAX_TIMEOUT_MS=1800000   # optional: longest time a Claude Code command may ask for, in ms (default 600000)
 #
@@ -295,6 +297,32 @@ if [[ -n "$CODING_CPUS" ]]; then
   fi
   echo "up.sh: coding pods get ${CODING_CPUS} CPUs."
 fi
+# The ceilings on what one agent may ask for (codingProfile.memoryMb / cpus). Empty =
+# the deployment's own size above, so no agent can ask for more until these are raised.
+CODING_MAX_MEMORY_MB="${CODING_MAX_MEMORY_MB:-}"
+CODING_MAX_CPUS="${CODING_MAX_CPUS:-}"
+if [[ -n "$CODING_MAX_MEMORY_MB" ]]; then
+  if ! [[ "$CODING_MAX_MEMORY_MB" =~ ^[1-9][0-9]{3,4}$ ]] || ((CODING_MAX_MEMORY_MB < 1024 || CODING_MAX_MEMORY_MB > 65536)); then
+    echo "up.sh: CODING_MAX_MEMORY_MB must be an integer between 1024 and 65536 (got \"$CODING_MAX_MEMORY_MB\")." >&2
+    exit 1
+  fi
+  if ((CODING_MAX_MEMORY_MB < ${CODING_MEMORY_MB:-2048})); then
+    echo "up.sh: CODING_MAX_MEMORY_MB ($CODING_MAX_MEMORY_MB) must be at least CODING_MEMORY_MB (${CODING_MEMORY_MB:-2048})." >&2
+    exit 1
+  fi
+  echo "up.sh: an agent may ask for up to ${CODING_MAX_MEMORY_MB} MiB of memory."
+fi
+if [[ -n "$CODING_MAX_CPUS" ]]; then
+  if ! [[ "$CODING_MAX_CPUS" =~ ^[0-9]{1,2}(\.[0-9]{1,2})?$ ]] || ! awk -v c="$CODING_MAX_CPUS" 'BEGIN { exit !(c >= 0.5 && c <= 32) }'; then
+    echo "up.sh: CODING_MAX_CPUS must be a number between 0.5 and 32 (got \"$CODING_MAX_CPUS\")." >&2
+    exit 1
+  fi
+  if ! awk -v max="$CODING_MAX_CPUS" -v cpus="${CODING_CPUS:-1}" 'BEGIN { exit !(max >= cpus) }'; then
+    echo "up.sh: CODING_MAX_CPUS ($CODING_MAX_CPUS) must be at least CODING_CPUS (${CODING_CPUS:-1})." >&2
+    exit 1
+  fi
+  echo "up.sh: an agent may ask for up to ${CODING_MAX_CPUS} CPUs."
+fi
 # --- end CODING_MEMORY_MB and CODING_CPUS check ---
 
 # --- CODING_MEMORY_MB and CODING_CPUS control-plane env ---
@@ -302,16 +330,18 @@ fi
 # its WARDBY_MOBILE_ENABLED entry, like CODING_MAX_DISK_MB above. The control
 # plane builds the coding pods, so it is the only container that reads them.
 inject_coding_resources_env() {
-  if [[ -z "$CODING_MEMORY_MB" && -z "$CODING_CPUS" ]]; then
+  if [[ -z "$CODING_MEMORY_MB" && -z "$CODING_CPUS" && -z "$CODING_MAX_MEMORY_MB" && -z "$CODING_MAX_CPUS" ]]; then
     cat
     return
   fi
-  awk -v mib="$CODING_MEMORY_MB" -v cpus="$CODING_CPUS" '
+  awk -v mib="$CODING_MEMORY_MB" -v cpus="$CODING_CPUS" -v maxmib="$CODING_MAX_MEMORY_MB" -v maxcpus="$CODING_MAX_CPUS" '
     { print }
     /^ *value: wardby_mobile_enabled$/ {
       match($0, /^ */); value_indent = substr($0, 1, RLENGTH); item_indent = substr(value_indent, 3)
       if (mib != "") { print item_indent "- name: CODING_MEMORY_MB"; print value_indent "value: \"" mib "\"" }
       if (cpus != "") { print item_indent "- name: CODING_CPUS"; print value_indent "value: \"" cpus "\"" }
+      if (maxmib != "") { print item_indent "- name: CODING_MAX_MEMORY_MB"; print value_indent "value: \"" maxmib "\"" }
+      if (maxcpus != "") { print item_indent "- name: CODING_MAX_CPUS"; print value_indent "value: \"" maxcpus "\"" }
     }'
 }
 # --- end CODING_MEMORY_MB and CODING_CPUS control-plane env ---

@@ -254,7 +254,7 @@ fails with `coding_workspace_disk_exceeds_limit`.
 Every coding run's pod gets 2048 MiB of memory and 1 CPU by default. In a Codex
 run the agent and the commands it runs (installs, linters, tests) share that
 pod. A repository with a large lint or test suite can run out of memory, which
-fails the run with `coding_failure_executor`. To give every coding run more,
+fails the run with `coding_failure_out_of_memory`. To give every coding run more,
 deploy with `CODING_MEMORY_MB` and `CODING_CPUS`:
 
 ```bash
@@ -268,9 +268,23 @@ platform's memory-per-CPU range (about 1 to 6.5 GiB per CPU), so keep the two in
 proportion. Autopilot bills pods by what they request, so larger values cost
 more for every coding run while it runs. Leaving them unset keeps the defaults.
 
-In a Claude Code run, the commands run in a separate tool-runner container whose
-share of the pod is limited (at most 512 MiB and 0.25 CPU), so raising these
-values mostly benefits Codex runs.
+In a Claude Code run, the commands run in a separate tool-runner container that
+gets everything except Claude Code's own share (at most 1024 MiB and 0.5 CPU),
+so raising these values gives the commands the room in both kinds of run.
+
+To let only some agents ask for a larger pod, leave the defaults and raise the
+ceilings instead; each agent then sets `codingProfile.memoryMb` and `cpus`:
+
+```bash
+CODING_MAX_MEMORY_MB=8192 CODING_MAX_CPUS=4 deploy/gke/up.sh
+```
+
+`CODING_MAX_MEMORY_MB` must be an integer between 1024 and 65536 and
+`CODING_MAX_CPUS` a number between 0.5 and 32, each at least the deployment's
+own size. Left unset they equal `CODING_MEMORY_MB` and `CODING_CPUS`, so no agent
+can ask for more. A larger pod costs more on Autopilot while it runs, and takes
+more of the namespace quota. See
+[Coding worker isolation](../../docs/coding-worker-isolation.md#per-agent-memory-and-cpus).
 
 ## Claude Code command time limits
 

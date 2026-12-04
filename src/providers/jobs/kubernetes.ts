@@ -98,6 +98,7 @@ import {
   type WorkspaceJobLauncher,
 } from "./types.js";
 import { expectedRepositoryHostPath } from "./storage-init.js";
+import { OUT_OF_MEMORY_DIAGNOSTIC } from "./out-of-memory.js";
 import { replaceDirectoryFromStaging, RESULT_BUNDLE_FILE } from "./workspace-swap.js";
 import {
   collectExclusions,
@@ -464,6 +465,20 @@ function toolRunnerFailed(statuses: readonly V1ContainerStatus[] | undefined): b
   return tool !== undefined && ((tool.restartCount ?? 0) > 0 || tool.state?.terminated !== undefined);
 }
 
+/**
+ * The out-of-memory diagnostic for a pod whose tool runner or worker the kubelet killed for memory
+ * (#326): the tool runner first, since a worker whose tool runner died fails for that reason.
+ */
+function outOfMemoryDiagnostic(pod: V1Pod): string | undefined {
+  const killed = (status: V1ContainerStatus | undefined) =>
+    status?.state?.terminated?.reason === "OOMKilled" || status?.lastState?.terminated?.reason === "OOMKilled";
+  const tool = pod.status?.initContainerStatuses?.find((status) => status.name === TOOL_RUNNER_CONTAINER);
+  if (killed(tool)) return OUT_OF_MEMORY_DIAGNOSTIC.toolRunner;
+  const worker = pod.status?.containerStatuses?.find((status) => status.name === WORKER_CONTAINER);
+  if (worker?.state?.terminated?.reason === "OOMKilled") return OUT_OF_MEMORY_DIAGNOSTIC.agent;
+  return undefined;
+}
+
 /** Maps a pod read-back onto the next record state; `undefined` means "no change". Never called for terminal records. */
 /** A setup job's main container is `setup-<name>` (kubernetes-isolation.ts setupContainerName, #589). */
 const SETUP_CONTAINER_PREFIX = "setup-";
@@ -539,20 +554,27 @@ function observePod(
   // can only stall until the deadline. Checked only while the worker still runs, so a clean finish
   // (checked above) or the pod's own teardown never reads as a tool-runner failure.
   if (!terminated && toolRunnerFailed(pod.status?.initContainerStatuses)) {
+    const outOfMemory = outOfMemoryDiagnostic(pod);
     return {
       phase: "failed",
-      result: { exitCode: 1, reason: "failed", diagnostic: "worker_tool_runner_failed" },
+      result: {
+        exitCode: outOfMemory ? 137 : 1,
+        reason: "failed",
+        diagnostic: outOfMemory ?? "worker_tool_runner_failed",
+      },
       deleteGraceSeconds: STOP_GRACE_SECONDS,
     };
   }
   if (terminated) {
     // An exit 0 that failed the guard above (pod being deleted, no usable finish time) is not a success.
     if (terminated.exitCode === 0) return { phase: "failed", result: resultFor("failed") };
+    const outOfMemory = outOfMemoryDiagnostic(pod);
     return {
       phase: "failed",
       result: {
         exitCode: terminated.reason === "OOMKilled" ? 137 : Math.max(1, terminated.exitCode ?? 1),
         reason: "failed",
+        ...(outOfMemory ? { diagnostic: outOfMemory } : {}),
       },
     };
   }

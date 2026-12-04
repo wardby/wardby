@@ -661,6 +661,8 @@ export function buildConfiguredExecutor(options: ConfiguredExecutorOptions): Exe
     anthropicCredentialRef: config.anthropicCredentialRef,
     limits: { cpus: config.cpus, memoryMb: config.memoryMb, pids: config.pids, diskMb: config.diskMb },
     maxDiskMb: config.maxDiskMb,
+    maxMemoryMb: config.maxMemoryMb,
+    maxCpus: config.maxCpus,
     resultBundleMaxBytes: loadCodingResultBundleMaxBytes(env),
     claudeCommandTimeouts: config.claudeCommandTimeouts,
     repoAccess,

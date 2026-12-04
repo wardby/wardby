@@ -315,6 +315,13 @@ export interface ContainerExecutorConfig {
    * tmpfs (and keeper memory) up to 32 GiB per run, times CODING_MAX_CONCURRENT.
    */
   maxDiskMb: number;
+  /**
+   * Operator ceilings on the per-agent CodingProfile.memoryMb / cpus (#326). Each defaults to the
+   * deployment's own CODING_MEMORY_MB / CODING_CPUS, so no agent can ask for a larger pod until an
+   * operator raises them.
+   */
+  maxMemoryMb: number;
+  maxCpus: number;
   additionalWorkerImages: Record<string, Record<string, string>>;
   /** Claude Code runs' per-command time limits (loadClaudeCommandTimeouts), before each run's cap. */
   claudeCommandTimeouts: ClaudeCommandTimeouts;
@@ -326,6 +333,15 @@ function optionalPositiveNumber(value: string | undefined, name: string, fallbac
   if (value === undefined) return fallback;
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) throw new Error(`${name} must be a positive number.`);
+  return parsed;
+}
+
+function optionalBoundedNumber(value: string | undefined, name: string, min: number, max: number): number | undefined {
+  if (value === undefined) return undefined;
+  const parsed = Number(value);
+  if (value.trim() === "" || !Number.isFinite(parsed) || parsed < min || parsed > max) {
+    throw new Error(`${name} must be a number between ${min} and ${max}.`);
+  }
   return parsed;
 }
 
@@ -414,6 +430,20 @@ export function loadContainerExecutorConfig(env: NodeJS.ProcessEnv = process.env
   if (maxDiskMb < diskMb) {
     throw new Error(`CODING_MAX_DISK_MB (${maxDiskMb}) must be at least the effective CODING_DISK_MB (${diskMb}).`);
   }
+  const cpus = optionalPositiveNumber(env.CODING_CPUS, "CODING_CPUS", 1);
+  const memoryMb = optionalPositiveInteger(env.CODING_MEMORY_MB, "CODING_MEMORY_MB") ?? 2048;
+  // Like CODING_MAX_DISK_MB: default to the deployment's own size, so an unchanged environment
+  // lets no agent ask for a larger pod.
+  const maxMemoryMb = optionalBoundedInteger(env.CODING_MAX_MEMORY_MB, "CODING_MAX_MEMORY_MB", 128, 65_536) ?? memoryMb;
+  if (maxMemoryMb < memoryMb) {
+    throw new Error(
+      `CODING_MAX_MEMORY_MB (${maxMemoryMb}) must be at least the effective CODING_MEMORY_MB (${memoryMb}).`,
+    );
+  }
+  const maxCpus = optionalBoundedNumber(env.CODING_MAX_CPUS, "CODING_MAX_CPUS", 0.1, 32) ?? cpus;
+  if (maxCpus < cpus) {
+    throw new Error(`CODING_MAX_CPUS (${maxCpus}) must be at least the effective CODING_CPUS (${cpus}).`);
+  }
   const commandTimeouts = loadClaudeCommandTimeouts(env);
   return {
     workerImage: imageVariable(env.CODING_WORKER_IMAGE),
@@ -425,11 +455,13 @@ export function loadContainerExecutorConfig(env: NodeJS.ProcessEnv = process.env
     artifactRoot: env.CODING_ARTIFACT_ROOT,
     credentialRef: env.CODING_OPENAI_CREDENTIAL_REF ?? "env:OPENAI_API_KEY",
     anthropicCredentialRef: env.CODING_ANTHROPIC_CREDENTIAL_REF ?? "env:ANTHROPIC_API_KEY",
-    cpus: optionalPositiveNumber(env.CODING_CPUS, "CODING_CPUS", 1),
-    memoryMb: optionalPositiveInteger(env.CODING_MEMORY_MB, "CODING_MEMORY_MB") ?? 2048,
+    cpus,
+    memoryMb,
     pids: optionalPositiveInteger(env.CODING_PIDS, "CODING_PIDS") ?? 128,
     diskMb,
     maxDiskMb,
+    maxMemoryMb,
+    maxCpus,
     additionalWorkerImages,
     claudeCommandTimeouts: commandTimeouts.timeouts,
     claudeCommandMaxRaised: commandTimeouts.maxRaised,

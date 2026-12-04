@@ -2,7 +2,7 @@ import { beforeEach, describe, it, expect, vi } from "vitest";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import { buildMcpServer } from "../server.js";
-import { registerRunTools } from "./runs.js";
+import { codingPodResources, registerRunTools } from "./runs.js";
 import { refusalHint } from "../../coding/registry/refusal-hints.js";
 import { UNCHECKED_LOCKFILE_LINE } from "../../coding/registry/refusal-wording.js";
 import type { McpRequestContext } from "../context.js";
@@ -1724,5 +1724,27 @@ describe("paging long run replies: get_run's first pages, get_run_text and get_r
     });
     expect((await asStarter.body("get_run_packages", { runId: "r1" })).total).toBe(1);
     await asStarter.close();
+  });
+});
+
+describe("get_run: a coding run's pod size (#326)", () => {
+  it("shows the run's own sizes, else the deployment's defaults", () => {
+    const env = { CODING_MEMORY_MB: "2048", CODING_CPUS: "1", CODING_DISK_MB: "4096" };
+    expect(codingPodResources({ memoryMb: 6144, cpus: 2.5, workspaceDiskMb: 8192 }, env)).toEqual({
+      memoryMb: 6144,
+      cpus: 2.5,
+      diskMb: 8192,
+    });
+    expect(codingPodResources({ memoryMb: null, cpus: null, workspaceDiskMb: null }, env)).toEqual({
+      memoryMb: 2048,
+      cpus: 1,
+      diskMb: 4096,
+    });
+  });
+
+  it("shows only the run's own sizes when the deployment's coding settings are invalid", () => {
+    expect(codingPodResources({ memoryMb: 6144, cpus: null, workspaceDiskMb: null }, { CODING_CPUS: "nope" })).toEqual({
+      memoryMb: 6144,
+    });
   });
 });
