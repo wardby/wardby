@@ -36,6 +36,14 @@ directory.
 - Links to share a document with people who have no account: **Share** in the
   top bar copies a comment link in one click (see
   [Share links and guests](#share-links-and-guests)).
+- **Wide view** in the top bar widens a Markdown document's page to the space
+  beside the side panel, so a table with many columns has room for them. Each
+  browser remembers the choice for every document; the normal reading width
+  is the default. In either width a table that is still too wide scrolls
+  sideways in its own box, and a column is never narrower than its longest
+  word (long links and code wrap anywhere instead). The button is hidden on a
+  narrow window, where the page already fills it. Wide view changes only the
+  screen: a PDF export lays tables out for its paper page.
 - Send open threads to a coding agent that edits a file (or, for a design, a
   directory) in a repository.
 - Export a design as HTML, PNG or PDF and a Markdown document as PDF.
