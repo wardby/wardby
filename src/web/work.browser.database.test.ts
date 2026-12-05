@@ -1489,7 +1489,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         })
       ).id;
     // Made out of order: the strip follows the router's loopStages, then an unstaged set.
-    const proto = await staged("expense-hub-prototype", "Prototype");
+    const proto = await staged("expense-hub-mockups", "Prototype");
     await doc(me.principalId, "Prototype F1", { agentId: a.id, setId: proto });
     const notes = await staged("expense-hub-notes", null);
     await doc(me.principalId, "Notes", { agentId: a.id, setId: notes });
@@ -1508,8 +1508,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await title.textContent()).toBe("Design");
     expect(await title.getAttribute("title")).toBe("Set: expense-hub-design");
     // The issue view drops the page's shared name prefix ("expense hub") from the set name beside the stage, and from
-    // a plain title; the full name stays in the tooltip and accessible name.
-    expect(await p.locator(`#stage-${design} .w-set-name`).textContent()).toBe("design");
+    // a plain title; the full name stays in the tooltip and accessible name. A set name that only repeats its stage
+    // ("design" beside "Design") is not shown again.
+    expect(await p.locator(`#stage-${design} .w-set-name`).count()).toBe(0);
+    expect(await p.locator(`#stage-${proto} .w-title`).textContent()).toBe("Prototype");
+    expect(await p.locator(`#stage-${proto} .w-set-name`).textContent()).toBe("mockups");
     // A set without a stage displays as before: its name (less the shared prefix), no secondary text.
     expect(await p.locator(`#stage-${notes} .w-title`).textContent()).toBe("notes");
     expect(await p.locator(`#stage-${notes} .w-toggle`).getAttribute("aria-label")).toBe("expense-hub-notes");

@@ -623,6 +623,24 @@ function issueTag(issue: IssueView, nav: WorkNav): HTMLElement {
 export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   const docsId = `docs-${row.id}`;
   const titled = ctx.stageTitles ? issueViewTitle(row) : { title: row.title, setName: null };
+  /**
+   * The set name shown beside a stage label, less the page's shared prefix; none when it only repeats the label
+   * ("Design" beside "design"), compared ignoring case and separators. The full name is in the title's tooltip.
+   */
+  const shownName = ctx.displayTitle ?? ((t: string) => t);
+  const sameWords = (a: string, b: string) =>
+    a
+      .toLowerCase()
+      .split(/[\s\-_.:/]+/)
+      .filter(Boolean)
+      .join(" ") ===
+    b
+      .toLowerCase()
+      .split(/[\s\-_.:/]+/)
+      .filter(Boolean)
+      .join(" ");
+  const secondaryName =
+    titled.setName && !sameWords(shownName(titled.setName), titled.title) ? shownName(titled.setName) : null;
   const key = (control: string) => ({ focusKey: `row:${row.id}:${control}` });
   const open = ctx.expanded.has(row.id);
   const confirming = ctx.confirming ?? new Set<string>();
@@ -871,7 +889,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       { class: "w-title", ...(titled.setName ? { title: setNameTooltip(titled.setName) } : {}) },
       titled.setName ? titled.title : shown(titled.title),
     ),
-    titled.setName ? h("span", { class: "w-set-name muted" }, shown(titled.setName)) : null,
+    secondaryName ? h("span", { class: "w-set-name muted" }, secondaryName) : null,
   );
   const chip = ctx.stageTitles ? null : stageChipText(row);
   /** On Waiting for me, the row's summary is the viewer's task: "Your review · Checkout UI build notes · 9 days". */
