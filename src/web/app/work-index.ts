@@ -21,6 +21,7 @@ import {
   type WorkQuery,
   type WorkRowView,
 } from "./work-api.js";
+import { renderSummaryLine, renderSummarySections, type ShownAll } from "./work-summary.js";
 import { indexHref, keepExisting, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
 import {
   keepFocus,
@@ -123,6 +124,8 @@ export class WorkIndex {
   private moreLoading = false;
   private error: string | null = null;
   private readonly expanded = new Set<string>();
+  /** Waiting for me's quiet sections the viewer expanded with "Show all". */
+  private readonly shownAll: ShownAll = new Set();
   /** Rows' open Archive confirms and status lines, kept across refetches (work-rows.ts RowContext). */
   private readonly confirming = new Set<string>();
   private readonly rowStatus = new Map<string, RowStatus>();
@@ -797,12 +800,18 @@ export class WorkIndex {
     if (narrowed(this.query) && tab !== "projects")
       append(this.content, h("p", { class: "muted w-query" }, this.queryText()));
     if (list) {
-      append(
-        this.content,
-        list.rows.length
-          ? renderRows(list.rows, this.rowContext({ archive: tab === "active", mine: tab === "waiting" }))
-          : h("p", { class: "empty muted" }, EMPTY[tab]),
-      );
+      // Waiting for me: the top line, the waiting rows, then the quiet sections (#721 X). With nothing waiting and
+      // nothing moving, today's empty state stays under the line.
+      const summary = tab === "waiting" ? (list.summary ?? null) : null;
+      const sections = summary ? renderSummarySections(summary, this.nav, this.shownAll, () => this.drawPanel()) : [];
+      if (summary) append(this.content, renderSummaryLine(summary, this.nav.now()));
+      if (list.rows.length)
+        append(
+          this.content,
+          renderRows(list.rows, this.rowContext({ archive: tab === "active", mine: tab === "waiting" })),
+        );
+      else if (sections.length === 0) append(this.content, h("p", { class: "empty muted" }, EMPTY[tab]));
+      append(this.content, ...sections);
       return;
     }
     if (tab === "approved") {

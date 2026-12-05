@@ -11,8 +11,11 @@ import {
   type LoadedRow,
   type WorkRow,
   type WorkWho,
+  workViewer,
 } from "./loader.js";
 import type { WorkingMark } from "./working.js";
+import { movingFeatures } from "./projects.js";
+import type { WaitingSummary } from "./waiting-summary-text.js";
 import type { Cipher } from "../documents/review.js";
 
 export type { WorkRow } from "./loader.js";
@@ -29,6 +32,11 @@ export interface WorkList {
   counts: WorkCounts;
   /** What the agent and repository filters can offer: from the viewer's readable rows only, never filtered. */
   filters: WorkFilters;
+  /**
+   * Waiting for me only (#721 X): the top line's counts and the two quiet sections, from the same rows as the list:
+   * `summary.needs` is `rows.length` is `counts.waiting`.
+   */
+  summary?: WaitingSummary;
 }
 
 export type WorkCounts = Record<Exclude<WorkTab, "projects">, number> & {
@@ -166,7 +174,16 @@ export async function listWork(
     stopped: stopped.length,
   };
   const filters = filtersOf(loaded.rows);
-  if (opts.tab === "waiting") return { rows: waiting, next: null, counts, filters };
+  if (opts.tab === "waiting") {
+    const shown = loaded.rows.filter(matches);
+    return {
+      rows: waiting,
+      next: null,
+      counts,
+      filters,
+      summary: await waitingSummary(db, workViewer(who).principalId, waiting, shown),
+    };
+  }
   if (opts.tab === "active") return { rows: active, quiet, next: null, counts, filters };
   const { page, next } = pageByTime(
     approved,
@@ -177,4 +194,38 @@ export async function listWork(
   );
   // The Stopped fold comes whole with the first page: stopped work is rare, and it is never paged with the done rows.
   return { rows: page, next, counts, filters, ...(opts.cursor ? {} : { stopped: stopped.sort(byNewest) }) };
+}
+
+/**
+ * Waiting for me's summary (#721 X) from the tab's own rows: what needs the viewer (the list itself), the newest of it,
+ * the viewer's features moving on without them, and their verdicts waiting on others (stopped and archived work left
+ * out). Newest first in both sections.
+ */
+async function waitingSummary(
+  db: PrismaClient,
+  principalId: string,
+  waiting: WorkRow[],
+  shown: LoadedRow[],
+): Promise<WaitingSummary> {
+  const newestRow = waiting.reduce<WorkRow | null>(
+    (a, r) => (r.askedAt && (!a || (a.askedAt as Date) < r.askedAt) ? r : a),
+    null,
+  );
+  const reviewed = shown
+    .filter((l) => !l.row.state.archived && l.row.workState !== "stopped")
+    .flatMap((l) => l.reviewedByMe)
+    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.documentId.localeCompare(b.documentId));
+  return {
+    needs: waiting.length,
+    newest:
+      newestRow && newestRow.askedAt
+        ? {
+            // The document that asks, as the row leads with it; the row's title when it names none.
+            title: newestRow.documents.find((d) => d.asksYou)?.title ?? newestRow.title,
+            askedAt: newestRow.askedAt,
+          }
+        : null,
+    moving: await movingFeatures(db, shown, principalId),
+    reviewed,
+  };
 }

@@ -1122,3 +1122,51 @@ button.w-more-docs {
     display: none;
   }
 }
+
+/* Waiting for me's summary (#721 X): the top line, then quieter sections under the waiting rows. */
+.w-summary {
+  margin: 0 0 0.8rem;
+  font-size: 0.95rem;
+}
+.w-quiet {
+  margin-top: 1.4rem;
+}
+.w-quiet-head {
+  margin: 0 0 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.w-quiet-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.w-quiet-list > li {
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-width: 0;
+}
+.w-quiet .w-meta {
+  margin-top: 0.3rem;
+  font-size: 0.82rem;
+}
+/* The name, its set name in grey under it. */
+.w-moving-name {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.w-set-name {
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.w-show-all {
+  margin-top: 0.4rem;
+}

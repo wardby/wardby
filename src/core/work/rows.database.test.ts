@@ -823,4 +823,112 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       redirect: `/d/?issue=jira:${project}-8`,
     });
   });
+  it("Waiting for me's summary: your features moving on without you, your verdicts waiting on others, one count", async () => {
+    const danaId = (await db.principal.create({ data: { subject: `wr-dana-${s}` } })).id;
+    principals.push(danaId);
+    const router = `wr-router5-${s}`;
+    await db.agent.create({
+      data: { id: router, name: router, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId, router: true },
+    });
+    try {
+      const routedSet = async (name: string, owner: string, stage: string) =>
+        (
+          await db.documentSet.create({
+            data: { agentId: writer, ownerId: owner, name, routerAgentId: router, stage },
+            select: { id: true },
+          })
+        ).id;
+      const staged = async (title: string, setId: string, owner: string, markdown?: string) =>
+        (
+          await createDocument(db, cipher, {
+            ownerId: owner,
+            title,
+            markdown: markdown ?? `# ${title}\n`,
+            agentId: writer,
+            setId,
+          })
+        ).id;
+      // A: Dana's brief (approved), then a critique in review that waits on Pager, not Dana: moving on without her.
+      const a1 = await routedSet(`feat-a-${s}`, danaId, "Brief");
+      const aBrief = await staged("A brief", a1, danaId);
+      await setReview(aBrief, "approved");
+      const a2 = await routedSet(`feat-a-critique-${s}`, ownerId, "Critique");
+      const aCritique = await staged("A critique", a2, ownerId, `# A critique\n\nOf [the brief](/d/${aBrief})\n`);
+      await setReview(aCritique, "in_review");
+      await grant(aCritique, danaId, "read");
+      await reviewer(aCritique, pagerId);
+      // B: Dana's draft brief, older activity: moving too, after A.
+      const b1 = await routedSet(`feat-b-${s}`, danaId, "Brief");
+      const bBrief = await staged("B brief", b1, danaId);
+      await age(bBrief, 3, b1);
+      // C: Dana's, but its critique asks her review: in her list, never "moving on without you".
+      const c1 = await routedSet(`feat-c-${s}`, danaId, "Brief");
+      const cBrief = await staged("C brief", c1, danaId);
+      await setReview(cBrief, "approved");
+      const c2 = await routedSet(`feat-c-critique-${s}`, ownerId, "Critique");
+      const cCritique = await staged("C critique", c2, ownerId, `# C\n\nOf [the brief](/d/${cBrief})\n`);
+      await setReview(cCritique, "in_review");
+      await grant(cCritique, danaId, "comment");
+      await reviewer(cCritique, danaId);
+      // D: Dana's and done: left out.
+      const d1 = await routedSet(`feat-d-${s}`, danaId, "Brief");
+      const dBrief = await staged("D brief", d1, danaId);
+      await setReview(dBrief, "approved");
+      // E: someone else's; Dana approved its document, Pager still owes a verdict: waiting on others, not hers.
+      const e1 = await routedSet(`feat-e-${s}`, ownerId, "Brief");
+      const eBrief = await staged("E brief", e1, ownerId);
+      await setReview(eBrief, "in_review");
+      await grant(eBrief, danaId, "comment");
+      await grant(eBrief, pagerId, "comment");
+      await grant(eBrief, viewerId, "comment");
+      await reviewer(eBrief, danaId, { verdict: "approved", versionNumber: 1 });
+      await reviewer(eBrief, pagerId, { verdict: "changes_requested", versionNumber: 1 });
+      await reviewer(eBrief, viewerId);
+
+      const mine = await list(danaId, { tab: "waiting" });
+      const summary = mine.summary!;
+      // One source: the line's count, the tab's count and the rows agree.
+      expect(summary.needs).toBe(mine.rows.length);
+      expect(mine.counts.waiting).toBe(mine.rows.length);
+      expect(mine.rows.map((r) => r.id)).toContain(c2);
+      expect(summary.newest?.title).toBe("C critique");
+      const moving = summary.moving.filter((m) => [a1, b1, c1, d1, e1].includes(m.id));
+      expect(moving.map((m) => m.id)).toEqual([a1, b1]);
+      const a = moving[0];
+      expect(a).toMatchObject({ name: `feat-a-${s}`, href: `/d/?work=${a1}` });
+      // Stages up to the current one, never one still to come; the current stage's document to open.
+      expect(a.stages.map((st) => [st.label, st.mark])).toEqual([
+        ["Brief", "done"],
+        ["Critique", "progress"],
+      ]);
+      expect(a.open).toEqual({ stage: "Critique", pagePath: `/d/${aCritique}` });
+      expect(a.waitingOn).not.toBe("");
+      const reviewed = summary.reviewed.filter((r) => r.documentId === eBrief);
+      expect(reviewed).toHaveLength(1);
+      expect(reviewed[0]).toMatchObject({
+        title: "E brief",
+        setName: `feat-e-${s}`,
+        verdict: "approved",
+        version: 1,
+        approvedBy: [],
+        router: null,
+      });
+      expect(reviewed[0].requestedBy).toHaveLength(1);
+      expect(reviewed[0].waitingFor).toHaveLength(1);
+      // A reviewer who owns none of these has none of them moving; Pager (changes requested) waits on others too; the
+      // viewer still owes E a verdict: it asks them, so it is not "waiting on others" to them.
+      const pager = (await list(pagerId, { tab: "waiting" })).summary!;
+      expect(pager.moving.some((m) => [a1, b1, c1, d1, e1].includes(m.id))).toBe(false);
+      expect(pager.reviewed.some((r) => r.documentId === eBrief)).toBe(true);
+      expect((await list(viewerId, { tab: "waiting" })).summary!.reviewed.some((r) => r.documentId === eBrief)).toBe(
+        false,
+      );
+      // Other tabs carry no summary.
+      expect((await list(danaId, { tab: "active" })).summary).toBeUndefined();
+    } finally {
+      await db.document.deleteMany({ where: { set: { routerAgentId: router } } });
+      await db.documentSet.deleteMany({ where: { routerAgentId: router } });
+      await db.agent.deleteMany({ where: { id: router } });
+    }
+  });
 });

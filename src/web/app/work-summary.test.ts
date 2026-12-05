@@ -1,0 +1,108 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from "vitest";
+import type { StageView, WaitingSummaryView } from "./work-api.js";
+import { renderSummaryLine, renderSummarySections, type ShownAll } from "./work-summary.js";
+
+const NOW = Date.parse("2026-12-05T12:00:00Z");
+const nav = { go: vi.fn(), refresh: vi.fn(), now: () => NOW };
+const stage = (label: string, mark: StageView["mark"], here = false): StageView => ({
+  label,
+  mark,
+  sub: "",
+  here,
+  href: `/d/?work=s#stage-${label}`,
+  setId: label,
+  working: null,
+});
+const feature = (i: number): WaitingSummaryView["moving"][number] => ({
+  id: `p${i}`,
+  name: `Feature ${i}`,
+  setName: `feature-${i}`,
+  href: `/d/?work=p${i}`,
+  stages: [stage("Brief", "done"), stage("Critique", "progress", true)],
+  waitingOn: "With loop-critic · changes requested by Lee",
+  open: { stage: "Critique", pagePath: `/d/doc${i}` },
+  updatedAt: new Date(NOW - i * 60_000).toISOString(),
+});
+const reviewed: WaitingSummaryView["reviewed"][number] = {
+  documentId: "d1",
+  title: "Critique",
+  setName: "ux1-order-notes",
+  pagePath: "/d/d1",
+  verdict: "approved",
+  version: 2,
+  approvedBy: [],
+  requestedBy: ["Lee Reviewer"],
+  waitingFor: [],
+  router: "feature-router",
+  updatedAt: new Date(NOW).toISOString(),
+};
+const summary = (over: Partial<WaitingSummaryView> = {}): WaitingSummaryView => ({
+  needs: 1,
+  newest: { title: "Proposal", askedAt: new Date(NOW - 3 * 3600_000).toISOString() },
+  moving: [feature(1), feature(2)],
+  reviewed: [reviewed],
+  ...over,
+});
+const draw = (s: WaitingSummaryView, shown: ShownAll = new Set(), redraw = () => undefined) => {
+  const host = document.createElement("div");
+  host.append(...renderSummarySections(s, nav, shown, redraw));
+  return host;
+};
+
+describe("Waiting for me's summary", () => {
+  it("the top line counts what needs you, names the newest, and counts both sections", () => {
+    expect(renderSummaryLine(summary(), NOW).textContent).toBe(
+      "1 thing needs you. Newest: Proposal, 3h. 2 of your features and 1 document you reviewed are moving on without you.",
+    );
+  });
+
+  it("a feature row: the name to the project, its set name, chips up to the current stage, who it is with, nothing for you, Open <stage>", () => {
+    const host = draw(summary({ reviewed: [] }));
+    const section = host.querySelector<HTMLElement>("section.w-moving")!;
+    expect(section.querySelector("h3")?.textContent).toBe("Moving on without you");
+    const row = section.querySelector("li")!;
+    expect(row.querySelector<HTMLAnchorElement>("a.p-name")?.getAttribute("href")).toBe("/d/?work=p1");
+    expect(row.querySelector(".w-set-name")?.textContent).toBe("feature-1");
+    expect([...row.querySelectorAll(".strip .stage-name")].map((s) => s.textContent)).toEqual(["Brief", "Critique"]);
+    const meta = row.querySelector(".w-meta")!.textContent;
+    expect(meta).toBe("With loop-critic · changes requested by Lee · Nothing for you to do · Open Critique");
+    // No tick: "Nothing for you to do" is not a done mark.
+    expect(row.querySelector(".w-nothing")?.textContent).not.toContain("✓");
+    expect(row.querySelector<HTMLAnchorElement>("a.w-open-stage")?.getAttribute("href")).toBe("/d/doc1");
+    // The reviewer section has no rows: not drawn at all.
+    expect(host.querySelector("section.w-reviewed")).toBeNull();
+  });
+
+  it("a reviewed row: the document link, its set, your verdict, the others' state and the router once every verdict is in", () => {
+    const host = draw(summary({ moving: [] }));
+    expect(host.querySelector("section.w-moving")).toBeNull();
+    const row = host.querySelector("section.w-reviewed li")!;
+    expect(host.querySelector("section.w-reviewed h3")?.textContent).toBe("Waiting on others");
+    expect(row.querySelector<HTMLAnchorElement>("a.w-title-link")?.getAttribute("href")).toBe("/d/d1");
+    expect(row.querySelector(".w-set-name")?.textContent).toBe("ux1-order-notes");
+    expect(row.querySelector(".w-meta")?.textContent).toBe(
+      "You approved v2 · Lee Reviewer requested changes · feature-router decides what comes next.",
+    );
+  });
+
+  it("shows five rows, then Show all (n) expands in place", () => {
+    const shown: ShownAll = new Set();
+    let host = draw(summary({ moving: Array.from({ length: 7 }, (_, i) => feature(i)) }), shown);
+    expect(host.querySelectorAll("section.w-moving li.w-moving-row")).toHaveLength(5);
+    const more = host.querySelector<HTMLButtonElement>("section.w-moving .w-show-all")!;
+    expect(more.textContent).toBe("Show all (7)");
+    const redraw = vi.fn();
+    host = draw(summary({ moving: Array.from({ length: 7 }, (_, i) => feature(i)) }), shown, redraw);
+    host.querySelector<HTMLButtonElement>("section.w-moving .w-show-all")!.click();
+    expect(redraw).toHaveBeenCalled();
+    expect(shown.has("moving")).toBe(true);
+    host = draw(summary({ moving: Array.from({ length: 7 }, (_, i) => feature(i)) }), shown);
+    expect(host.querySelectorAll("section.w-moving li.w-moving-row")).toHaveLength(7);
+    expect(host.querySelector(".w-show-all")).toBeNull();
+  });
+
+  it("nothing in either section: no sections at all", () => {
+    expect(draw(summary({ moving: [], reviewed: [] })).children).toHaveLength(0);
+  });
+});

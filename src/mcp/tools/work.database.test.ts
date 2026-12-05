@@ -387,6 +387,23 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     });
   });
 
+  it("list_work's waiting tab carries the page's summary: counts structured, every name and the top line lifted", async () => {
+    const asOwner = await connect(owner);
+    const waiting = await asOwner("list_work", { tab: "waiting" });
+    expect(waiting.isError).toBe(false);
+    const summary = waiting.json.summary;
+    expect(summary.needs).toBe(waiting.json.counts.waiting);
+    expect(summary.needs).toBe(waiting.json.rows.length);
+    expect(Array.isArray(summary.moving)).toBe(true);
+    expect(Array.isArray(summary.reviewed)).toBe(true);
+    // The top line is text (it names the newest item): only inside the untrusted block.
+    expect(waiting.json).not.toHaveProperty("summaryText");
+    expect(waiting.json.titlesText).toMatch(
+      /result\.summaryText: "(Nothing needs you right now\.|\d+ things? needs? you\.)/,
+    );
+    expect((await asOwner("list_work", { tab: "active" })).json).not.toHaveProperty("summary");
+  });
+
   it("list_work returns only what the caller can read, with titles inside the untrusted block", async () => {
     const asOwner = await connect(owner);
     const mine = await asOwner("list_work", { tab: "active" });

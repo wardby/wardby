@@ -131,6 +131,84 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
   const focusKey = (p: Page) =>
     p.evaluate<string | null>("document.activeElement && document.activeElement.getAttribute('data-focus-key')");
 
+  it("Waiting for me says what needs you, then your features moving on without you, quieter, each with Open <stage>", async () => {
+    const dana = await person("Dana Owner");
+    const lee = await person("Lee Reviewer");
+    const writer = await agent(dana.principalId);
+    const router = await server.db.agent.create({
+      data: {
+        name: `loop-${run}`,
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId: dana.principalId,
+        router: true,
+      },
+    });
+    agents.push(router.id);
+    const stageSet = async (ownerId: string, name: string, stage: string) =>
+      (
+        await server.db.documentSet.create({
+          data: { agentId: writer.id, ownerId, name, stage, routerAgentId: router.id },
+          select: { id: true },
+        })
+      ).id;
+    const staged = async (ownerId: string, title: string, setId: string, markdown = `# ${title}\n`) =>
+      (await createDocument(server.db, TEST_CIPHER, { ownerId, title, markdown, agentId: writer.id, setId })).id;
+    // Dana's first feature: its brief done, its critique in review with Lee (nothing waits on Dana).
+    const notesBrief = await stageSet(dana.principalId, "ux1-order-notes", "Brief");
+    const brief = await staged(dana.principalId, "Brief: order notes", notesBrief);
+    await approve(brief);
+    const notesCritique = await stageSet(dana.principalId, "ux1-order-notes-critique", "Critique");
+    const critique = await staged(
+      dana.principalId,
+      "Critique: order notes",
+      notesCritique,
+      `# C\n\n[brief](/d/${brief})\n`,
+    );
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: critique,
+      viewer: { kind: "principal", principalId: dana.principalId },
+      reviewers: [lee.principalId],
+    });
+    // Dana's second feature: a brief still being written.
+    const reorder = await stageSet(dana.principalId, "ux-reorder", "Brief");
+    await staged(dana.principalId, "Brief: reorder", reorder);
+    // Someone else's feature asks Dana's review: the one thing that needs her.
+    const leeSet = await stageSet(lee.principalId, "saved-card-reminders", "Proposal");
+    const proposal = await staged(lee.principalId, "Proposal", leeSet);
+    await grant(proposal, dana.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: proposal,
+      viewer: { kind: "principal", principalId: lee.principalId },
+      reviewers: [dana.principalId],
+    });
+
+    const p = await open(dana.cookie, "/d/?tab=waiting");
+    const line = p.locator(".work-panel .w-summary");
+    await expect
+      .poll(() => line.textContent())
+      .toBe("1 thing needs you. Newest: Proposal, just now. 2 of your features are moving on without you.");
+    expect(await rowTitles(p)).toHaveLength(1);
+    // The line, then the waiting row, then the quieter section; no reviewer section (no rows).
+    const order = await p
+      .locator(".work-panel .panel-content")
+      .evaluate((el) => [...el.children].map((c) => c.className));
+    expect(order[0]).toContain("w-summary");
+    expect(order.findIndex((c) => c.includes("w-moving"))).toBeGreaterThan(order.findIndex((c) => c === "rows"));
+    expect(await p.locator(".w-reviewed").count()).toBe(0);
+    const moving = p.locator("section.w-moving");
+    expect(await moving.locator("h3").textContent()).toBe("Moving on without you");
+    const rows = moving.locator("li.w-moving-row");
+    expect(await rows.locator("a.p-name").allTextContents()).toEqual(["ux-reorder", "ux1-order-notes"]);
+    const notes = rows.nth(1);
+    expect(await notes.locator(".strip .stage-name").allTextContents()).toEqual(["Brief", "Critique"]);
+    expect(await notes.locator(".w-meta").textContent()).toContain("Nothing for you to do");
+    const openStage = notes.getByRole("link", { name: "Open Critique" });
+    expect(await openStage.getAttribute("href")).toBe(`/d/${critique}`);
+    await p.close();
+  }, 90_000);
+
   it("opens on Waiting for me when a review is asked, else Active; the tabs switch and live in the URL", async () => {
     const asker = await person("Ari Asker");
     const reviewer = await person("Rae Reviewer");

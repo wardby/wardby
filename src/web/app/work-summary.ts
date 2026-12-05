@@ -1,0 +1,129 @@
+/**
+ * Waiting for me's summary (#721 X): the top line, then (after the waiting rows) the quieter "Moving on without you"
+ * (the viewer's features that need nothing from them) and "Waiting on others" (documents they gave a verdict on, with
+ * no outcome yet). Wording is core's (waiting-summary-text.ts), shared with list_work. A section with no rows is not
+ * drawn. Every server string is set as text.
+ */
+import {
+  MOVING_HEADING,
+  MOVING_SHOWN,
+  myVerdictText,
+  NOTHING_FOR_YOU_TEXT,
+  othersNextText,
+  othersStateText,
+  REVIEWED_HEADING,
+  waitingSummaryText,
+} from "../../core/work/waiting-summary-text.js";
+import { h } from "./dom.js";
+import type { WaitingSummaryView } from "./work-api.js";
+import { renderStrip } from "./work-strip.js";
+import { navClick, type WorkNav } from "./work-rows.js";
+
+/** Parts of a meta line, " · " between them (as the rows' meta lines). */
+const dotted = (...parts: (HTMLElement | null)[]): (HTMLElement | string)[] =>
+  parts.filter((p): p is HTMLElement => p !== null).flatMap((p, i) => (i ? [" · ", p] : [p]));
+
+/** The top line: what needs the viewer, the newest of it, and what is moving on without them. */
+export function renderSummaryLine(s: WaitingSummaryView, now: number): HTMLElement {
+  const newest = s.newest ? { title: s.newest.title, askedAt: new Date(s.newest.askedAt) } : null;
+  return h("p", { class: "w-summary", role: "status" }, waitingSummaryText({ ...s, newest }, new Date(now)));
+}
+
+/** Which sections the viewer has expanded ("Show all"), kept across redraws by the caller. */
+export type ShownAll = Set<"moving" | "reviewed">;
+
+/** The two quiet sections, each only when it has rows. */
+export function renderSummarySections(
+  s: WaitingSummaryView,
+  nav: WorkNav,
+  shownAll: ShownAll,
+  redraw: () => void,
+): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const section = (key: "moving" | "reviewed", heading: string, items: HTMLLIElement[]) => {
+    const all = shownAll.has(key);
+    const list = h("ul", { class: "w-quiet-list" }, ...(all ? items : items.slice(0, MOVING_SHOWN)));
+    const more =
+      !all && items.length > MOVING_SHOWN
+        ? h(
+            "button",
+            {
+              type: "button",
+              class: "link w-show-all",
+              onClick: () => {
+                shownAll.add(key);
+                redraw();
+              },
+            },
+            `Show all (${items.length})`,
+          )
+        : null;
+    out.push(
+      h(
+        "section",
+        { class: `w-quiet w-${key}`, aria: { label: heading } },
+        h("h3", { class: "w-quiet-head" }, heading),
+        list,
+        more,
+      ),
+    );
+  };
+  if (s.moving.length)
+    section(
+      "moving",
+      MOVING_HEADING,
+      s.moving.map((f) =>
+        h(
+          "li",
+          { class: "w-moving-row" },
+          h(
+            "div",
+            { class: "w-moving-name" },
+            h("a", { class: "p-name", attrs: { href: f.href }, onClick: navClick(nav, f.href) }, f.name),
+            f.setName ? h("span", { class: "w-set-name muted" }, f.setName) : null,
+          ),
+          renderStrip(f.stages, nav.now(), (href, e) => navClick(nav, href)(e)),
+          h(
+            "div",
+            { class: "w-meta muted" },
+            ...dotted(
+              f.waitingOn ? h("span", {}, f.waitingOn) : null,
+              h("span", { class: "w-nothing" }, NOTHING_FOR_YOU_TEXT),
+              f.open
+                ? h("a", { class: "w-open-stage", attrs: { href: f.open.pagePath } }, `Open ${f.open.stage}`)
+                : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  if (s.reviewed.length)
+    section(
+      "reviewed",
+      REVIEWED_HEADING,
+      s.reviewed.map((r) => {
+        const next = othersNextText(r);
+        const others = othersStateText(r);
+        return h(
+          "li",
+          { class: "w-reviewed-row" },
+          h(
+            "div",
+            { class: "w-moving-name" },
+            h("a", { class: "w-title-link", attrs: { href: r.pagePath } }, r.title),
+            r.setName ? h("span", { class: "w-set-name muted" }, r.setName) : null,
+          ),
+          h(
+            "div",
+            { class: "w-meta muted" },
+            ...dotted(
+              h("span", { class: "w-my-verdict" }, myVerdictText(r.verdict, r.version)),
+              others ? h("span", {}, others) : null,
+              next ? h("span", {}, next) : null,
+            ),
+          ),
+        );
+      }),
+    );
+  return out;
+}

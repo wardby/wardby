@@ -15,6 +15,7 @@ import { acceptedByAgentMany, rejectablePlacement, type ReviewView } from "../do
 import { isReviewState, outcome, superState, type Outcome, type SuperState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { documentRouter } from "../review-routing/lineage.js";
+import type { ReviewedByMe } from "./waiting-summary-text.js";
 import { runFailed, type FailedRun } from "./run-failed.js";
 import {
   optionDecision,
@@ -232,6 +233,8 @@ export interface LoadedRow {
   docs: LoadedDoc[];
   /** Each document sent back that reviewers still owe a verdict on: its own verdicts line (only when the row has one). */
   verdictsOf: Map<string, WaitingOn>;
+  /** The viewer's verdicts on its documents with no outcome yet, that ask nothing of them (Waiting on others). */
+  reviewedByMe: ReviewedByMe[];
   routerAgentId: string | null;
   /** The set's creation (a lone document's own). */
   createdAt: Date;
@@ -970,6 +973,31 @@ export async function loadWork(
       runFailed: failed,
       canResume: failed !== null && !workState && executable.has(failed.agentId),
     };
+    // The viewer's verdicts with no outcome yet (Waiting for me's "Waiting on others", #721 X): a document in review
+    // or sent back, the viewer's verdict on its current version, and nothing on it asking them.
+    const reviewedByMe: ReviewedByMe[] = [];
+    for (const d of workState ? [] : members) {
+      const mine = myVerdict(d);
+      if (d.statusPage || asking.has(d.id) || (mine !== "approved" && mine !== "changes_requested")) continue;
+      if (d.state !== "in_review" && d.state !== "changes_requested") continue;
+      const me = (k: string) => k === principalId;
+      const others = (keys: string[]) => keys.filter((k) => !me(k)).map(nameOfKey);
+      const waitingFor = others(owedOn(d));
+      reviewedByMe.push({
+        documentId: d.id,
+        title: d.title,
+        setName: set ? row.title : null,
+        pagePath: `/d/${d.id}`,
+        verdict: mine,
+        version: d.version,
+        approvedBy: others(approvedOn(d)),
+        requestedBy: others(requestedChangesOn(d)),
+        waitingFor,
+        // Named only once every verdict is in: what the router does then (waiting-summary-text.ts othersNextText).
+        router: waitingFor.length === 0 ? await docRouterName(d) : null,
+        updatedAt: d.updatedAt,
+      });
+    }
     // Each document sent back's own verdicts line (a project's document row reads its own, never its set's).
     const verdictsOf = new Map<string, WaitingOn>();
     if (waitingFor?.on === "verdicts")
@@ -982,6 +1010,7 @@ export async function loadWork(
       setId,
       issue,
       verdictsOf,
+      reviewedByMe,
       docIssues: new Map(members.filter((d) => docIssues.has(d.id)).map((d) => [d.id, docIssues.get(d.id)!])),
       docs: members,
       routerAgentId: set?.routerAgentId ?? null,

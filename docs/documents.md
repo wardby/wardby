@@ -246,6 +246,37 @@ state. The documents that ask the viewer come first, always shown, tagged
 this set**. Work that waits on the viewer reads **Waiting for you** everywhere
 (the tab keeps its name, Waiting for me).
 
+Waiting for me opens with one line: how many things need the viewer and the
+newest of them (**2 things need you. Newest: Proposal, 3h.**, or **Nothing
+needs you right now.**), then what is moving on without them (**2 of your
+features and 1 document you reviewed are moving on without you.**; a part that
+is 0 is left out). The count is the tab's count and the rows' own: all three
+come from one query. Under the waiting rows come two quieter sections, each
+shown only when it has rows, newest first, five at a time with **Show all
+(n)**:
+
+- **Moving on without you**: the viewer's features (projects, as the Projects
+  tab groups work) that are in progress and ask nothing of them. A feature is
+  theirs when they own a document of its first stage (the set it started with,
+  such as its brief). Each row has the feature's name (to its project view),
+  its set name in grey, the project's stages up to the current one (done and
+  current; stages still to come are not drawn), who it is with or waits on in
+  the project view's words, a muted **Nothing for you to do** and **Open
+  <stage>**, the current stage's document. A feature with anything waiting on
+  the viewer is never here.
+- **Waiting on others**: documents in review or with changes requested on
+  which the viewer gave a verdict on the current version and which ask nothing
+  of them. Each row has the document's title (to the document), its set name,
+  **You approved vN** or **You requested changes on vN**, the other reviewers'
+  state (**Lee requested changes · waiting for Priya**) and, once every verdict
+  is in on a document with a review router, **<router> decides what comes
+  next.** A row leaves when the document gets an outcome; whatever the router
+  starts next arrives in Waiting for me as usual.
+
+`list_work` with `tab: "waiting"` returns the same: `summary` (`needs`,
+`newest`, `moving`, `reviewed`) and the line as `summaryText` (in
+`titlesText`, with the names).
+
 **Recently opened by you** shows the last 5 documents a person opened. It is
 private to that person; Wardby keeps their latest 200 and records an open at
 most once a minute per document. The filters are issue, agent and repository;

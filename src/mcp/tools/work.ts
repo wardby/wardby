@@ -19,6 +19,7 @@ import { workViewerOf, type WorkViewer } from "../../core/work/loader.js";
 import { getProject, listProjects } from "../../core/work/projects.js";
 import { MAX_PIN_NOTE_CHARS, pinDocument } from "../../core/work/pins.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
+import { waitingSummaryText } from "../../core/work/waiting-summary-text.js";
 import {
   MAX_WORK_STATE_REASON_CHARS,
   setWorkState,
@@ -205,6 +206,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
       "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (the Done tab: closed work, paged; its first page also lists stopped work). " +
       "Filters: issue (a ref), agentId, repository, label (a loop label set on one of its documents), q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
+      "On the waiting tab it also returns summary and summaryText, as the page's Waiting for me shows them: summary.needs (the rows that need you, equal to counts.waiting) and summary.newest (the newest of them and when it was asked); summary.moving, your features moving on without you (open projects whose first stage has a document you own and that ask nothing of you, newest activity first: name, setName, href to the project, stages up to the current one, waitingOn, and open, the current stage's document); and summary.reviewed, documents waiting on others (your verdict on the current version, still in review or with changes requested, asking nothing of you: title, setName, pagePath, verdict, version, approvedBy, requestedBy, waitingFor and router, named once every verdict is in). " +
       `Returns rows, quiet, stopped, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
     inputSchema: {
       type: "object",
@@ -250,6 +252,8 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       const text = textResult(
         present({
           ...result,
+          // Waiting for me's top line, in the page's words (waiting-summary-text.ts); its title is lifted as text.
+          ...(result.summary ? { summaryText: waitingSummaryText(result.summary, new Date()) } : {}),
           rows: result.rows.map(mcpRow),
           ...(result.quiet ? { quiet: result.quiet.map(mcpRow) } : {}),
           ...(result.stopped ? { stopped: result.stopped.map(mcpRow) } : {}),

@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { ageText, myVerdictText, othersNextText, othersStateText, waitingSummaryText } from "./waiting-summary-text.js";
+
+const now = new Date("2026-12-05T12:00:00Z");
+const ago = (ms: number) => new Date(now.getTime() - ms);
+const summary = (needs: number, moving: number, reviewed: number, newest: string | null = "Proposal") => ({
+  needs,
+  newest: needs && newest ? { title: newest, askedAt: ago(3 * 3600_000) } : null,
+  moving: Array.from({ length: moving }),
+  reviewed: Array.from({ length: reviewed }),
+});
+
+describe("Waiting for me's top line", () => {
+  it("says how many things need you and names the newest", () => {
+    expect(waitingSummaryText(summary(1, 0, 0), now)).toBe("1 thing needs you. Newest: Proposal, 3h.");
+    expect(waitingSummaryText(summary(3, 0, 0), now)).toBe("3 things need you. Newest: Proposal, 3h.");
+  });
+
+  it("nothing waiting: says so, and still counts what is moving on without you", () => {
+    expect(waitingSummaryText(summary(0, 0, 0), now)).toBe("Nothing needs you right now.");
+    expect(waitingSummaryText(summary(0, 2, 0), now)).toBe(
+      "Nothing needs you right now. 2 of your features are moving on without you.",
+    );
+  });
+
+  it("counts both sections in plain words, leaving out a part that is 0", () => {
+    expect(waitingSummaryText(summary(2, 1, 0), now)).toBe(
+      "2 things need you. Newest: Proposal, 3h. 1 of your features is moving on without you.",
+    );
+    expect(waitingSummaryText(summary(2, 0, 1), now)).toBe(
+      "2 things need you. Newest: Proposal, 3h. 1 document you reviewed is moving on without you.",
+    );
+    expect(waitingSummaryText(summary(2, 2, 1), now)).toBe(
+      "2 things need you. Newest: Proposal, 3h. 2 of your features and 1 document you reviewed are moving on without you.",
+    );
+    expect(waitingSummaryText(summary(1, 1, 3), now)).toBe(
+      "1 thing needs you. Newest: Proposal, 3h. 1 of your features and 3 documents you reviewed are moving on without you.",
+    );
+  });
+
+  it("ages as the page's comments do", () => {
+    expect(ageText(ago(10_000), now)).toBe("just now");
+    expect(ageText(ago(5 * 60_000), now)).toBe("5m");
+    expect(ageText(ago(3 * 3600_000), now)).toBe("3h");
+    expect(ageText(ago(2 * 86400_000), now)).toBe("2d");
+    expect(ageText(new Date("2026-11-01T00:00:00Z"), now)).toBe("2026-11-01");
+  });
+});
+
+describe("Waiting on others' rows", () => {
+  const row = (over: Partial<Parameters<typeof othersStateText>[0]> = {}) => ({
+    approvedBy: [],
+    requestedBy: [],
+    waitingFor: [],
+    router: null,
+    ...over,
+  });
+
+  it("says the viewer's verdict with its version", () => {
+    expect(myVerdictText("approved", 3)).toBe("You approved v3");
+    expect(myVerdictText("changes_requested", 2)).toBe("You requested changes on v2");
+  });
+
+  it("says the other reviewers' state in the review panel's words", () => {
+    expect(othersStateText(row({ requestedBy: ["Lee Reviewer"], waitingFor: ["Priya Reviewer"] }))).toBe(
+      "Lee Reviewer requested changes · waiting for Priya Reviewer",
+    );
+    expect(othersStateText(row({ approvedBy: ["Sam"], waitingFor: ["Lee", "Priya"] }))).toBe(
+      "Sam approved · waiting for Lee and Priya",
+    );
+    expect(othersStateText(row())).toBe("");
+  });
+
+  it("names the router only once every verdict is in, without promising what it starts", () => {
+    expect(othersNextText(row({ router: "feature-router" }))).toBe("feature-router decides what comes next.");
+    expect(othersNextText(row({ router: "feature-router", waitingFor: ["Priya"] }))).toBe("");
+    expect(othersNextText(row())).toBe("");
+  });
+});

@@ -111,7 +111,38 @@ export interface WorkRowView {
 
 export type WorkCounts = Record<Exclude<Tab, "projects">, number> & { projects: number | null; stopped?: number };
 
+/** Waiting for me's summary (#721 X; core waiting-summary-text.ts), dates as ISO strings. */
+export interface WaitingSummaryView {
+  needs: number;
+  newest: { title: string; askedAt: string } | null;
+  moving: {
+    id: string;
+    name: string;
+    setName: string | null;
+    href: string;
+    stages: StageView[];
+    waitingOn: string;
+    open: { stage: string; pagePath: string } | null;
+    updatedAt: string;
+  }[];
+  reviewed: {
+    documentId: string;
+    title: string;
+    setName: string | null;
+    pagePath: string;
+    verdict: "approved" | "changes_requested";
+    version: number;
+    approvedBy: string[];
+    requestedBy: string[];
+    waitingFor: string[];
+    router: string | null;
+    updatedAt: string;
+  }[];
+}
+
 export interface WorkListView {
+  /** Waiting for me only: the top line and the two quiet sections, from the same rows as the list. */
+  summary?: WaitingSummaryView;
   rows: WorkRowView[];
   quiet?: WorkRowView[];
   /** Done tab, first page: stopped work, for the Stopped fold. */

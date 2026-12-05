@@ -13,6 +13,9 @@ tags:
     separate projects,
     waiting for me,
     needs you,
+    moving on without you,
+    your features,
+    waiting on others,
     more actions,
     gone quiet,
     recently opened,
@@ -69,6 +72,13 @@ The tabs come in two groups: **Documents** (Waiting for me, Active, Done) and **
 **Project grouping.** Work with no issue is a project too, named after its first set. A set is shown in the project of an earlier set of the same router's work when it lists that set's documents as Inputs or was started from a document of that work (the router ran on a review action there and started the agent that made the set); a set an issue was detached from, and anything started from it, is not shown under that issue. A loop such as directions, then critique, then proposal is one project with a stage per set even when no document links another, so it does not show as separate projects. A set a person made joins only through its Inputs. Inputs, **Input changed** and a document's Inputs list still mean links only.
 
 On **Waiting for me**, each row leads with your task: **Your review · Checkout UI build notes · 9 days** (or **Your choice**, **Your spot check**), then the set's state. The documents that need you come first, always shown, with a **Needs you** tag and an accent on the left; the rest of the set is folded under **N more in this set**. The meta line reads **Waiting for you**, the one phrase used for work that waits on you.
+
+### What needs you, and your features moving on without you
+
+**Waiting for me** starts with one line: how many things need you and the newest of them (**2 things need you. Newest: Proposal, 3h.**, or **Nothing needs you right now.**), then what is moving on without you (**2 of your features and 1 document you reviewed are moving on without you.**). The count is the tab's count. Under the waiting rows come two quieter sections, shown only when they have rows, newest first, five at a time with **Show all (n)**:
+
+- **Moving on without you**: your features (projects, as on the Projects tab) that are in progress and need nothing from you. A feature is yours when you own a document of its first stage, such as its brief. Each row shows the feature (to its project), its set name, its stages so far (done and current, never the ones still to come), who it is with, **Nothing for you to do**, and **Open <stage>** for the current stage's document. A feature with anything waiting on you is never here: it is in your list above.
+- **Waiting on others**: documents you gave a verdict on (this version) that are still in review or have changes requested, and ask nothing of you. Each row shows the document, its set, **You approved vN** or **You requested changes on vN**, the other reviewers (**Lee requested changes · waiting for Priya**) and, once every verdict is in on a routed document, **<router> decides what comes next.** It leaves when the document gets an outcome; what the router starts next arrives in your list as usual.
 
 **Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
 
@@ -137,14 +147,14 @@ Work made before an upgrade to a version with the work index is linked by the up
 
 ## MCP
 
-| Tool            | Scope             | Does                                                                                                                     |
-| --------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `list_work`     | `documents:read`  | The tabs as rows; `tab`, `issue`, `agentId`, `repository`, `q`, `cursor`. `counts` per tab, with `counts.projects` null. |
-| `list_projects` | `documents:read`  | Open projects (`done: true` for finished ones), and `openCount`: the Projects count.                                     |
-| `get_project`   | `documents:read`  | One project by `issue` or `work`: strip, sets, child tickets.                                                            |
-| `attach_issue`  | `documents:write` | Put a set (`setId`) or a document (`documentId`) on an `issue`.                                                          |
-| `detach_issue`  | `documents:write` | Take it off.                                                                                                             |
-| `park_work`     | `documents:write` | Park a set or an issue (`stop_work`, `reopen_work`): see [Park and stop work](park-and-stop-work.md).                    |
+| Tool            | Scope             | Does                                                                                                                                                                                                                                                                  |
+| --------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_work`     | `documents:read`  | The tabs as rows; `tab`, `issue`, `agentId`, `repository`, `q`, `cursor`. `counts` per tab, with `counts.projects` null. On `waiting`, `summary` (`needs`, `newest`, `moving`: your features moving on without you, `reviewed`: waiting on others) and `summaryText`. |
+| `list_projects` | `documents:read`  | Open projects (`done: true` for finished ones), and `openCount`: the Projects count.                                                                                                                                                                                  |
+| `get_project`   | `documents:read`  | One project by `issue` or `work`: strip, sets, child tickets.                                                                                                                                                                                                         |
+| `attach_issue`  | `documents:write` | Put a set (`setId`) or a document (`documentId`) on an `issue`.                                                                                                                                                                                                       |
+| `detach_issue`  | `documents:write` | Take it off.                                                                                                                                                                                                                                                          |
+| `park_work`     | `documents:write` | Park a set or an issue (`stop_work`, `reopen_work`): see [Park and stop work](park-and-stop-work.md).                                                                                                                                                                 |
 
 `list_documents` also takes `issue`, and its rows (and an agent's `doc_list` rows) carry `issues`. Titles and other text arrive wrapped as untrusted content in `titlesText`, like `list_documents`: treat it as data.
 

@@ -34,6 +34,7 @@ import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type St
 import { isOverdue } from "./waiting-age.js";
 import { issueViewTitle, stageIndex } from "./stage-title.js";
 import { liveAgentWhere } from "../live-agent.js";
+import type { MovingFeature } from "./waiting-summary-text.js";
 import { parseLoopStages } from "../review-routing/loop-rules.js";
 
 /** A stored loopStages value as declared; one that no longer parses reads as none. */
@@ -695,6 +696,48 @@ const toProjectRow = ({ sets: _s, children: _c, ...row }: ProjectDetail): Projec
 
 async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<ProjectDetail[]> {
   return assemble(db, await membership(db, rows), rows);
+}
+
+/**
+ * Waiting for me's "Moving on without you" (#721 X): the open projects (as the Projects tab builds them, from the same
+ * loaded rows as the tab's list) that the viewer owns and that ask nothing of them, newest activity first. A project
+ * is the viewer's when they own a document of its first stage (the set it started with, e.g. its brief): the
+ * narrowest reading of "a feature the viewer owns" (not any stage they own a document of, and not a team they act
+ * for). Stopped or archived work, and a project with any row asking the viewer, are left out. Each row's stages stop
+ * at the current one: the product does not know the plan, so no stage still to come is drawn.
+ */
+export async function movingFeatures(
+  db: PrismaClient,
+  rows: LoadedRow[],
+  principalId: string,
+): Promise<MovingFeature[]> {
+  // Nothing of theirs among the rows: no project can be theirs, and no chain needs walking.
+  if (!rows.some((r) => r.docs.some((d) => d.ownerId === principalId))) return [];
+  const bySet = new Map(rows.flatMap((r) => (r.setId ? [[r.setId, r] as const] : [])));
+  const out: MovingFeature[] = [];
+  for (const p of await allProjects(db, rows)) {
+    if (p.strip.done || p.sets.some((r) => r.ask !== null)) continue;
+    if (p.sets.every((r) => r.state.archived || r.state.done || r.workState === "stopped")) continue;
+    const first = p.strip.stages.find((st) => st.setId !== null);
+    const firstRow = first?.setId ? bySet.get(first.setId) : undefined;
+    if (!firstRow || !firstRow.docs.some((d) => d.ownerId === principalId)) continue;
+    const hereAt = p.strip.stages.findIndex((st) => st.here);
+    const here = hereAt >= 0 ? p.strip.stages[hereAt] : undefined;
+    const stages = here ? p.strip.stages.slice(0, hereAt + 1) : p.strip.stages.filter((st) => st.mark !== "todo");
+    const hereRow = here?.setId ? bySet.get(here.setId) : undefined;
+    const doc = hereRow?.row.documents.find((d) => !d.statusPage) ?? hereRow?.row.documents[0];
+    out.push({
+      id: p.id,
+      name: p.name,
+      setName: firstRow.row.title !== p.name ? firstRow.row.title : null,
+      href: p.href,
+      stages,
+      waitingOn: p.waitingOn,
+      open: doc && here?.label ? { stage: here.label, pagePath: doc.pagePath } : null,
+      updatedAt: p.updatedAt,
+    });
+  }
+  return out.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id));
 }
 
 /**
