@@ -67,6 +67,11 @@ export async function createDocument(
     option?: string;
     /** A status page (set-flags.ts: the caller has checked who may). */
     statusPage?: boolean;
+    /**
+     * Runs inside the transaction that creates the document, after it is written: a write that must commit with the
+     * document or not at all (doc_create's set stage). A throw rolls the whole create back.
+     */
+    inTransaction?: (tx: Prisma.TransactionClient) => Promise<void>;
   },
 ): Promise<{ id: string; versionId: string; warnings: VersionWarning[] }> {
   const fmt = formatFor(input.kind ?? "document");
@@ -110,6 +115,7 @@ export async function createDocument(
       await storeVersionFiles(tx, doc.id, version.id, prepared.content.files);
     }
     await tx.document.update({ where: { id: doc.id }, data: { currentVersionId: version.id } });
+    await input.inTransaction?.(tx);
     return { id: doc.id, versionId: version.id, warnings: prepared.warnings };
   });
   // A lone document a run made takes the run's issue (work/issue-links.ts rule 1); a set's document goes with its set.

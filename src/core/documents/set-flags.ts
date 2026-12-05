@@ -151,6 +151,19 @@ export async function assertMayStage(
 }
 
 /**
+ * Stores the stage assertMayStage allowed, inside the transaction that creates the document: only while the set has
+ * no stage or this one. A different stage stored since the check (a concurrent doc_create naming another stage) is
+ * refused with document_review_forbidden, so the document is not created either.
+ */
+export async function writeStage(tx: Tx, setId: string, stage: string): Promise<void> {
+  const written = await tx.documentSet.updateMany({
+    where: { id: setId, OR: [{ stage: null }, { stage }] },
+    data: { stage },
+  });
+  if (written.count === 0) forbidden();
+}
+
+/**
  * The rule for a router setting a gate's kind and tier: a kind, once set, stays; a tier only goes up (and never onto
  * a kind whose tier a person cleared); and never below the kind's floor (gate_tier_below_floor).
  */

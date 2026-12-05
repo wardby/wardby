@@ -38,6 +38,7 @@ import { contextSetForRun, ensureNamedSet } from "./documents/sets.js";
 import {
   assertMayFlag,
   assertMayStage,
+  writeStage,
   isRouterRunFor,
   MAX_GATE_TIER,
   MIN_GATE_TIER,
@@ -961,11 +962,10 @@ async function handleWrite(
         runId: ctx.runId,
         ...(setId ? { setId, option: a.option } : {}),
         ...(a.statusPage ? { statusPage: true } : {}),
+        // A stage not yet set, or the same one: a stage once set stays. Written with the document, so a different
+        // stage stored since the check above refuses the create (document_review_forbidden) instead of dropping it.
+        ...(stage !== undefined && setId ? { inTransaction: (tx) => writeStage(tx, setId, stage) } : {}),
       });
-      // A stage not yet set, or the same one: a stage once set stays.
-      if (stage !== undefined && setId) {
-        await db.documentSet.updateMany({ where: { id: setId, stage: null }, data: { stage } });
-      }
       // The pre-flight above passed: write the flag directly, so a refusal cannot leave a document behind.
       if (a.gate && setId) {
         await db.documentSet.update({ where: { id: setId }, data: { gate: true } });

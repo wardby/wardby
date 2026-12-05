@@ -12,6 +12,8 @@ import { Client } from "@modelcontextprotocol/client";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
 import { handleDocumentTool } from "../../core/document-tools.js";
+import { createDocument } from "../../core/documents/service.js";
+import { writeStage } from "../../core/documents/set-flags.js";
 import { attachSecret, createSecret } from "../../core/secrets.js";
 import { getProject } from "../../core/work/projects.js";
 import type { McpProviders, McpRequestContext } from "../context.js";
@@ -172,6 +174,45 @@ describe.skipIf(!process.env.DATABASE_URL)("set stage labels (database)", { time
     // A document joining the set without a stage leaves it as it is.
     await create(childRun, writer, { title: "B4", set });
     expect(await stageOf(first.setId)).toBe("Brief");
+  });
+
+  it("a stage stored after the check refuses the create with document_review_forbidden, leaving no document", async () => {
+    const set = `feat-race-${s}`;
+    const first = await create(childRun, writer, { title: "R1", set });
+    expect(await stageOf(first.setId)).toBeNull();
+    const docs = async () => db.document.count({ where: { setId: first.setId } });
+    const before = await docs();
+    // Another run's stage lands between doc_create's check and its write: the write, in the create's transaction,
+    // refuses, and the document is rolled back with it.
+    await expect(
+      createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: "R2",
+        markdown: "# x",
+        agentId: writer,
+        runId: childRun,
+        setId: first.setId,
+        inTransaction: async (tx) => {
+          await db.documentSet.update({ where: { id: first.setId }, data: { stage: "Design" } });
+          await writeStage(tx, first.setId, "QA");
+        },
+      }),
+    ).rejects.toThrow("document_review_forbidden");
+    expect(await docs()).toBe(before);
+    expect(await stageOf(first.setId)).toBe("Design");
+    await db.documentSet.update({ where: { id: first.setId }, data: { stage: null } });
+
+    // Two doc_create calls naming different stages at once: one stage wins, the other call is refused, never told
+    // its document was made without its stage.
+    const [a, b] = await Promise.all([
+      create(childRun, writer, { title: "R3", set, stage: "Design" }),
+      create(childRun, writer, { title: "R4", set, stage: "QA" }),
+    ]);
+    const made = [a, b].filter((r) => r.error === undefined);
+    expect(made).toHaveLength(1);
+    expect([a, b].filter((r) => r.error === "document_review_forbidden")).toHaveLength(1);
+    expect(await stageOf(first.setId)).toBe(made[0] === a ? "Design" : "QA");
+    expect(await docs()).toBe(before + 1);
   });
 
   it("the strip orders staged sets by loopStages and labels them; list_work and get_project carry stage, lifted", async () => {
