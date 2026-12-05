@@ -393,7 +393,9 @@ const WORK_MESSAGES: Record<string, string> = {
   resume_nothing_failed: "Nothing failed here any more.",
   resume_in_progress: "This stage was already started again.",
   resume_coding_unsupported:
-    "A coding run can't be resumed from here yet: its plan, repository and branch aren't carried over. Start it again from its own page.",
+    "This coding run stopped before Wardby recorded what it was started with, so it can't be resumed. Start the agent again from its own page.",
+  resume_continuation_refused:
+    "This coding run's branch can't be continued by this agent any more, so nothing was started. Start the agent again from its own page.",
   resume_not_available: "Resuming isn't available on this server.",
   run_refused: "The run was refused (for example, the agent's budget is used up).",
   run_failed: "The run started and failed straight away. Look at the agent's run, then try again.",

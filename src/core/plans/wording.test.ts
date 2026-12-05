@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { composeCodingTask, MAX_CODING_TASK_BYTES, PLAN_FOLDER_PATH } from "../../coding/protocol.js";
 import {
+  buildPlanHeader,
   PLAN_LAYOUT_RULES,
   planReplyLines,
   planRevisionNote,
   plannerTaskNote,
   planSummaryLines,
   withPlanSections,
+  withoutPlanSections,
 } from "./wording.js";
 
 describe("plannerTaskNote", () => {
@@ -143,5 +145,63 @@ describe("plan reply lines", () => {
     ]);
     expect(planSummaryLines({ number: 12, documents: [], pending: true })).toEqual(["Plan 12: being published."]);
     expect(planSummaryLines({ ...base, documents: [doc] })).toEqual(planReplyLines({ ...base, documents: [doc] }));
+  });
+});
+
+describe("withoutPlanSections", () => {
+  const build = (number: number, ticket?: number) =>
+    `${buildPlanHeader(number, ticket)}\nEvery approved document is also a file.\n<plan>\n# Plan\n</plan>`;
+
+  it("gives back the request a planner's stored request was built from", () => {
+    const wardby = plannerTaskNote({ store: "wardby", folder: PLAN_FOLDER_PATH, number: 7 });
+    expect(
+      withoutPlanSections(withPlanSections("Plan it.\n\nWith care.", [wardby]), {
+        number: 7,
+        ticket: null,
+        repositoryPath: null,
+      }),
+    ).toBe("Plan it.\n\nWith care.");
+    const repo = plannerTaskNote({ store: "repository", folder: "docs/plans/7/", number: 7 });
+    expect(
+      withoutPlanSections(withPlanSections("Plan it.", [repo]), {
+        number: 7,
+        ticket: 2,
+        repositoryPath: "docs/plans/7/",
+      }),
+    ).toBe("Plan it.");
+  });
+
+  it("cuts a builder's section, with or without a ticket, and a planner note before it", () => {
+    expect(
+      withoutPlanSections(withPlanSections("Build.", [build(12, 2)]), { number: 12, ticket: 2, repositoryPath: null }),
+    ).toBe("Build.");
+    expect(
+      withoutPlanSections(withPlanSections("Build.", [build(12)]), { number: 12, ticket: null, repositoryPath: null }),
+    ).toBe("Build.");
+    const note = plannerTaskNote({ store: "wardby", folder: PLAN_FOLDER_PATH, number: 12 });
+    expect(
+      withoutPlanSections(withPlanSections("Both.", [note, build(12)]), {
+        number: 12,
+        ticket: null,
+        repositoryPath: null,
+      }),
+    ).toBe("Both.");
+  });
+
+  it("cuts at the first section, so a section quoting another section's line is never kept", () => {
+    const quoting = `${buildPlanHeader(12, undefined)}\n<plan>\n\n${buildPlanHeader(12, undefined)}\nagain\n</plan>`;
+    expect(
+      withoutPlanSections(withPlanSections("Build.", [quoting]), { number: 12, ticket: null, repositoryPath: null }),
+    ).toBe("Build.");
+  });
+
+  it("leaves a request with no section, another number's section, or no plan number as it is", () => {
+    expect(withoutPlanSections("Just do it.", { number: 7, ticket: null, repositoryPath: null })).toBe("Just do it.");
+    const other = withPlanSections("Build.", [build(13)]);
+    expect(withoutPlanSections(other, { number: 12, ticket: null, repositoryPath: null })).toBe(other);
+    expect(withoutPlanSections(other, { number: null, ticket: null, repositoryPath: null })).toBe(other);
+    // A first line inside the request's own text, not at a section boundary, is not a section.
+    const inline = `Mention ${buildPlanHeader(12, undefined)} inline.`;
+    expect(withoutPlanSections(inline, { number: 12, ticket: null, repositoryPath: null })).toBe(inline);
   });
 });

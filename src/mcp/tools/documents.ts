@@ -165,6 +165,7 @@ const EXACT_STATUS: Record<string, number> = {
   resume_nothing_failed: 409,
   resume_in_progress: 409,
   resume_coding_unsupported: 409,
+  resume_continuation_refused: 409,
   // Agent levels and gate tiers (#721 §11).
   gate_level_insufficient: 403,
   gate_self_accept: 403,

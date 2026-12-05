@@ -232,6 +232,7 @@ const STATUS = {
   resume_nothing_failed: 409,
   resume_in_progress: 409,
   resume_coding_unsupported: 409,
+  resume_continuation_refused: 409,
   work_reason_too_long: 400,
   document_version_conflict: 409,
   document_base_unavailable: 409,

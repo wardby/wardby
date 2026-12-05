@@ -336,7 +336,7 @@ documents. The index has a **Label** filter (`label` in the address and in
 `/web/api/work`). A Waiting row shows `Waiting · 3 days`, highlighted once it is
 past the router's `waitingThresholdDays`. Rows carry the Input changed flag
 (with **Clear**), Run failed (with **Resume stage** for people who can execute
-the agent; refused with `resume_coding_unsupported` for a coding agent), spot
+the agent), spot
 checks (**Agree** or **Reopen**), the gate lock and tier, and the Parked or
 Stopped mark with its reason (**Parked with PROJ-1** for a set parked through
 its issue). The project page opens with **Status** (each readable status page's
@@ -991,13 +991,27 @@ were edited after it was published. A new version clears it; a person with
 ran out of budget, was cancelled or was refused. **Resume stage** (the button,
 or `resume_stage` with a `setId`) starts the same agent again with the failed
 run's task and exactly its document access, started by the person: they need
-read access to the set's documents and `execute` on the agent. Refused with
-`resume_nothing_failed` (nothing failed any more), `resume_in_progress` (already
-started again), `resume_coding_unsupported` (a coding run is not carried over
-yet: start that agent from its own page), `work_parked`, `run_refused` or
-`run_failed` (the new run failed straight away), all 409 except `run_failed`
-(502); the web button on a server with no run starter answers
-`resume_not_available` (501).
+read access to the set's documents and `execute` on the agent.
+
+A failed coding run is started again from what it was started with, the same
+way on every job launcher and for both Codex and Claude Code. When the run, or
+the run it continued, opened a pull request or pushed a branch, the new run
+continues that branch, as `trigger_agent`'s `continuePriorRun` does. Otherwise
+it starts fresh with the run's request, repositories, base branch and branch
+name, plan number and ticket, and workflow arguments; the plan instructions
+are added again once, from the plan as it is now. Either way the new run keeps
+the failed run's issue, so it is refused with `work_parked` while that issue is
+parked or stopped.
+
+Refused with `resume_nothing_failed` (nothing failed any more),
+`resume_in_progress` (already started again), `resume_coding_unsupported` (the
+coding run stopped before Wardby recorded what it was started with: start that
+agent from its own page), `resume_continuation_refused` (the coding run's
+branch cannot be continued by this agent, for example its owner changed),
+`work_parked`, `run_refused` (including a coding start whose repositories or
+plan were refused) or `run_failed` (the new run failed straight away), all 409
+except `run_failed` (502); the web button on a server with no run starter
+answers `resume_not_available` (501).
 
 A Waiting document's **age** is the whole working days (Mon-Fri, in the
 router's `timezone`, then the writer's, then UTC) since it entered review.
@@ -1859,7 +1873,7 @@ Each error code has an article under `help/errors/`: `document_not_found`,
 `document_agent_unavailable`, `document_repo_link_invalid`,
 `document_send_failed`, `document_send_not_available`,
 `document_too_large_for_agent`, `document_format_mismatch`,
-`document_reject_not_plan_document`, `document_finish_refused`, `document_replace_refused`, `label_unknown`, `label_mismatch`, `loop_labels_invalid`, `work_parked`, `work_reason_required`, `work_reason_too_long`, `pin_limit`, `pin_not_linked`, `resume_nothing_failed`, `resume_in_progress`, `resume_coding_unsupported`, `resume_not_available`, `run_refused`, `run_failed`, `gate_level_insufficient`, `gate_self_accept`, `gate_self_call`, `gate_no_tier`, `gate_people_only`, `gate_tier_below_floor`, `gate_stop_signal`, `level_rules_invalid`, `spot_check_not_found`, `memory_key_reserved`, `board_format_invalid`, `board_too_large`, `comment_anchor_invalid`, `comment_too_long`,
+`document_reject_not_plan_document`, `document_finish_refused`, `document_replace_refused`, `label_unknown`, `label_mismatch`, `loop_labels_invalid`, `work_parked`, `work_reason_required`, `work_reason_too_long`, `pin_limit`, `pin_not_linked`, `resume_nothing_failed`, `resume_in_progress`, `resume_coding_unsupported`, `resume_continuation_refused`, `resume_not_available`, `run_refused`, `run_failed`, `gate_level_insufficient`, `gate_self_accept`, `gate_self_call`, `gate_no_tier`, `gate_people_only`, `gate_tier_below_floor`, `gate_stop_signal`, `level_rules_invalid`, `spot_check_not_found`, `memory_key_reserved`, `board_format_invalid`, `board_too_large`, `comment_anchor_invalid`, `comment_too_long`,
 `comment_thread_closed`, `comment_thread_already_sent`,
 `comment_send_rate_limited`, `comment_not_found`, `comment_edit_forbidden`,
 `guest_name_invalid`, `guest_email_invalid`, `share_link_invalid`,

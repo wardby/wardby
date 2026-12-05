@@ -541,7 +541,7 @@ describe("review states on a row", () => {
     expect(labels).not.toContain("Park…");
   });
 
-  it("resume_stage_button: Resume stage only when the row says so, then refreshes; a coding agent's refusal is plain", async () => {
+  it("resume_stage_button: Resume stage only when the row says so, then refreshes; a coding run's refusal is plain", async () => {
     const failed = { runId: "r1", agentId: "a1", status: "failed" };
     expect(mount(row({ runFailed: failed })).host.querySelector('[data-focus-key="row:s1:resume"]')).toBeNull();
     const resume = vi.fn().mockResolvedValue({ runId: "r2" });
@@ -556,7 +556,7 @@ describe("review states on a row", () => {
     m2.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:resume"]')!.click();
     await flush();
     await flush();
-    expect(m2.host.querySelector(".w-error")?.textContent).toMatch(/coding run can't be resumed/);
+    expect(m2.host.querySelector(".w-error")?.textContent).toMatch(/can't be resumed/);
   });
 
   it("Input changed shows with a Clear that posts the document's clear", async () => {

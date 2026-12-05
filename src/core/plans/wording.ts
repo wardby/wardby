@@ -13,11 +13,23 @@ export const PLAN_LAYOUT_RULES = [
 ].join("\n");
 
 export function plannerTaskNote(input: { store: "wardby" | "repository"; folder: string; number: number }): string {
-  const where =
-    input.store === "wardby"
-      ? `Write plan ${input.number} as files under \`${input.folder}/\` (outside the repository). Change nothing in the repository: no file, no commit.`
-      : `Write plan ${input.number} as files under the repository folder \`${input.folder}\`. Change nothing else.`;
-  return `${where}\n${PLAN_LAYOUT_RULES}`;
+  return `${plannerTaskLine(input)}\n${PLAN_LAYOUT_RULES}`;
+}
+
+/** The planner note's first line: where the plan is written. */
+function plannerTaskLine(input: { store: "wardby" | "repository"; folder: string; number: number }): string {
+  return input.store === "wardby"
+    ? `Write plan ${input.number} as files under \`${input.folder}/\` (outside the repository). Change nothing in the repository: no file, no commit.`
+    : `Write plan ${input.number} as files under the repository folder \`${input.folder}\`. Change nothing else.`;
+}
+
+/** The first line of a builder's approved-plan section (plans/build.ts). */
+export function buildPlanHeader(number: number, ticket: number | undefined): string {
+  const scope =
+    ticket !== undefined
+      ? `Build exactly ticket ${ticket} from this approved plan.`
+      : "Build exactly what the request asks (for example ticket 2) from this approved plan.";
+  return `Approved plan ${number}. ${scope} Do not widen the scope.`;
 }
 
 /** A revision run (B8): the set's current files are already in the plan folder. */
@@ -28,6 +40,33 @@ export function planRevisionNote(): string {
 /** The request with plan sections after it: stored as the run's request, so every composer keeps them. */
 export function withPlanSections(request: string, sections: readonly string[]): string {
   return [request, ...sections].join("\n\n");
+}
+
+/**
+ * The request a stored coding request was built from (withPlanSections), for a run started again from it (Resume
+ * stage): everything from the first plan section dispatch added is cut, so the new dispatch adds its own sections
+ * once. A section is found by its first line, which the run's stored plan fields fix exactly: the planner note for
+ * its number and folder, and the builder's approved-plan header for its number and ticket. The first match wins, so
+ * a request that itself quotes such a line loses the text after it rather than ever carrying a section twice. A
+ * request with no section (no plan number, a revision run, a build with no plan set) comes back as it is.
+ */
+export function withoutPlanSections(
+  request: string,
+  plan: { number: number | null; ticket: number | null; repositoryPath: string | null },
+): string {
+  if (plan.number === null) return request;
+  const store = plan.repositoryPath !== null ? ("repository" as const) : ("wardby" as const);
+  const folder = plan.repositoryPath ?? PLAN_FOLDER_PATH;
+  const firstLines = [
+    plannerTaskLine({ store, folder, number: plan.number }),
+    buildPlanHeader(plan.number, plan.ticket ?? undefined),
+  ];
+  let cut = request.length;
+  for (const line of firstLines) {
+    const at = request.indexOf(`\n\n${line}\n`);
+    if (at !== -1 && at < cut) cut = at;
+  }
+  return request.slice(0, cut);
 }
 
 const STATE_WORDS: Record<string, string> = {

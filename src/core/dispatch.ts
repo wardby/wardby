@@ -693,6 +693,26 @@ async function resolveCodingBranch(
 }
 
 /**
+ * Whether a dispatch with `continuesCodingRunId: runId` would continue its branch: the same checks, in the same
+ * order, as that dispatch's own (continuationRoot), so a caller deciding between a continuation and a fresh start
+ * (Resume stage) never disagrees with dispatch. `ok: false` carries the refusal dispatch would throw.
+ */
+export async function checkContinuable(
+  reader: Pick<DispatchTx, "codingRun" | "codingRunRepository">,
+  runId: string,
+  repository: string,
+  ownerId: string | null,
+): Promise<{ ok: true } | { ok: false; reason: ContinuationRefusal }> {
+  try {
+    await continuationRoot(reader, runId, repository, ownerId);
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof ContinuationRefusedError) return { ok: false, reason: err.reason };
+    throw err;
+  }
+}
+
+/**
  * The root a continuation dispatch continues (see checkContinuation): its /workspace is always the
  * root's default repository, so a check that matched one of the root's extras is refused as another
  * repository. A root whose default repository has no pull request yet (it had no changes, or its

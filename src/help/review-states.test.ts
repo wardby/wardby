@@ -43,6 +43,7 @@ describe("review states help", () => {
     ["resume_nothing_failed", "errors/resume-nothing-failed"],
     ["resume_in_progress", "errors/resume-in-progress"],
     ["resume_coding_unsupported", "errors/resume-coding-unsupported"],
+    ["resume_continuation_refused", "errors/resume-continuation-refused"],
     ["gate_level_insufficient", "errors/gate-level-insufficient"],
     ["gate_self_accept", "errors/gate-self-accept"],
     ["gate_self_call", "errors/gate-self-call"],

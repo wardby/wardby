@@ -1,7 +1,7 @@
 ---
 id: resume-stage
 title: Flags and Resume stage - Input changed, Run failed and resume_stage
-summary: Input changed marks a document whose inputs were edited after it was published (clear_input_change clears it); Run failed marks a set whose latest run ended badly; resume_stage and the Resume stage button start that stage again. Coding runs cannot be resumed yet.
+summary: Input changed marks a document whose inputs were edited after it was published (clear_input_change clears it); Run failed marks a set whose latest run ended badly; resume_stage and the Resume stage button start that stage again, coding runs included.
 audience: operator
 tags:
   [
@@ -14,6 +14,8 @@ tags:
     resume_nothing_failed,
     resume_in_progress,
     resume_coding_unsupported,
+    resume_continuation_refused,
+    coding agent,
     work index,
   ]
 appliesTo: ">=0.12.0"
@@ -39,13 +41,23 @@ A document links to other documents as its inputs. When one of them is edited af
 
 **Resume stage** (the button on the row) and `resume_stage` (`setId`; scope `runs:trigger`) start the same agent again with the failed run's task and exactly the document access it had, started by you. You need read access to the set's documents and execute access on that agent. Only people resume. A routed run counts against its decision's start limit (`review_route_limit`).
 
+### Coding runs
+
+A failed coding run is started again from what it was started with. This works the same on every job launcher (Docker, Kubernetes, Substrate) and for both Codex and Claude Code agents.
+
+- **The run left a branch.** When the run, or the run it continued, opened a pull request or pushed a branch, the new run continues that branch, the same as `trigger_agent`'s `continuePriorRun`. It works in the same repositories, and the pull request is updated in place. See [Continue a coding run](continue-coding-run.md).
+- **The run left no branch.** The new run starts fresh with the failed run's request, repositories, base branch and branch name, plan number and ticket, and workflow arguments. The plan instructions are added once, from the plan as it is now. A build starts again only from the plan set it built from.
+
+Either way, the new run keeps the failed run's issue, so it is refused with `work_parked` while that issue is parked or stopped.
+
 Refusals:
 
 - [`resume_nothing_failed`](errors/resume-nothing-failed.md): nothing failed any more.
 - [`resume_in_progress`](errors/resume-in-progress.md): it was already started again.
-- [`resume_coding_unsupported`](errors/resume-coding-unsupported.md): coding runs cannot be resumed yet; start that agent again from its own page.
+- [`resume_coding_unsupported`](errors/resume-coding-unsupported.md): the coding run stopped before its coding run was created; start that agent again from its own page.
+- [`resume_continuation_refused`](errors/resume-continuation-refused.md): the coding run's branch cannot be continued by this agent.
 - [`work_parked`](errors/work-parked.md): the work is parked or stopped.
-- [`run_refused`](errors/run-refused.md): the new run was refused, for example for budget; [`run_failed`](errors/run-failed.md): it failed straight away.
+- [`run_refused`](errors/run-refused.md): the new run was refused, for example for budget, or a coding run's repositories or plan were refused; [`run_failed`](errors/run-failed.md): it failed straight away.
 - [`resume_not_available`](errors/resume-not-available.md) (the web button only): the server has no run starter.
 
-Related: [The work index](work-index.md) · [Document states and outcomes](document-loop-states.md) · [Route work from reviews](route-work-from-reviews.md)
+Related: [Continue a coding run](continue-coding-run.md) · [The work index](work-index.md) · [Document states and outcomes](document-loop-states.md) · [Route work from reviews](route-work-from-reviews.md)

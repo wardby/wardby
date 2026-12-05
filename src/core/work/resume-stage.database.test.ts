@@ -4,9 +4,13 @@
  * its job; parked work, a set with nothing failed and callers without access are refused. Skipped without DATABASE_URL.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../db.js";
+import { dispatchRun } from "../dispatch.js";
+import { createPlanSetFixture } from "../plans/build.test-support.js";
+import { createRepoAccessGate } from "../repo-access.js";
+import type { Executor } from "../../providers/executor/types.js";
 import type { Viewer } from "../documents/access.js";
 import { createDocument } from "../documents/service.js";
 import { principalGranteeKey } from "../grants.js";
@@ -242,20 +246,257 @@ describe.skipIf(!process.env.DATABASE_URL)("resume stage (database)", { timeout:
     });
   });
 
-  it("a_coding_agents_run_is_not_resumed", async () => {
-    const coder = `rs-coder-${s}`;
-    await db.agent.create({
-      data: { id: coder, name: coder, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner.id, kind: "coding" },
+  describe("coding runs", () => {
+    const CODER = `rs-coder-${s}-`;
+    const MAIN_SHA = "d".repeat(40);
+    // A fake token in a request: resume carries it as the run's own request and writes it nowhere else.
+    const FAKE_TOKEN = "ghs_FAKEresumeToken0123456789abcdefAB";
+    let n = 0;
+    const gate = createRepoAccessGate({ db: {} as never, hosts: {}, trustedAccounts: async () => new Set(["acme"]) });
+    const executor: Executor = {
+      start: vi.fn(async () => {}),
+      async stop() {},
+      authorizeCodingRepository: (input) => gate.authorizeUse(input),
+      readCodingRepositoryFile: async () => null,
+      resolveCodingRepositoryRef: async ({ ref }) => (ref === "main" ? MAIN_SHA : null),
+    };
+    const dispatch = vi.fn((options: Parameters<typeof dispatchRun>[0]) => dispatchRun(options));
+    const codingDeps = { db, executor, cipher, dispatch } as unknown as StartRouterRunDeps;
+
+    /** A coding agent of `provider` on its own repository, with one read link `upstream` (ref main) in its set. */
+    const coder = async (
+      provider: "codex" | "claude-code" = "codex",
+      profile: object = {},
+      repository = `acme/rs-${s}-${++n}`,
+    ) => {
+      const id = `${CODER}${++n}`;
+      await db.agent.create({
+        data: {
+          id,
+          name: id,
+          systemPrompt: "Code things.",
+          model: provider === "codex" ? "gpt-5.6-luna" : "claude-haiku-4-5",
+          budgetUsd: 2,
+          kind: "coding",
+          ownerId: owner.id,
+          codingProfile: {
+            create: { provider, repository, defaultTask: "Default.", protectedPaths: [], ...profile },
+          },
+        },
+      });
+      await db.agentRepository.create({
+        data: {
+          agentId: id,
+          name: "upstream",
+          provider: "github",
+          repository: `acme/up-${s}-${n}`,
+          access: "read",
+          ref: "main",
+          inDefaultSet: true,
+          authorizedVia: "admin",
+        },
+      });
+      return { id, repository };
+    };
+    /** The failed run F: dispatched for real, then failed, as the set's creating run. */
+    const failedCodingRun = async (agentId: string, options: Partial<Parameters<typeof dispatchRun>[0]> = {}) => {
+      const started = await dispatchRun({ db, executor, agentId, secretCipher: cipher, ...options });
+      const runId = started!.run.id;
+      await db.run.update({ where: { id: runId }, data: { status: "failed", finishedAt: new Date() } });
+      const setId = await nativeSet(runId);
+      await doc(setId);
+      return { runId, setId };
+    };
+    const openedPullRequest = (runId: string, repository: string) =>
+      db.codingRun.update({
+        where: { runId },
+        data: {
+          result: {
+            schemaVersion: 1,
+            outcome: "pull_request_opened",
+            repository,
+            baseRef: "main",
+            headRef: `wardby/run-${runId}`,
+            commitSha: "a".repeat(40),
+            pullRequestUrl: `https://github.com/${repository}/pull/5`,
+            pullRequestNumber: 5,
+            summary: "Opened the PR",
+            tests: [],
+            usage: { tokensIn: 0, tokensOut: 0, costUsd: 0 },
+          },
+        },
+      });
+    const resumed = async (setId: string) => {
+      const result = await resumeStage(db, codingDeps, { setId, viewer: person() });
+      expect(result).toHaveProperty("runId");
+      const runId = (result as { runId: string }).runId;
+      return {
+        run: await db.run.findUniqueOrThrow({ where: { id: runId } }),
+        coding: await db.codingRun.findUniqueOrThrow({ where: { runId } }),
+        rows: await db.codingRunRepository.findMany({ where: { runId }, orderBy: { position: "asc" } }),
+        options: dispatch.mock.calls.at(-1)![0],
+      };
+    };
+    const occurrences = (text: string, part: string) => text.split(part).length - 1;
+
+    afterAll(async () => {
+      await db.run.deleteMany({ where: { agentId: { startsWith: CODER } } });
+      await db.document.deleteMany({ where: { planSet: { agentId: { startsWith: CODER } } } });
+      await db.planSet.deleteMany({ where: { agentId: { startsWith: CODER } } });
+      await db.documentSet.deleteMany({ where: { name: { startsWith: `rs-${s}-` } } });
+      await db.agent.deleteMany({ where: { id: { startsWith: CODER } } });
+      await db.workItem.deleteMany({ where: { provider: "jira", scopeKey: `RS${s.toUpperCase()}` } });
     });
-    try {
-      const failed = await failedRun(coder, null);
+
+    it("a_coding_run_that_opened_a_pull_request_is_continued_on_its_branch", async () => {
+      const { id, repository } = await coder();
+      const { runId, setId } = await failedCodingRun(id, { codingTask: "Fix the bug." });
+      await openedPullRequest(runId, repository);
+      const failed = await db.codingRun.findUniqueOrThrow({ where: { runId } });
+      const next = await resumed(setId);
+      expect(next.options).toMatchObject({ continuesCodingRunId: runId, codingTask: "Fix the bug." });
+      expect(next.options).not.toHaveProperty("codingBaseRef");
+      expect(next.options).not.toHaveProperty("codingRepositories");
+      expect(next.coding).toMatchObject({ rootCodingRunId: runId, headRef: failed.headRef, request: "Fix the bug." });
+      expect(next.run).toMatchObject({ agentId: id, triggeredById: owner.id, taskOverride: null });
+    });
+
+    it("a_coding_run_that_never_pushed_starts_fresh_from_its_recorded_inputs_with_plan_sections_once", async () => {
+      const { id, repository } = await coder("codex", { planDocument: { store: "wardby", reviewers: [owner.id] } });
+      const { runId, setId } = await failedCodingRun(id, {
+        codingTask: `Write the plan. ${FAKE_TOKEN}`,
+        codingBaseRef: "release",
+        codingBranch: "my-feature",
+        planNumber: 7,
+        planTicket: 3,
+      });
+      const failed = await db.codingRun.findUniqueOrThrow({ where: { runId } });
+      const failedRows = await db.codingRunRepository.findMany({ where: { runId } });
+      expect(occurrences(failed.request!, "Write plan 7 as files")).toBe(1);
+      const next = await resumed(setId);
+      expect(next.options).toMatchObject({
+        codingTask: `Write the plan. ${FAKE_TOKEN}`,
+        codingRepository: repository,
+        codingRepositories: ["upstream"],
+        codingBaseRef: "release",
+        codingBranch: "my-feature",
+        planNumber: 7,
+        planTicket: 3,
+      });
+      expect(next.options).not.toHaveProperty("continuesCodingRunId");
+      expect(next.coding).toMatchObject({
+        repository,
+        baseRef: "release",
+        headRef: "wardby/my-feature",
+        planNumber: 7,
+        planTicket: 3,
+        rootCodingRunId: null,
+      });
+      // Plan sections exactly once: the same request as the failed run's.
+      expect(next.coding.request).toBe(failed.request);
+      expect(occurrences(next.coding.request!, "Write plan 7 as files")).toBe(1);
+      const shape = (rows: typeof failedRows) => rows.map((r) => [r.name, r.access, r.requestedRef, r.repository]);
+      expect(shape(next.rows)).toEqual(shape(failedRows));
+      // The fake token stays in the run's own request: never in a refusal, error or the run row.
+      expect(JSON.stringify(next.run)).not.toContain(FAKE_TOKEN);
+    });
+
+    it("a_failed_build_starts_again_from_the_same_plan_set_with_its_section_once", async () => {
+      const repository = `acme/rs-build-${s}`;
+      const planner = await coder("codex", { planDocument: { store: "wardby", reviewers: [owner.id] } }, repository);
+      const builder = await coder("codex", { buildFromPlan: true }, repository);
+      const { planSetId } = await createPlanSetFixture(db, {
+        plannerId: planner.id,
+        ownerId: owner.id,
+        repository,
+        number: 12,
+        documents: [{ path: "plan.md", content: "# Plan\n\n## Tickets\n### Ticket 1: Login\n", version: 1 }],
+      });
+      const { runId, setId } = await failedCodingRun(builder.id, {
+        codingTask: "Build ticket 1.",
+        planNumber: 12,
+        planTicket: 1,
+      });
+      const failed = await db.codingRun.findUniqueOrThrow({ where: { runId } });
+      expect(failed.planSetId).toBe(planSetId);
+      const next = await resumed(setId);
+      expect(next.options).toMatchObject({
+        codingTask: "Build ticket 1.",
+        expectedPlanSetId: planSetId,
+        planTicket: 1,
+      });
+      expect(next.coding).toMatchObject({ planSetId, planTicket: 1, planNumber: 12 });
+      expect(next.coding.request).toBe(failed.request);
+      expect(occurrences(next.coding.request!, "Approved plan 12.")).toBe(1);
+    });
+
+    it.each(["codex", "claude-code"] as const)("a_%s_agents_failed_run_is_resumed", async (provider) => {
+      const { id } = await coder(provider);
+      const { setId } = await failedCodingRun(id, { codingTask: `Resume me (${provider}).` });
+      const next = await resumed(setId);
+      expect(next.coding).toMatchObject({ provider, request: `Resume me (${provider}).` });
+      expect(next.run.status).toBe("pending");
+    });
+
+    it("a_coding_run_with_no_coding_run_is_not_resumed", async () => {
+      const { id } = await coder();
+      const failed = await failedRun(id, null);
       const setId = await nativeSet(failed.id);
       await doc(setId);
-      await expect(resumeStage(db, deps, { setId, viewer: person() })).rejects.toThrow("resume_coding_unsupported");
-    } finally {
-      await db.run.deleteMany({ where: { agentId: coder } });
-      await db.documentSet.deleteMany({ where: { name: { startsWith: `rs-${s}-` } } });
-      await db.agent.deleteMany({ where: { id: coder } });
-    }
+      const before = await db.run.count({ where: { agentId: id } });
+      await expect(resumeStage(db, codingDeps, { setId, viewer: person() })).rejects.toThrow(
+        "resume_coding_unsupported",
+      );
+      expect(await db.run.count({ where: { agentId: id } })).toBe(before);
+    });
+
+    it("a_second_coding_resume_is_in_progress_but_another_task_of_the_agent_is_not", async () => {
+      const { id } = await coder();
+      const { setId } = await failedCodingRun(id, { codingTask: "Twice." });
+      // A person's run of the same agent with another task, started since: not this resume.
+      await dispatchRun({ db, executor, agentId: id, codingTask: "Something else.", triggeredById: owner.id });
+      await resumed(setId);
+      const before = await db.run.count({ where: { agentId: id } });
+      await expect(resumeStage(db, codingDeps, { setId, viewer: person() })).rejects.toThrow("resume_in_progress");
+      expect(await db.run.count({ where: { agentId: id } })).toBe(before);
+    });
+
+    it("a_coding_run_whose_branch_another_owner_holds_is_refused_with_a_fixed_code", async () => {
+      const repository = `acme/rs-owner-${s}`;
+      const other = await coder("codex", {}, repository);
+      const { id } = await coder("codex", {}, repository);
+      // The branch's first run was another agent's; that agent now has another owner.
+      const root = await dispatchRun({ db, executor, agentId: other.id, codingTask: "First." });
+      await db.run.update({ where: { id: root!.run.id }, data: { status: "succeeded" } });
+      await openedPullRequest(root!.run.id, repository);
+      await db.agent.update({ where: { id: other.id }, data: { ownerId: reader.id } });
+      const { runId, setId } = await failedCodingRun(id, { codingTask: "Owner moved." });
+      await db.codingRun.update({ where: { runId }, data: { rootCodingRunId: root!.run.id } });
+      const before = await db.run.count({ where: { agentId: id } });
+      const result = await resumeStage(db, codingDeps, { setId, viewer: person() });
+      expect(result).toEqual({ refused: "resume_continuation_refused" });
+      expect(JSON.stringify(result)).not.toContain(runId);
+      expect(JSON.stringify(result)).not.toContain(repository);
+      expect(await db.run.count({ where: { agentId: id } })).toBe(before);
+    });
+
+    it("a_coding_run_attributed_to_a_parked_issue_is_refused", async () => {
+      const { id } = await coder();
+      const item = await db.workItem.create({
+        data: { provider: "jira", key: `RS${s.toUpperCase()}-1`, scopeKey: `RS${s.toUpperCase()}` },
+      });
+      const { runId, setId } = await failedCodingRun(id, { codingTask: "Parked issue." });
+      await db.runAttribution.create({ data: { runId, workItemId: item.id, source: "issue_event" } });
+      await db.workItem.update({ where: { id: item.id }, data: { workState: "parked" } });
+      const before = await db.run.count({ where: { agentId: id } });
+      await expect(resumeStage(db, codingDeps, { setId, viewer: person() })).rejects.toThrow("work_parked");
+      expect(await db.run.count({ where: { agentId: id } })).toBe(before);
+      // Active again: the new run keeps the failed run's issue.
+      await db.workItem.update({ where: { id: item.id }, data: { workState: null } });
+      const next = await resumed(setId);
+      expect(await db.runAttribution.findUnique({ where: { runId: next.run.id } })).toMatchObject({
+        workItemId: item.id,
+      });
+    });
   });
 });

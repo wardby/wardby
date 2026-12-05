@@ -452,7 +452,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     name: "resume_stage",
     permission: "runs:trigger",
     description:
-      "Starts again the stage of a set (setId) whose latest run failed, was lost, ran out of budget, was cancelled or was refused (the set's runFailed flag in list_work): the same agent, with the failed run's task and exactly the document access it had, started by you. Needs read access to the set's documents and execute access on that agent; only people resume. A routed run counts against its decision's start limit (review_route_limit). Refused with resume_nothing_failed when nothing failed, and work_parked while the work is parked or stopped. Returns the new run's id.",
+      "Starts again the stage of a set (setId) whose latest run failed, was lost, ran out of budget, was cancelled or was refused (the set's runFailed flag in list_work): the same agent, with the failed run's task and exactly the document access it had, started by you. Needs read access to the set's documents and execute access on that agent; only people resume. A coding run continues its branch when it (or the run it continued) opened a pull request or pushed a branch, else starts fresh with the same request, repositories, base branch and plan; refused with resume_coding_unsupported when the run stopped before its coding run was created, and resume_continuation_refused when its branch cannot be continued. A routed run counts against its decision's start limit (review_route_limit). Refused with resume_nothing_failed when nothing failed, and work_parked while the work or the run's issue is parked or stopped. Returns the new run's id.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
