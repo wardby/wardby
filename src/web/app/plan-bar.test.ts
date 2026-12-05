@@ -45,6 +45,27 @@ describe("renderPlanBar", () => {
     ]);
   });
 
+  it("a set closed without approvals shows its outcome as its Work row does, not 0 of N approved", () => {
+    const host = document.createElement("nav");
+    const bar = (documents: ReturnType<typeof doc>[]) => {
+      renderPlanBar(host, {
+        kind: "options",
+        name: "directions",
+        number: 0,
+        approved: 0,
+        counted: documents.length,
+        documents,
+      });
+      return host.querySelector(".plan-count")?.textContent;
+    };
+    expect(bar([doc("a.md", "replaced"), doc("b.md", "replaced"), doc("c.md", "finished")])).toBe(
+      "directions · Closed · 3 of 3 done",
+    );
+    expect(bar([doc("brief.md", "finished")])).toBe("directions · Finished");
+    // Still open: the approval count, as before.
+    expect(bar([doc("a.md", "replaced"), doc("b.md", "in_review")])).toBe("directions · 0 of 2 documents approved");
+  });
+
   it("a report says Report N and counts finished documents, not approvals", () => {
     const host = document.createElement("nav");
     renderPlanBar(host, {

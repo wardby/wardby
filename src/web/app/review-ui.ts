@@ -777,7 +777,7 @@ export class ReviewPanel {
         const lead =
           r.state === "changes_requested"
             ? "Changes requested. A new version goes back to the reviewers."
-            : `${reviewersApprovedText(r.progress.approved, r.progress.total)}.`;
+            : `${reviewersApprovedText(r.progress.approved, r.progress.total, r.set?.stage)}.`;
         return card("wait", "Waiting", text(waiting.length ? `${lead} Waiting for ${waiting.join(", ")}.` : lead));
       }
     }

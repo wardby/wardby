@@ -175,7 +175,15 @@ export interface ReviewView {
    * set (plans/report.ts: never a gate, and its run's new version keeps a finished document finished). Null outside
    * a set.
    */
-  set: { id: string; gate: boolean; gateKind: string | null; gateTier: number | null; report: boolean } | null;
+  set: {
+    id: string;
+    gate: boolean;
+    gateKind: string | null;
+    gateTier: number | null;
+    report: boolean;
+    /** The set's stage label (#721), e.g. "Critique": the count names the document by it. */
+    stage: string | null;
+  } | null;
 }
 
 /** The flags a document carries: the direct inputs edited since it was published, and its set's failed latest run. */
@@ -345,7 +353,7 @@ export async function readReview(tx: Tx, documentId: string) {
       // For Finish (finish.ts and the view's can.finish), in the same snapshot.
       statusPage: true,
       label: true,
-      set: { select: { id: true, gate: true, gateKind: true, gateTier: true, ownerId: true } },
+      set: { select: { id: true, gate: true, gateKind: true, gateTier: true, ownerId: true, stage: true } },
     },
   });
   if (!doc) throw new Error("document_not_found");
@@ -1713,6 +1721,7 @@ export async function getReviewView(
             gateKind: doc.set.gateKind,
             gateTier: doc.set.gateTier,
             report: doc.planReport,
+            stage: doc.set.stage,
           },
     label: doc.label,
     labelOptions:

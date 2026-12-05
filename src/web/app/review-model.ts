@@ -71,7 +71,8 @@ const NO_PROGRESS = new Set<ReviewState>(["draft", "archived", "rejected", "fini
 export function bannerTail(r: ReviewPayload): string {
   const head = `v${r.currentVersion}`;
   if (NO_PROGRESS.has(r.state) || r.progress.total === 0) return head;
-  return `${head} · ${reviewersApprovedText(r.progress.approved, r.progress.total)}`;
+  // In a loop's set (it has a stage), the count names this document by its stage: other documents' reviews are near.
+  return `${head} · ${reviewersApprovedText(r.progress.approved, r.progress.total, r.set?.stage)}`;
 }
 
 export function bannerText(r: ReviewPayload): string {

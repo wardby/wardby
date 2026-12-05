@@ -577,7 +577,10 @@ top, and naming someone as reviewer adds no grant. Sharing an agent with everyon
 lets every signed-in user read and comment on the plans it produces.
 
 **Plan rail.** Each page of a set shows the plan as an outline (left of a
-document; at the top of a design's left panel): "Plan N · X of Y documents approved" over
+document; at the top of a design's left panel): "Plan N · X of Y documents approved"
+(once every document is closed without all being approved, the outcome as the
+Work row shows it instead: "Closed · 4 of 4 done", or "Finished" for a set
+finished without review) over
 the documents the viewer can read, grouped as `plan.md`, one group per option
 set (alternatives the planner names `<set>-<letter>-<slug>`, such as
 `layout-a-tree/` and `layout-b-cards/`; each set with its own **Pick** button,
@@ -1330,7 +1333,9 @@ router's `timezone`, then the writer's, then UTC) since it entered review.
 "overdue". It changes nothing else.
 
 Open pages update live (the `review` event). The top bar shows the state and
-approval count beside the title (it opens the Review tab), and a **Review** tab with reviewers, verdicts, history
+approval count beside the title (it opens the Review tab; in a set with a stage
+label it names the document by it: "0 of 3 reviewers approved this Critique"),
+and a **Review** tab with reviewers, verdicts, history
 and the actions you may take. The desktop Viewer's Documents tab shows the state
 as a chip. An agent session can wait for approval with `wait_for_review`: create
 the document, submit it, send reviewers a comment link if they have no account,
@@ -1835,7 +1840,7 @@ alternatives: a group enters review once per round, a person picks one with
 alternatives of its group (`document_choice_not_alternative` for anything
 else), and the choice is one action for the router. Every page of the set
 shows the same rail as a plan, titled by the set's name ("Coffee Shop Loyalty ·
-2 of 5 documents approved"), with each group and its **Pick** step and the other
+2 of 5 documents approved", or its outcome once it has one), with each group and its **Pick** step and the other
 documents under **Documents**. There is no `plan.md`, no plan links and nothing
 to build. Under **Approve**, the Review tab lists the set's documents that are
 not approved yet. A share-link guest sees only the document their link opens,

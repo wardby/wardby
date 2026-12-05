@@ -24,6 +24,34 @@ import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon } from "./icons.js";
 import { detailBadge } from "./detail-badge.js";
 import { documentsApprovedText, isReviewState, stateBadgeDetail } from "../../core/documents/review-state.js";
+import { optionGroup } from "../../core/documents/option-family.js";
+import { doneCountText, setState } from "../../core/work/state.js";
+
+/**
+ * A set's outcome once it has one, as its Work row reads it (core setState's summary and doneCountText): "Closed · 4
+ * of 4 done", "Done · chose b · 2 of 2 done", "Finished" (finished without review: no count). Null while open.
+ */
+export function outcomeText(
+  docs: readonly { id: string; title: string; kind: "document" | "design"; reviewState: string; option?: string }[],
+): string | null {
+  const state = setState(
+    docs.map((d) => ({
+      id: d.id,
+      title: d.title,
+      kind: d.kind,
+      state: isReviewState(d.reviewState) ? d.reviewState : "draft",
+      option: d.option ?? null,
+      version: 0,
+      updatedAt: new Date(0),
+      readable: true,
+      statusPage: false,
+    })),
+    optionGroup,
+  );
+  if (!state.done) return null;
+  if (state.summary === "Finished") return state.summary;
+  return `${state.summary} · ${doneCountText(state.progress.approved, state.progress.total)}`;
+}
 
 const stateLabel = docStateText;
 
@@ -282,10 +310,14 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
           h("ul", { class: "plan-chips" }, ...docs.map(row)),
         );
   const name = kind === "options" ? plan.name || "Set" : `${planNoun(plan.report)} #${plan.number}`;
+  // A set with an outcome that is not every document approved (closed as finished, replaced or declined) shows the
+  // outcome in the Work row's words ("Closed · 4 of 4 done", "Finished"), never "0 of 4 documents approved".
   // A report is read, not approved: its count is of finished documents.
-  const count = plan.report
-    ? `${live.filter((d) => d.reviewState === "finished").length} of ${plan.counted} finished`
-    : documentsApprovedText(plan.approved, plan.counted);
+  const count =
+    (plan.approved < plan.counted ? outcomeText(plan.documents.filter((d) => !d.removed)) : null) ??
+    (plan.report
+      ? `${live.filter((d) => d.reviewState === "finished").length} of ${plan.counted} finished`
+      : documentsApprovedText(plan.approved, plan.counted));
   host.append(h("div", { class: "plan-count" }, plan.partial ? name : `${name} · ${count}`));
   const pickSlots = new Map(sets.map((s) => [s.family, h("span", { class: "plan-pick-slot" })]));
   append(

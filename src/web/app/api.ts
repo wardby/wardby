@@ -162,7 +162,15 @@ export interface ReviewPayload {
     runFailed: { runId: string; agentId: string; status: string } | null;
   };
   /** The document's set: its gate and tier, and whether it is a report set (never a gate). Null outside a set. */
-  set?: { id: string; gate: boolean; gateKind: string | null; gateTier: number | null; report?: boolean } | null;
+  set?: {
+    id: string;
+    gate: boolean;
+    gateKind: string | null;
+    gateTier: number | null;
+    report?: boolean;
+    /** The set's stage label (#721): the reviewer count names the document by it. */
+    stage?: string | null;
+  } | null;
   currentVersion: number;
   progress: { approved: number; total: number };
   reviewers: ReviewerPayload[];
