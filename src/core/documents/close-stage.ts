@@ -31,7 +31,7 @@ import { agentNote } from "./gate-recommendations.js";
 import { labelFits, labelsInForce } from "./labels.js";
 import { runReviewHooks } from "./review-hooks.js";
 import { reviewerCounts, type ReviewState } from "./review-state.js";
-import { actionTime, inReviewTx, readReview, record, type Cipher } from "./review.js";
+import { actionTime, applyForceApprove, inReviewTx, readReview, record, storedNote, type Cipher } from "./review.js";
 import { claimSetApproval } from "./sets.js";
 import { routerOfSet } from "./set-flags.js";
 
@@ -48,7 +48,7 @@ export const STAGE_CLOSE_REFUSAL_TEXT: Record<StageCloseRefusal, string> = {
   person_document:
     "An open document of the set was written by a person, not an agent of the loop: a stage close never closes a person's work.",
   review_pending:
-    "A document of the set is under review (in review, or changes requested) and not every reviewer has given a verdict on its current version: a stage close never cuts a review short.",
+    "A document of the set is under review (in review, or changes requested) and not every reviewer has given a verdict on its current version: a stage close never cuts a review short. A person who owns that document, or is its final approver, can close the stage with force (close_stage force and a note): it is force-approved and the rest close.",
   by_invalid:
     "replaced needs by, a document in another set of the same loop that is not itself closed as replaced, declined or archived; declined takes no by.",
 };
@@ -116,12 +116,24 @@ export async function closeStage(
     byDocumentId?: string;
     label?: string;
     note?: string;
+    /**
+     * People only (close_stage force): each document that would refuse with review_pending is force-approved
+     * instead (review.ts applyForceApprove: its owner or final approver, read live), in the same transaction. Needs a
+     * note. Not allowed to agents (document_access_denied, as forceApprove).
+     */
+    force?: boolean;
     viewer: Viewer;
   },
-): Promise<{ closed: string[]; state: "replaced" | "rejected" }> {
+): Promise<{ closed: string[]; approved: string[]; state: "replaced" | "rejected" }> {
   const { viewer, setId } = input;
   const to = input.outcome === "replaced" ? "replaced" : "rejected";
   if (viewer.kind === "guest") throw new Error("document_review_forbidden");
+  const force = input.force === true;
+  // An agent never force-approves (review.ts denies it), so it never forces a close.
+  if (force && viewer.kind !== "principal") throw new Error("document_access_denied");
+  if (force && (input.note === undefined || input.note.trim() === "")) {
+    throw new Error("document_review_state_invalid");
+  }
   const routerAgentId = await routerOfSet(db, setId);
   if (viewer.kind === "agent") {
     // Only the router's own run, and only for a set of its loop: a missing set answers alike, so a refusal never
@@ -179,13 +191,22 @@ export async function closeStage(
   // Length-checked once up front (comment_too_long), before anything is read in the transaction.
   const docAgents = await db.document.findMany({ where: { setId }, select: { agentId: true }, distinct: ["agentId"] });
   for (const d of docAgents) await storedFor(d.agentId);
+  // A force approval's note, as forceApprove stores it (against the document agent's secret values).
+  const forceNotes = new Map<string | null, string | null>();
+  const forceNoteFor = async (agentId: string | null) => {
+    if (!forceNotes.has(agentId)) forceNotes.set(agentId, await storedNote(db, cipher, agentId, input.note));
+    return forceNotes.get(agentId) ?? null;
+  };
+  if (force) for (const d of docAgents) await forceNoteFor(d.agentId);
 
   const eventIds: string[] = [];
   const closed: string[] = [];
+  const approved: string[] = [];
   await inReviewTx(
     db,
     async (tx) => {
       closed.length = 0;
+      approved.length = 0;
       if (input.byDocumentId !== undefined) {
         const by = await tx.document.findUnique({
           where: { id: input.byDocumentId },
@@ -218,6 +239,7 @@ export async function closeStage(
       });
       // Every check before any write: a refusal leaves the whole set as it was.
       const reads = [];
+      const forced: { id: string; agentId: string | null }[] = [];
       for (const { id } of open) {
         const read = await readReview(tx, id);
         const { doc, rule } = read;
@@ -234,9 +256,21 @@ export async function closeStage(
           ((doc.reviewState === "in_review" && rule.reviewers.length === 0) ||
             !rule.reviewers.every((r) => reviewerCounts(r, rule)))
         ) {
-          refuse("review_pending");
+          if (!force) refuse("review_pending");
+          forced.push({ id: doc.id, agentId: doc.agentId });
+          continue;
         }
         reads.push(read);
+      }
+      // Forced first: a viewer who may not force any one of them refuses the whole call (document_review_forbidden).
+      for (const f of forced) {
+        const out = await applyForceApprove(tx, {
+          documentId: f.id,
+          viewer: viewer as Viewer & { kind: "principal" },
+          note: await forceNoteFor(f.agentId),
+        });
+        eventIds.push(out.eventId);
+        approved.push(f.id);
       }
       for (const { doc, rule, lastEventAt } of reads) {
         const { note, label } = await storedFor(doc.agentId);
@@ -265,16 +299,17 @@ export async function closeStage(
     },
     eventIds,
   );
-  if (closed.length === 0) return { closed: [], state: to };
-  for (const id of input.byDocumentId ? [...closed, input.byDocumentId] : closed) {
+  const changed = [...closed, ...approved];
+  if (changed.length === 0) return { closed: [], approved: [], state: to };
+  for (const id of input.byDocumentId && closed.length ? [...changed, input.byDocumentId] : changed) {
     await notifyDocumentChange(db, id, "review");
   }
-  // The hooks take one document per action (the first closed, with every event); the others' issue blocks are
+  // The hooks take one document per action (the first changed, with every event); the others' issue blocks are
   // asked for here.
-  for (const id of closed.slice(1)) await requestBlockWritesForDocument(db, id);
+  for (const id of changed.slice(1)) await requestBlockWritesForDocument(db, id);
   const own = viewer.kind === "agent";
   await runReviewHooks(db, {
-    documentId: closed[0],
+    documentId: changed[0],
     eventIds,
     actorId: viewer.kind === "principal" ? viewer.principalId : null,
     stageClosed: true,
@@ -283,5 +318,5 @@ export async function closeStage(
   });
   // The routing hook keeps a native set's approval current on every action; a deferred one skips it, so here.
   if (own) await claimSetApproval(db, { kind: "documents", setId }, null).catch(() => undefined);
-  return { closed, state: to };
+  return { closed, approved, state: to };
 }

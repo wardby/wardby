@@ -263,6 +263,124 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
     ]);
   });
 
+  describe("force (people only)", () => {
+    /** A set with a document in review (r1 approved, r2 has not spoken) and two drafts; the critique elsewhere. */
+    const pending = async () => {
+      const setId = await routedSet();
+      const waiting = await doc(setId, "Waiting");
+      await submit(waiting, [r1, r2]);
+      await verdict(waiting, r1, "approve");
+      const drafts = [await doc(setId, "Draft A"), await doc(setId, "Draft B")];
+      const critique = await doc(await routedSet(), "Critique");
+      return { setId, waiting, drafts, critique };
+    };
+
+    it("force-approves the document in review, the missing reviewers overridden, while the drafts are replaced", async () => {
+      const p = await pending();
+      actions = [];
+      setReviewActionHook(async (_db, action) => void actions.push(action));
+      const out = await closeStage(db, cipher, {
+        setId: p.setId,
+        outcome: "replaced",
+        byDocumentId: p.critique,
+        note: "Lee is away; moving on",
+        force: true,
+        viewer: asOwner,
+      });
+      expect(out.approved).toEqual([p.waiting]);
+      expect(out.closed.sort()).toEqual([...p.drafts].sort());
+      expect(await row(p.waiting)).toMatchObject({ reviewState: "approved", replacedById: null });
+      for (const id of p.drafts)
+        expect(await row(id)).toMatchObject({ reviewState: "replaced", replacedById: p.critique });
+      const event = await db.documentReviewEvent.findFirstOrThrow({
+        where: { documentId: p.waiting, kind: "force_approved" },
+      });
+      const missing = await db.documentReviewer.findFirstOrThrow({ where: { documentId: p.waiting, principalId: r2 } });
+      expect(event).toMatchObject({ actorPrincipalId: owner, note: "Lee is away; moving on", toState: "approved" });
+      expect(event.overridden).toEqual([missing.id]);
+      // One action, every event.
+      expect(actions).toHaveLength(1);
+      expect(actions[0].eventIds).toHaveLength(3);
+    });
+
+    it("needs a note", async () => {
+      const p = await pending();
+      for (const note of [undefined, "  "]) {
+        await failsWith(
+          closeStage(db, cipher, {
+            setId: p.setId,
+            outcome: "declined",
+            force: true,
+            viewer: asOwner,
+            ...(note ? { note } : {}),
+          }),
+          "document_review_state_invalid",
+        );
+      }
+      expect(await stateOf(p.waiting)).toBe("in_review");
+      expect(await stateOf(p.drafts[0])).toBe("draft");
+    });
+
+    it("a writer who is neither owner nor final approver is refused, and nothing changes", async () => {
+      const p = await pending();
+      for (const id of [p.waiting, ...p.drafts]) {
+        await db.resourceGrant.create({
+          data: {
+            resourceType: "document",
+            resourceId: id,
+            granteeKind: "principal",
+            granteePrincipalId: partial,
+            granteeKey: `principal:${partial}`,
+            level: "write",
+          },
+        });
+      }
+      await failsWith(
+        closeStage(db, cipher, {
+          setId: p.setId,
+          outcome: "declined",
+          note: "moving on",
+          force: true,
+          viewer: { kind: "principal", principalId: partial },
+        }),
+        "document_review_forbidden",
+      );
+      expect(await stateOf(p.waiting)).toBe("in_review");
+      for (const id of p.drafts) expect(await stateOf(id)).toBe("draft");
+      expect(await eventsOf([p.waiting, ...p.drafts], "force_approved")).toBe(0);
+    });
+
+    it("an agent cannot force: the core refuses it and doc_close_stage has no force argument", async () => {
+      const p = await pending();
+      await failsWith(
+        closeStage(db, cipher, { setId: p.setId, outcome: "declined", note: "n", force: true, viewer: asRouter }),
+        "document_access_denied",
+      );
+      const out = JSON.parse(
+        await handleDocumentTool(
+          "doc_close_stage",
+          JSON.stringify({ set: p.setId, outcome: "declined", note: "n", force: true }),
+          { db, cipher, agentId: router, runId: routerRun },
+        ),
+      );
+      expect(out).toMatchObject({ error: "invalid_arguments" });
+      expect(await stateOf(p.waiting)).toBe("in_review");
+    });
+
+    it("leaves an already-approved set as it is", async () => {
+      const setId = await routedSet();
+      const done = await doc(setId);
+      await submit(done);
+      await verdict(done, r1, "approve");
+      const before = await db.documentReviewEvent.count({ where: { documentId: done } });
+      expect(
+        await closeStage(db, cipher, { setId, outcome: "declined", note: "n", force: true, viewer: asOwner }),
+      ).toEqual({ closed: [], approved: [], state: "rejected" });
+      expect(await stateOf(done)).toBe("approved");
+      expect(await db.documentReviewEvent.count({ where: { documentId: done } })).toBe(before);
+    });
+  });
+
   it("not_router_set: another router's run, the router's child run or a missing set is refused alike", async () => {
     const d = await directions();
     for (const viewer of [asOtherRouter, asChild]) {
@@ -385,7 +503,7 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
     const before = await db.documentReviewEvent.count({ where: { document: { setId: d.setId } } });
     actions = [];
     setReviewActionHook(async (_db, action) => void actions.push(action));
-    expect(await closeStage(db, cipher, input)).toEqual({ closed: [], state: "replaced" });
+    expect(await closeStage(db, cipher, input)).toEqual({ closed: [], approved: [], state: "replaced" });
     expect(await db.documentReviewEvent.count({ where: { document: { setId: d.setId } } })).toBe(before);
     expect(actions).toHaveLength(0);
   });

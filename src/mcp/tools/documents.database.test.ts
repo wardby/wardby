@@ -2558,6 +2558,10 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
         expect(done.isError).toBe(false);
         expect(done.json.closed.sort()).toEqual([a, b].sort());
         expect(done.json.reviewState).toBe("rejected");
+        // force needs a note saying why.
+        const noNote = await callOwner("close_stage", { setId: set.id, outcome: "declined", force: true });
+        expect(noNote.isError).toBe(true);
+        expect(noNote.text).toContain("invalid_arguments: note");
         const again = await callOwner("close_stage", { setId: set.id, outcome: "declined" });
         expect(again.json.closed).toEqual([]);
       } finally {

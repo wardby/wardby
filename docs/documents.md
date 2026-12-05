@@ -72,7 +72,7 @@ directory.
 | `set_document_label`                                         | `documents:write` | Set, or with `label: null` clear, a document's loop label (needs `write`); see Loop labels                                                                                                    |
 | `finish_document`                                            | `documents:write` | Mark a draft you own as Finished without review (`note`); see Finishing and replacing                                                                                                         |
 | `replace_document`                                           | `documents:write` | Mark older documents replaced by a newer one (`documentIds`, `byDocumentId`)                                                                                                                  |
-| `close_stage`                                                | `documents:write` | Close every open document of a set the loop moved past (`setId`, `outcome` `replaced` with `byDocumentId`, or `declined`; `label`, `note`); see Closing a stage                               |
+| `close_stage`                                                | `documents:write` | Close every open document of a set the loop moved past (`setId`, `outcome` `replaced` with `byDocumentId`, or `declined`; `label`, `note`, `force`); see Closing a stage                      |
 | `clear_input_change`                                         | `documents:write` | Clear a document's Input changed flag without a new version (needs `write`)                                                                                                                   |
 | `set_gate`, `set_gate_tier`                                  | `documents:write` | The set's owner marks a set a gate, or sets its tier 1 to 5 (`null` clears); see Gates and status pages                                                                                       |
 | `set_status_page`                                            | `documents:write` | The owner marks a draft a status page, or takes the mark off                                                                                                                                  |
@@ -1159,7 +1159,7 @@ every open document of the set (draft, changes requested, in review) at once:
 The set's router closes it in its **own** run with `doc_close_stage` (`set` by
 id, or by name among its own sets only; `outcome`, `by`, `label`, `note`), at
 `documentTools` access `write`; a person with write on every open document uses
-`close_stage` (`setId`, `outcome`, `byDocumentId`, `label`, `note`). Documents
+`close_stage` (`setId`, `outcome`, `byDocumentId`, `label`, `note`, `force`). Documents
 already closed or archived keep their state. A document under review (in
 review, or changes requested) closes only when every reviewer has a verdict on
 its current version. A declined close marks its `rejected` events
@@ -1169,6 +1169,16 @@ loop label the router declares that fits the outcome (`label_unknown`,
 `label_mismatch`), set on every document closed; `note` is stored with each
 event, redacted against each document agent's and the router's secret values.
 A set with nothing open changes nothing (`closed: []`).
+
+When a reviewer is unavailable, a person can pass `force: true` with a `note`
+(else `invalid_arguments`, field `note`): each document that would refuse with
+`review_pending` is force-approved in the same transaction, as
+`force_approve_document` does (owner or final approver only, read live; the
+reviewers without an approval on the current version stored as overridden; the
+note stored redacted), and the set's other open documents close as asked. If
+the caller may not force any one of them, the call is `document_review_forbidden`
+and nothing changes. The result lists `approved` beside `closed`. Agents never
+force: `doc_close_stage` has no `force`.
 
 Refusals change nothing: `stage_close_refused` (409) with a reason
 (`not_router_set`, `plan`, `status_page`, `person_document`, `review_pending`,

@@ -733,6 +733,38 @@ export async function reviewDocument(
   return getReviewView(db, input.documentId, input.viewer, cipher);
 }
 
+/**
+ * The force approval itself, inside the caller's review transaction (forceApprove, and a forced stage close,
+ * close-stage.ts): rights follow live access, the current owner and the current final approver, read here; only an
+ * in-review or changes-requested document; the reviewers without a counting approval are stored as overridden. `note`
+ * is already stored-form (storedNote). Returns the event id and the overridden reviewer ids.
+ */
+export async function applyForceApprove(
+  tx: Tx,
+  input: { documentId: string; viewer: Viewer & { kind: "principal" }; note: string | null },
+): Promise<{ eventId: string; overridden: string[] }> {
+  const { viewer } = input;
+  const accessNow = await documentAccess(tx, input.documentId, viewer);
+  if (accessNow === "none") throw new Error("document_not_found");
+  const { doc, rule, lastEventAt } = await readReview(tx, input.documentId);
+  const approverNow = doc.finalApproverId === viewer.principalId && atLeast("document", accessNow, "comment");
+  if (accessNow !== "owner" && !approverNow) throw new Error("document_review_forbidden");
+  if (!FORCEABLE.has(doc.reviewState)) invalid();
+  const overridden = overriddenReviewerIds(rule);
+  const eventId = await record(tx, {
+    documentId: doc.id,
+    viewer,
+    kind: "force_approved",
+    from: doc.reviewState,
+    to: "approved",
+    versionNumber: rule.currentVersion,
+    at: await actionTime(tx, lastEventAt),
+    note: input.note,
+    overridden,
+  });
+  return { eventId, overridden };
+}
+
 export async function forceApprove(
   db: PrismaClient,
   cipher: Cipher,
@@ -758,27 +790,9 @@ export async function forceApprove(
   const overridden = await inReviewTx(
     db,
     async (tx) => {
-      // Force rights follow live access, the current owner and the current final approver, read in the transaction.
-      const accessNow = await documentAccess(tx, input.documentId, viewer);
-      if (accessNow === "none") throw new Error("document_not_found");
-      const { doc, rule, lastEventAt } = await readReview(tx, input.documentId);
-      const approverNow = doc.finalApproverId === principalId && atLeast("document", accessNow, "comment");
-      if (accessNow !== "owner" && !approverNow) throw new Error("document_review_forbidden");
-      if (!FORCEABLE.has(doc.reviewState)) invalid();
-      const ids = overriddenReviewerIds(rule);
-      const eventId = await record(tx, {
-        documentId: doc.id,
-        viewer: input.viewer,
-        kind: "force_approved",
-        from: doc.reviewState,
-        to: "approved",
-        versionNumber: rule.currentVersion,
-        at: await actionTime(tx, lastEventAt),
-        note,
-        overridden: ids,
-      });
-      eventIds.push(eventId);
-      return ids;
+      const forced = await applyForceApprove(tx, { documentId: input.documentId, viewer, note });
+      eventIds.push(forced.eventId);
+      return forced.overridden;
     },
     eventIds,
   );

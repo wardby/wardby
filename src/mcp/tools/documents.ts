@@ -690,6 +690,7 @@ const closeStageArgs = z.object({
   byDocumentId: id.optional(),
   label: z.string().min(1).max(60).nullable().optional(),
   note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional(),
+  force: z.boolean().optional(),
 });
 const chooseArgs = z.object({
   documentId: id,
@@ -1722,7 +1723,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "close_stage",
     permission: "documents:write",
-    description: `${STAGE_CLOSE_DESCRIPTION} You need write access to every open document of the set (setId, as list_documents shows it); byDocumentId is the replacing document for replaced. Returns closed (the ids closed) and reviewState.`,
+    description: `${STAGE_CLOSE_DESCRIPTION} You need write access to every open document of the set (setId, as list_documents shows it); byDocumentId is the replacing document for replaced. force (people only, needs a note): when a reviewer is unavailable, each document that would refuse with review_pending is force-approved instead, as force_approve_document does (you must own it or be its final approver, else document_review_forbidden and nothing changes); the missing reviewers are recorded as overridden, and the rest of the set closes as asked. Returns closed (the ids closed), approved (the ids force-approved) and reviewState.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -1731,11 +1732,16 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         byDocumentId: { type: "string" },
         label: { type: ["string", "null"], maxLength: 60 },
         note: { type: "string", maxLength: MAX_REVIEW_NOTE_CHARS },
+        force: { type: "boolean" },
       },
       required: ["setId", "outcome"],
     },
     handler: async (args: unknown, ctx) => {
       const input = closeStageArgs.parse(args);
+      // A forced close force-approves documents under review: as force_approve_document, it needs a note.
+      if (input.force && (input.note === undefined || input.note.trim() === "")) {
+        throw new McpError(400, "invalid_arguments: note (force needs a note saying why)");
+      }
       const out = await mapped(() =>
         closeStage(ctx.db, ctx.providers.secrets, {
           setId: input.setId,
@@ -1743,10 +1749,11 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           ...(input.byDocumentId !== undefined ? { byDocumentId: input.byDocumentId } : {}),
           ...(input.label != null ? { label: input.label } : {}),
           ...(input.note !== undefined ? { note: input.note } : {}),
+          ...(input.force ? { force: true } : {}),
           viewer: viewerOf(ctx),
         }),
       );
-      return textResult({ setId: input.setId, closed: out.closed, reviewState: out.state });
+      return textResult({ setId: input.setId, closed: out.closed, approved: out.approved, reviewState: out.state });
     },
   });
 

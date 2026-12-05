@@ -18,6 +18,8 @@ tags:
     router,
     stuck set,
     changes requested,
+    force,
+    reviewer unavailable,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -40,7 +42,7 @@ Open means **draft**, **changes requested** and **in review**. Documents already
 | Tool                            | Who                                                                                                                                                                                             | Arguments                                                                    |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `doc_close_stage` (native tool) | The set's router, in its **own** run (not an agent it started), with `documentTools` access `write`. Only sets of its own loop: the router that routes the set's review actions is this router. | `set` (id, or name as `doc_list` shows it), `outcome`, `by`, `label`, `note` |
-| `close_stage` (MCP)             | A person with write access to every open document of the set (scope `documents:write`).                                                                                                         | `setId`, `outcome`, `byDocumentId`, `label`, `note`                          |
+| `close_stage` (MCP)             | A person with write access to every open document of the set (scope `documents:write`).                                                                                                         | `setId`, `outcome`, `byDocumentId`, `label`, `note`, `force`                 |
 
 - `by` / `byDocumentId`: required for `replaced`, not allowed for `declined`. A document in **another** set whose router is the same router, not itself replaced, declined or archived, and not a status page.
 - `set` by name is looked up only among the router's own sets, so a set of another loop with the same name is never reached. When several of the router's sets share the name, the call asks for the set's id (`invalid_arguments`, field `set`).
@@ -51,7 +53,28 @@ The result lists `closed` (the ids closed) and the `reviewState` they now have (
 
 ## A document under review
 
-A stage close never cuts a review short. A document under review (**in review**, or **changes requested**) closes only when every one of its reviewers has given a verdict on its **current** version; a verdict on an older version does not count. Changes requested by one reviewer while another has not spoken yet is still a review in progress. Otherwise the whole call is refused with `review_pending` and nothing changes: wait for the reviewers, or ask them to decide. Drafts have no review going on, so they always close.
+A stage close never cuts a review short. A document under review (**in review**, or **changes requested**) closes only when every one of its reviewers has given a verdict on its **current** version; a verdict on an older version does not count. Changes requested by one reviewer while another has not spoken yet is still a review in progress. Otherwise the whole call is refused with `review_pending` and nothing changes: wait for the reviewers, ask them to decide, or [close with force](#close-when-a-reviewer-is-unavailable) when one is unavailable. Drafts have no review going on, so they always close.
+
+## Close when a reviewer is unavailable
+
+Sometimes a reviewer is away and the loop must move on anyway. A person can close the stage with `close_stage` and `force: true`, plus a `note` saying why (without one the call is `invalid_arguments`, field `note`):
+
+- Each document that would otherwise refuse with `review_pending` is **force-approved** in the same call, exactly as `force_approve_document` does: a `force_approved` event with your note, the reviewers who had not approved the current version recorded as overridden, and the document **Closed · Accepted**. It is approved, not replaced or declined.
+- The set's other open documents close as replaced or declined, as asked.
+- You must own each of those documents or be its final approver. If you can't force any one of them, the whole call is refused with `document_review_forbidden` and nothing changes.
+- Only people can force: `doc_close_stage` has no `force`, and an agent never force-approves.
+- The result lists `approved` (the ids force-approved) beside `closed`. Review hooks run once for the whole call.
+
+```json
+{
+  "setId": "<set id>",
+  "outcome": "declined",
+  "force": true,
+  "note": "Reviewer away until next month; the loop moved on."
+}
+```
+
+Reopen for review takes a force-approved document back, as any approved one.
 
 ## Declined is not a judgement
 
