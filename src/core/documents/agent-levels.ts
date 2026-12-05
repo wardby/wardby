@@ -178,6 +178,8 @@ export async function agentRecord(
     const decisions = evs.filter(
       (e) =>
         person(e) &&
+        // A stage close (declinedBy "stage") closes work the loop moved past: no judgement of the document.
+        !(e.kind === "rejected" && e.declinedBy === "stage") &&
         ((["approved", "changes_requested", "rejected"].includes(e.kind) && e.versionNumber === v) ||
           reopenedFromApproved.includes(e)),
     );

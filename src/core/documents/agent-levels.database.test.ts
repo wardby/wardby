@@ -9,6 +9,7 @@ import { createPrismaClient } from "../db.js";
 import { agentLevel, agentRecord, levelMemoryKey, refreshLevelMemory } from "./agent-levels.js";
 import { levelsFixture, testCipher as cipher, DEFAULT_RULES, type LevelsFixture } from "./agent-levels.test-support.js";
 import { recommendGate } from "./gate-recommendations.js";
+import { closeStage } from "./close-stage.js";
 import { chooseOption, forceApprove, rejectDocument, reopenDocument, reviewDocument } from "./review.js";
 import { PostgresAgentMemory } from "../../providers/memory/postgres.js";
 
@@ -85,6 +86,28 @@ describe.skipIf(!process.env.DATABASE_URL)("agent levels (database)", { timeout:
     expect(after.calls - before.calls).toBe(2);
     expect(after.agreements - before.agreements).toBe(0);
     expect(after.seriousMisses - before.seriousMisses).toBe(2);
+  });
+
+  it("a person's declined stage close is no decline: an accept call on it is no serious miss", async () => {
+    const before = await record(fx.judge, "build");
+    const set = await fx.gateSet({ kind: "build" });
+    const id = await fx.gateDoc(set, { reviewers: [fx.owner] });
+    await recommendGate(db, cipher, { documentId: id, viewer: fx.asJudge, verdict: "accept" });
+    // Every reviewer has spoken on the current version, so the stage may close.
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: fx.asOwner,
+      verdict: "request_changes",
+      versionNumber: 1,
+    });
+    await closeStage(db, cipher, { setId: set, outcome: "declined", viewer: fx.asOwner });
+    const event = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: id, kind: "rejected" } });
+    expect(event).toMatchObject({ declinedBy: "stage", actorPrincipalId: fx.owner });
+    const after = await record(fx.judge, "build");
+    // The person's request for changes is the decision that counts; the close is not.
+    expect(after.calls - before.calls).toBe(1);
+    expect(after.agreements - before.agreements).toBe(0);
+    expect(after.seriousMisses - before.seriousMisses).toBe(0);
   });
 
   it("force_approval_excluded", async () => {

@@ -35,7 +35,7 @@ By default a person decides every [gate](gates-and-status-pages.md). Agent level
 
 ## How a level is earned
 
-A level measures judgment. For one agent, in one router's loop, per **gate kind**, Wardby counts the agent's **calls** (`doc_recommend_gate`: `accept`, `decline` or `changes`, recorded on a Waiting document while a person still decides) on versions a person has since decided, and how many **agree** with the decision. An accept on a document a person declined or reopened is a **serious miss**, and so is a person's reopen of a document the agent closed itself.
+A level measures judgment. For one agent, in one router's loop, per **gate kind**, Wardby counts the agent's **calls** (`doc_recommend_gate`: `accept`, `decline` or `changes`, recorded on a Waiting document while a person still decides) on versions a person has since decided, and how many **agree** with the decision. An accept on a document a person declined or reopened is a **serious miss**, and so is a person's reopen of a document the agent closed itself. A decline by a [stage close](close-stage.md) says the loop moved on, not that the work was poor: it is never counted as a person's decision.
 
 Calls on documents the agent wrote in (`gate_self_call`), versions force approved or closed by an agent, plan documents, decisions by the agent's own owner when another reviewer was named, and calls made after a person's first decision are left out.
 

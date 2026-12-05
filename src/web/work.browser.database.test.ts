@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { submitForReview } from "../core/documents/review.js";
+import { reviewDocument, submitForReview } from "../core/documents/review.js";
 import { closeStage } from "../core/documents/close-stage.js";
 import { publishPlanFromRun } from "../core/plans/publish.js";
 import { WORK_FAVICON } from "./favicon.js";
@@ -1292,7 +1292,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       viewer: { kind: "principal", principalId: me.principalId },
       reviewers: [me.principalId],
     });
-    await server.db.document.update({ where: { id: one }, data: { reviewState: "changes_requested" } });
+    // Every reviewer has spoken (changes requested): the stage may close.
+    await reviewDocument(server.db, TEST_CIPHER, {
+      documentId: one,
+      viewer: { kind: "principal", principalId: me.principalId },
+      verdict: "request_changes",
+      versionNumber: 1,
+    });
     const critique = await doc(me.principalId, "Critique", {
       agentId: writer.id,
       setId: await routed("Critique next"),

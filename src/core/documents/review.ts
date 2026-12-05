@@ -389,7 +389,8 @@ export async function record(
     at: Date;
     note?: string | null;
     overridden?: string[];
-    declinedBy?: "person" | "choice";
+    /** "stage": a stage close (close-stage.ts), never a judgement of the document. */
+    declinedBy?: "person" | "choice" | "stage";
     /** agent_accepted only (accept-gate.ts). */
     evidence?: GateEvidence;
     extra?: Prisma.DocumentUpdateInput;
@@ -1306,7 +1307,10 @@ async function routingView(
   };
 }
 
-/** The stored marker of a `rejected` event; null for any other event (or one recorded before the marker). */
+/**
+ * The stored marker of a `rejected` event; null for any other event (or one recorded before the marker), and for a
+ * stage close ("stage"), which reads as a plain decline: "Closed · Declined", by whoever closed the stage.
+ */
 function eventDeclinedBy(e: { kind: string; declinedBy: string | null } | null): "person" | "choice" | null {
   return e?.kind === "rejected" && (e.declinedBy === "person" || e.declinedBy === "choice") ? e.declinedBy : null;
 }

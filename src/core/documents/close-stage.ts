@@ -9,8 +9,10 @@
  * every open document of the set (close_stage). Refused with stage_close_refused and a fixed reason (`cause`, see
  * STAGE_CLOSE_REFUSAL_TEXT); parked or stopped work is work_parked (assertWorkWritable); a label goes through the loop
  * label rules (label_unknown, label_mismatch). A refusal changes nothing: all of it is one Serializable transaction.
- * A document in review closes only when every reviewer has a verdict on its current version: a close never cuts a
- * review short. A set with nothing open changes nothing and returns closed [].
+ * A document under review (in review, or changes requested) closes only when every reviewer has a verdict on its
+ * current version: a close never cuts a review short. Drafts are not under review. A declined close records its
+ * `rejected` events with declinedBy "stage": it closes work the loop moved past, never a judgement of its quality, so
+ * agent levels (agent-levels.ts) never count it as a person's decline. A set with nothing open changes nothing and returns closed [].
  *
  * After the commit: live pages and the issue blocks are told, and the review hooks run once with every event. The
  * router's own close does not route back to it (deferRouting); a person's routes once, as "stage closed".
@@ -46,7 +48,7 @@ export const STAGE_CLOSE_REFUSAL_TEXT: Record<StageCloseRefusal, string> = {
   person_document:
     "An open document of the set was written by a person, not an agent of the loop: a stage close never closes a person's work.",
   review_pending:
-    "A document of the set is in review and not every reviewer has given a verdict on its current version: a stage close never cuts a review short.",
+    "A document of the set is under review (in review, or changes requested) and not every reviewer has given a verdict on its current version: a stage close never cuts a review short.",
   by_invalid:
     "replaced needs by, a document in another set of the same loop that is not itself closed as replaced, declined or archived; declined takes no by.",
 };
@@ -58,7 +60,7 @@ export const STAGE_CLOSE_REFUSALS = Object.keys(STAGE_CLOSE_REFUSAL_TEXT) as Sta
  * What a stage close does, for doc_close_stage and close_stage alike: the same words on both paths (each tool adds
  * only who may call it and its argument names).
  */
-export const STAGE_CLOSE_DESCRIPTION = `Closes a stage the loop has moved past: every open document of the set (draft, changes requested, in review) is closed at once. outcome replaced: each becomes replaced by a document of another set of the same loop (the later stage that carries the work on). outcome declined: each becomes declined (a pivot: nothing builds on the stage). Documents already closed (approved, finished, declined, replaced) or archived are left as they are. A document in review closes only when every reviewer has given a verdict on its current version. label (optional) is a closed loop label the router declares, set on every document closed (label_unknown, label_mismatch). note (optional) is stored redacted with each event. Refused with stage_close_refused and a reason: ${STAGE_CLOSE_REFUSALS.join(", ")}; on parked or stopped work with work_parked; then nothing changes. A set with nothing open changes nothing (closed is empty). Reopen for review takes a closed document back.`;
+export const STAGE_CLOSE_DESCRIPTION = `Closes a stage the loop has moved past: every open document of the set (draft, changes requested, in review) is closed at once. outcome replaced: each becomes replaced by a document of another set of the same loop (the later stage that carries the work on). outcome declined: each becomes declined (a pivot: nothing builds on the stage). Documents already closed (approved, finished, declined, replaced) or archived are left as they are. A document under review (in review, or changes requested) closes only when every reviewer has given a verdict on its current version. label (optional) is a closed loop label the router declares, set on every document closed (label_unknown, label_mismatch). note (optional) is stored redacted with each event. Refused with stage_close_refused and a reason: ${STAGE_CLOSE_REFUSALS.join(", ")}; on parked or stopped work with work_parked; then nothing changes. A set with nothing open changes nothing (closed is empty). Reopen for review takes a closed document back.`;
 
 /** The refusal reason of a stage_close_refused error, or null for any other error. */
 export function stageCloseRefusalOf(err: unknown): StageCloseRefusal | null {
@@ -225,9 +227,12 @@ export async function closeStage(
         if (viewer.kind === "principal" && !atLeast("document", await documentAccess(tx, id, viewer), "write")) {
           throw new Error("document_access_denied");
         }
+        // Under review: every reviewer must have spoken on the current version (in review with nobody asked waits too).
+        const underReview = doc.reviewState === "in_review" || doc.reviewState === "changes_requested";
         if (
-          doc.reviewState === "in_review" &&
-          (rule.reviewers.length === 0 || !rule.reviewers.every((r) => reviewerCounts(r, rule)))
+          underReview &&
+          ((doc.reviewState === "in_review" && rule.reviewers.length === 0) ||
+            !rule.reviewers.every((r) => reviewerCounts(r, rule)))
         ) {
           refuse("review_pending");
         }
@@ -245,6 +250,8 @@ export async function closeStage(
             versionNumber: rule.currentVersion,
             at: await actionTime(tx, lastEventAt),
             note,
+            // Not a quality judgement: agent levels skip it (and the badge reads Closed · Declined).
+            ...(to === "rejected" ? { declinedBy: "stage" as const } : {}),
             // As a reject: a declined document leaves its set's count; reopen puts it back.
             extra: input.byDocumentId
               ? { replacedBy: { connect: { id: input.byDocumentId } } }

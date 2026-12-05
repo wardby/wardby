@@ -216,17 +216,51 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
     );
   });
 
-  it("in review with every reviewer's verdict on the current version closes", async () => {
+  it("changes requested closes only once every reviewer has a verdict on the current version", async () => {
+    // Missing: r1 requested changes, r2 has not spoken.
     const setId = await routedSet();
-    const waiting = await doc(setId);
-    await submit(waiting, [r1, r2]);
-    await verdict(waiting, r1, "approve");
-    await verdict(waiting, r2, "approve");
-    // The rule would have made it approved; stored in review with every verdict given, as a close sees it then.
-    await db.document.update({ where: { id: waiting }, data: { reviewState: "in_review" } });
+    const doc1 = await doc(setId);
+    await submit(doc1, [r1, r2]);
+    await verdict(doc1, r1, "request_changes");
+    expect(await stateOf(doc1)).toBe("changes_requested");
+    await refusedWith(closeStage(db, cipher, { setId, outcome: "declined", viewer: asRouter }), "review_pending");
+    // Every reviewer has spoken on v1: it closes.
+    await verdict(doc1, r2, "approve");
+    expect(await stateOf(doc1)).toBe("changes_requested");
     const out = await closeStage(db, cipher, { setId, outcome: "declined", viewer: asRouter });
-    expect(out.closed).toEqual([waiting]);
-    expect(await stateOf(waiting)).toBe("rejected");
+    expect(out.closed).toEqual([doc1]);
+    expect(await stateOf(doc1)).toBe("rejected");
+    const event = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: doc1, kind: "rejected" } });
+    expect(event.declinedBy).toBe("stage");
+    expect((await getReviewView(db, doc1, asOwner)).declinedBy).toBeNull();
+    // Stale: r1 approved v1, r2 requested changes on v2; r1's verdict is on an older version.
+    const other = await routedSet();
+    const doc2 = await doc(other);
+    await submit(doc2, [r1, r2]);
+    await verdict(doc2, r1, "approve");
+    await publishVersion(db, cipher, {
+      documentId: doc2,
+      markdown: "# v2",
+      via: "agent",
+      runId: childRun,
+      expectedNumber: 1,
+    });
+    await verdict(doc2, r2, "request_changes", 2);
+    expect(await stateOf(doc2)).toBe("changes_requested");
+    await refusedWith(
+      closeStage(db, cipher, {
+        setId: other,
+        outcome: "replaced",
+        byDocumentId: await doc(await routedSet()),
+        viewer: asRouter,
+      }),
+      "review_pending",
+    );
+    expect(await stateOf(doc2)).toBe("changes_requested");
+    await verdict(doc2, r1, "approve", 2);
+    expect((await closeStage(db, cipher, { setId: other, outcome: "declined", viewer: asRouter })).closed).toEqual([
+      doc2,
+    ]);
   });
 
   it("not_router_set: another router's run, the router's child run or a missing set is refused alike", async () => {
