@@ -117,6 +117,8 @@ describe.skipIf(!process.env.DATABASE_URL)("live co-editing server (database)", 
     };
     return {
       ydoc,
+      /** Applies an update to this page's copy without sending it (as if the server had refused it). */
+      applyUnsent: (update: Uint8Array) => Y.applyUpdate(ydoc, update, provider),
       synced: () => synced,
       failed: () => failed,
       reason: () => reason,
@@ -234,7 +236,7 @@ describe.skipIf(!process.env.DATABASE_URL)("live co-editing server (database)", 
     c.close();
   });
 
-  it("an approved document is read-only for everyone, switched live; reopening restores editing", async () => {
+  it("an approved document is read-only for everyone, switched live; reopening restores editing and takes the edits refused meanwhile", async () => {
     const id = await newDoc();
     await grant(id, bo, "write");
     const a = await client(ann, id);
@@ -254,13 +256,39 @@ describe.skipIf(!process.env.DATABASE_URL)("live co-editing server (database)", 
     emit({ documentId: id, kind: "review" });
     await sleep(300);
     b.append("Bo writes", " REOPENED-EDIT");
+    a.append("Ann writes", " AFTER-EDIT");
     await sleep(300);
+    // The edit refused while locked stayed on Ann's page; the reopen asked for it, so it and her next edit arrive.
+    expect(b.markdown()).toContain("Ann writes here. LOCKED-EDIT AFTER-EDIT");
+    expect(a.markdown()).toBe(b.markdown());
     a.close();
     const check = await client(ann, id);
     expect(check.markdown()).toContain("REOPENED-EDIT");
-    expect(check.markdown()).not.toContain("LOCKED-EDIT");
+    expect(check.markdown()).toContain("LOCKED-EDIT AFTER-EDIT");
     b.close();
     check.close();
+  });
+
+  it("an edit that builds on one the server never got is not held back: the server asks the page for the gap", async () => {
+    const id = await newDoc();
+    await grant(id, bo, "write");
+    const a = await client(ann, id);
+    const b = await client(bo, id);
+    // Two edits by one writer; the server gets only the second, which builds on the first.
+    const writer = new Y.Doc();
+    Y.applyUpdate(writer, Y.encodeStateAsUpdate(a.ydoc));
+    const first: Uint8Array[] = [];
+    writer.on("update", (u: Uint8Array) => first.push(u));
+    const para = (writer.getXmlFragment(LIVE_FIELD).toArray()[1] as Y.XmlElement).get(0) as Y.XmlText;
+    para.insert(para.length, " GAP-ONE");
+    para.insert(para.length, " GAP-TWO");
+    a.applyUnsent(first[0]);
+    Y.applyUpdate(a.ydoc, first[1]);
+    await sleep(500);
+    expect(b.markdown()).toContain("Ann writes here. GAP-ONE GAP-TWO");
+    expect(a.markdown()).toBe(b.markdown());
+    a.close();
+    b.close();
   });
 
   it("a member with only a share link joins with a single-use ticket", async () => {

@@ -6,7 +6,10 @@
  *   access: write edits, comment/view joins read-only. A member whose only access is a share link presents a
  *   single-use ticket (POST /d/api/<id>/live-ticket) in the first message, never in a URL.
  * - Review lock: approved, rejected or archived documents are read-only for everyone, switched live on review
- *   events.
+ *   events. An edit sent while locked is not applied (it stays on that page); when the lock lifts (a reopen), each
+ *   page made writable again is asked for what the server lacks, so those edits arrive and later ones build on them.
+ * - Gaps: an edit that builds on one the server never applied would wait in Yjs unapplied, along with everything
+ *   that page sends after it. The server asks that page for what it lacks instead, so the gap fills at once.
  * - History: the live state is loaded from Postgres, or created once from the latest version under the
  *   document's lease, and saved after each pause. Its epoch is checked on every connection: a browser holding
  *   another history is refused (live_state_stale) so it can never merge stale state back in.
@@ -19,7 +22,7 @@ import type { IncomingMessage } from "node:http";
 import { connect as netConnect } from "node:net";
 import type { Duplex } from "node:stream";
 import { Redis } from "@hocuspocus/extension-redis";
-import { Hocuspocus } from "@hocuspocus/server";
+import { Hocuspocus, OutgoingMessage, type Connection, type Document } from "@hocuspocus/server";
 import { Redis as IORedis } from "ioredis";
 import { WebSocketServer } from "ws";
 import * as Y from "yjs";
@@ -151,12 +154,27 @@ export function createLiveServer(deps: LiveServerDeps): LiveServer {
     return !d || isLocked(d.reviewState);
   };
 
+  /**
+   * Asks a page for every change the server lacks (Yjs sync step 1: the page answers with them). Edits the server
+   * did not apply (sent while the document was locked) stay on the page otherwise, and its later edits build on them.
+   */
+  const requestMissing = (connection: Connection, document: Document): void => {
+    connection.send(
+      new OutgoingMessage(connection.messageAddress).createSyncMessage().writeFirstSyncStepFor(document).toUint8Array(),
+    );
+  };
+
   /** Read-only for each connection: by its access, or for everyone while the document is locked. */
   const applyLock = async (documentId: string): Promise<void> => {
     const doc = hocuspocus.documents.get(documentId);
     if (!doc) return;
     const isLockedNow = await locked(documentId);
-    for (const c of doc.getConnections()) c.readOnly = isLockedNow || (c.context as LiveContext).readOnly;
+    for (const c of doc.getConnections()) {
+      const wasReadOnly = c.readOnly;
+      c.readOnly = isLockedNow || (c.context as LiveContext).readOnly;
+      // Unlocked (a reopen): the edits this page sent while locked were not applied; ask for them now.
+      if (wasReadOnly && !c.readOnly) requestMissing(c, doc);
+    }
   };
 
   /** Whether this replica leads the document: it alone merges publishes and saves versions. */
@@ -302,6 +320,13 @@ export function createLiveServer(deps: LiveServerDeps): LiveServer {
         connection.sendStateless(JSON.stringify({ type: "edit_refused", reason: why }));
         throw refusal("edit_refused");
       }
+      // The edit builds on changes the server does not have (ones refused while locked, say): Yjs would hold it
+      // unapplied, and everything after it, for good. Ask the page for what is missing; its answer fills the gap
+      // and is checked like any edit.
+      const gap = [...Y.parseUpdateMeta(payload).from].some(
+        ([client, clock]) => clock > Y.getState(document.store, client),
+      );
+      if (gap || (scratch.store.pendingDs && !document.store.pendingDs)) requestMissing(connection, document);
     },
 
     async onStoreDocument({ document, documentName }) {

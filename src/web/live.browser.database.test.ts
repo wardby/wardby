@@ -6,7 +6,8 @@
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type ConsoleMessage, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startTestWebServer, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
+import { reopenDocument, reviewDocument, submitForReview } from "../core/documents/review.js";
+import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
 
 const SUBMIT = process.platform === "darwin" ? "Meta+Enter" : "Control+Enter";
 const MD = "# Plan\n\nAnn writes here.\n\nBo writes here.\n";
@@ -146,6 +147,65 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(seenA.violations.concat(seenB.violations)).toEqual([]);
       expect(seenA.errors.concat(seenB.errors)).toEqual([]);
     }, 60_000);
+
+    it("edits refused by an approval reach everyone after a reopen, and so does the next typing", async () => {
+      const d = await server.design({ kind: "document", title: "Plan", markdown: MD, access: "write" });
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: { kind: "principal", principalId: d.principalIds.owner },
+        reviewers: [d.principalIds.owner],
+      });
+      // X's messages to the server can be held back, so its typing is still in flight when the approval lands.
+      const context = await browser.newContext();
+      contexts.push(context);
+      await context.addCookies([d.cookie]);
+      const x = await context.newPage();
+      let held: (() => void)[] | null = null;
+      await x.routeWebSocket(/\/d\/live\//, (ws) => {
+        const upstream = ws.connectToServer();
+        ws.onMessage((m) => (held ? held.push(() => upstream.send(m)) : upstream.send(m)));
+      });
+      await x.goto(`${server.origin}/d/${d.documentId}`);
+      await expect.poll(() => editorText(x), { timeout: 15_000 }).toContain("Ann writes here.");
+      const b = await open(d.secondCookie, d.documentId);
+      const editableB = () => b.locator(".ProseMirror").getAttribute("contenteditable");
+      await expect.poll(() => x.locator(".save").innerText()).toContain("Live");
+
+      held = [];
+      await select(x, "Ann writes here.", "Ann writes here.".length);
+      await x.keyboard.type(" X-HELD");
+      await reviewDocument(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: { kind: "principal", principalId: d.principalIds.owner },
+        verdict: "approve",
+        versionNumber: 1,
+      });
+      await expect.poll(editableB, { timeout: 10_000 }).toBe("false");
+      await x.waitForTimeout(500);
+      // The server is locked now: X's edit arrives and is refused. It stays on X's page.
+      const release = held;
+      held = null;
+      for (const send of release) send();
+      await x.waitForTimeout(1000);
+      expect(await editorText(b)).not.toContain("X-HELD");
+      expect(await editorText(x)).toContain("X-HELD");
+
+      await reopenDocument(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: { kind: "principal", principalId: d.principalIds.owner },
+      });
+      await expect.poll(editableB, { timeout: 10_000 }).toBe("true");
+      await expect.poll(() => x.locator(".ProseMirror").getAttribute("contenteditable")).toBe("true");
+      await select(b, "Bo writes here.", "Bo writes here.".length);
+      await b.keyboard.type(" B-AFTER");
+      await select(x, "Bo writes here.", 0);
+      await x.keyboard.type("X-AFTER ");
+      // X's later typing reaches B, and the two pages converge: nothing X typed is lost.
+      await expect.poll(() => editorText(b), { timeout: 10_000 }).toContain("X-AFTER Bo writes here. B-AFTER");
+      await expect.poll(() => editorText(x), { timeout: 10_000 }).toContain("X-AFTER Bo writes here. B-AFTER");
+      await expect.poll(async () => (await editorText(b)) === (await editorText(x)), { timeout: 10_000 }).toBe(true);
+      expect(await editorText(b)).toContain("Ann writes here. X-HELD");
+    }, 90_000);
 
     it("a comment follows its words when someone else types inside them", async () => {
       const { documentId, cookie, secondCookie } = await server.design({
