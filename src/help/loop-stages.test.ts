@@ -15,7 +15,7 @@ const top3 = (query: string) =>
     .map((r) => r.page.id);
 
 describe("loop stages help", () => {
-  it.each(["loop stages", "stage label", "loopStages"])("finds the article for %s", (query) => {
+  it.each(["loop stages", "stage label", "loopStages", "set stage"])("finds the article for %s", (query) => {
     expect(top3(query)).toContain("loop-stages");
   });
 

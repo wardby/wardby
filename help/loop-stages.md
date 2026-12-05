@@ -52,6 +52,44 @@ A run of the set's router, or a run it started, passes `stage` to `doc_create` t
 
 Keep the feature in the set name: the router still matches on it.
 
+## A worked example
+
+A router runs the loop for a "card-on-file checkout" feature, one set per hand-off. Its owner declares the stages once:
+
+```json
+{ "id": "<router agent id>", "loopStages": ["Discovery", "Design", "Plan", "Build", "QA"] }
+```
+
+Its runs (or the agents they start) create one set per stage, keeping the feature in the set name and naming the stage:
+
+```json
+{ "title": "Checkout discovery notes", "markdown": "…", "set": "card-on-file-checkout-discovery", "stage": "Discovery" }
+```
+
+```json
+{ "title": "Saved card picker", "markdown": "…", "set": "card-on-file-checkout-design", "stage": "Design" }
+```
+
+The later sets (`card-on-file-checkout-plan`, `-build`, `-qa`) are named the same way. Then:
+
+| Where                                        | What it shows                                                                                                                                                                            |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Issue view rows                              | Each set titled by its stage ("Discovery", "Design", …), the set name as small muted text beside it and in the title's tooltip ("Set: card-on-file-checkout-design").                    |
+| Progress strip (issue view and Projects tab) | Discovery, Design, Plan, Build, QA in the declared order, whatever order the sets were made in; a set with no stage (a side set such as `card-on-file-checkout-spike`) comes after them. |
+| Work index (Waiting for me, Active, Done)    | The set name stays the title (`card-on-file-checkout-build`), with a "Build" chip after it.                                                                                              |
+| `list_work` and `get_project`                | Each row's `stage` ("Build"), its title the set name.                                                                                                                                    |
+
+**Names that repeat the stage.** The issue view hides the set name beside a stage label when it only repeats the label, compared ignoring case and the separators space, `-`, `_`, `.`, `:` and `/` (a set named `design` with the stage "Design" shows "Design" alone). It also says once, under its Work heading, the words most titles on the page start with ("Shared name: …", at least two words shared by at least two titles and half of them) and drops them from the rows. Both apply together: with the shared name `card-on-file-checkout` taken off, `card-on-file-checkout-design` beside "Design" is left as `design`, which only repeats the stage, so the row shows "Design" alone. The full set name is always in the title's tooltip, and the strip shows only the stage.
+
+## Choosing stages
+
+- **Keep them few:** one per hand-off in the loop (each stage is a set someone or something passes on to the next). Up to 20 are allowed; five or six read well on a strip.
+- **Name the stage, not the feature:** "Design", not "Checkout design". The issue view is already about one feature.
+- **Keep the feature in the set name**, as `card-on-file-checkout-design`: the router tells features apart by set name, never by stage.
+- **Order is the strip order:** list them in the order the work moves through them.
+- **Stage labels and loop labels are different things.** A stage names which step a _set_ is; a [loop label](loop-labels.md) names where a _document_ stands. Side by side, the set `card-on-file-checkout-qa` has the stage **QA**, and its report document can carry the loop label **QA: Fail**, shown after its badge ("Finished by author — QA: Fail").
+- **Changing the list later:** a set keeps the stage text it stored. A stage still in the list takes its new place on the strip; one removed from the list still shows its text but loses its place (it orders with the sets that have no stage), and new sets can no longer be given it (`stage_unknown`).
+
 ## Where stages show
 
 - **Issue view** (`/d/?issue=…` and `/d/?work=…`): a set with a stage is titled by it, with the set name as small muted text beside it and in the title's tooltip. Sets without a stage show as before.

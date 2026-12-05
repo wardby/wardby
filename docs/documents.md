@@ -1624,6 +1624,32 @@ the stage label too. The work index tabs keep the set name as the title and
 show the stage as a chip after it. `list_work` and `get_project` rows carry
 `stage` (text or `null`; in MCP output it is in `titlesText`).
 
+For example, a router for a "card-on-file checkout" feature declares
+`"loopStages": ["Discovery", "Design", "Plan", "Build", "QA"]` with
+`update_agent`, and its runs create the sets `card-on-file-checkout-discovery`
+through `card-on-file-checkout-qa` with `doc_create` `set` and `stage` (for
+example `"set": "card-on-file-checkout-design", "stage": "Design"`). The issue
+view titles the rows "Discovery", "Design" and so on, and its strip lists them
+in that order with any set without a stage after them; the work index keeps
+`card-on-file-checkout-build` as the title with a "Build" chip; `list_work`
+and `get_project` rows carry `"stage": "Build"`. The issue view hides the set
+name beside a stage when it only repeats it (ignoring case and the separators
+space, `-`, `_`, `.`, `:` and `/`), after first taking off the page's shared
+name (the leading words most titles share, said once under its Work heading):
+`card-on-file-checkout-design` beside "Design" then shows nothing extra. The
+full set name stays in the title's tooltip.
+
+Choosing stages: keep them few, one per hand-off in the loop; name the stage,
+not the feature ("Design", not "Checkout design"), and keep the feature in the
+set name, which routing matches on; list them in the order the work moves,
+which is the strip order. A stage names which step a _set_ is, a loop label
+where a _document_ stands: the set `card-on-file-checkout-qa` has the stage
+**QA**, and its report document can carry the label **QA: Fail** ("Finished by
+author — QA: Fail"). Changing the list later leaves each set's stored stage
+text as it is: a stage still listed takes its new place, a removed one keeps its
+text but orders with the sets that have no stage, and new sets can no longer be
+given it (`stage_unknown`).
+
 **Which router.** The router whose work produced the document, found up the run
 tree when the document is created (router, then lead, then writer, at any
 depth). Otherwise the writer's `reviewRouter`, read when the action happens.
