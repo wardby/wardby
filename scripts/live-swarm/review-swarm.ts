@@ -66,7 +66,7 @@ const serverErrors: string[] = [];
 const steps: { step: string; at: number; ms: number; result: string }[] = [];
 const timings: Record<string, Record<string, number | null>> = {};
 let phase = "start";
-/** While set, people stop typing (the Input changed step needs a quiet document: any publish records its inputs). */
+/** While set, people stop typing, so the Input changed step reads the pages without edits in flight. */
 let hold = false;
 
 // ---- recorder: the live copy, as a seventh connection that never edits ----
