@@ -7,7 +7,8 @@
  *
  * Who pins: a person with write access to the document (their read of the document is their read of the issue's
  * work, as it is linked to it), or an agent run of the document's router (or one it started), as for a gate. Any
- * other agent gets `document_review_forbidden`. Unpinning a document that is not pinned is a no-op success.
+ * other agent gets `document_review_forbidden`. Unpinning a document that is not pinned is a no-op success. A pin or
+ * an unpin sends the document's id-only `review` event (documents/events.ts), so open pages update live.
  *
  * Status pages (§4): `statusDocsFor` gives the readable status pages of a project with a 1,200-character excerpt of
  * each current version, newest update first. The tracker block never carries that text (block-render.ts).
@@ -18,6 +19,7 @@
  */
 import { Prisma, type PrismaClient } from "#prisma";
 import { requireDocumentAccess, type Viewer } from "../documents/access.js";
+import { notifyDocumentChange } from "../documents/events.js";
 import { routerOfDocument } from "../documents/labels.js";
 import { listDocumentsFor } from "../documents/list.js";
 import { agentNote } from "../documents/gate-recommendations.js";
@@ -119,7 +121,11 @@ export async function pinDocument(
     // Nothing to unpin from: a no-op success.
     if (!target) return { pinned: false, workItemId: null };
     const { count } = await db.documentPin.deleteMany({ where: { workItemId: target, documentId } });
-    if (count > 0) await requestBlockWrite(db, target);
+    if (count > 0) {
+      await requestBlockWrite(db, target);
+      // As park and stop do: open project pages and index tabs of people who can read it refetch (ids only).
+      await notifyDocumentChange(db, documentId, "review");
+    }
     return { pinned: false, workItemId: target };
   }
 
@@ -168,6 +174,8 @@ export async function pinDocument(
     });
   });
   await requestBlockWrite(db, workItemId);
+  // As park and stop do: open project pages and index tabs of people who can read it refetch (ids only).
+  await notifyDocumentChange(db, documentId, "review");
   return { pinned: true, workItemId };
 }
 

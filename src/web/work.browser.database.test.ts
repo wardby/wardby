@@ -1446,6 +1446,35 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
+  it("pin_live: a pin and an unpin on one page show on another page of the same issue without a reload", async () => {
+    const me = await person("Pia Pinner");
+    const other = await person("Owen Onlooker");
+    const a = await agent(me.principalId);
+    const epic = await issue(97, "Live pins project");
+    const s = await set(me.principalId, a.id, "Pin set");
+    const work = await doc(me.principalId, "Pinned proposal", { agentId: a.id, setId: s });
+    await grant(work, other.principalId, "write");
+    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+    const pa = await open(me.cookie, `/d/?issue=jira:${projectKey}-97`);
+    const pb = await open(other.cookie, `/d/?issue=jira:${projectKey}-97`);
+    await pb.locator(".live-state.live").waitFor({ timeout: 10_000 });
+    const toggleOf = (p: Page) => p.locator(`[data-focus-key="row:${s}:pin-${work}"]`);
+    await expect.poll(() => toggleOf(pb).getAttribute("aria-label"), { timeout: 10_000 }).toBe("Pin");
+    expect(await pb.locator(".pin-row").count()).toBe(0);
+    // A pins: B's Pinned list and toggle follow, with no reload.
+    await toggleOf(pa).click();
+    await expect.poll(() => pb.locator(".pin-row").count(), { timeout: 15_000 }).toBe(1);
+    expect(await pb.locator(".pin-row").textContent()).toContain("Pinned proposal");
+    await expect.poll(() => toggleOf(pb).getAttribute("aria-label"), { timeout: 15_000 }).toBe("Unpin");
+    // A unpins: so does B.
+    await expect.poll(() => toggleOf(pa).getAttribute("aria-label")).toBe("Unpin");
+    await toggleOf(pa).click();
+    await expect.poll(() => pb.locator(".pin-row").count(), { timeout: 15_000 }).toBe(0);
+    await expect.poll(() => toggleOf(pb).getAttribute("aria-label"), { timeout: 15_000 }).toBe("Pin");
+    await pa.context().close();
+    await pb.context().close();
+  }, 90_000);
+
   it("the Label filter narrows the rows to those with a document carrying that label, and lives in the address", async () => {
     const me = await person("Lia Labeler");
     const a = await agent(me.principalId);

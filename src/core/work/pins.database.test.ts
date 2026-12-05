@@ -4,10 +4,11 @@
  * secret kept out of a pin's note. Skipped without DATABASE_URL.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { handleDocumentTool } from "../document-tools.js";
 import { createPrismaClient } from "../db.js";
 import type { Viewer } from "../documents/access.js";
+import * as events from "../documents/events.js";
 import { createDocument } from "../documents/service.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import { blockAdf, blockMarkdown } from "./block-render.js";
@@ -208,6 +209,26 @@ describe.skipIf(!process.env.DATABASE_URL)("pinned documents and status pages (d
     expect(await unpin()).toEqual({ pinned: false, workItemId: item.id });
     // Not pinned any more: a no-op success.
     expect(await unpin()).toEqual({ pinned: false, workItemId: item.id });
+  });
+
+  it("pin_and_unpin_send_the_documents_review_event", async () => {
+    const { item, documentId } = await linked();
+    const spy = vi.spyOn(events, "notifyDocumentChange");
+    const sent = () => spy.mock.calls.map(([, id, kind]) => ({ id, kind }));
+    try {
+      await pin(documentId, null, asOwner);
+      // The same id-only event park and stop send, so open project pages and index tabs refetch.
+      expect(sent()).toEqual([{ id: documentId, kind: "review" }]);
+      spy.mockClear();
+      await pinDocument(db, cipher, { documentId, workItemId: item.id, pinned: false, viewer: asOwner });
+      expect(sent()).toEqual([{ id: documentId, kind: "review" }]);
+      spy.mockClear();
+      // Unpinning what is not pinned changes nothing and says nothing.
+      await pinDocument(db, cipher, { documentId, workItemId: item.id, pinned: false, viewer: asOwner });
+      expect(sent()).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("unlinked_document_refused_pin_not_linked", async () => {
