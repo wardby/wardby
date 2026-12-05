@@ -4,7 +4,7 @@
  *
  * The runs of the work: pending or running runs attributed to the stopped issue (RunAttribution), the router runs of
  * the stopped sets' review jobs, and runs holding a document grant on a document of a stopped set. Only runs the
- * person could stop with stop_run (execute on the run's agent, mayStopRunOf) are stopped; the rest are counted.
+ * person could stop with stop_run (mayStopRunOf: the run visible to them, then execute on its agent) are stopped; the rest are counted.
  *
  * Secrets: the reason recorded on a stopped run is fixed text (STOPPED_WITH_WORK_REASON), never the person's reason,
  * so no new path carries their words into run records. A failure to stop a run never undoes the stop of the work and
@@ -101,14 +101,24 @@ export async function stopRunsOfWork(
   const actsFor = input.who.actsFor ?? [input.who.principalId];
   for (const runId of runIds) {
     try {
-      const run = await db.run.findUnique({ where: { id: runId }, select: { status: true, agentId: true } });
+      const run = await db.run.findUnique({
+        where: { id: runId },
+        select: { status: true, agentId: true, triggeredById: true },
+      });
       // Already ended (a child stopped with its parent above, or it finished meanwhile): nothing to count.
       if (!run || !IN_FLIGHT.includes(run.status)) continue;
       const agent = await db.agent.findUnique({
         where: liveAgentWhere({ id: run.agentId }),
         select: { id: true, ownerId: true },
       });
-      if (!executor || !agent || !(await mayStopRunOf(db, agent, actsFor, { operator: input.who.operator }))) {
+      const decision = agent
+        ? await mayStopRunOf(db, agent, actsFor, {
+            operator: input.who.operator,
+            triggeredById: run.triggeredById,
+            principalId: input.who.principalId,
+          })
+        : null;
+      if (!executor || !decision?.allowed) {
         runsNotStopped++;
         continue;
       }

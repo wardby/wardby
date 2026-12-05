@@ -32,6 +32,7 @@ describe.skipIf(!process.env.DATABASE_URL)("stopping work stops its runs (databa
   let writer: string;
   let router: string;
   let foreign: string;
+  let shared: string;
   const workItems: string[] = [];
   const stopCalls: { runId: string; reason: string }[] = [];
   /** As every executor: the stop makes the run's terminal write itself, conditional on it still being in flight. */
@@ -70,6 +71,7 @@ describe.skipIf(!process.env.DATABASE_URL)("stopping work stops its runs (databa
     writer = `sr-writer-${s}`;
     router = `sr-router-${s}`;
     foreign = `sr-foreign-${s}`;
+    shared = `sr-shared-${s}`;
     await db.agent.create({
       data: { id: writer, name: writer, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner.id },
     });
@@ -80,10 +82,24 @@ describe.skipIf(!process.env.DATABASE_URL)("stopping work stops its runs (databa
     await db.agent.create({
       data: { id: foreign, name: foreign, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: stranger.id },
     });
+    // Someone else's agent shared with everyone at execute: the person stopping the work holds execute only that way.
+    await db.agent.create({
+      data: { id: shared, name: shared, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: stranger.id },
+    });
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "agent",
+        resourceId: shared,
+        granteeKind: "everyone",
+        granteeKey: "everyone",
+        level: "execute",
+      },
+    });
   });
 
   afterAll(async () => {
-    const agents = [writer, router, foreign];
+    const agents = [writer, router, foreign, shared];
+    await db.resourceGrant.deleteMany({ where: { resourceType: "agent", resourceId: shared } });
     await db.reviewJob.deleteMany({ where: { routerAgentId: router } });
     const docs = await db.document.findMany({ where: { ownerId: owner.id }, select: { id: true } });
     await db.runDocumentGrant.deleteMany({ where: { documentId: { in: docs.map((d) => d.id) } } });
@@ -138,6 +154,33 @@ describe.skipIf(!process.env.DATABASE_URL)("stopping work stops its runs (databa
     expect(JSON.stringify(stopCalls)).not.toContain(FAKE_SECRET);
     const steps = await db.runStep.findMany({ where: { runId: { in: [attributed, routerRun, granted] } } });
     expect(JSON.stringify(steps)).not.toContain(FAKE_SECRET);
+  });
+
+  it("stop_run's rule: an everyone-only execute grantee stops their own run of the agent, never someone else's", async () => {
+    const setId = await set(`sr-everyone-${s}`);
+    const documentId = await doc(setId);
+    // Started by the agent's owner: stop_run answers the person 404 (an everyone grant never shows it), so the stop of
+    // the work leaves it running and counts it.
+    const theirs = (
+      await db.run.create({
+        data: { agentId: shared, status: "running", trigger: "manual", triggeredById: stranger.id },
+      })
+    ).id;
+    // Started by the person stopping the work: the triggerer, with execute through the everyone grant, may stop it.
+    const mine = (
+      await db.run.create({ data: { agentId: shared, status: "running", trigger: "manual", triggeredById: owner.id } })
+    ).id;
+    for (const runId of [theirs, mine]) await db.runDocumentGrant.create({ data: { runId, documentId } });
+
+    const result = await setWorkState(
+      db,
+      cipher,
+      { target: { setId }, state: "stopped", reason: "done", viewer: person() },
+      { runStopper: executor },
+    );
+    expect(result).toEqual({ runsStopped: 1, runsNotStopped: 1 });
+    expect(await statusOf(theirs)).toBe("running");
+    expect(await statusOf(mine)).toBe("cancelled");
   });
 
   it("a set stop cancels its router and granted runs; a park leaves runs going; a failed cancel never undoes the stop", async () => {

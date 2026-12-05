@@ -21,7 +21,7 @@
  */
 import type { PrismaClient, RunStatus } from "#prisma";
 import type { Executor } from "../providers/executor/types.js";
-import { accessFor, atLeast, type Acting, type GrantDb } from "./grants.js";
+import { accessFor, atLeast, type Access, type Acting, type GrantDb } from "./grants.js";
 import { logger } from "./logger.js";
 import { emitRunCompletedEvent, type RunCompletedDb } from "./workflow-run-events.js";
 
@@ -50,20 +50,34 @@ export interface StopRunOptions {
 export const STOP_RUN_LEVEL = "execute" as const;
 
 /**
- * Whether a person may stop a run of this agent: execute on it, through their own grants, a Team's, or as operator.
- * The one check stop_run (MCP) and a stop of work (work/stop-runs.ts) both use.
+ * Whether a person may stop this run: the one rule stop_run (MCP) and a stop of work (work/stop-runs.ts) both use.
+ *
+ * - The run must be visible to them, as get_run's rule: execute on its agent through their own grants or a Team's
+ *   (never an everyone grant: that never shows one person's runs to all), as owner or operator, or they triggered it.
+ *   Otherwise `not_found`, which stop_run answers exactly like a missing run.
+ * - Then execute on the agent (STOP_RUN_LEVEL), everyone grants included, the same as trigger_agent. Otherwise
+ *   `insufficient` with the access held (a triggerer whose access dropped below execute).
  */
+export type StopRunDecision =
+  | { allowed: true }
+  | { allowed: false; reason: "not_found" }
+  | { allowed: false; reason: "insufficient"; access: Access<"agent"> };
+
 export async function mayStopRunOf(
   db: GrantDb,
   agent: { id: string; ownerId: string | null },
   actsFor: Acting,
-  opts: { operator?: boolean } = {},
-): Promise<boolean> {
-  return atLeast(
-    "agent",
-    await accessFor(db, "agent", agent, actsFor, { operator: opts.operator === true }),
-    STOP_RUN_LEVEL,
-  );
+  opts: { operator?: boolean; triggeredById: string | null; principalId: string },
+): Promise<StopRunDecision> {
+  const operator = opts.operator === true;
+  const isTriggerer = opts.triggeredById !== null && opts.triggeredById === opts.principalId;
+  if (!isTriggerer) {
+    const own = await accessFor(db, "agent", agent, actsFor, { operator, excludeEveryone: true });
+    if (!atLeast("agent", own, STOP_RUN_LEVEL)) return { allowed: false, reason: "not_found" };
+  }
+  const access = await accessFor(db, "agent", agent, actsFor, { operator });
+  if (!atLeast("agent", access, STOP_RUN_LEVEL)) return { allowed: false, reason: "insufficient", access };
+  return { allowed: true };
 }
 
 export interface StopRunResult {

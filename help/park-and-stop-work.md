@@ -57,7 +57,7 @@ On the [work index](work-index.md), each set row has **Park…** and **Stop…**
 - the set's router runs started for review actions;
 - runs that were given access to a document of the set.
 
-Only the runs you could stop with `stop_run` are stopped (you can execute their agent, or you are an operator); the rest keep running and are counted. The result carries `runsStopped` and `runsNotStopped`. Each stopped run records the fixed reason **Stopped with its work**, never the reason you gave for the stop. If a run cannot be stopped, the work is still stopped. Parking stops no runs.
+Only the runs you could stop with `stop_run` are stopped (you can execute its agent, and either you started the run or your execute comes from your own or a Team's grant, not only from a grant to everyone; operators can stop any run); the rest keep running and are counted. The result carries `runsStopped` and `runsNotStopped`. Each stopped run records the fixed reason **Stopped with its work**, never the reason you gave for the stop. If a run cannot be stopped, the work is still stopped. Parking stops no runs.
 
 Reopening stopped work brings it back to **Waiting for me** or **Active**; the runs that were stopped are not started again.
 
