@@ -608,6 +608,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
           { id: writer, name: writer },
         ].sort((a, b) => a.name.localeCompare(b.name)),
         repositories: ["acme/helper", "acme/seen"],
+        labels: [],
       });
       expect(res.rows.map((r) => [r.title, r.agentId, r.repository]).sort()).toEqual([
         ["Mixed set", writer, "acme/helper"],

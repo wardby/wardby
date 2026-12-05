@@ -19,7 +19,7 @@
  * Errors are codes; nothing here logs.
  */
 import { optionGroup } from "./option-family.js";
-import { labelStillFits } from "./labels.js";
+import { labelFits, labelsForDocument, labelStillFits } from "./labels.js";
 import { inputChanged, type InputChange } from "./input-changed.js";
 import { runFailed, type FailedRun } from "../work/run-failed.js";
 import { markSpotChecksDisagreedIn } from "./spot-checks.js";
@@ -129,6 +129,10 @@ export interface ReviewCan {
   finish: boolean;
   /** Clear the Input changed flag (input-changed.ts): a person with write access, while it is flagged. */
   clearInputChange: boolean;
+  /** Mark this document replaced by a newer one (replace.ts): a person with write access, on a document that can be. */
+  replace: boolean;
+  /** The set's gate toggle and tier (set-flags.ts): the person who owns the set. */
+  gate: boolean;
 }
 
 export interface ReviewView {
@@ -151,6 +155,8 @@ export interface ReviewView {
   replacedBy: { id: string; title: string } | null;
   /** The loop label set on it (labels.ts), stored redacted; null when none. */
   label: string | null;
+  /** The labels its router declares that fit the document's state now: what a person with write access may pick. */
+  labelOptions: string[];
   /** The state's super state and, once closed, its outcome (review-state.ts). */
   superState: SuperState;
   outcome: Outcome | null;
@@ -158,6 +164,8 @@ export interface ReviewView {
   flags: ReviewFlags;
   /** While an agent's close decides the state (#721 §11): who closed it, at which level and tier; else null. */
   acceptedByAgent: { agentName: string; level: number; tier: number } | null;
+  /** The document's set when it is in one and the viewer is a member: its id, gate and tier. Null outside a set. */
+  set: { id: string; gate: boolean; gateKind: string | null; gateTier: number | null } | null;
 }
 
 /** The flags a document carries: the direct inputs edited since it was published, and its set's failed latest run. */
@@ -192,6 +200,15 @@ const FORCEABLE = new Set<string>(["in_review", "changes_requested"]);
 const REJECTABLE = new Set<string>(["in_review", "changes_requested", "approved"]);
 /** Reopen takes these back to review (a rejected document also back into its plan; a replaced one loses its link). */
 const REOPENABLE = new Set<string>(["approved", "rejected", "replaced"]);
+/** States a person's Mark replaced by… applies to (replace.ts REPLACEABLE, with in_review: only a person replaces one). */
+const PERSON_REPLACEABLE = new Set<string>([
+  "draft",
+  "changes_requested",
+  "in_review",
+  "finished",
+  "approved",
+  "rejected",
+]);
 const invalid = (): never => {
   throw new Error("document_review_state_invalid");
 };
@@ -289,7 +306,7 @@ export async function readReview(tx: Tx, documentId: string) {
       // For Finish (finish.ts and the view's can.finish), in the same snapshot.
       statusPage: true,
       label: true,
-      set: { select: { gate: true } },
+      set: { select: { id: true, gate: true, gateKind: true, gateTier: true, ownerId: true } },
     },
   });
   if (!doc) throw new Error("document_not_found");
@@ -1462,7 +1479,15 @@ export async function getReviewView(
         : null,
     replacedBy: state === "replaced" ? await replacedByOf(db, documentId, viewer) : null,
     acceptedByAgent: await acceptedByAgentOf(db, state, rule, events, visitor),
+    set:
+      visitor || !doc.set
+        ? null
+        : { id: doc.set.id, gate: doc.set.gate, gateKind: doc.set.gateKind, gateTier: doc.set.gateTier },
     label: doc.label,
+    labelOptions:
+      viewer.kind === "principal" && !visitor && atLeast("document", access, "write")
+        ? await labelOptionsOf(db, documentId, state)
+        : [],
     superState: superState(state),
     outcome: outcome(state),
     flags: { inputChanged: inputsChanged, runFailed: failedRun },
@@ -1481,8 +1506,28 @@ export async function getReviewView(
       unarchive: owner && state === "archived",
       finish: canFinish,
       clearInputChange: inputsChanged.length > 0 && viewer.kind === "principal" && atLeast("document", access, "write"),
+      replace:
+        viewer.kind === "principal" &&
+        !visitor &&
+        atLeast("document", access, "write") &&
+        doc.planSetId === null &&
+        !doc.statusPage &&
+        PERSON_REPLACEABLE.has(state),
+      gate:
+        viewer.kind === "principal" &&
+        !visitor &&
+        doc.set !== null &&
+        doc.set.ownerId !== null &&
+        (viewer.actsFor ?? [viewer.principalId]).includes(doc.set.ownerId),
     },
   };
+}
+
+/** The labels the document's router declares that fit `state`; none without a router (nothing declares them). */
+async function labelOptionsOf(db: PrismaClient, documentId: string, state: ReviewState): Promise<string[]> {
+  const found = await labelsForDocument(db, documentId);
+  if (found.routerAgentId === null) return [];
+  return found.labels.filter((l) => labelFits(l, state)).map((l) => l.name);
 }
 
 /**

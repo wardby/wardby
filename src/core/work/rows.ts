@@ -33,24 +33,30 @@ export type WorkCounts = Record<Exclude<WorkTab, "projects">, number> & { projec
 export interface WorkFilters {
   agents: { id: string; name: string }[];
   repositories: string[];
+  /** The loop labels set on any readable document (labels.ts), sorted; the label filter's options. */
+  labels: string[];
 }
 
 /**
  * Every agent and repository the filters match on (rows.ts listWork: a row's `agentIds` and `repositories`, all of
  * its readable members), from these rows only, sorted by name.
  */
-export function filtersOf(rows: readonly Pick<LoadedRow, "agents" | "repositories">[]): WorkFilters {
+export function filtersOf(rows: readonly Pick<LoadedRow, "agents" | "repositories" | "docs">[]): WorkFilters {
   const agents = new Map<string, string>();
   const repositories = new Set<string>();
+  const labels = new Map<string, string>();
   for (const r of rows) {
     for (const a of r.agents) agents.set(a.id, a.name);
     for (const repo of r.repositories) repositories.add(repo);
+    for (const d of r.docs)
+      if (d.label !== null && !labels.has(d.label.toLowerCase())) labels.set(d.label.toLowerCase(), d.label);
   }
   return {
     agents: [...agents]
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
     repositories: [...repositories].sort((a, b) => a.localeCompare(b)),
+    labels: [...labels.values()].sort((a, b) => a.localeCompare(b)),
   };
 }
 

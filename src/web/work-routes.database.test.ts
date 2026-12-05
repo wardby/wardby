@@ -400,6 +400,107 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       expect(await unknown.json()).toEqual({ error: "work_not_found" });
     });
 
+    it("park, stop and reopen a set: origin and CSRF checked, a reason required, a reader refused, the reason stored redacted", async () => {
+      const { jar, csrf } = await session(owner);
+      const path = "/web/api/work/work-state";
+      const park = (body: unknown, who: { jar: Jar; csrf: string } = { jar, csrf }) =>
+        call(path, { method: "POST", jar: who.jar, csrf: who.csrf, body });
+      expect((await call(path, { method: "POST", jar, body: { setId, state: "parked", reason: "x" } })).status).toBe(
+        403,
+      );
+      expect(await (await call(path, { method: "POST", jar, csrf, body: { setId }, origin: null })).json()).toEqual({
+        error: "web_origin_rejected",
+      });
+      expect(await (await park({ setId, state: "parked" })).json()).toEqual({ error: "work_reason_required" });
+      expect(await (await park({ setId, state: "parked", reason: "x".repeat(501) })).json()).toEqual({
+        error: "work_reason_too_long",
+      });
+      expect(await (await park({ setId, state: "later", reason: "x" })).json()).toEqual({ error: "invalid_request" });
+      expect(await (await park({ state: "parked", reason: "x" })).json()).toEqual({ error: "invalid_request" });
+      // A reader of one document cannot park the set.
+      const reader = await session(member);
+      expect(await (await park({ setId, state: "parked", reason: "no" }, reader)).json()).toEqual({
+        error: "document_access_denied",
+      });
+      const ok = await park({ setId, state: "parked", reason: `Waiting on ${SECRET}` });
+      expect(ok.status).toBe(200);
+      const row = await db.documentSet.findUnique({
+        where: { id: setId },
+        select: { workState: true, workStateReason: true },
+      });
+      expect(row?.workState).toBe("parked");
+      expect(row?.workStateReason).toBe("Waiting on [REDACTED]");
+      const list = await (await call("/web/api/work?tab=active", { jar, csrf })).text();
+      expect(list).not.toContain(SECRET);
+      expect(JSON.parse(list).rows[0]).toMatchObject({ workState: "parked", workStateReason: "Waiting on [REDACTED]" });
+      expect((await park({ setId, state: "open" })).status).toBe(200);
+      expect((await db.documentSet.findUnique({ where: { id: setId } }))?.workState).toBeNull();
+    });
+
+    it("resume answers 501 without a starter, and spot-check and pin refuse what is not theirs", async () => {
+      const { jar, csrf } = await session(owner);
+      const post = (path: string, body: unknown) => call(`/web/api/work/${path}`, { method: "POST", jar, csrf, body });
+      const resume = await post("resume", { setId });
+      expect(resume.status).toBe(501);
+      expect(await resume.json()).toEqual({ error: "resume_not_available" });
+      expect(await (await post("resume", {})).json()).toEqual({ error: "invalid_request" });
+      const spot = await post("spot-check", { spotCheckId: "nope", agreed: true });
+      expect(spot.status).toBe(404);
+      expect(await spot.json()).toEqual({ error: "spot_check_not_found" });
+      expect(await (await post("spot-check", { spotCheckId: "nope", agreed: false })).json()).toEqual({
+        error: "invalid_request",
+      });
+      expect(await (await post("pin", { documentId: readable, pinned: true })).json()).toEqual({
+        error: "invalid_request",
+      });
+      const unlinked = await post("pin", { documentId: readable, workItemId: "no-such", pinned: true });
+      expect(unlinked.status).toBeGreaterThanOrEqual(400);
+    });
+
+    it("the document API's finish, replace, label and gate actions answer fixed codes", async () => {
+      const { jar, csrf } = await session(owner);
+      const act = (id: string, body: unknown) => call(`/d/api/${id}/review`, { method: "POST", jar, csrf, body });
+      const finished = await act(readable, { action: "finish" });
+      // The owner of a draft in a set (not a gate) may finish it.
+      expect(finished.status).toBe(200);
+      expect(((await finished.json()) as { review: unknown }).review).toMatchObject({ state: "finished" });
+      const again = await act(readable, { action: "finish" });
+      expect(again.status).toBe(409);
+      expect(await again.json()).toEqual({ error: "document_finish_refused" });
+      const self = await act(readable, { action: "replace", byDocumentId: readable });
+      expect(await self.json()).toEqual({ error: "document_replace_refused" });
+      expect(await (await act(readable, { action: "replace", byDocumentId: "not valid" })).json()).toEqual({
+        error: "invalid_request",
+      });
+      const replaced = await act(readable, { action: "replace", byDocumentId: hidden });
+      expect(replaced.status).toBe(200);
+      expect(((await replaced.json()) as { review: unknown }).review).toMatchObject({
+        state: "replaced",
+        replacedBy: { id: hidden },
+      });
+      expect(await (await act(hidden, { action: "label", label: "Nope" })).json()).toEqual({ error: "label_unknown" });
+      expect(await (await act(hidden, { action: "gate", gate: "yes" })).json()).toEqual({ error: "invalid_request" });
+      const gated = await act(hidden, { action: "gate", gate: true });
+      expect(((await gated.json()) as { review: unknown }).review).toMatchObject({
+        set: { id: setId, gate: true, gateTier: null },
+      });
+      const tiered = await act(hidden, { action: "gate_tier", tier: 2 });
+      expect(((await tiered.json()) as { review: { set: { gateTier: number } } }).review.set.gateTier).toBe(2);
+      expect(await (await act(hidden, { action: "gate_tier", tier: 9 })).json()).toEqual({
+        error: "document_review_state_invalid",
+      });
+      // A reader of the set is refused the toggle.
+      const reader = await session(member);
+      const denied = await call(`/d/api/${readable}/review`, {
+        method: "POST",
+        jar: reader.jar,
+        csrf: reader.csrf,
+        body: { action: "gate", gate: false },
+      });
+      expect(denied.status).toBe(403);
+      await db.documentSet.update({ where: { id: setId }, data: { gate: false, gateTier: null } });
+    });
+
     it("never carries a secret value attached to the agent", async () => {
       const stored = await db.document.findUniqueOrThrow({ where: { id: readable }, select: { title: true } });
       expect(stored.title).not.toContain(SECRET);

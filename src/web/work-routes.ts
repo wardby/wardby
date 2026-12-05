@@ -15,11 +15,15 @@
  *   redacted by exact value.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { MAX_LABEL_CHARS } from "../core/documents/labels.js";
 import { principalNames } from "../core/documents/comments.js";
 import { showOnIssueAccess } from "../core/work/block-access.js";
 import { requestBlockWrite } from "../core/work/block-writer.js";
 import { attachIssue, detachIssue, type WorkTarget } from "../core/work/issue-links.js";
 import { parseIssueRef } from "../core/work/issue-refs.js";
+import { completeSpotCheck } from "../core/documents/spot-checks.js";
+import { pinDocument } from "../core/work/pins.js";
+import { setWorkState } from "../core/work/work-state.js";
 import { countOpenProjects, getProject, listProjects } from "../core/work/projects.js";
 import { listWork } from "../core/work/rows.js";
 import { recentFor } from "../core/work/visits.js";
@@ -96,6 +100,10 @@ export function matchWorkRoute(
     if (sub === "/attach") return write((m, b) => attach(deps, m, b));
     if (sub === "/detach") return write((m, b) => detach(deps, m, b));
     if (sub === "/show-on-issue") return write((m, b) => showOnIssue(deps, m, b));
+    if (sub === "/work-state") return write((m, b) => workState(deps, m, b));
+    if (sub === "/resume") return write((m, b) => resume(deps, m, b));
+    if (sub === "/spot-check") return write((m, b) => spotCheck(deps, m, b));
+    if (sub === "/pin") return write((m, b) => pin(deps, m, b));
   }
   return { page: false, run: () => Promise.reject(new Error("not_found")) };
 }
@@ -143,12 +151,14 @@ function workList(deps: WebDeps, m: Member, q: URLSearchParams) {
   const agentId = optional(q, "agent", 64);
   const repository = optional(q, "repo", MAX_QUERY);
   const search = optional(q, "q", MAX_QUERY);
+  const label = optional(q, "label", MAX_LABEL_CHARS);
   const cursor = optional(q, "cursor", MAX_CURSOR);
   return listWork(deps.db, viewerOf(m), {
     tab: tab as "waiting" | "active" | "approved",
     ...(issue ? { issue: parseIssueRef(issue) } : {}),
     ...(agentId ? { agentId } : {}),
     ...(repository ? { repository } : {}),
+    ...(label ? { label } : {}),
     ...(search ? { q: search } : {}),
     ...(cursor ? { cursor } : {}),
   });
@@ -220,6 +230,60 @@ async function showOnIssue(deps: WebDeps, m: Member, body: Record<string, unknow
   await deps.db.issueDocumentsBlock.update({ where: { workItemId }, data: { blockRemovedAt: null } });
   await requestBlockWrite(deps.db, workItemId);
   return { ok: true };
+}
+
+/**
+ * Park, Stop or Reopen (state `open`) a set (`setId`) or an issue and every set linked to it (`workItemId`). A person's
+ * reason is required to park or stop and is at most 500 characters (setWorkState checks both); it is stored redacted.
+ */
+async function workState(deps: WebDeps, m: Member, body: Record<string, unknown>) {
+  const setId = optionalId(body.setId);
+  const workItemId = optionalId(body.workItemId);
+  if (!setId === !workItemId) throw new Error("invalid_request");
+  const target = setId ? { setId } : { workItemId: workItemId as string };
+  const state = body.state;
+  if (state !== "parked" && state !== "stopped" && state !== "open") throw new Error("invalid_request");
+  if (body.reason !== undefined && typeof body.reason !== "string") throw new Error("invalid_request");
+  await setWorkState(deps.db, deps.cipher, {
+    target,
+    state: state === "open" ? null : state,
+    ...(state !== "open" && typeof body.reason === "string" ? { reason: body.reason } : {}),
+    viewer: m.viewer,
+  });
+  return { ok: true };
+}
+
+/** Resume stage: starts the failed stage of a set again (resume-stage.ts), started by this person. */
+async function resume(deps: WebDeps, m: Member, body: Record<string, unknown>) {
+  const setId = optionalId(body.setId);
+  if (!setId) throw new Error("invalid_request");
+  if (!deps.resumeStage) throw new Error("resume_not_available");
+  const result = await deps.resumeStage({ setId, viewer: m.viewer });
+  if ("refused" in result) throw new Error("run_refused");
+  return { runId: result.runId };
+}
+
+/** Marks a spot check OK (`agreed: true`); disagreeing is Reopen on the document (reopenDocument marks it). */
+async function spotCheck(deps: WebDeps, m: Member, body: Record<string, unknown>) {
+  const spotCheckId = optionalId(body.spotCheckId);
+  if (!spotCheckId || body.agreed !== true) throw new Error("invalid_request");
+  await completeSpotCheck(deps.db, { spotCheckId, viewer: m.viewer, agreed: true });
+  return { ok: true };
+}
+
+/** Pin or unpin a document on an issue (display only). */
+async function pin(deps: WebDeps, m: Member, body: Record<string, unknown>) {
+  const documentId = optionalId(body.documentId);
+  const workItemId = optionalId(body.workItemId);
+  if (!documentId || !workItemId || typeof body.pinned !== "boolean") throw new Error("invalid_request");
+  if (body.note !== undefined && typeof body.note !== "string") throw new Error("invalid_request");
+  return pinDocument(deps.db, deps.cipher, {
+    documentId,
+    workItemId,
+    pinned: body.pinned,
+    ...(typeof body.note === "string" && body.note.trim() ? { note: body.note } : {}),
+    viewer: m.viewer,
+  });
 }
 
 // ---- the page -------------------------------------------------------------------

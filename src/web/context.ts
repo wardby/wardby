@@ -49,6 +49,14 @@ export interface WebDeps {
   /** Where the browser bundle and manifest.json live; default dist/web-assets. */
   assetsRoot?: string;
   sendThreads?: SendThreads;
+  /**
+   * Starts a failed stage again (src/core/work/resume-stage.ts, wired in src/mcp/index.ts); absent = 501. Only a
+   * person's session reaches it: resumeStage refuses anyone else and re-checks every access itself.
+   */
+  resumeStage?: (input: {
+    setId: string;
+    viewer: Extract<Viewer, { kind: "principal" }>;
+  }) => Promise<{ runId: string } | { refused: string }>;
   /** PNG/PDF export jobs (the renderer may be null: those jobs then fail export_renderer_unavailable). */
   exports?: ExportDeps;
   /** Live document events (GET /d/api/<id>/events); absent = that path answers 404. */
@@ -238,6 +246,11 @@ const STATUS = {
   document_too_large_for_agent: 413,
   expected_json_object: 415,
   document_send_not_available: 501,
+  resume_not_available: 501,
+  label_unknown: 409,
+  label_mismatch: 409,
+  spot_check_not_found: 404,
+  run_refused: 409,
   web_login_not_configured: 503,
   web_rate_limited: 429,
   comment_send_rate_limited: 429,

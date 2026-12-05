@@ -105,6 +105,8 @@ export interface WorkRow {
     waitingDays: number | null;
     /** Input changed (#721): a document it links to was edited since it was published (input-changed.ts). */
     inputChanged: boolean;
+    /** A status page (#721 §4): never counted, never waiting; the project page badges it "Status". */
+    statusPage: boolean;
   }[];
   rejectedCount: number;
   /**
@@ -123,6 +125,14 @@ export interface WorkRow {
   workState: "parked" | "stopped" | null;
   /** The person's reason, as written (stored redacted): text, so MCP lifts it out of the structure. */
   workStateReason: string | null;
+  /**
+   * Parked or stopped through its issue (a set stores no reason of its own then): the issue and the issue's reason,
+   * read from the issue. Null when the set was parked on its own, or is active.
+   */
+  parkedWith: { workItemId: string; provider: string; key: string; reason: string | null } | null;
+  /** A gate set (#721 §4) and its tier (1-5; null = people only). Both false/null for a lone document. */
+  gate: boolean;
+  gateTier: number | null;
   /** Whole working days the oldest Waiting document (a status page never counts) has waited; null when none. */
   waitingDays: number | null;
   /** The row's router's waitingThresholdDays (1-60); null when it has no router or no threshold. */
@@ -296,6 +306,9 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
             agentId: true,
             workState: true,
             workStateReason: true,
+            parkedByIssueId: true,
+            gate: true,
+            gateTier: true,
             planSet: { select: { number: true, repository: true } },
           },
         })
@@ -336,6 +349,19 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   for (const c of spotChecks) spotChecksOf.set(c.documentId, [...(spotChecksOf.get(c.documentId) ?? []), c]);
 
   const setById = new Map(sets.map((s) => [s.id, s]));
+  // Sets parked through their issue: the issue's key and reason (read from the issue, not stored on the set).
+  const parkingIssueIds = [
+    ...new Set(sets.flatMap((s) => (s.workState && s.parkedByIssueId ? [s.parkedByIssueId] : []))),
+  ];
+  const parkingIssues = new Map(
+    (parkingIssueIds.length
+      ? await db.workItem.findMany({
+          where: { id: { in: parkingIssueIds } },
+          select: { id: true, provider: true, key: true, workStateReason: true },
+        })
+      : []
+    ).map((i) => [i.id, i]),
+  );
   // The flags (#721), each in one batch: documents whose inputs changed, sets whose latest run failed, and which of
   // those runs' agents the viewer may execute (Resume stage), asked once per agent.
   const changedBy = await inputChanged(db, docIds);
@@ -538,6 +564,13 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     return ev && ev > at ? ev : at;
   };
 
+  const parkedWith = (set: { parkedByIssueId: string | null } | undefined): WorkRow["parkedWith"] => {
+    const issue = set?.parkedByIssueId ? parkingIssues.get(set.parkedByIssueId) : undefined;
+    return issue
+      ? { workItemId: issue.id, provider: issue.provider, key: issue.key, reason: issue.workStateReason }
+      : null;
+  };
+
   const out: LoadedRow[] = [];
   for (const [k, members] of groups) {
     const setId = k.startsWith("set:") ? k.slice(4) : null;
@@ -658,6 +691,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           ...actionsOf(d),
           waitingDays: daysOf.get(d.id) ?? null,
           inputChanged: changedBy.has(d.id),
+          statusPage: d.statusPage,
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),
@@ -668,6 +702,9 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       spotChecks: rowSpotChecks.map((c) => ({ id: c.id, documentId: c.documentId })),
       workState,
       workStateReason: workState ? (set?.workStateReason ?? null) : null,
+      parkedWith: parkedWith(workState ? set : undefined),
+      gate: set?.gate ?? false,
+      gateTier: set?.gateTier ?? null,
       waitingDays,
       waitingThresholdDays,
       overdue: isOverdue(waitingDays, waitingThresholdDays),

@@ -65,7 +65,13 @@ export interface BlockView {
  * issue-less project's too), and `pinned` the issue's pins in pin order (never on a project with no issue). The
  * excerpt is document content: shown only to people who can read the document.
  */
-export type ProjectView = ProjectDetail & { block: BlockView | null; pinned: PinnedDoc[]; status: StatusDoc[] };
+export type ProjectView = ProjectDetail & {
+  block: BlockView | null;
+  pinned: PinnedDoc[];
+  status: StatusDoc[];
+  /** The issue's own Parked or Stopped mark and its reason (people's text, as written); null for a project with no issue. */
+  park: { workItemId: string; state: "parked" | "stopped" | null; reason: string | null } | null;
+};
 
 export type ProjectDetail = ProjectRow & { sets: WorkRow[]; children: (StripChild & { strip: StripStage[] })[] };
 
@@ -518,6 +524,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         canChoose: listed?.canChoose ?? false,
         waitingDays: listed?.waitingDays ?? null,
         inputChanged: listed?.inputChanged ?? false,
+        statusPage: d.statusPage,
       },
     ],
     rejectedCount: 0,
@@ -533,6 +540,9 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     })(),
     workState: r.row.workState,
     workStateReason: r.row.workStateReason,
+    parkedWith: r.row.parkedWith,
+    gate: false,
+    gateTier: null,
     waitingDays: listed?.waitingDays ?? null,
     waitingThresholdDays: r.row.waitingThresholdDays,
     overdue: isOverdue(listed?.waitingDays ?? null, r.row.waitingThresholdDays),
@@ -669,19 +679,26 @@ async function pageExtras(
   project: ProjectDetail,
   workItemId: string | null,
   viewer: WorkViewer,
-): Promise<Pick<ProjectView, "block" | "pinned" | "status">> {
+): Promise<Pick<ProjectView, "block" | "pinned" | "status" | "park">> {
   const setIds = [
     ...new Set([
       ...project.strip.stages.flatMap((s) => (s.setId ? [s.setId] : [])),
       ...project.sets.flatMap((r) => (r.kind === "set" ? [r.id] : [])),
     ]),
   ];
-  const [block, pinned, status] = await Promise.all([
+  const [block, pinned, status, item] = await Promise.all([
     workItemId ? blockView(db, workItemId, viewer) : null,
     workItemId ? pinsFor(db, { workItemId, viewer }) : [],
     statusDocsFor(db, { workItemId, setIds, viewer }),
+    workItemId
+      ? db.workItem.findUnique({ where: { id: workItemId }, select: { workState: true, workStateReason: true } })
+      : null,
   ]);
-  return { block, pinned, status };
+  const state = item?.workState === "parked" || item?.workState === "stopped" ? item.workState : null;
+  const park: ProjectView["park"] = workItemId
+    ? { workItemId, state, reason: state ? (item?.workStateReason ?? null) : null }
+    : null;
+  return { block, pinned, status, park };
 }
 
 async function blockView(db: PrismaClient, workItemId: string, viewer: WorkViewer): Promise<BlockView | null> {

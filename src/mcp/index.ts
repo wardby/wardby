@@ -36,6 +36,7 @@ import { loadLiveConfig } from "../web/live/config.js";
 import { createLiveServer } from "../web/live/server.js";
 import { createOidcLogin } from "../web/oidc-login.js";
 import { sendThreadsToAgent } from "../core/documents/agent-loop.js";
+import { resumeStage } from "../core/work/resume-stage.js";
 import { createDocumentEventBus } from "../core/documents/events.js";
 import type { WebDeps } from "../web/routes.js";
 import { prisma } from "../core/db.js";
@@ -684,6 +685,17 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
       sendThreadsToAgent(
         prisma,
         {
+          executor: providers.executor,
+          cipher: providers.secrets,
+          selfDefects: { db: prisma, issueTrackers: providers.issueTrackers },
+        },
+        input,
+      ),
+    resumeStage: (input) =>
+      resumeStage(
+        prisma,
+        {
+          db: prisma,
           executor: providers.executor,
           cipher: providers.secrets,
           selfDefects: { db: prisma, issueTrackers: providers.issueTrackers },
