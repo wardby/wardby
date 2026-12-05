@@ -18,6 +18,7 @@ import { icon, type IconName } from "./icons.js";
 import { reviewersApprovedText, stateBadgeDetail } from "../../core/documents/review-state.js";
 import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL } from "../../core/work/work-state-wording.js";
 import type { InputChangesView } from "../../core/work/input-changes-view.js";
+import { waitingOnText, YOU } from "../../core/work/state.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
 
 /** The state chip: core's badge wording, with an agent's level and tier read after it and shown on hover. */
@@ -736,12 +737,22 @@ export class ReviewPanel {
             const others = r.reviewers.filter((x) => !x.me);
             const pending = others.filter((x) => !(x.current && x.verdict !== "none")).map((x) => x.name);
             const changes = others.filter((x) => x.current && x.verdict === "changes_requested").map((x) => x.name);
-            return card(
-              "wait",
-              "Your review",
-              text(mine === "changes_requested" ? REVIEWED_CHANGES : reviewedApproved(pending, changes)),
-              this.verdictBox(false),
-            );
+            const router = r.routing?.router?.name ?? null;
+            // Changes requested by the viewer while others still owe a verdict on a routed document: the router acts
+            // once every verdict is in (the Work row's wording, core/work/state.ts).
+            const lead =
+              mine === "changes_requested" && pending.length && router
+                ? waitingOnText({
+                    on: "verdicts",
+                    who: pending,
+                    requestedBy: [YOU, ...changes],
+                    approvedBy: [],
+                    router,
+                  })
+                : mine === "changes_requested"
+                  ? REVIEWED_CHANGES
+                  : reviewedApproved(pending, changes);
+            return card("wait", "Your review", text(lead), this.verdictBox(false));
           }
           const prompt = !choosable
             ? "Give your review."

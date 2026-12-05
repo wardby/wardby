@@ -998,6 +998,11 @@ sent with your verdict"); **Request changes on vN** first opens "What needs to
 change? (the author and the next agent will read it)" in place, with the box's
 text carried in, and records the request only on **Send request for
 changes**. A Work row's **Approve** stays one click, without a note.
+After requesting changes on a document with a review router while other
+reviewers still owe a verdict, the Review tab's card says "Changes requested by
+you. Waiting for <reviewers>. When every reviewer has given a verdict,
+<router> decides what comes next." (the Work row's wording); it never names
+what the router will start.
 
 - **Force approve**: the owner or the final approver approves the current
   version over missing verdicts and requested changes. A note is required and

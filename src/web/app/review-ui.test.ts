@@ -1403,3 +1403,56 @@ describe("ReviewPanel: a note added after the verdict", () => {
     expect(unsaved(panel)!.hidden).toBe(false);
   });
 });
+
+describe("ReviewPanel: changes requested while others still owe a verdict", () => {
+  const reviewer = (id: string, name: string, verdict: "approved" | "changes_requested" | "none", me = false) => ({
+    id,
+    kind: "member" as const,
+    name,
+    verdict,
+    versionNumber: verdict === "none" ? null : 2,
+    note: null,
+    current: true,
+    me,
+  });
+  const mount = (routing: ReviewPayload["routing"]) => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    new ReviewPanel(
+      {
+        api: { review: vi.fn() } as unknown as Api,
+        banner,
+        panel,
+        showReviewTab: vi.fn(),
+        showChanges: vi.fn(),
+        loadLatest: vi.fn(() => Promise.resolve()),
+        onLock: vi.fn(),
+        onState: vi.fn(),
+      },
+      {
+        ...payload(2),
+        state: "changes_requested",
+        reviewers: [
+          reviewer("r1", "Lee Reviewer", "changes_requested", true),
+          reviewer("r2", "Sam Reviewer", "none"),
+          reviewer("r3", "Priya Reviewer", "none"),
+        ],
+        routing,
+      },
+      2,
+    );
+    return panel.querySelector(".rv-card")!.textContent ?? "";
+  };
+
+  it("with a router: who it waits for, and that the router decides once every verdict is in", () => {
+    expect(mount({ router: { id: "fr", name: "feature-router" }, jobs: [] })).toContain(
+      "Changes requested by you. Waiting for Sam Reviewer and Priya Reviewer. When every reviewer has given a verdict, feature-router decides what comes next.",
+    );
+  });
+
+  it("without a router: the new version comes back to the reviewer, as before", () => {
+    expect(mount({ router: null, jobs: [] })).toContain("A new version comes back to you for review.");
+  });
+});
