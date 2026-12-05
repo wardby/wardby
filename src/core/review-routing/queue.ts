@@ -10,6 +10,7 @@ import { logger } from "../logger.js";
 import { combinedRouterTask } from "./task.js";
 import { routedIssue } from "./jobs.js";
 import type { StartRouter } from "./hook.js";
+import { workStateOf } from "../work/work-state.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -20,8 +21,19 @@ export const MAX_COMBINED_ACTIONS = 20;
 
 type QueueDb = Pick<
   PrismaClient,
-  "$transaction" | "reviewJob" | "$queryRaw" | "$executeRaw" | "document" | "workIssueLink"
+  | "$transaction"
+  | "reviewJob"
+  | "$queryRaw"
+  | "$executeRaw"
+  | "document"
+  | "workIssueLink"
+  | "documentSet"
+  | "workItem"
+  | "documentReviewEvent"
 >;
+
+/** What a person's park, stop or reopen of the work routes as (work/work-state.ts). */
+const WORK_LEVEL_KINDS = new Set(["parked", "stopped", "work_reopened"]);
 
 /** Whether the work (by its set or document id) has a router run starting or running, or actions already waiting. */
 async function busy(tx: Pick<PrismaClient, "$queryRaw">, key: string, jobId: string): Promise<boolean> {
@@ -138,10 +150,32 @@ async function drainWork(db: QueueDb, key: string, startRouter: StartRouter): Pr
         queuedDocumentIds: true,
         setId: true,
         documentId: true,
+        reviewEventId: true,
       },
     });
     if (jobs.length === 0) return null;
-    const [lead] = jobs;
+    // A park, stop or reopen is never combined with other actions: the router hears it on its own, and what the
+    // parked work's other actions would start is refused (#721), so a queued action never rides in on the park.
+    const events = await tx.documentReviewEvent.findMany({
+      where: { id: { in: jobs.map((j) => j.reviewEventId) } },
+      select: { id: true, kind: true },
+    });
+    const kindOf = new Map(events.map((e) => [e.id, e.kind]));
+    const isWorkLevel = (j: { reviewEventId: string }) => WORK_LEVEL_KINDS.has(kindOf.get(j.reviewEventId) ?? "");
+    let eligible = jobs;
+    if (await workStateOf(tx, { setId: key })) {
+      const told = jobs.filter((j) => ["parked", "stopped"].includes(kindOf.get(j.reviewEventId) ?? ""));
+      const refused = jobs.filter((j) => !told.includes(j));
+      if (refused.length > 0) {
+        await tx.reviewJob.updateMany({
+          where: { id: { in: refused.map((j) => j.id) } },
+          data: { outcome: "work_parked" },
+        });
+      }
+      if (told.length === 0) return null;
+      eligible = told;
+    }
+    const [lead] = eligible;
     // Checked as a new action would be, the lead aside: another router run, or a reservation, waits for its end.
     const others = await tx.$queryRaw<{ one: number }[]>`
       SELECT 1 AS one FROM "ReviewJob" j LEFT JOIN "Run" r ON r."id" = j."routerRunId"
@@ -151,7 +185,7 @@ async function drainWork(db: QueueDb, key: string, startRouter: StartRouter): Pr
       LIMIT 1`;
     if (others.length > 0) return null;
     // One router: queued jobs for another router (the set's router changed) wait for their own run.
-    const same = jobs.filter((j) => j.routerAgentId === lead.routerAgentId);
+    const same = eligible.filter((j) => j.routerAgentId === lead.routerAgentId && isWorkLevel(j) === isWorkLevel(lead));
     await tx.reviewJob.update({ where: { id: lead.id }, data: { outcome: "starting" } });
     if (same.length > 1) {
       await tx.reviewJob.updateMany({

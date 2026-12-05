@@ -63,12 +63,12 @@ const whereTarget = (target: WorkTarget) =>
 /**
  * A set linked to a parked or stopped issue starts in that state (#721 design §6), marked as the issue's
  * (`parkedByIssueId`) so reopening the issue reopens it; a set a person already parked on its own is left alone.
- * Writes no review event: the work was never active here, so there is nothing to tell a router.
+ * The set gets no reason of its own (see below). Writes no review event: the work was never active here, so there is nothing to tell a router.
  */
 async function parkLikeIssue(tx: Tx, setId: string, workItemId: string): Promise<void> {
   const item = await tx.workItem.findUnique({
     where: { id: workItemId },
-    select: { workState: true, workStateById: true, workStateAt: true, workStateReason: true },
+    select: { workState: true, workStateById: true, workStateAt: true },
   });
   if (!item?.workState) return;
   await tx.documentSet.updateMany({
@@ -77,7 +77,9 @@ async function parkLikeIssue(tx: Tx, setId: string, workItemId: string): Promise
       workState: item.workState,
       workStateById: item.workStateById,
       workStateAt: item.workStateAt,
-      workStateReason: item.workStateReason,
+      // The issue's reason was redacted against the agents of the sets linked when it was written, not this set's:
+      // no cipher is reachable here, so the set keeps none rather than a reason a secret of its agent could be in.
+      workStateReason: null,
       parkedByIssueId: workItemId,
     },
   });

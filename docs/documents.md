@@ -297,7 +297,7 @@ and has no waiting age; `list_work` rows carry `workState` and the reason in
 `work_reopened`), and new work is refused with `work_parked` (409): a router
 start for a review action, including one that waited in the queue, and a native
 agent's `doc_create`, `doc_publish_version`, `doc_finish`, `doc_set_label` and
-`doc_submit_for_review` into the set. `request_work` always starts new work.
+`doc_submit_for_review`, `doc_reply_to_thread` and `doc_resolve_thread` on the set's documents. `request_work` always starts new work.
 Parking an issue skips a set a person parked on its own; a set linked later to a
 parked issue starts parked; reopening an issue reopens only the sets it parked.
 Errors: `work_parked` (409), `work_reason_required` and `work_reason_too_long`

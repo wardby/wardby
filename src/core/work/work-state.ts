@@ -14,7 +14,7 @@ import { workViewerOf } from "./loader.js";
 import type { Viewer } from "../documents/access.js";
 import { notifyDocumentChange } from "../documents/events.js";
 import { redactForDocumentAgent } from "../documents/redact.js";
-import { actionTime, inReviewTx, readReview, record, type Cipher } from "../documents/review.js";
+import { actionTime, inReviewTx, readReview, record, storedNote, type Cipher } from "../documents/review.js";
 import { isReviewState } from "../documents/review-state.js";
 import { runReviewHooks } from "../documents/review-hooks.js";
 
@@ -90,6 +90,7 @@ const ACCESS_REFUSALS = new Set(["document_not_found", "document_access_denied"]
 /** One set's change, in one transaction; the documents it recorded events on, or null when nothing changed. */
 async function applyToSet(
   db: PrismaClient,
+  cipher: Cipher,
   input: {
     setId: string;
     state: WorkState | null;
@@ -101,6 +102,13 @@ async function applyToSet(
 ): Promise<{ documentIds: string[]; eventIds: string[] } | null> {
   const eventIds: string[] = [];
   const documentIds: string[] = [];
+  // Each event's note is redacted against that document's own agent too (storedNote, as every review note is).
+  const notes = new Map<string | null, Promise<string | null>>();
+  const noteFor = (agentId: string | null) => {
+    let note = notes.get(agentId);
+    if (!note) notes.set(agentId, (note = storedNote(db, cipher, agentId, input.reason ?? undefined)));
+    return note;
+  };
   const changed = await inReviewTx(
     db,
     async (tx) => {
@@ -118,6 +126,27 @@ async function applyToSet(
       if (input.byIssueId && input.state === null && set?.parkedByIssueId !== input.byIssueId) return false;
       if (!held && input.state === null) return false;
       const at = new Date();
+      // Already in this state, through the same owner: nothing happens again (no events, no routing); only a changed
+      // reason or owner is kept.
+      if (input.state && held === input.state) {
+        const same = set?.parkedByIssueId === input.byIssueId;
+        const current = await tx.documentSet.findUniqueOrThrow({
+          where: { id: input.setId },
+          select: { workStateReason: true },
+        });
+        if (!same || current.workStateReason !== input.reason) {
+          await tx.documentSet.update({
+            where: { id: input.setId },
+            data: {
+              workStateById: input.viewer.principalId,
+              workStateAt: at,
+              workStateReason: input.reason,
+              parkedByIssueId: input.byIssueId,
+            },
+          });
+        }
+        return false;
+      }
       await tx.documentSet.update({
         where: { id: input.setId },
         data: input.state
@@ -143,7 +172,7 @@ async function applyToSet(
           OR: [{ setId: input.setId }, { planSet: { is: { setId: input.setId } } }],
         },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { id: true },
+        select: { id: true, agentId: true },
       });
       for (const d of docs) {
         const { doc, rule, lastEventAt } = await readReview(tx, d.id);
@@ -158,7 +187,7 @@ async function applyToSet(
             to: doc.reviewState,
             versionNumber: rule.currentVersion,
             at: await actionTime(tx, lastEventAt),
-            note: input.state ? input.reason : null,
+            note: input.state ? await noteFor(d.agentId) : null,
           }),
         );
         documentIds.push(d.id);
@@ -195,15 +224,7 @@ export async function setWorkState(
     setIds = [target.setId];
   } else {
     issueId = target.workItemId;
-    const links = await db.workIssueLink.findMany({
-      where: { workItemId: issueId, detachedAt: null, setId: { not: null } },
-      select: { setId: true },
-    });
-    // Reopening also reaches a set the issue parked and that was detached since.
-    const marked = state
-      ? []
-      : await db.documentSet.findMany({ where: { parkedByIssueId: issueId }, select: { id: true } });
-    setIds = [...new Set([...links.map((l) => l.setId as string), ...marked.map((m) => m.id)])];
+    setIds = await issueSetIds(db, issueId, state === null);
     let allowed = false;
     for (const setId of setIds) {
       try {
@@ -214,7 +235,8 @@ export async function setWorkState(
         if (!(err instanceof Error && ACCESS_REFUSALS.has(err.message))) throw err;
       }
     }
-    if (!allowed) throw new Error(setIds.length === 0 ? "work_not_found" : "document_access_denied");
+    // An issue with no work you can write looks the same as one Wardby never recorded.
+    if (!allowed) throw new Error("work_not_found");
   }
 
   let raw: string | null = null;
@@ -224,9 +246,16 @@ export async function setWorkState(
     if (raw.length > MAX_WORK_STATE_REASON_CHARS) throw new Error("work_reason_too_long");
   }
 
-  // Each set's reason is redacted against its own agent's secret values.
-  const sets = await db.documentSet.findMany({ where: { id: { in: setIds } }, select: { id: true, agentId: true } });
-  const reasonFor = async (agentIds: string[]): Promise<string | null> => {
+  // A reason is redacted against the secret values of the set's agent and of its documents' agents.
+  const agentsOf = async (ids: string[]): Promise<string[]> => {
+    const sets = await db.documentSet.findMany({ where: { id: { in: ids } }, select: { agentId: true } });
+    const docs = await db.document.findMany({
+      where: { OR: [{ setId: { in: ids } }, { planSet: { is: { setId: { in: ids } } } }], agentId: { not: null } },
+      select: { agentId: true },
+    });
+    return [...new Set([...sets.map((x) => x.agentId), ...docs.map((d) => d.agentId as string)])];
+  };
+  const redact = async (agentIds: string[]): Promise<string | null> => {
     if (raw === null) return null;
     let out = raw;
     for (const agentId of agentIds) out = await redactForDocumentAgent(db, cipher, agentId, out);
@@ -234,17 +263,19 @@ export async function setWorkState(
   };
 
   if (issueId) {
-    const reason = await reasonFor([...new Set(sets.map((s) => s.agentId))]);
+    // The issue first, then its links read again: a set linked meanwhile is parked by its link (issue-links.ts).
+    const reason = await redact(await agentsOf(setIds));
     await db.workItem.update({
       where: { id: issueId },
       data: state
         ? { workState: state, workStateById: viewer.principalId, workStateAt: new Date(), workStateReason: reason }
         : { workState: null, workStateById: null, workStateAt: null, workStateReason: null },
     });
+    setIds = [...new Set([...setIds, ...(await issueSetIds(db, issueId, state === null))])];
   }
-  for (const set of sets) {
-    const reason = await reasonFor([set.agentId]);
-    const applied = await applyToSet(db, { setId: set.id, state, reason, viewer, byIssueId: issueId });
+  for (const setId of setIds) {
+    const reason = await redact(await agentsOf([setId]));
+    const applied = await applyToSet(db, cipher, { setId, state, reason, viewer, byIssueId: issueId });
     if (!applied || applied.documentIds.length === 0) continue;
     for (const documentId of applied.documentIds) await notifyDocumentChange(db, documentId, "review");
     await runReviewHooks(db, {
@@ -253,4 +284,16 @@ export async function setWorkState(
       actorId: viewer.principalId,
     });
   }
+}
+
+/** The sets live-linked to the issue; a reopen also reaches a set the issue parked and that was detached since. */
+async function issueSetIds(db: PrismaClient, issueId: string, reopening: boolean): Promise<string[]> {
+  const links = await db.workIssueLink.findMany({
+    where: { workItemId: issueId, detachedAt: null, setId: { not: null } },
+    select: { setId: true },
+  });
+  const marked = reopening
+    ? await db.documentSet.findMany({ where: { parkedByIssueId: issueId }, select: { id: true } })
+    : [];
+  return [...new Set([...links.map((l) => l.setId as string), ...marked.map((m) => m.id)])];
 }

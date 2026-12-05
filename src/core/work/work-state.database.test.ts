@@ -18,6 +18,7 @@ import { drainQueuedReviewJobs } from "../review-routing/queue.js";
 import { reviewRouterStarter } from "../../providers/executor/composition.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import { liftText } from "../../mcp/tools/work.js";
+import { createThread } from "../documents/comments.js";
 import { linkWork } from "./issue-links.js";
 import { listWork } from "./rows.js";
 import { assertWorkActive, setWorkState, workStateOf } from "./work-state.js";
@@ -143,7 +144,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     expect(await state(c)).toMatchObject({
       workState: "parked",
       parkedByIssueId: itemId,
-      workStateReason: "waiting on legal",
+      workStateReason: null,
     });
     await expect(assertWorkActive(db, { setId: c })).rejects.toThrow("work_parked");
   });
@@ -412,5 +413,212 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     expect([...lines.keys()]).toContain(`${setId}.workStateReason`);
     expect(JSON.stringify(lifted)).not.toContain("blocked");
     expect([...lines.values()].join("\n")).not.toContain(SECRET);
+  });
+
+  /** An agent of its own holding a secret, for the redaction tests. */
+  const agentWithSecret = async (label: string) => {
+    const id = `ws-${label}-${s}`;
+    const value = `sk-fake-${label}-${s}`;
+    await db.agent.create({
+      data: { id, name: id, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner.id },
+    });
+    await createSecret(`WS_${label.toUpperCase()}_${s}`, value, owner.id, cipher, db);
+    await attachSecret(id, `WS_${label.toUpperCase()}_${s}`, owner.id, db);
+    extraAgents.push(id);
+    return { id, value };
+  };
+  const extraAgents: string[] = [];
+  afterAll(async () => {
+    await db.agentSecret.deleteMany({ where: { agentId: { in: extraAgents } } });
+    await db.secret.deleteMany({
+      where: {
+        name: {
+          in: extraAgents.map((a) => a.replace(/^ws-(\w+)-.*/, (_m, l) => `WS_${String(l).toUpperCase()}_${s}`)),
+        },
+      },
+    });
+    await db.run.deleteMany({ where: { agentId: { in: extraAgents } } });
+    await db.agent.deleteMany({ where: { id: { in: extraAgents } } });
+  });
+
+  it("combined queue jobs: park and stop are never combined with other actions", async () => {
+    const started: Parameters<StartRouter>[0][] = [];
+    const startRouter: StartRouter = async (input) => {
+      started.push(input);
+      return { runId: (await db.run.create({ data: { agentId: router, status: "succeeded" } })).id };
+    };
+    for (const order of ["submitted-first", "parked-first"] as const) {
+      started.length = 0;
+      const setId = await nativeSet();
+      const id = await doc(setId);
+      const make = async (eventId: string, outcome = "queued") =>
+        db.reviewJob.create({
+          data: {
+            reviewEventId: eventId,
+            setId,
+            routerAgentId: router,
+            outcome,
+            queuedTask: "t",
+            queuedDocumentIds: [id],
+            startedById: owner.id,
+          },
+        });
+      // A router run still running: everything queues behind it.
+      const live = await db.run.create({ data: { agentId: router, status: "running" } });
+      await db.reviewJob.create({
+        data: {
+          reviewEventId: `ws-${s}-${order}-live`,
+          setId,
+          routerAgentId: router,
+          outcome: "started",
+          routerRunId: live.id,
+        },
+      });
+      const submitted = await db.documentReviewEvent.create({
+        data: {
+          documentId: id,
+          kind: "submitted",
+          fromState: "draft",
+          toState: "in_review",
+          versionNumber: 1,
+          createdAt: new Date(Date.now() - 5000),
+        },
+      });
+      let early: { id: string } | null = null;
+      if (order === "submitted-first") early = await make(submitted.id);
+      await setWorkState(db, cipher, { target: { setId }, state: "parked", reason: "hold", viewer: person() });
+      const parkedEvent = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: id, kind: "parked" } });
+      const parkedJob = await make(parkedEvent.id);
+      let late: { id: string } | null = null;
+      if (order === "parked-first") late = await make(submitted.id);
+      expect(await drainQueuedReviewJobs(db, startRouter)).toBe(0);
+      await db.run.update({ where: { id: live.id }, data: { status: "succeeded" } });
+      await drainQueuedReviewJobs(db, startRouter);
+      const mine = started.filter((c) => c.documentIds.includes(id));
+      // One run, for the park alone; the other action is refused, never combined into it.
+      expect(mine).toHaveLength(1);
+      expect(mine[0].jobId).toBe(parkedJob.id);
+      const other = early ?? late!;
+      expect(await db.reviewJob.findUniqueOrThrow({ where: { id: other.id } })).toMatchObject({
+        outcome: "work_parked",
+      });
+      expect(await db.reviewJob.findUniqueOrThrow({ where: { id: parkedJob.id } })).toMatchObject({
+        outcome: "started",
+      });
+    }
+  });
+
+  it("reason is redacted against each document's own agent, and an issue's reason is not copied to a new set", async () => {
+    const other = await agentWithSecret("other");
+    const setId = await nativeSet();
+    const mine = await doc(setId);
+    const theirs = (
+      await createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: "Theirs",
+        markdown: "# t\n",
+        agentId: other.id,
+        setId,
+      })
+    ).id;
+    await setWorkState(db, cipher, {
+      target: { setId },
+      state: "stopped",
+      reason: `key ${other.value} and ${SECRET}`,
+      viewer: person(),
+    });
+    const notes = await db.documentReviewEvent.findMany({
+      where: { kind: "stopped", documentId: { in: [mine, theirs] } },
+    });
+    expect(notes).toHaveLength(2);
+    for (const e of notes) {
+      expect(e.note).not.toContain(other.value);
+      expect(e.note).not.toContain(SECRET);
+    }
+    expect((await state(setId)).workStateReason).not.toContain(other.value);
+    // An issue parked for a reason that names the secret of an agent whose set links later.
+    const itemId = await issue(7);
+    const first = await nativeSet();
+    await doc(first);
+    await linkWork(db, { setId: first }, itemId, "person");
+    await setWorkState(db, cipher, {
+      target: { workItemId: itemId },
+      state: "parked",
+      reason: `because ${other.value}`,
+      viewer: person(),
+    });
+    const later = (
+      await db.documentSet.create({ data: { agentId: other.id, ownerId: owner.id, name: `ws-late-${s}` } })
+    ).id;
+    sets.push(later);
+    await doc(later);
+    await linkWork(db, { setId: later }, itemId, "run");
+    expect(await state(later)).toMatchObject({ workState: "parked", workStateReason: null });
+  });
+
+  it("a document outside a set on a parked issue is parked; thread tools are guarded", async () => {
+    const itemId = await issue(8);
+    const setId = await nativeSet();
+    const inSet = await doc(setId);
+    await linkWork(db, { setId }, itemId, "person");
+    const lone = await createDocument(db, cipher, {
+      ownerId: owner.id,
+      title: "Lone",
+      markdown: "# l\n",
+      agentId: writer,
+    });
+    await linkWork(db, { documentId: lone.id }, itemId, "person");
+    const thread = await createThread(db, cipher, {
+      documentId: inSet,
+      viewer: person(),
+      anchor: { type: "text", quote: "Doc", prefix: "", suffix: "" },
+      body: "hi",
+    });
+    const call = (name: string, args: unknown) =>
+      handleDocumentTool(name, JSON.stringify(args), { db, cipher, agentId: writer, runId }).then((r) => JSON.parse(r));
+    expect(await call("doc_publish_version", { documentId: lone.id, markdown: "# 2\n", baseNumber: 1 })).toMatchObject({
+      number: 2,
+    });
+    await setWorkState(db, cipher, {
+      target: { workItemId: itemId },
+      state: "parked",
+      reason: "hold",
+      viewer: person(),
+    });
+    expect(await call("doc_publish_version", { documentId: lone.id, markdown: "# 3\n", baseNumber: 2 })).toMatchObject({
+      error: "work_parked",
+    });
+    expect(await call("doc_reply_to_thread", { threadId: thread.threadId, body: "x" })).toMatchObject({
+      error: "work_parked",
+    });
+    expect(await call("doc_resolve_thread", { threadId: thread.threadId })).toMatchObject({ error: "work_parked" });
+    // A refusal before ensureNamedSet leaves no orphan named set.
+    expect(
+      await call("doc_create", { title: "Z", markdown: "# z\n", set: `ws-fresh-${s}`, replaces: [inSet] }),
+    ).toMatchObject({ error: "work_parked" });
+    expect(await db.documentSet.count({ where: { createdByRunId: runId, name: `ws-fresh-${s}` } })).toBe(0);
+  });
+
+  it("parking again is a no-op, and an issue without work you can write is work_not_found", async () => {
+    const setId = await nativeSet();
+    const id = await doc(setId);
+    await setWorkState(db, cipher, { target: { setId }, state: "parked", reason: "hold", viewer: person() });
+    await setWorkState(db, cipher, { target: { setId }, state: "parked", reason: "hold", viewer: person() });
+    expect(await db.documentReviewEvent.count({ where: { documentId: id, kind: "parked" } })).toBe(1);
+    const itemId = await issue(9);
+    await expect(
+      setWorkState(db, cipher, { target: { workItemId: itemId }, state: "parked", reason: "x", viewer: person() }),
+    ).rejects.toThrow("work_not_found");
+    await linkWork(db, { setId: await nativeSet().then(async (x) => (await doc(x), x)) }, itemId, "person");
+    const stranger = await db.principal.create({ data: { subject: `ws-s2-${s}` } });
+    principals.push(stranger.id);
+    await expect(
+      setWorkState(db, cipher, {
+        target: { workItemId: itemId },
+        state: "parked",
+        reason: "x",
+        viewer: { kind: "principal", principalId: stranger.id },
+      }),
+    ).rejects.toThrow("work_not_found");
   });
 });

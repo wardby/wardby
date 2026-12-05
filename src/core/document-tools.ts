@@ -70,6 +70,7 @@ import {
 import { LINK_NOTE } from "./documents/link-check.js";
 import { warningText } from "./documents/warnings.js";
 import { issueRefsOfDocuments } from "./work/issue-refs.js";
+import { issuesOfDocument } from "./work/issue-links.js";
 import { assertWorkActive, setIdOfDocument } from "./work/work-state.js";
 
 const log = logger.child({ module: "document-tools" });
@@ -726,12 +727,25 @@ async function assertWritable(
     const setId = await setIdOfDocument(db, target.documentId);
     if (setId) setIds.add(setId);
   }
+  const checked: string[] = [];
   for (const id of target.replaces ?? []) {
     if ((await documentAccess(db, id, viewer)) === "none") continue;
+    checked.push(id);
     const setId = await setIdOfDocument(db, id);
     if (setId) setIds.add(setId);
   }
   for (const setId of setIds) await assertWorkActive(db, { setId });
+  // A document outside a set (or in one) linked to a parked or stopped issue counts as parked (its own live links).
+  const written = [...(target.documentId ? [target.documentId] : []), ...checked];
+  for (const id of written) {
+    for (const workItemId of await issuesOfDocument(db, id)) await assertWorkActive(db, { workItemId });
+  }
+}
+
+/** assertWritable for the document a thread is on; an unknown thread is left to the tool's own refusal. */
+async function assertThreadWritable(db: PrismaClient, viewer: Viewer, threadId: string): Promise<void> {
+  const thread = await db.commentThread.findUnique({ where: { id: threadId }, select: { documentId: true } });
+  if (thread) await assertWritable(db, viewer, { documentId: thread.documentId });
 }
 
 type Parse = <T extends z.ZodType>(schema: T) => z.infer<T> | string;
@@ -784,11 +798,21 @@ async function handleWrite(
               )?.id ?? null);
         await assertMayFlag(db, { runId: ctx.runId, setId: existingSetId, gate: a.gate, statusPage: a.statusPage });
       }
+      // Before ensureNamedSet: a refusal leaves no orphan named set. A set not made yet cannot be parked.
+      const candidateSetId =
+        named === undefined || named === contextSet?.name
+          ? (contextSet?.id ?? null)
+          : ((
+              await db.documentSet.findUnique({
+                where: { createdByRunId_name: { createdByRunId: ctx.runId, name: named } },
+                select: { id: true },
+              })
+            )?.id ?? null);
+      await assertWritable(db, viewer, { setId: candidateSetId, replaces: a.replaces });
       const setId =
         named === undefined || named === contextSet?.name
           ? (contextSet?.id ?? null)
           : await ensureNamedSet(db, { agentId: ctx.agentId, ownerId, runId: ctx.runId, name: named });
-      await assertWritable(db, viewer, { setId, replaces: a.replaces });
       const set = setId
         ? setId === contextSet?.id
           ? contextSet
@@ -898,6 +922,7 @@ async function handleWrite(
     case "doc_reply_to_thread": {
       const a = parse(ReplyArgs);
       if (typeof a === "string") return a;
+      await assertThreadWritable(db, viewer, a.threadId);
       // reply redacts the body against the document's agent and this agent's own secret values.
       const out = await threadMissingAsDocument(reply(db, cipher, { threadId: a.threadId, viewer, body: a.body }));
       return JSON.stringify({ commentId: out.commentId });
@@ -905,6 +930,7 @@ async function handleWrite(
     case "doc_resolve_thread": {
       const a = parse(GetThreadArgs);
       if (typeof a === "string") return a;
+      await assertThreadWritable(db, viewer, a.threadId);
       // setThreadStatus needs read on the document, then write for an agent.
       await threadMissingAsDocument(setThreadStatus(db, { threadId: a.threadId, viewer, status: "resolved" }));
       return JSON.stringify({ threadId: a.threadId, status: "resolved" });

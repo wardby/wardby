@@ -9,7 +9,7 @@ appliesTo: ">=0.12.0"
 
 # work_parked
 
-`work_parked` (HTTP 409). The set, or the issue it is linked to, is parked or stopped. A router start for a review action is recorded on its job with this outcome, and a native agent's `doc_create`, `doc_publish_version`, `doc_finish`, `doc_set_label` or `doc_submit_for_review` into the set returns it. The agent should stop and not retry: only a person can reopen the work, with `reopen_work` or the controls on the set.
+`work_parked` (HTTP 409). The set, or the issue it is linked to, is parked or stopped. A router start for a review action is recorded on its job with this outcome, and a native agent's `doc_create`, `doc_publish_version`, `doc_finish`, `doc_set_label`, `doc_submit_for_review`, `doc_reply_to_thread` or `doc_resolve_thread` on the set's documents returns it (so does a document outside a set that is on a parked issue). The agent should stop and not retry: only a person can reopen the work, with `reopen_work`.
 
 `park_work` and `stop_work` themselves return `work_reason_required` (400) without a reason and `work_reason_too_long` (400) over 500 characters.
 
