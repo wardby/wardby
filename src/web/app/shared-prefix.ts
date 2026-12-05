@@ -6,7 +6,8 @@
  * The rule:
  *  - A title is split into words on spaces, `-`, `_`, `.`, `:` and `/`; words compare ignoring case (Unicode aware).
  *  - The shared prefix is the longest run of leading words that at least 2 titles start with and that at least half
- *    of all titles start with. With no such run of at least one word there is no prefix.
+ *    of all titles start with. It must be at least 2 words (MIN_PREFIX_WORDS): one shared word is usually a common
+ *    lead word ("Plan for quote", "The …"), not a feature name. With no such run there is no prefix.
  *  - Only titles that start with every prefix word lose it. A title that would be left with no words stays whole.
  *  - What remains keeps its original characters; leading separators are trimmed, and the first letter is uppercased
  *    when the original title's first letter was uppercase.
@@ -15,10 +16,13 @@
 /** The wording of the muted line under the Work heading. */
 export const SHARED_NAME_LABEL = "Shared name:";
 
+/** The fewest words a shared prefix has. */
+const MIN_PREFIX_WORDS = 2;
+
 export interface SharedPrefix {
   /** The prefix words, lower-cased, for comparing. */
   words: string[];
-  /** The prefix as the first title that had it spelled it (original case), words joined with spaces. */
+  /** The prefix as a title writes it: the first capitalised title that starts with it, else the first one. */
   display: string;
 }
 
@@ -57,10 +61,28 @@ export function sharedPrefix(titles: readonly string[]): SharedPrefix | null {
     }
   }
   for (const c of counts.values()) {
-    if (c.n >= needed && (!best || c.first.length > best.len)) best = { len: c.first.length, first: c.first };
+    if (c.n >= needed && c.first.length >= MIN_PREFIX_WORDS && (!best || c.first.length > best.len))
+      best = { len: c.first.length, first: c.first };
   }
   if (!best) return null;
-  return { words: best.first.map(key), display: best.first.map((w) => w.text).join(" ") };
+  const words = best.first.map(key);
+  // Shown as one of the titles writes it ("Card-on-file checkout", not "card on file checkout"): the first title that
+  // starts with it and begins with a capital, else the first that starts with it.
+  const starts = titles.filter((t) => startsWith(wordsOf(t), words));
+  const source = starts.find((t) => /^\p{Lu}/u.test(t)) ?? starts[0];
+  const display = source
+    ? source.slice(0, wordsOf(source)[words.length - 1].end)
+    : best.first.map((w) => w.text).join(" ");
+  return { words, display };
+}
+
+const startsWith = (ws: Word[], words: string[]): boolean =>
+  ws.length >= words.length && words.every((w, i) => key(ws[i]) === w);
+
+/** Whether `text` is exactly the prefix's words (ignoring case and separators), e.g. the page's own title. */
+export function samePrefixWords(prefix: SharedPrefix, text: string): boolean {
+  const ws = wordsOf(text).map(key);
+  return ws.length === prefix.words.length && ws.every((w, i) => w === prefix.words[i]);
 }
 
 /** `title` without the shared prefix, or whole when it does not start with it or nothing would be left. */

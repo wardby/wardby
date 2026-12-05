@@ -396,10 +396,12 @@ On the issue view and `/d/?work=` page, the words that most titles start with
 (sets and documents, Status cards and pins) are shown once, as a muted
 `Shared name: <words>` line under the **Work** heading, and left off those
 titles. Matching splits titles on spaces and `- _ . : /` and ignores case; the
-prefix must be shared by at least two titles and at least half of all of them,
-and a title that would be left empty, or that does not start with it, shows in
-full. The full title remains each link's tooltip and accessible name. This is
-display only: stored names, the work index tabs and MCP output are unchanged.
+prefix must be at least two words, shared by at least two titles and at least
+half of all of them, and a title that would be left empty, or that does not
+start with it, shows in full. The line is left out when the shared words are the
+page's own title, and the **Needs you** bar drops them too. The full title
+remains each link's tooltip and accessible name. This is display only: stored
+names, the work index tabs and MCP output are unchanged.
 
 ### Park and stop work
 

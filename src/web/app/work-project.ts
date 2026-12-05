@@ -13,7 +13,7 @@ import { issueViewTitle } from "../../core/work/stage-title.js";
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
 import { timeEl } from "./time.js";
-import { SHARED_NAME_LABEL, sharedPrefix, stripPrefix } from "./shared-prefix.js";
+import { SHARED_NAME_LABEL, samePrefixWords, sharedPrefix, stripPrefix } from "./shared-prefix.js";
 import { icon } from "./icons.js";
 import { kindIcon, kindTitle } from "./kind-icon.js";
 import {
@@ -252,7 +252,10 @@ export class WorkProject {
         p.strip.done ? h("p", { class: "p-done" }, "Done") : null,
       ),
       h("h2", {}, "Work"),
-      prefix ? h("p", { class: "muted p-shared" }, `${SHARED_NAME_LABEL} ${prefix.display}`) : null,
+      // Not when the shared words are the page's own title: the heading already says them.
+      prefix && !samePrefixWords(prefix, p.name)
+        ? h("p", { class: "muted p-shared" }, `${SHARED_NAME_LABEL} ${prefix.display}`)
+        : null,
       p.sets.length ? renderRows(p.sets, ctx) : h("p", { class: "muted empty" }, "No work you can open here yet."),
     );
     if (p.children.length > 0)
@@ -566,7 +569,8 @@ export class WorkProject {
                 data: { focusKey: `needs:${i}` },
                 onClick: (e: MouseEvent) => this.stageClick(href, e),
               },
-              needsYouItemText(item),
+              // The document's title less the page's shared prefix, as on its row.
+              needsYouItemText(item.kind === "resume" ? item : { ...item, title: this.shown(item.title) }),
             ),
           );
         }),

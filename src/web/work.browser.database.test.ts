@@ -547,7 +547,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     }
     const p = await open(me.cookie, `/d/?issue=jira:${projectKey}-71`);
     await p.locator(".p-shared").waitFor();
-    expect(await p.locator(".p-shared").textContent()).toBe("Shared name: acme widget");
+    expect(await p.locator(".p-shared").textContent()).toBe("Shared name: acme-widget");
     expect(await p.locator(".w-title").allTextContents()).toEqual(["brief", "design", "qa"]);
     for (const name of ["acme-widget-brief", "acme-widget-design", "acme-widget-qa"])
       expect(await p.getByRole("button", { name, exact: true }).count()).toBe(1);
