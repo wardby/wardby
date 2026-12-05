@@ -24,14 +24,37 @@ export function setNameTooltip(setName: string): string {
   return `Set: ${setName}`;
 }
 
-/** On the work index, where the feature in the set name matters: the stage as a chip after the title, if any. */
-export function stageChipText(set: Pick<StagedSet, "stage">): string | null {
-  return set.stage ?? null;
+const WORD = /[^\s\-_.:/]+/gu;
+const TRAILING_SEPARATORS = /[\s\-_.:/]+$/u;
+
+/** A text's words (split on space, `-`, `_`, `.`, `:` and `/`) with where each starts. */
+function wordsOf(text: string): { key: string; start: number }[] {
+  return [...text.matchAll(WORD)].map((m) => ({ key: m[0].toLocaleLowerCase(), start: m.index }));
 }
 
-/** The chip's tooltip on the work index. */
-export function stageChipTooltip(stage: string): string {
-  return `Stage: ${stage}`;
+/**
+ * On the work index, where the feature in the set name matters: the stage first, then the set name without a
+ * trailing repeat of the stage (compared ignoring case and those separators): `card-on-file-checkout-build` with the
+ * stage Build is "Build" then `card-on-file-checkout`; a name that is only the stage leaves no name (null). Null for
+ * a set without a stage (its name is the title, as before).
+ */
+export function indexStageTitle(set: StagedSet): { stage: string; setName: string | null } | null {
+  if (!set.stage) return null;
+  const name = wordsOf(set.title);
+  const stage = wordsOf(set.stage);
+  const from = name.length - stage.length;
+  const repeats = stage.length > 0 && from >= 0 && stage.every((w, i) => name[from + i].key === w.key);
+  const rest = repeats
+    ? from === 0
+      ? ""
+      : set.title.slice(0, name[from].start).replace(TRAILING_SEPARATORS, "")
+    : set.title;
+  return { stage: set.stage, setName: rest === "" ? null : rest };
+}
+
+/** The tooltip of a stage-titled row on the work index: the stage and the full set name. */
+export function indexStageTooltip(stage: string, setName: string): string {
+  return `Stage: ${stage} · Set: ${setName}`;
 }
 
 /**

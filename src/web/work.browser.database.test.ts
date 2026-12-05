@@ -1526,7 +1526,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("stage_labels: the issue view titles a staged set by its stage, the set name beside it, and the strip by stage order; the index keeps the name with a stage chip", async () => {
+  it("stage_labels: the issue view titles a staged set by its stage, the set name beside it, and the strip by stage order; the index leads with the stage, then the set name", async () => {
     const me = await person("Sam Stager");
     const router = await server.db.agent.create({
       data: {
@@ -1581,12 +1581,23 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await p.locator(`#stage-${notes} .w-set-name`).count()).toBe(0);
     await p.context().close();
 
-    // The work index keeps the set name as the title, with the stage as a chip after it.
+    // The work index leads with the stage, then the set name without its trailing stage word, muted; the tooltip
+    // and the accessible name keep the full set name, and there is no stage chip.
     const idx = await open(me.cookie, "/d/?tab=active");
-    await expect.poll(() => rowTitles(idx)).toContain("expense-hub-design");
-    const row = idx.locator(".work-panel .w-row", { has: idx.locator(".w-title", { hasText: "expense-hub-design" }) });
-    expect(await row.locator(".w-stage-chip").textContent()).toBe("Design");
-    expect(await row.locator(".w-set-name").count()).toBe(0);
+    const row = idx.locator(`.work-panel .w-row:has([data-focus-key="row:${design}:toggle"])`);
+    await expect.poll(() => row.locator(".w-title").textContent()).toBe("Design");
+    expect(await row.locator(".w-set-name").textContent()).toBe("· expense-hub");
+    expect(await row.locator(".w-title").getAttribute("title")).toBe("Stage: Design · Set: expense-hub-design");
+    // The toggle's accessible name: the visible text first, then the full set name.
+    expect(
+      await row.getByRole("button", { name: /^Design\s*·\s*expense-hub\s*, Set: expense-hub-design$/ }).count(),
+    ).toBe(1);
+    expect(await row.locator(".w-stage-chip").count()).toBe(0);
+    // An unstaged set is titled by its name, as before.
+    await expect.poll(() => rowTitles(idx)).toContain("expense-hub-notes");
+    // At phone width the stage-titled row still fits: nothing scrolls sideways.
+    await idx.setViewportSize({ width: 375, height: 800 });
+    expect(await idx.evaluate<boolean>("document.documentElement.scrollWidth <= window.innerWidth")).toBe(true);
     await idx.context().close();
   }, 90_000);
 

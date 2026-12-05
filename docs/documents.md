@@ -1620,8 +1620,10 @@ named by it. Sets whose stage the router still declares come first on the strip,
 in `loopStages` order; the rest follow in the usual order. A set you cannot
 read orders with the rest, so its place never shows its stage. A stage removed from
 `loopStages` later still shows its stored text. The Projects tab's strip uses
-the stage label too. The work index tabs keep the set name as the title and
-show the stage as a chip after it. `list_work` and `get_project` rows carry
+the stage label too. The work index tabs title a staged set
+"<stage> · <set name>": the stage first, then the set name muted, without a
+trailing repeat of the stage (only the stage when nothing else is left); the
+tooltip and accessible name keep the full set name, and search matches it. `list_work` and `get_project` rows carry
 `stage` (text or `null`; in MCP output it is in `titlesText`).
 
 For example, a router for a "card-on-file checkout" feature declares
@@ -1630,8 +1632,8 @@ For example, a router for a "card-on-file checkout" feature declares
 through `card-on-file-checkout-qa` with `doc_create` `set` and `stage` (for
 example `"set": "card-on-file-checkout-design", "stage": "Design"`). The issue
 view titles the rows "Discovery", "Design" and so on, and its strip lists them
-in that order with any set without a stage after them; the work index keeps
-`card-on-file-checkout-build` as the title with a "Build" chip; `list_work`
+in that order with any set without a stage after them; the work index titles
+`card-on-file-checkout-build` "Build · card-on-file-checkout"; `list_work`
 and `get_project` rows carry `"stage": "Build"`. The issue view hides the set
 name beside a stage when it only repeats it (ignoring case and the separators
 space, `-`, `_`, `.`, `:` and `/`), after first taking off the page's shared

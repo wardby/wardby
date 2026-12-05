@@ -5,7 +5,7 @@
  *
  * Every server string is set as text (dom.ts h()). A tracker URL is linked only when it parses as http: or https:.
  */
-import { issueViewTitle, setNameTooltip, stageChipText, stageChipTooltip } from "../../core/work/stage-title.js";
+import { indexStageTitle, indexStageTooltip, issueViewTitle, setNameTooltip } from "../../core/work/stage-title.js";
 import { relativeTime } from "./comments.js";
 import { timeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
@@ -641,10 +641,25 @@ function issueTag(issue: IssueView, nav: WorkNav): HTMLElement {
   );
 }
 
+/**
+ * A stage-titled row's title on the work index: the stage in the title's weight, then " · " and the set name (less a
+ * trailing repeat of the stage) muted. The tooltip gives the stage and the full set name; a screen reader hears the
+ * full set name after the visible text, and the search still matches it (the row's title is unchanged).
+ */
+function indexTitle(t: { stage: string; setName: string | null }, fullName: string): HTMLElement[] {
+  return [
+    h("span", { class: "w-title", title: indexStageTooltip(t.stage, fullName) }, t.stage),
+    ...(t.setName ? [h("span", { class: "w-set-name muted" }, `· ${t.setName}`)] : []),
+    h("span", { class: "sr-only" }, `, Set: ${fullName}`),
+  ];
+}
+
 /** One set (or a document outside a set): title, issue, state, working, agent, waiting on, last change. */
 export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   const docsId = `docs-${row.id}`;
   const titled = ctx.stageTitles ? issueViewTitle(row) : { title: row.title, setName: null };
+  // The work index tabs: a set with a stage leads with it, then its name without a trailing repeat of the stage.
+  const indexed = ctx.stageTitles ? null : indexStageTitle(row);
   /**
    * The set name shown beside a stage label, less the page's shared prefix; none when it only repeats the label
    * ("Design" beside "design"), compared ignoring case and separators. The full name is in the title's tooltip.
@@ -889,6 +904,18 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     else docs.hidden = !now;
   };
   if (moreButton) moreButton.hidden = open;
+  /**
+   * The issue view's title: a stage label is shown as it is (it is already short); the set name beside it, and a plain
+   * title, lose the page's shared prefix (displayTitle), with the full set name in the tooltip.
+   */
+  const issueTitle = (): HTMLElement[] => [
+    h(
+      "span",
+      { class: "w-title", ...(titled.setName ? { title: setNameTooltip(titled.setName) } : {}) },
+      titled.setName ? titled.title : shown(titled.title),
+    ),
+    ...(secondaryName ? [h("span", { class: "w-set-name muted" }, secondaryName)] : []),
+  ];
   const toggle = h(
     "button",
     {
@@ -904,16 +931,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       onClick: () => setOpen(!ctx.expanded.has(row.id)),
     },
     row.kind === "document" ? kindIcon(row.documents[0]?.kind) : null,
-    // A stage label is shown as it is (it is already short); the set name beside it, and a plain title, lose the
-    // page's shared prefix (displayTitle), with the full set name in the tooltip.
-    h(
-      "span",
-      { class: "w-title", ...(titled.setName ? { title: setNameTooltip(titled.setName) } : {}) },
-      titled.setName ? titled.title : shown(titled.title),
-    ),
-    secondaryName ? h("span", { class: "w-set-name muted" }, secondaryName) : null,
+    ...(indexed ? indexTitle(indexed, row.title) : issueTitle()),
   );
-  const chip = ctx.stageTitles ? null : stageChipText(row);
   /** On Waiting for me, the row's summary is the viewer's task: "Your review · Checkout UI build notes · 9 days". */
   const task =
     ctx.mine && row.ask
@@ -1203,7 +1222,6 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       "div",
       { class: "w-head" },
       toggle,
-      chip ? h("span", { class: "w-stage-chip muted", title: stageChipTooltip(chip) }, chip) : null,
       row.issue ? issueTag(row.issue, ctx.nav) : null,
       task,
       h("span", { class: `w-state tone-${row.state.tone}` }, row.state.summary),

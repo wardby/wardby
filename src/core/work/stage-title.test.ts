@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { issueViewTitle, setNameTooltip, stageChipText, stageIndex } from "./stage-title.js";
+import { indexStageTitle, indexStageTooltip, issueViewTitle, setNameTooltip, stageIndex } from "./stage-title.js";
 
 describe("stage titles (#721)", () => {
   it("the issue view titles a staged set by its stage, the set name beside it; an unstaged set by its name", () => {
@@ -13,9 +13,26 @@ describe("stage titles (#721)", () => {
     });
     expect(setNameTooltip("expense-hub-design")).toBe("Set: expense-hub-design");
   });
-  it("the index keeps the set name and shows the stage as a chip", () => {
-    expect(stageChipText({ stage: "QA" })).toBe("QA");
-    expect(stageChipText({ stage: null })).toBeNull();
+  it("the index leads with the stage, then the set name without a trailing repeat of it", () => {
+    expect(indexStageTitle({ title: "card-on-file-checkout-build", stage: "Build" })).toEqual({
+      stage: "Build",
+      setName: "card-on-file-checkout",
+    });
+    // A multi-word stage, any case and separator.
+    expect(indexStageTitle({ title: "Checkout: user research", stage: "User Research" })).toEqual({
+      stage: "User Research",
+      setName: "Checkout",
+    });
+    // Only a trailing repeat is dropped; a name that is only the stage leaves no name.
+    expect(indexStageTitle({ title: "build-checkout", stage: "Build" })).toEqual({
+      stage: "Build",
+      setName: "build-checkout",
+    });
+    expect(indexStageTitle({ title: "design", stage: "Design" })).toEqual({ stage: "Design", setName: null });
+    expect(indexStageTitle({ title: "expense-hub-notes", stage: null })).toBeNull();
+    expect(indexStageTooltip("Build", "card-on-file-checkout-build")).toBe(
+      "Stage: Build · Set: card-on-file-checkout-build",
+    );
   });
   it("a stage's place in loopStages ignores case; one no longer declared has none", () => {
     expect(stageIndex("design", ["Epic", "Design"])).toBe(1);

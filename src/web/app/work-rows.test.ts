@@ -109,6 +109,39 @@ describe("tracker links", () => {
   });
 });
 
+describe("stage titles on the work index", () => {
+  const ctx = () => ({ api: {} as never, nav, expanded: new Set<string>() });
+  it("leads with the stage, then the set name without its trailing stage word, muted; the full name is kept", () => {
+    const el = renderRow(row({ title: "card-on-file-checkout-build", stage: "Build" }), ctx());
+    const toggle = el.querySelector(".w-toggle")!;
+    expect(toggle.querySelector(".w-title")?.textContent).toBe("Build");
+    expect(toggle.querySelector(".w-title")?.getAttribute("title")).toBe(
+      "Stage: Build · Set: card-on-file-checkout-build",
+    );
+    expect(toggle.querySelector(".w-set-name.muted")?.textContent).toBe("· card-on-file-checkout");
+    // A screen reader hears the visible text, then the full set name; no stage chip besides.
+    expect(toggle.textContent).toBe("Build· card-on-file-checkout, Set: card-on-file-checkout-build");
+    expect(el.querySelector(".w-stage-chip")).toBeNull();
+  });
+  it("shows the stage alone when the name only repeats it, and leaves an unstaged set as it was", () => {
+    const only = renderRow(row({ title: "build", stage: "Build" }), ctx());
+    expect(only.querySelector(".w-title")?.textContent).toBe("Build");
+    expect(only.querySelector(".w-set-name")).toBeNull();
+    const plain = renderRow(row({ title: "card-on-file-checkout-spike" }), ctx());
+    expect(plain.querySelector(".w-title")?.textContent).toBe("card-on-file-checkout-spike");
+    expect(plain.querySelector(".w-title")?.getAttribute("title")).toBeNull();
+    expect(plain.querySelector(".w-set-name")).toBeNull();
+  });
+  it("the issue view keeps its own stage title", () => {
+    const el = renderRow(row({ title: "card-on-file-checkout-build", stage: "Build" }), {
+      ...ctx(),
+      stageTitles: true,
+    });
+    expect(el.querySelector(".w-title")?.getAttribute("title")).toBe("Set: card-on-file-checkout-build");
+    expect(el.querySelector(".w-set-name")?.textContent).toBe("card-on-file-checkout-build");
+  });
+});
+
 describe("keepFocus", () => {
   it("puts focus back on the redrawn control with the same focus key", () => {
     const root = document.createElement("div");
