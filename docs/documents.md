@@ -246,11 +246,16 @@ document for a reviewer asked on it who has not approved its current version
 (a version published meanwhile makes the approval fail, and the row says so),
 and **Open to review** opens its Review tab for someone who could request
 changes or reject there, only while the document is Waiting or has changes
-requested (a Closed or Archived document's title link is enough). **Choose…** on a row that is choosing between options
-opens the first undecided option with its choice step open, for someone who may
-choose. **Archive** on Active and Gone quiet rows, for the owner of all of the
-row's documents, asks in the row before archiving them; they are unarchived from
-each document's page.
+requested (a Closed or Archived document's title link is enough). **Choose…** on
+a row that is choosing between options opens the first undecided option with its
+choice step open, for someone who may choose. The rare and destructive actions
+sit in the row's **⋯** (More actions) menu at its far right: **Attach to
+issue…**, **Detach** (styled as destructive, and confirmed in a dialog) and,
+last, **Archive**. Archive is offered on Active and Gone quiet rows to the owner
+of all of the row's documents, but not while a document is Waiting or the last
+run failed; it asks in the row before archiving them, and they are unarchived
+from each document's page. The menu takes the arrow keys, Home and End, and
+Escape closes it and returns focus to its button.
 
 The index remembers its tab, search and filters for the browser tab (session
 storage), so the **Work** crumb and **Back** return to them; an address that
@@ -270,7 +275,7 @@ while something waits for the viewer.
 3. the Inputs chain: a set made by the same router, or in the same review-job
    chain, as a set that has an issue (walk depth 10, at most 50 sets);
 4. routed runs, which carry the issue of the work that led to them;
-5. by hand: **Attach to issue** / **Detach**, or `attach_issue` /
+5. by hand: **Attach to issue…** / **Detach** (in a row's **⋯** menu), or `attach_issue` /
    `detach_issue`, with write access to the documents. The issue's Jira
    project or GitHub repository must be linked to an agent the person can
    read (owned by them or a Team they belong to, or shared with them);

@@ -114,6 +114,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
   };
   const selectedTab = (p: Page) => p.locator('[role="tab"][aria-selected="true"]').textContent();
   const rowTitles = (p: Page) => p.locator(".work-panel .panel-content > .rows > .w-row .w-title").allTextContents();
+  /** Chooses an item of a row's "⋯" menu (Attach to issue…, Detach, Archive). */
+  const menuItem = async (scope: Page | ReturnType<Page["locator"]>, name: string) => {
+    await scope.getByRole("button", { name: "More actions" }).click();
+    await scope.getByRole("menuitem", { name }).click();
+  };
   const focusKey = (p: Page) =>
     p.evaluate<string | null>("document.activeElement && document.activeElement.getAttribute('data-focus-key')");
 
@@ -186,7 +191,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await quiet.getAttribute("aria-expanded")).toBe("true");
     expect(await p.locator(".quiet .w-title").allTextContents()).toEqual(["Old idea"]);
     expect(await p.locator(".quiet").getByRole("link", { name: "Open" }).getAttribute("href")).toBe(`/d/${quietDoc}`);
-    await p.locator(".quiet").getByRole("button", { name: "Archive" }).click();
+    await menuItem(p.locator(".quiet"), "Archive");
     await expect
       .poll(() => p.locator(".quiet .w-confirm").textContent())
       .toContain("Archive 1 document? It leaves the index. You can unarchive it from its page.");
@@ -278,7 +283,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const s = await set(me.principalId, a.id, "Loose work");
     await doc(me.principalId, "Loose doc", { agentId: a.id, setId: s });
     const p = await open(me.cookie, "/d/?tab=active");
-    await p.getByRole("button", { name: "Attach to issue…" }).click();
+    await menuItem(p, "Attach to issue…");
     const dialog = p.getByRole("dialog", { name: "Attach to issue" });
     await dialog.waitFor();
     const input = dialog.getByRole("textbox", { name: "Issue key" });
@@ -300,7 +305,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect.poll(() => p.locator(".w-row .w-issue").textContent()).toBe(`${projectKey}-9`);
     expect(await server.db.workIssueLink.count({ where: { setId: s, detachedAt: null } })).toBe(1);
     // Detach, from the same row.
-    await p.getByRole("button", { name: "Detach" }).click();
+    expect(await p.getByRole("button", { name: "Detach" }).count()).toBe(0);
+    await menuItem(p, "Detach");
     await p.getByRole("dialog", { name: "Detach from issue" }).getByRole("button", { name: "Detach" }).click();
     await expect.poll(() => p.locator(".w-row .w-issue").count()).toBe(0);
     expect(await server.db.workIssueLink.count({ where: { setId: s, detachedAt: null } })).toBe(0);
@@ -650,7 +656,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect.poll(() => p.locator("#tab-projects .count").isVisible()).toBe(true);
     expect(await p.locator("#tab-projects .count").textContent()).toMatch(/^\d+$/);
     const row = p.locator(".w-row", { hasText: "Drafts to drop" });
-    await row.getByRole("button", { name: "Archive" }).click();
+    await menuItem(row, "Archive");
     const confirm = row.locator(".w-confirm");
     expect(await confirm.textContent()).toContain(
       "Archive 2 documents? They leave the index. You can unarchive them from each document's page.",
@@ -658,12 +664,17 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await focusKey(p)).toBe(`row:${s}:archive-cancel`);
     await confirm.getByRole("button", { name: "Cancel" }).click();
     expect(await row.locator(".w-confirm").count()).toBe(0);
-    expect(await focusKey(p)).toBe(`row:${s}:archive`);
+    expect(await focusKey(p)).toBe(`row:${s}:more`);
+    // The keyboard: Enter opens the menu, End reaches Archive (last), Enter asks, Escape cancels.
     await p.keyboard.press("Enter");
+    await p.keyboard.press("End");
+    expect(await focusKey(p)).toBe(`row:${s}:more-archive`);
+    await p.keyboard.press("Enter");
+    expect(await row.locator(".w-confirm").count()).toBe(1);
     await p.keyboard.press("Escape");
     expect(await row.locator(".w-confirm").count()).toBe(0);
     expect(await rowTitles(p)).toContain("Drafts to drop");
-    await row.getByRole("button", { name: "Archive" }).click();
+    await menuItem(row, "Archive");
     await row.locator(".w-confirm").getByRole("button", { name: "Archive" }).click();
     await expect.poll(() => rowTitles(p)).not.toContain("Drafts to drop");
     for (const id of [one, two])
@@ -806,7 +817,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await server.db.document.update({ where: { id: ids[1] }, data: { reviewState: "rejected" } });
     const p = await open(me.cookie, "/d/?tab=active");
     const row = p.locator(".w-row", { hasText: "Options gone" });
-    await row.getByRole("button", { name: "Archive" }).click();
+    await menuItem(row, "Archive");
     expect(await row.locator(".w-confirm").textContent()).toContain("Archive 2 documents?");
     await row.locator(".w-confirm").getByRole("button", { name: "Archive" }).click();
     await expect.poll(() => rowTitles(p)).not.toContain("Options gone");

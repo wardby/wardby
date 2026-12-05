@@ -72,12 +72,16 @@ While something is waiting for you, the page's browser-tab icon carries a gold d
 
 A row offers only what the document's own page would offer you, with the same permission rules:
 
-| Action             | Where                                  | Who sees it                                                                                                                  |
-| ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Approve v`n`**   | A document in an expanded row          | A reviewer asked on that document who has not approved its current version. It approves version `n` only.                    |
-| **Open to review** | A document in an expanded row          | Someone who could request changes on it or reject it, while it is Waiting or has changes requested. It opens the Review tab. |
-| **Choose…**        | A row that is choosing between options | Someone who may choose there. It opens the first undecided option with the choice step open; nothing is chosen on the index. |
-| **Archive**        | Rows on **Active** and **Gone quiet**  | The owner of every document in the row. It asks first, in the row; **Escape** or **Cancel** keeps the work.                  |
+| Action               | Where                                                                   | Who sees it                                                                                                                                                             |
+| -------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Approve v`n`**     | A document in an expanded row                                           | A reviewer asked on that document who has not approved its current version. It approves version `n` only.                                                               |
+| **Open to review**   | A document in an expanded row                                           | Someone who could request changes on it or reject it, while it is Waiting or has changes requested. It opens the Review tab.                                            |
+| **Choose…**          | A row that is choosing between options                                  | Someone who may choose there. It opens the first undecided option with the choice step open; nothing is chosen on the index.                                            |
+| **Attach to issue…** | The row's **⋯** (More actions) menu, on a row with no issue             | Someone with write access to the documents. It asks for the issue key in a dialog.                                                                                      |
+| **Detach**           | The row's **⋯** menu, on a row attached to an issue                     | Someone with write access to the documents. Shown as a destructive action; it asks first in a dialog.                                                                   |
+| **Archive**          | The last item of the row's **⋯** menu, on **Active** and **Gone quiet** | The owner of every document in the row, and not while a document is Waiting or the last run failed. It asks first, in the row; **Escape** or **Cancel** keeps the work. |
+
+The **⋯** menu is at the far right of each row: arrow keys, **Home** and **End** move through it, and **Escape** closes it and returns to the button. **Park…**, **Stop…** and **Reopen** stay on the row.
 
 If a newer version was published before your approval, the approval is not recorded: the row says so and links the document so you can review what changed. Archived documents leave the index; unarchive one from its own page.
 

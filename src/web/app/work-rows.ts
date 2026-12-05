@@ -11,6 +11,7 @@ import { append, clear, h, trapFocus } from "./dom.js";
 import { icon } from "./icons.js";
 import { inputChangedMark } from "./input-changed-popover.js";
 import { kindIcon, kindTitle } from "./kind-icon.js";
+import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
 import { workStateControlText, type WorkStateScope } from "../../core/work/work-state-wording.js";
 import { hasReviewWork, stateBadge, SUPER_STATE_LABELS, WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import { raceNote, runFailedText, verdictLabels } from "./review-model.js";
@@ -83,10 +84,14 @@ function byKey(key: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(key)}"]`);
 }
 
-/** Focuses the element with this key, else (for a row control that is gone) the row's toggle. */
+/**
+ * Focuses the element with this key, else (for a row control that is gone) the row's toggle; an item of a row's "⋯"
+ * menu that is gone (the menu closed on a redraw) falls back to the menu's button first.
+ */
 export function focusByKey(key: string): boolean {
   const row = /^(row:[^:]+):/.exec(key);
-  const el = byKey(key) ?? (row ? byKey(`${row[1]}:toggle`) : null);
+  const menu = /^(row:[^:]+:more)-/.exec(key);
+  const el = byKey(key) ?? (menu ? byKey(menu[1]) : null) ?? (row ? byKey(`${row[1]}:toggle`) : null);
   if (!el) return false;
   el.focus();
   return true;
@@ -495,6 +500,14 @@ export interface RowContext {
   pin?: { workItemId: string; pinned: ReadonlySet<string> };
 }
 
+/**
+ * Archive is held back while the work still needs someone: a document is Waiting (a status page never waits), or the
+ * latest run failed.
+ */
+export function archiveHeld(row: Pick<WorkRowView, "documents" | "runFailed">): boolean {
+  return row.runFailed !== null || row.documents.some((d) => !d.statusPage && d.superState === "waiting");
+}
+
 /** The Archive confirm's question for `n` documents. */
 export function archiveConfirmText(n: number): string {
   return n === 1
@@ -870,25 +883,6 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           "Choose…",
         ),
       );
-    if (archivable)
-      append(
-        actions,
-        h(
-          "button",
-          {
-            type: "button",
-            class: "pill neutral",
-            data: key("archive"),
-            onClick: () => {
-              confirming.add(row.id);
-              drawActions();
-              actions.querySelector<HTMLElement>('[data-focus-key$=":archive-cancel"]')?.focus();
-            },
-          },
-          icon("archive"),
-          "Archive",
-        ),
-      );
     if (row.kind === "set" && !ctx.quiet) {
       if (row.workState)
         append(
@@ -920,34 +914,33 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           ),
         );
     }
+    // The rare and destructive actions, in the "⋯" menu at the far right: Attach to issue… or Detach, then Archive.
+    const more: OverflowItem[] = [];
     if (!row.issue)
-      append(
-        actions,
-        h(
-          "button",
-          {
-            type: "button",
-            class: "link",
-            data: key("attach"),
-            onClick: () => attachDialog(ctx.api, row, () => ctx.nav.refresh()),
-          },
-          "Attach to issue…",
-        ),
-      );
+      more.push({
+        label: "Attach to issue…",
+        key: "attach",
+        onChoose: () => attachDialog(ctx.api, row, () => ctx.nav.refresh()),
+      });
     else if (row.issue.workItemId)
-      append(
-        actions,
-        h(
-          "button",
-          {
-            type: "button",
-            class: "link",
-            data: key("detach"),
-            onClick: () => detachDialog(ctx.api, row, () => ctx.nav.refresh()),
-          },
-          "Detach",
-        ),
-      );
+      more.push({
+        label: "Detach",
+        key: "detach",
+        danger: true,
+        onChoose: () => detachDialog(ctx.api, row, () => ctx.nav.refresh()),
+      });
+    if (archivable && !archiveHeld(row))
+      more.push({
+        label: "Archive",
+        key: "archive",
+        onChoose: () => {
+          confirming.add(row.id);
+          drawActions();
+          actions.querySelector<HTMLElement>('[data-focus-key$=":archive-cancel"]')?.focus();
+        },
+      });
+    const menu = overflowMenu({ label: "More actions", focusKey: key("more").focusKey, items: more });
+    if (menu) append(actions, menu);
   };
 
   /** "Archive 2 documents? …" with Archive and Cancel, in the row; Escape is Cancel. Never a browser dialog. */
@@ -955,7 +948,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     const cancel = () => {
       confirming.delete(row.id);
       drawActions();
-      actions.querySelector<HTMLElement>('[data-focus-key$=":archive"]')?.focus();
+      actions.querySelector<HTMLElement>('[data-focus-key$=":more"]')?.focus();
     };
     const yes: HTMLButtonElement = h(
       "button",

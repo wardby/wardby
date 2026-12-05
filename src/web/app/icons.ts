@@ -99,6 +99,12 @@ const SHAPES = {
   ],
   /** A flag raised: input changed, run failed. */
   flag: [["path", "M6 21V4M6 5h11l-2.5 4L17 13H6"]],
+  /** More actions: an overflow menu ("⋯"). */
+  more: [
+    ["circle", 5, 12, 1],
+    ["circle", 12, 12, 1],
+    ["circle", 19, 12, 1],
+  ],
   /** Pinned: a pin. */
   pin: [["path", "M12 17v5M8 3h8l-1 6 3 4H6l3-4-1-6z"]],
   /** A document (Markdown): a page with a folded corner (core/documents/kind-icons.ts, shared with the tab icon). */

@@ -126,9 +126,11 @@ describe("keepFocus", () => {
     const root = document.createElement("div");
     document.body.append(root);
     root.replaceChildren(renderRow(row({ issue: null }), { api: {} as never, nav, expanded: new Set() }));
-    root.querySelector<HTMLElement>('[data-focus-key="row:s1:attach"]')!.focus();
+    root.querySelector<HTMLElement>('[data-focus-key="row:s1:more"]')!.click();
+    root.querySelector<HTMLElement>('[data-focus-key="row:s1:more-attach"]')!.focus();
     keepFocus(root, () => root.replaceChildren(renderRow(row(), { api: {} as never, nav, expanded: new Set() })));
-    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:toggle");
+    // The menu closed with the redraw: focus goes to its button, not the row's toggle.
+    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:more");
   });
 });
 
@@ -153,6 +155,9 @@ const docView = (id: string, over: Partial<DocView> = {}): DocView => ({
   canChoose: false,
   ...over,
 });
+/** A document no one is asked about (a draft): Archive is not held back for it. */
+const idle = (id: string, over: Partial<DocView> = {}) =>
+  docView(id, { state: "draft", superState: "working", ...over });
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 /** A row drawn in a host the way the index draws it: redrawn on refresh, with its state kept in the context. */
@@ -273,40 +278,40 @@ describe("row actions: Archive with an in-page confirm", () => {
   });
 
   it("is offered on Active and Gone quiet rows only when the viewer may archive every document", () => {
-    const docs = [docView("a"), docView("b")];
+    const docs = [idle("a"), idle("b")];
     const ids = ["a", "b"];
     expect(
       mount(row({ documents: docs, canArchive: true, archiveIds: ids }), { archive: true }).host.textContent,
     ).toContain("Archive");
     expect(
       mount(row({ documents: docs, canArchive: false, archiveIds: ids }), { archive: true }).host.querySelector(
-        '[data-focus-key="row:s1:archive"]',
+        '[data-focus-key="row:s1:more-archive"]',
       ),
     ).toBeNull();
     expect(
       mount(row({ documents: docs, canArchive: false, archiveIds: ids }), { quiet: true }).host.querySelector(
-        '[data-focus-key="row:s1:archive"]',
+        '[data-focus-key="row:s1:more-archive"]',
       ),
     ).toBeNull();
     // Waiting for me (no archive context): never.
     expect(
       mount(row({ documents: docs, canArchive: true, archiveIds: ids })).host.querySelector(
-        '[data-focus-key="row:s1:archive"]',
+        '[data-focus-key="row:s1:more-archive"]',
       ),
     ).toBeNull();
   });
 
-  it("asks in the row: Cancel and Escape put the Archive button back and focus it; no browser dialog", () => {
+  it("asks in the row: Cancel and Escape put the actions back and focus the ⋯ button; no browser dialog", () => {
     const confirmSpy = vi.spyOn(window, "confirm");
     const { host } = mount(
       row({
-        documents: [docView("a"), docView("b"), docView("z", { state: "archived" })],
+        documents: [idle("a"), idle("b"), docView("z", { state: "archived", superState: "archived" })],
         canArchive: true,
         archiveIds: ["a", "b"],
       }),
       { archive: true },
     );
-    host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:more-archive"]')!.click();
     const actions = host.querySelector(".w-actions")!;
     expect(actions.textContent).toContain(
       "Archive 2 documents? They leave the index. You can unarchive them from each document's page.",
@@ -316,12 +321,12 @@ describe("row actions: Archive with an in-page confirm", () => {
     expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:archive-cancel");
     (document.activeElement as HTMLElement).click();
     expect(host.querySelector(".w-confirm")).toBeNull();
-    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:archive");
+    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:more");
 
-    (document.activeElement as HTMLElement).click();
+    host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:more-archive"]')!.click();
     host.querySelector(".w-confirm")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(host.querySelector(".w-confirm")).toBeNull();
-    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:archive");
+    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:more");
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 
@@ -330,7 +335,7 @@ describe("row actions: Archive with an in-page confirm", () => {
     // The rejected option r is not listed in documents, but Archive takes it.
     const ok = mount(
       row({
-        documents: [docView("a"), docView("z", { state: "archived" })],
+        documents: [idle("a"), docView("z", { state: "archived", superState: "archived" })],
         rejectedCount: 1,
         canArchive: true,
         archiveIds: ["a", "r"],
@@ -338,7 +343,7 @@ describe("row actions: Archive with an in-page confirm", () => {
       { archive: true },
       { archive },
     );
-    ok.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive"]')!.click();
+    ok.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:more-archive"]')!.click();
     expect(ok.host.querySelector(".w-actions")?.textContent).toContain(
       "Archive 2 documents? They leave the index. You can unarchive them from each document's page.",
     );
@@ -352,13 +357,13 @@ describe("row actions: Archive with an in-page confirm", () => {
       .mockResolvedValueOnce({})
       .mockRejectedValueOnce(new ApiError("document_access_denied", 403));
     const bad = mount(
-      row({ documents: [docView("a"), docView("b")], canArchive: true, archiveIds: ["a", "b"] }),
+      row({ documents: [idle("a"), idle("b")], canArchive: true, archiveIds: ["a", "b"] }),
       { archive: true },
       {
         archive: failing,
       },
     );
-    bad.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive"]')!.click();
+    bad.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:more-archive"]')!.click();
     bad.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive-confirm"]')!.click();
     await flush();
     await flush();
@@ -366,6 +371,78 @@ describe("row actions: Archive with an in-page confirm", () => {
     expect(bad.refresh).toHaveBeenCalled();
     expect(bad.host.querySelector(".w-line [role=status]")?.textContent).not.toBe("");
     expect(bad.host.querySelector(".w-confirm")).toBeNull();
+  });
+});
+
+describe("row actions: the ⋯ menu", () => {
+  const key = (e: Element | null) => (e as HTMLElement | null)?.dataset.focusKey;
+  const press = (el: Element, k: string) =>
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+
+  it("holds Detach (destructive) and Archive (last), never inline; Park… and Stop… stay inline", () => {
+    const { host } = mount(row({ documents: [idle("a")], canArchive: true, archiveIds: ["a"] }), { archive: true });
+    const button = host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:more"]')!;
+    expect(button.getAttribute("aria-haspopup")).toBe("menu");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.getAttribute("aria-label")).toBe("More actions");
+    const menu = host.querySelector('[role="menu"]')!;
+    expect(texts(menu, '[role="menuitem"]')).toEqual(["Detach", "Archive"]);
+    expect(menu.querySelector('[data-focus-key="row:s1:more-detach"]')?.classList.contains("danger")).toBe(true);
+    // Nothing of the menu's is inline, and the menu is the line's last control.
+    const inline = [...host.querySelectorAll(".w-actions > button, .w-actions > a")].map((b) => b.textContent);
+    expect(inline).toEqual(["Park…", "Stop…"]);
+    expect(host.querySelector(".w-actions")!.lastElementChild?.classList.contains("w-overflow")).toBe(true);
+  });
+
+  it("offers Attach to issue… when the row has no issue", () => {
+    const { host } = mount(row({ issue: null }));
+    expect(texts(host, '[role="menuitem"]')).toEqual(["Attach to issue…"]);
+  });
+
+  it("hides Archive while a document is Waiting or the last run failed", () => {
+    const waiting = mount(row({ documents: [docView("a")], canArchive: true, archiveIds: ["a"] }), { archive: true });
+    expect(waiting.host.querySelector('[data-focus-key="row:s1:more-archive"]')).toBeNull();
+    const failed = mount(
+      row({
+        documents: [idle("a")],
+        canArchive: true,
+        archiveIds: ["a"],
+        runFailed: { runId: "r", agentId: "g", status: "failed" },
+      }),
+      { archive: true },
+    );
+    expect(failed.host.querySelector('[data-focus-key="row:s1:more-archive"]')).toBeNull();
+  });
+
+  it("opens on click with focus on the first item; arrows, Home and End move; Escape closes and focuses the button", () => {
+    const { host } = mount(row({ documents: [idle("a")], canArchive: true, archiveIds: ["a"] }), { archive: true });
+    const button = host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:more"]')!;
+    const menu = host.querySelector<HTMLElement>('[role="menu"]')!;
+    expect(menu.hidden).toBe(true);
+    button.click();
+    expect(menu.hidden).toBe(false);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(key(document.activeElement)).toBe("row:s1:more-detach");
+    press(menu, "ArrowDown");
+    expect(key(document.activeElement)).toBe("row:s1:more-archive");
+    press(menu, "ArrowDown");
+    expect(key(document.activeElement)).toBe("row:s1:more-detach");
+    press(menu, "End");
+    expect(key(document.activeElement)).toBe("row:s1:more-archive");
+    press(menu, "Home");
+    expect(key(document.activeElement)).toBe("row:s1:more-detach");
+    press(menu, "ArrowUp");
+    expect(key(document.activeElement)).toBe("row:s1:more-archive");
+    press(menu, "Escape");
+    expect(menu.hidden).toBe(true);
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(button);
+    // ArrowUp on the button opens it on the last item.
+    press(button, "ArrowUp");
+    expect(key(document.activeElement)).toBe("row:s1:more-archive");
+    // A click outside closes it.
+    document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(menu.hidden).toBe(true);
   });
 });
 
@@ -381,7 +458,15 @@ describe("row looks", () => {
     const { host } = mount(
       row({
         state: choosing as WorkRowView["state"],
-        documents: [docView("a", { canApprove: true, canOpenReview: true, canChoose: true })],
+        documents: [
+          docView("a", {
+            canApprove: true,
+            canOpenReview: true,
+            canChoose: true,
+            state: "changes_requested",
+            superState: "working",
+          }),
+        ],
         canArchive: true,
         archiveIds: ["a"],
       }),
@@ -389,12 +474,12 @@ describe("row looks", () => {
     );
     const actions = [
       ...host.querySelectorAll<HTMLElement>(
-        ".w-approve, .w-open-review, [data-focus-key='row:s1:open'], [data-focus-key='row:s1:choose'], [data-focus-key='row:s1:archive']",
+        ".w-approve, .w-open-review, [data-focus-key='row:s1:open'], [data-focus-key='row:s1:choose']",
       ),
     ];
-    expect(actions).toHaveLength(5);
+    expect(actions).toHaveLength(4);
     for (const a of actions) expect(a.classList.contains("pill")).toBe(true);
-    host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:more-archive"]')!.click();
     for (const b of host.querySelectorAll(".w-confirm button")) expect(b.classList.contains("pill")).toBe(true);
     for (const badge of host.querySelectorAll(".badge, .w-doc-state, .w-state"))
       expect(badge.classList.contains("pill")).toBe(false);
@@ -434,7 +519,7 @@ describe("row status lines", () => {
     const archive = vi.fn().mockRejectedValue(new ApiError("document_access_denied", 403));
     let started = -1;
     const m = mount(
-      row({ documents: [docView("a")], canArchive: true, archiveIds: ["a"] }),
+      row({ documents: [idle("a")], canArchive: true, archiveIds: ["a"] }),
       {
         archive: true,
         nav: {
@@ -446,13 +531,13 @@ describe("row status lines", () => {
       },
       { archive },
     );
-    m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive"]')!.click();
+    m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:more-archive"]')!.click();
     m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:archive-confirm"]')!.click();
     await flush();
     await flush();
     const st = m.ctx.status!.get("s1")!;
     expect(st.setAt).toBeGreaterThanOrEqual(started);
-    settleStatuses(m.ctx.status!, [row({ documents: [docView("a")] })], started);
+    settleStatuses(m.ctx.status!, [row({ documents: [idle("a")] })], started);
     expect(m.ctx.status!.has("s1")).toBe(true);
   });
 });
