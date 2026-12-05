@@ -259,7 +259,8 @@ async function resume(deps: WebDeps, m: Member, body: Record<string, unknown>) {
   if (!setId) throw new Error("invalid_request");
   if (!deps.resumeStage) throw new Error("resume_not_available");
   const result = await deps.resumeStage({ setId, viewer: m.viewer });
-  if ("refused" in result) throw new Error("run_refused");
+  // The refusal code as it is (run_refused, run_failed, review_route_limit, work_parked, review_router_invalid).
+  if ("refused" in result) throw new Error(result.refused);
   return { runId: result.runId };
 }
 

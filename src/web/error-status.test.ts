@@ -68,5 +68,12 @@ describe("codes only the web routes answer", () => {
   it("resume_not_available and run_refused have a status", () => {
     expect(errorCode(new Error("resume_not_available"))).toEqual({ code: "resume_not_available", status: 501 });
     expect(errorCode(new Error("run_refused"))).toEqual({ code: "run_refused", status: 409 });
+    // Resume stage's refusals keep their own codes.
+    for (const [code, status] of [
+      ["review_route_limit", 409],
+      ["run_failed", 502],
+      ["review_router_invalid", 409],
+    ] as const)
+      expect(errorCode(new Error(code))).toEqual({ code, status });
   });
 });

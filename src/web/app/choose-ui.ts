@@ -7,8 +7,7 @@
  */
 import { h } from "./dom.js";
 import { icon } from "./icons.js";
-import { chooseSummary, STATE_LABEL, type ChooseCandidate } from "./review-model.js";
-import type { ReviewState } from "./api.js";
+import { chooseSummary, docStateText, type ChooseCandidate } from "./review-model.js";
 
 export interface ChooseStepState {
   ticks: Set<string>;
@@ -80,7 +79,7 @@ export function chooseStep(input: ChooseStepInput): HTMLElement {
         { class: "rv-pick" },
         box,
         h("span", {}, c.path),
-        h("span", { class: "muted" }, ` · ${STATE_LABEL[c.reviewState as ReviewState] ?? c.reviewState}`),
+        h("span", { class: "muted" }, ` · ${docStateText(c.reviewState)}`),
         keep,
       ),
     );

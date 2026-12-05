@@ -386,7 +386,7 @@ describe("native sets", () => {
       d("a", "concept-a", false, "rejected"),
     ];
     expect(approveAloneNote(docs, "options")).toBe(
-      "Not approved yet in this set: Title Wireframes (Draft). Approving approves only this document.",
+      "Not closed yet in this set: Title Wireframes (Working). Approving approves only this document.",
     );
     expect(approveAloneNote(docs, "plan")).toBeNull();
     const choosing = [d("a", "concept-a", true), d("b", "concept-b")];
@@ -414,10 +414,10 @@ describe("lockBannerText", () => {
 
   it("an approved document: why it is locked, and Reopen for review to whoever may reopen it", () => {
     expect(say(lockBannerText({ state: "approved", version: 5, canAct: true, agentName: "Doc writer" }))).toBe(
-      "Approved (v5). It's locked, so it can't be edited or sent to Doc writer. [Reopen for review] to make changes.",
+      "Closed · Accepted (v5). It's locked, so it can't be edited or sent to Doc writer. [Reopen for review] to make changes.",
     );
     expect(lockBannerText({ state: "approved", version: 5, canAct: true, agentName: null })?.text).toBe(
-      "Approved (v5). It's locked, so it can't be edited.",
+      "Closed · Accepted (v5). It's locked, so it can't be edited.",
     );
     expect(lockBannerText({ state: "approved", version: 5, canAct: true, agentName: null })?.action?.kind).toBe(
       "reopen",
@@ -427,18 +427,18 @@ describe("lockBannerText", () => {
   it("anyone else is told to ask, with no button and no agent", () => {
     const b = lockBannerText({ state: "approved", version: 5, canAct: false, agentName: "Doc writer" });
     expect(b).toEqual({
-      text: "Approved (v5) and locked. To change it, ask someone who can edit it to reopen it.",
+      text: "Closed · Accepted (v5) and locked. To change it, ask someone who can edit it to reopen it.",
       action: null,
     });
-    expect(ASK_TO_REOPEN).toBe("Approved and locked. To change it, ask someone who can edit it to reopen it.");
+    expect(ASK_TO_REOPEN).toBe("Closed · Accepted and locked. To change it, ask someone who can edit it to reopen it.");
   });
 
   it("a rejected document has the same shape", () => {
     expect(say(lockBannerText({ state: "rejected", version: 3, canAct: true, agentName: null }))).toBe(
-      "Rejected (v3). It's locked, so it can't be edited. [Reopen for review] to make changes.",
+      "Closed · Declined (v3). It's locked, so it can't be edited. [Reopen for review] to make changes.",
     );
     expect(say(lockBannerText({ state: "rejected", version: 3, canAct: false, agentName: null }))).toBe(
-      "Rejected (v3) and locked. To change it, ask someone who can edit it to reopen it.",
+      "Closed · Declined (v3) and locked. To change it, ask someone who can edit it to reopen it.",
     );
   });
 
@@ -572,5 +572,48 @@ describe("review states wording", () => {
     expect(documentIdOf("")).toBeNull();
     expect(documentIdOf("two words")).toBeNull();
     expect(documentIdOf("https://example.com/other/abc")).toBeNull();
+  });
+});
+
+describe("agent-closed gates never read as approvals", () => {
+  const accepted = { agentName: "gate-keeper", level: 2, tier: 1 };
+  it("the lock banner and the closed text name the agent's close", () => {
+    const b = lockBannerText({
+      state: "approved",
+      version: 3,
+      canAct: true,
+      agentName: null,
+      acceptedByAgent: accepted,
+    });
+    expect(b?.text).toBe(
+      "Closed · Accepted by agent gate-keeper (level 2, tier 1) (v3). It's locked, so it can't be edited.",
+    );
+    expect(
+      lockBannerText({ state: "approved", version: 3, canAct: false, agentName: null, acceptedByAgent: accepted })
+        ?.text,
+    ).not.toMatch(/Approved/);
+  });
+  it("the history line uses the event's own evidence", () => {
+    const ev = {
+      id: "e",
+      kind: "agent_accepted",
+      actorName: "Agent",
+      fromState: "in_review" as const,
+      toState: "approved" as const,
+      versionNumber: 1,
+      note: null,
+      createdAt: "2026-11-14T00:00:00Z",
+      evidence: {
+        gateKind: "g",
+        level: 3,
+        tier: 2,
+        calls: 1,
+        agreement: 1,
+        seriousMisses: 0,
+        windowDays: 30,
+        rulesVersion: 1,
+      },
+    };
+    expect(eventText(ev)).toBe("accepted it as an agent (level 3, tier 2)");
   });
 });

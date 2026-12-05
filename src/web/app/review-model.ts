@@ -8,7 +8,14 @@ export {
   type ChooseCandidate,
   type SetKind,
 } from "../../core/documents/choose-candidates.js";
-import { isLocked, STATE_LABELS, stateText, SUPER_STATE_LABELS } from "../../core/documents/review-state.js";
+import {
+  isLocked,
+  isReviewState,
+  STATE_LABELS,
+  stateBadge,
+  stateText,
+  superState,
+} from "../../core/documents/review-state.js";
 import type { GateEvidencePayload, ReviewEventPayload, ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
 
 // One definition of the states, their labels and which are locked: the server's (core/documents/review-state.ts).
@@ -47,14 +54,15 @@ type Badged = Pick<ReviewPayload, "state"> &
  * the agent, its level and tier, and never reads as a person's approval.
  */
 export function badgeText(r: Badged): string {
-  let text: string;
-  if (r.state === "changes_requested") text = `${SUPER_STATE_LABELS.working} · changes requested`;
-  else if (r.state === "approved" && r.acceptedByAgent)
-    text = `${SUPER_STATE_LABELS.closed} · Accepted by agent ${r.acceptedByAgent.agentName} (level ${r.acceptedByAgent.level}, tier ${r.acceptedByAgent.tier})`;
-  else if (r.state === "replaced" && r.replacedBy) text = `${stateText(r.state, null)} by ${r.replacedBy.title}`;
-  else text = stateText(r.state, r.declinedBy ?? null);
+  const text =
+    r.state === "replaced" && r.replacedBy
+      ? `${stateText(r.state, null)} by ${r.replacedBy.title}`
+      : stateBadge(r.state, { declinedBy: r.declinedBy ?? null, acceptedByAgent: r.acceptedByAgent ?? null });
   return r.label ? `${text} — ${r.label}` : text;
 }
+
+/** A stored state in the words people see, for lists that only know the state (plan bar, choose step). */
+export const docStateText = (state: string): string => (isReviewState(state) ? stateBadge(state) : state);
 
 /** States that no longer wait on reviewers: the banner shows no "n of m approved" for them. */
 const NO_PROGRESS = new Set<ReviewState>(["draft", "archived", "rejected", "finished", "replaced"]);
@@ -82,6 +90,9 @@ export function evidenceText(e: GateEvidencePayload): string {
 /** One History line's wording after the actor's name: a choice's decline reads "did not choose"; an agent's close is its own. */
 export function eventText(e: ReviewEventPayload): string {
   if (e.kind === "rejected" && e.declinedBy === "choice") return "declined it by choosing another option";
+  // The event's own evidence, never the document's current closer.
+  if (e.kind === "agent_accepted" && e.evidence)
+    return `accepted it as an agent (level ${e.evidence.level}, tier ${e.evidence.tier})`;
   return EVENT_LABEL[e.kind] ?? e.kind;
 }
 
@@ -281,34 +292,37 @@ export function approveAloneNote(
     (d) =>
       !d.current &&
       !d.removed &&
-      d.reviewState !== "approved" &&
-      d.reviewState !== "rejected" &&
+      !(isReviewState(d.reviewState) && superState(d.reviewState) === "closed") &&
       !(group !== null && d.option !== undefined && optionGroup(d.option) === group),
   );
   if (open.length === 0) return null;
-  const named = open.map((d) => `${d.title} (${STATE_LABEL[d.reviewState as ReviewState] ?? d.reviewState})`);
-  return `Not approved yet in this set: ${listOf(named)}. Approving approves only this document.`;
+  const named = open.map((d) => `${d.title} (${docStateText(d.reviewState)})`);
+  return `Not closed yet in this set: ${listOf(named)}. Approving approves only this document.`;
 }
 
-/** Shown on an approved document to anyone who can't reopen it (a guest, or a member without write access). */
+/** Shown on a closed (accepted) document to anyone who can't reopen it (a guest, or a member without write access). */
 const ASK_TO_REOPEN_TAIL = "To change it, ask someone who can edit it to reopen it.";
-export const ASK_TO_REOPEN = `Approved and locked. ${ASK_TO_REOPEN_TAIL}`;
+export const askToReopen = (head: string): string => `${head} and locked. ${ASK_TO_REOPEN_TAIL}`;
+export const ASK_TO_REOPEN = askToReopen(stateText("approved", null));
 
 /**
- * The banner at the top of a locked page (approved, rejected or archived): why it can't be edited and what to do.
+ * The banner at the top of a locked page (closed or archived): why it can't be edited and what to do. The state is
+ * said in the words of stateBadge; an agent's close reads "Closed · Accepted by agent …", never as an approval.
  * `canAct` is whether the viewer may undo the lock (Reopen for review; Unarchive for an archived one): then the
  * banner's button reads `action.label`, followed by `action.after`. `agentName` (the linked agent the page may name,
- * or null) is said only to that viewer, who could send it otherwise. Comments stay open, so nothing here says
- * otherwise. Null while the document is open.
+ * or null) is said only to that viewer, who could send it otherwise. Null while the document is open.
  */
 export function lockBannerText(i: {
   state: ReviewState;
   version: number;
   canAct: boolean;
   agentName: string | null;
+  declinedBy?: "person" | "choice" | null;
+  acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
 }): { text: string; action: { kind: "reopen" | "unarchive"; label: string; after: string } | null } | null {
   if (!isLockedState(i.state)) return null;
-  const head = `${STATE_LABEL[i.state]} (v${i.version})`;
+  const word = stateBadge(i.state, { declinedBy: i.declinedBy ?? null, acceptedByAgent: i.acceptedByAgent ?? null });
+  const head = `${word} (v${i.version})`;
   const archived = i.state === "archived";
   if (!i.canAct)
     return {

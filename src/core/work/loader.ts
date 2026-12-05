@@ -353,6 +353,17 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   const parkingIssueIds = [
     ...new Set(sets.flatMap((s) => (s.workState && s.parkedByIssueId ? [s.parkedByIssueId] : []))),
   ];
+  // Only an issue still linked to the set: a detached one no longer holds it (a person reopens it).
+  const stillLinked = new Set(
+    parkingIssueIds.length
+      ? (
+          await db.workIssueLink.findMany({
+            where: { workItemId: { in: parkingIssueIds }, setId: { in: setIds }, detachedAt: null },
+            select: { workItemId: true, setId: true },
+          })
+        ).map((l) => `${l.setId}:${l.workItemId}`)
+      : [],
+  );
   const parkingIssues = new Map(
     (parkingIssueIds.length
       ? await db.workItem.findMany({
@@ -564,8 +575,11 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     return ev && ev > at ? ev : at;
   };
 
-  const parkedWith = (set: { parkedByIssueId: string | null } | undefined): WorkRow["parkedWith"] => {
-    const issue = set?.parkedByIssueId ? parkingIssues.get(set.parkedByIssueId) : undefined;
+  const parkedWith = (set: { id: string; parkedByIssueId: string | null } | undefined): WorkRow["parkedWith"] => {
+    const issue =
+      set?.parkedByIssueId && stillLinked.has(`${set.id}:${set.parkedByIssueId}`)
+        ? parkingIssues.get(set.parkedByIssueId)
+        : undefined;
     return issue
       ? { workItemId: issue.id, provider: issue.provider, key: issue.key, reason: issue.workStateReason }
       : null;

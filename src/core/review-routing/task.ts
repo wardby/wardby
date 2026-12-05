@@ -2,7 +2,7 @@
  * The router's task (#646, spec §3.6): fixed text Wardby writes from its own fields. Titles, option labels and
  * the note are stored (redacted) values; no version content is included — the router reads that through doc_get.
  */
-import { isReviewState, outcome, superState } from "../documents/review-state.js";
+import { agentAcceptedText, isReviewState, outcome, superState } from "../documents/review-state.js";
 
 export interface RouterTaskInput {
   /** A ReviewEventKind, or "option_chosen". */
@@ -102,7 +102,7 @@ export function routerTask(input: RouterTaskInput): string {
   }
   if (input.agentAccepted) {
     const a = input.agentAccepted;
-    lines.push(`Accepted by agent ${oneLine(a.agentName)} (level ${a.level}, tier ${a.tier}).`);
+    lines.push(`${agentAcceptedText(oneLine(a.agentName), a.level, a.tier)}.`);
   }
   lines.push(`By: ${who}.`);
   // One line: a multi-line note cannot imitate the task's own lines.

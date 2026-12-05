@@ -119,6 +119,29 @@ export function stateText(state: ReviewState, declinedBy: "person" | "choice" | 
   return `${sup} · ${word}`;
 }
 
+/** Why a send-back reads as work: the author's turn ("Working · changes requested"). */
+export const CHANGES_REQUESTED_TEXT = `${SUPER_STATE_LABELS.working} · changes requested`;
+
+/** An agent's close of a gate: never a person's approval. The name is text the caller keeps as text. */
+export const agentAcceptedText = (name: string, level: number, tier: number): string =>
+  `Accepted by agent ${name} (level ${level}, tier ${tier})`;
+
+/** The state's wording for people, one source for every surface: a send-back and an agent's close included. */
+export function stateBadge(
+  state: ReviewState,
+  opts: {
+    declinedBy?: "person" | "choice" | null;
+    acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
+  } = {},
+): string {
+  if (state === "changes_requested") return CHANGES_REQUESTED_TEXT;
+  if (state === "approved" && opts.acceptedByAgent) {
+    const a = opts.acceptedByAgent;
+    return `${SUPER_STATE_LABELS.closed} · ${agentAcceptedText(a.agentName, a.level, a.tier)}`;
+  }
+  return stateText(state, opts.declinedBy ?? null);
+}
+
 export const isReviewState = (v: string): v is ReviewState => (REVIEW_STATES as readonly string[]).includes(v);
 
 /** Approved, rejected, replaced and archived documents take no new version by any route; finished does. */

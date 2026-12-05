@@ -24,6 +24,7 @@ import {
   runFailedText,
   stateControls,
   ASK_TO_REOPEN,
+  askToReopen,
   REJECT_EXPLAIN,
   REJECTED_NOTE,
   OPTION_REJECT_EXPLAIN,
@@ -183,6 +184,8 @@ export class ReviewPanel {
       version: r.currentVersion,
       canAct: r.state === "archived" ? r.can.unarchive : r.can.reopen,
       agentName: this.host.agentName?.() ?? null,
+      declinedBy: r.declinedBy ?? null,
+      acceptedByAgent: r.acceptedByAgent ?? null,
     });
     clear(el);
     el.hidden = b === null;
@@ -314,9 +317,7 @@ export class ReviewPanel {
               "li",
               {},
               h("span", { class: "rv-when", title: e.createdAt }, relativeTime(e.createdAt)),
-              e.kind === "agent_accepted" && r.acceptedByAgent
-                ? ` Accepted by agent ${r.acceptedByAgent.agentName} v${e.versionNumber}`
-                : ` ${e.actorName} ${eventText(e)} v${e.versionNumber}`,
+              ` ${e.actorName} ${eventText(e)} v${e.versionNumber}`,
               e.evidence ? h("div", { class: "rv-note rv-evidence" }, evidenceText(e.evidence)) : null,
               e.note ? h("div", { class: "rv-note" }, e.note) : null,
             ),
@@ -466,7 +467,7 @@ export class ReviewPanel {
             "Accepted by an agent",
             text(badgeText(r)),
             ev ? h("p", { class: "muted rv-evidence" }, evidenceText(ev)) : null,
-            text(can.reopen ? "A person can reopen it." : ASK_TO_REOPEN),
+            text(can.reopen ? "A person can reopen it." : askToReopen(badgeText(r))),
           );
         }
         const by = r.events.find((e) => e.kind === "approved" || e.kind === "force_approved");
@@ -607,7 +608,7 @@ export class ReviewPanel {
     const r = this.review;
     const out: HTMLElement[] = [];
     const options = r.labelOptions ?? [];
-    if (options.length > 0 || (r.label && r.can.reopen)) {
+    if (options.length > 0) {
       const select = h(
         "select",
         {
@@ -641,8 +642,8 @@ export class ReviewPanel {
           "p",
           { class: "rv-gate-note muted" },
           on
-            ? "A gate holds its loop until a person decides it: no agent can finish it."
-            : "A gate holds its loop until a person decides it.",
+            ? "A gate is closed by a person, or by an agent at or above its tier; no agent can finish it."
+            : "A gate is closed by a person, or by an agent at or above its tier.",
         ),
       );
     }

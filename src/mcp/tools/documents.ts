@@ -114,7 +114,7 @@ import {
 } from "../../core/documents/replace.js";
 import { MAX_GATE_TIER, MIN_GATE_TIER, setGate, setGateTier, setStatusPage } from "../../core/documents/set-flags.js";
 import { completeSpotCheck } from "../../core/documents/spot-checks.js";
-import { REVIEW_STATES, type ReviewState } from "../../core/documents/review-state.js";
+import { agentAcceptedText, REVIEW_STATES, stateText, type ReviewState } from "../../core/documents/review-state.js";
 import {
   MAX_FILE_PATH_CHARS,
   MAX_READ_PATHS,
@@ -271,11 +271,12 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
     );
   // The label is text an agent or person chose: reviewText only, never the structure.
   if (view.label) lines.push(`Label: ${JSON.stringify(view.label)}`);
-  if (view.forced) lines.push(`Approved (forced by ${view.forced.byName}) · ${view.forced.notes.join(" · ")}`);
+  if (view.forced)
+    lines.push(`${stateText("approved", null)} (forced by ${view.forced.byName}) · ${view.forced.notes.join(" · ")}`);
   // An agent's close: its name is text (reviewText only); level and tier are numbers (also structured).
   if (view.acceptedByAgent) {
     const a = view.acceptedByAgent;
-    lines.push(`Accepted by agent ${JSON.stringify(a.agentName)} (level ${a.level}, tier ${a.tier})`);
+    lines.push(agentAcceptedText(JSON.stringify(a.agentName), a.level, a.tier));
   }
   for (const e of view.events) {
     lines.push(

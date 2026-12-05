@@ -16,14 +16,14 @@ import {
   choiceResult,
   chooseCandidates,
   optionSetWords,
-  STATE_LABEL,
+  docStateText,
   type SetKind,
 } from "./review-model.js";
-import { errorMessage, type ReviewAction, type ReviewState } from "./api.js";
+import { errorMessage, type ReviewAction } from "./api.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon } from "./icons.js";
 
-const stateLabel = (s: string) => STATE_LABEL[s as ReviewState] ?? s;
+const stateLabel = docStateText;
 
 /** The plan each bar last rendered, for the Review tab's "Choose this option" checklist. */
 const shown = new WeakMap<HTMLElement, PlanSetPayload | undefined>();
@@ -234,7 +234,11 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
       // An option set's chip names the option by its label (the title when it has none, api.ts).
       h("span", { class: "plan-title" }, kind === "options" ? d.path : d.title),
     );
-    const stateText = d.removed ? (d.reviewState === "rejected" ? "Rejected" : "Removed") : stateLabel(d.reviewState);
+    const stateText = d.removed
+      ? d.reviewState === "rejected"
+        ? stateLabel("rejected")
+        : "Removed"
+      : stateLabel(d.reviewState);
     const state = h(
       d.pagePath ? "a" : "span",
       {

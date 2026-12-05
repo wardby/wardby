@@ -511,9 +511,9 @@ describe("ReviewPanel: Choose this option", () => {
     // plan.md, the chosen one and the already rejected option are not offered; screens/ starts unticked and
     // says it stays in the plan.
     expect(rows).toEqual([
-      [true, "option-b-cards/ · In review"],
-      [true, "option-c-lanes/ · Approved"],
-      [false, "screens/ · In reviewstays in the plan"],
+      [true, "option-b-cards/ · Waiting"],
+      [true, "option-c-lanes/ · Closed · Accepted"],
+      [false, "screens/ · Waitingstays in the plan"],
     ]);
     const summary = () => panel.querySelector(".ch-summary")!.textContent;
     expect(summary()).toBe(

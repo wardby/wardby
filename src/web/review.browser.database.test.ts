@@ -136,7 +136,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const lock = (p: Page) => p.locator(".lock-banner");
       const o = await open(d.ownerCookie, d.documentId);
       expect(await lock(o).textContent()).toBe(
-        `Approved (v1). It's locked, so it can't be edited or sent to ${writer.name}. Reopen for review to make changes.`,
+        `Closed · Accepted (v1). It's locked, so it can't be edited or sent to ${writer.name}. Reopen for review to make changes.`,
       );
       // The button opens the Review tab's confirm step; nothing is reopened yet.
       await lock(o).getByRole("button", { name: "Reopen for review" }).click();
@@ -146,7 +146,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       // A commenter: the ask line, no button, no agent.
       const c = await open(d.cookie, d.documentId);
       expect(await lock(c).textContent()).toBe(
-        "Approved (v1) and locked. To change it, ask someone who can edit it to reopen it.",
+        "Closed · Accepted (v1) and locked. To change it, ask someone who can edit it to reopen it.",
       );
       expect(await lock(c).getByRole("button").count()).toBe(0);
       // Archived: the owner is offered Unarchive, which unarchives it; the banner follows live.
@@ -161,7 +161,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           `Archived (v1). It's locked, so it can't be edited or sent to ${writer.name}. Unarchive to make changes.`,
         );
       await lock(o).getByRole("button", { name: "Unarchive" }).click();
-      await expect.poll(() => lock(o).textContent()).toContain("Approved (v1). It's locked");
+      await expect.poll(() => lock(o).textContent()).toContain("Closed · Accepted (v1). It's locked");
       // Confirming the reopen: the banner goes, and the page is editable.
       await lock(o).getByRole("button", { name: "Reopen for review" }).click();
       await o.getByRole("button", { name: "Reopen", exact: true }).click();
@@ -337,7 +337,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         // The bar follows: concept-b approved, concept-a out of the set.
         await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("landing · 1 of 1 approved");
         expect(await bar.locator(".plan-out summary").textContent()).toBe("Out of the set (1)");
-        expect(await bar.locator(".plan-out .plan-state").textContent()).toBe("Rejected");
+        expect(await bar.locator(".plan-out .plan-state").textContent()).toBe("Closed · Declined");
         const rejected = await server.db.document.findUniqueOrThrow({ where: { id: d.documentId } });
         expect(rejected).toMatchObject({ reviewState: "rejected", removedFromPlan: true });
         const ev = await server.db.documentReviewEvent.findFirstOrThrow({
@@ -402,7 +402,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         const panel = p.locator(".rv-panel");
         await expect
           .poll(() => panel.locator(".rv-set-note").textContent())
-          .toBe("Not approved yet in this set: Cards (Draft) and List (Draft). Approving approves only this document.");
+          .toBe(
+            "Not closed yet in this set: Cards (Working) and List (Working). Approving approves only this document.",
+          );
         // The epic is no one's alternative: no Choose.
         expect(await panel.getByRole("button", { name: "Choose this option" }).count()).toBe(0);
         // Opening the input from the rail keeps the set's rail, read-only, with the input marked.
@@ -823,7 +825,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await banner(page)).toContain("Closed · Accepted · v1");
       // Opened approved: the lock banner says so from the start (no agent is linked by name here).
       expect(await page.locator(".lock-banner").textContent()).toBe(
-        "Approved (v1). It's locked, so it can't be edited. Reopen for review to make changes.",
+        "Closed · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes.",
       );
       expect(await page.locator(".reopen-banner").isVisible()).toBe(false);
       expect(await page.locator("[data-tab=style]").isVisible()).toBe(false);
@@ -1166,7 +1168,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       });
       await expect
         .poll(() => page.locator(".lock-banner").textContent())
-        .toBe("Approved (v1). It's locked, so it can't be edited. Reopen for review to make changes.");
+        .toBe("Closed · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes.");
       expect(await page.locator(".lock-banner button").allTextContents()).toEqual(["Reopen for review"]);
       expect(await page.locator(".reopen-banner").isVisible()).toBe(false);
       expect(await page.locator("[data-tab=style]").isVisible()).toBe(false);

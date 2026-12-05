@@ -38,7 +38,7 @@ describe("renderPlanBar", () => {
     });
     expect(host.querySelector(".plan-count")?.textContent).toBe("Plan 7 · 2 of 2 approved");
     const states = [...host.querySelectorAll(".plan-state")].map((s) => s.textContent);
-    expect(states).toEqual(["Approved", "Approved", "Rejected", "Removed"]);
+    expect(states).toEqual(["Closed · Accepted", "Closed · Accepted", "Closed · Declined", "Removed"]);
     expect([...host.querySelectorAll(".plan-chips s .plan-title")].map((t) => t.textContent)).toEqual([
       "option-a/",
       "old.md",
@@ -291,7 +291,7 @@ describe("the plan rail's outline", () => {
     expect(host.querySelector("a.plan-chip")!.getAttribute("href")).toBe("/d/plan.md?tab=history");
     const review = host.querySelector("a.plan-review")!;
     expect(review.getAttribute("href")).toBe("/d/plan.md?tab=review");
-    expect(review.querySelector(".plan-state")!.textContent).toBe("In review");
+    expect(review.querySelector(".plan-state")!.textContent).toBe("Waiting");
   });
 });
 
@@ -422,7 +422,10 @@ describe("a native set's bar", () => {
       "Feature brief",
       "Design tokens",
     ]);
-    expect([...inputs.querySelectorAll(".plan-state")].map((t) => t.textContent)).toEqual(["Approved", "Draft"]);
+    expect([...inputs.querySelectorAll(".plan-state")].map((t) => t.textContent)).toEqual([
+      "Closed · Accepted",
+      "Working",
+    ]);
     expect(inputs.querySelector("a.plan-chip")?.getAttribute("href")).toBe("/d/brief");
     expect(inputs.querySelector("button")).toBeNull();
     // Opened with the set: the input's page keeps this rail.

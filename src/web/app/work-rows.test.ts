@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, type WorkApi, type WorkRowView } from "./work-api.js";
+import { ApiError, workErrorMessage, type WorkApi, type WorkRowView } from "./work-api.js";
 import {
   archiveConfirmText,
   currentRefresh,
@@ -588,5 +588,18 @@ describe("review states on a row", () => {
     expect(mount(row({ gate: true, gateTier: 2 })).host.querySelector(".w-gate")?.textContent).toBe("Gate · tier 2");
     expect(mount(row({ gate: true })).host.querySelector(".w-gate")?.textContent).toBe("Gate");
     expect(mount(row()).host.querySelector(".w-gate")).toBeNull();
+  });
+
+  it("a refused Resume says why in its own words: the router's start limit", async () => {
+    const failed = { runId: "r1", agentId: "a1", status: "failed" };
+    const resume = vi.fn().mockRejectedValue(new ApiError("review_route_limit", 409));
+    const m = mount(row({ runFailed: failed, canResume: true }), {}, { resume });
+    m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:resume"]')!.click();
+    await flush();
+    await flush();
+    expect(m.host.querySelector(".w-error")?.textContent).toMatch(/most agents its router allows/);
+    expect(workErrorMessage(new ApiError("run_failed", 502))).not.toBe(
+      workErrorMessage(new ApiError("run_refused", 409)),
+    );
   });
 });

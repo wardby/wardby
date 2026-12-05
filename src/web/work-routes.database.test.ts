@@ -437,6 +437,29 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       expect((await db.documentSet.findUnique({ where: { id: setId } }))?.workState).toBeNull();
     });
 
+    it("a set parked through its issue names the issue and its reason, until the link is detached", async () => {
+      const { jar, csrf } = await session(owner);
+      const item = await db.workItem.create({
+        data: {
+          provider: "jira",
+          key: `${project}-77`,
+          scopeKey: project,
+          workState: "parked",
+          workStateReason: "Issue reason",
+        },
+      });
+      const link = await db.workIssueLink.create({ data: { workItemId: item.id, setId, source: "person" } });
+      await db.documentSet.update({ where: { id: setId }, data: { workState: "parked", parkedByIssueId: item.id } });
+      const rows = async () =>
+        ((await (await call("/web/api/work?tab=active", { jar, csrf })).json()) as { rows: { parkedWith: unknown }[] })
+          .rows;
+      expect((await rows())[0].parkedWith).toMatchObject({ key: `${project}-77`, reason: "Issue reason" });
+      await db.workIssueLink.update({ where: { id: link.id }, data: { detachedAt: new Date() } });
+      expect((await rows())[0].parkedWith).toBeNull();
+      await db.documentSet.update({ where: { id: setId }, data: { workState: null, parkedByIssueId: null } });
+      await db.workIssueLink.delete({ where: { id: link.id } });
+    });
+
     it("resume answers 501 without a starter, and spot-check and pin refuse what is not theirs", async () => {
       const { jar, csrf } = await session(owner);
       const post = (path: string, body: unknown) => call(`/web/api/work/${path}`, { method: "POST", jar, csrf, body });

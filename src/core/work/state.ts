@@ -4,7 +4,7 @@
  * `src/core/documents/option-family.ts`) so this module stays import-light.
  */
 
-import { superState, type ReviewState, type SuperState } from "../documents/review-state.js";
+import { CHANGES_REQUESTED_TEXT, superState, type ReviewState, type SuperState } from "../documents/review-state.js";
 
 export type DocState = ReviewState;
 
@@ -127,7 +127,7 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
   const done = total > 0 && superCounts.working === 0 && superCounts.waiting === 0;
   const base = { done, archived, progress, closed, superCounts };
 
-  if (changes) return { ...base, summary: "Working · changes requested", tone: "changes" };
+  if (changes) return { ...base, summary: CHANGES_REQUESTED_TEXT, tone: "changes" };
   if (choosing.length > 0) return { ...base, summary: `Choosing ${choosing.join(" · ")}`, tone: "choose" };
   if (done) {
     let summary = "Done";
