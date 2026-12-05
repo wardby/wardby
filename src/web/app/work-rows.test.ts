@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
+import { CHANGES_REQUESTED_TEXT } from "../../core/documents/review-state.js";
 import { ApiError, workErrorMessage, type WorkApi, type WorkRowView } from "./work-api.js";
 import {
   archiveConfirmText,
@@ -476,6 +477,7 @@ describe("review states on a row", () => {
     expect(d({})).toBe("Working");
     expect(d({ state: "finished", label: "QA: Fail" })).toBe("Closed · Finished — QA: Fail");
     expect(d({ state: "in_review" })).toBe("Waiting");
+    expect(d({ state: "changes_requested", label: "Needs work" })).toBe(`${CHANGES_REQUESTED_TEXT} — Needs work`);
     expect(d({ state: "replaced" })).toBe("Closed · Replaced");
     expect(d({ statusPage: true, state: "draft" })).toBe("Status");
     const { host } = mount(row({ documents: [docView("a", { statusPage: true, state: "draft" })] }));

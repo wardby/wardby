@@ -8,7 +8,7 @@
 import { relativeTime } from "./comments.js";
 import { append, clear, h, trapFocus } from "./dom.js";
 import { icon } from "./icons.js";
-import { stateText } from "../../core/documents/review-state.js";
+import { stateBadge } from "../../core/documents/review-state.js";
 import { raceNote, runFailedText, verdictLabels } from "./review-model.js";
 import {
   ApiError,
@@ -274,7 +274,7 @@ export function workStateDialog(
 /** The document's badge in a row's list: core's state wording, then its loop label ("Closed · Finished — QA: Fail"). */
 export function docBadgeText(d: Pick<WorkRowView["documents"][number], "state" | "label" | "statusPage">): string {
   if (d.statusPage) return "Status";
-  const text = d.state === "changes_requested" ? "Working · changes requested" : stateText(d.state, null);
+  const text = stateBadge(d.state);
   return d.label ? `${text} — ${d.label}` : text;
 }
 
