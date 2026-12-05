@@ -174,6 +174,10 @@ export interface ReviewPayload {
     router: { id: string; name: string } | null;
     /** False when marking it finished now would not reach the router (an alternative whose group is still open). */
     finishRoutes?: boolean;
+    /** A finished alternative's event whose job carried its finish (its own, or the group's completing finish). */
+    finishJobEventId?: string | null;
+    /** The server's clock when the view was read. */
+    now?: string;
     jobs: {
       at: string;
       eventId: string;

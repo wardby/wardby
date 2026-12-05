@@ -779,14 +779,20 @@ describe("ReviewPanel: review states", () => {
     });
     const finishedOver = (
       jobs: ReturnType<typeof job>[],
-      { at = new Date().toISOString(), finishRoutes = true }: { at?: string; finishRoutes?: boolean } = {},
+      {
+        at = new Date().toISOString(),
+        finishRoutes = true,
+        finishJobEventId = null,
+        now,
+        eventId = "ev-fin",
+      }: { at?: string; finishRoutes?: boolean; finishJobEventId?: string | null; now?: string; eventId?: string } = {},
     ) => ({
       state: "finished" as const,
       reviewers: [],
-      routing: { router, finishRoutes, jobs },
+      routing: { router, finishRoutes, finishJobEventId, now, jobs },
       events: [
         {
-          id: "ev-fin",
+          id: eventId,
           kind: "finished",
           actorName: "Olive",
           fromState: "draft" as const,
@@ -869,6 +875,79 @@ describe("ReviewPanel: review states", () => {
         expect(card.querySelector(".rv-handoff")).toBeNull();
         vi.advanceTimersByTime(10_000);
         expect(loadLatest).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("an alternative finished before its group shows the group's job: handed with the rest of its group", () => {
+      vi.useFakeTimers();
+      try {
+        const loadLatest = vi.fn(() => Promise.resolve());
+        const groupJob = { ...job("started", [{ agentName: "Critic", task: null }]), eventId: "ev-b" };
+        const { panel } = mountPanel(finishedOver([groupJob], { finishJobEventId: "ev-b" }), vi.fn(), { loadLatest });
+        const card = panel.querySelector(".rv-card")!.textContent;
+        expect(card).toContain("Handed to Loop router with the rest of its group.");
+        expect(card).toContain("Loop router started Critic.");
+        expect(card).not.toContain("deciding");
+        vi.advanceTimersByTime(10_000);
+        expect(loadLatest).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("measures a finish's age on the server's clock, not the browser's", () => {
+      vi.useFakeTimers();
+      try {
+        const loadLatest = vi.fn(() => Promise.resolve());
+        // Just now by this browser's clock, but five minutes old by the server's: no hand-off is claimed.
+        const later = new Date(Date.now() + 5 * 60_000).toISOString();
+        const { panel } = mountPanel(finishedOver([], { now: later }), vi.fn(), { loadLatest });
+        expect(panel.querySelector(".rv-card")!.textContent).not.toContain("Handed to");
+        vi.advanceTimersByTime(10_000);
+        expect(loadLatest).not.toHaveBeenCalled();
+        // And the other way: an old finish by the browser's clock, fresh by the server's, is still awaited.
+        const old = new Date(Date.now() - 5 * 60_000).toISOString();
+        const fresh = mountPanel(finishedOver([], { at: old, now: old }), vi.fn(), { loadLatest });
+        expect(fresh.panel.querySelector(".rv-card")!.textContent).toContain("Loop router is deciding");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a finish made again before the next ask is watched in its place, even when the loads render nothing", async () => {
+      vi.useFakeTimers();
+      try {
+        let release: () => void = () => undefined;
+        const loadLatest = vi
+          .fn<() => Promise<void>>()
+          // The first ask is still in flight when the document is finished again.
+          .mockImplementationOnce(() => new Promise<void>((done) => (release = done)))
+          .mockResolvedValue(undefined);
+        const { panel, p } = mountPanel(finishedOver([]), vi.fn(), { loadLatest });
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(loadLatest).toHaveBeenCalledTimes(1);
+        // Reopened and finished again: the page renders the new finish while the old ask is pending.
+        p.apply({ ...payload(2), ...finishedOver([], { eventId: "ev-fin-2" }) });
+        release();
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(loadLatest).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(loadLatest).toHaveBeenCalledTimes(3);
+        expect(panel.querySelector(".rv-card")!.textContent).toContain("Loop router is deciding");
+
+        // And a finish made again while the old ask's timer has not fired yet: the old timer stops, the new one asks.
+        const again = vi.fn(() => Promise.resolve());
+        const second = mountPanel(finishedOver([]), vi.fn(), { loadLatest: again });
+        await vi.advanceTimersByTimeAsync(1000);
+        second.p.apply({ ...payload(2), ...finishedOver([], { eventId: "ev-fin-3" }) });
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(again).toHaveBeenCalledTimes(0);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(again).toHaveBeenCalledTimes(1);
+        for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(3000);
+        expect(again).toHaveBeenCalledTimes(6);
       } finally {
         vi.useRealTimers();
       }

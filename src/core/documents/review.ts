@@ -32,7 +32,7 @@ import { mentionCandidates, principalNames } from "./comments.js";
 import { resolveRouter } from "../review-routing/lineage.js";
 import { notifyDocumentChange } from "./events.js";
 import { planSetIsReport } from "../plans/report.js";
-import { groupStillOpen } from "./alternative-group.js";
+import { groupFinishJobEventId, groupStillOpen } from "./alternative-group.js";
 import { runReviewHooks } from "./review-hooks.js";
 import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
@@ -194,6 +194,13 @@ export interface ReviewRoutingView {
    * the review router hook reads it).
    */
   finishRoutes: boolean;
+  /**
+   * For a finished alternative, the event whose job carried its newest finish: its own, or the later finish of
+   * another member of its group that completed the group (routed once for all). Null otherwise, or before that job.
+   */
+  finishJobEventId: string | null;
+  /** The server's clock when the view was read, so the page measures an event's age without its own clock. */
+  now: Date;
   /** The document's (or its set's) newest jobs, newest first. */
   jobs: {
     at: Date;
@@ -1217,12 +1224,13 @@ async function routingView(
       ownerId: true,
       routerAgentId: true,
       option: true,
+      reviewState: true,
       versions: { where: { number: 1 }, select: { runId: true } },
       set: setSelect,
       planSet: { select: { set: setSelect } },
     },
   });
-  if (!doc) return { router: null, finishRoutes: false, jobs: [] };
+  if (!doc) return { router: null, finishRoutes: false, finishJobEventId: null, now: new Date(), jobs: [] };
   // A plan set's shared set carries its router; a native option set is its own home (as the hook reads it).
   const set = doc.planSet ? doc.planSet.set : doc.set;
   const routerId = await resolveRouter(
@@ -1318,9 +1326,15 @@ async function routingView(
       doc.option &&
       (await groupStillOpen(db, { setId: doc.set.id, option: doc.option, exceptId: documentId }))
     );
+  const finishJobEventId =
+    !doc.planSet && doc.set && doc.option && doc.reviewState === "finished"
+      ? await groupFinishJobEventId(db, { documentId, setId: doc.set.id, option: doc.option })
+      : null;
   return {
     router,
     finishRoutes,
+    finishJobEventId,
+    now: new Date(),
     jobs: await Promise.all(
       jobs.map(async (j) => ({
         at: j.createdAt,

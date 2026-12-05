@@ -858,6 +858,12 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls).toHaveLength(1);
     const bFinished = (await eventsOf(b)).find((e) => e.kind === "finished")!;
     expect((await db.reviewJob.findUniqueOrThrow({ where: { id: calls[0].jobId } })).reviewEventId).toBe(bFinished.id);
+    // a's Review tab shows the group's job as a's own routing: its finish went with b's.
+    const aRouting = (await getReviewView(db, a, as(owner))).routing!;
+    expect(aRouting.finishJobEventId).toBe(bFinished.id);
+    expect(aRouting.jobs.map((j) => j.eventId)).toContain(bFinished.id);
+    expect((await getReviewView(db, b, as(owner))).routing!.finishJobEventId).toBe(bFinished.id);
+    expect(aRouting.now).toBeInstanceOf(Date);
     expect(calls[0].task).toContain(`Review action: finished on Sketches ${s} (version 1).`);
     expect(calls[0].task).toContain(`${a} (sketch-a, Spec, closed · finished)`);
     expect(calls[0].task).toContain(`${b} (sketch-b, Spec, closed · finished)`);

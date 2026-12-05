@@ -1049,7 +1049,9 @@ arrives within about a minute it says "No outcome yet; reload to check." One
 alternative of a set whose group still has a Working or Waiting member is not
 handed to the router on its own: its draft card offers **Mark finished** under
 Manage, and the Review tab says the router gets it with the rest of its group,
-once the other alternatives are finished), **Mark
+once the other alternatives are finished; when the last one is finished,
+each earlier alternative's card says "Handed to <router> with the rest of its group."
+and what the router did with the group), **Mark
 replaced by…** (a newer document of the same set or by the same agent, picked or
 pasted as a link), the Input changed chip with **Dismiss flag** in its popover, a label picker (the labels the
 document's router declares for its state), and for the person who owns the set a

@@ -33,3 +33,34 @@ export async function groupStillOpen(
     return sup === "working" || sup === "waiting";
   });
 }
+
+/**
+ * The review event whose routing job carried this alternative's newest finish: its own finish when that completed
+ * the group, or the later finish of another member that did (the hook routes a group's finishes once, on the finish
+ * that completes it). Null while no such job exists, or for a document that is not finished.
+ */
+export async function groupFinishJobEventId(
+  db: PrismaClient,
+  input: { documentId: string; setId: string; option: string },
+): Promise<string | null> {
+  const finish = await db.documentReviewEvent.findFirst({
+    where: { documentId: input.documentId, kind: "finished" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { createdAt: true },
+  });
+  if (!finish) return null;
+  const members = await groupMembers(db, input.setId, input.option);
+  const later = await db.documentReviewEvent.findMany({
+    where: { documentId: { in: members }, kind: "finished", createdAt: { gte: finish.createdAt } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 50,
+    select: { id: true },
+  });
+  if (later.length === 0) return null;
+  const job = await db.reviewJob.findFirst({
+    where: { reviewEventId: { in: later.map((e) => e.id) } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { reviewEventId: true },
+  });
+  return job?.reviewEventId ?? null;
+}
