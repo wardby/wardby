@@ -250,6 +250,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await verdicts.getByRole("button").allTextContents()).toEqual(["Save note", "Request changes on v1"]);
       expect(await verdicts.textContent()).toContain("You approved v1");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
+      // Nothing is recorded until the request is sent from its own step.
+      await verdicts.getByRole("textbox", { name: "What needs to change?" }).fill("Say why");
+      await verdicts.getByRole("button", { name: "Send request for changes" }).click();
       await expect.poll(() => banner(a)).toContain("Working · changes requested · v1");
       await expect.poll(() => verdicts.getByRole("button").allTextContents()).toEqual(["Save note", "Approve v1"]);
       expect(await verdicts.textContent()).toContain("You requested changes on v1");
@@ -270,7 +273,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await box.fill("Reads well; ship it");
       await expect.poll(() => verdicts.locator(".rv-unsaved").isVisible()).toBe(true);
       await verdicts.getByRole("button", { name: "Save note" }).click();
-      await expect.poll(() => verdicts.locator(".rv-unsaved").isVisible()).toBe(false);
+      await expect.poll(() => verdicts.locator(".rv-unsaved").textContent()).toBe("Note saved");
       await a.reload();
       await a.getByRole("tab", { name: "Review" }).click();
       const panel = a.locator(".rv-panel");
@@ -729,6 +732,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await a.getByRole("tab", { name: "Review" }).click();
       const verdicts = a.locator(".rv-panel .rv-verdict");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
+      // Nothing is recorded until the request is sent from its own step.
+      await verdicts.getByRole("textbox", { name: "What needs to change?" }).fill("Say why");
+      await verdicts.getByRole("button", { name: "Send request for changes" }).click();
       await expect.poll(() => banner(a)).toContain("Working · changes requested · v1");
       await publishVersion(server.db, TEST_CIPHER, {
         documentId: d.documentId,

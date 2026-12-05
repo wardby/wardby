@@ -88,6 +88,13 @@ export const addNoteLabel = (mine: "approved" | "changes_requested"): string =>
   mine === "approved" ? "Add a note to your approval" : "Add a note to your change request";
 export const SAVE_NOTE = "Save note";
 export const NOTE_NOT_SAVED = "Not saved";
+export const NOTE_SAVED = "Note saved";
+/** The note box before a verdict: Approve sends it, and Request changes carries it into its own step. */
+export const VERDICT_NOTE_PLACEHOLDER = "Note (optional) — sent with your verdict";
+/** Request changes asks what needs to change before anything is recorded. */
+export const CHANGES_TITLE = "What needs to change?";
+export const CHANGES_HINT = "(the author and the next agent will read it)";
+export const SEND_CHANGES = "Send request for changes";
 export const handedToText = (router: string): string => `Handed to ${router}.`;
 /** A finished alternative whose group went to the router as one, on another member's finish. */
 export const handedWithGroupText = (router: string): string => `Handed to ${router} with the rest of its group.`;
@@ -149,6 +156,10 @@ export class ReviewPanel {
   private note = "";
   /** The note box holds text the viewer typed (this.note) rather than their verdict's saved note. */
   private noteTyped = false;
+  /** Save note just succeeded: "Note saved" until the box is typed in again. */
+  private noteSaved = false;
+  /** Request changes is open: the "What needs to change?" step, nothing recorded until Send. */
+  private changesOpen = false;
   /** The force note as typed: kept across re-renders (a failed force keeps it). */
   private forceNote = "";
   /** The reject note as typed: kept across re-renders (a failed reject keeps it). */
@@ -465,24 +476,68 @@ export class ReviewPanel {
     const mine = c.review ? "none" : myCurrentVerdict(r);
     const given = mine === "approved" || mine === "changes_requested" ? mine : null;
     const saved = given ? (r.reviewers.find((x) => x.me && x.current)?.note ?? "") : "";
-    const label = given ? addNoteLabel(given) : "Note (optional)";
-    const unsaved = h("span", { class: "rv-unsaved muted", role: "status" }, NOTE_NOT_SAVED);
-    const showUnsaved = () => (unsaved.hidden = !given || !this.noteTyped || this.note === saved);
+    if (given && !this.noteTyped) this.note = saved;
+    const btn = (label: string, run: () => void, variant: ButtonVariant) =>
+      h("button", { type: "button", class: variant, disabled: this.busy, onClick: run }, label);
+    // Request changes: its own step, with the box's text carried in; nothing is recorded until Send.
+    if (this.changesOpen && c.changes && !c.review) {
+      const reason = h("textarea", {
+        attrs: { rows: "4" },
+        aria: { label: CHANGES_TITLE },
+        onInput: (e) => {
+          this.note = (e.target as HTMLTextAreaElement).value;
+          this.noteTyped = true;
+        },
+      });
+      reason.value = this.note;
+      box.append(
+        h(
+          "div",
+          { class: "rv-changes", role: "group", aria: { label: CHANGES_TITLE } },
+          h("h4", {}, CHANGES_TITLE, " ", h("span", { class: "muted" }, CHANGES_HINT)),
+          reason,
+          h(
+            "div",
+            { class: "rv-actions" },
+            btn(SEND_CHANGES, () => void this.verdict("request_changes"), "primary"),
+            h(
+              "button",
+              {
+                type: "button",
+                class: "link",
+                disabled: this.busy,
+                onClick: () => {
+                  this.changesOpen = false;
+                  this.render();
+                },
+              },
+              "Cancel",
+            ),
+          ),
+        ),
+      );
+      return box;
+    }
+    const label = given ? addNoteLabel(given) : VERDICT_NOTE_PLACEHOLDER;
+    const unsaved = h("span", { class: "rv-unsaved muted", role: "status" });
+    const showUnsaved = () => {
+      const dirty = !!given && this.noteTyped && this.note !== saved;
+      unsaved.textContent = dirty ? NOTE_NOT_SAVED : this.noteSaved && given ? NOTE_SAVED : "";
+      unsaved.hidden = unsaved.textContent === "";
+    };
     const note = h("textarea", {
       attrs: { placeholder: label, rows: "3" },
       aria: { label: given ? label : "Review note" },
       onInput: (e) => {
         this.note = (e.target as HTMLTextAreaElement).value;
         this.noteTyped = true;
+        this.noteSaved = false;
         showUnsaved();
       },
     });
-    note.value = given && !this.noteTyped ? saved : this.note;
-    if (given && !this.noteTyped) this.note = saved;
+    note.value = this.note;
     showUnsaved();
     box.append(note);
-    const btn = (label: string, run: () => void, variant: ButtonVariant) =>
-      h("button", { type: "button", class: variant, disabled: this.busy, onClick: run }, label);
     if (c.review) {
       box.append(btn(c.review, () => void this.reviewNewer(), "primary"));
       return box;
@@ -497,7 +552,18 @@ export class ReviewPanel {
     if (choose) row.append(this.button("Choose this option", () => this.open("choose"), "primary", "choose"));
     if (c.approve)
       row.append(this.button(c.approve, () => void this.verdict("approve"), choose ? "neutral" : "primary", "approve"));
-    if (c.changes) row.append(this.button(c.changes, () => void this.verdict("request_changes"), "neutral", "changes"));
+    if (c.changes)
+      row.append(
+        this.button(
+          c.changes,
+          () => {
+            this.changesOpen = true;
+            this.render();
+          },
+          "neutral",
+          "changes",
+        ),
+      );
     // In a native set, say what else in it is still open: approving this approves only this document.
     const alone = c.approve
       ? approveAloneNote(this.host.planDocuments?.() ?? [], this.host.planKind?.() ?? "plan")
@@ -1504,6 +1570,8 @@ export class ReviewPanel {
     if (code === null) {
       this.note = "";
       this.noteTyped = false;
+      this.noteSaved = false;
+      this.changesOpen = false;
       this.raced = null;
       this.render();
       return;
@@ -1534,6 +1602,7 @@ export class ReviewPanel {
     const code = await this.act({ action: "verdict", verdict, versionNumber: this.read, note: this.note });
     if (code !== null) return;
     this.noteTyped = false;
+    this.noteSaved = true;
     this.render();
   }
 

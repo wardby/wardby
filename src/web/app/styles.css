@@ -2081,3 +2081,12 @@ button.ic-chip .icon {
   align-self: center;
   font-size: 13px;
 }
+.rv-changes {
+  flex-basis: 100%;
+}
+.rv-changes h4 {
+  margin: 0 0 0.3rem;
+}
+.rv-changes textarea {
+  width: 100%;
+}
