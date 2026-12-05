@@ -45,7 +45,7 @@ stateDiagram-v2
     changes_requested --> in_review: new version
     in_review --> approved: all approve, force approve, agent closes gate
     changes_requested --> approved: all approve, force approve
-    in_review --> rejected: decline, stage close
+    in_review --> rejected: decline
     changes_requested --> rejected: decline, stage close
     approved --> rejected: decline
     approved --> in_review: reopen
@@ -53,7 +53,7 @@ stateDiagram-v2
     replaced --> in_review: reopen
     draft --> replaced: replace, stage close
     changes_requested --> replaced: replace, stage close
-    in_review --> replaced: replace (person), stage close
+    in_review --> replaced: replace (person)
     finished --> replaced: replace
     approved --> replaced: replace
     rejected --> replaced: replace
@@ -96,7 +96,7 @@ A loop label is shown after the badge ("Finished by author — QA: Fail").
 | approved, rejected, replaced                                      | Reopen                                           | in_review                     | A person with write access                                                                   | Starts a new version, a copy of the current one. A rejected document goes back into its plan; a replaced one loses its link to the newer document.                                                                                                                                                                                                               |
 | draft, changes_requested, finished, approved, rejected            | Replace (`replaces`)                             | replaced                      | An agent with write on it, through its own newer document's `replaces`                       | The newer document is in the same set or by the same agent. Never a plan's document or a status page.                                                                                                                                                                                                                                                            |
 | draft, changes_requested, in_review, finished, approved, rejected | Mark replaced by…                                | replaced                      | A person with write access                                                                   | As for an agent; only a person replaces a document in review.                                                                                                                                                                                                                                                                                                    |
-| draft, changes_requested, in_review                               | Close a stage (`close_stage`, `doc_close_stage`) | replaced or rejected          | The set's router in its own run, or a person with write on every open document of the set    | Every open document of a set at once: replaced by a document of a later stage of the same loop, or declined. The only way a draft becomes rejected. In review or changes requested only when every reviewer has a verdict on the current version; a declined close is marked `declinedBy: "stage"` and never counts against an agent's level. See `close-stage`. |
+| draft, changes_requested                                          | Close a stage (`close_stage`, `doc_close_stage`) | replaced or rejected          | The set's router in its own run, or a person with write on every open document of the set    | Every open document of a set at once: replaced by a document of a later stage of the same loop, or declined. The only way a draft becomes rejected. Changes requested only when every reviewer has a verdict on the current version; in review needs every verdict, or `force`. A declined stage close never counts against an agent's level. See `close-stage`. |
 | any but archived                                                  | Archive                                          | archived                      | The owner                                                                                    | Remembers the state it had.                                                                                                                                                                                                                                                                                                                                      |
 | archived                                                          | Unarchive                                        | the state it had (else draft) | The owner                                                                                    |                                                                                                                                                                                                                                                                                                                                                                  |
 

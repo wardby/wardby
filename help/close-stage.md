@@ -49,11 +49,11 @@ Open means **draft**, **changes requested** and **in review**. Documents already
 - `label` (optional): a Closed [loop label](loop-labels.md) the router declares whose outcome fits (Replaced for `replaced`, Declined for `declined`), set on every document closed. An undeclared label is `label_unknown`, one that does not fit is `label_mismatch`; then nothing changes.
 - `note` (optional): the reason, stored with each document's event, redacted against the secret values of each document's agent and of the router.
 
-The result lists `closed` (the ids closed) and the `reviewState` they now have (`replaced` or `rejected`). A set with nothing open changes nothing and returns an empty `closed`, so calling it again is safe.
+The result lists `closed` (the ids closed) and the `reviewState` they now have (`replaced` or `rejected`). A set with nothing open changes nothing and returns an empty `closed`, so calling it again is safe, even when the `by` document has closed since.
 
 ## A document under review
 
-A stage close never cuts a review short. A document under review (**in review**, or **changes requested**) closes only when every one of its reviewers has given a verdict on its **current** version; a verdict on an older version does not count. Changes requested by one reviewer while another has not spoken yet is still a review in progress. Otherwise the whole call is refused with `review_pending` and nothing changes: wait for the reviewers, ask them to decide, or [close with force](#close-when-a-reviewer-is-unavailable) when one is unavailable. Drafts have no review going on, so they always close.
+A stage close never cuts a review short. A document with **changes requested** closes only when every one of its reviewers has given a verdict on its **current** version; a verdict on an older version does not count. Changes requested by one reviewer while another has not spoken yet is still a review in progress. A document **in review** never closes as replaced or declined: once every reviewer has a verdict on its current version it is approved or has changes requested, and with force it is approved. Otherwise the whole call is refused with `review_pending` and nothing changes: wait for the reviewers, ask them to decide, or [close with force](#close-when-a-reviewer-is-unavailable) when one is unavailable. Drafts have no review going on, so they always close.
 
 ## Close when a reviewer is unavailable
 
@@ -78,11 +78,11 @@ Reopen for review takes a force-approved document back, as any approved one.
 
 ## Declined is not a judgement
 
-A declined stage close says the loop went another way, not that the work was poor. Its events are marked as a stage close (`declinedBy: "stage"`), the documents read **Closed · Declined**, and [agent levels](agent-levels-and-gate-tiers.md) never count it as a person's decline: an agent that recommended accepting such a document is not marked down for it.
+A declined stage close says the loop went another way, not that the work was poor. Its events are recorded as a stage close, so [agent levels](agent-levels-and-gate-tiers.md) skip them, and read with `declinedBy` null; the documents read **Closed · Declined**: it never counts as a person's decline, and an agent that recommended accepting such a document is not marked down for it.
 
 ## What happens next
 
-- One `replaced` or `rejected` event per document, by the router (or the person), with the note. A `rejected` event from a stage close carries `declinedBy: "stage"`.
+- One `replaced` or `rejected` event per document, by the router (or the person), with the note. A `rejected` event from a stage close is recorded as one, so agent levels skip it; it reads `declinedBy` null.
 - The router's own close does not start the router again: it made the decision. A person's close is routed once, as "stage closed" on the set.
 - The work index: the set leaves **Active** for **Done**, and **Waiting for me** drops it.
 - Open pages of those documents lock in place, as on any close.

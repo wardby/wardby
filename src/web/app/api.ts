@@ -526,7 +526,7 @@ const MESSAGES: Record<string, string> = {
   document_replace_refused:
     "That can't replace this document: it must be in the same set or by the same agent, not a plan's or a status page, and a different document.",
   stage_close_refused:
-    "This stage can't be closed: a review is still waiting, a document isn't an agent's, or the set isn't one this loop can close.",
+    "This stage can't be closed: the set isn't one this loop can close, it is a plan's, a status page is involved, an open document was written by a person, a review is still waiting for a verdict, or the replacing document isn't a valid later stage of the same loop.",
   label_unknown: "That label isn't one this loop declares.",
   label_mismatch: "That label doesn't fit the document's current state.",
   work_parked: "This work is parked or stopped. Unpark or reopen it first.",

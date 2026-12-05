@@ -10,7 +10,9 @@ import { createPrismaClient } from "../db.js";
 import { handleDocumentTool } from "../document-tools.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import type { Viewer } from "./access.js";
+import { createReviewRouterHook, type StartRouter } from "../review-routing/hook.js";
 import { closeStage, STAGE_CLOSE_REFUSAL_TEXT, stageCloseRefusalOf } from "./close-stage.js";
+import { documentSecretValues } from "./redact.js";
 import { setReviewActionHook, type ReviewAction } from "./review-hooks.js";
 import { getReviewView, reopenDocument, reviewDocument, submitForReview } from "./review.js";
 import { createDocument, publishVersion } from "./service.js";
@@ -171,6 +173,8 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
     }
     expect(await row(d.approved)).toMatchObject({ reviewState: "approved", replacedById: null });
     expect(await eventsOf([d.approved], "replaced")).toBe(0);
+    // Every document closed, one approved: the router's own (deferred) close still claims the set's approval.
+    expect((await db.documentSet.findUniqueOrThrow({ where: { id: d.setId } })).approvedAt).not.toBeNull();
   });
 
   it("declined: drafts and changes_requested become rejected (draft → rejected only here)", async () => {
@@ -301,6 +305,39 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
       // One action, every event.
       expect(actions).toHaveLength(1);
       expect(actions[0].eventIds).toHaveLength(3);
+    });
+
+    it("the forced note is redacted against the router's secret values too: event, review view and router task", async () => {
+      const p = await pending();
+      const tasks: string[] = [];
+      const startRouter: StartRouter = async (input) => {
+        tasks.push(input.task);
+        return { runId: (await db.run.create({ data: { agentId: router, status: "succeeded" } })).id };
+      };
+      const work: Promise<void>[] = [];
+      setReviewActionHook(
+        createReviewRouterHook({
+          secretValues: (agentId) => documentSecretValues(db, cipher, agentId),
+          startRouter,
+          track: (w) => void work.push(w),
+        }),
+      );
+      await closeStage(db, cipher, {
+        setId: p.setId,
+        outcome: "declined",
+        note: `Lee is away, key ${ROUTER_SECRET}`,
+        force: true,
+        viewer: asOwner,
+      });
+      await Promise.all(work);
+      const event = await db.documentReviewEvent.findFirstOrThrow({
+        where: { documentId: p.waiting, kind: "force_approved" },
+      });
+      expect(event.note).toContain("Lee is away");
+      expect(event.note).not.toContain(ROUTER_SECRET);
+      expect(JSON.stringify(await getReviewView(db, p.waiting, asOwner))).not.toContain(ROUTER_SECRET);
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]).not.toContain(ROUTER_SECRET);
     });
 
     it("needs a note", async () => {
@@ -508,6 +545,14 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
     expect(actions).toHaveLength(0);
   });
 
+  it("a repeated replaced close stays a no-op even when by has closed since", async () => {
+    const d = await directions();
+    const input = { setId: d.setId, outcome: "replaced" as const, byDocumentId: d.critique, viewer: asRouter };
+    await closeStage(db, cipher, input);
+    await db.document.update({ where: { id: d.critique }, data: { reviewState: "rejected" } });
+    expect(await closeStage(db, cipher, input)).toEqual({ closed: [], approved: [], state: "replaced" });
+  });
+
   it("routing: the router's own close defers routing; a person's close routes once, as a stage close", async () => {
     actions = [];
     setReviewActionHook(async (_db, action) => void actions.push(action));
@@ -568,6 +613,33 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
     await db.documentSet.update({ where: { id: d.setId }, data: { workState: "parked" } });
     await failsWith(closeStage(db, cipher, { setId: d.setId, outcome: "declined", viewer: asRouter }), "work_parked");
     expect(await stateOf(d.drafts[0])).toBe("draft");
+  });
+
+  it("work parked between the checks and the commit is refused with work_parked, and nothing changes", async () => {
+    const d = await directions();
+    const before = await db.documentReviewEvent.count({ where: { document: { setId: d.setId } } });
+    // The park lands after closeStage's first checks, just before its transaction begins.
+    let parked = false;
+    const racing = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === "$transaction" && !parked) {
+          return async (...args: unknown[]) => {
+            parked = true;
+            await db.documentSet.update({ where: { id: d.setId }, data: { workState: "parked" } });
+            return (target.$transaction as (...a: unknown[]) => unknown)(...args);
+          };
+        }
+        const value: unknown = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    await failsWith(
+      closeStage(racing, cipher, { setId: d.setId, outcome: "declined", viewer: asRouter }),
+      "work_parked",
+    );
+    expect(parked).toBe(true);
+    for (const id of [d.overview, ...d.drafts]) expect(await stateOf(id)).not.toBe("rejected");
+    expect(await db.documentReviewEvent.count({ where: { document: { setId: d.setId } } })).toBe(before);
   });
 
   it("reopen after a close brings a replaced document back to in review and clears the link", async () => {

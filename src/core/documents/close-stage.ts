@@ -20,18 +20,20 @@
  * Secrets: the note and the label are stored redacted by exact value against each document's agent's secret values
  * and the router's (agentNote); errors are codes and fixed reasons, never text.
  */
-import type { PrismaClient } from "#prisma";
+import type { Prisma, PrismaClient } from "#prisma";
+import { logger } from "../logger.js";
 import { atLeast } from "../grants.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { requestBlockWritesForDocument } from "../work/block-writer.js";
 import { assertWorkWritable } from "../work/work-state.js";
 import { documentAccess, type Viewer } from "./access.js";
+import { refreshLevelMemoryForDocument } from "./agent-levels.js";
 import { notifyDocumentChange } from "./events.js";
 import { agentNote } from "./gate-recommendations.js";
 import { labelFits, labelsInForce } from "./labels.js";
 import { runReviewHooks } from "./review-hooks.js";
 import { reviewerCounts, type ReviewState } from "./review-state.js";
-import { actionTime, applyForceApprove, inReviewTx, readReview, record, storedNote, type Cipher } from "./review.js";
+import { actionTime, applyForceApprove, inReviewTx, readReview, record, type Cipher } from "./review.js";
 import { claimSetApproval } from "./sets.js";
 import { routerOfSet } from "./set-flags.js";
 
@@ -60,7 +62,7 @@ export const STAGE_CLOSE_REFUSALS = Object.keys(STAGE_CLOSE_REFUSAL_TEXT) as Sta
  * What a stage close does, for doc_close_stage and close_stage alike: the same words on both paths (each tool adds
  * only who may call it and its argument names).
  */
-export const STAGE_CLOSE_DESCRIPTION = `Closes a stage the loop has moved past: every open document of the set (draft, changes requested, in review) is closed at once. outcome replaced: each becomes replaced by a document of another set of the same loop (the later stage that carries the work on). outcome declined: each becomes declined (a pivot: nothing builds on the stage). Documents already closed (approved, finished, declined, replaced) or archived are left as they are. A document under review (in review, or changes requested) closes only when every reviewer has given a verdict on its current version. label (optional) is a closed loop label the router declares, set on every document closed (label_unknown, label_mismatch). note (optional) is stored redacted with each event. Refused with stage_close_refused and a reason: ${STAGE_CLOSE_REFUSALS.join(", ")}; on parked or stopped work with work_parked; then nothing changes. A set with nothing open changes nothing (closed is empty). Reopen for review takes a closed document back.`;
+export const STAGE_CLOSE_DESCRIPTION = `Closes a stage the loop has moved past: every open document of the set (draft, changes requested, in review) is closed at once. outcome replaced: each becomes replaced by a document of another set of the same loop (the later stage that carries the work on). outcome declined: each becomes declined (a pivot: nothing builds on the stage). Documents already closed (approved, finished, declined, replaced) or archived are left as they are. A document in review always needs every reviewer's verdict on its current version or force (it is then approved or changes requested, or force-approved), so it never closes as replaced or declined itself; one with changes requested closes only when every reviewer has given a verdict on its current version. label (optional) is a closed loop label the router declares, set on every document closed (label_unknown, label_mismatch). note (optional) is stored redacted with each event. Refused with stage_close_refused and a reason: ${STAGE_CLOSE_REFUSALS.join(", ")}; on parked or stopped work with work_parked; then nothing changes. A set with nothing open changes nothing (closed is empty). Reopen for review takes a closed document back.`;
 
 /** The refusal reason of a stage_close_refused error, or null for any other error. */
 export function stageCloseRefusalOf(err: unknown): StageCloseRefusal | null {
@@ -69,6 +71,8 @@ export function stageCloseRefusalOf(err: unknown): StageCloseRefusal | null {
     ? (err.cause as StageCloseRefusal)
     : null;
 }
+
+const log = logger.child({ module: "close-stage" });
 
 const refuse = (cause: StageCloseRefusal): never => {
   throw new Error("stage_close_refused", { cause });
@@ -151,14 +155,26 @@ export async function closeStage(
       }
     }
   }
-  const set = await db.documentSet.findUnique({ where: { id: setId }, select: { planSet: { select: { id: true } } } });
-  if (!set) return refuse("not_router_set");
-  if (set.planSet) refuse("plan");
+  /**
+   * The set is not a plan's, its router is still the one read above (an agent's must be its own), and the work is
+   * not parked or stopped (work_parked). Checked before anything is read and again first in the transaction, so a
+   * park or a router change between the two is refused.
+   */
+  const assertSetClosable = async (tx: Prisma.TransactionClient) => {
+    const router = await routerOfSet(tx, setId);
+    if (router !== routerAgentId || (viewer.kind === "agent" && router !== viewer.agentId)) refuse("not_router_set");
+    const set = await tx.documentSet.findUnique({
+      where: { id: setId },
+      select: { planSet: { select: { id: true } } },
+    });
+    if (!set) return refuse("not_router_set");
+    if (set.planSet) refuse("plan");
+    await assertWorkWritable(tx, { setId });
+  };
+  await assertSetClosable(db);
   if (input.outcome === "replaced" ? input.byDocumentId === undefined : input.byDocumentId !== undefined) {
     refuse("by_invalid");
   }
-  // Parked or stopped work waits for a person to unpark it (work_parked).
-  await assertWorkWritable(db, { setId });
 
   // The label: one the router declares (or a default), fitting the closed state.
   let declaredLabel: string | null = null;
@@ -191,13 +207,6 @@ export async function closeStage(
   // Length-checked once up front (comment_too_long), before anything is read in the transaction.
   const docAgents = await db.document.findMany({ where: { setId }, select: { agentId: true }, distinct: ["agentId"] });
   for (const d of docAgents) await storedFor(d.agentId);
-  // A force approval's note, as forceApprove stores it (against the document agent's secret values).
-  const forceNotes = new Map<string | null, string | null>();
-  const forceNoteFor = async (agentId: string | null) => {
-    if (!forceNotes.has(agentId)) forceNotes.set(agentId, await storedNote(db, cipher, agentId, input.note));
-    return forceNotes.get(agentId) ?? null;
-  };
-  if (force) for (const d of docAgents) await forceNoteFor(d.agentId);
 
   const eventIds: string[] = [];
   const closed: string[] = [];
@@ -207,6 +216,14 @@ export async function closeStage(
     async (tx) => {
       closed.length = 0;
       approved.length = 0;
+      await assertSetClosable(tx);
+      const open = await tx.document.findMany({
+        where: { setId, reviewState: { in: [...OPEN_STATES] } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true },
+      });
+      // Nothing open: a repeat stays a no-op even when by has closed since.
+      if (open.length === 0) return;
       if (input.byDocumentId !== undefined) {
         const by = await tx.document.findUnique({
           where: { id: input.byDocumentId },
@@ -232,11 +249,6 @@ export async function closeStage(
           refuse("by_invalid");
         }
       }
-      const open = await tx.document.findMany({
-        where: { setId, reviewState: { in: [...OPEN_STATES] } },
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { id: true },
-      });
       // Every check before any write: a refusal leaves the whole set as it was.
       const reads = [];
       const forced: { id: string; agentId: string | null }[] = [];
@@ -267,7 +279,8 @@ export async function closeStage(
         const out = await applyForceApprove(tx, {
           documentId: f.id,
           viewer: viewer as Viewer & { kind: "principal" },
-          note: await forceNoteFor(f.agentId),
+          // The same note as the close events: redacted against the document agent's and the router's secret values.
+          note: (await storedFor(f.agentId)).note,
         });
         eventIds.push(out.eventId);
         approved.push(f.id);
@@ -305,7 +318,7 @@ export async function closeStage(
     await notifyDocumentChange(db, id, "review");
   }
   // The hooks take one document per action (the first changed, with every event); the others' issue blocks are
-  // asked for here.
+  // asked for here, and their level memory after the hooks.
   for (const id of changed.slice(1)) await requestBlockWritesForDocument(db, id);
   const own = viewer.kind === "agent";
   await runReviewHooks(db, {
@@ -316,7 +329,13 @@ export async function closeStage(
     // The router made the decision: its own close does not start it again.
     ...(own ? { deferRouting: true } : {}),
   });
+  // A decision on each gate document may change an agent's record: every changed one, not only the first (never throws).
+  for (const id of changed.slice(1)) await refreshLevelMemoryForDocument(db, id);
   // The routing hook keeps a native set's approval current on every action; a deferred one skips it, so here.
-  if (own) await claimSetApproval(db, { kind: "documents", setId }, null).catch(() => undefined);
+  if (own) {
+    await claimSetApproval(db, { kind: "documents", setId }, null).catch((err: unknown) => {
+      log.warn({ setId, errorName: err instanceof Error ? err.name : typeof err }, "stage close set approval failed");
+    });
+  }
   return { closed, approved, state: to };
 }
