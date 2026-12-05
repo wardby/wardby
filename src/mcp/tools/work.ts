@@ -202,7 +202,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     _meta: { ui: { resourceUri: DOCUMENT_CARD_URI } },
     description:
       "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
-      "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (paged). " +
+      "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (the Done tab: closed work, paged). " +
       "Filters: issue (a ref), agentId, repository, label (a loop label set on one of its documents), q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
       `Returns rows, quiet, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
     inputSchema: {

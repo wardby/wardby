@@ -18,7 +18,7 @@ import {
   type IssueTrackerRegistry,
 } from "../../providers/issue-tracker/types.js";
 import { ReviewHostError, type CodeReviewHost } from "../../providers/review-host/types.js";
-import { stateText } from "../documents/review-state.js";
+import { stateBadge } from "../documents/review-state.js";
 import { documentSecretValues } from "../documents/redact.js";
 import type { Cipher } from "../documents/review.js";
 import { startInterval, type IntervalHandle } from "../interval.js";
@@ -288,7 +288,8 @@ export async function buildModel(
     pinned: (project?.pinned ?? []).map((d) => ({
       title: d.title,
       url: `${origin}${d.pagePath}`,
-      state: stateText(d.state, null),
+      // Core's wording: an agent's close reads as the agent's, never a plain "Accepted".
+      state: stateBadge(d.state, { acceptedByAgent: d.acceptedByAgent }),
       label: d.label,
       note: d.note,
     })),

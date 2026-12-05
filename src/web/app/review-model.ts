@@ -11,15 +11,14 @@ export {
 import {
   isLocked,
   isReviewState,
-  STATE_LABELS,
+  NOT_CHOSEN_TEXT,
   stateBadge,
   stateText,
   superState,
 } from "../../core/documents/review-state.js";
 import type { GateEvidencePayload, ReviewEventPayload, ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
 
-// One definition of the states, their labels and which are locked: the server's (core/documents/review-state.ts).
-export const STATE_LABEL: Record<ReviewState, string> = STATE_LABELS;
+// One definition of the states, their wording and which are locked: the server's (core/documents/review-state.ts).
 export const isLockedState = (s: ReviewState) => isLocked(s);
 
 export const EVENT_LABEL: Record<string, string> = {
@@ -166,16 +165,14 @@ export function runFailedText(flag: { status: string } | null | undefined): stri
 }
 
 /** Shown on a rejected plan document to anyone who can't reopen it. */
-export const REJECTED_NOTE =
-  "Rejected: it is not part of the plan and is not given to a builder. Someone who can edit it can reopen it.";
+export const REJECTED_NOTE = `${stateText("rejected", "person")}: it is not part of the plan and is not given to a builder. Someone who can edit it can reopen it.`;
 
 /** The Reject form's explanation (review-ui.ts). */
 export const REJECT_EXPLAIN =
   "This takes the document out of the plan: it stops counting toward the plan's approval and is not given to a builder. It stays here, read-only, as the record. Reopen brings it back.";
 
 /** REJECTED_NOTE and REJECT_EXPLAIN for an option set: no plan, no builder. */
-export const OPTION_REJECTED_NOTE =
-  "Rejected: it is no longer one of the set's options. Someone who can edit it can reopen it.";
+export const OPTION_REJECTED_NOTE = `${stateText("rejected", "person")}: it is no longer one of the set's options. Someone who can edit it can reopen it.`;
 export const OPTION_REJECT_EXPLAIN =
   "This takes the option out of its set: it stops counting toward the set's approval. It stays here, read-only, as the record. Reopen brings it back.";
 
@@ -270,7 +267,7 @@ export function choiceResult(input: {
   waitingPaths: string[];
   kind?: SetKind;
 }): string {
-  const head = `You chose ${input.chosenPath}. Rejected: ${listOf(input.rejectedPaths)}.`;
+  const head = `You chose ${input.chosenPath}. ${NOT_CHOSEN_TEXT}: ${listOf(input.rejectedPaths)}.`;
   const waiting = [...(input.chosenApproved ? [] : [`${input.chosenPath} (more approvals)`]), ...input.waitingPaths];
   if (waiting.length) return `${head} Still waiting: ${listOf(waiting)}.`;
   return input.kind === "options" ? head : `${head} The plan is ready to build.`;

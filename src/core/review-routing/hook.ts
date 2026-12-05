@@ -20,7 +20,7 @@ import { principalNames } from "../documents/comments.js";
 import type { ReviewAction, ReviewActionHook } from "../documents/review-hooks.js";
 import { choiceNote } from "../documents/review.js";
 import { optionGroup } from "../documents/option-family.js";
-import { isReviewState, superState } from "../documents/review-state.js";
+import { isReviewState, isWorkLevel, superState } from "../documents/review-state.js";
 import { setInputIds } from "../documents/set-inputs.js";
 import { claimSetApproval } from "../documents/sets.js";
 import { liveAgentWhere } from "../live-agent.js";
@@ -441,12 +441,6 @@ async function ownerReadable(db: PrismaClient, ids: string[], ownerId: string): 
   }
   return out;
 }
-
-/**
- * A person parked, stopped or reopened the whole work (work/work-state.ts): one event on each of the set's documents,
- * routed once for the set, as the set.
- */
-const isWorkLevel = (kind: string) => kind === "parked" || kind === "stopped" || kind === "work_reopened";
 
 /** A submit, or a revision answering requested changes: the set (re-)enters review. */
 const entersReview = (kind: string) => kind === "submitted" || kind === "revised";

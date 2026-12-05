@@ -181,7 +181,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls[1].task).toContain("By: Ann Lead.");
     expect(calls[1].documentIds).toEqual([id]);
     // Each granted document with its title and review state.
-    expect(calls[1].task.split("\n")[1]).toBe(`Documents: ${id} (Checkout spec, approved).`);
+    expect(calls[1].task.split("\n")[1]).toBe(`Documents: ${id} (Checkout spec, closed · accepted).`);
     expect(calls[1].triggeredById).toBe(ann.id);
     const approvedEvent = (await eventsOf(id)).find((e) => e.kind === "approved")!;
     const job = await db.reviewJob.findUniqueOrThrow({ where: { reviewEventId: approvedEvent.id } });
@@ -226,12 +226,12 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await settle();
     expect(calls).toHaveLength(1);
     expect(calls[0].task).toContain(`Review action: approved on Concepts ${s} (version 1).`);
-    expect(calls[0].task).toContain(`${b} (concept-b, Spec, in review, waiting 0 working days)`);
+    expect(calls[0].task).toContain(`${b} (concept-b, Spec, waiting, waiting 0 working days)`);
     await approve(b);
     await settle();
     expect(calls).toHaveLength(2);
     expect(calls[1].documentIds.sort()).toEqual([a, b].sort());
-    expect(calls[1].task).toContain(`${a} (concept-a, Spec, approved)`);
+    expect(calls[1].task).toContain(`${a} (concept-a, Spec, closed · accepted)`);
     // The set's own approval is still kept when every document is approved.
     const set = await db.documentSet.findUniqueOrThrow({ where: { id: setId } });
     expect(set.approvedAt).not.toBeNull();
@@ -260,13 +260,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls[0].task).toContain(`In the set: Loyalty ${s}.`);
     // The router reads the whole set, and sees what is still open.
     expect(calls[0].documentIds.sort()).toEqual([epic, stories, wa, wb].sort());
-    expect(calls[0].task).toContain(`${wa} (wireframes-a, Cards, draft)`);
+    expect(calls[0].task).toContain(`${wa} (wireframes-a, Cards, working)`);
     calls = [];
     await approve(epic);
     await settle();
     expect(calls).toHaveLength(1);
     expect(calls[0].task).toContain("Review action: approved on Epic (version 1).");
-    expect(calls[0].task).toContain(`${stories} (Stories, in review, waiting 0 working days)`);
+    expect(calls[0].task).toContain(`${stories} (Stories, waiting, waiting 0 working days)`);
     // Choosing a wireframe rejects only its alternative, never the epic or the stories.
     calls = [];
     await expect(
@@ -297,7 +297,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       await submit(concept);
       await settle();
       expect(calls).toHaveLength(1);
-      expect(calls[0].task).toContain(`Inputs (what the work was based on): ${brief} (Feature brief, draft).`);
+      expect(calls[0].task).toContain(`Inputs (what the work was based on): ${brief} (Feature brief, working).`);
       expect(calls[0].task).not.toContain(hidden);
       expect(calls[0].documentIds).toContain(brief);
       expect(calls[0].documentIds).not.toContain(hidden);
@@ -330,7 +330,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await submit(page);
     await settle();
     expect(calls).toHaveLength(1);
-    expect(calls[0].task).toContain(`Inputs (what the work was based on): ${brief} (Brief, draft).`);
+    expect(calls[0].task).toContain(`Inputs (what the work was based on): ${brief} (Brief, working).`);
     expect(calls[0].task.split("\n").find((l) => l.startsWith("Inputs"))).not.toContain(a);
   });
 
@@ -698,7 +698,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await settle();
     expect(calls).toHaveLength(1);
     expect(calls[0].task).toContain("Review action: finished on Research notes (version 1).");
-    expect(calls[0].task).toContain(`Documents: ${id} (Research notes, finished).`);
+    expect(calls[0].task).toContain(`Documents: ${id} (Research notes, closed · finished).`);
     // The finish note reaches the router as stored: redacted.
     expect(calls[0].task).not.toContain(SECRET);
     expect(calls[0].task).toContain("read it, key [REDACTED]");
@@ -744,8 +744,8 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     const bFinished = (await eventsOf(b)).find((e) => e.kind === "finished")!;
     expect((await db.reviewJob.findUniqueOrThrow({ where: { id: calls[0].jobId } })).reviewEventId).toBe(bFinished.id);
     expect(calls[0].task).toContain(`Review action: finished on Sketches ${s} (version 1).`);
-    expect(calls[0].task).toContain(`${a} (sketch-a, Spec, finished)`);
-    expect(calls[0].task).toContain(`${b} (sketch-b, Spec, finished)`);
+    expect(calls[0].task).toContain(`${a} (sketch-a, Spec, closed · finished)`);
+    expect(calls[0].task).toContain(`${b} (sketch-b, Spec, closed · finished)`);
     expect(calls[0].documentIds.sort()).toEqual([a, b].sort());
     // Rework a (not routed), then finish it again: the group is complete again, so it routes again.
     await publishVersion(db, cipher, { documentId: a, markdown: "# Spec\n\nv2", via: "editor", createdById: owner.id });

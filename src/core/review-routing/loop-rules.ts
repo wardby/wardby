@@ -267,9 +267,17 @@ export async function saveLoopRulesIn(tx: RulesDb, input: SaveLoopRulesInput): P
   return { version: number };
 }
 
-/** Saves a router's loop rules and their version in one Serializable transaction (see saveLoopRulesIn). */
+/**
+ * Saves a router's loop rules and their version in one Serializable transaction (see saveLoopRulesIn), then refreshes
+ * the router's level memory under the new rules (agent-levels.ts refreshLevelMemoryForRouter; best effort). A caller
+ * of saveLoopRulesIn inside its own transaction refreshes after it commits.
+ */
 export async function saveLoopRules(db: PrismaClient, input: SaveLoopRulesInput): Promise<{ version: number }> {
-  return db.$transaction((tx) => saveLoopRulesIn(tx, input), {
+  const saved = await db.$transaction((tx) => saveLoopRulesIn(tx, input), {
     isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
   });
+  // Loaded here: agent-levels reads the rules through this module.
+  const { refreshLevelMemoryForRouter } = await import("../documents/agent-levels.js");
+  await refreshLevelMemoryForRouter(db, input.routerAgentId);
+  return saved;
 }

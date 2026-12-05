@@ -525,6 +525,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         waitingDays: listed?.waitingDays ?? null,
         inputChanged: listed?.inputChanged ?? false,
         statusPage: d.statusPage,
+        acceptedByAgent: listed?.acceptedByAgent ?? null,
       },
     ],
     rejectedCount: 0,

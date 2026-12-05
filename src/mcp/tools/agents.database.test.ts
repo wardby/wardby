@@ -514,6 +514,46 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
     expect(versions[0].spotCheckRates).toEqual({ "2": 0.5 });
   });
 
+  it("loop rules saved through update_agent refresh the router's level memory", async () => {
+    const router = await agent(owner.id, {
+      router: true,
+      description: "routes",
+      memoryEnabled: true,
+      documentTools: { access: "read" },
+    });
+    const judge = await agent(owner.id);
+    const doc = await db.document.create({ data: { ownerId: owner.id, title: "Gate doc" } });
+    try {
+      await db.gateRecommendation.create({
+        data: {
+          documentId: doc.id,
+          versionNumber: 1,
+          agentId: judge.id,
+          runId: `run-${randomUUID()}`,
+          routerAgentId: router.id,
+          gateKind: "design",
+          verdict: "accept",
+        },
+      });
+      const mcp = await connect(owner);
+      const ok = await mcp.call("update_agent", {
+        id: router.id,
+        levelRules: [{ level: 1, minCalls: 1, minAgreement: 0.5, maxSeriousMisses: 0, windowDays: 30 }],
+        gateKinds: { design: {} },
+      });
+      await mcp.close();
+      expect(ok.isError).toBeFalsy();
+      const entry = await db.agentMemory.findFirst({
+        where: { agentId: router.id, key: `wardby/level/${judge.name}/design` },
+      });
+      expect(entry).not.toBeNull();
+    } finally {
+      await db.agentMemory.deleteMany({ where: { agentId: router.id } });
+      await db.loopRulesVersion.deleteMany({ where: { routerAgentId: router.id } });
+      await db.document.deleteMany({ where: { id: doc.id } });
+    }
+  });
+
   it("router: true is refused on a coding agent and on a native agent without documentTools", async () => {
     const coding = await codingAgent(owner.id);
     const native = await agent(owner.id, { description: "d" });

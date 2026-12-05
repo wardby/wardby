@@ -20,9 +20,9 @@ import { Prisma, type PrismaClient } from "#prisma";
 import { requireDocumentAccess, type Viewer } from "../documents/access.js";
 import { routerOfDocument } from "../documents/labels.js";
 import { listDocumentsFor } from "../documents/list.js";
-import { redactForDocumentAgent } from "../documents/redact.js";
+import { agentNote } from "../documents/gate-recommendations.js";
 import { isReviewState, type ReviewState } from "../documents/review-state.js";
-import type { Cipher } from "../documents/review.js";
+import { acceptedByAgentMany, type Cipher, type ReviewView } from "../documents/review.js";
 import { isRouterRunFor, runIsOrStartedBy } from "../documents/set-flags.js";
 import { requestBlockWrite } from "./block-writer.js";
 import { issuesOfDocument } from "./issue-links.js";
@@ -41,6 +41,8 @@ export interface PinnedDoc {
   documentId: string;
   title: string;
   state: ReviewState;
+  /** While an agent's close decides it (#721 §11): who closed it, at which level and tier; else null. */
+  acceptedByAgent: ReviewView["acceptedByAgent"];
   label: string | null;
   /** The router's or agent's name, or the person's display name: text, as written. */
   pinnedBy: string;
@@ -127,10 +129,13 @@ export async function pinDocument(
   let note: string | null = null;
   if (input.note !== undefined && input.note.trim() !== "") {
     // Against the document agent's secret values and, for an agent caller, its own (a router run's).
-    note = await redactForDocumentAgent(db, cipher, doc.agentId, input.note.trim().slice(0, MAX_PIN_NOTE_CHARS));
-    if (viewer.kind === "agent" && viewer.agentId !== doc.agentId) {
-      note = await redactForDocumentAgent(db, cipher, viewer.agentId, note);
-    }
+    note = await agentNote(
+      db,
+      cipher,
+      doc.agentId,
+      viewer.kind === "agent" ? viewer.agentId : null,
+      input.note.trim().slice(0, MAX_PIN_NOTE_CHARS),
+    );
   }
 
   await db.$transaction(async (tx) => {
@@ -245,7 +250,9 @@ export async function pinsFor(
       note: true,
       pinnedByPrincipalId: true,
       pinnedByRunId: true,
-      document: { select: { title: true, reviewState: true, label: true } },
+      document: {
+        select: { title: true, reviewState: true, label: true, currentVersion: { select: { number: true } } },
+      },
     },
   });
   if (pins.length === 0) return [];
@@ -261,10 +268,19 @@ export async function pinsFor(
   );
   const shown = pins.filter((p) => readable.has(p.documentId) && current.has(p.documentId));
   const names = await pinnerNames(db, shown);
+  const acceptedBy = await acceptedByAgentMany(
+    db,
+    shown.map((p) => ({
+      id: p.documentId,
+      state: p.document.reviewState,
+      version: p.document.currentVersion?.number ?? 0,
+    })),
+  );
   return shown.map((p) => ({
     documentId: p.documentId,
     title: p.document.title,
     state: isReviewState(p.document.reviewState) ? p.document.reviewState : "draft",
+    acceptedByAgent: acceptedBy.get(p.documentId) ?? null,
     label: p.document.label,
     pinnedBy:
       (p.pinnedByRunId ? names.ofRun.get(p.pinnedByRunId) : undefined) ??

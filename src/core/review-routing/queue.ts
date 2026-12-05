@@ -11,6 +11,7 @@ import { combinedRouterTask } from "./task.js";
 import { routedIssue } from "./jobs.js";
 import type { StartRouter } from "./hook.js";
 import { workStateOf } from "../work/work-state.js";
+import { isWorkLevel } from "../documents/review-state.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -31,9 +32,6 @@ type QueueDb = Pick<
   | "workItem"
   | "documentReviewEvent"
 >;
-
-/** What a person's park, stop or reopen of the work routes as (work/work-state.ts). */
-const WORK_LEVEL_KINDS = new Set(["parked", "stopped", "work_reopened"]);
 
 /** Whether the work (by its set or document id) has a router run starting or running, or actions already waiting. */
 async function busy(tx: Pick<PrismaClient, "$queryRaw">, key: string, jobId: string): Promise<boolean> {
@@ -161,7 +159,7 @@ async function drainWork(db: QueueDb, key: string, startRouter: StartRouter): Pr
       select: { id: true, kind: true },
     });
     const kindOf = new Map(events.map((e) => [e.id, e.kind]));
-    const isWorkLevel = (j: { reviewEventId: string }) => WORK_LEVEL_KINDS.has(kindOf.get(j.reviewEventId) ?? "");
+    const workLevelJob = (j: { reviewEventId: string }) => isWorkLevel(kindOf.get(j.reviewEventId) ?? "");
     let eligible = jobs;
     if (await workStateOf(tx, { setId: key })) {
       const told = jobs.filter((j) => ["parked", "stopped"].includes(kindOf.get(j.reviewEventId) ?? ""));
@@ -185,7 +183,9 @@ async function drainWork(db: QueueDb, key: string, startRouter: StartRouter): Pr
       LIMIT 1`;
     if (others.length > 0) return null;
     // One router: queued jobs for another router (the set's router changed) wait for their own run.
-    const same = eligible.filter((j) => j.routerAgentId === lead.routerAgentId && isWorkLevel(j) === isWorkLevel(lead));
+    const same = eligible.filter(
+      (j) => j.routerAgentId === lead.routerAgentId && workLevelJob(j) === workLevelJob(lead),
+    );
     await tx.reviewJob.update({ where: { id: lead.id }, data: { outcome: "starting" } });
     if (same.length > 1) {
       await tx.reviewJob.updateMany({

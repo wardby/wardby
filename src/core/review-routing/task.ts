@@ -2,7 +2,13 @@
  * The router's task (#646, spec §3.6): fixed text Wardby writes from its own fields. Titles, option labels and
  * the note are stored (redacted) values; no version content is included — the router reads that through doc_get.
  */
-import { agentAcceptedText, isReviewState, outcome, superState } from "../documents/review-state.js";
+import {
+  agentAcceptedText,
+  CHANGES_REQUESTED_TEXT,
+  isReviewState,
+  outcome,
+  superState,
+} from "../documents/review-state.js";
 
 export interface RouterTaskInput {
   /** A ReviewEventKind, or "option_chosen". */
@@ -62,9 +68,13 @@ export function combinedRouterTask(tasks: string[]): string {
   ].join("\n\n");
 }
 
-/** A stored state as the task names it, as stateText does: "closed · finished", "waiting", "working". */
-function taskStateText(state: string): string {
+/**
+ * A stored state as the task names it, as stateText does: "closed · finished", "waiting", "working", and a send-back
+ * as CHANGES_REQUESTED_TEXT ("working · changes requested"), so a draft and a send-back never read the same.
+ */
+export function taskStateText(state: string): string {
   if (!isReviewState(state)) return state.replace(/_/g, " ");
+  if (state === "changes_requested") return CHANGES_REQUESTED_TEXT.toLowerCase();
   const out = outcome(state);
   const sup = superState(state);
   return out ? `${sup} · ${out}` : sup === "archived" ? "archived" : sup;
@@ -80,9 +90,9 @@ export function routerTask(input: RouterTaskInput): string {
   const named = input.documents.map((d) => {
     const waiting =
       d.waitingDays === undefined ? undefined : `waiting ${d.waitingDays} working day${d.waitingDays === 1 ? "" : "s"}`;
-    const state = d.state?.replace(/_/g, " ");
-    // A labelled document's state is given as super state and outcome (as stateText), so the label reads against it.
-    const stateAndLabel = d.loopLabel ? (d.state ? `${taskStateText(d.state)} — ${d.loopLabel}` : d.loopLabel) : state;
+    // Every state is given as super state and outcome (as stateText), so a loop label reads against it.
+    const state = d.state ? taskStateText(d.state) : undefined;
+    const stateAndLabel = d.loopLabel ? (state ? `${state} — ${d.loopLabel}` : d.loopLabel) : state;
     const about = [d.label, d.title, stateAndLabel, waiting, d.overdue ? "overdue" : undefined]
       .filter((x): x is string => !!x)
       .map(oneLine);
@@ -91,7 +101,9 @@ export function routerTask(input: RouterTaskInput): string {
   lines.push(`Documents: ${named.join(", ")}.`);
   if (input.inputs?.length) {
     const inputs = input.inputs.map((d) => {
-      const about = [d.title, d.state?.replace(/_/g, " ")].filter((x): x is string => !!x).map(oneLine);
+      const about = [d.title, d.state ? taskStateText(d.state) : undefined]
+        .filter((x): x is string => !!x)
+        .map(oneLine);
       return about.length ? `${d.id} (${about.join(", ")})` : d.id;
     });
     lines.push(`Inputs (what the work was based on): ${inputs.join(", ")}.`);

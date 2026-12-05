@@ -65,6 +65,8 @@ export interface WorkRowView {
     canOpenReview: boolean;
     /** An option of an open choice the viewer may make (Choose…). */
     canChoose: boolean;
+    /** While an agent's close decides it: who closed it, at which level and tier (shown as core's wording). */
+    acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
   }[];
   rejectedCount: number;
   /** Archive: the viewer owns every member not archived yet (a rejected option included). */
@@ -79,7 +81,7 @@ export interface WorkRowView {
   /** Parked or stopped by a person; the reason is their text (stored redacted). */
   workState: "parked" | "stopped" | null;
   workStateReason: string | null;
-  /** Parked through its issue: the issue and the issue's reason (the set stores none of its own). */
+  /** Parked through its issue: the issue and the reason as redacted for this set (null for a set linked later). */
   parkedWith: { workItemId: string; provider: string; key: string; reason: string | null } | null;
   gate: boolean;
   gateTier: number | null;
@@ -167,6 +169,8 @@ export interface PinnedView {
   documentId: string;
   title: string;
   state: DocState;
+  /** While an agent's close decides it: who closed it, at which level and tier (shown as core's wording). */
+  acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
   label: string | null;
   pinnedBy: string;
   note: string | null;

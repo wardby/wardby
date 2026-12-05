@@ -14,7 +14,7 @@
  */
 import type { Prisma, PrismaClient } from "#prisma";
 import type { VersionContent } from "./content.js";
-import { requireDocumentAccess, type Viewer } from "./access.js";
+import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
 import { actionTime, inReviewTx, readReview, record } from "./review.js";
 import { isReviewState } from "./review-state.js";
@@ -89,6 +89,30 @@ export async function inputChanged(db: Db, documentIds: string[]): Promise<Map<s
       changes.push({ inputId, recorded, current });
     }
     if (changes.length) out.set(d.id, changes);
+  }
+  return out;
+}
+
+/** An InputChange as a viewer may see it: the versions of an input it cannot read are left out (null). */
+export interface VisibleInputChange {
+  inputId: string;
+  recorded: number | null;
+  current: number | null;
+}
+
+/**
+ * The changes as `viewer` may see them: each input's id stays (it is in the document's own content), but the version
+ * numbers of an input the viewer cannot read are not shown, so the flag says nothing about a document it cannot see.
+ */
+export async function visibleInputChanges(
+  db: Parameters<typeof documentAccess>[0],
+  changes: readonly InputChange[],
+  viewer: Viewer,
+): Promise<VisibleInputChange[]> {
+  const out: VisibleInputChange[] = [];
+  for (const c of changes) {
+    const readable = (await documentAccess(db, c.inputId, viewer)) !== "none";
+    out.push(readable ? c : { inputId: c.inputId, recorded: null, current: null });
   }
   return out;
 }

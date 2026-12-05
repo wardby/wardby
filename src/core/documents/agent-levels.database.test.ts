@@ -172,6 +172,24 @@ describe.skipIf(!process.env.DATABASE_URL)("agent levels (database)", { timeout:
     await db.agent.update({ where: { id: fx.router }, data: { memoryEnabled: true } });
   });
 
+  it("saving loop rules refreshes the router's level memory under the new rules", async () => {
+    const memory = new PostgresAgentMemory(db);
+    await db.agentMemory.deleteMany({ where: { agentId: fx.router } });
+    // judge has calls in this loop (earlier tests); a new kind is declared, and the rules move to a new version.
+    await fx.setRules({ levelRules: DEFAULT_RULES, gateKinds: { design: {}, build: {}, audit: {} } });
+    const { evidence } = await agentLevel(db, {
+      agentId: fx.judge,
+      routerAgentId: fx.router,
+      gateKind: "design",
+      now: new Date(),
+    });
+    expect(await memory.get(fx.router, levelMemoryKey(fx.judge, "design"))).toContain(
+      `rules v${evidence.rulesVersion})`,
+    );
+    expect(await memory.get(fx.router, levelMemoryKey(fx.judge, "audit"))).toContain("level 0 for audit");
+    await fx.setRules({ levelRules: DEFAULT_RULES, gateKinds: { design: {}, build: {} } });
+  });
+
   it("level_not_raised_by_memory_text", async () => {
     const before = await agentLevel(db, {
       agentId: fx.judge2,

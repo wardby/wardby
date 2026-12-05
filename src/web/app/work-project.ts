@@ -360,7 +360,16 @@ export class WorkProject {
             { class: "pin-row", data: { documentId: x.documentId } },
             icon("pin"),
             h("a", { attrs: { href: x.pagePath } }, x.title),
-            h("span", { class: "w-doc-state" }, docBadgeText({ state: x.state, label: x.label, statusPage: false })),
+            h(
+              "span",
+              { class: "w-doc-state" },
+              docBadgeText({
+                state: x.state,
+                label: x.label,
+                statusPage: false,
+                acceptedByAgent: x.acceptedByAgent ?? null,
+              }),
+            ),
             h("span", { class: "muted" }, `pinned by ${x.pinnedBy}`),
             x.note ? h("span", { class: "pin-note" }, x.note) : null,
             h(

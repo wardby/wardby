@@ -26,6 +26,10 @@ import { closeChecksOf, loadLoopRules } from "../review-routing/loop-rules.js";
 import { createReviewRouterHook, type StartRouter } from "../review-routing/hook.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import { reviewPayload } from "../../mcp/tools/documents.js";
+import { buildModel } from "../work/block-writer.js";
+import { workViewerOf } from "../work/loader.js";
+import { pinsFor } from "../work/pins.js";
+import { listWork } from "../work/rows.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("accept gate (database)", { timeout: 120_000 }, () => {
   const db = createPrismaClient();
@@ -261,6 +265,78 @@ describe.skipIf(!process.env.DATABASE_URL)("accept gate (database)", { timeout: 
     expect(await stateOf(doc)).toBe("in_review");
   });
 
+  it("an agent's close reads as the agent's on work rows, pins and the tracker block", async () => {
+    const setId = await fx.gateSet();
+    const doc = await fx.gateDoc(setId);
+    await accept(doc);
+    const item = await db.workItem.create({
+      data: { provider: "jira", key: `AG${fx.s.toUpperCase()}-2`, scopeKey: `AG${fx.s.toUpperCase()}` },
+    });
+    try {
+      await db.workIssueLink.create({ data: { setId, workItemId: item.id, source: "person" } });
+      await db.documentPin.create({ data: { workItemId: item.id, documentId: doc, position: 0 } });
+      const closer = { agentName: fx.judge, tier: 1 };
+      const result = await listWork(db, fx.owner, { tab: "approved" });
+      if (!("rows" in result)) throw new Error("expected rows");
+      const listed = result.rows.flatMap((r) => r.documents).find((d) => d.id === doc);
+      expect(listed?.acceptedByAgent).toMatchObject(closer);
+      const pins = await pinsFor(db, { workItemId: item.id, viewer: workViewerOf(fx.owner, undefined) });
+      expect(pins.find((p) => p.documentId === doc)?.acceptedByAgent).toMatchObject(closer);
+      const model = await buildModel(db, fx.owner, { ...item, parentKey: null }, "https://w.example");
+      expect(model.pinned?.[0]?.state).toMatch(
+        new RegExp(`^Closed · Accepted by agent ${fx.judge} \\(level \\d, tier 1\\)$`),
+      );
+    } finally {
+      await db.documentPin.deleteMany({ where: { workItemId: item.id } });
+      await db.workIssueLink.deleteMany({ where: { workItemId: item.id } });
+      await db.workItem.delete({ where: { id: item.id } });
+    }
+  });
+
+  it("doc_recommend_gate is refused on parked work, and nothing is recorded", async () => {
+    const setId = await fx.gateSet();
+    const doc = await fx.gateDoc(setId);
+    await db.documentSet.update({ where: { id: setId }, data: { workState: "stopped", workStateById: fx.owner } });
+    const ctx = { db, cipher, agentId: fx.judge, runId: fx.judgeRun };
+    const out = JSON.parse(
+      await handleDocumentTool("doc_recommend_gate", JSON.stringify({ documentId: doc, verdict: "accept" }), ctx),
+    );
+    expect(out).toMatchObject({ error: "work_parked", reason: "stopped" });
+    expect(await db.gateRecommendation.count({ where: { documentId: doc } })).toBe(0);
+  });
+
+  it("the set's own state governs a close: an issue park holds it, a person's reopen of the set frees it", async () => {
+    const setId = await fx.gateSet();
+    const doc = await fx.gateDoc(setId);
+    const item = await db.workItem.create({
+      data: {
+        provider: "jira",
+        key: `AG${fx.s.toUpperCase()}-1`,
+        scopeKey: `AG${fx.s.toUpperCase()}`,
+        workState: "parked",
+      },
+    });
+    try {
+      await db.workIssueLink.create({ data: { setId, workItemId: item.id, source: "person" } });
+      await db.documentSet.update({
+        where: { id: setId },
+        data: { workState: "parked", workStateById: fx.owner, parkedByIssueId: item.id },
+      });
+      expect((await rejection(accept(doc))).message).toBe("work_parked");
+      // A person reopened the set directly; its issue stays parked.
+      await db.documentSet.update({
+        where: { id: setId },
+        data: { workState: null, workStateById: null, parkedByIssueId: null },
+      });
+      await accept(doc);
+      expect(await stateOf(doc)).toBe("approved");
+    } finally {
+      await db.workIssueLink.deleteMany({ where: { workItemId: item.id } });
+      await db.documentSet.update({ where: { id: setId }, data: { parkedByIssueId: null } });
+      await db.workItem.delete({ where: { id: item.id } });
+    }
+  });
+
   it("accept_with_reject_declines_siblings_by_choice", async () => {
     const setId = await fx.gateSet();
     const a = await fx.gateDoc(setId, { option: "shape-a" });
@@ -279,6 +355,20 @@ describe.skipIf(!process.env.DATABASE_URL)("accept gate (database)", { timeout: 
       actorRunId: fx.judgeRun,
       note: "Chose shape-a: looks right",
     });
+  });
+
+  it("gate close never declines a sibling a person already decided", async () => {
+    const setId = await fx.gateSet();
+    const a = await fx.gateDoc(setId, { option: "shape-a" });
+    const b = await fx.gateDoc(setId, { option: "shape-b" });
+    await approve(b);
+    expect(await stateOf(b)).toBe("approved");
+    const eventsBefore = await db.documentReviewEvent.count({ where: { documentId: { in: [a, b] } } });
+    expect((await rejection(accept(a, fx.asJudge, [b]))).message).toBe("document_review_state_invalid");
+    expect(await stateOf(a)).toBe("in_review");
+    expect(await stateOf(b)).toBe("approved");
+    expect(await db.documentReviewEvent.count({ where: { documentId: { in: [a, b] } } })).toBe(eventsBefore);
+    expect(await db.gateRecommendation.count({ where: { documentId: a } })).toBe(0);
   });
 
   it("person_reopen_of_agent_accept_is_serious_miss", async () => {

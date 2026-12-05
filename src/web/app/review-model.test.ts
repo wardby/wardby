@@ -13,7 +13,6 @@ import {
   verdictLabels,
   EVENT_LABEL,
   isLockedState,
-  STATE_LABEL,
   alternativeSets,
   approveAloneNote,
   choiceResult,
@@ -100,13 +99,13 @@ describe("review model", () => {
   });
 
   it("names the rejected state and event, and counts it as locked", () => {
-    expect(STATE_LABEL.rejected).toBe("Rejected");
+    expect(badgeText(review({ state: "rejected" }))).toBe("Closed · Declined");
     expect(EVENT_LABEL.rejected).toBe("rejected");
     expect(isLockedState("rejected")).toBe(true);
     expect(isLockedState("in_review")).toBe(false);
     expect(isLockedState("replaced")).toBe(true);
     expect(isLockedState("finished")).toBe(false);
-    expect(STATE_LABEL.replaced).toBe("Replaced");
+    expect(badgeText(review({ state: "replaced" }))).toBe("Closed · Replaced");
   });
 
   it("words each reviewer's chip", () => {
@@ -395,11 +394,11 @@ describe("native sets", () => {
 
   it("say what the choice did without a plan to build", () => {
     const base = { chosenPath: "concept-b", chosenApproved: true, rejectedPaths: ["concept-a"], waitingPaths: [] };
-    expect(choiceResult({ ...base, kind: "options" })).toBe("You chose concept-b. Rejected: concept-a.");
+    expect(choiceResult({ ...base, kind: "options" })).toBe("You chose concept-b. Not chosen: concept-a.");
     expect(choiceResult({ ...base, kind: "options", waitingPaths: ["concept-c"] })).toBe(
-      "You chose concept-b. Rejected: concept-a. Still waiting: concept-c.",
+      "You chose concept-b. Not chosen: concept-a. Still waiting: concept-c.",
     );
-    expect(choiceResult(base)).toBe("You chose concept-b. Rejected: concept-a. The plan is ready to build.");
+    expect(choiceResult(base)).toBe("You chose concept-b. Not chosen: concept-a. The plan is ready to build.");
   });
 });
 

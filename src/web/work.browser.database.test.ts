@@ -126,7 +126,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await r.locator('[role="tab"]').allTextContents()).toEqual([
       expect.stringMatching(/^Waiting for me/),
       expect.stringMatching(/^Active/),
-      expect.stringMatching(/^Approved/),
+      expect.stringMatching(/^Done/),
       expect.stringMatching(/^Projects/),
     ]);
     // One tablist in two captioned groups: Documents, then Projects.
@@ -137,8 +137,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const o = await open(asker.cookie);
     expect(await selectedTab(o)).toMatch(/^Active/);
     expect(await rowTitles(o)).toEqual(["Stories"]);
-    await o.getByRole("tab", { name: /^Approved/ }).click();
-    expect(await selectedTab(o)).toMatch(/^Approved/);
+    await o.getByRole("tab", { name: /^Done/ }).click();
+    expect(await selectedTab(o)).toMatch(/^Done/);
     expect(new URL(o.url()).searchParams.get("tab")).toBe("approved");
     await expect.poll(() => o.locator(".work-panel .empty").textContent()).toContain("Nothing approved yet");
     await o.goBack();
@@ -186,7 +186,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("Approved loads the next page on scroll, grouped by month", async () => {
+  it("Done loads the next page on scroll, grouped by month", async () => {
     const me = await person("Pia Pager");
     for (let i = 0; i < 27; i++) await approve(await doc(me.principalId, `Approved ${String(i).padStart(2, "0")}`));
     const p = await open(me.cookie, "/d/?tab=approved");
@@ -533,7 +533,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // A tab chosen with the arrow keys keeps focus after its data loads.
     await p.getByRole("tab", { name: /^Active/ }).focus();
     await p.keyboard.press("ArrowRight");
-    await expect.poll(() => selectedTab(p)).toMatch(/^Approved/);
+    await expect.poll(() => selectedTab(p)).toMatch(/^Done/);
     await p.locator(".work-panel .empty").waitFor();
     expect(await focusKey(p)).toBe("tab:approved");
     await p.keyboard.press("ArrowRight");
@@ -548,7 +548,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await doc(me.principalId, "Session doc");
     const p = await open(me.cookie, "/d/?tab=active");
     await server.db.webSession.deleteMany({ where: { principalId: me.principalId } });
-    await p.getByRole("tab", { name: /^Approved/ }).click();
+    await p.getByRole("tab", { name: /^Done/ }).click();
     await expect.poll(() => new URL(p.url()).pathname, { timeout: 10_000 }).toBe("/web/login");
     await p.context().close();
   }, 90_000);
@@ -559,7 +559,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await doc(me.principalId, "First active");
     const p = await open(me.cookie, "/d/?tab=active");
     expect(await rowTitles(p)).toEqual(["First active"]);
-    await p.getByRole("tab", { name: /^Approved/ }).click();
+    await p.getByRole("tab", { name: /^Done/ }).click();
     await p.locator(".work-panel .empty").waitFor();
     await doc(me.principalId, "Made while away");
     await p.getByRole("tab", { name: /^Active/ }).click();
@@ -568,8 +568,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // Projects: a project added while on another tab shows on return through Back.
     await p.getByRole("tab", { name: /^Projects/ }).click();
     await p.locator(".work-panel .empty").waitFor();
-    await p.getByRole("tab", { name: /^Approved/ }).click();
-    await expect.poll(() => selectedTab(p)).toMatch(/^Approved/);
+    await p.getByRole("tab", { name: /^Done/ }).click();
+    await expect.poll(() => selectedTab(p)).toMatch(/^Done/);
     const item = await issue(40, "Added while away");
     const s = await set(me.principalId, a.id, "Away set");
     await doc(me.principalId, "Away doc", { agentId: a.id, setId: s });
@@ -763,7 +763,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     // An address that names a tab wins over what was remembered.
     await p.goto(`${server.origin}/d/?tab=approved`);
-    await expect.poll(() => selectedTab(p)).toMatch(/^Approved/);
+    await expect.poll(() => selectedTab(p)).toMatch(/^Done/);
     await context.close();
   }, 120_000);
 
@@ -973,7 +973,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.goto(`${server.origin}/d/?tab=active`);
     await expect.poll(() => rowTitles(p).then((t) => t.length)).toBe(14);
     // Approved, scrolled well down; then Active, at the top.
-    await p.getByRole("tab", { name: /^Approved/ }).click();
+    await p.getByRole("tab", { name: /^Done/ }).click();
     await expect.poll(() => p.locator(".work-panel .w-title").count()).toBe(25);
     await p.evaluate("window.scrollTo(0, 500)");
     const approvedY = await scrollY();

@@ -554,6 +554,51 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     await doc(later);
     await linkWork(db, { setId: later }, itemId, "run");
     expect(await state(later)).toMatchObject({ workState: "parked", workStateReason: null });
+    // The later set's rows carry the issue, never the issue's reason (not redacted against this set's agent).
+    const row = (await rowsOf(owner.id, "active")).find((r) => r.id === later);
+    expect(row).toMatchObject({ workState: "parked", workStateReason: null, parkedWith: { workItemId: itemId } });
+    expect(row?.parkedWith?.reason).toBeNull();
+    expect(JSON.stringify(row)).not.toContain(other.value);
+  });
+
+  it("a lone document on a parked issue reads as parked: no Waiting, no waiting age", async () => {
+    const reviewer = await db.principal.create({ data: { subject: `ws-lone-rev-${s}` } });
+    principals.push(reviewer.id);
+    const itemId = await issue(11);
+    const setId = await nativeSet();
+    await doc(setId);
+    await linkWork(db, { setId }, itemId, "person");
+    const lone = await createDocument(db, cipher, {
+      ownerId: owner.id,
+      title: "Lone waiting",
+      markdown: "# l\n",
+      agentId: writer,
+    });
+    await linkWork(db, { documentId: lone.id }, itemId, "person");
+    await submitForReview(db, cipher, { documentId: lone.id, viewer: person(), reviewers: [reviewer.id] });
+    const waiting = async () => (await rowsOf(reviewer.id, "waiting")).map((r) => r.id);
+    expect(await waiting()).toContain(lone.id);
+    await setWorkState(db, cipher, {
+      target: { workItemId: itemId },
+      state: "parked",
+      reason: `hold ${SECRET}`,
+      viewer: person(),
+    });
+    expect(await waiting()).not.toContain(lone.id);
+    const row = (await rowsOf(reviewer.id, "active")).find((r) => r.id === lone.id);
+    expect(row).toMatchObject({
+      kind: "document",
+      ask: null,
+      workState: "parked",
+      workStateReason: null,
+      parkedWith: { workItemId: itemId, reason: null },
+      waitingDays: null,
+      overdue: false,
+    });
+    expect(row?.documents[0]?.waitingDays).toBeNull();
+    expect(JSON.stringify(row)).not.toContain(SECRET);
+    await setWorkState(db, cipher, { target: { workItemId: itemId }, state: null, viewer: person() });
+    expect(await waiting()).toContain(lone.id);
   });
 
   it("a document outside a set on a parked issue is parked; thread tools are guarded", async () => {

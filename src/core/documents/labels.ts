@@ -19,7 +19,7 @@ import { liveAgentWhere } from "../live-agent.js";
 import { resolveRouter } from "../review-routing/lineage.js";
 import { requireDocumentAccess, type DocumentDb, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
-import { redactForDocumentAgent } from "./redact.js";
+import { agentNote } from "./gate-recommendations.js";
 import { outcome, superState, type Outcome, type ReviewState, type SuperState } from "./review-state.js";
 import { isRouterRunFor, runIsOrStartedBy } from "./set-flags.js";
 import { inReviewTx, type Cipher } from "./review.js";
@@ -202,10 +202,9 @@ export async function setDocumentLabel(
   const declared = labels.find((l) => l.name.toLowerCase() === wanted);
   if (!declared) throw new Error("label_unknown");
   // Redacted against the document agent's secret values and, for an agent caller, its own (a router run's).
-  let name = await redactForDocumentAgent(db, cipher, doc.agentId, declared.name);
-  if (viewer.kind === "agent" && viewer.agentId !== doc.agentId) {
-    name = await redactForDocumentAgent(db, cipher, viewer.agentId, name);
-  }
+  const name =
+    (await agentNote(db, cipher, doc.agentId, viewer.kind === "agent" ? viewer.agentId : null, declared.name)) ??
+    declared.name;
   // The state, the fit check and the write are one transaction: a state change cannot slip between them.
   const stored = await inReviewTx(db, async (tx) => {
     const row = await tx.document.findUniqueOrThrow({

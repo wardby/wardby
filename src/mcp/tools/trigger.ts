@@ -66,6 +66,7 @@ import {
 } from "../../coding/workflow-args.js";
 import { codingOverrideAllowed, type CodingOverrideAgent } from "../../core/coding-override.js";
 import { liveAgentWhere } from "../../core/live-agent.js";
+import { assertIssueActive } from "../../core/work/work-state.js";
 
 const DEFAULT_TASK_TTL_MS = 24 * 60 * 60 * 1000;
 export { MAX_WORKFLOW_ARGS_BYTES } from "../../coding/workflow-args.js";
@@ -352,7 +353,8 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
         },
         issue: {
           type: "object",
-          description: "Count this run's cost toward an issue in a project the agent is linked to.",
+          description:
+            "Count this run's cost toward an issue in a project the agent is linked to. Refused with work_parked while a person has that issue parked or stopped.",
           properties: { provider: { type: "string", enum: ["jira"] }, key: { type: "string" } },
           required: ["provider", "key"],
         },
@@ -415,6 +417,8 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
         if (err instanceof RepositorySetRefusedError || err instanceof RepositoryRefUnreadableError) {
           throw new McpError(400, err.message);
         }
+        // The same refusal resume_stage gives on parked or stopped work: the code only.
+        if (err instanceof Error && err.message === "work_parked") throw new McpError(409, "work_parked");
         const plan = refusalOf(err);
         if (plan) throw new McpError(400, plan.message);
         throw err;
@@ -515,6 +519,8 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
           // make_owner conflicts instead of racing the run in.
           beforePersist: async (tx, current) => {
             await requireTriggerable(ctx, current, agent.id, args, tx);
+            // A parked or stopped issue starts nothing (#721), read in the run's own transaction.
+            if (attribution) await assertIssueActive(tx, attribution.item);
             return true;
           },
         });

@@ -1,7 +1,7 @@
 ---
 id: work-index
 title: The work index (find work, projects and what is waiting for you)
-summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Approved and Projects, filters and search by issue key, state badges and loop labels, a Label filter, waiting age with an overdue highlight, Parked and Stopped marks with Park, Stop and Reopen, Input changed and Run failed flags with Clear and Resume stage, spot checks, row actions (Approve, Open to review, Choose…, Archive), an issue view with Status and Pinned sections with a progress strip, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
+summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Done and Projects, filters and search by issue key, state badges and loop labels, a Label filter, waiting age with an overdue highlight, Parked and Stopped marks with Park, Stop and Reopen, Input changed and Run failed flags with Clear and Resume stage, spot checks, row actions (Approve, Open to review, Choose…, Archive), an issue view with Status and Pinned sections with a progress strip, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
 audience: operator
 tags:
   [
@@ -51,13 +51,13 @@ Documents a [team](teams.md) you belong to owns, or that were shared with the te
 
 ## Tabs
 
-The tabs come in two groups: **Documents** (Waiting for me, Active, Approved) and **Projects**. On a phone the groups stack. Each tab shows its count; the Projects count is filled on every tab, refreshed at most every 30 seconds while you are on another tab.
+The tabs come in two groups: **Documents** (Waiting for me, Active, Done) and **Projects**. On a phone the groups stack. Each tab shows its count; the Projects count is filled on every tab, refreshed at most every 30 seconds while you are on another tab.
 
 | Tab                | Shows                                                                                                                             |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
 | **Waiting for me** | Work where a review, a choice or a reply is waiting on you.                                                                       |
 | **Active**         | Work in progress. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the tab.                        |
-| **Approved**       | Approved work, 25 rows at a time.                                                                                                 |
+| **Done**           | Closed work (accepted, declined, finished or replaced), 25 rows at a time. Over MCP and in the address its id stays `approved`.   |
 | **Projects**       | One entry per issue (a Jira ticket or GitHub issue) that has work on it, with a progress strip. Finished ones are under **Done**. |
 
 **Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
@@ -86,7 +86,7 @@ If a newer version was published before your approval, the approval is not recor
 A row's summary reads **Working**, **Waiting 1 of 2**, **Choosing A · B**, **Working · changes requested**, **Done · chose B** or **Done**, with **done n of m** beside it: the documents Closed out of those counted. Inside the row, each document's badge uses the same words as its page: **Working**, **Waiting**, **Closed · Accepted**, **Closed · Declined** (**Not chosen** when another option was chosen), **Closed · Finished**, **Closed · Replaced**, then its loop label last (`Closed · Finished — QA: Fail`). A [status page](pinned-documents.md) is badged **Status** and is not counted. A gate set shows a lock and its tier.
 
 - **Waiting · 3 days** is the age, in working days, of the row's oldest Waiting document. A row past its router's `waitingThresholdDays` is highlighted.
-- **Parked** and **Stopped** rows show the reason. A set parked through its issue stores no reason of its own and reads **Parked with PROJ-1**, with the issue's reason. **Park…** and **Stop…** (each asks why, at most 500 characters) and **Reopen** are for people only: see [Park and stop work](park-and-stop-work.md).
+- **Parked** and **Stopped** rows show the reason. A set parked through its issue reads **Parked with PROJ-1**, with the reason as it was redacted for that set; a set linked to the issue later, and a document outside a set, show no reason. **Park…** and **Stop…** (each asks why, at most 500 characters) and **Reopen** are for people only: see [Park and stop work](park-and-stop-work.md).
 - **Input changed** marks a document whose inputs were edited after it was published; **Clear** (people with write access) ends the flag without a new version.
 - **Run failed** marks a set whose latest run ended badly. **Resume stage** (people who can execute that agent) starts the same agent again with the same task and document access. It is refused while the work is parked or stopped, and for a coding agent's run (its plan, repository and branch are not carried over): start that one again from its own page.
 - **Spot check** appears under Waiting for me when an agent closed a gate and a person is to look: **Agree** marks it OK, **Reopen** reopens the document, which counts against the agent's record.

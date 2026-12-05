@@ -1,6 +1,6 @@
 /**
  * The work index (spec §2): Recently opened by you, search and the agent and repository filters (all in the
- * address), the tabs (Waiting for me, Active, Projects, Approved), Gone quiet and Done, Approved paged as you scroll.
+ * address), the tabs (Waiting for me, Active, Done, Projects), Gone quiet and the finished projects' Done fold, the Done tab paged as you scroll.
  * Rows and dialogs are work-rows.ts.
  *
  * The tab buttons, the filters and the fold toggles are built once and updated in place, and every redraw keeps
@@ -32,11 +32,11 @@ import {
   type WorkNav,
 } from "./work-rows.js";
 
-/** The tabs in order, each in its group: Documents (Waiting for me, Active, Approved), then Projects. */
+/** The tabs in order, each in its group: Documents (Waiting for me, Active, Done), then Projects. */
 export const TABS: readonly { id: Tab; label: string; group: "documents" | "projects" }[] = [
   { id: "waiting", label: "Waiting for me", group: "documents" },
   { id: "active", label: "Active", group: "documents" },
-  { id: "approved", label: "Approved", group: "documents" },
+  { id: "approved", label: "Done", group: "documents" },
   { id: "projects", label: "Projects", group: "projects" },
 ];
 

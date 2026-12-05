@@ -437,7 +437,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       expect((await db.documentSet.findUnique({ where: { id: setId } }))?.workState).toBeNull();
     });
 
-    it("a set parked through its issue names the issue and its reason, until the link is detached", async () => {
+    it("a set parked through its issue names the issue and the set's copy of the reason, until the link is detached", async () => {
       const { jar, csrf } = await session(owner);
       const item = await db.workItem.create({
         data: {
@@ -449,14 +449,21 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
         },
       });
       const link = await db.workIssueLink.create({ data: { workItemId: item.id, setId, source: "person" } });
-      await db.documentSet.update({ where: { id: setId }, data: { workState: "parked", parkedByIssueId: item.id } });
+      // The set's own copy of the reason (redacted for its agents when the issue was parked), never the issue's.
+      await db.documentSet.update({
+        where: { id: setId },
+        data: { workState: "parked", parkedByIssueId: item.id, workStateReason: "Set reason" },
+      });
       const rows = async () =>
         ((await (await call("/web/api/work?tab=active", { jar, csrf })).json()) as { rows: { parkedWith: unknown }[] })
           .rows;
-      expect((await rows())[0].parkedWith).toMatchObject({ key: `${project}-77`, reason: "Issue reason" });
+      expect((await rows())[0].parkedWith).toMatchObject({ key: `${project}-77`, reason: "Set reason" });
       await db.workIssueLink.update({ where: { id: link.id }, data: { detachedAt: new Date() } });
       expect((await rows())[0].parkedWith).toBeNull();
-      await db.documentSet.update({ where: { id: setId }, data: { workState: null, parkedByIssueId: null } });
+      await db.documentSet.update({
+        where: { id: setId },
+        data: { workState: null, parkedByIssueId: null, workStateReason: null },
+      });
       await db.workIssueLink.delete({ where: { id: link.id } });
     });
 

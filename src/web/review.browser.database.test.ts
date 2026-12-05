@@ -332,7 +332,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await step.getByRole("button", { name: "Approve and reject 1" }).click();
         await expect
           .poll(() => p.locator(".rv-card").first().textContent())
-          .toContain("You chose concept-b. Rejected: concept-a.");
+          .toContain("You chose concept-b. Not chosen: concept-a.");
         expect(await p.locator(".rv-card").first().textContent()).not.toContain("plan");
         // The bar follows: concept-b approved, concept-a out of the set.
         await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("landing · 1 of 1 approved");

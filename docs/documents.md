@@ -119,7 +119,7 @@ only the document id, never its title or any text a person wrote. **Open to revi
 opens the document page only when Wardby's page address is `https`; on a plain `http`
 address (a local server) the host refuses the link, so the address is shown as text.
 
-The work list card has the tabs Waiting for me, Active and Approved, a search box and
+The work list card has the tabs Waiting for me, Active and Done, a search box and
 one row per item; selecting a document opens its card. Searching an issue key shows
 the matched issue with a **Show this issue** button that asks Claude for the project.
 See the help article `documents-in-claude`.
@@ -212,14 +212,14 @@ Documents a team the person belongs to owns or was granted are listed like
 their own, with the same ownership (Archive) as on their pages. A deleted
 agent is not named on rows or offered as a filter; its documents stay.
 
-The tabs are grouped as **Documents** (Waiting for me, Active, Approved) and
+The tabs are grouped as **Documents** (Waiting for me, Active, Done) and
 **Projects**; on a phone the groups stack.
 
 | Tab            | Shows                                                                                            |
 | -------------- | ------------------------------------------------------------------------------------------------ |
 | Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                    |
 | Active         | Work in progress. Work untouched for 14 days is listed under **Gone quiet**.                     |
-| Approved       | Approved work, 25 rows a page.                                                                   |
+| Done           | Closed work, 25 rows a page. Its id in `list_work` and the address stays `approved`.             |
 | Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Done**. |
 
 **Recently opened by you** shows the last 5 documents a person opened. It is
@@ -357,10 +357,16 @@ reason of at most 500 characters, stored redacted. Only people do this; you need
 write access to the set. Parked and stopped work is left out of Waiting for me
 and has no waiting age; `list_work` rows carry `workState` and the reason in
 `titlesText`. The router is told once per set (`parked`, `stopped`,
-`work_reopened`), and new work is refused with `work_parked` (409): a router
-start for a review action, including one that waited in the queue, and a native
-agent's `doc_create`, `doc_publish_version`, `doc_finish`, `doc_set_label` and
-`doc_submit_for_review`, `doc_reply_to_thread` and `doc_resolve_thread` on the set's documents. `request_work` always starts new work.
+`work_reopened`), and new work is refused with `work_parked` (409) wherever it
+enters: a router start for a review action, including one that waited in the
+queue; a run a tracker issue event would start on a parked issue, and
+`trigger_agent` with that `issue`; `resume_stage`; and a native agent's
+`doc_create`, `doc_publish_version`, `doc_finish`, `doc_set_label`,
+`doc_submit_for_review`, `doc_reply_to_thread`, `doc_resolve_thread`,
+`doc_pin`, `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` on
+the set's documents. `request_work` always starts new work. A set parked
+through its issue shows the issue and the reason as redacted for that set; a
+set linked to the issue later, and a document outside a set, show no reason.
 Parking an issue skips a set a person parked on its own; a set linked later to a
 parked issue starts parked; reopening an issue reopens only the sets it parked.
 Errors: `work_parked` (409), `work_reason_required` and `work_reason_too_long`
@@ -911,7 +917,8 @@ nothing and records no event.
 
 On the page, the Review tab also offers **Mark finished** (a draft the viewer
 owns, outside a gate, a plan and a status page; the document closes as
-**Finished**, stays editable and returns to **Working** on a new version), **Mark
+**Finished**, stays editable and returns to **Working** on a new version by its
+author or owner), **Mark
 replaced by…** (a newer document of the same set or by the same agent, picked or
 pasted as a link), **Clear** for Input changed, a label picker (the labels the
 document's router declares for its state), and for the person who owns the set a
@@ -926,8 +933,10 @@ Not every document needs a decision. A draft that is working material the next
 stage reads (research notes, an outline) is **finished** without review: the
 person who owns it uses `finish_document` (or **Mark finished**), the
 document's own agent uses `doc_finish`. It becomes **Closed · Finished**, is
-not locked, the review router is told once, and publishing a new version makes
-it a draft (Working) again. Only a draft can be finished; an agent is also
+not locked, the review router is told once, and a new version published by its
+author (a run of the document's own agent) or its owner makes it a draft
+(Working) again; a new version from anyone else with write access leaves it
+finished. Only a draft can be finished; an agent is also
 refused for a document in a gate set or one ever submitted for review, and a
 plan's documents and status pages are never finished. Refusals are
 `document_finish_refused` (409) with a reason: `gate`, `submitted`, `state`,

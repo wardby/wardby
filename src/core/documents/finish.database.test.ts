@@ -46,6 +46,7 @@ describe.skipIf(!process.env.DATABASE_URL)("finishDocument (database)", { timeou
     await db.planSet.deleteMany({ where: { agentId: { in: [writer, other] } } });
     await db.agentSecret.deleteMany({ where: { agentId: { in: [writer, other] } } });
     await db.secret.deleteMany({ where: { ownerId: owner } });
+    await db.run.deleteMany({ where: { agentId: { in: [writer, other] } } });
     await db.agent.deleteMany({ where: { id: { in: [writer, other] } } });
     await db.resourceGrant.deleteMany({ where: { granteePrincipalId: reviewer } });
     await db.resourceGrant.deleteMany({ where: { granteeAgentId: other } });
@@ -185,7 +186,7 @@ describe.skipIf(!process.env.DATABASE_URL)("finishDocument (database)", { timeou
   it("an agent's publish onto its finished document returns it to draft with reworked, by that run", async () => {
     const id = await doc();
     await finishDocument(db, cipher, { documentId: id, viewer: asWriter });
-    const runId = `fin-rework-${s}`;
+    const runId = (await db.run.create({ data: { agentId: writer } })).id;
     await publishVersion(db, cipher, {
       documentId: id,
       markdown: "# Notes\n\nv2",
@@ -198,6 +199,35 @@ describe.skipIf(!process.env.DATABASE_URL)("finishDocument (database)", { timeou
     expect(event).toMatchObject({ fromState: "finished", toState: "draft", versionNumber: 2, actorRunId: runId });
     // A draft again: the agent may finish it again.
     expect((await finishDocument(db, cipher, { documentId: id, viewer: asWriter })).state).toBe("finished");
+  });
+
+  it("a publish by neither its author nor its owner leaves a finished document finished", async () => {
+    const id = await doc();
+    await finishDocument(db, cipher, { documentId: id, viewer: asWriter });
+    for (const grantee of [
+      { granteeKind: "agent", granteeAgentId: other, granteeKey: agentGranteeKey(other) },
+      { granteeKind: "principal", granteePrincipalId: reviewer, granteeKey: principalGranteeKey(reviewer) },
+    ]) {
+      await db.resourceGrant.create({ data: { resourceType: "document", resourceId: id, level: "write", ...grantee } });
+    }
+    // Another agent's run with write on it.
+    const otherRun = (await db.run.create({ data: { agentId: other } })).id;
+    await publishVersion(db, cipher, {
+      documentId: id,
+      markdown: "# Notes\n\nby another agent",
+      via: "agent",
+      createdById: owner,
+      runId: otherRun,
+    });
+    // A person with write who is not its owner.
+    await publishVersion(db, cipher, {
+      documentId: id,
+      markdown: "# Notes\n\nby a reviewer",
+      via: "editor",
+      createdById: reviewer,
+    });
+    expect((await db.document.findUniqueOrThrow({ where: { id } })).reviewState).toBe("finished");
+    expect(await db.documentReviewEvent.count({ where: { documentId: id, kind: "reworked" } })).toBe(0);
   });
 
   it("finish_and_submit_race_one_wins", async () => {

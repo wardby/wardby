@@ -9,6 +9,7 @@
  */
 import type { VersionContent } from "../../core/documents/content.js";
 import type { ReviewView } from "../../core/documents/review.js";
+import { isReviewState, stateBadge } from "../../core/documents/review-state.js";
 import { chooseCandidates, type SetKind } from "../../core/documents/choose-candidates.js";
 import { reviewerChip } from "../../core/documents/reviewer-chip.js";
 import { markdownToSafeHtml } from "../../core/documents/markdown-export.js";
@@ -25,6 +26,8 @@ export interface DocumentCard {
   kind: "document" | "design";
   /** The review state key (in_review, changes_requested, approved, rejected, draft, archived …). */
   state: string;
+  /** The state's wording for people (review-state.ts stateBadge): a send-back, a choice and an agent's close included. */
+  stateText: string;
   versionNumber: number;
   currentVersion: number;
   progress: { approved: number; total: number };
@@ -51,12 +54,16 @@ export interface DocumentCard {
   pageUrl: string | null;
   set: {
     name: string;
-    members: { id: string; label: string; title: string; state: string; current: boolean }[];
+    members: { id: string; label: string; title: string; state: string; stateText: string; current: boolean }[];
   } | null;
   choose: { candidates: { id: string; title: string; label: string; ticked: boolean }[] } | null;
   bodyHtml?: string;
   boards?: { name: string; width: number; html: string }[];
 }
+
+/** stateBadge for a stored state key; an unknown key is shown as it is. */
+const badgeOf = (state: string, acceptedByAgent?: { agentName: string; level: number; tier: number } | null) =>
+  isReviewState(state) ? stateBadge(state, { acceptedByAgent: acceptedByAgent ?? null }) : state;
 
 interface CardDocument {
   id: string;
@@ -105,6 +112,7 @@ export async function documentCard(
     title: doc.title,
     kind: content.format === "boards-v1" ? "design" : "document",
     state: review.state,
+    stateText: stateBadge(review.state, { declinedBy: review.declinedBy, acceptedByAgent: review.acceptedByAgent }),
     versionNumber: number,
     currentVersion: review.currentVersion,
     progress: { approved: review.progress.approved, total: review.progress.total },
@@ -129,6 +137,7 @@ export async function documentCard(
               label: d.path,
               title: d.title,
               state: d.reviewState,
+              stateText: badgeOf(d.reviewState),
               current: d.id === doc.id,
             })),
           }
@@ -167,6 +176,8 @@ export interface WorkCardRow {
     title: string;
     kind: string;
     state: string;
+    /** The state's wording for people (review-state.ts stateBadge), an agent's close included. */
+    stateText: string;
     /** Fixed enums (review-state.ts); the loop label is text and is not here. */
     superState: string;
     outcome: string | null;
@@ -200,6 +211,7 @@ const workCardRow = (r: WorkRow): WorkCardRow => ({
     title: d.title,
     kind: d.kind,
     state: d.state,
+    stateText: badgeOf(d.state, d.acceptedByAgent),
     superState: d.superState,
     outcome: d.outcome,
     option: d.option,

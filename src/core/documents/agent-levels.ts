@@ -297,6 +297,24 @@ export async function refreshLevelMemory(
 }
 
 /**
+ * After a router's owner saves its loop rules (levels, gate kinds or rates changed): refreshes the router's level
+ * memory for every agent with a call in its loop and every gate kind it now declares, as a review action refreshes it
+ * per kind. Best effort, like refreshLevelMemory.
+ */
+export async function refreshLevelMemoryForRouter(db: PrismaClient, routerAgentId: string): Promise<void> {
+  try {
+    const calls = await db.gateRecommendation.findMany({
+      where: { routerAgentId },
+      distinct: ["agentId"],
+      select: { agentId: true },
+    });
+    await refreshLevelMemory(db, { routerAgentId, agentIds: calls.map((c) => c.agentId) });
+  } catch (err) {
+    log.warn({ routerAgentId, errorName: err instanceof Error ? err.name : typeof err }, "level memory refresh failed");
+  }
+}
+
+/**
  * After a review action on a document of a gate set (a person's decision may have changed a record): refreshes the
  * router's level memory, for the document's gate kind only, for every agent with a call on the document. Best effort, like refreshLevelMemory; a
  * document outside a gate set with a kind costs one read.

@@ -107,6 +107,7 @@ import { checkDocumentToolsSetting, DocumentToolsSchema } from "../../core/docum
 import { parseLoopLabels } from "../../core/documents/labels.js";
 import { checkRouterSettings } from "../../core/review-routing/settings.js";
 import { saveLoopRulesIn } from "../../core/review-routing/loop-rules.js";
+import { refreshLevelMemoryForRouter } from "../../core/documents/agent-levels.js";
 import { viewerOf } from "./document-context.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
@@ -1864,6 +1865,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
+      // New loop rules change every level in the loop: the router's level memory is refreshed once they are saved.
+      if (args.levelRules !== undefined || args.gateKinds !== undefined || args.spotCheckRates !== undefined) {
+        await refreshLevelMemoryForRouter(ctx.db, agent.id);
+      }
       // Warm rounds: a change to what a retained round's fingerprint covers ends its retained sandboxes
       // now (a later round would start fresh anyway).
       if (warmFingerprintChanged(before, agent)) await removeRetainedRounds(ctx, agent.id);

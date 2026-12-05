@@ -49,16 +49,12 @@ export const REVIEW_EVENT_KINDS = [
 ] as const;
 export type ReviewEventKind = (typeof REVIEW_EVENT_KINDS)[number];
 
-export const STATE_LABELS: Record<ReviewState, string> = {
-  draft: "Draft",
-  in_review: "In review",
-  changes_requested: "Changes requested",
-  approved: "Approved",
-  rejected: "Rejected",
-  archived: "Archived",
-  finished: "Finished",
-  replaced: "Replaced",
-};
+/**
+ * A person parked, stopped or reopened the whole work (work/work-state.ts): one event on each of the set's documents,
+ * routed once for the set, as the set, and never combined with other queued actions.
+ */
+export const isWorkLevel = (kind: string): boolean =>
+  kind === "parked" || kind === "stopped" || kind === "work_reopened";
 
 /** The fixed state model: every stored state maps to one super state and, once closed, one outcome. */
 export type SuperState = "working" | "waiting" | "closed" | "archived";
@@ -110,12 +106,15 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
   replaced: "Replaced",
 };
 
-/** Wording for people and tools; a decline made by a choice reads "Not chosen". */
+/** The outcome's wording for a decline made by a choice. */
+export const NOT_CHOSEN_TEXT = "Not chosen";
+
+/** Wording for people and tools; a decline made by a choice reads NOT_CHOSEN_TEXT. */
 export function stateText(state: ReviewState, declinedBy: "person" | "choice" | null): string {
   const sup = SUPER_STATE_LABELS[superState(state)];
   const out = outcome(state);
   if (out === null) return sup;
-  const word = out === "declined" && declinedBy === "choice" ? "Not chosen" : OUTCOME_LABELS[out];
+  const word = out === "declined" && declinedBy === "choice" ? NOT_CHOSEN_TEXT : OUTCOME_LABELS[out];
   return `${sup} · ${word}`;
 }
 

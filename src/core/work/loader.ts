@@ -11,7 +11,7 @@ import { principalNames } from "../documents/comments.js";
 import { inputChanged } from "../documents/input-changed.js";
 import { listDocumentsFor } from "../documents/list.js";
 import { optionGroup } from "../documents/option-family.js";
-import { rejectablePlacement } from "../documents/review.js";
+import { acceptedByAgentMany, rejectablePlacement, type ReviewView } from "../documents/review.js";
 import { isReviewState, outcome, superState, type Outcome, type SuperState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { runFailed, type FailedRun } from "./run-failed.js";
@@ -107,6 +107,8 @@ export interface WorkRow {
     inputChanged: boolean;
     /** A status page (#721 §4): never counted, never waiting; the project page badges it "Status". */
     statusPage: boolean;
+    /** While an agent's close decides it (#721 §11): who closed it, at which level and tier; else null. */
+    acceptedByAgent: ReviewView["acceptedByAgent"];
   }[];
   rejectedCount: number;
   /**
@@ -126,8 +128,9 @@ export interface WorkRow {
   /** The person's reason, as written (stored redacted): text, so MCP lifts it out of the structure. */
   workStateReason: string | null;
   /**
-   * Parked or stopped through its issue (a set stores no reason of its own then): the issue and the issue's reason,
-   * read from the issue. Null when the set was parked on its own, or is active.
+   * Parked or stopped through its issue: the issue, and the reason as the set stored it (redacted against the set's
+   * own agents when the issue was parked; null for a set linked to the issue later, or for a document outside a set,
+   * whose agents the issue's reason was never redacted against). Null when parked on its own, or active.
    */
   parkedWith: { workItemId: string; provider: string; key: string; reason: string | null } | null;
   /** A gate set (#721 §4) and its tier (1-5; null = people only). Both false/null for a lone document. */
@@ -322,7 +325,17 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       select: {
         setId: true,
         documentId: true,
-        workItem: { select: { id: true, provider: true, key: true, title: true, parentKey: true, url: true } },
+        workItem: {
+          select: {
+            id: true,
+            provider: true,
+            key: true,
+            title: true,
+            parentKey: true,
+            url: true,
+            workState: true,
+          },
+        },
       },
     }),
     workingOnSets(db, setIds),
@@ -349,7 +362,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   for (const c of spotChecks) spotChecksOf.set(c.documentId, [...(spotChecksOf.get(c.documentId) ?? []), c]);
 
   const setById = new Map(sets.map((s) => [s.id, s]));
-  // Sets parked through their issue: the issue's key and reason (read from the issue, not stored on the set).
+  // Sets parked through their issue: the issue's key (read from the issue); the reason is the set's own copy.
   const parkingIssueIds = [
     ...new Set(sets.flatMap((s) => (s.workState && s.parkedByIssueId ? [s.parkedByIssueId] : []))),
   ];
@@ -368,7 +381,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     (parkingIssueIds.length
       ? await db.workItem.findMany({
           where: { id: { in: parkingIssueIds } },
-          select: { id: true, provider: true, key: true, workStateReason: true },
+          select: { id: true, provider: true, key: true },
         })
       : []
     ).map((i) => [i.id, i]),
@@ -429,11 +442,17 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   });
   const setIssue = new Map<string, LoadedIssue>();
   const docIssues = new Map<string, LoadedIssue[]>();
+  // A document outside any set is parked with the issue it is linked to (#721): stopped outranks parked.
+  const docParkedBy = new Map<string, (typeof links)[number]["workItem"] & { workState: "parked" | "stopped" }>();
   for (const l of links) {
     if (l.setId) {
       if (!setIssue.has(l.setId)) setIssue.set(l.setId, toIssue(l.workItem));
     } else if (l.documentId) {
       docIssues.set(l.documentId, [...(docIssues.get(l.documentId) ?? []), toIssue(l.workItem)]);
+      const ws = l.workItem.workState;
+      if ((ws === "parked" || ws === "stopped") && docParkedBy.get(l.documentId)?.workState !== "stopped") {
+        docParkedBy.set(l.documentId, { ...l.workItem, workState: ws });
+      }
     }
   }
   const lastEvent = new Map<string, Date>();
@@ -469,6 +488,8 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     removedFromPlan: d.removedFromPlan,
     setId: d.setId,
   }));
+
+  const acceptedBy = await acceptedByAgentMany(db, loadedDocs);
 
   // Group: a set's readable documents are one row; a document outside a set is its own row.
   const groups = new Map<string, typeof loadedDocs>();
@@ -575,13 +596,15 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     return ev && ev > at ? ev : at;
   };
 
-  const parkedWith = (set: { id: string; parkedByIssueId: string | null } | undefined): WorkRow["parkedWith"] => {
+  const parkedWith = (
+    set: { id: string; parkedByIssueId: string | null; workStateReason: string | null } | undefined,
+  ): WorkRow["parkedWith"] => {
     const issue =
       set?.parkedByIssueId && stillLinked.has(`${set.id}:${set.parkedByIssueId}`)
         ? parkingIssues.get(set.parkedByIssueId)
         : undefined;
     return issue
-      ? { workItemId: issue.id, provider: issue.provider, key: issue.key, reason: issue.workStateReason }
+      ? { workItemId: issue.id, provider: issue.provider, key: issue.key, reason: set?.workStateReason ?? null }
       : null;
   };
 
@@ -594,8 +617,11 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     const state = setState(workDocs, optionGroup);
     const issue = setId ? (setIssue.get(setId) ?? null) : (docIssues.get(first.id)?.[0] ?? null);
 
-    // Parked or stopped work asks no one and waits on no one (#721): it is left out of Waiting, with its ages.
-    const workState = set?.workState === "parked" || set?.workState === "stopped" ? set.workState : null;
+    // Parked or stopped work asks no one and waits on no one (#721): it is left out of Waiting, with its ages. A
+    // document outside any set takes the state of the issue it is linked to.
+    const parkingIssue = setId ? undefined : docParkedBy.get(first.id);
+    const workState =
+      set?.workState === "parked" || set?.workState === "stopped" ? set.workState : (parkingIssue?.workState ?? null);
     // What the viewer is asked.
     let ask: WorkRow["ask"] = null;
     let askedAt: Date | null = null;
@@ -706,6 +732,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           waitingDays: daysOf.get(d.id) ?? null,
           inputChanged: changedBy.has(d.id),
           statusPage: d.statusPage,
+          acceptedByAgent: acceptedBy.get(d.id) ?? null,
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),
@@ -716,7 +743,15 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       spotChecks: rowSpotChecks.map((c) => ({ id: c.id, documentId: c.documentId })),
       workState,
       workStateReason: workState ? (set?.workStateReason ?? null) : null,
-      parkedWith: parkedWith(workState ? set : undefined),
+      parkedWith: parkingIssue
+        ? {
+            workItemId: parkingIssue.id,
+            provider: parkingIssue.provider,
+            key: parkingIssue.key,
+            // Never the issue's reason: it was redacted against the linked sets' agents, not this document's.
+            reason: null,
+          }
+        : parkedWith(workState ? set : undefined),
       gate: set?.gate ?? false,
       gateTier: set?.gateTier ?? null,
       waitingDays,

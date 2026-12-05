@@ -56,7 +56,7 @@ In a gate set a person decides each document. A router's owner may let agents cl
 
 ## Moving between states
 
-- Publishing a new version of a finished document makes it a draft (Working) again; reopening applies to approved, rejected and replaced documents.
+- When its author (a run of the document's own agent) or its owner publishes a new version of a finished document, it becomes a draft (Working) again; anyone else's new version leaves it finished; reopening applies to approved, rejected and replaced documents.
 - Reopen (`reopen_document`) brings an approved, rejected or replaced document back to review as a new version.
 - Archiving does not change the outcome; it is a separate state.
 

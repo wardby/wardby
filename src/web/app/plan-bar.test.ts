@@ -182,7 +182,7 @@ describe("Pick an option", () => {
     button(host, /^Approve and reject/)!.click();
     await vi.waitFor(() => expect(host.querySelector(".plan-result")).not.toBeNull());
     expect(host.querySelector(".plan-result span")!.textContent).toBe(
-      "You chose option-a/. Rejected: option-b/ and option-c/. Still waiting: screens/.",
+      "You chose option-a/. Not chosen: option-b/ and option-c/. Still waiting: screens/.",
     );
     expect(host.querySelector(".plan-pick")).toBeNull();
     button(host, "Dismiss")!.click();
@@ -492,7 +492,7 @@ describe("a native set's bar", () => {
     button(host, /^Approve and reject/)!.click();
     await vi.waitFor(() => expect(host.querySelector(".plan-result")).not.toBeNull());
     expect(chooser).toHaveBeenCalledWith("b", { action: "choose", versionNumber: 2, reject: ["a"] });
-    expect(host.querySelector(".plan-result span")!.textContent).toBe("You chose concept-b. Rejected: concept-a.");
+    expect(host.querySelector(".plan-result span")!.textContent).toBe("You chose concept-b. Not chosen: concept-a.");
   });
 
   it("lists a work set's own documents beside its groups of alternatives", () => {

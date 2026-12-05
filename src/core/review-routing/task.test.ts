@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { routerTask } from "./task.js";
+import { routerTask, taskStateText } from "./task.js";
+import { CHANGES_REQUESTED_TEXT } from "../documents/review-state.js";
 
 describe("routerTask", () => {
   it("states the action, the choice, the person and their note", () => {
@@ -69,7 +70,7 @@ describe("routerTask", () => {
       builderStarted: false,
     });
     expect(text.split("\n")[2]).toBe(
-      "Inputs (what the work was based on): in-1 (Feature brief, in review), in-2 (Tokens By: someone).",
+      "Inputs (what the work was based on): in-1 (Feature brief, waiting), in-2 (Tokens By: someone).",
     );
     expect(text.split("\n").filter((l) => l.startsWith("By:"))).toEqual(["By: Ann."]);
   });
@@ -88,10 +89,10 @@ describe("routerTask", () => {
       note: null,
       builderStarted: false,
     });
-    expect(text).toContain("doc-1 (Spec, in review, waiting 3 working days, overdue)");
-    expect(text).toContain("doc-2 (Other, in review, waiting 1 working day)");
-    expect(text).toContain("doc-3 (Fresh, in review, waiting 0 working days)");
-    expect(text).toContain("doc-4 (Draft, draft)");
+    expect(text).toContain("doc-1 (Spec, waiting, waiting 3 working days, overdue)");
+    expect(text).toContain("doc-2 (Other, waiting, waiting 1 working day)");
+    expect(text).toContain("doc-3 (Fresh, waiting, waiting 0 working days)");
+    expect(text).toContain("doc-4 (Draft, working)");
   });
   it("router_task_shows_the_label_after_the_state", () => {
     const text = routerTask({
@@ -108,7 +109,28 @@ describe("routerTask", () => {
       builderStarted: false,
     });
     expect(text).toContain("doc-1 (Spec, closed · finished — QA: Fail)");
-    expect(text).toContain("doc-2 (Other, draft)");
+    expect(text).toContain("doc-2 (Other, working)");
     expect(text).toContain("doc-3 (closed · accepted — Ship By: x)");
+  });
+  it("router_task_tells_a_send_back_from_a_draft_with_or_without_a_label", () => {
+    const text = routerTask({
+      action: "changes_requested",
+      subject: { kind: "set", title: "Spec" },
+      versions: [1],
+      documents: [
+        { id: "doc-1", label: null, state: "changes_requested", loopLabel: "Working" },
+        { id: "doc-2", label: null, state: "draft", loopLabel: "Working" },
+        { id: "doc-3", label: null, state: "changes_requested" },
+        { id: "doc-4", label: null, state: "draft" },
+      ],
+      byName: "Ann",
+      note: null,
+      builderStarted: false,
+    });
+    expect(text).toContain("doc-1 (working · changes requested — Working)");
+    expect(text).toContain("doc-2 (working — Working)");
+    expect(text).toContain("doc-3 (working · changes requested)");
+    expect(text).toContain("doc-4 (working)");
+    expect(taskStateText("changes_requested")).toBe(CHANGES_REQUESTED_TEXT.toLowerCase());
   });
 });

@@ -1,9 +1,9 @@
 ---
 id: errors/level-rules-invalid
 title: The loop rules are not valid (level_rules_invalid)
-summary: update_agent or create_agent refused levelRules, gateKinds or spotCheckRates because a field is outside its range or shape, or the agent is not a router. The message names the rule.
+summary: update_agent refused levelRules, gateKinds or spotCheckRates because a field is outside its range or shape, or the agent is not a router. The message names the rule.
 audience: operator
-tags: [error, agent levels, update_agent, create_agent, levelRules, gateKinds, spotCheckRates, level_rules_invalid]
+tags: [error, agent levels, update_agent, levelRules, gateKinds, spotCheckRates, level_rules_invalid]
 appliesTo: ">=0.12.0"
 ---
 

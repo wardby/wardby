@@ -398,7 +398,7 @@ describe("ReviewPanel: Reject", () => {
 
   it("tells someone who can't reopen a rejected document what it means", () => {
     const { panel } = mount({ ...payload(1), state: "rejected", can: can({}) });
-    expect(panel.textContent).toContain("Rejected: it is not part of the plan");
+    expect(panel.textContent).toContain("Closed · Declined: it is not part of the plan");
   });
 });
 
@@ -636,7 +636,7 @@ describe("ReviewPanel: Choose this option in a native set", () => {
     button(panel, /^Approve and reject/)!.click();
     await vi.waitFor(() => expect(reviewCall).toHaveBeenCalled());
     expect(reviewCall.mock.calls[0][0]).toEqual({ action: "choose", versionNumber: 1, reject: ["b", "c"] });
-    await vi.waitFor(() => expect(panel.textContent).toContain("You chose go. Rejected: no-go and maybe."));
+    await vi.waitFor(() => expect(panel.textContent).toContain("You chose go. Not chosen: no-go and maybe."));
     expect(panel.textContent).not.toContain("ready to build");
   });
 

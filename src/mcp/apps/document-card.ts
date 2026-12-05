@@ -103,8 +103,8 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   const request = (method, params) => new Promise((res, rej) => { const id = nextId++; pending.set(id, { res, rej }); send({ id, method, params }); });
   const notify = (method, params) => send(params === undefined ? { method } : { method, params });
 
-  // The document page's own state labels (review-model.ts STATE_LABEL).
-  const STATE = { draft: "Draft", in_review: "In review", changes_requested: "Changes requested", approved: "Approved", rejected: "Rejected", archived: "Archived" };
+  // State wording comes with the data (card-data.ts, review-state.ts stateBadge): one source for every surface.
+  const badgeOf = (x) => x.stateText || x.state;
   // A short status for a tool result: the refusal code only (never the server's text or raw JSON), or okText. A
   // refusal's first text is its code alone or "<code>: <detail>" (mcp/tools mapped()); anything else is "error".
   const short = (r, okText) => {
@@ -134,10 +134,10 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     $("kind").textContent = sc.kind === "design" ? "Wardby design" : "Wardby document";
     $("title").textContent = sc.title;
     const p = sc.progress || { approved: 0, total: 0 };
-    // Progress shown and worded as the page's banner (review-model.ts bannerText): none for a draft, rejected or
-    // archived document, or one without reviewers.
-    const noProgress = sc.state === "draft" || sc.state === "rejected" || sc.state === "archived" || !p.total;
-    $("meta").textContent = "Version " + sc.versionNumber + " · " + (STATE[sc.state] || sc.state) +
+    // Progress shown and worded as the page's banner (review-model.ts bannerText): none for a draft, rejected,
+    // finished, replaced or archived document, or one without reviewers.
+    const noProgress = ["draft", "rejected", "finished", "replaced", "archived"].includes(sc.state) || !p.total;
+    $("meta").textContent = "Version " + sc.versionNumber + " · " + badgeOf(sc) +
       (noProgress ? "" : " · " + p.approved + " of " + p.total + " approved");
     $("actions").hidden = !(sc.canReview && !sc.myVerdict);
     $("mine").hidden = !sc.myVerdict;
@@ -220,7 +220,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     $("status").textContent = "Sending…";
     try {
       const r = await request("tools/call", { name: "review_document", arguments: { documentId: card.documentId, verdict: "approve", versionNumber: card.versionNumber } });
-      $("status").textContent = short(r, "Approved");
+      $("status").textContent = short(r, "You approved v" + card.versionNumber);
       const fresh = await request("tools/call", { name: "get_document", arguments: { documentId: card.documentId } });
       if (!fresh.isError) render(fresh);
     } catch (e) { $("status").textContent = failed(e); }
@@ -235,7 +235,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     $("url").hidden = false;
   };
   // The work list (list_work): tabs, search, rows; a document link opens its card here, Back returns.
-  const TABS = [["waiting", "Waiting for me"], ["active", "Active"], ["approved", "Approved"]];
+  const TABS = [["waiting", "Waiting for me"], ["active", "Active"], ["approved", "Done"]];
   function renderList(l) {
     list = l; $("docView").hidden = true; $("listView").hidden = false; $("q").value = l.q || "";
     $("listTabs").replaceChildren(...TABS.map(([k, name]) => {
@@ -258,7 +258,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
         const b = document.createElement("button");
         b.textContent = (doc.option ? doc.option + " — " : "") + doc.title;
         const badge = document.createElement("span"); badge.className = "badge";
-        badge.textContent = "  " + (STATE[doc.state] || doc.state) + (doc.canApprove ? " · needs your approval" : doc.canChoose ? " · choose" : "");
+        badge.textContent = "  " + badgeOf(doc) + (doc.canApprove ? " · needs your approval" : doc.canChoose ? " · choose" : "");
         b.append(badge); b.onclick = () => openDoc(doc.id); docs.append(b);
       }
       if (many) d.append(t, m, tog, docs); else d.append(t, m, docs);
@@ -316,7 +316,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     $("setbar").replaceChildren(name, ...set.members.map((m) => {
       const b = document.createElement("button"); b.title = m.title;
       b.setAttribute("aria-current", String(m.current));
-      const st = document.createElement("span"); st.className = "st"; st.textContent = " · " + (STATE[m.state] || m.state);
+      const st = document.createElement("span"); st.className = "st"; st.textContent = " · " + badgeOf(m);
       b.append(m.label, st);
       b.onclick = () => openDoc(m.id);
       return b;

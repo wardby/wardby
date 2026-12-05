@@ -14,7 +14,7 @@ import { z } from "zod";
 import type { PrismaClient } from "#prisma";
 import type { LoadedTool } from "../providers/engine/types.js";
 import { logger } from "./logger.js";
-import { documentAccess, requireDocumentAccess, type Viewer } from "./documents/access.js";
+import { requireDocumentAccess, type Viewer } from "./documents/access.js";
 import { MAX_SEND_MARKDOWN_CHARS } from "./documents/agent-formats.js";
 import {
   MAX_COMMENT_CHARS,
@@ -74,7 +74,7 @@ import {
 import { LINK_NOTE } from "./documents/link-check.js";
 import { warningText } from "./documents/warnings.js";
 import { issueRefsOfDocuments } from "./work/issue-refs.js";
-import { assertWorkActive, setIdOfDocument } from "./work/work-state.js";
+import { assertWorkWritable } from "./work/work-state.js";
 
 const log = logger.child({ module: "document-tools" });
 
@@ -582,7 +582,7 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
   },
   {
     name: "doc_recommend_gate",
-    description: `Records your call on a Waiting document of a gate set while a person decides it: accept, decline or changes. It changes nothing on the document; it is the evidence your level for this kind of gate is earned from (calls that match the person's decision raise it, an accept on a document a person declined or reopened is a serious miss). One call per document version: a later call replaces it. Never on a set you wrote in (gate_self_call). note (optional) is stored redacted. ${DATA_NOTE}`,
+    description: `Records your call on a Waiting document of a gate set while a person decides it: accept, decline or changes. It changes nothing on the document; it is the evidence your level for this kind of gate is earned from (calls that match the person's decision raise it, an accept on a document a person declined or reopened is a serious miss). One call per document version: a later call replaces it. Never on a set you wrote in (gate_self_call), and refused on parked work (work_parked). note (optional) is stored redacted. ${DATA_NOTE}`,
     jsonSchema: {
       type: "object",
       properties: {
@@ -839,47 +839,10 @@ export async function handleDocumentTool(name: string, argsJson: string, ctx: Do
   }
 }
 
-/**
- * The one check every write path makes (#721): refuses with work_parked when the work being written into is parked
- * or stopped. `documentId` is the document written (read access is checked first, so a refusal never confirms a
- * document the agent cannot see); `replaces` are documents the write would replace, counted only when readable.
- */
-async function assertWritable(
-  db: PrismaClient,
-  viewer: Viewer,
-  target: { setId?: string | null; documentId?: string; replaces?: readonly string[] },
-): Promise<void> {
-  const setIds = new Set<string>();
-  if (target.setId) setIds.add(target.setId);
-  const written: string[] = [];
-  if (target.documentId) {
-    await requireDocumentAccess(db, target.documentId, viewer, "read");
-    written.push(target.documentId);
-  }
-  for (const id of target.replaces ?? []) {
-    if ((await documentAccess(db, id, viewer)) !== "none") written.push(id);
-  }
-  for (const id of written) {
-    const setId = await setIdOfDocument(db, id);
-    if (setId) {
-      // A document in a set is governed by the set's own state: a person's reopen of the set stands whatever its issue.
-      setIds.add(setId);
-      continue;
-    }
-    // A document outside a set is parked with the issue it is linked to (its own live links).
-    const links = await db.workIssueLink.findMany({
-      where: { documentId: id, detachedAt: null },
-      select: { workItemId: true },
-    });
-    for (const link of links) await assertWorkActive(db, { workItemId: link.workItemId });
-  }
-  for (const setId of setIds) await assertWorkActive(db, { setId });
-}
-
-/** assertWritable for the document a thread is on; an unknown thread is left to the tool's own refusal. */
+/** assertWorkWritable for the document a thread is on; an unknown thread is left to the tool's own refusal. */
 async function assertThreadWritable(db: PrismaClient, viewer: Viewer, threadId: string): Promise<void> {
   const thread = await db.commentThread.findUnique({ where: { id: threadId }, select: { documentId: true } });
-  if (thread) await assertWritable(db, viewer, { documentId: thread.documentId });
+  if (thread) await assertWorkWritable(db, { documentId: thread.documentId }, viewer);
 }
 
 type Parse = <T extends z.ZodType>(schema: T) => z.infer<T> | string;
@@ -946,7 +909,7 @@ async function handleWrite(
         });
       }
       // Before ensureNamedSet: a refusal leaves no orphan named set.
-      await assertWritable(db, viewer, { setId: existingSetId, replaces: a.replaces });
+      await assertWorkWritable(db, { setId: existingSetId, replaces: a.replaces }, viewer);
       const setId =
         named === undefined || named === contextSet?.name
           ? (contextSet?.id ?? null)
@@ -1004,7 +967,7 @@ async function handleWrite(
       const a = parse(PublishArgs);
       if (typeof a === "string") return a;
       await requireDocumentAccess(db, a.documentId, viewer, "write");
-      await assertWritable(db, viewer, { documentId: a.documentId, replaces: a.replaces });
+      await assertWorkWritable(db, { documentId: a.documentId, replaces: a.replaces }, viewer);
       // The agent and the owner it publishes as: only they may publish a dry run by id.
       const owner = { principalId: ownerId, agentId: ctx.agentId };
       if (a.dryRun && a.dryRunId === undefined) {
@@ -1095,7 +1058,7 @@ async function handleWrite(
     case "doc_set_label": {
       const a = parse(SetLabelArgs);
       if (typeof a === "string") return a;
-      await assertWritable(db, viewer, { documentId: a.documentId });
+      await assertWorkWritable(db, { documentId: a.documentId }, viewer);
       // setDocumentLabel checks the agent is the document's own, or a run of its router; the name is stored redacted.
       const out = await setDocumentLabel(db, cipher, { documentId: a.documentId, label: a.label, viewer });
       return JSON.stringify({ id: a.documentId, label: out.label });
@@ -1105,7 +1068,7 @@ async function handleWrite(
       if (typeof a === "string") return a;
       // Refused for parked work before anything is said about the pin; pinDocument checks read access, the router
       // run, the link and the limit, and stores the note redacted.
-      await assertWritable(db, viewer, { documentId: a.documentId });
+      await assertWorkWritable(db, { documentId: a.documentId }, viewer);
       const out = await pinDocument(db, cipher, {
         documentId: a.documentId,
         workItemId: a.issue ?? null,
@@ -1118,7 +1081,9 @@ async function handleWrite(
     case "doc_recommend_gate": {
       const a = parse(RecommendArgs);
       if (typeof a === "string") return a;
-      // recommendGate checks read access and that the document is Waiting in a gate set; the note is redacted there.
+      // Refused for parked work first (read access checked before, so nothing about another loop's document is said);
+      // recommendGate checks that the document is Waiting in a gate set and redacts the note.
+      await assertWorkWritable(db, { documentId: a.documentId }, viewer);
       await recommendGate(db, cipher, {
         documentId: a.documentId,
         viewer: viewer as Viewer & { kind: "agent" },
@@ -1134,7 +1099,7 @@ async function handleWrite(
       if (viewer.kind !== "agent" || !(await isRouterRunFor(db, { runId: viewer.runId, setId: a.setId }))) {
         throw new Error("document_review_forbidden");
       }
-      await assertWritable(db, viewer, { setId: a.setId });
+      await assertWorkWritable(db, { setId: a.setId }, viewer);
       // setGateTier re-checks the router, raise-only and the floor in its transaction.
       await setGateTier(db, { setId: a.setId, tier: a.tier, viewer });
       return JSON.stringify({ setId: a.setId, gateTier: a.tier });
@@ -1154,7 +1119,7 @@ async function handleWrite(
     case "doc_finish": {
       const a = parse(FinishArgs);
       if (typeof a === "string") return a;
-      await assertWritable(db, viewer, { documentId: a.documentId });
+      await assertWorkWritable(db, { documentId: a.documentId }, viewer);
       // finishDocument checks the agent is the document's own, with write on it; the note is redacted there.
       const view = await finishDocument(db, cipher, {
         documentId: a.documentId,
@@ -1166,7 +1131,7 @@ async function handleWrite(
     default: {
       const a = parse(DocumentIdArgs);
       if (typeof a === "string") return a;
-      await assertWritable(db, viewer, { documentId: a.documentId });
+      await assertWorkWritable(db, { documentId: a.documentId }, viewer);
       const view = await submitForReview(db, cipher, {
         documentId: a.documentId,
         viewer,

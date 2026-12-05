@@ -38,9 +38,11 @@ model Agent {
   /// Built-in doc_* tools for native agents (#625): { access, reviewers, finalApproverId, maxNewPerRun, plans }.
   /// Null = off. Validated at save (src/core/documents/tools-setting.ts).
   documentTools         Json?
-  /// Display names for the agent's loop stages, keyed by stage (#721).
+  /// On a router (#721): the loop labels its documents may carry, a list of { name, superState, outcome? }
+  /// (at most 100; src/core/documents/labels.ts). Null or empty = the default labels (DEFAULT_LOOP_LABELS).
   loopLabels            Json?
-  /// Days a document may wait before it shows as waiting (#721); null = the default.
+  /// On a router (#721): whole working days (1-60) a Waiting document may wait before its row shows as overdue
+  /// (src/core/work/waiting-age.ts isOverdue: past it, not at it). Null = no threshold, never overdue.
   waitingThresholdDays  Int?
   /// On a router (#721 §11): up to 5 level rules { level, minCalls, minAgreement, maxSeriousMisses, windowDays }.
   /// Set only by the owner, through loop-rules.ts saveLoopRules (versioned in LoopRulesVersion).

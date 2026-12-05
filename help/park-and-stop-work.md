@@ -37,13 +37,13 @@ You need write access to the set (to at least one linked set, for an issue). The
 
 ## On the web
 
-On the [work index](work-index.md), each set row has **Park…** and **Stop…**; the issue view has the same for the issue. Each opens a dialog that asks why (required, 500 characters at most); a parked or stopped row shows the mark and the reason, and **Reopen** undoes it. A set parked through its issue reads **Parked with PROJ-1** and shows the issue's reason.
+On the [work index](work-index.md), each set row has **Park…** and **Stop…**; the issue view has the same for the issue. Each opens a dialog that asks why (required, 500 characters at most); a parked or stopped row shows the mark and the reason, and **Reopen** undoes it. A set parked through its issue reads **Parked with PROJ-1** and shows the reason as it was redacted for that set; a set linked to the issue later, and a document outside a set, show no reason.
 
 ## What changes
 
 - The work is left out of **Waiting for me**, and its documents have no waiting age.
 - Each affected set records one `parked`, `stopped` or `work_reopened` event on every live document, and the set's router is told **once** per set. The router that is told cannot start more work in the set: it is refused too, except for being told.
-- **Refused with `work_parked`** (HTTP 409), wherever new work enters: a router start for a review action (also one that waited in the queue; the job's outcome is `work_parked`), a native agent's `doc_create` into the set, `doc_publish_version`, `doc_finish`, `doc_set_label`, `doc_submit_for_review`, `doc_reply_to_thread` and `doc_resolve_thread` on a document of the set (also `replaces` of a document in the set), including from a run already going. `request_work` always starts new work and is not checked. Scheduled and webhook runs that name no set or issue are not checked until they write into the set.
+- **Refused with `work_parked`** (HTTP 409), wherever new work enters: a router start for a review action (also one that waited in the queue; the job's outcome is `work_parked`); a run a tracker issue event would start on a parked issue, and `trigger_agent` with that `issue`; `resume_stage`; a native agent's `doc_create` into the set, and `doc_publish_version`, `doc_finish`, `doc_set_label`, `doc_submit_for_review`, `doc_reply_to_thread`, `doc_resolve_thread`, `doc_pin`, `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` on a document of the set (also `replaces` of a document in the set), including from a run already going. `request_work` always starts new work and is not checked. Scheduled and webhook runs that name no set or issue are not checked until they write into the set.
 
 ## Issues and sets
 
@@ -52,4 +52,4 @@ On the [work index](work-index.md), each set row has **Park…** and **Stop…**
 - A person reopening a set directly always reopens it.
 - A set linked to a parked issue after the park starts parked without a reason of its own. Parking work already in that state changes nothing and routes nothing. A document outside a set that is on a parked issue is parked too. A park, stop or reopen is told to the router on its own, never combined with other queued actions; actions that waited in the queue on parked work are refused.
 
-See [The work index](work-index.md), [Route work from reviews](route-work-from-reviews.md) [work_parked](errors/work-parked.md), [Flags and Resume stage](resume-stage.md) (Resume stage is refused on parked work) and [Agent levels and gate tiers](agent-levels-and-gate-tiers.md) (an agent cannot close a gate on parked work).
+See [The work index](work-index.md), [Route work from reviews](route-work-from-reviews.md), [work_parked](errors/work-parked.md), [Flags and Resume stage](resume-stage.md) (Resume stage is refused on parked work) and [Agent levels and gate tiers](agent-levels-and-gate-tiers.md) (an agent cannot close a gate on parked work).

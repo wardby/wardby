@@ -16,16 +16,19 @@ import { resolveRouter } from "../review-routing/lineage.js";
 export type GateVerdict = "accept" | "decline" | "changes";
 export const GATE_VERDICTS: readonly GateVerdict[] = ["accept", "decline", "changes"];
 
-/** An agent's note as it is stored: storedNote (the document agent's values), then the acting agent's values too. */
+/**
+ * An agent's note as it is stored: storedNote (the document agent's values), then the acting agent's values too.
+ * `actingAgentId` null (a person acting): the document agent's values only.
+ */
 export async function agentNote(
   db: PrismaClient,
   cipher: Cipher,
   documentAgentId: string | null,
-  actingAgentId: string,
+  actingAgentId: string | null,
   note: string | undefined,
 ): Promise<string | null> {
   const stored = await storedNote(db, cipher, documentAgentId, note);
-  if (stored === null || actingAgentId === documentAgentId) return stored;
+  if (stored === null || actingAgentId === null || actingAgentId === documentAgentId) return stored;
   return redactForDocumentAgent(db, cipher, actingAgentId, stored);
 }
 

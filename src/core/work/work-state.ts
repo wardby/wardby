@@ -11,7 +11,7 @@
 import type { Prisma, PrismaClient } from "#prisma";
 import { requireWorkWrite } from "./issue-links.js";
 import { workViewerOf } from "./loader.js";
-import type { Viewer } from "../documents/access.js";
+import { documentAccess, requireDocumentAccess, type Viewer } from "../documents/access.js";
 import { notifyDocumentChange } from "../documents/events.js";
 import { redactForDocumentAgent } from "../documents/redact.js";
 import { actionTime, inReviewTx, readReview, record, storedNote, type Cipher } from "../documents/review.js";
@@ -62,6 +62,59 @@ export async function setIdOfDocument(db: StateDb, documentId: string): Promise<
     select: { setId: true, planSet: { select: { setId: true } } },
   });
   return doc?.setId ?? doc?.planSet?.setId ?? null;
+}
+
+/**
+ * The one parked check for agent writes into work (#721): refuses with work_parked when any set written into, or the
+ * set of any document written, is parked or stopped. A document in a set is governed by the set's own state (a
+ * person's reopen of the set stands whatever its issue); a document outside a set is parked with the issues it is
+ * linked to (its own live links).
+ *
+ * With a viewer, `documentId` (the document written) needs read access first, so a refusal never confirms a document
+ * the viewer cannot see, and `replaces` (documents the write would replace) count only when readable. Without one,
+ * the caller has already checked access to every id it passes.
+ */
+export async function assertWorkWritable(
+  db: PrismaClient | Prisma.TransactionClient,
+  target: { setId?: string | null; documentId?: string; replaces?: readonly string[] },
+  viewer?: Viewer,
+): Promise<void> {
+  const setIds = new Set<string>();
+  if (target.setId) setIds.add(target.setId);
+  const written: string[] = [];
+  if (target.documentId) {
+    if (viewer) await requireDocumentAccess(db, target.documentId, viewer, "read");
+    written.push(target.documentId);
+  }
+  for (const id of target.replaces ?? []) {
+    if (!viewer || (await documentAccess(db, id, viewer)) !== "none") written.push(id);
+  }
+  for (const id of written) {
+    const setId = await setIdOfDocument(db, id);
+    if (setId) {
+      setIds.add(setId);
+      continue;
+    }
+    const links = await db.workIssueLink.findMany({
+      where: { documentId: id, detachedAt: null },
+      select: { workItemId: true },
+    });
+    for (const link of links) await assertWorkActive(db, { workItemId: link.workItemId });
+  }
+  for (const setId of setIds) await assertWorkActive(db, { setId });
+}
+
+/**
+ * Refuses with work_parked when a new run would start on a parked or stopped issue (a tracker issue event, or
+ * trigger_agent with an issue): read in the run's own transaction, so a park that commits first wins. An issue with
+ * no WorkItem row yet has never been parked.
+ */
+export async function assertIssueActive(db: StateDb, issue: { provider: string; key: string }): Promise<void> {
+  const item = await db.workItem.findUnique({
+    where: { provider_key: { provider: issue.provider, key: issue.key } },
+    select: { id: true },
+  });
+  if (item) await assertWorkActive(db, { workItemId: item.id });
 }
 
 /**

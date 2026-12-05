@@ -43,7 +43,7 @@ The level is computed from these facts each time, over a window of days. It is n
 
 ## The rules (router owner only)
 
-Set them on the router with `update_agent` or `create_agent`. Only the router's owner (or an operator) may; an agent never can. Each field takes `null` or an empty value to clear it, and every change is saved as a new version with its author.
+Set them on the router with `update_agent` (`create_agent` does not take them: create the router first, then update it). Only the router's owner (or an operator) may; an agent never can. Each field takes `null` or an empty value to clear it, and every change is saved as a new version with its author.
 
 | Field            | Shape                                                                                                                                                           |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |

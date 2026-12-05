@@ -5,7 +5,7 @@
  * DATABASE_URL.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { handleDocumentTool } from "../document-tools.js";
 import { createPrismaClient } from "../db.js";
 import { attachSecret, createSecret } from "../secrets.js";
@@ -13,6 +13,8 @@ import type { Viewer } from "./access.js";
 import { finishDocument } from "./finish.js";
 import { setDocumentLabel } from "./labels.js";
 import { getReviewView, record } from "./review.js";
+import { setReviewActionHook } from "./review-hooks.js";
+import { createReviewRouterHook, type StartRouter } from "../review-routing/hook.js";
 import { createDocument, publishVersion } from "./service.js";
 
 const SECRET = "s3cr3t-value";
@@ -102,6 +104,7 @@ describe.skipIf(!process.env.DATABASE_URL)("loop labels (database)", { timeout: 
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toBe(message);
   };
+  afterEach(() => setReviewActionHook(undefined));
   const stored = async (id: string) => (await db.document.findUniqueOrThrow({ where: { id } })).label;
   const moveTo = (documentId: string, from: string, to: "changes_requested" | "in_review") =>
     db.$transaction((tx) =>
@@ -273,6 +276,40 @@ describe.skipIf(!process.env.DATABASE_URL)("loop labels (database)", { timeout: 
     } finally {
       await db.agent.update({ where: { id: router }, data: { loopLabels: labels } });
     }
+  });
+
+  it("the router's task carries a label holding a secret only redacted, and tells a send-back from a draft", async () => {
+    const calls: Parameters<StartRouter>[0][] = [];
+    const pending: Promise<void>[] = [];
+    setReviewActionHook(
+      createReviewRouterHook({
+        startRouter: async (input) => {
+          calls.push(input);
+          return { runId: (await db.run.create({ data: { agentId: input.routerAgentId, status: "succeeded" } })).id };
+        },
+        // No task-level redaction here: the label must already be stored redacted.
+        secretValues: async () => [],
+        track: (w) => pending.push(w),
+      }),
+    );
+    const leaky = await doc();
+    await setDocumentLabel(db, cipher, { documentId: leaky, label: `leaky ${SECRET}`, viewer: asOwner });
+    const sentBack = await doc();
+    await setDocumentLabel(db, cipher, { documentId: sentBack, label: "Working", viewer: asOwner });
+    await moveTo(sentBack, "draft", "changes_requested");
+    const draft = await doc();
+    await setDocumentLabel(db, cipher, { documentId: draft, label: "Working", viewer: asOwner });
+    await Promise.all(pending.splice(0));
+    calls.length = 0;
+    const finished = await doc();
+    await finishDocument(db, cipher, { documentId: finished, viewer: asWriter });
+    await Promise.all(pending.splice(0));
+    expect(calls).toHaveLength(1);
+    const task = calls[0].task;
+    expect(task).toContain(leaky);
+    expect(task).not.toContain(SECRET);
+    expect(task).toMatch(new RegExp(`${sentBack} \\([^)]*working · changes requested — Working`));
+    expect(task).toMatch(new RegExp(`${draft} \\([^)]*working — Working`));
   });
 
   it("label_redacted_and_stored_without_the_secret", async () => {

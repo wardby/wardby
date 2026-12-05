@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { CHANGES_REQUESTED_TEXT } from "../../core/documents/review-state.js";
+import { agentAcceptedText, CHANGES_REQUESTED_TEXT } from "../../core/documents/review-state.js";
 import { ApiError, workErrorMessage, type WorkApi, type WorkRowView } from "./work-api.js";
 import {
   archiveConfirmText,
@@ -480,6 +480,11 @@ describe("review states on a row", () => {
     expect(d({ state: "changes_requested", label: "Needs work" })).toBe(`${CHANGES_REQUESTED_TEXT} — Needs work`);
     expect(d({ state: "replaced" })).toBe("Closed · Replaced");
     expect(d({ statusPage: true, state: "draft" })).toBe("Status");
+    // An agent's close reads as the agent's (core's agentAcceptedText), never a plain "Accepted".
+    expect(d({ state: "approved", acceptedByAgent: { agentName: "judge", level: 3, tier: 2 } })).toBe(
+      `Closed · ${agentAcceptedText("judge", 3, 2)}`,
+    );
+    expect(d({ state: "approved" })).toBe("Closed · Accepted");
     const { host } = mount(row({ documents: [docView("a", { statusPage: true, state: "draft" })] }));
     expect(host.querySelector(".w-doc-state")?.textContent).toBe("Status");
   });

@@ -20,7 +20,7 @@
  */
 import { optionGroup } from "./option-family.js";
 import { labelFits, labelsForDocument, labelStillFits } from "./labels.js";
-import { inputChanged, type InputChange } from "./input-changed.js";
+import { inputChanged, visibleInputChanges, type VisibleInputChange } from "./input-changed.js";
 import { runFailed, type FailedRun } from "../work/run-failed.js";
 import { markSpotChecksDisagreedIn } from "./spot-checks.js";
 import { Prisma, type PrismaClient } from "#prisma";
@@ -170,7 +170,8 @@ export interface ReviewView {
 
 /** The flags a document carries: the direct inputs edited since it was published, and its set's failed latest run. */
 export interface ReviewFlags {
-  inputChanged: InputChange[];
+  /** The changed inputs; an input the viewer cannot read keeps its id (it is in the content) but not its versions. */
+  inputChanged: VisibleInputChange[];
   runFailed: FailedRun | null;
 }
 
@@ -649,6 +650,8 @@ export async function applyReject(
     throw new Error("document_reject_not_plan_document");
   }
   if (!REJECTABLE.has(doc.reviewState)) invalid();
+  // An agent's gate close declines only options still under review: a person's decision on a sibling stands.
+  if (viewer.kind === "agent" && doc.reviewState !== "in_review") invalid();
   return record(tx, {
     documentId: doc.id,
     viewer,
@@ -1065,6 +1068,21 @@ export async function assertNotLocked(tx: Tx, documentId: string): Promise<void>
  * in review (the editor checkpoints often) records nothing. A publish onto a finished document takes it back to
  * draft ("reworked"). The event id is returned for the caller's review hooks; any other publish records no event.
  */
+/** Whether a publish is by the document's author (a run of its own agent) or its owner (a person with owner access). */
+async function authorOrOwner(
+  tx: Tx,
+  doc: { id: string; ownerId: string; agentId: string | null },
+  author: { principalId?: string; runId?: string },
+): Promise<boolean> {
+  if (author.runId) {
+    const run = await tx.run.findUnique({ where: { id: author.runId }, select: { agentId: true } });
+    return doc.agentId !== null && run?.agentId === doc.agentId;
+  }
+  if (!author.principalId) return false;
+  if (author.principalId === doc.ownerId) return true;
+  return (await documentAccess(tx, doc.id, { kind: "principal", principalId: author.principalId })) === "owner";
+}
+
 export async function recomputeAfterPublish(
   tx: Tx,
   documentId: string,
@@ -1077,8 +1095,12 @@ export async function recomputeAfterPublish(
       ? { kind: "principal", principalId: author.principalId }
       : null;
   // A new version of finished working material reopens it as a draft (#721): "reworked", which the router ignores
-  // (whoever asked for the rework already knows) and which does not enter review.
+  // (whoever asked for the rework already knows) and which does not enter review. Only its author (a run of the
+  // document's own agent) or its owner reopens it so; anyone else's publish leaves it finished.
   if (doc.reviewState === "finished") {
+    if (!(await authorOrOwner(tx, { id: documentId, ownerId: doc.ownerId, agentId: doc.agentId }, author))) {
+      return null;
+    }
     return record(tx, {
       documentId,
       viewer,
@@ -1314,6 +1336,42 @@ async function acceptedByAgentOf(
   return { agentName: run?.agent.name ?? "an agent", level: evidence.level, tier: evidence.tier };
 }
 
+/**
+ * acceptedByAgentOf for many documents at once (work rows, pins): for each approved document whose latest decision
+ * (force or agent close) is an agent's close on its current version, who closed it, at which level and tier.
+ */
+export async function acceptedByAgentMany(
+  db: Pick<PrismaClient, "documentReviewEvent" | "run">,
+  docs: readonly { id: string; state: string; version: number }[],
+): Promise<Map<string, NonNullable<ReviewView["acceptedByAgent"]>>> {
+  const out = new Map<string, NonNullable<ReviewView["acceptedByAgent"]>>();
+  const approved = docs.filter((d) => d.state === "approved");
+  if (approved.length === 0) return out;
+  const latest = await db.documentReviewEvent.findMany({
+    where: { documentId: { in: approved.map((d) => d.id) }, kind: { in: ["force_approved", "agent_accepted"] } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    distinct: ["documentId"],
+    select: { documentId: true, kind: true, versionNumber: true, actorRunId: true, evidence: true },
+  });
+  const version = new Map(approved.map((d) => [d.id, d.version]));
+  const closes = latest.filter((e) => e.kind === "agent_accepted" && e.versionNumber === version.get(e.documentId));
+  const runIds = [...new Set(closes.flatMap((e) => (e.actorRunId ? [e.actorRunId] : [])))];
+  const runs = runIds.length
+    ? await db.run.findMany({ where: { id: { in: runIds } }, select: { id: true, agent: { select: { name: true } } } })
+    : [];
+  const nameOf = new Map(runs.map((r) => [r.id, r.agent.name]));
+  for (const e of closes) {
+    const evidence = eventEvidence(e);
+    if (!evidence) continue;
+    out.set(e.documentId, {
+      agentName: (e.actorRunId ? nameOf.get(e.actorRunId) : undefined) ?? "an agent",
+      level: evidence.level,
+      tier: evidence.tier,
+    });
+  }
+  return out;
+}
+
 /** The document that replaced this one, when the viewer can read it (its title is redacted when written); else null. */
 async function replacedByOf(db: PrismaClient, documentId: string, viewer: Viewer) {
   const row = await db.document.findUnique({
@@ -1436,7 +1494,9 @@ export async function getReviewView(
         atLeast("document", access, "comment")));
   // The flags (#721): a share-link visitor sees none; the set's failed run is the set-level one its documents share.
   const visitor = viewer.kind === "guest" || (viewer.kind === "principal" && viewer.shareLinkId !== undefined);
-  const inputsChanged = visitor ? [] : ((await inputChanged(db, [documentId])).get(documentId) ?? []);
+  const inputsChanged = visitor
+    ? []
+    : await visibleInputChanges(db, (await inputChanged(db, [documentId])).get(documentId) ?? [], viewer);
   const setIdOf = visitor
     ? null
     : ((await db.document.findUnique({

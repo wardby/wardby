@@ -45,7 +45,7 @@ import { createSpotCheckIn } from "./spot-checks.js";
 import { closeChecksOf, loadLoopRules, type CloseCheck } from "../review-routing/loop-rules.js";
 import { resolveRouter } from "../review-routing/lineage.js";
 import { runFailed } from "../work/run-failed.js";
-import { assertWorkActive } from "../work/work-state.js";
+import { assertWorkWritable } from "../work/work-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 
 type Tx = Prisma.TransactionClient;
@@ -80,13 +80,6 @@ async function stopSignal(
     return "no_open_threads";
   }
   return null;
-}
-
-/** Refuses with work_parked when the set, or an issue it is linked to, is parked or stopped. */
-async function assertSetActive(tx: Tx, setId: string): Promise<void> {
-  await assertWorkActive(tx, { setId });
-  const links = await tx.workIssueLink.findMany({ where: { setId, detachedAt: null }, select: { workItemId: true } });
-  for (const link of links) await assertWorkActive(tx, { workItemId: link.workItemId });
 }
 
 /**
@@ -142,7 +135,7 @@ async function decideClose(
   const rules = await loadLoopRules(tx, routerAgentId);
   const kind = rules.gateKinds[set.gateKind];
   if (!kind || kind.peopleOnly) return fail("gate_people_only");
-  await assertSetActive(tx, doc.setId);
+  await assertWorkWritable(tx, { setId: doc.setId });
   const checks = closeChecksOf(kind);
   if (checks.has("no_self_accept") && (await wroteInSet(tx, input.viewer.agentId, doc.setId))) {
     return fail("gate_self_accept");

@@ -156,7 +156,8 @@ export interface ReviewPayload {
   labelOptions?: string[];
   /** Input changed (the inputs edited since it was published) and Run failed (the set's latest run). */
   flags?: {
-    inputChanged: { inputId: string; recorded: number; current: number }[];
+    /** An input the viewer cannot read has no versions here (null). */
+    inputChanged: { inputId: string; recorded: number | null; current: number | null }[];
     runFailed: { runId: string; agentId: string; status: string } | null;
   };
   /** The document's set: its gate and tier. Null outside a set. */

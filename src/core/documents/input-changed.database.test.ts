@@ -128,5 +128,12 @@ describe.skipIf(!process.env.DATABASE_URL)("input changed (database)", { timeout
       clearInputChange(db, { documentId: dependent, viewer: { kind: "agent", agentId: "a", runId: "r" } }),
     ).rejects.toThrow("document_review_forbidden");
     expect(await flagged(dependent)).toHaveLength(1);
+    // The reader cannot read the input: the flag stands, but its versions are not shown to them.
+    expect((await getReviewView(db, dependent, person(reader.id))).flags.inputChanged).toEqual([
+      { inputId: input, recorded: null, current: null },
+    ]);
+    expect((await getReviewView(db, dependent, person())).flags.inputChanged).toEqual([
+      { inputId: input, recorded: 1, current: 2 },
+    ]);
   });
 });

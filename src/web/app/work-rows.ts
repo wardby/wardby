@@ -271,10 +271,15 @@ export function workStateDialog(
 
 // ---- rows ---------------------------------------------------------------------
 
-/** The document's badge in a row's list: core's state wording, then its loop label ("Closed · Finished — QA: Fail"). */
-export function docBadgeText(d: Pick<WorkRowView["documents"][number], "state" | "label" | "statusPage">): string {
+/**
+ * The document's badge in a row's list: core's state wording (an agent's close names the agent), then its loop label
+ * ("Closed · Finished — QA: Fail").
+ */
+export function docBadgeText(
+  d: Pick<WorkRowView["documents"][number], "state" | "label" | "statusPage" | "acceptedByAgent">,
+): string {
   if (d.statusPage) return "Status";
-  const text = stateBadge(d.state);
+  const text = stateBadge(d.state, { acceptedByAgent: d.acceptedByAgent ?? null });
   return d.label ? `${text} — ${d.label}` : text;
 }
 

@@ -8,6 +8,7 @@ import { chromium, type Browser, type Frame, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DOCUMENT_CARD_HTML } from "./document-card.js";
 import type { DocumentCard, WorkListCard } from "./card-data.js";
+import { stateBadge, type ReviewState } from "../../core/documents/review-state.js";
 
 const HOST = `<!doctype html><meta charset="utf-8"><iframe id="v" style="width:720px;height:900px"></iframe><script>
 const f = document.getElementById("v"); window.calls = []; window.replies = {};
@@ -23,11 +24,15 @@ addEventListener("message", (e) => {
 window.sendResult = (r) => f.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: r }, "*");
 </script>`;
 
+// The server's wording for a state (card-data.ts): stateBadge.
+const badge = (state: string) => stateBadge(state as ReviewState);
+
 const card = (over: Partial<DocumentCard> = {}): DocumentCard => ({
   documentId: "doc-1",
   title: "Rollout plan",
   kind: "document",
   state: "in_review",
+  stateText: badge(over.state ?? "in_review"),
   versionNumber: 3,
   currentVersion: 3,
   progress: { approved: 1, total: 2 },
@@ -62,6 +67,7 @@ const list = (over: Partial<WorkListCard> = {}): WorkListCard => ({
           title: "Rollout plan",
           kind: "document",
           state: "in_review",
+          stateText: badge("in_review"),
           superState: "waiting",
           outcome: null,
           option: null,
@@ -138,7 +144,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
     await sendCard(page, card());
     await expect.poll(() => text(frame, "#title")).toBe("Rollout plan");
     expect(await text(frame, "#kind")).toBe("Wardby document");
-    expect(await text(frame, "#meta")).toBe("Version 3 · In review · 1 of 2 approved");
+    expect(await text(frame, "#meta")).toBe("Version 3 · Waiting · 1 of 2 approved");
     expect(await frame.locator("#doc iframe").getAttribute("sandbox")).toBe("");
     await page.close();
   }, 60_000);
@@ -166,7 +172,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
       get_document: { _meta: { "wardby/card": card() } },
     });
     await frame.locator("#approve").click();
-    await expect.poll(() => text(frame, "#status")).toBe("Approved");
+    await expect.poll(() => text(frame, "#status")).toBe("You approved v3");
     await replyTools(page, {
       review_document: { isError: true, content: [{ type: "text", text: "document_locked: it is locked {x}" }] },
       get_document: { _meta: { "wardby/card": card() } },
@@ -326,9 +332,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
       set: {
         name: "Plan 4",
         members: [
-          { id: "doc-1", label: "A", title: "Rollout plan", state: "in_review", current: true },
-          { id: "doc-2", label: "B", title: "Other", state: "in_review", current: false },
-          { id: "doc-3", label: "C", title: "Third", state: "draft", current: false },
+          { id: "doc-1", label: "A", title: "Rollout plan", state: "in_review", stateText: "Waiting", current: true },
+          { id: "doc-2", label: "B", title: "Other", state: "in_review", stateText: "Waiting", current: false },
+          { id: "doc-3", label: "C", title: "Third", state: "draft", stateText: "Working", current: false },
         ],
       },
       choose: {
@@ -375,14 +381,21 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
         set: {
           name: "Plan 4",
           members: [
-            { id: "doc-1", label: "A", title: "Rollout plan", state: "in_review", current: true },
-            { id: "doc-2", label: "B", title: "Other", state: "changes_requested", current: false },
+            { id: "doc-1", label: "A", title: "Rollout plan", state: "in_review", stateText: badge("in_review"), current: true },
+            {
+              id: "doc-2",
+              label: "B",
+              title: "Other",
+              state: "changes_requested",
+              stateText: badge("changes_requested"),
+              current: false,
+            },
           ],
         },
       }),
     );
     await expect.poll(() => frame.locator("#setbar button").count()).toBe(2);
-    expect(await text(frame, '#setbar button[aria-current="false"]')).toBe("B · Changes requested");
+    expect(await text(frame, '#setbar button[aria-current="false"]')).toBe("B · Working · changes requested");
     await frame.locator('#setbar button[aria-current="false"]').click();
     await expect
       .poll(async () => (await calls(page, "tools/call")).map((c) => c.params))
@@ -441,12 +454,18 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
   it("shows approval progress only where the document page does", async () => {
     const { page, frame } = await open();
     const cases: [Partial<DocumentCard>, string][] = [
-      [{ state: "draft" }, "Version 3 · Draft"],
-      [{ state: "rejected" }, "Version 3 · Rejected"],
+      [{ state: "draft" }, "Version 3 · Working"],
+      [{ state: "rejected" }, "Version 3 · Closed · Declined"],
       [{ state: "archived" }, "Version 3 · Archived"],
-      [{ progress: { approved: 0, total: 0 } }, "Version 3 · In review"],
-      [{ state: "approved", progress: { approved: 2, total: 2 } }, "Version 3 · Approved · 2 of 2 approved"],
-      [{ state: "changes_requested" }, "Version 3 · Changes requested · 1 of 2 approved"],
+      [{ progress: { approved: 0, total: 0 } }, "Version 3 · Waiting"],
+      [{ state: "approved", progress: { approved: 2, total: 2 } }, "Version 3 · Closed · Accepted · 2 of 2 approved"],
+      [{ state: "changes_requested" }, "Version 3 · Working · changes requested · 1 of 2 approved"],
+      [{ state: "finished" }, "Version 3 · Closed · Finished"],
+      [{ state: "replaced" }, "Version 3 · Closed · Replaced"],
+      [
+        { state: "approved", stateText: stateBadge("approved", { acceptedByAgent: { agentName: "judge", level: 3, tier: 2 } }) },
+        "Version 3 · Closed · Accepted by agent judge (level 3, tier 2) · 1 of 2 approved",
+      ],
     ];
     for (const [over, want] of cases) {
       await sendCard(page, card(over));
