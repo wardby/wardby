@@ -1895,7 +1895,9 @@ be linked to a router like to any agent.
 entry point. The page's
 Review tab has a **Routing** section: the router (or "No router: review actions
 start nothing."), each action's outcome ("<router> started <agent>", or
-"<router> started nothing."), the agents started (the 10 newest per action)
+"<router> started nothing."; for a verdict made while other reviewers had
+still to give theirs, "<router> is waiting for <reviewers>." instead), the
+agents started (the 10 newest per action)
 with the first line of their task folded under **Task for <agent>**, with secret values
 removed, and a sentence when a start was refused (`route_failed`, `run_refused`, `run_failed`,
 `review_router_invalid`, `review_route_limit`). On the tab, task text is shown
@@ -1904,7 +1906,10 @@ started an action can still open its runs with `get_run`. A share-link guest,
 named or anonymous, sees no Routing section: router and agent names stay inside
 your instance. An action whose
 router run already started agents keeps showing them when a later start is
-refused (the router gets the refusal as its tool result).
+refused (the router gets the refusal as its tool result). When a reviewer's
+verdict is the last one on a routed document, the Review tab's card says
+"Every reviewer has given a verdict." (and who requested changes) followed by
+"<router> decides what comes next."
 
 ## Agent levels and gate tiers
 

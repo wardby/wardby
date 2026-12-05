@@ -184,6 +184,8 @@ export interface ReviewPayload {
       outcome: string | null;
       routerName: string;
       started: { agentName: string; task: string | null }[];
+      /** For a verdict: the reviewers who had not given theirs yet when it was made. */
+      waitingFor?: string[];
     }[];
   } | null;
   can: {

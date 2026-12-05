@@ -1455,4 +1455,51 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
   it("without a router: the new version comes back to the reviewer, as before", () => {
     expect(mount({ router: null, jobs: [] })).toContain("A new version comes back to you for review.");
   });
+
+  it("once every verdict is in on a routed document, the router decides what comes next", () => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    new ReviewPanel(
+      {
+        api: { review: vi.fn() } as unknown as Api,
+        banner,
+        panel,
+        showReviewTab: vi.fn(),
+        showChanges: vi.fn(),
+        loadLatest: vi.fn(() => Promise.resolve()),
+        onLock: vi.fn(),
+        onState: vi.fn(),
+      },
+      {
+        ...payload(2),
+        state: "changes_requested",
+        reviewers: [reviewer("r1", "Ada", "approved", true), reviewer("r2", "Lee Reviewer", "changes_requested")],
+        routing: { router: { id: "fr", name: "feature-router" }, jobs: [] },
+      },
+      2,
+    );
+    expect(panel.querySelector(".rv-card")!.textContent).toContain(
+      "Every reviewer has given a verdict. Lee Reviewer requested changes. feature-router decides what comes next.",
+    );
+  });
+
+  it("the Routing log says a router that started nothing was waiting for the reviewers still to give a verdict", () => {
+    const job = (eventId: string, waitingFor: string[]) => ({
+      at: new Date().toISOString(),
+      eventId,
+      outcome: "started",
+      routerName: "feature-router",
+      started: [],
+      waitingFor,
+    });
+    mount({
+      router: { id: "fr", name: "feature-router" },
+      jobs: [job("e2", []), job("e1", ["Sam Reviewer", "Priya Reviewer"])],
+    });
+    const all = [...document.querySelectorAll(".rv-events")].map((e) => e.textContent).join(" ");
+    expect(all).toContain("feature-router is waiting for Sam Reviewer and Priya Reviewer.");
+    expect(all).toContain("feature-router started nothing.");
+  });
 });

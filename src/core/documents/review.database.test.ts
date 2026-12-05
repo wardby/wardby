@@ -813,6 +813,42 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     }
   });
 
+  it("a verdict's job names the reviewers who had not given theirs yet when it was made", async () => {
+    const id = await doc();
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    const verdict = (p: Principal) =>
+      reviewDocument(db, cipher, { documentId: id, viewer: as(p), verdict: "approve", versionNumber: 1 });
+    await verdict(ann);
+    await verdict(ben);
+    const [first, second] = (await eventsOf(id)).filter((e) => e.kind === "approved");
+    const routerId = `rv-waiting-router-${s}`;
+    await db.agent.create({
+      data: {
+        id: routerId,
+        name: "Wait router",
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId: owner.id,
+        router: true,
+      },
+    });
+    try {
+      for (const e of [first, second])
+        await db.reviewJob.create({
+          data: { reviewEventId: e.id, documentId: id, routerAgentId: routerId, outcome: "started" },
+        });
+      const view = await getReviewView(db, id, as(owner));
+      const benName = view.reviewers.find((r) => r.ref === ben.id)!.name;
+      const byEvent = new Map(view.routing!.jobs.map((j) => [j.eventId, j.waitingFor]));
+      expect(byEvent.get(first.id)).toEqual([benName]);
+      expect(byEvent.get(second.id)).toEqual([]);
+    } finally {
+      await db.reviewJob.deleteMany({ where: { routerAgentId: routerId } });
+      await db.agent.deleteMany({ where: { id: routerId } });
+    }
+  });
+
   it("the view shows the routing: the router now, each job's outcome, and the agents it started with their task's first line", async () => {
     const id = await doc();
     const none = await getReviewView(db, id, as(owner));

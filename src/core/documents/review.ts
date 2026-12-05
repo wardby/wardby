@@ -211,6 +211,11 @@ export interface ReviewRoutingView {
     routerName: string;
     /** Each started agent; the task line only for the document's owner or someone who can execute the router. */
     started: { agentName: string; task: string | null }[];
+    /**
+     * For a verdict on this document: the reviewers who had not yet given theirs on that version when it was made
+     * (names, as the reviewers list shows them). A router that started nothing then was waiting for them.
+     */
+    waitingFor: string[];
   }[];
 }
 
@@ -1251,6 +1256,7 @@ async function routingView(
   viewer: Viewer,
   owner: boolean,
   cipher: Cipher | undefined,
+  reviewers: readonly { principalId: string | null; guestId: string | null; name: string }[] = [],
 ): Promise<ReviewRoutingView | null> {
   // A share-link guest (named or anonymous) is outside the instance: no router or agent names, as the lock banner.
   if (viewer.kind === "guest") return null;
@@ -1298,6 +1304,39 @@ async function routingView(
     take: MAX_ROUTING_JOBS,
     select: { createdAt: true, reviewEventId: true, outcome: true, routerRunId: true, routerAgentId: true },
   });
+  // Who each verdict on this document was still waiting for: the reviewers with no verdict event on its version at
+  // or before it (a router acts once every verdict is in; until then it starts nothing).
+  const VERDICT_KINDS = ["approved", "changes_requested"];
+  const jobEvents = await db.documentReviewEvent.findMany({
+    where: { id: { in: jobs.map((j) => j.reviewEventId) }, documentId, kind: { in: VERDICT_KINDS } },
+    select: { id: true, versionNumber: true, createdAt: true },
+  });
+  const verdicts = jobEvents.length
+    ? await db.documentReviewEvent.findMany({
+        where: {
+          documentId,
+          kind: { in: VERDICT_KINDS },
+          versionNumber: { in: jobEvents.map((e) => e.versionNumber) },
+        },
+        select: { actorPrincipalId: true, actorGuestId: true, versionNumber: true, createdAt: true },
+      })
+    : [];
+  const waitingAt = new Map(
+    jobEvents.map((e) => [
+      e.id,
+      reviewers
+        .filter(
+          (r) =>
+            !verdicts.some(
+              (v) =>
+                v.versionNumber === e.versionNumber &&
+                v.createdAt <= e.createdAt &&
+                (r.principalId !== null ? v.actorPrincipalId === r.principalId : v.actorGuestId === r.guestId),
+            ),
+        )
+        .map((r) => r.name),
+    ]),
+  );
   const runIds = [...new Set(jobs.flatMap((j) => (j.routerRunId ? [j.routerRunId] : [])))];
   // Each job's newest started agents, capped per job, so a busy older job never hides a newer one's. One query for
   // every job: a router run starts at most maxDelegationsPerRun (at most 20) agents, over at most MAX_ROUTING_JOBS.
@@ -1387,6 +1426,7 @@ async function routingView(
             task: await taskLine(j.routerAgentId, c),
           })),
         ),
+        waitingFor: waitingAt.get(j.reviewEventId) ?? [],
       })),
     ),
   };
@@ -1682,7 +1722,18 @@ export async function getReviewView(
     superState: superState(state),
     outcome: outcome(state),
     flags: { inputChanged: inputsChanged, runFailed: failedRun },
-    routing: await routingView(db, documentId, viewer, owner, cipher),
+    routing: await routingView(
+      db,
+      documentId,
+      viewer,
+      owner,
+      cipher,
+      reviewers.map((r) => ({
+        principalId: r.principalId,
+        guestId: r.guestId,
+        name: nameOf(r.principalId, r.guestId),
+      })),
+    ),
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
       review: canReview,

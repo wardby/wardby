@@ -18,7 +18,7 @@ import { icon, type IconName } from "./icons.js";
 import { reviewersApprovedText, stateBadgeDetail } from "../../core/documents/review-state.js";
 import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL } from "../../core/work/work-state-wording.js";
 import type { InputChangesView } from "../../core/work/input-changes-view.js";
-import { waitingOnText, YOU } from "../../core/work/state.js";
+import { namesText, waitingOnText, YOU } from "../../core/work/state.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
 
 /** The state chip: core's badge wording, with an agent's level and tier read after it and shown on hover. */
@@ -81,6 +81,15 @@ const ROUTING_REFUSAL: Record<string, string> = {
 /** A routed action's outcome, in the Routing log and the finished card alike. */
 export const routingStartedText = (router: string, agent: string): string => `${router} started ${agent}`;
 export const routingNothingText = (router: string): string => `${router} started nothing.`;
+/** A job that started nothing while reviewers were still to give a verdict on that version. */
+export const routingWaitingText = (router: string, names: readonly string[]): string =>
+  `${router} is waiting for ${namesText(names)}.`;
+/**
+ * After the verdict that completes the reviewers, on a routed document: "Every reviewer has given a verdict. Lee
+ * requested changes. feature-router decides what comes next." (`changes`: who requested changes, "You" first).
+ */
+export const allVerdictsInText = (changes: readonly string[], router: string): string =>
+  `Every reviewer has given a verdict.${changes.length ? ` ${namesText(changes)} requested changes.` : ""} ${router} decides what comes next.`;
 /** What Mark finished does on a document with a router (Review tab card and the finish step). */
 export const finishHandoffText = (router: string): string =>
   `Marking it finished hands it to ${router}, which decides what starts next.`;
@@ -448,7 +457,8 @@ export class ReviewPanel {
                     : j.outcome in ROUTING_WAIT
                       ? ` ${ROUTING_WAIT[j.outcome]}`
                       : j.outcome === "started"
-                        ? ` ${routingNothingText(j.routerName)}`
+                        ? // Started nothing while reviewers were still to give a verdict: it was waiting for them.
+                          ` ${j.waitingFor?.length ? routingWaitingText(j.routerName, j.waitingFor) : routingNothingText(j.routerName)}`
                         : ` ${ROUTING_REFUSAL[j.outcome] ?? "Not routed."}`,
                 ]),
           ),
@@ -749,9 +759,11 @@ export class ReviewPanel {
                     approvedBy: [],
                     router,
                   })
-                : mine === "changes_requested"
-                  ? REVIEWED_CHANGES
-                  : reviewedApproved(pending, changes);
+                : pending.length === 0 && router
+                  ? allVerdictsInText(mine === "changes_requested" ? ["You", ...changes] : changes, router)
+                  : mine === "changes_requested"
+                    ? REVIEWED_CHANGES
+                    : reviewedApproved(pending, changes);
             return card("wait", "Your review", text(lead), this.verdictBox(false));
           }
           const prompt = !choosable
