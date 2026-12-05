@@ -8,6 +8,7 @@
  * response that arrives after a newer load started (another tab, another query, a later refresh) is dropped.
  */
 import { append, clear, h } from "./dom.js";
+import { kindIcon, kindTitle } from "./kind-icon.js";
 import {
   workErrorMessage,
   type ProjectRowView,
@@ -620,9 +621,10 @@ export class WorkIndex {
                 "a",
                 {
                   class: "recent-item",
-                  attrs: { href: `/d/${encodeURIComponent(r.documentId)}` },
+                  attrs: { href: `/d/${encodeURIComponent(r.documentId)}`, title: kindTitle(r.kind, r.title) },
                   data: { focusKey: `recent:${r.documentId}` },
                 },
+                kindIcon(r.kind),
                 h("span", { class: "recent-title" }, r.title),
                 r.issueKey ? h("span", { class: "badge" }, r.issueKey) : null,
               ),

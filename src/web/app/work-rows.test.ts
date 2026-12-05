@@ -2,6 +2,7 @@
 import { workStateControlText } from "../../core/work/work-state-wording.js";
 import { describe, expect, it, vi } from "vitest";
 import { agentAcceptedText, CHANGES_REQUESTED_TEXT } from "../../core/documents/review-state.js";
+import { icon } from "./icons.js";
 import { ApiError, workErrorMessage, type WorkApi, type WorkRowView } from "./work-api.js";
 import {
   archiveConfirmText,
@@ -723,5 +724,29 @@ describe("review states on a row", () => {
     expect(workErrorMessage(new ApiError("run_failed", 502))).not.toBe(
       workErrorMessage(new ApiError("run_refused", 409)),
     );
+  });
+});
+
+describe("kind icons (#721)", () => {
+  const svgOf = (name: "page" | "design") => icon(name).outerHTML;
+  const kindSvg = (el: Element | null) => el?.querySelector(".plan-kind")?.innerHTML;
+
+  it("gives a lone design row the design icon and a lone document row the page icon", () => {
+    const design = mount(row({ kind: "document", title: "Mock", documents: [docView("d", { kind: "design" })] }));
+    const doc = mount(row({ kind: "document", title: "Note", documents: [docView("n")] }));
+    expect(kindSvg(design.host.querySelector(".w-toggle"))).toBe(svgOf("design"));
+    expect(kindSvg(doc.host.querySelector(".w-toggle"))).toBe(svgOf("page"));
+    expect(design.host.querySelector(".plan-kind")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("marks each document in a set's list by kind, and leaves the set's own name bare", () => {
+    const m = mount(
+      row({ documents: [docView("a", { kind: "design" }), docView("b")], canArchive: false, archiveIds: [] }),
+    );
+    expect(m.host.querySelector(".w-toggle .plan-kind")).toBeNull();
+    const items = [...m.host.querySelectorAll(".w-docs li")];
+    expect(kindSvg(items[0])).toBe(svgOf("design"));
+    expect(kindSvg(items[1])).toBe(svgOf("page"));
+    expect(items[0].querySelector("a")?.getAttribute("title")).toBe("Doc a (design)");
   });
 });

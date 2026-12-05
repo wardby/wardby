@@ -887,3 +887,14 @@ button.w-labeled-btn {
 button.w-labeled-btn .icon {
   flex: none;
 }
+
+/* The page or design icon left of a document title (kind-icon.ts). */
+.w-docs .plan-kind,
+.w-toggle .plan-kind,
+.recent-item .plan-kind,
+.status-doc .plan-kind,
+.pin-row .plan-kind {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-right: 0.35rem;
+}

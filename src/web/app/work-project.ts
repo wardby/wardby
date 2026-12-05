@@ -12,6 +12,7 @@ import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
 import { timeEl } from "./time.js";
 import { icon } from "./icons.js";
+import { kindIcon, kindTitle } from "./kind-icon.js";
 import {
   ApiError,
   workErrorMessage,
@@ -314,7 +315,11 @@ export class WorkProject {
         h(
           "article",
           { class: "status-doc", data: { documentId: s.documentId } },
-          h("h3", {}, h("a", { attrs: { href: s.pagePath } }, s.title)),
+          h(
+            "h3",
+            {},
+            h("a", { attrs: { href: s.pagePath, title: kindTitle(s.kind, s.title) } }, kindIcon(s.kind), s.title),
+          ),
           h("p", { class: "status-excerpt" }, `${markdownToPlainText(s.excerpt)}${s.truncated ? "…" : ""}`),
           h(
             "p",
@@ -345,7 +350,7 @@ export class WorkProject {
             "li",
             { class: "pin-row", data: { documentId: x.documentId } },
             icon("pin"),
-            h("a", { attrs: { href: x.pagePath } }, x.title),
+            h("a", { attrs: { href: x.pagePath, title: kindTitle(x.kind, x.title) } }, kindIcon(x.kind), x.title),
             h(
               "span",
               { class: "w-doc-state" },

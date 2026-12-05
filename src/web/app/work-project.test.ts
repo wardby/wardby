@@ -42,6 +42,7 @@ describe("the project page's Status and Pinned sections", () => {
         status: [
           {
             documentId: "st1",
+            kind: "document",
             title: "Loop status",
             excerpt: `# Round 3\n\nAll **green** ${evil}`,
             truncated: true,
@@ -54,6 +55,7 @@ describe("the project page's Status and Pinned sections", () => {
         pinned: [
           {
             documentId: "p1",
+            kind: "document",
             title: "Chosen proposal",
             state: "finished",
             label: "QA: Pass",
@@ -89,7 +91,16 @@ describe("the project page's Status and Pinned sections", () => {
     const el = await draw(
       project({
         pinned: [
-          { documentId: "p1", title: "T", state: "draft", label: null, pinnedBy: "Sam", note: null, pagePath: "/d/p1" },
+          {
+            documentId: "p1",
+            kind: "document",
+            title: "T",
+            state: "draft",
+            label: null,
+            pinnedBy: "Sam",
+            note: null,
+            pagePath: "/d/p1",
+          },
         ],
       }),
       { pin },

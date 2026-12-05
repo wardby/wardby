@@ -175,6 +175,7 @@ export interface BlockView {
 export interface PinnedView {
   documentId: string;
   title: string;
+  kind: "document" | "design";
   state: DocState;
   /** While an agent's close decides it: who closed it, at which level and tier (shown as core's wording). */
   acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
@@ -188,6 +189,7 @@ export interface PinnedView {
 export interface StatusView {
   documentId: string;
   title: string;
+  kind: "document" | "design";
   excerpt: string;
   truncated: boolean;
   by: string;

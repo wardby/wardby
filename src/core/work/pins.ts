@@ -40,6 +40,7 @@ const MAX_STATUS_DOCS = 50;
 export interface PinnedDoc {
   documentId: string;
   title: string;
+  kind: "document" | "design";
   state: ReviewState;
   /** While an agent's close decides it (#721 §11): who closed it, at which level and tier; else null. */
   acceptedByAgent: ReviewView["acceptedByAgent"];
@@ -53,6 +54,7 @@ export interface PinnedDoc {
 export interface StatusDoc {
   documentId: string;
   title: string;
+  kind: "document" | "design";
   /** The first STATUS_EXCERPT_CHARS characters of the current version (document content: readers only). */
   excerpt: string;
   truncated: boolean;
@@ -251,7 +253,13 @@ export async function pinsFor(
       pinnedByPrincipalId: true,
       pinnedByRunId: true,
       document: {
-        select: { title: true, reviewState: true, label: true, currentVersion: { select: { number: true } } },
+        select: {
+          title: true,
+          kind: true,
+          reviewState: true,
+          label: true,
+          currentVersion: { select: { number: true } },
+        },
       },
     },
   });
@@ -279,6 +287,7 @@ export async function pinsFor(
   return shown.map((p) => ({
     documentId: p.documentId,
     title: p.document.title,
+    kind: p.document.kind === "design" ? "design" : "document",
     state: isReviewState(p.document.reviewState) ? p.document.reviewState : "draft",
     acceptedByAgent: acceptedBy.get(p.documentId) ?? null,
     label: p.document.label,
@@ -318,6 +327,7 @@ export async function statusDocsFor(
   const select = {
     id: true,
     title: true,
+    kind: true,
     updatedAt: true,
     agentId: true,
     routerAgentId: true,
@@ -362,6 +372,7 @@ export async function statusDocsFor(
     return {
       documentId: d.id,
       title: d.title,
+      kind: d.kind === "design" ? "design" : "document",
       excerpt: chars.slice(0, STATUS_EXCERPT_CHARS).join(""),
       truncated: chars.length > STATUS_EXCERPT_CHARS,
       by: by ?? "a person",

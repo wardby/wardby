@@ -10,6 +10,7 @@ import { timeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
 import { icon } from "./icons.js";
 import { inputChangedMark } from "./input-changed-popover.js";
+import { kindIcon, kindTitle } from "./kind-icon.js";
 import { workStateControlText, type WorkStateScope } from "../../core/work/work-state-wording.js";
 import { stateBadge, SUPER_STATE_LABELS, WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import { raceNote, runFailedText, verdictLabels } from "./review-model.js";
@@ -682,7 +683,15 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       h(
         "li",
         {},
-        h("a", { attrs: { href: d.pagePath }, data: { focusKey: `row:${row.id}:doc-${d.id}` } }, d.title),
+        h(
+          "a",
+          {
+            attrs: { href: d.pagePath, title: kindTitle(d.kind, d.title) },
+            data: { focusKey: `row:${row.id}:doc-${d.id}` },
+          },
+          kindIcon(d.kind),
+          d.title,
+        ),
         h("span", { class: `w-doc-state st-${d.state}${d.statusPage ? " status-page" : ""}` }, docBadgeText(d)),
         h("span", { class: "badge" }, `v${d.version}`),
         d.inputChanged ? inputChangedFlag(d) : null,
@@ -713,6 +722,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         docs.hidden = !now;
       },
     },
+    row.kind === "document" ? kindIcon(row.documents[0]?.kind) : null,
     h("span", { class: "w-title" }, row.title),
   );
   const meta = metaLine([row.agentName, row.waitingOn || null, doneText(row.state)], row.updatedAt, ctx.nav.now());
