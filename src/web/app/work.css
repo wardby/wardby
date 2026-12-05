@@ -870,6 +870,15 @@ button.w-icon-btn:hover:not(:disabled) {
 button.w-pin[aria-pressed="true"] {
   color: var(--accent);
 }
+/* The pin toggle sits at the right end of its line, on document rows and Pinned entries alike. */
+.w-docs li > button.w-pin,
+.pin-row > button.w-pin {
+  margin-left: auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
 button.w-icon-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;

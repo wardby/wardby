@@ -374,10 +374,12 @@ stage`), each scrolling to its set and opening it, at most 5 and then "and N
 more"; it is hidden when empty. On a first visit the sets with the viewer's
 work and the current stage start open, and Done sets start closed. Then
 **Status** (each readable status page's excerpt as text, without a first line
-that repeats its title, its writer, version, age and Open), then **Pinned** with
-**Unpin**, then the strip and the Work list, where a status page is badged
-**Status** and every document has a pin toggle button (**Pin**, or a filled
-**Unpin** when pinned); Park… and Stop… show their icon and label, with a
+that repeats its title, its writer, version, age and Open), then **Pinned**
+(each entry with the rows' pin toggle, filled and pressed, at its right end:
+**Unpin**; focus then moves to the next entry's toggle, or to the Pinned heading
+when none are left), then the strip and the Work list, where a status page is
+badged **Status** and every document has a pin toggle button at its right end
+(**Pin**, or a filled **Unpin** when pinned); Park… and Stop… show their icon and label, with a
 tooltip that says what each does. All of these call the
 same core functions as the MCP tools, through `/web/api/work/work-state`,
 `/resume`, `/spot-check` and `/pin` (same-origin, CSRF-checked, members only)

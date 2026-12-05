@@ -25,6 +25,7 @@ import {
 } from "./work-api.js";
 import {
   docBadge,
+  iconButton,
   keepFocus,
   navClick,
   renderRows,
@@ -57,6 +58,10 @@ export class WorkProject {
   private project: ProjectDetailView | null | undefined = undefined;
   private error: string | null = null;
   private showError: string | null = null;
+  /** An unpin in flight: the entry it removes, and the focus key to move to once it is gone. */
+  private afterUnpin: { gone: string; next: string } | null = null;
+  /** The viewer unpinned the last pin here: Pinned keeps its heading (focus went there). */
+  private emptiedPins = false;
   private showing = false;
   private gen = 0;
   private readonly expanded = new Set<string>();
@@ -100,6 +105,8 @@ export class WorkProject {
     for (const id of page?.expanded ?? []) this.expanded.add(id);
     this.pruneExpanded = page !== null;
     if (!same) {
+      this.emptiedPins = false;
+      this.afterUnpin = null;
       this.project = undefined;
       this.draw();
       await this.load();
@@ -147,7 +154,14 @@ export class WorkProject {
   }
 
   private draw(): void {
+    const unpin = this.afterUnpin;
+    const gone = !!unpin && !!this.project && !this.project.pinned.some((x) => x.documentId === unpin.gone);
+    if (gone && unpin.next === "pinned-heading") this.emptiedPins = true;
     keepFocus(this.el, () => this.drawNow());
+    if (gone && unpin) {
+      this.afterUnpin = null;
+      this.el.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(unpin.next)}"]`)?.focus();
+    }
   }
 
   private drawNow(): void {
@@ -351,43 +365,66 @@ export class WorkProject {
     );
   }
 
-  /** Pinned: the loop's and people's pins in pin order, each with Unpin. Nothing is shown without pins. */
+  /**
+   * Pinned: the loop's and people's pins in pin order, each with the same pin toggle the document rows use (filled and
+   * pressed: Unpin), at the entry's right end. Nothing is shown without pins, unless the viewer just unpinned the last
+   * one here: then the heading stays, to keep their place.
+   */
   private pinnedSection(p: ProjectDetailView): HTMLElement | null {
-    if (p.pinned.length === 0 || !p.park) return null;
+    if (!p.park || (p.pinned.length === 0 && !this.emptiedPins)) return null;
     const workItemId = p.park.workItemId;
     return h(
       "section",
       { class: "p-pinned", aria: { labelledby: "p-pinned-h" } },
-      h("h2", { attrs: { id: "p-pinned-h" } }, "Pinned"),
-      h(
-        "ul",
-        { class: "pins" },
-        ...p.pinned.map((x: PinnedView) =>
-          h(
-            "li",
-            { class: "pin-row", data: { documentId: x.documentId } },
-            icon("pin"),
-            h("a", { attrs: { href: x.pagePath, title: kindTitle(x.kind, x.title) } }, kindIcon(x.kind), x.title),
-            docBadge(
-              { state: x.state, label: x.label, statusPage: false, acceptedByAgent: x.acceptedByAgent ?? null },
-              "w-doc-state",
-            ),
-            h("span", { class: "muted" }, `pinned by ${x.pinnedBy}`),
-            x.note ? h("span", { class: "pin-note" }, x.note) : null,
-            h(
-              "button",
-              {
-                type: "button",
-                class: "link",
-                data: { focusKey: `unpin:${x.documentId}` },
-                onClick: () => void this.workAction(() => this.api.pin(x.documentId, workItemId, false)),
-              },
-              "Unpin",
+      h("h2", { attrs: { id: "p-pinned-h", tabindex: "-1" }, data: { focusKey: "pinned-heading" } }, "Pinned"),
+      p.pinned.length === 0
+        ? h("p", { class: "muted empty" }, "Nothing is pinned.")
+        : h(
+            "ul",
+            { class: "pins" },
+            ...p.pinned.map((x: PinnedView, i) =>
+              h(
+                "li",
+                { class: "pin-row", data: { documentId: x.documentId } },
+                h("a", { attrs: { href: x.pagePath, title: kindTitle(x.kind, x.title) } }, kindIcon(x.kind), x.title),
+                docBadge(
+                  { state: x.state, label: x.label, statusPage: false, acceptedByAgent: x.acceptedByAgent ?? null },
+                  "w-doc-state",
+                ),
+                h("span", { class: "muted" }, `pinned by ${x.pinnedBy}`),
+                x.note ? h("span", { class: "pin-note" }, x.note) : null,
+                this.unpinToggle(x.documentId, workItemId, p.pinned[i + 1]?.documentId ?? null),
+              ),
             ),
           ),
-        ),
-      ),
     );
+  }
+
+  /**
+   * The pinned entry's toggle: work-rows.ts iconButton, filled and pressed (Unpin). Unpinning removes the entry, so
+   * focus moves to the next entry's toggle, or to the Pinned heading when it was the last.
+   */
+  private unpinToggle(documentId: string, workItemId: string, nextId: string | null): HTMLButtonElement {
+    const glyph = icon("pin");
+    glyph.setAttribute("fill", "currentColor");
+    const btn = iconButton({
+      icon: glyph,
+      label: "Unpin",
+      pressed: true,
+      className: "w-pin",
+      focusKey: `unpin:${documentId}`,
+      onClick: () => {
+        btn.disabled = true;
+        this.afterUnpin = { gone: documentId, next: nextId ? `unpin:${nextId}` : "pinned-heading" };
+        void this.workAction(() => this.api.pin(documentId, workItemId, false)).then(() => {
+          if (this.showError) {
+            this.afterUnpin = null;
+            btn.disabled = false;
+          }
+        });
+      },
+    });
+    return btn;
   }
 
   /** The block's status line, with Show on issue when a person turned it off and this viewer may turn it on. */

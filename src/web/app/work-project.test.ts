@@ -86,27 +86,56 @@ describe("the project page's Status and Pinned sections", () => {
     expect([...el.querySelectorAll("h2")].map((x) => x.textContent)).toEqual(["Work"]);
   });
 
-  it("Unpin posts the pin off for the issue", async () => {
+  it("Unpin is the rows' pin toggle at the entry's right end; it posts the pin off and focus moves on", async () => {
+    const pinned = (id: string) => ({
+      documentId: id,
+      kind: "document" as const,
+      title: `T ${id}`,
+      state: "draft" as const,
+      label: null,
+      pinnedBy: "Sam",
+      note: null,
+      pagePath: `/d/${id}`,
+    });
+    let current = project({ pinned: [pinned("p1"), pinned("p2")] });
     const pin = vi.fn().mockResolvedValue({});
-    const el = await draw(
-      project({
-        pinned: [
-          {
-            documentId: "p1",
-            kind: "document",
-            title: "T",
-            state: "draft",
-            label: null,
-            pinnedBy: "Sam",
-            note: null,
-            pagePath: "/d/p1",
-          },
-        ],
-      }),
-      { pin },
+    document.body.replaceChildren();
+    const view = new WorkProject(
+      { project: () => Promise.resolve(current), pin } as unknown as WorkApi,
+      nav,
+      () => undefined,
     );
-    el.querySelector<HTMLButtonElement>('[data-focus-key="unpin:p1"]')!.click();
+    document.body.append(view.el);
+    await view.show({ issue: "jira:PROJ-1" });
+    const el = view.el;
+    const row = el.querySelector(".pin-row")!;
+    // No static pin glyph before the title: the kind icon leads; the toggle is the entry's last control.
+    expect(row.firstElementChild?.tagName).toBe("A");
+    const toggle = el.querySelector<HTMLButtonElement>('[data-focus-key="unpin:p1"]')!;
+    expect(row.lastElementChild).toBe(toggle);
+    expect(toggle.classList.contains("w-icon-btn")).toBe(true);
+    expect(toggle.classList.contains("w-pin")).toBe(true);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(toggle.getAttribute("aria-label")).toBe("Unpin");
+    expect(toggle.getAttribute("title")).toBe("Unpin");
+    expect(toggle.querySelector("svg")?.getAttribute("fill")).toBe("currentColor");
+    expect(el.querySelector(".pin-row button.link")).toBeNull();
+
+    toggle.focus();
+    toggle.click();
+    await new Promise((r) => setTimeout(r, 0));
     expect(pin).toHaveBeenCalledWith("p1", "w1", false);
+    // The refetch drops it: focus moves to the next entry's toggle.
+    current = project({ pinned: [pinned("p2")] });
+    await view.refresh();
+    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("unpin:p2");
+    // The last one: focus goes to the Pinned heading, which stays.
+    el.querySelector<HTMLButtonElement>('[data-focus-key="unpin:p2"]')!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    current = project({ pinned: [] });
+    await view.refresh();
+    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("pinned-heading");
+    expect(document.activeElement?.textContent).toBe("Pinned");
   });
 
   it("shows the issue's Parked mark with its reason, and Reopen", async () => {

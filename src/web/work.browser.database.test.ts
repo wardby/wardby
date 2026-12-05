@@ -1278,11 +1278,23 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect.poll(() => p.locator(".project-view h2").allTextContents()).toEqual(["Status", "Work"]);
     await expect.poll(() => toggle.getAttribute("aria-label")).toBe("Pin");
     expect(await toggle.getAttribute("aria-pressed")).toBe("false");
-    // The Pinned section's own Unpin still works.
+    // The Pinned entry's own toggle is the rows' pin toggle, pressed, at the entry's right end; it unpins.
     await toggle.click();
     await expect.poll(() => p.locator(".project-view h2").allTextContents()).toEqual(["Status", "Pinned", "Work"]);
-    await p.locator(`[data-focus-key="unpin:${work}"]`).click();
-    await expect.poll(() => p.locator(".project-view h2").allTextContents()).toEqual(["Status", "Work"]);
+    const unpin = p.locator(`[data-focus-key="unpin:${work}"]`);
+    expect(await unpin.getAttribute("aria-pressed")).toBe("true");
+    expect(await unpin.getAttribute("aria-label")).toBe("Unpin");
+    expect(await unpin.getAttribute("class")).toBe(await toggle.getAttribute("class"));
+    const entry = (await p.locator(".pin-row").boundingBox())!;
+    const box = (await unpin.boundingBox())!;
+    expect(Math.abs(entry.x + entry.width - (box.x + box.width))).toBeLessThan(2);
+    expect(box.width).toBeGreaterThanOrEqual(24);
+    expect(box.height).toBeGreaterThanOrEqual(24);
+    await unpin.focus();
+    await p.keyboard.press("Enter");
+    // The list is empty: the heading stays and takes focus, so a keyboard user keeps their place.
+    await expect.poll(() => focusKey(p)).toBe("pinned-heading");
+    expect(await p.locator(".pin-row").count()).toBe(0);
     await p.context().close();
   }, 90_000);
 
