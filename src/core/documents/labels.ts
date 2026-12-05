@@ -22,7 +22,7 @@ import { notifyDocumentChange } from "./events.js";
 import { redactForDocumentAgent } from "./redact.js";
 import { outcome, superState, type Outcome, type ReviewState, type SuperState } from "./review-state.js";
 import { isRouterRunFor, runIsOrStartedBy } from "./set-flags.js";
-import type { Cipher } from "./review.js";
+import { inReviewTx, type Cipher } from "./review.js";
 
 export interface LoopLabel {
   name: string;
@@ -201,15 +201,21 @@ export async function setDocumentLabel(
   const wanted = input.label.trim().toLowerCase();
   const declared = labels.find((l) => l.name.toLowerCase() === wanted);
   if (!declared) throw new Error("label_unknown");
-  const state = await db.document.findUniqueOrThrow({
-    where: { id: input.documentId },
-    select: { reviewState: true },
-  });
-  if (!labelFits(declared, state.reviewState as ReviewState)) throw new Error("label_mismatch");
-  const stored = await redactForDocumentAgent(db, cipher, doc.agentId, declared.name);
-  if (stored !== doc.label) {
-    await db.document.update({ where: { id: input.documentId }, data: { label: stored } });
-    await notifyDocumentChange(db, input.documentId, "review");
+  // Redacted against the document agent's secret values and, for an agent caller, its own (a router run's).
+  let name = await redactForDocumentAgent(db, cipher, doc.agentId, declared.name);
+  if (viewer.kind === "agent" && viewer.agentId !== doc.agentId) {
+    name = await redactForDocumentAgent(db, cipher, viewer.agentId, name);
   }
-  return { label: stored };
+  // The state, the fit check and the write are one transaction: a state change cannot slip between them.
+  const stored = await inReviewTx(db, async (tx) => {
+    const row = await tx.document.findUniqueOrThrow({
+      where: { id: input.documentId },
+      select: { reviewState: true, label: true },
+    });
+    if (!labelFits(declared, row.reviewState as ReviewState)) throw new Error("label_mismatch");
+    if (row.label !== name) await tx.document.update({ where: { id: input.documentId }, data: { label: name } });
+    return row.label !== name;
+  });
+  if (stored) await notifyDocumentChange(db, input.documentId, "review");
+  return { label: name };
 }

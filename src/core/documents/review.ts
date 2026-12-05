@@ -300,6 +300,12 @@ export async function actionTime(tx: Tx, lastEventAt: Date | null): Promise<Date
   return lastEventAt && now.getTime() <= lastEventAt.getTime() ? new Date(lastEventAt.getTime() + 1) : now;
 }
 
+/** Whether the document holds a label that no longer fits `to` (labels.ts): the caller clears it in its state write. */
+async function labelUnfit(tx: Tx, documentId: string, to: ReviewState): Promise<boolean> {
+  const held = await tx.document.findUnique({ where: { id: documentId }, select: { label: true } });
+  return held?.label != null && !(await labelStillFits(tx, documentId, held.label, to));
+}
+
 /** Writes the new state (when it changed) and one event stamped `at`. */
 export async function record(
   tx: Tx,
@@ -319,15 +325,7 @@ export async function record(
   },
 ): Promise<string> {
   if (input.from !== input.to || input.extra) {
-    // A label that no longer fits the new state is cleared with it (labels.ts); one that still fits stays.
-    const held =
-      input.from !== input.to
-        ? await tx.document.findUnique({
-            where: { id: input.documentId },
-            select: { label: true },
-          })
-        : null;
-    const clearLabel = held?.label != null && !(await labelStillFits(tx, input.documentId, held.label, input.to));
+    const clearLabel = input.from !== input.to && (await labelUnfit(tx, input.documentId, input.to));
     await tx.document.update({
       where: { id: input.documentId },
       data: { reviewState: input.to, ...input.extra, ...(clearLabel ? { label: null } : {}) },
@@ -1016,7 +1014,13 @@ export async function recomputeAfterPublish(
   if (doc.reviewState !== "in_review" && doc.reviewState !== "changes_requested") return null;
   const to = computeReviewState(rule);
   if (doc.reviewState === "in_review") {
-    if (to !== doc.reviewState) await tx.document.update({ where: { id: documentId }, data: { reviewState: to } });
+    if (to !== doc.reviewState) {
+      const clearLabel = await labelUnfit(tx, documentId, to);
+      await tx.document.update({
+        where: { id: documentId },
+        data: { reviewState: to, ...(clearLabel ? { label: null } : {}) },
+      });
+    }
     if (!author.runId) return null;
     return record(tx, {
       documentId,

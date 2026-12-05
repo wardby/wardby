@@ -107,8 +107,8 @@ describe("routerTask", () => {
       note: null,
       builderStarted: false,
     });
-    expect(text).toContain("doc-1 (Spec, finished — QA: Fail)");
+    expect(text).toContain("doc-1 (Spec, closed · finished — QA: Fail)");
     expect(text).toContain("doc-2 (Other, draft)");
-    expect(text).toContain("doc-3 (approved — Ship By: x)");
+    expect(text).toContain("doc-3 (closed · accepted — Ship By: x)");
   });
 });

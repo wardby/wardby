@@ -13,7 +13,7 @@ import type { Viewer } from "./access.js";
 import { finishDocument } from "./finish.js";
 import { setDocumentLabel } from "./labels.js";
 import { getReviewView, record } from "./review.js";
-import { createDocument } from "./service.js";
+import { createDocument, publishVersion } from "./service.js";
 
 const SECRET = "s3cr3t-value";
 
@@ -211,6 +211,56 @@ describe.skipIf(!process.env.DATABASE_URL)("loop labels (database)", { timeout: 
     // draft -> changes_requested: both Working.
     await moveTo(id, "draft", "changes_requested");
     expect(await stored(id)).toBe("Working");
+  });
+
+  it("label_cleared_when_a_person_publishes_and_the_state_moves", async () => {
+    // A person publishing onto a document in review, which moves the state by the direct write (no run).
+    const id = await doc();
+    const rev = `lb-rev-${s}`;
+    await db.principal.create({ data: { id: rev, subject: rev } });
+    try {
+      await db.document.update({ where: { id }, data: { reviewState: "in_review" } });
+      await db.documentReviewer.create({
+        data: {
+          documentId: id,
+          principalId: rev,
+          verdict: "changes_requested",
+          versionNumber: 2,
+          verdictAt: new Date(Date.now() + 60_000),
+        },
+      });
+      await setDocumentLabel(db, cipher, { documentId: id, label: "Out for review", viewer: asOwner });
+      expect(await stored(id)).toBe("Out for review");
+      // The reviewer's verdict is on the version about to be published: publishing recomputes in_review ->
+      // changes_requested, a direct state write (no agent run), which leaves Waiting.
+      await publishVersion(db, cipher, { documentId: id, markdown: "# N2", via: "editor", createdById: owner });
+      const row = await db.document.findUniqueOrThrow({ where: { id } });
+      expect(row.reviewState).toBe("changes_requested");
+      expect(row.label).toBeNull();
+    } finally {
+      await db.documentReviewer.deleteMany({ where: { documentId: id } });
+      await db.principal.deleteMany({ where: { id: rev } });
+    }
+  });
+
+  it("label_set_by_a_router_run_is_redacted_against_the_router_secret_too", async () => {
+    const ROUTER_SECRET = "r0uter-s3cret-value";
+    await db.agent.update({
+      where: { id: router },
+      data: { loopLabels: [...labels, { name: `Routed ${ROUTER_SECRET}`, superState: "working" }] },
+    });
+    await createSecret(`LB_RKEY_${s}`, ROUTER_SECRET, owner, cipher, db);
+    await attachSecret(router, `LB_RKEY_${s}`, owner, db);
+    try {
+      const id = await doc();
+      const viewer = await asRouter(id);
+      const out = await setDocumentLabel(db, cipher, { documentId: id, label: `routed ${ROUTER_SECRET}`, viewer });
+      expect(out.label).not.toContain(ROUTER_SECRET);
+      expect(await stored(id)).toBe(out.label);
+    } finally {
+      await db.agentSecret.deleteMany({ where: { agentId: router } });
+      await db.agent.update({ where: { id: router }, data: { loopLabels: labels } });
+    }
   });
 
   it("a_label_the_router_no_longer_declares_is_cleared_at_the_next_state_change", async () => {

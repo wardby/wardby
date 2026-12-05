@@ -2,6 +2,8 @@
  * The router's task (#646, spec §3.6): fixed text Wardby writes from its own fields. Titles, option labels and
  * the note are stored (redacted) values; no version content is included — the router reads that through doc_get.
  */
+import { isReviewState, outcome, superState } from "../documents/review-state.js";
+
 export interface RouterTaskInput {
   /** A ReviewEventKind, or "option_chosen". */
   action: string;
@@ -58,6 +60,14 @@ export function combinedRouterTask(tasks: string[]): string {
   ].join("\n\n");
 }
 
+/** A stored state as the task names it, as stateText does: "closed · finished", "waiting", "working". */
+function taskStateText(state: string): string {
+  if (!isReviewState(state)) return state.replace(/_/g, " ");
+  const out = outcome(state);
+  const sup = superState(state);
+  return out ? `${sup} · ${out}` : sup === "archived" ? "archived" : sup;
+}
+
 export function routerTask(input: RouterTaskInput): string {
   const label = input.action.replace(/_/g, " ");
   const versions =
@@ -69,7 +79,8 @@ export function routerTask(input: RouterTaskInput): string {
     const waiting =
       d.waitingDays === undefined ? undefined : `waiting ${d.waitingDays} working day${d.waitingDays === 1 ? "" : "s"}`;
     const state = d.state?.replace(/_/g, " ");
-    const stateAndLabel = d.loopLabel ? (state ? `${state} — ${d.loopLabel}` : d.loopLabel) : state;
+    // A labelled document's state is given as super state and outcome (as stateText), so the label reads against it.
+    const stateAndLabel = d.loopLabel ? (d.state ? `${taskStateText(d.state)} — ${d.loopLabel}` : d.loopLabel) : state;
     const about = [d.label, d.title, stateAndLabel, waiting, d.overdue ? "overdue" : undefined]
       .filter((x): x is string => !!x)
       .map(oneLine);
