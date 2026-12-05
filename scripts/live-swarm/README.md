@@ -171,8 +171,8 @@ run the router is told to start fails at once), an input document it links to, s
 `review-swarm.ts` has the six people type markers (`R3x12`) while the owner and the reviewer act through the web API
 the page uses (session cookie, Origin and CSRF value), spaced through the run: Mark finished, the owner's new version
 (the editor's save path), Submit for review, Request changes, Approve, Reopen for review, then an agent's new version of
-the input. Before the input step everyone stops typing until no version has been saved for 5 s (any new version
-records the inputs and ends the flag).
+the input. Before the input step everyone stops typing until no version has been saved for 5 s (this
+keeps the input's new version from racing a save, so the timing of the chip is measured cleanly).
 
 Checks: every page follows each step (banner, and editable or read-only) with its latency; people's versions leave a
 finished document finished and the owner's makes it a draft; a verdict on an older version is retried; after Approve
