@@ -13,6 +13,7 @@ import { setGate } from "../documents/set-flags.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import { listWork, type WorkList } from "../work/rows.js";
 import { MAX_PINS_PER_ISSUE } from "../work/pins.js";
+import { getProject } from "../work/projects.js";
 import { resolveBuildPlan } from "./build.js";
 import { PlanRefusedError } from "./refusal.js";
 import { planSetIsReport } from "./report.js";
@@ -361,6 +362,26 @@ describe.skipIf(!process.env.DATABASE_URL)("report mode (database)", { timeout: 
     expect((await db.document.findUniqueOrThrow({ where: { id } })).reviewState).toBe("draft");
     const view = await finishDocument(db, cipher, { documentId: id, viewer });
     expect(view.state).toBe("finished");
+  });
+
+  it("the project page counts every document of a report set: plan.md and map.md are two, not one choice", async () => {
+    const agentId = await reporter({ pin: true });
+    const number = nextNumber();
+    const runId = await makeRun(
+      agentId,
+      [
+        { path: "plan.md", content: "# Card-on-file checkout: code audit\n\nSee [the map](map.md).\n" },
+        { path: "map.md", content: "# Call map\n" },
+      ],
+      { number },
+    );
+    published(await publishPlanFromRun(db, deps, runId));
+    const view = await getProject(db, owner.id, { issue: { provider: "github", key: `${repo}#${number}` } }, cipher);
+    const row = view!.sets[0];
+    expect(row.documents).toHaveLength(2);
+    expect(row.state.progress).toEqual({ approved: 2, total: 2 });
+    expect(row.state.tone).toBe("approved");
+    expect(view!.strip.stages[0].mark).toBe("done");
   });
 
   it("a report's set is never made a gate", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { optionGroup } from "../documents/option-family.js";
+import { memberOption, optionGroup } from "../documents/option-family.js";
 import {
   coarseChild,
   coarseLabel,
@@ -169,6 +169,28 @@ describe("setState", () => {
   });
   it("empty set is a draft", () => {
     expect(setState([], optionGroup)).toMatchObject({ summary: "Working", done: false, archived: false });
+  });
+});
+
+describe("memberOption: a plan's parts are not alternatives", () => {
+  const planDoc = (path: string, state: DocState) => doc(state, memberOption({ option: path, planPath: path }));
+  it("plan.md and map.md count as two documents, never one choice", () => {
+    const s = setState([planDoc("plan.md", "finished"), planDoc("map.md", "finished")], optionGroup);
+    expect(s.progress).toEqual({ approved: 2, total: 2 });
+    const waiting = setState([planDoc("plan.md", "in_review"), planDoc("map.md", "in_review")], optionGroup);
+    expect(waiting.tone).toBe("review");
+    expect(waiting.progress.total).toBe(2);
+  });
+  it("a plan's option family stays one choice; a native label keeps its group", () => {
+    expect(memberOption({ option: "layout-a/", planPath: "layout-a/" })).toBe("layout-a/");
+    expect(memberOption({ option: "plan.md", planPath: "plan.md" })).toBeNull();
+    expect(memberOption({ option: "go", planPath: null })).toBe("go");
+    const s = setState(
+      [planDoc("plan.md", "in_review"), planDoc("layout-a/", "in_review"), planDoc("layout-b/", "in_review")],
+      optionGroup,
+    );
+    expect(s.progress.total).toBe(2);
+    expect(s.tone).toBe("choose");
   });
 });
 

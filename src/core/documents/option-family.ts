@@ -18,3 +18,13 @@ export function optionFamily(path: string): string | null {
 export function optionGroup(option: string): string {
   return optionFamily(option) ?? "option-";
 }
+
+/**
+ * The option a set member counts as in a set's state (work/state.ts setState): a native member's label; a plan
+ * member's path only when it names an option family. A plan's plan.md and map.md are parts of one plan, never
+ * alternatives (a plan's option label is its path), as the page's rail reads them (review-model.ts planAlternatives).
+ */
+export function memberOption(d: { option: string | null; planPath: string | null }): string | null {
+  if (d.planPath === null || d.option === null) return d.option;
+  return optionFamily(d.option) !== null ? d.option : null;
+}

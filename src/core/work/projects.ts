@@ -9,7 +9,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { showOnIssueAccess } from "./block-access.js";
-import { optionGroup } from "../documents/option-family.js";
+import { memberOption, optionGroup } from "../documents/option-family.js";
 import { isReviewState, outcome, superState } from "../documents/review-state.js";
 import { inputsOfSets, rootPaths, walkChains, workHref, type ChainResult, type SetInfo } from "./chains.js";
 import {
@@ -290,6 +290,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
                 reviewState: true,
                 statusPage: true,
                 option: true,
+                planPath: true,
                 updatedAt: true,
                 currentVersion: { select: { number: true } },
               },
@@ -335,7 +336,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
         title: d.title,
         kind: d.kind === "design" ? "design" : "document",
         state: toDocState(d.reviewState),
-        option: d.option,
+        option: memberOption(d),
         version: d.currentVersion?.number ?? 0,
         updatedAt: d.updatedAt,
         readable: true,
@@ -520,7 +521,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         title: d.title,
         kind: d.kind,
         state: d.state,
-        option: d.option,
+        option: memberOption(d),
         version: d.version,
         updatedAt: d.updatedAt,
         readable: true,

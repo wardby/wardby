@@ -10,7 +10,7 @@ import { documentAccess, type DocumentAccess } from "../documents/access.js";
 import { principalNames } from "../documents/comments.js";
 import { inputChanged } from "../documents/input-changed.js";
 import { listDocumentsFor } from "../documents/list.js";
-import { optionGroup } from "../documents/option-family.js";
+import { memberOption, optionGroup } from "../documents/option-family.js";
 import { acceptedByAgentMany, rejectablePlacement, type ReviewView } from "../documents/review.js";
 import { isReviewState, outcome, superState, type Outcome, type SuperState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
@@ -557,8 +557,9 @@ export async function loadWork(
   for (const [k, members] of groups) {
     const byGroup = new Map<string, typeof loadedDocs>();
     for (const d of members) {
-      if (d.option === null || d.state === "archived") continue;
-      const g = optionGroup(d.option);
+      const option = memberOption(d);
+      if (option === null || d.state === "archived") continue;
+      const g = optionGroup(option);
       byGroup.set(g, [...(byGroup.get(g) ?? []), d]);
     }
     const open: (typeof loadedDocs)[] = [];
@@ -672,7 +673,7 @@ export async function loadWork(
     const setId = k.startsWith("set:") ? k.slice(4) : null;
     const set = setId ? setById.get(setId) : undefined;
     const first = members[0];
-    const workDocs: WorkDoc[] = members.map((d) => ({ ...d, readable: true }));
+    const workDocs: WorkDoc[] = members.map((d) => ({ ...d, option: memberOption(d), readable: true }));
     const state = setState(workDocs, optionGroup);
     const issue = setId ? (setIssue.get(setId) ?? null) : (docIssues.get(first.id)?.[0] ?? null);
 
