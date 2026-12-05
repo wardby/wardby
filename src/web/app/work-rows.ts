@@ -115,12 +115,17 @@ export function focusByKey(key: string): boolean {
 
 /**
  * Runs a redraw of `root` and puts focus back where it was: on the same element when it survived, else on the
- * redrawn element with the same focus key, else on `root` itself when focus was inside it.
+ * redrawn element with the same focus key. When the focused row itself left the list (on an index tab a set that is
+ * stopped or approved moves to another tab), focus goes to the same control of the row now in its place (or the
+ * last row), else that row's toggle, else the selected tab, else `root` when it can take focus, so a keyboard user is
+ * never dropped to the top of the page.
  */
 export function keepFocus(root: HTMLElement, redraw: () => void): void {
   const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const inside = !!active && root.contains(active);
   const key = inside ? active.dataset.focusKey : undefined;
+  const rowsBefore = inside ? [...root.querySelectorAll<HTMLElement>(".w-row")] : [];
+  const rowIndex = active ? rowsBefore.findIndex((r) => r.contains(active)) : -1;
   redraw();
   if (!inside || !active) return;
   if (root.contains(active)) {
@@ -129,6 +134,19 @@ export function keepFocus(root: HTMLElement, redraw: () => void): void {
     return;
   }
   if (key && focusByKey(key)) return;
+  const control = key ? /^row:[^:]+:(.+)$/.exec(key)?.[1] : undefined;
+  const rows = [...root.querySelectorAll<HTMLElement>(".w-row")];
+  const near = rowIndex >= 0 && rows.length > 0 ? rows[Math.min(rowIndex, rows.length - 1)] : undefined;
+  const inRow = (suffix: string) =>
+    near?.querySelector<HTMLElement>(`[data-focus-key$="${CSS.escape(`:${suffix}`)}"]`) ?? null;
+  const target =
+    (control ? inRow(control) : null) ??
+    inRow("toggle") ??
+    document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+  if (target) {
+    target.focus();
+    return;
+  }
   if (root.tabIndex >= 0) root.focus();
 }
 

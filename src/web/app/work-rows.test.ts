@@ -134,6 +134,31 @@ describe("keepFocus", () => {
     // The menu closed with the redraw: focus goes to its button, not the row's toggle.
     expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:more");
   });
+
+  it("moves focus to the same control on the next row when the focused row leaves the list", () => {
+    document.body.replaceChildren();
+    const root = document.createElement("div");
+    document.body.append(root);
+    const ctx = { api: {} as never, nav, expanded: new Set<string>() };
+    root.replaceChildren(renderRow(row({ id: "s1" }), ctx), renderRow(row({ id: "s2" }), ctx));
+    root.querySelector<HTMLElement>('[data-focus-key="row:s1:toggle"]')!.focus();
+    keepFocus(root, () => root.replaceChildren(renderRow(row({ id: "s2" }), ctx)));
+    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s2:toggle");
+  });
+
+  it("moves focus to the selected tab when the list is left empty", () => {
+    document.body.replaceChildren();
+    const tab = document.createElement("button");
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", "true");
+    const root = document.createElement("div");
+    document.body.append(tab, root);
+    root.replaceChildren(renderRow(row(), { api: {} as never, nav, expanded: new Set() }));
+    root.querySelector<HTMLElement>(".w-toggle")!.focus();
+    keepFocus(root, () => root.replaceChildren());
+    expect(document.activeElement).toBe(tab);
+    tab.remove();
+  });
 });
 
 type DocView = WorkRowView["documents"][number];
