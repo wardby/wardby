@@ -7,13 +7,19 @@
  * or at doc_create by an agent whose run tree has a router. Refusals are `document_review_forbidden`; a status page
  * with any submitted or finished history is `document_review_state_invalid`.
  *
- * Secrets: no text is stored or logged; errors are codes.
+ * Gate kind and tier (#721 §11): a router sets a gate set's kind and tier at doc_create (never below the kind's floor,
+ * which only the router's owner sets: gate_tier_below_floor), and later may only raise the tier (setGateTier). Only a
+ * person (the set's owner) lowers or clears a tier; a kind, once set by the router, stays.
+ *
+ * Secrets: no text is stored or logged; errors are codes. A gate kind is model-written: doc_create redacts it before
+ * it is stored, as it does a set name.
  */
 import type { PrismaClient } from "#prisma";
 import { resolveRouter, routerForRun } from "../review-routing/lineage.js";
 import { documentAccess, type Viewer } from "./access.js";
 import { inReviewTx } from "./review.js";
 import { notifyDocumentChange } from "./events.js";
+import { loadLoopRules } from "../review-routing/loop-rules.js";
 
 const MAX_DEPTH = 32;
 
@@ -25,19 +31,24 @@ const MAX_DEPTH = 32;
  * router.
  */
 export async function isRouterRunFor(db: PrismaClient, input: { runId: string; setId: string }): Promise<boolean> {
+  const router = await routerOfSet(db, input.setId);
+  if (!router) return false;
+  return runIsOrStartedBy(db, input.runId, router);
+}
+
+/** The router routing resolves for a set (lineage.ts resolveRouter); null for a missing set or one with none. */
+export async function routerOfSet(db: PrismaClient, setId: string): Promise<string | null> {
   const set = await db.documentSet.findUnique({
-    where: { id: input.setId },
+    where: { id: setId },
     select: { agentId: true, ownerId: true, routerAgentId: true, createdByRunId: true },
   });
-  if (!set) return false;
-  const router = await resolveRouter(db, {
+  if (!set) return null;
+  return resolveRouter(db, {
     routerAgentId: set.routerAgentId,
     writerAgentId: set.agentId,
     ownerId: set.ownerId,
     recordedByRunId: set.createdByRunId,
   });
-  if (!router) return false;
-  return runIsOrStartedBy(db, input.runId, router);
 }
 
 /** True when the run is a run of `agentId`, or one that agent's run started (its `parentRunId` chain reaches one). */
@@ -67,8 +78,18 @@ const actsAs = (viewer: Extract<Viewer, { kind: "principal" }>) => viewer.actsFo
  */
 export async function assertMayFlag(
   db: PrismaClient,
-  input: { runId: string; setId: string | null; gate?: boolean; statusPage?: boolean },
+  input: {
+    runId: string;
+    setId: string | null;
+    gate?: boolean;
+    statusPage?: boolean;
+    /** The gate's kind and tier (#721 §11): only with gate, a tier only with a kind. */
+    gateKind?: string;
+    gateTier?: number;
+  },
 ): Promise<void> {
+  const tiered = input.gateKind !== undefined || input.gateTier !== undefined;
+  if (tiered && (!input.gate || input.gateKind === undefined)) throw new Error("document_review_state_invalid");
   if (input.gate) {
     const ok = input.setId
       ? await isRouterRunFor(db, { runId: input.runId, setId: input.setId })
@@ -76,6 +97,89 @@ export async function assertMayFlag(
     if (!ok) forbidden();
   }
   if (input.statusPage && (await routerForRun(db, input.runId)) === null) forbidden();
+  if (input.gateKind !== undefined) {
+    const routerAgentId = input.setId ? await routerOfSet(db, input.setId) : await routerForRun(db, input.runId);
+    if (!routerAgentId) return forbidden();
+    const current = input.setId
+      ? await db.documentSet.findUnique({ where: { id: input.setId }, select: { gateKind: true, gateTier: true } })
+      : null;
+    await assertAgentTier(db, {
+      routerAgentId,
+      current,
+      gateKind: input.gateKind,
+      gateTier: input.gateTier ?? null,
+    });
+  }
+}
+
+/**
+ * The rule for a router setting a gate's kind and tier: a kind, once set, stays; a tier only goes up (and never onto
+ * a kind whose tier a person cleared); and never below the kind's floor (gate_tier_below_floor).
+ */
+async function assertAgentTier(
+  db: PrismaClient,
+  input: {
+    routerAgentId: string;
+    current: { gateKind: string | null; gateTier: number | null } | null;
+    gateKind: string;
+    gateTier: number | null;
+  },
+): Promise<void> {
+  const { current } = input;
+  if (current?.gateKind != null) {
+    if (current.gateKind !== input.gateKind) forbidden();
+    if (input.gateTier !== null && (current.gateTier === null || input.gateTier < current.gateTier)) forbidden();
+  }
+  if (input.gateTier === null) return;
+  const floor = (await loadLoopRules(db, input.routerAgentId)).gateKinds[input.gateKind]?.floor;
+  if (floor !== undefined && input.gateTier < floor) throw new Error("gate_tier_below_floor");
+}
+
+export const MIN_GATE_TIER = 1;
+export const MAX_GATE_TIER = 5;
+
+/**
+ * Sets a gate set's tier (#721 §11). A person who owns the set sets any tier 1-5, or clears it (null: people only). A
+ * run of the set's router (or one it started) only raises a tier it has: never sets one on an untiered set, never
+ * lowers or clears one, and never goes below its kind's floor. A missing set and one the viewer may not change
+ * answer alike (document_review_forbidden).
+ */
+export async function setGateTier(
+  db: PrismaClient,
+  input: { setId: string; tier: number | null; viewer: Viewer },
+): Promise<void> {
+  const { viewer } = input;
+  if (viewer.kind === "guest") return forbidden();
+  if (
+    input.tier !== null &&
+    (!Number.isInteger(input.tier) || input.tier < MIN_GATE_TIER || input.tier > MAX_GATE_TIER)
+  ) {
+    throw new Error("document_review_state_invalid");
+  }
+  const set = await db.documentSet.findUnique({
+    where: { id: input.setId },
+    select: { ownerId: true, gate: true, gateKind: true, gateTier: true },
+  });
+  if (!set) return forbidden();
+  if (viewer.kind === "principal") {
+    if (viewer.shareLinkId !== undefined || set.ownerId === null || !actsAs(viewer).includes(set.ownerId)) {
+      return forbidden();
+    }
+  } else {
+    if (input.tier === null || !set.gate || set.gateKind === null || set.gateTier === null) return forbidden();
+    const routerAgentId = await routerOfSet(db, input.setId);
+    if (!routerAgentId || !(await runIsOrStartedBy(db, viewer.runId, routerAgentId))) return forbidden();
+    await assertAgentTier(db, { routerAgentId, current: set, gateKind: set.gateKind, gateTier: input.tier });
+  }
+  if (set.gateTier === input.tier) return;
+  // Raise-only is decided on the tier read above: an update that finds it changed since writes nothing.
+  const done = await db.documentSet.updateMany({
+    where: { id: input.setId, gateTier: set.gateTier },
+    data: { gateTier: input.tier },
+  });
+  if (done.count === 0) throw new Error("document_review_state_invalid");
+  const docs = await db.document.findMany({ where: { setId: input.setId }, select: { id: true } });
+  for (const d of docs) await notifyDocumentChange(db, d.id, "review");
 }
 
 export async function setGate(

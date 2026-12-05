@@ -22,6 +22,7 @@ import { optionGroup } from "./option-family.js";
 import { labelStillFits } from "./labels.js";
 import { inputChanged, type InputChange } from "./input-changed.js";
 import { runFailed, type FailedRun } from "../work/run-failed.js";
+import { markSpotChecksDisagreedIn } from "./spot-checks.js";
 import { Prisma, type PrismaClient } from "#prisma";
 import { accessFor, atLeast, principalGranteeKey } from "../grants.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
@@ -96,7 +97,21 @@ export interface ReviewEventView {
   overridden: string[];
   /** On a `rejected` event: a person's Reject, or a choice of another option. Null on every other event. */
   declinedBy: "person" | "choice" | null;
+  /** On an `agent_accepted` event: what the close was decided on (numbers and a gate kind). Null on every other. */
+  evidence: GateEvidence | null;
   createdAt: Date;
+}
+
+/** An agent's close of a gate (accept-gate.ts): its level, the gate's tier and the record behind the level. */
+export interface GateEvidence {
+  gateKind: string;
+  level: number;
+  tier: number;
+  calls: number;
+  agreement: number;
+  seriousMisses: number;
+  windowDays: number;
+  rulesVersion: number;
 }
 
 export interface ReviewCan {
@@ -141,6 +156,8 @@ export interface ReviewView {
   outcome: Outcome | null;
   /** Input changed and Run failed (#721): ids, versions and a status only. Empty for a share-link visitor. */
   flags: ReviewFlags;
+  /** While an agent's close decides the state (#721 §11): who closed it, at which level and tier; else null. */
+  acceptedByAgent: { agentName: string; level: number; tier: number } | null;
 }
 
 /** The flags a document carries: the direct inputs edited since it was published, and its set's failed latest run. */
@@ -207,7 +224,7 @@ export type Placement = {
  * The set a document belongs to for choose and reject (documents/sets.ts): a plan document by its plan set,
  * else a native option by its document set; null outside a set.
  */
-function memberOf(doc: Placement): string | null {
+export function memberOf(doc: Placement): string | null {
   if (doc.planSetId !== null) return `plan:${doc.planSetId}`;
   return doc.setId !== null ? `set:${doc.setId}` : null;
 }
@@ -281,9 +298,9 @@ export async function readReview(tx: Tx, documentId: string) {
     where: { documentId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  const latest = async (kind?: ReviewEventKind): Promise<Mark | null> => {
+  const latest = async (kinds?: ReviewEventKind[]): Promise<Mark | null> => {
     const e = await tx.documentReviewEvent.findFirst({
-      where: { documentId, ...(kind ? { kind } : {}) },
+      where: { documentId, ...(kinds ? { kind: { in: kinds } } : {}) },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { versionNumber: true, createdAt: true },
     });
@@ -297,7 +314,8 @@ export async function readReview(tx: Tx, documentId: string) {
       versionNumber: r.versionNumber,
       verdictAt: r.verdictAt,
     })),
-    force: await latest("force_approved"),
+    // An agent's close of a gate (agent_accepted) decides the state as a force does: no verdict changes it.
+    force: await latest(["force_approved", "agent_accepted"]),
   };
   return { doc, reviewers, rule, lastEventAt: (await latest())?.at ?? null };
 }
@@ -333,6 +351,8 @@ export async function record(
     note?: string | null;
     overridden?: string[];
     declinedBy?: "person" | "choice";
+    /** agent_accepted only (accept-gate.ts). */
+    evidence?: GateEvidence;
     extra?: Prisma.DocumentUpdateInput;
   },
 ): Promise<string> {
@@ -358,6 +378,7 @@ export async function record(
       createdAt: input.at,
       ...(input.overridden ? { overridden: input.overridden } : {}),
       ...(input.declinedBy ? { declinedBy: input.declinedBy } : {}),
+      ...(input.evidence ? { evidence: { ...input.evidence } } : {}),
     },
   });
   return event.id;
@@ -575,29 +596,38 @@ async function applyVerdict(
 }
 
 /**
- * Rejects one document of a set inside the caller's transaction (rejectDocument, chooseOption): live access and the
- * reject rights (owner, or a named member reviewer or the final approver with comment access), its placement in
- * a set (`memberOf`, when given, must match: the chosen document's set) and its state are checked here.
+ * Rejects one document of a set inside the caller's transaction (rejectDocument, chooseOption, acceptGate): live
+ * access and the reject rights (owner, or a named member reviewer or the final approver with comment access), its
+ * placement in a set (`memberOf`, when given, must match: the chosen document's set) and its state are checked here.
+ * An agent rejects only by choice, as part of closing a gate it may close (`gateClose`, accept-gate.ts, which checked
+ * its rights); it needs read access to the document.
  */
-async function applyReject(
+export async function applyReject(
   tx: Tx,
   input: {
     documentId: string;
-    viewer: Viewer & { kind: "principal" };
+    viewer: (Viewer & { kind: "principal" }) | (Viewer & { kind: "agent" });
     note: string | null;
     declinedBy: "person" | "choice";
     memberOf?: string;
+    gateClose?: true;
   },
 ): Promise<string> {
   const { viewer } = input;
-  const principalId = viewer.principalId;
   const accessNow = await documentAccess(tx, input.documentId, viewer);
   if (accessNow === "none") throw new Error("document_not_found");
   const { doc, reviewers, rule, lastEventAt } = await readReview(tx, input.documentId);
-  const named = reviewers.some((r) => r.principalId === principalId);
-  const isApprover = doc.finalApproverId === principalId;
-  const allowed = accessNow === "owner" || ((named || isApprover) && atLeast("document", accessNow, "comment"));
-  if (!allowed) throw new Error("document_review_forbidden");
+  if (viewer.kind === "agent") {
+    if (!input.gateClose || input.declinedBy !== "choice" || input.memberOf === undefined) {
+      throw new Error("document_access_denied");
+    }
+  } else {
+    const principalId = viewer.principalId;
+    const named = reviewers.some((r) => r.principalId === principalId);
+    const isApprover = doc.finalApproverId === principalId;
+    const allowed = accessNow === "owner" || ((named || isApprover) && atLeast("document", accessNow, "comment"));
+    if (!allowed) throw new Error("document_review_forbidden");
+  }
   if (!rejectablePlacement(doc) || (input.memberOf !== undefined && memberOf(doc) !== input.memberOf)) {
     throw new Error("document_reject_not_plan_document");
   }
@@ -759,6 +789,23 @@ export async function rejectDocument(
 /** The most documents one choice may reject. */
 export const MAX_CHOOSE_REJECTS = 50;
 
+/**
+ * In a native set a choice is within one group of alternatives (option-family.ts): the chosen document and every
+ * rejected one carry option labels of the same group, so nothing else in the set (an epic beside them) is rejected.
+ * (A document outside the set is refused by applyReject's set check.)
+ */
+export function assertAlternatives(
+  chosen: { setId: string | null; planSetId: string | null; option: string | null },
+  rows: { setId: string | null; option: string | null }[],
+): void {
+  if (chosen.setId === null || chosen.planSetId !== null) return;
+  const group = chosen.option === null ? null : optionGroup(chosen.option);
+  const sameSet = rows.filter((r) => r.setId === chosen.setId);
+  if (group === null || sameSet.some((r) => r.option === null || optionGroup(r.option) !== group)) {
+    throw new Error("document_choice_not_alternative");
+  }
+}
+
 /** The note a choice stores on each document it rejects. */
 export const choiceNote = (chosenPath: string, note: string | null) =>
   note ? `Chose ${chosenPath}: ${note}` : `Chose ${chosenPath}`;
@@ -794,16 +841,7 @@ export async function chooseOption(
   const chosenRow = rows.find((r) => r.id === input.documentId);
   if (!chosenRow) throw new Error("document_not_found");
   if (rows.length !== rejectIds.length + 1) throw new Error("document_not_found");
-  // In a native set a choice is within one group of alternatives (option-family.ts): the chosen document and every
-  // rejected one carry option labels of the same group, so nothing else in the set (an epic beside them) is rejected.
-  // (A document outside the set is refused below, as before.)
-  if (chosenRow.setId !== null && chosenRow.planSetId === null) {
-    const group = chosenRow.option === null ? null : optionGroup(chosenRow.option);
-    const sameSet = rows.filter((r) => r.setId === chosenRow.setId);
-    if (group === null || sameSet.some((r) => r.option === null || optionGroup(r.option) !== group)) {
-      throw new Error("document_choice_not_alternative");
-    }
-  }
+  assertAlternatives(chosenRow, rows);
   const userNote = input.note === undefined || input.note.trim() === "" ? null : input.note.trim();
   const text = choiceNote(chosenRow.option ?? chosenRow.planPath ?? "", userNote);
   // Each rejected document's note is redacted against its own agent's secret values, before the transaction.
@@ -906,6 +944,11 @@ export async function reopenDocument(
             ? { inputVersions: approved.inputVersions as Record<string, number> }
             : {}),
         });
+        const at = await actionTime(tx, lastEventAt);
+        // A person reopening a document an agent closed disagrees with the close: its open spot check is done, and
+        // the reopen is a serious miss against that agent (agent-levels.ts).
+        if (doc.reviewState === "approved")
+          await markSpotChecksDisagreedIn(tx, { documentId: doc.id, byId: principalId, at });
         const eventId = await record(tx, {
           documentId: doc.id,
           viewer: input.viewer,
@@ -913,7 +956,7 @@ export async function reopenDocument(
           from: doc.reviewState,
           to: "in_review",
           versionNumber: written.number,
-          at: await actionTime(tx, lastEventAt),
+          at,
           // A rejected document goes back into its plan (rejectDocument took it out).
           ...(doc.reviewState === "rejected" ? { extra: { removedFromPlan: false } } : {}),
           // A replaced document is no longer replaced by anything.
@@ -1206,6 +1249,51 @@ function eventDeclinedBy(e: { kind: string; declinedBy: string | null } | null):
   return e?.kind === "rejected" && (e.declinedBy === "person" || e.declinedBy === "choice") ? e.declinedBy : null;
 }
 
+/** The stored evidence of an `agent_accepted` event (numbers and a gate kind); null for any other event. */
+function eventEvidence(e: { kind: string; evidence: Prisma.JsonValue | null }): GateEvidence | null {
+  if (
+    e.kind !== "agent_accepted" ||
+    typeof e.evidence !== "object" ||
+    e.evidence === null ||
+    Array.isArray(e.evidence)
+  ) {
+    return null;
+  }
+  const v = e.evidence as Record<string, unknown>;
+  const num = (k: string) => {
+    const n = v[k];
+    return typeof n === "number" ? n : 0;
+  };
+  return {
+    gateKind: typeof v.gateKind === "string" ? v.gateKind : "",
+    level: num("level"),
+    tier: num("tier"),
+    calls: num("calls"),
+    agreement: num("agreement"),
+    seriousMisses: num("seriousMisses"),
+    windowDays: num("windowDays"),
+    rulesVersion: num("rulesVersion"),
+  };
+}
+
+/** While an agent's close decides an approved document: the agent's name (its run's agent), level and tier. */
+async function acceptedByAgentOf(
+  db: PrismaClient,
+  state: ReviewState,
+  rule: RuleInput,
+  events: { kind: string; versionNumber: number; actorRunId: string | null; evidence: Prisma.JsonValue | null }[],
+): Promise<ReviewView["acceptedByAgent"]> {
+  if (state !== "approved") return null;
+  const last = events.find((e) => e.kind === "force_approved" || e.kind === "agent_accepted");
+  if (!last || last.kind !== "agent_accepted" || last.versionNumber !== rule.currentVersion) return null;
+  const evidence = eventEvidence(last);
+  if (!evidence) return null;
+  const run = last.actorRunId
+    ? await db.run.findUnique({ where: { id: last.actorRunId }, select: { agent: { select: { name: true } } } })
+    : null;
+  return { agentName: run?.agent.name ?? "an agent", level: evidence.level, tier: evidence.tier };
+}
+
 /** The document that replaced this one, when the viewer can read it (its title is redacted when written); else null. */
 async function replacedByOf(db: PrismaClient, documentId: string, viewer: Viewer) {
   const row = await db.document.findUnique({
@@ -1362,6 +1450,7 @@ export async function getReviewView(
       note: e.note,
       overridden: (e.overridden as string[] | null) ?? [],
       declinedBy: eventDeclinedBy(e),
+      evidence: eventEvidence(e),
       createdAt: e.createdAt,
     })),
     declinedBy:
@@ -1369,6 +1458,7 @@ export async function getReviewView(
         ? eventDeclinedBy(events.find((e) => e.kind === "rejected" && e.versionNumber === rule.currentVersion) ?? null)
         : null,
     replacedBy: state === "replaced" ? await replacedByOf(db, documentId, viewer) : null,
+    acceptedByAgent: await acceptedByAgentOf(db, state, rule, events),
     label: doc.label,
     superState: superState(state),
     outcome: outcome(state),

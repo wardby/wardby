@@ -103,6 +103,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       note: true,
       documentId: true,
       actorGuestId: true,
+      actorRunId: true,
+      evidence: true,
       createdAt: true,
     },
   });
@@ -134,7 +136,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
   const kinds = events.map((e) => e.kind);
   // chooseOption rejects other documents of the set; rejectDocument rejects only its own.
   const chose = events.some((e) => e.kind === "rejected" && e.documentId !== doc.id);
-  const approvalsOnly = !chose && kinds.every((k) => k === "approved");
+  // An agent's close of a gate (agent_accepted) is approval-like (#721 §11).
+  const approvalsOnly = !chose && kinds.every((k) => k === "approved" || k === "agent_accepted");
   const planSet = doc.planSet;
   // A plan set's shared set carries its router; a native option set is its own home.
   const set = planSet ? planSet.set : doc.set;
@@ -322,10 +325,27 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     // Only stored (redacted) notes: a choice's note is stored on the chosen document's approval and on each rejected
     // document as "Chose <option>: <note>" (the approval first; it is absent when the option was already approved).
     const chosenNote =
-      events.find((e) => e.kind === "approved" && e.documentId === doc.id && e.note)?.note ??
+      events.find((e) => (e.kind === "approved" || e.kind === "agent_accepted") && e.documentId === doc.id && e.note)
+        ?.note ??
       rejectedEvents.find((e) => e.note)?.note ??
       null;
     const note = chose ? choiceWords(chosenNote, chosenOption ?? "") : (events.find((e) => e.note)?.note ?? null);
+    // An agent's close names the agent (its run's agent), its level and the gate's tier (numbers from the evidence).
+    const closeEvent = events.find((e) => e.kind === "agent_accepted");
+    const closeEvidence =
+      closeEvent &&
+      typeof closeEvent.evidence === "object" &&
+      closeEvent.evidence &&
+      !Array.isArray(closeEvent.evidence)
+        ? (closeEvent.evidence as Record<string, unknown>)
+        : null;
+    const closer = closeEvent?.actorRunId
+      ? await db.run.findUnique({ where: { id: closeEvent.actorRunId }, select: { agent: { select: { name: true } } } })
+      : null;
+    const agentAccepted =
+      closeEvidence && typeof closeEvidence.level === "number" && typeof closeEvidence.tier === "number"
+        ? { agentName: closer?.agent.name ?? "an agent", level: closeEvidence.level, tier: closeEvidence.tier }
+        : null;
     const task = routerTask({
       action: chose ? "option_chosen" : events[events.length - 1].kind,
       // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their
@@ -341,9 +361,10 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       documents,
       ...(inputs.length ? { inputs } : {}),
       ...(chosenOption ? { chosen: { option: chosenOption, rejected } } : {}),
-      byName,
+      byName: byName ?? agentAccepted?.agentName ?? null,
       note,
       builderStarted,
+      ...(agentAccepted ? { agentAccepted } : {}),
     });
     // One router decision at a time per piece of work (queue.ts): while its router run is running, this action
     // waits, and the next router run takes every action that waited.

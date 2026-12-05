@@ -36,6 +36,8 @@ export interface RouterTaskInput {
   byName: string | null;
   note: string | null;
   builderStarted: boolean;
+  /** An agent closed a gate (agent_accepted, #721 §11): the agent, its level and the gate's tier. */
+  agentAccepted?: { agentName: string; level: number; tier: number };
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -97,6 +99,10 @@ export function routerTask(input: RouterTaskInput): string {
   if (input.chosen) {
     const rejected = input.chosen.rejected.length ? `; ${input.chosen.rejected.join(", ")} were rejected` : "";
     lines.push(`Option "${input.chosen.option}" was chosen${rejected}.`);
+  }
+  if (input.agentAccepted) {
+    const a = input.agentAccepted;
+    lines.push(`Accepted by agent ${oneLine(a.agentName)} (level ${a.level}, tier ${a.tier}).`);
   }
   lines.push(`By: ${who}.`);
   // One line: a multi-line note cannot imitate the task's own lines.
