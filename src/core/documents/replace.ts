@@ -70,7 +70,7 @@ export async function replaceDocuments(
       replaced.length = 0;
       const by = await tx.document.findUnique({
         where: { id: byDocumentId },
-        select: { id: true, agentId: true, setId: true, reviewState: true, planSetId: true },
+        select: { id: true, agentId: true, setId: true, reviewState: true, planSetId: true, statusPage: true },
       });
       if (!by) throw new Error("document_not_found");
       const byAccess = await documentAccess(tx, byDocumentId, viewer);
@@ -80,6 +80,8 @@ export async function replaceDocuments(
         refuse("scope");
       }
       if (ids.includes(byDocumentId)) refuse("self");
+      // A status page never replaces anything, and is never replaced (below).
+      if (by.statusPage) throw new Error("document_review_state_invalid");
       for (const id of ids) {
         // Unreadable or missing is a scope refusal, so a refusal never confirms a document exists.
         const access = await documentAccess(tx, id, viewer);
@@ -88,6 +90,7 @@ export async function replaceDocuments(
         // A plan's document is named before the write check: nobody replaces one, whatever they can write.
         if (doc.planSetId !== null || by.planSetId !== null) refuse("plan");
         if (!atLeast("document", access, "write")) refuse("scope");
+        if (doc.statusPage) throw new Error("document_review_state_invalid");
         const row = await tx.document.findUniqueOrThrow({ where: { id }, select: { replacedById: true } });
         const sameSet = by.setId !== null && doc.setId === by.setId;
         const sameAgent = by.agentId !== null && doc.agentId === by.agentId;

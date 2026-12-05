@@ -110,6 +110,7 @@ import {
   replaceDocuments,
   replaceRefusalOf,
 } from "../../core/documents/replace.js";
+import { setGate, setStatusPage } from "../../core/documents/set-flags.js";
 import { REVIEW_STATES, type ReviewState } from "../../core/documents/review-state.js";
 import {
   MAX_FILE_PATH_CHARS,
@@ -583,6 +584,8 @@ const verdictArgs = z.object({
 const forceArgs = z.object({ documentId: id, note: z.string().trim().min(1).max(MAX_REVIEW_NOTE_CHARS) });
 const rejectArgs = forceArgs;
 const finishArgs = z.object({ documentId: id, note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional() });
+const gateArgs = z.object({ setId: id, gate: z.boolean() });
+const statusPageArgs = z.object({ documentId: id, statusPage: z.boolean() });
 const replaceArgs = z.object({ documentIds: z.array(id).min(1).max(MAX_REPLACES), byDocumentId: id });
 const chooseArgs = z.object({
   documentId: id,
@@ -1571,6 +1574,42 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         }),
       );
       return textResult({ byDocumentId: input.byDocumentId, replaced });
+    },
+  });
+
+  mcp.registerTool({
+    name: "set_gate",
+    permission: "documents:write",
+    description:
+      "Marks a set you own as a gate, or takes the mark off. A gate holds its loop until a person approves it: agents cannot finish its documents. Only the set's owner. Returns setId and gate.",
+    inputSchema: {
+      type: "object",
+      properties: { setId: { type: "string" }, gate: { type: "boolean" } },
+      required: ["setId", "gate"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = gateArgs.parse(args);
+      await mapped(() => setGate(ctx.db, { setId: input.setId, gate: input.gate, viewer: viewerOf(ctx) }));
+      return textResult({ setId: input.setId, gate: input.gate });
+    },
+  });
+
+  mcp.registerTool({
+    name: "set_status_page",
+    permission: "documents:write",
+    description:
+      "Marks a document you own as a status page, or takes the mark off. A status page reports progress: it always shows as Working, is never counted on the strip, and is never submitted, finished or replaced. Refused with document_review_state_invalid when the document was ever submitted or finished, or is not a draft. Returns documentId and statusPage.",
+    inputSchema: {
+      type: "object",
+      properties: { documentId: { type: "string" }, statusPage: { type: "boolean" } },
+      required: ["documentId", "statusPage"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = statusPageArgs.parse(args);
+      await mapped(() =>
+        setStatusPage(ctx.db, { documentId: input.documentId, statusPage: input.statusPage, viewer: viewerOf(ctx) }),
+      );
+      return textResult({ documentId: input.documentId, statusPage: input.statusPage });
     },
   });
 

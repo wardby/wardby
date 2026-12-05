@@ -431,6 +431,8 @@ export async function submitForReview(
         });
         if (!agent?.ownerId || agent.ownerId !== doc.ownerId) throw new Error("document_review_forbidden");
       }
+      // A status page reports progress: nobody is asked to decide it.
+      if (doc.statusPage) invalid();
       if (!SUBMITTABLE.has(doc.reviewState)) invalid();
       const known = await tx.principal.findMany({
         where: { id: { in: [...principalIds, ...(approver ? [approver] : [])] } },

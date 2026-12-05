@@ -34,6 +34,7 @@ import { FINISH_REFUSAL_TEXT, finishDocument, finishRefusalOf } from "./document
 import { MAX_REPLACES, REPLACE_REFUSAL_TEXT, replaceDocuments, replaceRefusalOf } from "./documents/replace.js";
 import { documentSecretValues } from "./documents/redact.js";
 import { contextSetForRun, ensureNamedSet } from "./documents/sets.js";
+import { assertMayFlag, setGate } from "./documents/set-flags.js";
 import { readableOptionSet } from "./plans/set-view.js";
 import { redactExactSecretValues } from "./secret-spans.js";
 import { parseStoredDocumentTools, type DocumentToolsSetting } from "./documents/tools-setting.js";
@@ -107,7 +108,8 @@ const MESSAGES: Record<string, string> = {
   comment_thread_closed: "That comment thread is closed.",
   comment_too_long: "The comment is too long.",
   comment_anchor_invalid: "The comment's anchor is not valid.",
-  document_review_state_invalid: "The document cannot be submitted for review in its current state.",
+  document_review_state_invalid:
+    "The document cannot take that review action in its current state. A status page is never submitted, finished or replaced, and a gate needs a set.",
   document_review_forbidden: "This agent may not do that to the document's review.",
   document_finish_refused: "The document cannot be finished; reason says why.",
   document_replace_refused: "The documents cannot be replaced; reason says why.",
@@ -175,6 +177,8 @@ const CreateArgs = z
     set: z.string().trim().min(1).max(100).optional(),
     option: z.string().trim().min(1).max(100).optional(),
     replaces: Replaces.optional(),
+    gate: z.boolean().optional(),
+    statusPage: z.boolean().optional(),
   })
   .strict()
   // An option is a label within a set: never on its own.
@@ -381,6 +385,16 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
             "Makes this document one of a group of alternatives a person chooses between: documents of the set whose labels share a family (wireframes-a, wireframes-b) are one group, and choosing one rejects the others of that group only. Only with set.",
         },
         replaces: replacesProp,
+        gate: {
+          type: "boolean",
+          description:
+            "Marks the set a gate: the loop holds until a person approves it, and no agent can finish its documents. Only from a run of the set's review router, or one it started; otherwise document_review_forbidden and nothing is stored. Needs a set. Only a person turns a gate off.",
+        },
+        statusPage: {
+          type: "boolean",
+          description:
+            "Makes this document a status page: it reports progress, always shows as Working and is never counted on the strip or submitted, finished or replaced. Only from a run of a review router, or one it started; otherwise document_review_forbidden and nothing is stored.",
+        },
       },
       required: ["title"],
       additionalProperties: false,
@@ -710,6 +724,20 @@ async function handleWrite(
       const contextSet = contextSetId
         ? await db.documentSet.findUnique({ where: { id: contextSetId }, select: { id: true, name: true } })
         : null;
+      // Checked before anything is stored: a refusal leaves no set and no document.
+      if (a.gate && !contextSet && named === undefined) throw new Error("document_review_state_invalid");
+      if (a.gate || a.statusPage) {
+        const existingSetId =
+          named === undefined || named === contextSet?.name
+            ? (contextSet?.id ?? null)
+            : ((
+                await db.documentSet.findUnique({
+                  where: { createdByRunId_name: { createdByRunId: ctx.runId, name: named } },
+                  select: { id: true },
+                })
+              )?.id ?? null);
+        await assertMayFlag(db, { runId: ctx.runId, setId: existingSetId, gate: a.gate, statusPage: a.statusPage });
+      }
       const setId =
         named === undefined || named === contextSet?.name
           ? (contextSet?.id ?? null)
@@ -730,7 +758,10 @@ async function handleWrite(
         via: "agent",
         runId: ctx.runId,
         ...(setId ? { setId, option: a.option } : {}),
+        ...(a.statusPage ? { statusPage: true } : {}),
       });
+      // The same check as the pre-flight above, now on the stored set.
+      if (a.gate && setId) await setGate(db, { setId, gate: true, viewer });
       return JSON.stringify({
         id: out.id,
         pagePath: pagePath(out.id),
@@ -855,6 +886,8 @@ async function handleWrite(
   }
 }
 
+const STATUS_PAGE_REPLACE_TEXT = "A status page reports progress and is never replaced, nor replaces other documents.";
+
 /**
  * `replaces` of doc_create and doc_publish_version, after the version is stored: the result fields. A refusal is not
  * an error (the version stays): replaceRefused names its reason; nothing is replaced then.
@@ -869,6 +902,10 @@ async function replacesAfterWrite(
   try {
     return { replaced: await replaceDocuments(ctx.db, ctx.cipher, { byDocumentId, replacedIds: replaces, viewer }) };
   } catch (err) {
+    // A status page is never replaced, nor replaces: the document stays, and the reason is named.
+    if (err instanceof Error && err.message === "document_review_state_invalid") {
+      return { replaceRefused: { cause: "status_page", message: STATUS_PAGE_REPLACE_TEXT } };
+    }
     const cause = replaceRefusalOf(err);
     if (!cause) throw err;
     return { replaceRefused: { cause, message: REPLACE_REFUSAL_TEXT[cause] } };
