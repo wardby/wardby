@@ -1045,6 +1045,10 @@ img.ProseMirror-separator {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A routed draft's finish ("Finish and hand to <router>") sits beside the status at its full width. */
+.topbar .rb-finish {
+  flex: none;
+}
 .topbar .rb-newer {
   font-size: 0.8rem;
   white-space: nowrap;

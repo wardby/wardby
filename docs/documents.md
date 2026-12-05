@@ -1075,8 +1075,11 @@ owns, outside a gate, a plan and a status page; the document closes as
 **Finished**, stays editable and returns to **Working** on a new version by its
 author or owner; on a document with a router, the draft card says "Marking it
 finished hands it to <router>, which decides what starts next." and leads with
-**Mark finished** as its primary button beside the review button, and the
-finished card says "Handed to <router>." and then what the router started,
+**Finish and hand to <router>** as its primary button beside the review button,
+the top bar shows the same button beside the review status (it opens the finish
+step, whose confirm has the same name), and the finished card says "Handed to
+<router>." with "<router> is deciding what starts next…" and then what the
+router started,
 that it started nothing, or why it was not routed, as it arrives; if no outcome
 arrives within about a minute it says "No outcome yet; reload to check." One
 alternative of a set whose group still has a Working or Waiting member is not

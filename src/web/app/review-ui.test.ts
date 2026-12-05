@@ -804,13 +804,15 @@ describe("ReviewPanel: review states", () => {
       ],
     });
 
-    it("the draft card says what finishing does, with Mark finished its one primary action", () => {
+    it("the draft card says what finishing does, with Finish and hand to <router> its one primary action", () => {
       const { panel } = mountPanel({ state: "draft", reviewers: [], routing: { router, jobs: [] }, can: draft });
       const card = panel.querySelector(".rv-card")!;
       expect(card.textContent).toContain(
         "Marking it finished hands it to Loop router, which decides what starts next.",
       );
-      const finish = [...card.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Mark finished")!;
+      const finish = [...card.querySelectorAll("button")].find(
+        (b) => b.textContent?.trim() === "Finish and hand to Loop router",
+      )!;
       expect(finish.className).toBe("primary");
       expect([...card.querySelectorAll("button.primary")].length).toBe(1);
       expect(
@@ -818,10 +820,45 @@ describe("ReviewPanel: review states", () => {
       ).toBe("tonal");
       // Not offered a second time under Manage.
       expect(
-        [...panel.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Mark finished"),
+        [...panel.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Finish and hand to Loop router"),
       ).toHaveLength(1);
+      expect(button(panel, "Mark finished")).toBeUndefined();
       finish.click();
       expect(panel.textContent).toContain("goes to Loop router, which decides what starts next");
+      // The finish step's confirm says where it goes too.
+      expect(panel.querySelector(".rv-form button.primary")?.textContent?.trim()).toBe(
+        "Finish and hand to Loop router",
+      );
+    });
+
+    it("the top bar shows Finish and hand to <router> as a visible button that opens the finish step", () => {
+      const showReviewTab = vi.fn();
+      const { banner, panel } = mountPanel(
+        { state: "draft", reviewers: [], routing: { router, jobs: [] }, can: draft },
+        vi.fn(),
+        { showReviewTab },
+      );
+      const top = banner.querySelector<HTMLButtonElement>("button.rb-finish")!;
+      expect(top.textContent?.trim()).toBe("Finish and hand to Loop router");
+      expect(top.className).toContain("primary");
+      // Beside the status pill, not inside it.
+      expect(banner.querySelector(".rb-status")?.contains(top)).toBe(false);
+      top.click();
+      expect(showReviewTab).toHaveBeenCalled();
+      expect(panel.querySelector(".rv-form")?.getAttribute("aria-label")).toBe("Mark finished");
+    });
+
+    it("no top-bar finish without a router, for an alternative of an open group, or once finished", () => {
+      expect(mountPanel({ state: "draft", reviewers: [], can: draft }).banner.querySelector(".rb-finish")).toBeNull();
+      expect(
+        mountPanel({
+          state: "draft",
+          reviewers: [],
+          routing: { router, finishRoutes: false, jobs: [] },
+          can: draft,
+        }).banner.querySelector(".rb-finish"),
+      ).toBeNull();
+      expect(mountPanel(finishedOver([job(null)])).banner.querySelector(".rb-finish")).toBeNull();
     });
 
     it("without a router, Mark finished stays a Manage action and the card says nothing of a hand-off", () => {

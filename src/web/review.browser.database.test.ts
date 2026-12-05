@@ -280,8 +280,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => panel.locator(".rv-events").textContent()).toContain("Reads well; ship it");
       expect(await panel.locator(".rv-reviewers").textContent()).toContain("Reads well; ship it");
       expect(await a.locator(".rv-panel .rv-verdict textarea").inputValue()).toBe("Reads well; ship it");
+      // One approval, no second event for the note (the order of rows is not asked for: sorted).
       const events = await server.db.documentReviewEvent.findMany({ where: { documentId: d.documentId } });
-      expect(events.map((e) => e.kind)).toEqual(["submitted", "approved"]);
+      expect(events.map((e) => e.kind).sort()).toEqual(["approved", "submitted"]);
     }, 90_000);
 
     it("a reviewer's 'Left N comments on this version' opens the Comments panel on exactly those comments", async () => {
@@ -404,7 +405,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       }
     }, 90_000);
 
-    it("with a router, Mark finished leads the draft card and the finished card shows the hand-off as it arrives", async () => {
+    it("with a router, Finish and hand to <router> leads the draft card and the top bar; the finished card shows the hand-off", async () => {
       const d = await server.design({ title: "Handed", kind: "document", markdown: "# H\n\nx\n", access: "comment" });
       const tag = d.documentId.slice(-8);
       const agent = (name: string, router: boolean) =>
@@ -428,10 +429,16 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect
           .poll(() => card.textContent())
           .toContain(`Marking it finished hands it to Loop router ${tag}, which decides what starts next.`);
-        // Mark finished is the card's one primary action; Start review is beside it, tonal.
+        // Finish and hand to <router> is the card's one primary action; Start review is beside it, tonal.
+        const finishName = `Finish and hand to Loop router ${tag}`;
         expect(await card.locator("button.primary").count()).toBe(1);
-        await card.getByRole("button", { name: "Mark finished" }).click();
-        await o.locator(".rv-form").getByRole("button", { name: "Mark finished" }).click();
+        expect(await card.getByRole("button", { name: finishName }).count()).toBe(1);
+        // The top bar shows it too, as a visible button beside the status: it opens the finish step.
+        const top = o.locator(".topbar .rb-finish");
+        await expect.poll(() => top.textContent()).toBe(finishName);
+        await top.click();
+        await o.locator(".rv-form").getByRole("button", { name: finishName }).click();
+        await expect.poll(() => o.locator(".topbar .rb-finish").count()).toBe(0);
         await expect.poll(() => card.textContent()).toContain(`Handed to Loop router ${tag}.`);
         expect(await card.textContent()).toContain(`Loop router ${tag} is deciding what starts next…`);
         // Announced as it changes: the hand-off lines are one polite status region.

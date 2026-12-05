@@ -93,6 +93,8 @@ export const allVerdictsInText = (changes: readonly string[], router: string): s
 /** What Mark finished does on a document with a router (Review tab card and the finish step). */
 export const finishHandoffText = (router: string): string =>
   `Marking it finished hands it to ${router}, which decides what starts next.`;
+/** The finish action's label on a document whose finish goes to a router (top bar, draft card, finish step). */
+export const finishAndHandText = (router: string): string => `Finish and hand to ${router}`;
 /** The verdict note box once the viewer's verdict on the current version is in: what it adds the note to. */
 export const addNoteLabel = (mine: "approved" | "changes_requested"): string =>
   mine === "approved" ? "Add a note to your approval" : "Add a note to your change request";
@@ -312,6 +314,26 @@ export class ReviewPanel {
     this.open("reopen");
   }
 
+  /** The top bar's "Finish and hand to <router>" button, exactly when that action leads the draft card. */
+  private topBarFinish(): HTMLElement | null {
+    const router = this.finishLeadsCard();
+    if (!router) return null;
+    return h(
+      "button",
+      {
+        type: "button",
+        class: "primary rb-finish",
+        disabled: this.busy,
+        onClick: () => {
+          this.host.showReviewTab();
+          this.open("finish");
+        },
+      },
+      icon("finish"),
+      finishAndHandText(router.name),
+    );
+  }
+
   private renderBanner(): void {
     const r = this.review;
     const { banner } = this.host;
@@ -330,6 +352,9 @@ export class ReviewPanel {
       r.can.review && r.currentVersion !== this.read && !this.raced
         ? h("span", { class: "rb-newer", role: "status" }, newerNote(this.read, r.currentVersion))
         : null,
+      // A draft whose finish goes to a router: the finish is the page's next step, so it is a button in the top bar
+      // beside the status (it opens the finish step in the Review tab, where the note and confirm are).
+      this.topBarFinish(),
     );
     // A lost race is answered here, beside the changes the History tab now shows: the message, the note as typed
     // and the relabelled buttons (the Review tab shows the same), dropping down under the status.
@@ -689,7 +714,7 @@ export class ReviewPanel {
             "draft",
             "Not in review yet",
             text(finishHandoffText(router.name)),
-            this.button("Mark finished", () => this.open("finish"), "primary", "finish"),
+            this.button(finishAndHandText(router.name), () => this.open("finish"), "primary", "finish"),
             can.submit ? this.button(PICKER.start, () => void this.openSubmit(), "tonal", "send") : null,
           );
         }
@@ -1108,6 +1133,9 @@ export class ReviewPanel {
       onInput: () => (this.finishNote = note.value),
     });
     note.value = this.finishNote;
+    // Where the finish goes to the router now (not an alternative waiting on its group), the confirm says so.
+    const routing = this.review.routing;
+    const handsTo = routing?.router && routing.finishRoutes !== false ? routing.router.name : null;
     form.append(
       h("h3", {}, "Mark finished"),
       h(
@@ -1126,7 +1154,7 @@ export class ReviewPanel {
         "div",
         { class: "rv-actions" },
         this.button(
-          "Mark finished",
+          handsTo ? finishAndHandText(handsTo) : "Mark finished",
           () => void this.act({ action: "finish", ...(this.finishNote.trim() ? { note: this.finishNote } : {}) }),
           "primary",
           "finish",
