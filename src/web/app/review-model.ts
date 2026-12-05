@@ -8,8 +8,8 @@ export {
   type ChooseCandidate,
   type SetKind,
 } from "../../core/documents/choose-candidates.js";
-import { isLocked, STATE_LABELS } from "../../core/documents/review-state.js";
-import type { ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
+import { isLocked, STATE_LABELS, stateText, SUPER_STATE_LABELS } from "../../core/documents/review-state.js";
+import type { GateEvidencePayload, ReviewEventPayload, ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
 
 // One definition of the states, their labels and which are locked: the server's (core/documents/review-state.ts).
 export const STATE_LABEL: Record<ReviewState, string> = STATE_LABELS;
@@ -33,14 +33,125 @@ export const EVENT_LABEL: Record<string, string> = {
   parked: "parked the work",
   stopped: "stopped the work",
   work_reopened: "reopened the work",
+  agent_accepted: "accepted it as an agent",
+  input_change_cleared: "cleared the Input changed flag on",
 };
 
-export function bannerText(r: ReviewPayload): string {
-  if (r.state === "approved" && r.forced)
-    return `Approved (forced by ${r.forced.byName}) · ${r.forced.notes.join(" · ")}`;
-  const head = `${STATE_LABEL[r.state]} · v${r.currentVersion}`;
-  if (r.state === "draft" || r.state === "archived" || r.state === "rejected" || r.progress.total === 0) return head;
+/** What the viewer sees of a state: the fixed wording of core (Working / Waiting / Closed · Finished …), the label last. */
+type Badged = Pick<ReviewPayload, "state"> &
+  Partial<Pick<ReviewPayload, "declinedBy" | "replacedBy" | "acceptedByAgent" | "label">>;
+
+/**
+ * The state badge ("Closed · Finished — QA: Fail"): core's stateText, then the loop's label. A send-back reads
+ * "Working · changes requested" (the author's turn); a replaced document names its replacement; an agent's close names
+ * the agent, its level and tier, and never reads as a person's approval.
+ */
+export function badgeText(r: Badged): string {
+  let text: string;
+  if (r.state === "changes_requested") text = `${SUPER_STATE_LABELS.working} · changes requested`;
+  else if (r.state === "approved" && r.acceptedByAgent)
+    text = `${SUPER_STATE_LABELS.closed} · Accepted by agent ${r.acceptedByAgent.agentName} (level ${r.acceptedByAgent.level}, tier ${r.acceptedByAgent.tier})`;
+  else if (r.state === "replaced" && r.replacedBy) text = `${stateText(r.state, null)} by ${r.replacedBy.title}`;
+  else text = stateText(r.state, r.declinedBy ?? null);
+  return r.label ? `${text} — ${r.label}` : text;
+}
+
+/** States that no longer wait on reviewers: the banner shows no "n of m approved" for them. */
+const NO_PROGRESS = new Set<ReviewState>(["draft", "archived", "rejected", "finished", "replaced"]);
+
+/** What follows the badge in the banner: the version and, while reviewers matter, how many approved. */
+export function bannerTail(r: ReviewPayload): string {
+  const head = `v${r.currentVersion}`;
+  if (NO_PROGRESS.has(r.state) || r.progress.total === 0) return head;
   return `${head} · ${r.progress.approved} of ${r.progress.total} approved`;
+}
+
+export function bannerText(r: ReviewPayload): string {
+  if (r.state === "approved" && r.forced) {
+    const label = r.label ? ` — ${r.label}` : "";
+    return `${stateText("approved", null)} (forced by ${r.forced.byName})${label} · ${r.forced.notes.join(" · ")}`;
+  }
+  return `${badgeText(r)} · ${bannerTail(r)}`;
+}
+
+/** What a gate close was decided on, in one line. */
+export function evidenceText(e: GateEvidencePayload): string {
+  return `${e.gateKind}: level ${e.level} for tier ${e.tier}; ${e.calls} calls, ${Math.round(e.agreement * 100)}% agreement, ${e.seriousMisses} serious misses in ${e.windowDays} days; rules v${e.rulesVersion}`;
+}
+
+/** One History line's wording after the actor's name: a choice's decline reads "did not choose"; an agent's close is its own. */
+export function eventText(e: ReviewEventPayload): string {
+  if (e.kind === "rejected" && e.declinedBy === "choice") return "declined it by choosing another option";
+  return EVENT_LABEL[e.kind] ?? e.kind;
+}
+
+/** The viewer's actions that are new with review states, from the server's `can` and the state (null: not shown). */
+export interface StateControls {
+  /** Mark finished: a draft its person owns, outside a gate, a plan and a status page (the server decides: `can.finish`). */
+  finish: boolean;
+  /** Mark replaced by…: a person with write access on a document that can be replaced. */
+  replace: boolean;
+  /** Clear the Input changed flag. */
+  clearInput: boolean;
+  /** The set's gate toggle (the person who owns the set) and, on a gate set, its tier. */
+  gate: boolean;
+  gateTier: boolean;
+}
+
+export function stateControls(r: ReviewPayload): StateControls {
+  const gateSet = r.set?.gate === true;
+  return {
+    finish: r.can.finish === true && r.state === "draft",
+    replace: r.can.replace === true,
+    clearInput: r.can.clearInputChange === true && (r.flags?.inputChanged.length ?? 0) > 0,
+    gate: r.can.gate === true && !!r.set,
+    gateTier: r.can.gate === true && gateSet,
+  };
+}
+
+/**
+ * The document id a person typed for "Mark replaced by…": a bare id, a /d/<id> path or a full page address (query and
+ * fragment ignored). Null when it is none of those.
+ */
+export function documentIdOf(input: string): string | null {
+  const t = input.trim();
+  if (t === "") return null;
+  const path = /^https?:\/\//i.test(t) ? safePath(t) : t;
+  if (path === null) return null;
+  const m = /^(?:\/d\/)?([A-Za-z0-9_-]{1,64})\/?(?:[?#].*)?$/.exec(path);
+  return m ? m[1] : null;
+}
+
+function safePath(url: string): string | null {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return null;
+  }
+}
+
+/** The Input changed flag in words. */
+export function inputChangedText(r: Pick<ReviewPayload, "flags">): string | null {
+  const n = r.flags?.inputChanged.length ?? 0;
+  if (n === 0) return null;
+  return n === 1
+    ? "Input changed: a document this one links to was edited since this version was published."
+    : `Input changed: ${n} documents this one links to were edited since this version was published.`;
+}
+
+/** How a failed run ended, in words. */
+export const RUN_FAILED_WORDS: Record<string, string> = {
+  failed: "failed",
+  lost: "was lost",
+  budget_exhausted: "ran out of budget",
+  cancelled: "was stopped",
+  refused: "was refused",
+};
+
+/** The Run failed flag in words, from the failed run's status. */
+export function runFailedText(flag: { status: string } | null | undefined): string | null {
+  if (!flag) return null;
+  return `Run failed: the latest run for this set ${RUN_FAILED_WORDS[flag.status] ?? "ended badly"}.`;
 }
 
 /** Shown on a rejected plan document to anyone who can't reopen it. */

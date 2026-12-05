@@ -24,6 +24,13 @@ import {
   planAlternatives,
   ASK_TO_REOPEN,
   lockBannerText,
+  badgeText,
+  documentIdOf,
+  evidenceText,
+  eventText,
+  inputChangedText,
+  runFailedText,
+  stateControls,
 } from "./review-model.js";
 
 const rv = (over: Partial<ReviewerPayload>): ReviewerPayload => ({
@@ -71,12 +78,14 @@ describe("review model", () => {
   });
 
   it("words the banner: state, version, progress; forced; draft and archived", () => {
-    expect(bannerText(review({}))).toBe("In review · v4 · 1 of 2 approved");
-    expect(bannerText(review({ state: "changes_requested" }))).toBe("Changes requested · v4 · 1 of 2 approved");
-    expect(bannerText(review({ state: "draft", progress: { approved: 0, total: 0 } }))).toBe("Draft · v4");
+    expect(bannerText(review({}))).toBe("Waiting · v4 · 1 of 2 approved");
+    expect(bannerText(review({ state: "changes_requested" }))).toBe(
+      "Working · changes requested · v4 · 1 of 2 approved",
+    );
+    expect(bannerText(review({ state: "draft", progress: { approved: 0, total: 0 } }))).toBe("Working · v4");
     expect(bannerText(review({ state: "archived" }))).toBe("Archived · v4");
-    // Rejected: the state and version only; the reviewers' progress no longer means anything.
-    expect(bannerText(review({ state: "rejected" }))).toBe("Rejected · v4");
+    // Declined: the state and version only; the reviewers' progress no longer means anything.
+    expect(bannerText(review({ state: "rejected" }))).toBe("Closed · Declined · v4");
     expect(
       bannerText(
         review({
@@ -84,9 +93,9 @@ describe("review model", () => {
           forced: { byName: "Chris", versionNumber: 4, notes: ["Sam had not reviewed v4"] },
         }),
       ),
-    ).toBe("Approved (forced by Chris) · Sam had not reviewed v4");
+    ).toBe("Closed · Accepted (forced by Chris) · Sam had not reviewed v4");
     expect(bannerText(review({ state: "approved", progress: { approved: 2, total: 2 } }))).toBe(
-      "Approved · v4 · 2 of 2 approved",
+      "Closed · Accepted · v4 · 2 of 2 approved",
     );
   });
 
@@ -442,5 +451,126 @@ describe("lockBannerText", () => {
     expect(say(lockBannerText({ state: "archived", version: 4, canAct: false, agentName: null }))).toBe(
       "Archived (v4) and locked. To change it, ask its owner to unarchive it.",
     );
+  });
+});
+
+describe("review states wording", () => {
+  it("badge_text_for_each_state", () => {
+    const badge = (over: Partial<ReviewPayload>) => badgeText(review(over));
+    expect(badge({ state: "draft" })).toBe("Working");
+    expect(badge({ state: "changes_requested" })).toBe("Working · changes requested");
+    expect(badge({ state: "in_review" })).toBe("Waiting");
+    expect(badge({ state: "approved" })).toBe("Closed · Accepted");
+    expect(badge({ state: "rejected", declinedBy: "person" })).toBe("Closed · Declined");
+    expect(badge({ state: "rejected", declinedBy: "choice" })).toBe("Closed · Not chosen");
+    expect(badge({ state: "finished" })).toBe("Closed · Finished");
+    expect(badge({ state: "replaced" })).toBe("Closed · Replaced");
+    expect(badge({ state: "replaced", replacedBy: { id: "d2", title: "Round 3" } })).toBe(
+      "Closed · Replaced by Round 3",
+    );
+    expect(badge({ state: "archived" })).toBe("Archived");
+    // The label comes last, after the state.
+    expect(badge({ state: "finished", label: "QA: Fail" })).toBe("Closed · Finished — QA: Fail");
+    expect(badge({ state: "in_review", label: "Design review" })).toBe("Waiting — Design review");
+  });
+
+  it("shows an agent's close as the agent's, never as a person's approval", () => {
+    const accepted = { agentName: "gate-keeper", level: 2, tier: 1 };
+    expect(badgeText(review({ state: "approved", acceptedByAgent: accepted }))).toBe(
+      "Closed · Accepted by agent gate-keeper (level 2, tier 1)",
+    );
+    expect(EVENT_LABEL.agent_accepted).toBe("accepted it as an agent");
+    expect(
+      evidenceText({
+        gateKind: "gate-3-design",
+        level: 2,
+        tier: 1,
+        calls: 24,
+        agreement: 0.96,
+        seriousMisses: 0,
+        windowDays: 30,
+        rulesVersion: 3,
+      }),
+    ).toBe("gate-3-design: level 2 for tier 1; 24 calls, 96% agreement, 0 serious misses in 30 days; rules v3");
+  });
+
+  it("labels the Input changed clear and a choice's decline", () => {
+    expect(EVENT_LABEL.input_change_cleared).toBe("cleared the Input changed flag on");
+    const ev = (kind: string, declinedBy: "person" | "choice" | null) => ({
+      id: "e",
+      kind,
+      actorName: "Sam",
+      fromState: "in_review" as const,
+      toState: "rejected" as const,
+      versionNumber: 1,
+      note: null,
+      declinedBy,
+      createdAt: "2026-11-14T00:00:00Z",
+    });
+    expect(eventText(ev("rejected", "choice"))).toBe("declined it by choosing another option");
+    expect(eventText(ev("rejected", "person"))).toBe("rejected");
+    expect(eventText(ev("unknown_kind", null))).toBe("unknown_kind");
+  });
+
+  it("mark_finished_shown_only_for_owner_on_draft", () => {
+    const can = (over: object) => ({ ...review({}).can, ...over });
+    // The server's can.finish is true for the owner (or the document's own agent) on an open, ungated draft.
+    expect(stateControls(review({ state: "draft", can: can({ finish: true }) })).finish).toBe(true);
+    // Not the owner: the server says no.
+    expect(stateControls(review({ state: "draft", can: can({ finish: false }) })).finish).toBe(false);
+    // An older server leaves it out.
+    expect(stateControls(review({ state: "draft" })).finish).toBe(false);
+    // Never once it is in review, finished, or closed some other way, whatever the flag says.
+    for (const state of [
+      "in_review",
+      "changes_requested",
+      "approved",
+      "rejected",
+      "finished",
+      "replaced",
+      "archived",
+    ] as const)
+      expect(stateControls(review({ state, can: can({ finish: true }) })).finish).toBe(false);
+  });
+
+  it("offers replace, clear and the gate controls from the server's can", () => {
+    const can = (over: object) => ({ ...review({}).can, ...over });
+    const flags = { inputChanged: [{ inputId: "d1", recorded: 1, current: 2 }], runFailed: null };
+    const set = { id: "s1", gate: true, gateKind: "gate-3", gateTier: 2 };
+    const c = stateControls(review({ can: can({ replace: true, clearInputChange: true, gate: true }), flags, set }));
+    expect(c).toMatchObject({ replace: true, clearInput: true, gate: true, gateTier: true });
+    // The tier control is for gate sets only; the toggle needs a set.
+    expect(stateControls(review({ can: can({ gate: true }), set: { ...set, gate: false } }))).toMatchObject({
+      gate: true,
+      gateTier: false,
+    });
+    expect(stateControls(review({ can: can({ gate: true }), set: null }))).toMatchObject({ gate: false });
+    // Nothing flagged: nothing to clear.
+    expect(stateControls(review({ can: can({ clearInputChange: true }) })).clearInput).toBe(false);
+  });
+
+  it("words the flags", () => {
+    const one = { inputId: "d1", recorded: 1, current: 2 };
+    expect(inputChangedText(review({}))).toBeNull();
+    expect(inputChangedText(review({ flags: { inputChanged: [one], runFailed: null } }))).toMatch(
+      /^Input changed: a document/,
+    );
+    expect(inputChangedText(review({ flags: { inputChanged: [one, one], runFailed: null } }))).toMatch(
+      /^Input changed: 2 documents/,
+    );
+    expect(runFailedText(null)).toBeNull();
+    expect(runFailedText({ status: "budget_exhausted" })).toBe(
+      "Run failed: the latest run for this set ran out of budget.",
+    );
+    expect(runFailedText({ status: "cancelled" })).toBe("Run failed: the latest run for this set was stopped.");
+  });
+
+  it("reads a document id from an id, a path or an address", () => {
+    expect(documentIdOf("abc123")).toBe("abc123");
+    expect(documentIdOf(" /d/abc123 ")).toBe("abc123");
+    expect(documentIdOf("https://wardby.example.com/d/abc123?tab=review#x")).toBe("abc123");
+    expect(documentIdOf("")).toBeNull();
+    expect(documentIdOf("two words")).toBeNull();
+    expect(documentIdOf("https://example.com/other/abc")).toBeNull();
   });
 });

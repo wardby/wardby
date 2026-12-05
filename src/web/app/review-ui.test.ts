@@ -710,3 +710,124 @@ describe("ReviewPanel: the Routing section", () => {
     expect(guest.panel.textContent).not.toContain("No router");
   });
 });
+
+describe("ReviewPanel: review states", () => {
+  const mountPanel = (over: Partial<ReviewPayload>, review = vi.fn()) => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    const base = payload(2);
+    const host: ReviewHost = {
+      api: { review } as unknown as Api,
+      banner,
+      panel,
+      showReviewTab: vi.fn(),
+      showChanges: vi.fn(),
+      loadLatest: vi.fn(() => Promise.resolve()),
+      onLock: vi.fn(),
+      onState: vi.fn(),
+    };
+    const p = new ReviewPanel(host, { ...base, can: { ...base.can, review: false }, ...over }, 2);
+    return { banner, panel, p };
+  };
+  const button = (panel: HTMLElement, text: string) =>
+    [...panel.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+
+  it("shows the badge with its label in the banner, and Mark finished on a draft the server lets finish", async () => {
+    const finished = { ...payload(2), state: "finished" as const, label: "QA: Fail", reviewers: [] };
+    const review = vi.fn().mockResolvedValue({ review: finished });
+    const { banner, panel } = mountPanel(
+      { state: "draft", reviewers: [], can: { ...payload(2).can, review: false, submit: true, finish: true } },
+      review,
+    );
+    expect(banner.textContent).toContain("Working");
+    button(panel, "Mark finished")!.click();
+    // A confirm step, then the action.
+    expect(panel.textContent).toContain("closes the document as finished");
+    button(panel, "Mark finished")!.click();
+    await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "finish" }));
+    await vi.waitFor(() => expect(banner.textContent).toContain("Closed · Finished — QA: Fail"));
+  });
+
+  it("offers no Mark finished without can.finish", () => {
+    const { panel } = mountPanel({ state: "draft", reviewers: [] });
+    expect(button(panel, "Mark finished")).toBeUndefined();
+  });
+
+  it("names the replacement and shows an agent's acceptance with its evidence, as text", () => {
+    const { banner, panel } = mountPanel({
+      state: "replaced",
+      reviewers: [],
+      replacedBy: { id: "d9", title: "<b>Round 3</b>" },
+    });
+    expect(banner.textContent).toContain("Closed · Replaced by <b>Round 3</b>");
+    expect(panel.querySelector("a[href='/d/d9']")?.textContent).toBe("<b>Round 3</b>");
+    expect(panel.querySelector("b")).toBeNull();
+    const accepted = mountPanel({
+      state: "approved",
+      acceptedByAgent: { agentName: "gate-keeper", level: 2, tier: 1 },
+      events: [
+        {
+          id: "e1",
+          kind: "agent_accepted",
+          actorName: "Agent",
+          fromState: "in_review",
+          toState: "approved",
+          versionNumber: 2,
+          note: null,
+          createdAt: "2026-11-14T00:00:00Z",
+          evidence: {
+            gateKind: "gate-3",
+            level: 2,
+            tier: 1,
+            calls: 24,
+            agreement: 0.96,
+            seriousMisses: 0,
+            windowDays: 30,
+            rulesVersion: 3,
+          },
+        },
+      ],
+    });
+    expect(accepted.banner.textContent).toContain("Closed · Accepted by agent gate-keeper (level 2, tier 1)");
+    expect(accepted.panel.textContent).toContain("96% agreement");
+    expect(accepted.panel.textContent).not.toMatch(/approved by/i);
+  });
+
+  it("Input changed shows with Clear, which posts clear_input", async () => {
+    const review = vi.fn().mockResolvedValue({ review: { ...payload(2), state: "draft", reviewers: [] } });
+    const { panel } = mountPanel(
+      {
+        state: "draft",
+        reviewers: [],
+        flags: { inputChanged: [{ inputId: "d1", recorded: 1, current: 2 }], runFailed: null },
+        can: { ...payload(2).can, review: false, clearInputChange: true },
+      },
+      review,
+    );
+    expect(panel.querySelector(".rv-flag-input")?.textContent).toContain("Input changed");
+    button(panel, "Clear")!.click();
+    await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "clear_input" }));
+  });
+
+  it("offers a label picker, the gate toggle and the tier from the server's say-so", async () => {
+    const review = vi.fn().mockResolvedValue({ review: payload(2) });
+    const { panel } = mountPanel(
+      {
+        state: "draft",
+        reviewers: [],
+        labelOptions: ["Design draft"],
+        set: { id: "s1", gate: true, gateKind: "g", gateTier: 2 },
+        can: { ...payload(2).can, review: false, gate: true },
+      },
+      review,
+    );
+    expect(button(panel, "Remove the gate")).toBeDefined();
+    expect(panel.querySelector("select[aria-label='Gate tier']")).not.toBeNull();
+    const select = panel.querySelector<HTMLSelectElement>("select[aria-label='Label']")!;
+    select.value = "Design draft";
+    select.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "label", label: "Design draft" }));
+  });
+});
