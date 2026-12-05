@@ -17,6 +17,8 @@ tags:
     which agent,
     maxStartsPerDecision,
     allowTaskOverride,
+    doc_close_stage,
+    close stage,
   ]
 appliesTo: ">=0.11.0"
 ---
@@ -41,7 +43,7 @@ Set these with `create_agent` or `update_agent` (all owner-only):
 
 Attach the agents the router may start with `attach_subagent`; it starts them with its `delegate_to_*` tools, waits for their results and can start more when a result shows the work needs someone else. It can start only its attached agents. `maxDelegationsPerRun` and `parallelDelegations` apply to it as to any lead.
 
-A router can also declare `loopLabels`, the names its loops use for states; see the help article "loop-labels". Its owner can declare `loopStages`, the stage labels of the sets its loops make, which the router names with `doc_create` `stage`; see "loop-stages". A person can park or stop work, and the router is told once per set (actions `parked`, `stopped`, `work reopened`) but starts nothing in it: see "park-and-stop-work".
+A router can also declare `loopLabels`, the names its loops use for states; see the help article "loop-labels". When its loop moves past a stage, the router closes that set's open documents in its own run with `doc_close_stage` (replaced by the later stage's document, or declined); its own close does not start it again, and a person's `close_stage` routes once as "stage closed" on the set. See the help article "close-stage". Its owner can declare `loopStages`, the stage labels of the sets its loops make, which the router names with `doc_create` `stage`; see "loop-stages". A person can park or stop work, and the router is told once per set (actions `parked`, `stopped`, `work reopened`) but starts nothing in it: see "park-and-stop-work".
 
 An invalid setting is refused with [`review_router_invalid`](errors/review-router-invalid.md).
 
@@ -55,7 +57,7 @@ The router is checked again when each action happens: it must still be `router: 
 
 ## Which actions route
 
-Every review action: submitted, revised (the first version published after changes were requested, by a writer, a person or a republished plan), updated (an agent publishing a new version of a document that is still in review, as a fix round does; a person's edits in review record nothing), approved (and force approved), option chosen, changes requested, rejected, reopened, archived, unarchived and reviewers changed. The router decides when nothing is needed. An action an agent takes in its own run (`doc_submit_for_review`, or `doc_publish_version` on a document in review) routes exactly like a person's: the router starts as its own run, so a draft an agent submits reaches the next agent without anyone starting it.
+Every review action: stage closed (a person's `close_stage`; a router's own `doc_close_stage` routes nothing), submitted, revised (the first version published after changes were requested, by a writer, a person or a republished plan), updated (an agent publishing a new version of a document that is still in review, as a fix round does; a person's edits in review record nothing), approved (and force approved), option chosen, changes requested, rejected, reopened, archived, unarchived and reviewers changed. The router decides when nothing is needed. An action an agent takes in its own run (`doc_submit_for_review`, or `doc_publish_version` on a document in review) routes exactly like a person's: the router starts as its own run, so a draft an agent submits reaches the next agent without anyone starting it.
 
 A plan routes as one piece of work: the plan entering review once per round (its first submit or revision; a later document's in the same round routes nothing, and a published plan's documents enter review together; a round ends when a document gets changes requested, is rejected, reopened, archived or unarchived, not on an approval), the approval that completes the plan, a choice (once, not once per document), and each other action once. A plan approval routes only for the action that completed it.
 
@@ -111,4 +113,4 @@ needed, say so and stop. Never start more agents than the work needs.
 
 A run a router starts carries the issue of the work that led to it, so the documents it makes appear on that issue in the work index (help article `work-index`).
 
-[Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · Waiting age (help article `waiting-age`) · Agent levels and gate tiers (help article `agent-levels-and-gate-tiers`) · Document states and outcomes (help article `document-loop-states`) · Stage labels for sets (help article `loop-stages`) · [Documents](documents.md) · The work index (help article `work-index`) · [See how your agents work together](agent-flows.md) · [Connect a client to Wardby](mcp.md)
+[Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · Waiting age (help article `waiting-age`) · Agent levels and gate tiers (help article `agent-levels-and-gate-tiers`) · Document states and outcomes (help article `document-loop-states`) · Stage labels for sets (help article `loop-stages`) · Close a stage the loop moved past (help article `close-stage`) · [Documents](documents.md) · The work index (help article `work-index`) · [See how your agents work together](agent-flows.md) · [Connect a client to Wardby](mcp.md)

@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { submitForReview } from "../core/documents/review.js";
+import { closeStage } from "../core/documents/close-stage.js";
 import { publishPlanFromRun } from "../core/plans/publish.js";
 import { WORK_FAVICON } from "./favicon.js";
 import { createDocument, publishVersion } from "../core/documents/service.js";
@@ -1259,6 +1260,63 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect((await server.db.documentSet.findUnique({ where: { id: s }, select: { workState: true } }))?.workState).toBe(
       null,
     );
+    await p.context().close();
+  }, 90_000);
+
+  it("stage_close: a set its router closed as replaced leaves Active for Done, its documents badged Closed · Replaced", async () => {
+    const me = await person("Cleo Closer");
+    const writer = await agent(me.principalId);
+    const router = await server.db.agent.create({
+      data: {
+        name: `rt-${randomUUID().slice(0, 6)}`,
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId: me.principalId,
+        router: true,
+      },
+    });
+    agents.push(router.id);
+    const routed = async (name: string) =>
+      (
+        await server.db.documentSet.create({
+          data: { agentId: writer.id, ownerId: me.principalId, name, routerAgentId: router.id },
+          select: { id: true },
+        })
+      ).id;
+    const directions = await routed("Directions closed");
+    const one = await doc(me.principalId, "Direction one", { agentId: writer.id, setId: directions });
+    await doc(me.principalId, "Direction two", { agentId: writer.id, setId: directions });
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: one,
+      viewer: { kind: "principal", principalId: me.principalId },
+      reviewers: [me.principalId],
+    });
+    await server.db.document.update({ where: { id: one }, data: { reviewState: "changes_requested" } });
+    const critique = await doc(me.principalId, "Critique", {
+      agentId: writer.id,
+      setId: await routed("Critique next"),
+    });
+    const p = await open(me.cookie, "/d/?tab=active");
+    await expect.poll(() => rowTitles(p)).toContain("Directions closed");
+    const run = await server.db.run.create({ data: { agentId: router.id } });
+    await closeStage(server.db, TEST_CIPHER, {
+      setId: directions,
+      outcome: "replaced",
+      byDocumentId: critique,
+      viewer: { kind: "agent", agentId: router.id, runId: run.id },
+    });
+    await p.reload();
+    await p.locator(".work-page").waitFor();
+    await expect.poll(() => rowTitles(p)).not.toContain("Directions closed");
+    await p.getByRole("tab", { name: /^Done/ }).click();
+    const row = p.locator(".w-row", { hasText: "Directions closed" });
+    await row.waitFor();
+    expect(await row.locator(".w-state").textContent()).toBe("Closed");
+    await row.getByRole("button", { name: "Directions closed" }).click();
+    await expect
+      .poll(() => row.locator(".w-doc-state").allTextContents())
+      .toEqual(["Closed · Replaced", "Closed · Replaced"]);
     await p.context().close();
   }, 90_000);
 

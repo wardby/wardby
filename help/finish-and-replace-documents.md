@@ -46,6 +46,12 @@ Each replaced document becomes **Closed · Replaced**, read-only, and links to t
 
 Both are refused with [`work_parked`](errors/work-parked.md) when an agent acts on parked work.
 
-Related: [Report documents](report-documents.md) · [Document states and outcomes](document-loop-states.md) · [Native agents and documents](native-agent-documents.md) · [Review and approve documents](document-review.md)
+## Finish, replace or close a stage?
+
+- **Finish** a draft its own author closes without review.
+- **Replace** older documents of the same set, or by the same agent, with a newer one.
+- **Close a stage** when the loop has moved past a whole set: its router (`doc_close_stage`) or a person (`close_stage`) closes every open document of it at once, replaced by a later stage's document or declined, drafts and documents with changes requested included. See [Close a stage the loop moved past](close-stage.md).
+
+Related: [Close a stage the loop moved past](close-stage.md) · [Report documents](report-documents.md) · [Document states and outcomes](document-loop-states.md) · [Native agents and documents](native-agent-documents.md) · [Review and approve documents](document-review.md)
 
 See also [Document review states and transitions](document-states.md): the state diagram, and who can make each transition.

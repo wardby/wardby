@@ -101,4 +101,6 @@ A stage removed from `loopStages` later still shows its stored text; it only los
 
 Stage text is stored redacted against the secret values of the agent that named it and of its router, so a secret value never shows as a stage.
 
-Related: [Loop labels](loop-labels.md) · [Route work from reviews](route-work-from-reviews.md) · [The work index](work-index.md) · [Gates and status pages](gates-and-status-pages.md)
+When the loop moves past a stage, its router closes that set's open documents with `doc_close_stage`, so the set leaves Active: see [Close a stage the loop moved past](close-stage.md).
+
+Related: [Close a stage the loop moved past](close-stage.md) · [Loop labels](loop-labels.md) · [Route work from reviews](route-work-from-reviews.md) · [The work index](work-index.md) · [Gates and status pages](gates-and-status-pages.md)

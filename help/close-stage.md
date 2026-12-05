@@ -1,0 +1,103 @@
+---
+id: close-stage
+title: Close a stage the loop moved past (doc_close_stage, close_stage)
+summary: A router closes every open document of a set its loop has moved past with doc_close_stage, replaced by a later stage's document or declined; a person does the same with close_stage. Who may, what stays as it is, every refusal, and how to undo it.
+audience: operator
+tags:
+  [
+    close stage,
+    stage close,
+    moved on,
+    move on,
+    doc_close_stage,
+    close_stage,
+    stage_close_refused,
+    replaced,
+    declined,
+    pivot,
+    router,
+    stuck set,
+    changes requested,
+  ]
+appliesTo: ">=0.12.0"
+---
+
+# Close a stage the loop moved past
+
+A loop moves through stages, one set per stage: a brief, then directions, then a critique, then a proposal. When the router starts the next stage, the last one's documents often stay open: an overview with changes requested that were really input for the next agent, and draft alternatives nobody will revise. On the work index that set stays on **Active** as "Working · changes requested" even though nobody will act on it.
+
+A **stage close** says the loop has moved on. One call closes every open document of the set:
+
+| `outcome`  | Each open document becomes                                                                     | Use it when                                                                    |
+| ---------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `replaced` | **Closed · Replaced by** _a document of another set of the same loop_ (the stage carrying on). | A later stage builds on this one: the critique carries the directions forward. |
+| `declined` | **Closed · Declined**.                                                                         | A pivot: nothing builds on this stage, and the loop goes another way.          |
+
+Open means **draft**, **changes requested** and **in review**. Documents already closed (approved, finished, declined, replaced) and archived ones keep their state, label and history. A stage close is the only way a draft becomes declined.
+
+## Who may close a stage
+
+| Tool                            | Who                                                                                                                                                                                             | Arguments                                                                    |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `doc_close_stage` (native tool) | The set's router, in its **own** run (not an agent it started), with `documentTools` access `write`. Only sets of its own loop: the router that routes the set's review actions is this router. | `set` (id, or name as `doc_list` shows it), `outcome`, `by`, `label`, `note` |
+| `close_stage` (MCP)             | A person with write access to every open document of the set (scope `documents:write`).                                                                                                         | `setId`, `outcome`, `byDocumentId`, `label`, `note`                          |
+
+- `by` / `byDocumentId`: required for `replaced`, not allowed for `declined`. A document in **another** set whose router is the same router, not itself replaced, declined or archived, and not a status page.
+- `set` by name is looked up only among the router's own sets, so a set of another loop with the same name is never reached. When several of the router's sets share the name, the call asks for the set's id (`invalid_arguments`, field `set`).
+- `label` (optional): a Closed [loop label](loop-labels.md) the router declares whose outcome fits (Replaced for `replaced`, Declined for `declined`), set on every document closed. An undeclared label is `label_unknown`, one that does not fit is `label_mismatch`; then nothing changes.
+- `note` (optional): the reason, stored with each document's event, redacted against the secret values of each document's agent and of the router.
+
+The result lists `closed` (the ids closed) and the `reviewState` they now have (`replaced` or `rejected`). A set with nothing open changes nothing and returns an empty `closed`, so calling it again is safe.
+
+## A document in review
+
+A stage close never cuts a review short. A document **in review** closes only when every reviewer has given a verdict on its **current** version; a verdict on an older version does not count. Otherwise the whole call is refused with `review_pending` and nothing changes: wait for the reviewers, or ask them to decide. A document with **changes requested** is open work for its author, so it closes.
+
+## What happens next
+
+- One `replaced` or `rejected` event per document, by the router (or the person), with the note.
+- The router's own close does not start the router again: it made the decision. A person's close is routed once, as "stage closed" on the set.
+- The work index: the set leaves **Active** for **Done**, and **Waiting for me** drops it.
+- Open pages of those documents lock in place, as on any close.
+
+## Refusals
+
+Refused with [`stage_close_refused`](errors/stage-close-refused.md) (HTTP 409) and one reason: `not_router_set`, `plan`, `status_page`, `person_document`, `review_pending` or `by_invalid`. Parked or stopped work is refused with [`work_parked`](errors/work-parked.md): closing waits until a person unparks or reopens it. A person without write on an open document gets `document_access_denied`; one who can read none of the set's documents gets `document_not_found`. Every refusal leaves the set as it was.
+
+## Undo
+
+**Reopen for review** (`reopen_document`) on any closed document takes it back, as for any replaced or declined document: a new version, the link to the replacing document cleared, back in review.
+
+## A worked example
+
+A feature loop runs brief → directions → critique → proposal. The router's owner declares a closed label for the hand-off on the router (`update_agent` `loopLabels`):
+
+```json
+[{ "name": "Carried into critique", "superState": "closed", "outcome": "replaced" }]
+```
+
+The directions set holds an overview with changes requested (the reviewers' points, meant for the critic) and three draft alternatives. When the critic's run returns the critique document, the router closes the directions stage in its own run:
+
+```json
+{
+  "set": "checkout-directions",
+  "outcome": "replaced",
+  "by": "<the critique's document id>",
+  "label": "Carried into critique",
+  "note": "The critique takes the reviewers' points forward."
+}
+```
+
+The overview and the three drafts read **Closed · Replaced by Critique — Carried into critique**; the set moves to **Done**.
+
+If the loop later pivots away from a direction entirely, the router closes that stage with `"outcome": "declined"` and no `by`, optionally with a declined label such as "Not taken forward".
+
+A router's prompt can say when to do this, for example: "When you start the critic, wait for its critique, then close the directions set with doc_close_stage, replaced by the critique."
+
+## Finish, replace or close a stage?
+
+- **Finish** (`doc_finish`): the author closes its own draft that was never reviewed. See [Finish and replace documents](finish-and-replace-documents.md).
+- **Replace** (`replaces`, `replace_document`): a newer document of the same set or by the same agent supersedes older ones (QA round 2 by round 3).
+- **Close a stage**: the router (or a person) closes a whole set the loop moved past, whatever its documents' authors, including drafts and documents with changes requested.
+
+Related: [Document review states and transitions](document-states.md) · [Route work from reviews](route-work-from-reviews.md) · [Stage labels for sets](loop-stages.md) · [Loop labels](loop-labels.md) · [Document states and outcomes](document-loop-states.md)

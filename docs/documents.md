@@ -72,6 +72,7 @@ directory.
 | `set_document_label`                                         | `documents:write` | Set, or with `label: null` clear, a document's loop label (needs `write`); see Loop labels                                                                                                    |
 | `finish_document`                                            | `documents:write` | Mark a draft you own as Finished without review (`note`); see Finishing and replacing                                                                                                         |
 | `replace_document`                                           | `documents:write` | Mark older documents replaced by a newer one (`documentIds`, `byDocumentId`)                                                                                                                  |
+| `close_stage`                                                | `documents:write` | Close every open document of a set the loop moved past (`setId`, `outcome` `replaced` with `byDocumentId`, or `declined`; `label`, `note`); see Closing a stage                               |
 | `clear_input_change`                                         | `documents:write` | Clear a document's Input changed flag without a new version (needs `write`)                                                                                                                   |
 | `set_gate`, `set_gate_tier`                                  | `documents:write` | The set's owner marks a set a gate, or sets its tier 1 to 5 (`null` clears); see Gates and status pages                                                                                       |
 | `set_status_page`                                            | `documents:write` | The owner marks a draft a status page, or takes the mark off                                                                                                                                  |
@@ -430,7 +431,8 @@ says, and a plan ticket build, which posts "did not start (`work_parked`)");
 `doc_create`, `doc_publish_version`, `doc_finish`, `doc_set_label`,
 `doc_submit_for_review`, `doc_reply_to_thread`, `doc_resolve_thread`,
 `doc_pin`, `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` on
-the set's documents. `request_work` always starts new work. Park stops no run
+the set's documents, and a stage close of the set (`doc_close_stage`, or a
+person's `close_stage`). `request_work` always starts new work. Park stops no run
 already going; Stop does: it stops the work's runs still pending or running
 (runs attributed to the issue, the set's router runs for review actions, and
 runs given access to a document of the set), through the same core stop as
@@ -1044,18 +1046,19 @@ stateDiagram-v2
     changes_requested --> in_review: new version
     in_review --> approved: all approve, force approve, agent closes gate
     changes_requested --> approved: all approve, force approve
-    in_review --> rejected: decline
-    changes_requested --> rejected: decline
+    in_review --> rejected: decline, stage close
+    changes_requested --> rejected: decline, stage close
     approved --> rejected: decline
     approved --> in_review: reopen
     rejected --> in_review: reopen
     replaced --> in_review: reopen
-    draft --> replaced: replace
-    changes_requested --> replaced: replace
-    in_review --> replaced: replace (person)
+    draft --> replaced: replace, stage close
+    changes_requested --> replaced: replace, stage close
+    in_review --> replaced: replace (person), stage close
     finished --> replaced: replace
     approved --> replaced: replace
     rejected --> replaced: replace
+    draft --> rejected: stage close (declined)
     archived --> [*]
     note right of archived
         Archive: from any state, owner only.
@@ -1078,24 +1081,25 @@ Each stored state and the badge people see:
 
 A loop label is shown after the badge ("Finished by author — QA: Fail").
 
-| From                                                              | Action                                   | To                            | Who                                                                                          | Notes                                                                                                                                                                                                   |
-| ----------------------------------------------------------------- | ---------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| draft                                                             | Submit (`submit_for_review`)             | in_review                     | The owner, or an agent with write (`doc_submit_for_review`) on a document its own owner owns | Needs 1 to 50 reviewers. Never a status page. Recorded as **submitted**.                                                                                                                                |
-| finished                                                          | Submit                                   | in_review                     | As for a draft                                                                               | Its current version is reviewed, with no new version. Recorded as **submitted**. From then on it goes through review and can't be finished again.                                                       |
-| in_review, changes_requested                                      | Submit again                             | recomputed                    | As for a draft                                                                               | Changes the reviewer list or final approver; the same list with no note changes nothing.                                                                                                                |
-| draft                                                             | Finish (`finish_document`, `doc_finish`) | finished                      | The document's own agent, or the person who owns it                                          | Never a plan's document (a report's may be), never a status page. An agent is also refused in a gate set and once the document was ever submitted. A report publish places its documents here directly. |
-| finished                                                          | A new version                            | draft                         | Its author (a run of the document's own agent) or its owner                                  | Recorded as **reworked**. A new version from anyone else with write leaves it finished; a report's own run republishes it finished.                                                                     |
-| in_review, approved                                               | Request changes                          | changes_requested             | A named reviewer with comment access                                                         | On the current version. Not on a document a force approval or an agent's gate close decided.                                                                                                            |
-| changes_requested                                                 | A new version                            | in_review                     | Anyone who can write it                                                                      | Verdicts on older versions stop counting. The first such version is recorded as **revised**.                                                                                                            |
-| in_review, changes_requested                                      | Approve                                  | approved                      | Named reviewers                                                                              | Every reviewer's verdict on the current version is approve.                                                                                                                                             |
-| in_review, changes_requested                                      | Force approve                            | approved                      | The owner, or the final approver with comment access                                         | Needs a note. Final: reviewers' verdicts no longer change it.                                                                                                                                           |
-| in_review                                                         | Agent closes a gate                      | approved                      | An agent at or above the gate's tier                                                         | Gate sets only. Shown as Closed · Accepted by agent _name_.                                                                                                                                             |
-| in_review, changes_requested, approved                            | Decline (Reject)                         | rejected                      | The owner, or a named member reviewer or the final approver with comment access              | Only a document of a set, never a plan's `plan.md`. Choosing another option declines its alternatives (Not chosen).                                                                                     |
-| approved, rejected, replaced                                      | Reopen                                   | in_review                     | A person with write access                                                                   | Starts a new version, a copy of the current one. A rejected document goes back into its plan; a replaced one loses its link to the newer document.                                                      |
-| draft, changes_requested, finished, approved, rejected            | Replace (`replaces`)                     | replaced                      | An agent with write on it, through its own newer document's `replaces`                       | The newer document is in the same set or by the same agent. Never a plan's document or a status page.                                                                                                   |
-| draft, changes_requested, in_review, finished, approved, rejected | Mark replaced by…                        | replaced                      | A person with write access                                                                   | As for an agent; only a person replaces a document in review.                                                                                                                                           |
-| any but archived                                                  | Archive                                  | archived                      | The owner                                                                                    | Remembers the state it had.                                                                                                                                                                             |
-| archived                                                          | Unarchive                                | the state it had (else draft) | The owner                                                                                    |                                                                                                                                                                                                         |
+| From                                                              | Action                                           | To                            | Who                                                                                          | Notes                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------- | ------------------------------------------------ | ----------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| draft                                                             | Submit (`submit_for_review`)                     | in_review                     | The owner, or an agent with write (`doc_submit_for_review`) on a document its own owner owns | Needs 1 to 50 reviewers. Never a status page. Recorded as **submitted**.                                                                                                                                                                        |
+| finished                                                          | Submit                                           | in_review                     | As for a draft                                                                               | Its current version is reviewed, with no new version. Recorded as **submitted**. From then on it goes through review and can't be finished again.                                                                                               |
+| in_review, changes_requested                                      | Submit again                                     | recomputed                    | As for a draft                                                                               | Changes the reviewer list or final approver; the same list with no note changes nothing.                                                                                                                                                        |
+| draft                                                             | Finish (`finish_document`, `doc_finish`)         | finished                      | The document's own agent, or the person who owns it                                          | Never a plan's document (a report's may be), never a status page. An agent is also refused in a gate set and once the document was ever submitted. A report publish places its documents here directly.                                         |
+| finished                                                          | A new version                                    | draft                         | Its author (a run of the document's own agent) or its owner                                  | Recorded as **reworked**. A new version from anyone else with write leaves it finished; a report's own run republishes it finished.                                                                                                             |
+| in_review, approved                                               | Request changes                                  | changes_requested             | A named reviewer with comment access                                                         | On the current version. Not on a document a force approval or an agent's gate close decided.                                                                                                                                                    |
+| changes_requested                                                 | A new version                                    | in_review                     | Anyone who can write it                                                                      | Verdicts on older versions stop counting. The first such version is recorded as **revised**.                                                                                                                                                    |
+| in_review, changes_requested                                      | Approve                                          | approved                      | Named reviewers                                                                              | Every reviewer's verdict on the current version is approve.                                                                                                                                                                                     |
+| in_review, changes_requested                                      | Force approve                                    | approved                      | The owner, or the final approver with comment access                                         | Needs a note. Final: reviewers' verdicts no longer change it.                                                                                                                                                                                   |
+| in_review                                                         | Agent closes a gate                              | approved                      | An agent at or above the gate's tier                                                         | Gate sets only. Shown as Closed · Accepted by agent _name_.                                                                                                                                                                                     |
+| in_review, changes_requested, approved                            | Decline (Reject)                                 | rejected                      | The owner, or a named member reviewer or the final approver with comment access              | Only a document of a set, never a plan's `plan.md`. Choosing another option declines its alternatives (Not chosen).                                                                                                                             |
+| approved, rejected, replaced                                      | Reopen                                           | in_review                     | A person with write access                                                                   | Starts a new version, a copy of the current one. A rejected document goes back into its plan; a replaced one loses its link to the newer document.                                                                                              |
+| draft, changes_requested, finished, approved, rejected            | Replace (`replaces`)                             | replaced                      | An agent with write on it, through its own newer document's `replaces`                       | The newer document is in the same set or by the same agent. Never a plan's document or a status page.                                                                                                                                           |
+| draft, changes_requested, in_review, finished, approved, rejected | Mark replaced by…                                | replaced                      | A person with write access                                                                   | As for an agent; only a person replaces a document in review.                                                                                                                                                                                   |
+| draft, changes_requested, in_review                               | Close a stage (`close_stage`, `doc_close_stage`) | replaced or rejected          | The set's router in its own run, or a person with write on every open document of the set    | Every open document of a set at once: replaced by a document of a later stage of the same loop, or declined. The only way a draft becomes rejected. In review only when every reviewer has a verdict on the current version. See `close-stage`. |
+| any but archived                                                  | Archive                                          | archived                      | The owner                                                                                    | Remembers the state it had.                                                                                                                                                                                                                     |
+| archived                                                          | Unarchive                                        | the state it had (else draft) | The owner                                                                                    |                                                                                                                                                                                                                                                 |
 
 A status page always stays a draft (Working): it is never submitted, finished or replaced.
 
@@ -1137,6 +1141,37 @@ nothing and is `document_replace_refused` (409) with a reason (`scope`,
 version is already stored, so the result carries `replaceRefused` instead.
 `reopen_document` takes a replaced document back. An agent's finish or replace
 on parked work is refused with `work_parked`.
+
+### Closing a stage
+
+When a loop moves past a stage (directions, once the critique is under way),
+that set's documents often stay open: drafts nobody will revise, an overview
+whose changes requested were input for the next agent. A **stage close** closes
+every open document of the set (draft, changes requested, in review) at once:
+
+- `outcome: "replaced"` with a document of **another** set of the same loop
+  (the same router) that carries the work on: each becomes **Closed · Replaced
+  by** that document.
+- `outcome: "declined"` (a pivot): each becomes **Closed · Declined**. This is
+  the only way a draft becomes declined.
+
+The set's router closes it in its **own** run with `doc_close_stage` (`set` by
+id, or by name among its own sets only; `outcome`, `by`, `label`, `note`), at
+`documentTools` access `write`; a person with write on every open document uses
+`close_stage` (`setId`, `outcome`, `byDocumentId`, `label`, `note`). Documents
+already closed or archived keep their state. A document in review closes only
+when every reviewer has a verdict on its current version. `label` is a Closed
+loop label the router declares that fits the outcome (`label_unknown`,
+`label_mismatch`), set on every document closed; `note` is stored with each
+event, redacted against each document agent's and the router's secret values.
+A set with nothing open changes nothing (`closed: []`).
+
+Refusals change nothing: `stage_close_refused` (409) with a reason
+(`not_router_set`, `plan`, `status_page`, `person_document`, `review_pending`,
+`by_invalid`), and `work_parked` for parked or stopped work. The router's own
+close does not start it again; a person's close is routed once, as "stage
+closed" on the set. The set leaves Active for Done; Reopen takes any closed
+document back. The help article `close-stage` has a worked example.
 
 ### Gates and status pages
 
@@ -1454,7 +1489,7 @@ its runs: `doc_list`, `doc_get`, `doc_search`, `doc_list_threads` and
 `doc_get_thread`, and at
 `access: "write"` also `doc_create`, `doc_publish_version`,
 `doc_reply_to_thread`, `doc_resolve_thread`, `doc_submit_for_review`,
-`doc_set_label` (see Loop labels), `doc_pin` (see Pinned documents), `doc_finish` (see Finishing and replacing) and `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` (see Agent levels and gate tiers). They run
+`doc_set_label` (see Loop labels), `doc_pin` (see Pinned documents), `doc_finish` (see Finishing and replacing), `doc_close_stage` (see Closing a stage) and `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` (see Agent levels and gate tiers). They run
 in the control plane, never in the sandbox, and act as the agent, not as its
 owner.
 
@@ -1552,6 +1587,7 @@ start nothing. The short guide is the help article
 | `levelRules`, `gateKinds`, `spotCheckRates` (null clears) | Agent owner only              | The router's agent levels, gate kinds and spot check rates; every change is versioned. See Agent levels and gate tiers. Refused with `level_rules_invalid`.                                                          |
 | `loopStages` (null or `[]` clears)                        | Agent owner only              | The stage labels of the sets this router's loops make, in order; versioned with the loop rules. See Stage labels. Refused with `loop_stages_invalid`.                                                                |
 | `link_document` `routerAgentId`                           | Document owner                | Change or clear (`null`) the router of a document not in a set; a router the caller can run.                                                                                                                         |
+| `doc_close_stage`                                         | The router, in its own run    | Close a set its loop moved past (replaced by a later stage, or declined); its own close does not start it again. See Closing a stage.                                                                                |
 | `request_work`                                            | Anyone with `runs:trigger`    | Without `router`, ranks up to 5 routers you can run by their descriptions, plus up to 5 exposed tools you can call (`tools`), and starts nothing; with `router`, starts it with your `request`.                      |
 
 ### Loop labels
@@ -2132,7 +2168,7 @@ Each error code has an article under `help/errors/`: `document_not_found`,
 `document_agent_unavailable`, `document_repo_link_invalid`,
 `document_send_failed`, `document_send_not_available`,
 `document_too_large_for_agent`, `document_format_mismatch`,
-`document_reject_not_plan_document`, `document_finish_refused`, `document_replace_refused`, `label_unknown`, `label_mismatch`, `loop_labels_invalid`, `stage_unknown`, `loop_stages_invalid`, `work_parked`, `work_reason_required`, `work_reason_too_long`, `pin_limit`, `pin_not_linked`, `resume_nothing_failed`, `resume_in_progress`, `resume_coding_unsupported`, `resume_continuation_refused`, `resume_not_available`, `run_refused`, `run_failed`, `gate_level_insufficient`, `gate_self_accept`, `gate_self_call`, `gate_no_tier`, `gate_people_only`, `gate_tier_below_floor`, `gate_stop_signal`, `level_rules_invalid`, `spot_check_not_found`, `memory_key_reserved`, `board_format_invalid`, `board_too_large`, `comment_anchor_invalid`, `comment_too_long`,
+`document_reject_not_plan_document`, `document_finish_refused`, `document_replace_refused`, `stage_close_refused`, `label_unknown`, `label_mismatch`, `loop_labels_invalid`, `stage_unknown`, `loop_stages_invalid`, `work_parked`, `work_reason_required`, `work_reason_too_long`, `pin_limit`, `pin_not_linked`, `resume_nothing_failed`, `resume_in_progress`, `resume_coding_unsupported`, `resume_continuation_refused`, `resume_not_available`, `run_refused`, `run_failed`, `gate_level_insufficient`, `gate_self_accept`, `gate_self_call`, `gate_no_tier`, `gate_people_only`, `gate_tier_below_floor`, `gate_stop_signal`, `level_rules_invalid`, `spot_check_not_found`, `memory_key_reserved`, `board_format_invalid`, `board_too_large`, `comment_anchor_invalid`, `comment_too_long`,
 `comment_thread_closed`, `comment_thread_already_sent`,
 `comment_send_rate_limited`, `comment_not_found`, `comment_edit_forbidden`,
 `guest_name_invalid`, `guest_email_invalid`, `share_link_invalid`,
