@@ -156,6 +156,8 @@ const EXACT_STATUS: Record<string, number> = {
   label_mismatch: 409,
   issue_not_tracked: 400,
   work_not_found: 404,
+  work_parked: 409,
+  work_reason_required: 400,
 };
 
 /** The HTTP status for a documents error code; undefined when it is not one. */

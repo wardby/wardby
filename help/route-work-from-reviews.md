@@ -41,7 +41,7 @@ Set these with `create_agent` or `update_agent` (all owner-only):
 
 Attach the agents the router may start with `attach_subagent`; it starts them with its `delegate_to_*` tools, waits for their results and can start more when a result shows the work needs someone else. It can start only its attached agents. `maxDelegationsPerRun` and `parallelDelegations` apply to it as to any lead.
 
-A router can also declare `loopLabels`, the names its loops use for states; see the help article "loop-labels".
+A router can also declare `loopLabels`, the names its loops use for states; see the help article "loop-labels". A person can park or stop work, and the router is told once per set (actions `parked`, `stopped`, `work reopened`) but starts nothing in it: see "park-and-stop-work".
 
 An invalid setting is refused with [`review_router_invalid`](errors/review-router-invalid.md).
 

@@ -14,7 +14,7 @@ import { z } from "zod";
 import type { PrismaClient } from "#prisma";
 import type { LoadedTool } from "../providers/engine/types.js";
 import { logger } from "./logger.js";
-import { requireDocumentAccess, type Viewer } from "./documents/access.js";
+import { documentAccess, requireDocumentAccess, type Viewer } from "./documents/access.js";
 import { MAX_SEND_MARKDOWN_CHARS } from "./documents/agent-formats.js";
 import {
   MAX_COMMENT_CHARS,
@@ -70,6 +70,7 @@ import {
 import { LINK_NOTE } from "./documents/link-check.js";
 import { warningText } from "./documents/warnings.js";
 import { issueRefsOfDocuments } from "./work/issue-refs.js";
+import { assertWorkActive, setIdOfDocument } from "./work/work-state.js";
 
 const log = logger.child({ module: "document-tools" });
 
@@ -112,6 +113,8 @@ const MESSAGES: Record<string, string> = {
   document_review_state_invalid:
     "The document cannot take that review action in its current state. A status page is never submitted, finished or replaced, and a gate needs a set.",
   document_review_forbidden: "This agent may not do that to the document's review.",
+  work_parked:
+    "A person parked or stopped this work: nothing new is written into it until a person reopens it. Do not retry; finish without writing.",
   document_finish_refused: "The document cannot be finished; reason says why.",
   document_replace_refused: "The documents cannot be replaced; reason says why.",
   label_unknown: "That label is not declared by the document's router (or among the defaults when it declares none).",
@@ -706,6 +709,31 @@ export async function handleDocumentTool(name: string, argsJson: string, ctx: Do
   }
 }
 
+/**
+ * The one check every write path makes (#721): refuses with work_parked when the work being written into is parked
+ * or stopped. `documentId` is the document written (read access is checked first, so a refusal never confirms a
+ * document the agent cannot see); `replaces` are documents the write would replace, counted only when readable.
+ */
+async function assertWritable(
+  db: PrismaClient,
+  viewer: Viewer,
+  target: { setId?: string | null; documentId?: string; replaces?: readonly string[] },
+): Promise<void> {
+  const setIds = new Set<string>();
+  if (target.setId) setIds.add(target.setId);
+  if (target.documentId) {
+    await requireDocumentAccess(db, target.documentId, viewer, "read");
+    const setId = await setIdOfDocument(db, target.documentId);
+    if (setId) setIds.add(setId);
+  }
+  for (const id of target.replaces ?? []) {
+    if ((await documentAccess(db, id, viewer)) === "none") continue;
+    const setId = await setIdOfDocument(db, id);
+    if (setId) setIds.add(setId);
+  }
+  for (const setId of setIds) await assertWorkActive(db, { setId });
+}
+
 type Parse = <T extends z.ZodType>(schema: T) => z.infer<T> | string;
 
 /** The write tools. The runner offers them only at write access; the setting is checked again here. */
@@ -760,6 +788,7 @@ async function handleWrite(
         named === undefined || named === contextSet?.name
           ? (contextSet?.id ?? null)
           : await ensureNamedSet(db, { agentId: ctx.agentId, ownerId, runId: ctx.runId, name: named });
+      await assertWritable(db, viewer, { setId, replaces: a.replaces });
       const set = setId
         ? setId === contextSet?.id
           ? contextSet
@@ -794,6 +823,7 @@ async function handleWrite(
       const a = parse(PublishArgs);
       if (typeof a === "string") return a;
       await requireDocumentAccess(db, a.documentId, viewer, "write");
+      await assertWritable(db, viewer, { documentId: a.documentId, replaces: a.replaces });
       // The agent and the owner it publishes as: only they may publish a dry run by id.
       const owner = { principalId: ownerId, agentId: ctx.agentId };
       if (a.dryRun && a.dryRunId === undefined) {
@@ -882,6 +912,7 @@ async function handleWrite(
     case "doc_set_label": {
       const a = parse(SetLabelArgs);
       if (typeof a === "string") return a;
+      await assertWritable(db, viewer, { documentId: a.documentId });
       // setDocumentLabel checks the agent is the document's own, or a run of its router; the name is stored redacted.
       const out = await setDocumentLabel(db, cipher, { documentId: a.documentId, label: a.label, viewer });
       return JSON.stringify({ id: a.documentId, label: out.label });
@@ -889,6 +920,7 @@ async function handleWrite(
     case "doc_finish": {
       const a = parse(FinishArgs);
       if (typeof a === "string") return a;
+      await assertWritable(db, viewer, { documentId: a.documentId });
       // finishDocument checks the agent is the document's own, with write on it; the note is redacted there.
       const view = await finishDocument(db, cipher, {
         documentId: a.documentId,
@@ -900,6 +932,7 @@ async function handleWrite(
     default: {
       const a = parse(DocumentIdArgs);
       if (typeof a === "string") return a;
+      await assertWritable(db, viewer, { documentId: a.documentId });
       const view = await submitForReview(db, cipher, {
         documentId: a.documentId,
         viewer,

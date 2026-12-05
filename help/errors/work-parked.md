@@ -1,0 +1,16 @@
+---
+id: errors/work-parked
+title: Work is parked or stopped (work_parked)
+summary: A person parked or stopped the set or issue, so a router start or an agent's write into it was refused until a person reopens it.
+audience: operator
+tags: [error, park_work, stop_work, reopen_work, work_parked, work_reason_required, work_reason_too_long]
+appliesTo: ">=0.12.0"
+---
+
+# work_parked
+
+`work_parked` (HTTP 409). The set, or the issue it is linked to, is parked or stopped. A router start for a review action is recorded on its job with this outcome, and a native agent's `doc_create`, `doc_publish_version`, `doc_finish`, `doc_set_label` or `doc_submit_for_review` into the set returns it. The agent should stop and not retry: only a person can reopen the work, with `reopen_work` or the controls on the set.
+
+`park_work` and `stop_work` themselves return `work_reason_required` (400) without a reason and `work_reason_too_long` (400) over 500 characters.
+
+See [Park and stop work](../park-and-stop-work.md).

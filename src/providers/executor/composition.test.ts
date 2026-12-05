@@ -842,7 +842,12 @@ describe("reviewRouterStarter", () => {
     const jobUpdate = vi.fn(async () => ({}));
     const grants = vi.fn(async () => ({ count: 2 }));
     const dispatch = vi.fn(async (options: Parameters<typeof dispatchRunType>[0]) => {
-      expect(await options.beforePersist!({} as never, { router: true } as never)).toBe(true);
+      expect(
+        await options.beforePersist!(
+          { reviewJob: { findUnique: async () => null } } as never,
+          { router: true } as never,
+        ),
+      ).toBe(true);
       const run = { id: "run-7", status: "pending", error: null };
       await options.afterPersist!(
         { reviewJob: { update: jobUpdate }, runDocumentGrant: { createMany: grants } } as never,
@@ -872,7 +877,12 @@ describe("reviewRouterStarter", () => {
 
   it("an agent that is no longer a router is refused (review_router_invalid) and no run is made", async () => {
     const dispatch = vi.fn(async (options: Parameters<typeof dispatchRunType>[0]) => {
-      expect(await options.beforePersist!({} as never, { router: false } as never)).toBe(false);
+      expect(
+        await options.beforePersist!(
+          { reviewJob: { findUnique: async () => null } } as never,
+          { router: false } as never,
+        ),
+      ).toBe(false);
       return null;
     });
     expect(await reviewRouterStarter({ db, executor: () => native, dispatch })(input)).toEqual({

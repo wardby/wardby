@@ -331,10 +331,12 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their
       // own, named with their set.
       subject:
-        planSet || (set && (chose || doc.option))
+        planSet || (set && (chose || doc.option || kinds.every(isWorkLevel)))
           ? { kind: "set", title: planSet ? `Plan ${planSet.number}` : (set?.name ?? doc.title) }
           : { kind: "document", title: doc.title },
-      ...(set && !planSet && !chose && !doc.option && set.name ? { setName: set.name } : {}),
+      ...(set && !planSet && !chose && !doc.option && !kinds.every(isWorkLevel) && set.name
+        ? { setName: set.name }
+        : {}),
       versions: [...new Set(events.map((e) => e.versionNumber))],
       documents,
       ...(inputs.length ? { inputs } : {}),
@@ -418,6 +420,12 @@ async function ownerReadable(db: PrismaClient, ids: string[], ownerId: string): 
   }
   return out;
 }
+
+/**
+ * A person parked, stopped or reopened the whole work (work/work-state.ts): one event on each of the set's documents,
+ * routed once for the set, as the set.
+ */
+const isWorkLevel = (kind: string) => kind === "parked" || kind === "stopped" || kind === "work_reopened";
 
 /** A submit, or a revision answering requested changes: the set (re-)enters review. */
 const entersReview = (kind: string) => kind === "submitted" || kind === "revised";

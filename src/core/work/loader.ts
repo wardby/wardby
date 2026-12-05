@@ -111,6 +111,10 @@ export interface WorkRow {
   working: WorkingMark | null;
   ask: "review" | "choose" | null;
   askedAt: Date | null;
+  /** Parked or stopped by a person (#721): nothing in it counts as Waiting, so it asks no one. Null when active. */
+  workState: "parked" | "stopped" | null;
+  /** The person's reason, as written (stored redacted): text, so MCP lifts it out of the structure. */
+  workStateReason: string | null;
   /** Whole working days the oldest Waiting document (a status page never counts) has waited; null when none. */
   waitingDays: number | null;
   /** The row's router's waitingThresholdDays (1-60); null when it has no router or no threshold. */
@@ -276,6 +280,8 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
             createdAt: true,
             updatedAt: true,
             agentId: true,
+            workState: true,
+            workStateReason: true,
             planSet: { select: { number: true, repository: true } },
           },
         })
@@ -504,20 +510,22 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     const state = setState(workDocs, optionGroup);
     const issue = setId ? (setIssue.get(setId) ?? null) : (docIssues.get(first.id)?.[0] ?? null);
 
+    // Parked or stopped work asks no one and waits on no one (#721): it is left out of Waiting, with its ages.
+    const workState = set?.workState === "parked" || set?.workState === "stopped" ? set.workState : null;
     // What the viewer is asked.
     let ask: WorkRow["ask"] = null;
     let askedAt: Date | null = null;
     const earliest = (at: Date) => {
       if (!askedAt || at < askedAt) askedAt = at;
     };
-    for (const group of openGroups.get(k) ?? []) {
+    for (const group of workState ? [] : (openGroups.get(k) ?? [])) {
       const choosable = group.filter((d) => canFor(d).choose);
       if (choosable.length === 0) continue;
       ask = "choose";
       for (const d of choosable) earliest(askedAtOf(d));
     }
     for (const d of members) {
-      if (d.statusPage || superState(d.state) !== "waiting") continue;
+      if (workState || d.statusPage || superState(d.state) !== "waiting") continue;
       const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
       if (!mine || (mine.verdict !== "none" && mine.versionNumber === d.version)) continue;
       ask ??= "review";
@@ -562,7 +570,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     const daysOf = new Map<string, number>();
     for (const d of members) {
       const since = waitingStart.get(d.id);
-      if (d.statusPage || superState(d.state) !== "waiting" || !since) continue;
+      if (workState || d.statusPage || superState(d.state) !== "waiting" || !since) continue;
       daysOf.set(d.id, workingDaysBetween(since, now, zone));
     }
     const waitingDays = daysOf.size ? Math.max(...daysOf.values()) : null;
@@ -612,6 +620,8 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       working: setId ? (working.get(setId) ?? null) : null,
       ask,
       askedAt,
+      workState,
+      workStateReason: workState ? (set?.workStateReason ?? null) : null,
       waitingDays,
       waitingThresholdDays,
       overdue: isOverdue(waitingDays, waitingThresholdDays),

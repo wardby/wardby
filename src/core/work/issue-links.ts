@@ -60,6 +60,29 @@ async function lockTarget(tx: Tx, target: WorkTarget): Promise<{ single: boolean
 const whereTarget = (target: WorkTarget) =>
   "setId" in target ? { setId: target.setId } : { documentId: target.documentId };
 
+/**
+ * A set linked to a parked or stopped issue starts in that state (#721 design §6), marked as the issue's
+ * (`parkedByIssueId`) so reopening the issue reopens it; a set a person already parked on its own is left alone.
+ * Writes no review event: the work was never active here, so there is nothing to tell a router.
+ */
+async function parkLikeIssue(tx: Tx, setId: string, workItemId: string): Promise<void> {
+  const item = await tx.workItem.findUnique({
+    where: { id: workItemId },
+    select: { workState: true, workStateById: true, workStateAt: true, workStateReason: true },
+  });
+  if (!item?.workState) return;
+  await tx.documentSet.updateMany({
+    where: { id: setId, OR: [{ workState: null }, { parkedByIssueId: { not: null } }] },
+    data: {
+      workState: item.workState,
+      workStateById: item.workStateById,
+      workStateAt: item.workStateAt,
+      workStateReason: item.workStateReason,
+      parkedByIssueId: workItemId,
+    },
+  });
+}
+
 /** Every new live link asks for the issue's documents block to be rewritten (Task 13 fills the writer in). */
 async function onWorkLinked(db: PrismaClient, workItemId: string): Promise<void> {
   await requestBlockWrite(db, workItemId);
@@ -120,6 +143,7 @@ export async function linkWork(
           },
         });
       }
+      if ("setId" in target) await parkLikeIssue(tx, target.setId, workItemId);
       return "linked";
     });
   } catch (err) {

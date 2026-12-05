@@ -18,6 +18,13 @@ import { issueRef, parseIssueRef } from "../../core/work/issue-refs.js";
 import { workViewerOf, type WorkViewer } from "../../core/work/loader.js";
 import { getProject, listProjects } from "../../core/work/projects.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
+import {
+  MAX_WORK_STATE_REASON_CHARS,
+  setWorkState,
+  type WorkState,
+  type WorkStateTarget,
+} from "../../core/work/work-state.js";
+import { viewerOf as documentViewerOf } from "./document-context.js";
 import { mapped } from "./documents.js";
 import { textResult } from "./text-result.js";
 import { DOCUMENT_CARD_URI } from "../apps/document-card.js";
@@ -54,6 +61,8 @@ const SAFE_KEYS = new Set([
   // Fixed enums (review-state.ts); a document's `label` is text, so it is not here and is lifted.
   "superState",
   "outcome",
+  // parked | stopped; the reason is text a person wrote (workStateReason), so it is lifted.
+  "workState",
   "access",
   "here",
 ]);
@@ -135,6 +144,15 @@ const listWorkArgs = z.object({
 const listProjectsArgs = z.object({ done: z.boolean().optional(), cursor: z.string().min(1).max(200).optional() });
 const getProjectArgs = z.object({ issue: z.string().min(1).max(200).optional(), work: id.optional() });
 const attachArgs = z.object({ setId: id.optional(), documentId: id.optional(), issue: z.string().min(1).max(200) });
+
+const workStateArgs = z.object({
+  setId: id.optional(),
+  issue: z.string().min(1).max(200).optional(),
+  reason: z
+    .string()
+    .max(MAX_WORK_STATE_REASON_CHARS * 4)
+    .optional(),
+});
 
 const targetOf = (a: { setId?: string; documentId?: string }): WorkTarget => {
   if (a.setId && !a.documentId) return { setId: a.setId };
@@ -311,4 +329,76 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       return textResult({ detached: true, issue: issueRef({ provider, key }) });
     },
   });
+
+  const workStateTool = (
+    name: "park_work" | "stop_work" | "reopen_work",
+    state: WorkState | null,
+    description: string,
+  ) =>
+    mcp.registerTool({
+      name,
+      permission: "documents:write",
+      description,
+      inputSchema: {
+        type: "object",
+        properties: {
+          setId: { type: "string", description: "A set (use this or issue, not both)." },
+          issue: { ...ISSUE_PROP, description: "An issue ref; every set linked to it changes too." },
+          ...(state
+            ? {
+                reason: {
+                  type: "string",
+                  maxLength: MAX_WORK_STATE_REASON_CHARS,
+                  description: "Why (required, at most 500 characters).",
+                },
+              }
+            : {}),
+        },
+      },
+      handler: async (args: unknown, ctx) => {
+        const input = workStateArgs.parse(args ?? {});
+        if (!!input.setId === !!input.issue)
+          throw new McpError(400, "invalid_request: give exactly one of setId and issue");
+        let target: WorkStateTarget;
+        if (input.setId) target = { setId: input.setId };
+        else {
+          const { provider, key } = refOf(input.issue!);
+          // Access is checked on the sets before anything is said about the issue (setWorkState): an unrecorded
+          // issue and one with no readable work look the same.
+          const item = await ctx.db.workItem.findUnique({
+            where: { provider_key: { provider, key } },
+            select: { id: true },
+          });
+          if (!item) throw new McpError(404, "work_not_found");
+          target = { workItemId: item.id };
+        }
+        await mapped(() =>
+          setWorkState(ctx.db, ctx.providers.secrets, {
+            target,
+            state,
+            ...(state && input.reason !== undefined ? { reason: input.reason } : {}),
+            viewer: documentViewerOf(ctx),
+          }),
+        );
+        return textResult({
+          ...("setId" in target ? { setId: target.setId } : { issue: input.issue }),
+          workState: state,
+        });
+      },
+    });
+  workStateTool(
+    "park_work",
+    "parked",
+    "Parks a set (setId) or an issue (issue, with every set linked to it): nothing new starts in it and agents may not write into it until a person reopens it. Only people park work. Needs write access to the set (to one linked set, for an issue). reason is required (500 characters at most, stored redacted). The review router is told once per set. reopen_work undoes it.",
+  );
+  workStateTool(
+    "stop_work",
+    "stopped",
+    "Stops a set (setId) or an issue (issue, with every set linked to it) for good unless a person reopens it: it works as park_work, with the word and icon for work that ended before it finished. Needs write access, as park_work. reason is required.",
+  );
+  workStateTool(
+    "reopen_work",
+    null,
+    "Reopens parked or stopped work: a set (setId; this also clears a park that came from its issue), or an issue (issue; this reopens only the sets that issue parked, not sets a person parked on their own). Needs write access. The review router is told once per set.",
+  );
 }

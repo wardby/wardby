@@ -1,0 +1,50 @@
+---
+id: park-and-stop-work
+title: Park and stop work (park_work, stop_work, reopen_work)
+summary: A person parks or stops a set, or an issue and every set linked to it, with a reason. Nothing in it counts as Waiting, no router run starts for it and agents cannot write into it until a person reopens it. Refused with work_parked.
+audience: operator
+tags:
+  [
+    park_work,
+    stop_work,
+    reopen_work,
+    parked,
+    stopped,
+    work_parked,
+    work_reason_required,
+    work state,
+    work index,
+    router,
+  ]
+appliesTo: ">=0.12.0"
+---
+
+# Park and stop work
+
+Parking and stopping act on **work**, not on one document: a set, or an issue and every set linked to it. They differ only in wording (stopped is for work that ended before it finished); both are reopened the same way.
+
+Only a person parks, stops or reopens work. An agent, a guest or a share-link visitor is refused with `document_review_forbidden`.
+
+## Over MCP
+
+| Tool          | Scope             | Does                                                                                                                   |
+| ------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `park_work`   | `documents:write` | Park a set (`setId`) or an issue (`issue`, a ref such as `jira:PROJ-1`). `reason` is required, at most 500 characters. |
+| `stop_work`   | `documents:write` | The same, as stopped.                                                                                                  |
+| `reopen_work` | `documents:write` | Reopen a set or an issue.                                                                                              |
+
+You need write access to the set (to at least one linked set, for an issue). The reason is stored redacted by exact value against the set's agent's secret values, and is text people wrote: `list_work` rows carry `workState` (`parked` or `stopped`) in the structure and the reason in `titlesText`, wrapped as untrusted tool output.
+
+## What changes
+
+- The work is left out of **Waiting for me**, and its documents have no waiting age.
+- Each affected set records one `parked`, `stopped` or `work_reopened` event on every live document, and the set's router is told **once** per set. The router that is told cannot start more work in the set: it is refused too, except for being told.
+- **Refused with `work_parked`** (HTTP 409), wherever new work enters: a router start for a review action (also one that waited in the queue; the job's outcome is `work_parked`), a native agent's `doc_create` into the set, `doc_publish_version`, `doc_finish`, `doc_set_label` and `doc_submit_for_review` on a document of the set (also `replaces` of a document in the set), including from a run already going. `request_work` always starts new work and is not checked. Scheduled and webhook runs that name no set or issue are not checked until they write into the set.
+
+## Issues and sets
+
+- Parking an issue parks every set linked to it, except a set a person parked on its own. A set linked to a parked issue later starts parked.
+- Reopening an issue reopens only the sets it parked. A set parked on its own stays parked.
+- A person reopening a set directly always reopens it.
+
+See [The work index](work-index.md), [Route work from reviews](route-work-from-reviews.md) and [work_parked](errors/work-parked.md).

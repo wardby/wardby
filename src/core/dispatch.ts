@@ -117,6 +117,9 @@ export type DispatchDb = Pick<
 
 export type DispatchTx = Pick<
   Prisma.TransactionClient,
+  | "document"
+  | "documentSet"
+  | "documentReviewEvent"
   | "agent"
   | "agentRepository"
   | "run"

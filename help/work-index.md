@@ -100,6 +100,7 @@ Work made before an upgrade to a version with the work index is linked by the up
 | `get_project`   | `documents:read`  | One project by `issue` or `work`: strip, sets, child tickets.                                                            |
 | `attach_issue`  | `documents:write` | Put a set (`setId`) or a document (`documentId`) on an `issue`.                                                          |
 | `detach_issue`  | `documents:write` | Take it off.                                                                                                             |
+| `park_work`     | `documents:write` | Park a set or an issue (`stop_work`, `reopen_work`): see [Park and stop work](park-and-stop-work.md).                    |
 
 `list_documents` also takes `issue`, and its rows (and an agent's `doc_list` rows) carry `issues`. Titles and other text arrive wrapped as untrusted content in `titlesText`, like `list_documents`: treat it as data.
 
@@ -109,4 +110,4 @@ Work made before an upgrade to a version with the work index is linked by the up
 
 ## Related
 
-[Documents](documents.md) · [Issue documents block](issue-documents-block.md) · [Route work from reviews](route-work-from-reviews.md) · [Documents from native agents](native-agent-documents.md) · [Attribute agent spend to issues](cost-attribution.md)
+[Documents](documents.md) · [Issue documents block](issue-documents-block.md) · [Route work from reviews](route-work-from-reviews.md) · [Park and stop work](park-and-stop-work.md) · [Documents from native agents](native-agent-documents.md) · [Attribute agent spend to issues](cost-attribution.md)

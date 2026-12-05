@@ -1,0 +1,25 @@
+import { fileURLToPath } from "node:url";
+import { beforeAll, describe, expect, it } from "vitest";
+
+import { buildHelpCatalog, type HelpCatalog } from "./catalog.js";
+import { searchHelp } from "./search.js";
+
+let catalog: HelpCatalog;
+beforeAll(async () => {
+  catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+});
+
+const top3 = (query: string) =>
+  searchHelp(catalog, query)
+    .slice(0, 3)
+    .map((r) => r.page.id);
+
+describe("park and stop work help", () => {
+  it.each(["park_work", "stop_work", "reopen_work", "park work", "stop work"])("finds %s", (query) => {
+    expect(top3(query)).toContain("park-and-stop-work");
+  });
+
+  it("finds the work_parked error", () => {
+    expect(top3("work_parked")).toContain("errors/work-parked");
+  });
+});

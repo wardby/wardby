@@ -519,6 +519,8 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     working: null,
     ask: d.state === "in_review" ? r.row.ask : null,
     askedAt: d.state === "in_review" ? r.row.askedAt : null,
+    workState: r.row.workState,
+    workStateReason: r.row.workStateReason,
     waitingDays: listed?.waitingDays ?? null,
     waitingThresholdDays: r.row.waitingThresholdDays,
     overdue: isOverdue(listed?.waitingDays ?? null, r.row.waitingThresholdDays),
