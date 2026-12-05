@@ -81,6 +81,81 @@ export function taskStateText(state: string): string {
   return out ? `${sup} · ${out}` : sup === "archived" ? "archived" : sup;
 }
 
+/** One run an earlier router run on this work started: only these fields ever reach the task (never its text). */
+export interface EarlierStart {
+  agentName: string;
+  /** Whole minutes since it started. */
+  minutesAgo: number;
+  /** The run's stored status (RunStatus). */
+  status: string;
+  /** The document the earlier router run was started from, and its event's version; null when unknown. */
+  from: { title: string | null; versionNumber: number } | null;
+}
+
+/** The most earlier starts one task names. */
+export const MAX_EARLIER_STARTS = 5;
+
+/** How the earlier-starts line begins: a task carries at most one (a resumed task's old one is replaced). */
+export const EARLIER_STARTS_PREFIX = "Your earlier runs on this work already started:";
+
+const STATUS_WORDS: Record<string, string> = {
+  pending: "starting",
+  running: "running",
+  succeeded: "succeeded",
+  failed: "failed",
+  refused: "refused",
+  lost: "lost",
+  budget_exhausted: "out of budget",
+  cancelled: "stopped",
+};
+
+/** A relative time in plain words: "just now", "1 minute ago", "3 hours ago", "2 days ago". */
+export function agoText(minutes: number): string {
+  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"} ago`;
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return unit(minutes, "minute");
+  if (minutes < 60 * 24) return unit(Math.floor(minutes / 60), "hour");
+  return unit(Math.floor(minutes / (60 * 24)), "day");
+}
+
+/**
+ * The line that tells a router what its earlier runs on this piece of work already started (newest first, at most
+ * MAX_EARLIER_STARTS, then how many more), so a run queued behind another does not start the same agent again. Only
+ * names, times, statuses, titles and version numbers: never a run's task, output or error. Null when there are none.
+ */
+export function earlierStartsLine(starts: EarlierStart[], total = starts.length): string | null {
+  if (starts.length === 0) return null;
+  const shown = starts.slice(0, MAX_EARLIER_STARTS).map((e) => {
+    const status = STATUS_WORDS[e.status] ?? e.status.replace(/_/g, " ");
+    const from = e.from
+      ? e.from.title !== null
+        ? `, from "${oneLine(e.from.title)}" version ${e.from.versionNumber}`
+        : `, from version ${e.from.versionNumber}`
+      : "";
+    return `${oneLine(e.agentName)} ${agoText(e.minutesAgo)} (${status})${from}`;
+  });
+  const more = total - shown.length;
+  return `${EARLIER_STARTS_PREFIX} ${shown.join("; ")}${more > 0 ? `; and ${more} more` : ""}. You still decide: a new version or a failed start may need a new start, but do not start the same work again.`;
+}
+
+/**
+ * The task with the earlier-starts line placed just before the closing instruction (at the end when the task does
+ * not end with it). Any earlier-starts line already in the task (a resumed run's) is replaced.
+ */
+export function withEarlierStartsLine(task: string, line: string | null): string {
+  const kept = task
+    .split("\n")
+    .filter((l) => !l.startsWith(EARLIER_STARTS_PREFIX))
+    .join("\n");
+  if (line === null) return kept;
+  if (kept.endsWith(ROUTER_TASK_INSTRUCTION)) {
+    const head = kept.slice(0, -ROUTER_TASK_INSTRUCTION.length).replace(/\n+$/, "");
+    const sep = kept.slice(head.length, kept.length - ROUTER_TASK_INSTRUCTION.length) || "\n";
+    return `${head}${sep}${line}${sep}${ROUTER_TASK_INSTRUCTION}`;
+  }
+  return `${kept}\n${line}`;
+}
+
 export function routerTask(input: RouterTaskInput): string {
   const label = input.action.replace(/_/g, " ");
   const versions =

@@ -1783,8 +1783,15 @@ note.
 
 **The router's task.** Fixed text written by Wardby: the action, the documents
 by id (with option labels, titles and review states), the set a document is
-in, who acted, the note, and "The builder for this plan was already started." when the plan's `onApproved` is `build`. It carries no
-document content. The router and the agents it starts read those documents by id
+in, who acted, the note, and "The builder for this plan was already started." when the plan's `onApproved` is `build`. When the router's earlier runs on the same set (or the same document
+outside a set) already started agents, one line lists them, read when the run
+starts rather than when its action was queued: "Your earlier runs on this work
+already started:" then, newest first and at most 5 (then "and N more"), each
+agent's name, how long ago, its status in plain words (starting, running,
+succeeded, failed, refused, lost, out of budget, stopped) and the title and
+version it started from. The router still decides; the line only helps it avoid
+starting the same work twice. It carries no
+document content, and never an agent's task, final text, error or steps. The router and the agents it starts read those documents by id
 with `doc_get` for the length of their run. A router with `documentTools` also
 lists in `doc_list` the documents made by the agents it started and the agents
 those started (read access; a document its owner only linked to it with

@@ -497,6 +497,113 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(await db.reviewJob.count({ where: { setId, outcome: "queued" } })).toBe(1);
   });
 
+  describe("earlier starts in the router's task", () => {
+    const composed = () => {
+      const executor = { async start() {}, async stop() {} };
+      setReviewActionHook(
+        createReviewRouterHook({
+          secretValues: (agentId) => secretValues(agentId),
+          startRouter: reviewRouterStarter({ db, executor: () => executor, cipher }),
+          track: (work) => void pending.push(work),
+        }),
+      );
+    };
+    const nameOf = async (id: string) => (await db.agent.findUniqueOrThrow({ where: { id } })).name;
+    const taskOf = async (runId: string) => (await db.run.findUniqueOrThrow({ where: { id: runId } })).taskOverride!;
+    const child = (parentRunId: string, status: "running" | "failed" = "running") =>
+      db.run.create({
+        data: {
+          agentId: writer,
+          parentRunId,
+          status,
+          taskOverride: `write it with ${SECRET}`,
+          finalText: `done, used ${SECRET}`,
+          error: status === "failed" ? `failed on ${SECRET}` : null,
+        },
+      });
+
+    it("a run queued while the first one ran lists what that one started meanwhile, and nothing secret (S7)", async () => {
+      composed();
+      const setId = await nativeSet(`Earlier ${s}`);
+      const id = await doc({ setId, option: null, title: `Earlier spec ${s}` });
+      await submit(id);
+      await settle();
+      const first = await db.reviewJob.findFirstOrThrow({ where: { setId, outcome: "started" } });
+      // The run being started is not its own earlier run, and nothing was started before it.
+      expect(await taskOf(first.routerRunId!)).not.toContain("Your earlier runs on this work already started:");
+      // The first run starts a writer, then ann's verdict queues an action behind it.
+      await child(first.routerRunId!);
+      await approve(id);
+      await settle();
+      expect(await db.reviewJob.count({ where: { setId, outcome: "queued" } })).toBe(1);
+      await db.run.update({ where: { id: first.routerRunId! }, data: { status: "succeeded" } });
+      expect(await drainQueuedRouting(db)).toBe(1);
+      const second = await db.reviewJob.findFirstOrThrow({
+        where: { setId, outcome: "started", id: { not: first.id } },
+      });
+      const task = await taskOf(second.routerRunId!);
+      expect(task).toContain(
+        `Your earlier runs on this work already started: ${await nameOf(writer)} just now (running), from "Earlier spec ${s}" version 1.`,
+      );
+      expect(task).toMatch(/already started:.*\n+Read the documents and decide/);
+      expect(task).not.toContain(SECRET);
+    });
+
+    it("a failed start reads as failed; another router's starts and this router's starts elsewhere are not listed", async () => {
+      composed();
+      const setId = await nativeSet(`Scoped ${s}`);
+      const otherSet = await nativeSet(`Elsewhere ${s}`);
+      const id = await doc({ setId, option: null, title: `Scoped spec ${s}` });
+      const elsewhere = await doc({ setId: otherSet, option: null, title: `Elsewhere spec ${s}` });
+      // An earlier run of this router on this set, whose child failed.
+      const mine = await db.run.create({ data: { agentId: router, status: "succeeded" } });
+      await child(mine.id, "failed");
+      // router2 on the same set, and this router on another set: each with a running child of another writer.
+      const theirs = await db.run.create({ data: { agentId: router2, status: "succeeded" } });
+      const away = await db.run.create({ data: { agentId: router, status: "succeeded" } });
+      const otherWriter = await agent({ documentTools: writeSetting });
+      for (const parentRunId of [theirs.id, away.id])
+        await db.run.create({ data: { agentId: otherWriter, parentRunId, status: "running" } });
+      const event = async (documentId: string) =>
+        (
+          await db.documentReviewEvent.create({
+            data: {
+              documentId,
+              versionNumber: 1,
+              kind: "submitted",
+              fromState: "draft",
+              toState: "in_review",
+              actorPrincipalId: owner.id,
+            },
+          })
+        ).id;
+      await db.reviewJob.createMany({
+        data: [
+          { routerAgentId: router, setId, documentId: id, reviewEventId: await event(id), routerRunId: mine.id },
+          { routerAgentId: router2, setId, documentId: id, reviewEventId: await event(id), routerRunId: theirs.id },
+          {
+            routerAgentId: router,
+            setId: otherSet,
+            documentId: elsewhere,
+            reviewEventId: await event(elsewhere),
+            routerRunId: away.id,
+          },
+        ].map((j) => ({ ...j, outcome: "started" })),
+      });
+      await submit(id);
+      await settle();
+      const started = await db.reviewJob.findFirstOrThrow({
+        where: { setId, routerAgentId: router, outcome: "started", routerRunId: { not: mine.id } },
+      });
+      const task = await taskOf(started.routerRunId!);
+      expect(task).toContain(
+        `Your earlier runs on this work already started: ${await nameOf(writer)} just now (failed), from "Scoped spec ${s}" version 1.`,
+      );
+      expect(task).not.toContain(await nameOf(otherWriter));
+      expect(task).not.toContain(SECRET);
+    });
+  });
+
   it("a work linked to an issue starts its router with that issue; unlinked work starts with none (rule 4)", async () => {
     install();
     const item = await db.workItem.create({

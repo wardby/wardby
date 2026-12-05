@@ -9,6 +9,8 @@ import type { PrismaClient } from "#prisma";
 import { dispatchRun, type DispatchTx } from "../dispatch.js";
 import { logger } from "../logger.js";
 import { routedStartRefused } from "../work/work-state.js";
+import { earlierStartsFor } from "./earlier-starts.js";
+import { withEarlierStartsLine } from "./task.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -54,6 +56,23 @@ export async function startRouterRun(
       );
     }
   };
+  // What this router's earlier runs on the work already started, read now (not when the action was queued), for a
+  // direct start and a drained combined one alike. Never a reason to fail the start: without it, the task as given.
+  let task: string;
+  try {
+    const line = await earlierStartsFor(deps.db, {
+      jobId: input.jobId,
+      routerAgentId: input.routerAgentId,
+      ...(deps.cipher ? { cipher: deps.cipher } : {}),
+    });
+    task = withEarlierStartsLine(input.task, line);
+  } catch (err) {
+    log.warn(
+      { jobId: input.jobId, errorName: err instanceof Error ? err.name : typeof err },
+      "earlier router starts not read",
+    );
+    task = withEarlierStartsLine(input.task, null);
+  }
   let dispatched: Awaited<ReturnType<typeof dispatchRun>>;
   try {
     // A key-only intent (no snapshot): the stored WorkItem keeps its fields.
@@ -70,7 +89,7 @@ export async function startRouterRun(
       ...(deps.selfDefects ? { selfDefects: deps.selfDefects } : {}),
       agentId: input.routerAgentId,
       trigger: input.trigger,
-      taskOverride: input.task,
+      taskOverride: task,
       triggeredById: input.triggeredById,
       ...(item ? { attribution: { source: "routed" as const, item: { ...item, snapshot: null } } } : {}),
       // Read in the run's own transaction: turning `router` off stops a start that has not committed yet.

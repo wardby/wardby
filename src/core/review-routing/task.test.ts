@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { routerTask, taskStateText } from "./task.js";
+import {
+  combinedRouterTask,
+  earlierStartsLine,
+  EARLIER_STARTS_PREFIX,
+  ROUTER_TASK_INSTRUCTION,
+  routerTask,
+  taskStateText,
+  withEarlierStartsLine,
+  type EarlierStart,
+} from "./task.js";
 import { CHANGES_REQUESTED_TEXT } from "../documents/review-state.js";
 
 describe("routerTask", () => {
@@ -136,5 +145,70 @@ describe("routerTask", () => {
     expect(text).toContain("doc-3 (working · changes requested)");
     expect(text).toContain("doc-4 (working)");
     expect(taskStateText("changes_requested")).toBe(CHANGES_REQUESTED_TEXT.toLowerCase());
+  });
+});
+
+describe("earlierStartsLine", () => {
+  const start = (agentName: string, minutesAgo: number, status: string): EarlierStart => ({
+    agentName,
+    minutesAgo,
+    status,
+    from: { title: "Directions overview", versionNumber: 1 },
+  });
+
+  it("names each start's agent, when, its status in plain words and what it was started from", () => {
+    const line = earlierStartsLine([
+      start("loop-critic", 2, "succeeded"),
+      start("loop\nwriter", 0, "budget_exhausted"),
+    ]);
+    expect(line).toBe(
+      'Your earlier runs on this work already started: loop-critic 2 minutes ago (succeeded), from "Directions overview" version 1; loop writer just now (out of budget), from "Directions overview" version 1. You still decide: a new version or a failed start may need a new start, but do not start the same work again.',
+    );
+    expect(line).not.toContain("\n");
+    expect(earlierStartsLine([{ ...start("a", 90, "cancelled"), from: null }])).toContain("a 1 hour ago (stopped).");
+    expect(earlierStartsLine([start("a", 3000, "failed")])).toContain("a 2 days ago (failed)");
+  });
+
+  it("names at most five, and how many more there are", () => {
+    const starts = [1, 2, 3, 4, 5, 6, 7].map((n) => start(`agent-${n}`, n, "running"));
+    const line = earlierStartsLine(starts.slice(0, 5), 7)!;
+    expect(line.match(/agent-\d/g)).toHaveLength(5);
+    expect(line).toContain("; and 2 more.");
+    expect(earlierStartsLine(starts, 7)!.match(/agent-\d/g)).toHaveLength(5);
+  });
+
+  it("adds no line when nothing was started", () => {
+    expect(earlierStartsLine([])).toBeNull();
+    const task = routerTask({
+      action: "approved",
+      subject: { kind: "document", title: "Spec" },
+      versions: [1],
+      documents: [{ id: "d", label: null }],
+      byName: null,
+      note: null,
+      builderStarted: false,
+    });
+    expect(withEarlierStartsLine(task, null)).toBe(task);
+  });
+
+  it("goes just before the instruction, the same for a direct and a combined task, and replaces an old line", () => {
+    const line = earlierStartsLine([start("loop-critic", 2, "running")])!;
+    const direct = routerTask({
+      action: "approved",
+      subject: { kind: "document", title: "Spec" },
+      versions: [1],
+      documents: [{ id: "d", label: null }],
+      byName: null,
+      note: null,
+      builderStarted: false,
+    });
+    const placed = withEarlierStartsLine(direct, line);
+    expect(placed.split("\n").slice(-2)).toEqual([line, ROUTER_TASK_INSTRUCTION]);
+    const combined = withEarlierStartsLine(combinedRouterTask([direct, direct]), line);
+    expect(combined.endsWith(`\n\n${line}\n\n${ROUTER_TASK_INSTRUCTION}`)).toBe(true);
+    // A resumed task already carries a line: it is replaced, never doubled.
+    const again = withEarlierStartsLine(placed, line);
+    expect(again.split("\n").filter((l) => l.startsWith(EARLIER_STARTS_PREFIX))).toHaveLength(1);
+    expect(withEarlierStartsLine("free text", line)).toBe(`free text\n${line}`);
   });
 });
