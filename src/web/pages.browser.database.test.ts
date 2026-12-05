@@ -1234,7 +1234,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const bar = page.getByRole("navigation", { name: "Plan" });
       await expect
         .poll(() => bar.locator(".plan-count").textContent(), { timeout: 20_000 })
-        .toBe("Plan #12 · 0 of 2 approved");
+        .toBe("Plan #12 · 0 of 2 documents approved");
       // Each row: its name (the document) and its state (the document's Review tab).
       expect(await bar.locator("a.plan-chip").count()).toBe(2);
       expect(await bar.locator("a.plan-review").count()).toBe(2);
@@ -1257,7 +1257,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await forceApprove(server.db, TEST_CIPHER, { documentId: api, viewer, note: "ok" });
       await expect
         .poll(() => bar.locator(".plan-count").textContent(), { timeout: 20_000 })
-        .toBe("Plan #12 · 1 of 2 approved");
+        .toBe("Plan #12 · 1 of 2 documents approved");
       expect(await bar.locator(`a.plan-review[href="/d/${api}?tab=review"] .plan-state`).textContent()).toBe(
         "Closed · Accepted",
       );

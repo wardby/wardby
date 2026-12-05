@@ -1,10 +1,10 @@
 /**
- * The plan bar under the review banner (spec §5b): "Plan 12 · 2 of 3 approved", then one chip per
+ * The plan bar under the review banner (spec §5b): "Plan 12 · 2 of 3 documents approved", then one chip per
  * document of the set the viewer can read, each a link to that document's page. The current page's
  * chip is marked; removed documents come last, struck through. Titles are set as text (dom.ts h()).
  * The chips carry the side-panel tab open on this page (`?tab=`), so moving between a plan's documents
  * keeps the reviewer on Review (or whichever tab they were on); the next page opens it if it has it.
- * A native option set (`kind: "options"`) shows in the same bar: "<set name> · 1 of 2 approved", one chip per
+ * A native option set (`kind: "options"`) shows in the same bar: "<set name> · 1 of 2 documents approved", one chip per
  * option by its label, all of them one set of alternatives to pick between. Under the set's documents, "Inputs"
  * lists what they link to outside the set (set-inputs.ts), uncounted. An input opens with `?set=<id>`, and its page
  * shows this rail read-only (`asInput`), the input marked under Inputs.
@@ -23,7 +23,7 @@ import { errorMessage, type ReviewAction } from "./api.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon } from "./icons.js";
 import { detailBadge } from "./detail-badge.js";
-import { isReviewState, stateBadgeDetail } from "../../core/documents/review-state.js";
+import { documentsApprovedText, isReviewState, stateBadgeDetail } from "../../core/documents/review-state.js";
 
 const stateLabel = docStateText;
 
@@ -285,7 +285,7 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
   // A report is read, not approved: its count is of finished documents.
   const count = plan.report
     ? `${live.filter((d) => d.reviewState === "finished").length} of ${plan.counted} finished`
-    : `${plan.approved} of ${plan.counted} approved`;
+    : documentsApprovedText(plan.approved, plan.counted);
   host.append(h("div", { class: "plan-count" }, plan.partial ? name : `${name} · ${count}`));
   const pickSlots = new Map(sets.map((s) => [s.family, h("span", { class: "plan-pick-slot" })]));
   append(

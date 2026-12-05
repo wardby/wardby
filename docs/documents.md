@@ -560,7 +560,7 @@ top, and naming someone as reviewer adds no grant. Sharing an agent with everyon
 lets every signed-in user read and comment on the plans it produces.
 
 **Plan rail.** Each page of a set shows the plan as an outline (left of a
-document; at the top of a design's left panel): "Plan N · X of Y approved" over
+document; at the top of a design's left panel): "Plan N · X of Y documents approved" over
 the documents the viewer can read, grouped as `plan.md`, one group per option
 set (alternatives the planner names `<set>-<letter>-<slug>`, such as
 `layout-a-tree/` and `layout-b-cards/`; each set with its own **Pick** button,
@@ -1790,7 +1790,7 @@ alternatives: a group enters review once per round, a person picks one with
 alternatives of its group (`document_choice_not_alternative` for anything
 else), and the choice is one action for the router. Every page of the set
 shows the same rail as a plan, titled by the set's name ("Coffee Shop Loyalty ·
-2 of 5 approved"), with each group and its **Pick** step and the other
+2 of 5 documents approved"), with each group and its **Pick** step and the other
 documents under **Documents**. There is no `plan.md`, no plan links and nothing
 to build. Under **Approve**, the Review tab lists the set's documents that are
 not approved yet. A share-link guest sees only the document their link opens,

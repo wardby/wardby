@@ -34,7 +34,7 @@ Wardby's MCP tools `get_document` and `list_work` return an interactive card in 
 
 `get_document` opens a card with:
 
-- the title, kind (document or design), review state and version, with approval progress such as "1 of 2 approved" (as on the document page, no progress for a draft, rejected or archived document, or one without reviewers);
+- the title, kind (document or design), review state and version, with approval progress such as "1 of 2 reviewers approved" (as on the document page, no progress for a draft, rejected or archived document, or one without reviewers);
 - each reviewer with their verdict, worded as on the document page ("Waiting", "Approved v3", "Changes requested v2 · older version"), and the final approver if there is one;
 - the body: a Markdown document rendered, or a design's boards, each in a sandboxed frame so a board's HTML cannot reach the rest of the card;
 - **Approve** and **Request changes** when you may review the current version. Approve records your verdict at once. Request changes asks Claude in the chat instead: Claude asks you what should change and records the verdict with your answer as the note, so the owner knows what to fix. After a verdict the card says what you chose, for example "You approved v3";

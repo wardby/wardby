@@ -144,7 +144,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
     await sendCard(page, card());
     await expect.poll(() => text(frame, "#title")).toBe("Rollout plan");
     expect(await text(frame, "#kind")).toBe("Wardby document");
-    expect(await text(frame, "#meta")).toBe("Version 3 · Waiting · 1 of 2 approved");
+    expect(await text(frame, "#meta")).toBe("Version 3 · Waiting · 1 of 2 reviewers approved");
     expect(await frame.locator("#doc iframe").getAttribute("sandbox")).toBe("");
     await page.close();
   }, 60_000);
@@ -458,13 +458,13 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
       [{ state: "rejected" }, "Version 3 · Closed · Declined"],
       [{ state: "archived" }, "Version 3 · Archived"],
       [{ progress: { approved: 0, total: 0 } }, "Version 3 · Waiting"],
-      [{ state: "approved", progress: { approved: 2, total: 2 } }, "Version 3 · Closed · Accepted · 2 of 2 approved"],
-      [{ state: "changes_requested" }, "Version 3 · Working · changes requested · 1 of 2 approved"],
+      [{ state: "approved", progress: { approved: 2, total: 2 } }, "Version 3 · Closed · Accepted · 2 of 2 reviewers approved"],
+      [{ state: "changes_requested" }, "Version 3 · Working · changes requested · 1 of 2 reviewers approved"],
       [{ state: "finished" }, "Version 3 · Finished by author"],
       [{ state: "replaced" }, "Version 3 · Closed · Replaced"],
       [
         { state: "approved", stateText: stateBadge("approved", { acceptedByAgent: { agentName: "judge", level: 3, tier: 2 } }) },
-        "Version 3 · Closed · Accepted by agent judge · 1 of 2 approved",
+        "Version 3 · Closed · Accepted by agent judge · 1 of 2 reviewers approved",
       ],
     ];
     for (const [over, want] of cases) {

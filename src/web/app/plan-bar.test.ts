@@ -36,7 +36,7 @@ describe("renderPlanBar", () => {
         doc("old.md", "in_review", true),
       ],
     });
-    expect(host.querySelector(".plan-count")?.textContent).toBe("Plan #7 · 2 of 2 approved");
+    expect(host.querySelector(".plan-count")?.textContent).toBe("Plan #7 · 2 of 2 documents approved");
     const states = [...host.querySelectorAll(".plan-state")].map((s) => s.textContent);
     expect(states).toEqual(["Closed · Accepted", "Closed · Accepted", "Closed · Declined", "Removed"]);
     expect([...host.querySelectorAll(".plan-chips s .plan-title")].map((t) => t.textContent)).toEqual([
@@ -403,7 +403,7 @@ describe("a native set's bar", () => {
   it("is titled by the set's name and lists each option by its label", () => {
     const host = document.createElement("nav");
     renderPlanBar(host, { ...SET, documents: [...SET.documents, opt("c", "concept-c", "rejected", true)] });
-    expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 approved");
+    expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 documents approved");
     expect([...host.querySelectorAll(".plan-group-head h3")].map((x) => x.textContent)).toEqual(["Concept options"]);
     expect([...host.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual([
       "concept-a",
@@ -427,7 +427,7 @@ describe("a native set's bar", () => {
         { id: "tokens", title: "Design tokens", kind: "design", reviewState: "draft", pagePath: "/d/tokens" },
       ],
     });
-    expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 approved");
+    expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 documents approved");
     const inputs = [...host.querySelectorAll(".plan-group")].find(
       (g) => g.querySelector("h3")?.textContent === "Inputs",
     )!;

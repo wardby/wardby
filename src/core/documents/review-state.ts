@@ -235,6 +235,16 @@ export function approvedCount(input: RuleInput): number {
   return input.reviewers.filter((r) => r.verdict === "approved" && reviewerCounts(r, input)).length;
 }
 
+/**
+ * The two "n of m approved" counts name their unit, so a page that shows both never reads as a contradiction: the
+ * reviewers of one document ("2 of 3 reviewers approved": banner, Review tab, the MCP card) and the documents of a
+ * set or plan ("0 of 4 documents approved": the plan bar and set rail).
+ */
+export const reviewersApprovedText = (approved: number, total: number): string =>
+  `${approved} of ${total} ${total === 1 ? "reviewer" : "reviewers"} approved`;
+export const documentsApprovedText = (approved: number, total: number): string =>
+  `${approved} of ${total} ${total === 1 ? "document" : "documents"} approved`;
+
 /** Reviewers a force on the current version overrides: every one without a counting approval. */
 export function overriddenReviewerIds(input: RuleInput): string[] {
   return input.reviewers.filter((r) => !(r.verdict === "approved" && reviewerCounts(r, input))).map((r) => r.id);

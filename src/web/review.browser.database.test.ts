@@ -63,7 +63,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await o.getByRole("checkbox", { name: "Ada Member" }).check();
       await o.getByRole("checkbox", { name: "Bo Member" }).check();
       await o.locator(".rv-form").getByRole("button", { name: "Submit for review" }).click();
-      await expect.poll(() => banner(o)).toContain("Waiting · v1 · 0 of 2 approved");
+      await expect.poll(() => banner(o)).toContain("Waiting · v1 · 0 of 2 reviewers approved");
       expect(await o.locator(".rv-reviewers li").allTextContents()).toEqual([
         expect.stringContaining("Waiting"),
         expect.stringContaining("Waiting"),
@@ -73,21 +73,21 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await a.getByRole("tab", { name: "Review" }).click();
       await a.getByRole("textbox", { name: "Review note" }).fill("Looks right");
       await a.getByRole("button", { name: "Approve v1", exact: true }).click();
-      await expect.poll(() => banner(o)).toContain("1 of 2 approved");
+      await expect.poll(() => banner(o)).toContain("1 of 2 reviewers approved");
       await reviewDocument(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: { kind: "principal", principalId: d.principalIds.second },
         verdict: "approve",
         versionNumber: 1,
       });
-      await expect.poll(() => banner(o)).toContain("Closed · Accepted · v1 · 2 of 2 approved");
+      await expect.poll(() => banner(o)).toContain("Closed · Accepted · v1 · 2 of 2 reviewers approved");
       await expect.poll(() => editable(o)).toBe("false");
       expect(await o.locator(".toolbar").isVisible()).toBe(false);
       // Reopening starts v2, a copy of the approved v1, in review: the page moves to it, unlocked.
       // Reopen is a confirm step: the first click only opens it.
       await o.locator(".rv-panel").getByRole("button", { name: "Reopen for review" }).click();
       await o.getByRole("button", { name: "Reopen", exact: true }).click();
-      await expect.poll(() => banner(o)).toContain("Waiting · v2 · 0 of 2 approved");
+      await expect.poll(() => banner(o)).toContain("Waiting · v2 · 0 of 2 reviewers approved");
       await expect.poll(() => shownVersion(o)).toBe("v2");
       await expect.poll(() => editable(o)).toBe("true");
       // The reviewer's page moves too: v2 holds what they read, so it is not news to review.
@@ -369,7 +369,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         // concept-a's page: the set bar lists both options by label.
         const a = await open(d.ownerCookie, d.documentId);
         const barA = a.getByRole("navigation", { name: "Set" });
-        await expect.poll(() => barA.locator(".plan-count").textContent()).toBe("landing · 0 of 2 approved");
+        await expect.poll(() => barA.locator(".plan-count").textContent()).toBe("landing · 0 of 2 documents approved");
         expect(await barA.locator(".plan-title").allTextContents()).toEqual(["concept-a", "concept-b"]);
         expect(await barA.locator('[aria-current="page"] .plan-title').textContent()).toBe("concept-a");
         await a.context().close();
@@ -377,7 +377,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         // concept-b's page: Choose this option, with a note; concept-a is rejected.
         const p = await open(d.ownerCookie, b);
         const bar = p.getByRole("navigation", { name: "Set" });
-        await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("landing · 0 of 2 approved");
+        await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("landing · 0 of 2 documents approved");
         await p.getByRole("tab", { name: "Review" }).click();
         await p.locator(".rv-panel").getByRole("button", { name: "Choose this option" }).click();
         const step = p.locator(".rv-form");
@@ -391,7 +391,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           .toContain("You chose concept-b. Not chosen: concept-a.");
         expect(await p.locator(".rv-card").first().textContent()).not.toContain("plan");
         // The bar follows: concept-b approved, concept-a out of the set.
-        await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("landing · 1 of 1 approved");
+        await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("landing · 1 of 1 document approved");
         expect(await bar.locator(".plan-out summary").textContent()).toBe("Out of the set (1)");
         expect(await bar.locator(".plan-out .plan-state").textContent()).toBe("Closed · Declined");
         const rejected = await server.db.document.findUniqueOrThrow({ where: { id: d.documentId } });
@@ -443,7 +443,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         });
         const p = await open(d.ownerCookie, d.documentId);
         const bar = p.getByRole("navigation", { name: "Set" });
-        await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("Coffee Shop Loyalty · 0 of 3 approved");
+        await expect
+          .poll(() => bar.locator(".plan-count").textContent())
+          .toBe("Coffee Shop Loyalty · 0 of 3 documents approved");
         expect(await bar.locator(".plan-group-head h3").allTextContents()).toEqual([
           "Wireframes options",
           "Other documents",
@@ -469,7 +471,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         const kept = p.getByRole("navigation", { name: "Set" });
         await expect
           .poll(() => kept.locator(".plan-count").textContent())
-          .toBe("Coffee Shop Loyalty · 0 of 3 approved");
+          .toBe("Coffee Shop Loyalty · 0 of 3 documents approved");
         expect(await kept.locator('[aria-current="page"] .plan-title').textContent()).toBe("Feature brief");
         expect(await kept.locator(".plan-pick-open").count()).toBe(0);
         // Anything that is not a set linking this page gives no rail.

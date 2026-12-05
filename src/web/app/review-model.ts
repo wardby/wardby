@@ -12,6 +12,7 @@ import {
   isLocked,
   isReviewState,
   NOT_CHOSEN_TEXT,
+  reviewersApprovedText,
   stateBadge,
   stateText,
   superState,
@@ -70,7 +71,7 @@ const NO_PROGRESS = new Set<ReviewState>(["draft", "archived", "rejected", "fini
 export function bannerTail(r: ReviewPayload): string {
   const head = `v${r.currentVersion}`;
   if (NO_PROGRESS.has(r.state) || r.progress.total === 0) return head;
-  return `${head} · ${r.progress.approved} of ${r.progress.total} approved`;
+  return `${head} · ${reviewersApprovedText(r.progress.approved, r.progress.total)}`;
 }
 
 export function bannerText(r: ReviewPayload): string {

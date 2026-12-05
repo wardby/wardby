@@ -134,11 +134,11 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     $("kind").textContent = sc.kind === "design" ? "Wardby design" : "Wardby document";
     $("title").textContent = sc.title;
     const p = sc.progress || { approved: 0, total: 0 };
-    // Progress shown and worded as the page's banner (review-model.ts bannerText): none for a draft, rejected,
+    // Progress shown and worded as the page's banner (review-model.ts bannerText, review-state.ts reviewersApprovedText): none for a draft, rejected,
     // finished, replaced or archived document, or one without reviewers.
     const noProgress = ["draft", "rejected", "finished", "replaced", "archived"].includes(sc.state) || !p.total;
     $("meta").textContent = "Version " + sc.versionNumber + " · " + badgeOf(sc) +
-      (noProgress ? "" : " · " + p.approved + " of " + p.total + " approved");
+      (noProgress ? "" : " · " + p.approved + " of " + p.total + (p.total === 1 ? " reviewer" : " reviewers") + " approved");
     $("actions").hidden = !(sc.canReview && !sc.myVerdict);
     $("mine").hidden = !sc.myVerdict;
     $("mine").textContent = sc.myVerdict === "approved" ? "You approved v" + sc.currentVersion

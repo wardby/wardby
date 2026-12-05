@@ -15,7 +15,7 @@ import { timeEl } from "./time.js";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon, type IconName } from "./icons.js";
-import { stateBadgeDetail } from "../../core/documents/review-state.js";
+import { reviewersApprovedText, stateBadgeDetail } from "../../core/documents/review-state.js";
 import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL } from "../../core/work/work-state-wording.js";
 import type { InputChangesView } from "../../core/work/input-changes-view.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
@@ -608,7 +608,7 @@ export class ReviewPanel {
         const lead =
           r.state === "changes_requested"
             ? "Changes requested. A new version goes back to the reviewers."
-            : `${r.progress.approved} of ${r.progress.total} approved.`;
+            : `${reviewersApprovedText(r.progress.approved, r.progress.total)}.`;
         return card("wait", "Waiting", text(waiting.length ? `${lead} Waiting for ${waiting.join(", ")}.` : lead));
       }
     }

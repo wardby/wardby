@@ -83,9 +83,9 @@ describe("review model", () => {
   });
 
   it("words the banner: state, version, progress; forced; draft and archived", () => {
-    expect(bannerText(review({}))).toBe("Waiting · v4 · 1 of 2 approved");
+    expect(bannerText(review({}))).toBe("Waiting · v4 · 1 of 2 reviewers approved");
     expect(bannerText(review({ state: "changes_requested" }))).toBe(
-      "Working · changes requested · v4 · 1 of 2 approved",
+      "Working · changes requested · v4 · 1 of 2 reviewers approved",
     );
     expect(bannerText(review({ state: "draft", progress: { approved: 0, total: 0 } }))).toBe("Working · v4");
     expect(bannerText(review({ state: "archived" }))).toBe("Archived · v4");
@@ -100,7 +100,7 @@ describe("review model", () => {
       ),
     ).toBe("Closed · Accepted (forced by Chris) · Sam had not reviewed v4");
     expect(bannerText(review({ state: "approved", progress: { approved: 2, total: 2 } }))).toBe(
-      "Closed · Accepted · v4 · 2 of 2 approved",
+      "Closed · Accepted · v4 · 2 of 2 reviewers approved",
     );
   });
 
