@@ -732,9 +732,12 @@ describe("review states on a row", () => {
       }),
     );
     const badge = agentRow.host.querySelector(".w-doc-state")!;
-    expect(badge.textContent).toBe("Closed · Accepted by agent judge");
-    expect(badge.getAttribute("title")).toBe("Agent level 3, gate tier 2");
-    expect(badge.getAttribute("aria-description")).toBe("Agent level 3, gate tier 2");
+    // The visible text leads (it is what a screen reader names it by); level and tier follow for screen readers and
+    // show on hover. No title: on a span it would replace the visible text as the accessible name.
+    expect(badge.textContent).toBe("Closed · Accepted by agent judge, Agent level 3, gate tier 2");
+    expect(badge.querySelector(".sr-only")?.textContent).toBe(", Agent level 3, gate tier 2");
+    expect(badge.getAttribute("data-tip")).toBe("Agent level 3, gate tier 2");
+    expect(badge.hasAttribute("title")).toBe(false);
     expect(d({ state: "approved" })).toBe("Closed · Accepted");
     const { host } = mount(row({ documents: [docView("a", { statusPage: true, state: "draft" })] }));
     expect(host.querySelector(".w-doc-state")?.textContent).toBe("Status");

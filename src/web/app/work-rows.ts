@@ -8,6 +8,7 @@
 import { relativeTime } from "./comments.js";
 import { timeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
+import { detailBadge } from "./detail-badge.js";
 import { icon } from "./icons.js";
 import { inputChangedMark } from "./input-changed-popover.js";
 import { kindIcon, kindTitle } from "./kind-icon.js";
@@ -357,19 +358,15 @@ export function waitingDays(days: number | null): string | null {
 }
 
 /**
- * The document's badge as an element: docBadgeText, with an agent's level and tier (core's stateBadgeDetail) as its
- * tooltip and accessible description.
+ * The document's badge as an element: docBadgeText, with an agent's level and tier (core's stateBadgeDetail) read
+ * after it and shown on hover (detailBadge).
  */
 export function docBadge(
   d: Pick<WorkRowView["documents"][number], "state" | "label" | "statusPage" | "acceptedByAgent">,
   className: string,
 ): HTMLSpanElement {
   const detail = d.statusPage ? null : stateBadgeDetail(d.state, d.acceptedByAgent);
-  return h(
-    "span",
-    { class: className, ...(detail ? { title: detail, aria: { description: detail } } : {}) },
-    docBadgeText(d),
-  );
+  return detailBadge(className, docBadgeText(d), detail);
 }
 
 /**

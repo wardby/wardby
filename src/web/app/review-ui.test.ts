@@ -791,10 +791,12 @@ describe("ReviewPanel: review states", () => {
       ],
     });
     expect(accepted.banner.textContent).toContain("Closed · Accepted by agent gate-keeper");
-    // Level and tier are the state chip's tooltip and accessible description.
+    // Level and tier follow the chip's visible text for screen readers and show on hover; no title (it would replace
+    // the visible text as the accessible name).
     const chip = accepted.panel.querySelector(".review-chip")!;
-    expect(chip.getAttribute("title")).toBe("Agent level 2, gate tier 1");
-    expect(chip.getAttribute("aria-description")).toBe("Agent level 2, gate tier 1");
+    expect(chip.querySelector(".sr-only")?.textContent).toBe(", Agent level 2, gate tier 1");
+    expect(chip.getAttribute("data-tip")).toBe("Agent level 2, gate tier 1");
+    expect(chip.hasAttribute("title")).toBe(false);
     expect(accepted.panel.textContent).toContain("96% agreement");
     expect(accepted.panel.textContent).not.toMatch(/approved by/i);
   });

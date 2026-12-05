@@ -10,6 +10,7 @@
 import { ApiError, errorMessage, type Api, type ReviewAction, type ReviewPayload, type ReviewState } from "./api.js";
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
+import { detailBadge } from "./detail-badge.js";
 import { timeEl } from "./time.js";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
@@ -17,17 +18,10 @@ import { icon, type IconName } from "./icons.js";
 import { stateBadgeDetail } from "../../core/documents/review-state.js";
 import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL } from "../../core/work/work-state-wording.js";
 
-/** The state chip: core's badge wording, with an agent's level and tier as its tooltip and accessible description. */
+/** The state chip: core's badge wording, with an agent's level and tier read after it and shown on hover. */
 function badgeChip(r: ReviewPayload): HTMLSpanElement {
   const detail = stateBadgeDetail(r.state, r.acceptedByAgent);
-  return h(
-    "span",
-    {
-      class: `chip review-chip state-${r.state}`,
-      ...(detail ? { title: detail, aria: { description: detail } } : {}),
-    },
-    badgeText(r),
-  );
+  return detailBadge(`chip review-chip state-${r.state}`, badgeText(r), detail);
 }
 import {
   badgeText,
