@@ -61,6 +61,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await db.document.deleteMany({ where: { ownerId: { in: owners } } });
       await db.workIssueLink.deleteMany({ where: { workItem: { scopeKey: projectKey } } });
       await db.documentSet.deleteMany({ where: { agentId: { in: agents } } });
+      await db.run.deleteMany({ where: { agentId: { in: agents }, parentRunId: { not: null } } });
       await db.run.deleteMany({ where: { agentId: { in: agents } } });
       await db.workItem.deleteMany({ where: { scopeKey: projectKey } });
       await db.agentIssueProject.deleteMany({ where: { agentId: { in: agents } } });
@@ -299,6 +300,48 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.locator('[role="tablist"]').waitFor();
     await p.context().close();
   }, 90_000);
+
+  it("an unlinked loop is one project: Directions and Critique stages, joined by where their work was started", async () => {
+    const me = await person("Lou Looper");
+    const writer = await agent(me.principalId);
+    const router = await agent(me.principalId);
+    await server.db.agent.update({ where: { id: router.id }, data: { router: true } });
+    /** A writer run under a router run that a review action on `job` started (no links, no issue). */
+    const startedFrom = async (job: { setId?: string; documentId: string }) => {
+      const routerRun = (await server.db.run.create({ data: { agentId: router.id, status: "succeeded" } })).id;
+      await server.db.reviewJob.create({
+        data: {
+          reviewEventId: `wb-origin-${randomUUID()}`,
+          routerAgentId: router.id,
+          routerRunId: routerRun,
+          outcome: "started",
+          setId: job.setId ?? null,
+          documentId: job.documentId,
+        },
+      });
+      return (await server.db.run.create({ data: { agentId: writer.id, status: "succeeded", parentRunId: routerRun } }))
+        .id;
+    };
+    const stage = async (name: string, createdByRunId: string) =>
+      (
+        await server.db.documentSet.create({
+          data: { agentId: writer.id, ownerId: me.principalId, name, routerAgentId: router.id, createdByRunId },
+          select: { id: true },
+        })
+      ).id;
+    const brief = await doc(me.principalId, "Brief", { agentId: writer.id });
+    const directions = await stage("Directions", await startedFrom({ documentId: brief }));
+    const overview = await doc(me.principalId, "Overview", { agentId: writer.id, setId: directions });
+    const critique = await stage("Critique", await startedFrom({ setId: directions, documentId: overview }));
+    await doc(me.principalId, "Critique notes", { agentId: writer.id, setId: critique });
+
+    const p = await open(me.cookie, "/d/?tab=projects");
+    await expect.poll(() => p.locator(".work-panel .p-name").allTextContents()).toEqual(["Directions"]);
+    expect(await p.locator(".work-panel .strip").first().getAttribute("aria-label")).toMatch(
+      /^Directions .*, Critique /,
+    );
+    await p.context().close();
+  }, 60_000);
 
   it("Attach to issue… is a dialog in the page: an untracked key is explained, a tracked one attaches", async () => {
     const me = await person("Al Attacher");

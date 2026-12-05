@@ -40,6 +40,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
   afterAll(async () => {
     await db.document.deleteMany({ where: { ownerId: { in: principals } } });
     await db.documentSet.deleteMany({ where: { agentId: writer } });
+    await db.reviewJob.deleteMany({ where: { routerAgentId: router } });
+    await db.run.deleteMany({ where: { agentId: writer } });
+    await db.run.deleteMany({ where: { agentId: router } });
     await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: principals } } });
     await db.issuePullRequest.deleteMany({ where: { issueKey: { startsWith: project } } });
     await db.run.deleteMany({ where: { agentId: secretAgent } });
@@ -303,6 +306,50 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     const hidden = theirs?.strip.stages.find((st) => st.setId === second);
     expect(hidden).toMatchObject({ label: null, href: null });
     expect(JSON.stringify(theirs)).not.toContain("Wireframes round");
+  });
+
+  it("an unlinked loop is one project: each stage joins the set its work was started from, with no links", async () => {
+    const owner = await fresh("origin-owner");
+    const brief = await doc(owner, "Brief");
+    /** A writer run under a router run that a review action on `job` started. */
+    const startedFrom = async (job: { setId?: string; documentId: string }) => {
+      const routerRun = (await db.run.create({ data: { agentId: router, status: "succeeded" } })).id;
+      await db.reviewJob.create({
+        data: {
+          reviewEventId: `wp-origin-${randomUUID()}`,
+          routerAgentId: router,
+          routerRunId: routerRun,
+          outcome: "started",
+          setId: job.setId ?? null,
+          documentId: job.documentId,
+        },
+      });
+      return (await db.run.create({ data: { agentId: writer, status: "succeeded", parentRunId: routerRun } })).id;
+    };
+    const stage = async (name: string, createdByRunId: string) =>
+      (
+        await db.documentSet.create({
+          data: { agentId: writer, ownerId: owner, name, routerAgentId: router, createdByRunId },
+          select: { id: true },
+        })
+      ).id;
+    const directions = await stage("Directions round", await startedFrom({ documentId: brief }));
+    const overview = await doc(owner, "Overview", directions);
+    const critique = await stage("Critique round", await startedFrom({ setId: directions, documentId: overview }));
+    await doc(owner, "Critique", critique);
+
+    const { rows } = await listProjects(db, owner, { done: false });
+    expect(rows.find((r) => r.id === directions)?.strip.stages.map((st) => st.setId)).toEqual([directions, critique]);
+    expect(rows.find((r) => r.id === critique)).toBeUndefined();
+    expect((await getProject(db, owner, { work: critique }))?.id).toBe(directions);
+    // Nothing links anywhere: no issue, and Inputs (links only) stay empty.
+    expect(await db.workIssueLink.count({ where: { setId: { in: [directions, critique] } } })).toBe(0);
+    expect(await inputsOfSets(db, [directions, critique])).toEqual(
+      new Map([
+        [directions, []],
+        [critique, []],
+      ]),
+    );
   });
 
   it("an archived issue-less set (every document archived) is not a chain start for others' strips", async () => {

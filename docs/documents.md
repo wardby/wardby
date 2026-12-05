@@ -226,6 +226,15 @@ count).
 | Done           | Closed work, 25 rows a page; stopped work under **Stopped**. Its id in `list_work` stays `approved`.          |
 | Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Finished projects**. |
 
+A project is an issue's work, or work with no issue grouped from its first set.
+A set joins the work of an earlier set made by the same router (or in the same
+review-job chain) through its Inputs, or because it was started from a document
+of that work: its agent's run was started by the router on a review action
+there. So a loop (directions, then critique, then proposal) is one project even
+when no document links another. A set a person made joins only through its
+Inputs. Inputs themselves, the **Input changed** flag and the router's Inputs
+line still mean links only.
+
 On Waiting for me, each row leads with the viewer's task (**Your review ·
 <document> · <age>**, **Your choice**, **Your spot check**) before the set's
 state. The documents that ask the viewer come first, always shown, tagged
@@ -286,8 +295,14 @@ while something waits for the viewer.
 2. a ticket the run created with `jira_create_issue` (Jira only; Wardby has
    no tool that creates GitHub issues). A `/d/<id>` link in the ticket text
    attaches that document;
-3. the Inputs chain: a set made by the same router, or in the same review-job
-   chain, as a set that has an issue (walk depth 10, at most 50 sets);
+3. the chain of earlier sets: a set made by the same router, or in the same
+   review-job chain, as a set that has an issue, when one came before the
+   other in the work, through its Inputs (the documents it links to) or
+   because it was started from a document of that set (a router run started
+   by a review action on it). A set an agent makes joins the issue of the
+   earlier set it was started from; a set with an issue carries it back to its
+   earlier sets (walk depth 10, at most 50 sets). A plan's shared set never
+   joins;
 4. routed runs, which carry the issue of the work that led to them;
 5. by hand: **Attach to issue…** / **Detach** (in a row's **⋯** menu), or `attach_issue` /
    `detach_issue`, with write access to the documents. The issue's Jira

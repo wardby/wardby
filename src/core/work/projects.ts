@@ -127,7 +127,7 @@ async function issuelessSetsOf(db: PrismaClient, routers: readonly string[]): Pr
  */
 async function membership(db: PrismaClient, rows: LoadedRow[], focus?: LoadedIssue): Promise<Membership> {
   const inputs = new Map<string, string[]>();
-  const caches = { inputs, sets: new Map<string, SetInfo>() };
+  const caches = { inputs, origins: new Map<string, string[]>(), sets: new Map<string, SetInfo>() };
   const chains = new Map<string, ChainResult>();
   const walk = async (ids: string[]) => {
     const todo = [...new Set(ids)].filter((id) => !chains.has(id));
