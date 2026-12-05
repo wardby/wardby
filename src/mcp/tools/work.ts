@@ -67,6 +67,8 @@ const SAFE_KEYS = new Set([
   "outcome",
   // parked | stopped; the reason is text a person wrote (workStateReason), so it is lifted.
   "workState",
+  // person | choice: who declined a document (a fixed enum).
+  "declinedBy",
   "access",
   "here",
 ]);

@@ -160,11 +160,16 @@ export interface WorkCardRow {
   /** The issue key only (never the tracker's title or url). */
   issue: string | null;
   agent: string | null;
+  /** Parked or stopped by a person (#721); the reason is text and is not here. */
+  workState: "parked" | "stopped" | null;
   documents: {
     id: string;
     title: string;
     kind: string;
     state: string;
+    /** Fixed enums (review-state.ts); the loop label is text and is not here. */
+    superState: string;
+    outcome: string | null;
     option: string | null;
     canApprove: boolean;
     canChoose: boolean;
@@ -189,11 +194,14 @@ const workCardRow = (r: WorkRow): WorkCardRow => ({
   waitingOn: r.waitingOn,
   issue: r.issue ? r.issue.key : null,
   agent: r.agentName,
+  workState: r.workState,
   documents: r.documents.map((d) => ({
     id: d.id,
     title: d.title,
     kind: d.kind,
     state: d.state,
+    superState: d.superState,
+    outcome: d.outcome,
     option: d.option,
     canApprove: d.canApprove,
     canChoose: d.canChoose,

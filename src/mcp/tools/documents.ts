@@ -293,6 +293,9 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
     reviewState: view.state,
     superState: view.superState,
     outcome: view.outcome,
+    // person | choice while declined; the id of the newer document while replaced (its title is text, not here).
+    declinedBy: view.declinedBy,
+    replacedBy: view.replacedBy ? view.replacedBy.id : null,
     currentVersion: view.currentVersion,
     progress: view.progress,
     reviewers: view.reviewers.map((r) => ({

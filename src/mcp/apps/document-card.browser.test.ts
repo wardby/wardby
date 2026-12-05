@@ -55,12 +55,15 @@ const list = (over: Partial<WorkListCard> = {}): WorkListCard => ({
       waitingOn: "you",
       issue: null,
       agent: null,
+      workState: null,
       documents: [
         {
           id: "doc-1",
           title: "Rollout plan",
           kind: "document",
           state: "in_review",
+          superState: "waiting",
+          outcome: null,
           option: null,
           canApprove: true,
           canChoose: false,
