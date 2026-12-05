@@ -426,16 +426,19 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const p = await open(me.cookie, `/d/?issue=jira:${projectKey}-6`, 375);
     await p.locator(".project-view .p-strip .strip").waitFor();
     // The tracker line sits with the title, above the actions (which wrap below both).
-    const box = (sel: string) =>
-      p
-        .locator(sel)
-        .first()
-        .evaluate((el) => el.getBoundingClientRect().toJSON());
-    const tracker = await box(".project-view .p-head .p-tracker");
-    const title = await box(".project-view .p-head .p-title");
-    const actions = await box(".project-view .p-head-actions");
-    expect(tracker.top).toBeGreaterThanOrEqual(title.bottom - 1);
-    expect(actions.top).toBeGreaterThanOrEqual(tracker.bottom - 1);
+    // Measured in one pass and polled: a live refresh may redraw the header between separate reads.
+    await expect
+      .poll(() =>
+        p.evaluate<boolean>(`(() => {
+          const r = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+          const title = r(".project-view .p-head .p-title");
+          const tracker = r(".project-view .p-head .p-tracker");
+          const actions = r(".project-view .p-head-actions");
+          if (!title || !tracker || !actions) return false;
+          return tracker.top >= title.bottom - 1 && actions.top >= tracker.bottom - 1;
+        })()`),
+      )
+      .toBe(true);
     // The top bar is one line.
     expect(await p.locator(".topbar").evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(60);
     // The strip is scrolled to the current stage, so it is in view, and the strip is faded where it scrolls on.

@@ -1125,16 +1125,35 @@ button.w-more-docs {
     mask-image: linear-gradient(to right, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent);
   }
 
-  /* A Pinned entry: the icon and title on the first line; state, who pinned it and the pin toggle on the second. */
-  .pin-row > a {
-    flex-basis: 100%;
+  /* A Pinned entry: the title across the top; its state and who pinned it stack beneath, with the pin toggle at
+     the right of both, so the toggle always lines up with its own entry. A note runs full width below. */
+  .pin-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 0.6rem;
+    row-gap: 0.1rem;
+    align-items: center;
+  }
+  .pin-row > a,
+  .pin-row > .pin-note {
+    grid-column: 1 / -1;
+  }
+  .pin-row > :not(a):not(.pin-note):not(button) {
+    grid-column: 1;
   }
   .pin-row > button.w-pin {
-    order: 1;
+    grid-column: 2;
+    grid-row: 2 / span 2;
+    margin-left: 0;
   }
   .pin-row > .pin-note {
-    order: 2;
-    flex-basis: 100%;
+    grid-row: 4;
+  }
+  .pin-row + .pin-row {
+    margin-top: 0.45rem;
+  }
+  .pin-row > .muted {
+    font-size: 0.85rem;
   }
 
   /* A row whose only action is the ⋯ menu keeps it on the meta line instead of a line of its own. */
