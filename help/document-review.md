@@ -94,12 +94,12 @@ A writer reopens a rejected document for review to bring it back into its set: l
 
 ## Finished, replaced and the loop's marks on the page
 
-Besides the verdicts, the Review tab offers (only where the server allows it):
+Besides the verdicts, the Review tab offers (only where the server allows it). The owner's are under **Owner actions**: the everyday ones first (Edit reviewers, Mark finished, Mark replaced by…, Reopen for review), then **Force approve**, **Archive** and **Make this set a gate** last, each with one line on what it does.
 
 - **Mark finished** (the owner, on a draft outside a gate, a plan and a status page): a confirm step with an optional note, then the document is **Finished by author**. Nothing waits on it and it is not locked; publishing a new version puts it back to **Working**. On a document with a review router, finishing hands it to the router: the draft card says so and leads with **Finish and hand to <router>** (also a button in the top bar), and the finished card shows what the router started (see [Route work from reviews](route-work-from-reviews.md)).
 - **Mark replaced by…**: pick a newer document of the same set, or paste a document link or id; the document becomes **Closed · Replaced by** that document, with a link. Reopen brings it back.
 - **Input changed** (the chip, with **Dismiss flag** in its popover's footer: see the help article `resume-stage`) and **Run failed** are shown above the actions.
-- **Label** (a picker of the labels the document's router declares that fit its state) and, for the person who owns the set, **Make this set a gate** / **Remove the gate** and the gate's **tier** (1 to 5, or people only).
+- **Label** (a picker of the labels the document's router declares that fit its state) and, for the person who owns the set, the gate's **tier** (1 to 5, or people only), under Loop; **Make this set a gate** / **Remove the gate** is the last of the owner actions.
 
 The banner and badge read **Working**, **Waiting**, **Closed · Accepted**, **Closed · Declined** (or **Not chosen**), **Finished by author**, **Closed · Replaced by …** or **Archived**, then the label (`Finished by author — QA: Fail`). A gate an agent closed reads **Closed · Accepted by agent <name>** (its level and the gate's tier are the badge's tooltip), never as a person's approval, and the History lists the evidence it was decided on.
 

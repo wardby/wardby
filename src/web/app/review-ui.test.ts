@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, errorMessage, type Api, type ReviewPayload } from "./api.js";
-import { ReviewPanel, type ReviewHost } from "./review-ui.js";
+import { ARCHIVE_EXPLAIN, FORCE_EXPLAIN, GATE_MAKE_EXPLAIN, ReviewPanel, type ReviewHost } from "./review-ui.js";
 
 const payload = (currentVersion: number): ReviewPayload => ({
   state: "in_review",
@@ -1200,6 +1200,29 @@ describe("ReviewPanel: review states", () => {
     await vi.waitFor(() => expect(panel.querySelector(".ic-popover")?.textContent).toContain("v1 → v3"));
     expect(panel.querySelector(".ic-popover")?.textContent).not.toContain("v1 → v2");
     expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("Owner actions: everyday ones first, then Force approve, Archive and the gate, each saying what it does", () => {
+    const { panel } = mountPanel({
+      state: "in_review",
+      set: { id: "s1", gate: false, gateKind: null, gateTier: null },
+      can: { ...payload(2).can, review: false, submit: true, replace: true, force: true, archive: true, gate: true },
+    });
+    const section = panel.querySelector<HTMLElement>(".rv-owner")!;
+    expect(section.querySelector("h4")?.textContent).toBe("Owner actions");
+    const labels = [...section.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(labels).toEqual(["Edit reviewers", "Mark replaced by…", "Force approve", "Archive", "Make this set a gate"]);
+    const explained = [...section.querySelectorAll(".rv-explained")].map((e) => [
+      e.querySelector("button")?.textContent?.trim(),
+      e.querySelector(".rv-explain")?.textContent,
+    ]);
+    expect(explained).toEqual([
+      ["Force approve", FORCE_EXPLAIN],
+      ["Archive", ARCHIVE_EXPLAIN],
+      ["Make this set a gate", GATE_MAKE_EXPLAIN],
+    ]);
+    // No "Manage" heading any more.
+    expect([...panel.querySelectorAll("h4")].map((x) => x.textContent)).not.toContain("Manage");
   });
 
   it("offers a label picker, the gate toggle and the tier from the server's say-so", async () => {

@@ -1914,8 +1914,12 @@ button.bubble .icon {
 .rv-evidence {
   font-size: 0.8rem;
 }
-.rv-gate-note {
-  margin: 0.3rem 0 0;
+/* Owner actions (#721 S): the weightier ones last, each a button with one line on what it does. */
+.rv-owner .rv-explained {
+  margin-top: 0.6rem;
+}
+.rv-explain {
+  margin: 0.25rem 0 0;
   font-size: 0.85rem;
 }
 

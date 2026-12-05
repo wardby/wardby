@@ -1069,9 +1069,12 @@ what the router will start.
   parts such as `screens/`) and, after confirming, says under the bar what it
   rejected and what the plan still waits for. The Review tab shows a next-step card (the one main button for the
   state: review, choose, or nothing once approved) and, below it, the other
-  actions under Plan and Manage. Each of those (choose, reject, force approve,
-  reviewers, reopen, archive) is a confirm step that has the Review tab to
-  itself until it is confirmed or cancelled.
+  actions under Plan and **Owner actions**. Owner actions lists the everyday
+  ones first (Edit reviewers, Mark finished, Mark replaced by…, Reopen for
+  review), then Force approve, Archive and **Make this set a gate** (or
+  **Remove the gate**) last, each with one line on what it does. Each of those
+  (choose, reject, force approve, reviewers, reopen, archive) is a confirm step
+  that has the Review tab to itself until it is confirmed or cancelled.
 - **Reopen**: a writer reopens an approved or rejected document. Reopen for
   review creates a new version (a copy of the current one) and puts it in
   review, and a rejected document goes back into its plan; the earlier version
@@ -1115,7 +1118,7 @@ that it started nothing, or why it was not routed, as it arrives; if no outcome
 arrives within about a minute it says "No outcome yet; reload to check." One
 alternative of a set whose group still has a Working or Waiting member is not
 handed to the router on its own: its draft card offers **Mark finished** under
-Manage, and the Review tab says the router gets it with the rest of its group,
+Owner actions, and the Review tab says the router gets it with the rest of its group,
 once the other alternatives are finished; when the last one is finished,
 each earlier alternative's card says "Handed to <router> with the rest of its group."
 and what the router did with the group), **Mark

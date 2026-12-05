@@ -90,6 +90,14 @@ export const routingWaitingText = (router: string, names: readonly string[]): st
  */
 export const allVerdictsInText = (changes: readonly string[], router: string): string =>
   `Every reviewer has given a verdict.${changes.length ? ` ${namesText(changes)} requested changes.` : ""} ${router} decides what comes next.`;
+/** The review panel's owner section (#721 S): everyday actions first, then the weightier ones, each explained. */
+export const OWNER_ACTIONS = "Owner actions";
+export const FORCE_EXPLAIN =
+  "Approves the current version now, over the reviewers who have not approved; needs a note.";
+export const ARCHIVE_EXPLAIN = "Makes it read-only and takes it out of the document lists; you can unarchive it later.";
+export const GATE_MAKE_EXPLAIN = "Makes the whole set a gate: a person closes it, or an agent at or above its tier.";
+export const GATE_REMOVE_EXPLAIN =
+  "The set is a gate: a person closes it, or an agent at or above its tier; no agent can finish it.";
 /** What Mark finished does on a document with a router (Review tab card and the finish step). */
 export const finishHandoffText = (router: string): string =>
   `Marking it finished hands it to ${router}, which decides what starts next.`;
@@ -968,7 +976,7 @@ export class ReviewPanel {
     this.routingTimer = timer;
   }
 
-  /** "Plan" and "Manage": every other action the viewer may take, as plain buttons; a heading only when it has some. */
+  /** "Plan" and "Owner actions": every other action the viewer may take, as plain buttons; a heading only when it has some. */
   private sections(): HTMLElement[] {
     const r = this.review;
     const can = r.can;
@@ -993,10 +1001,43 @@ export class ReviewPanel {
     if (more.finish && !this.finishLeadsCard())
       manage.push(this.button("Mark finished", () => this.open("finish"), "neutral", "finish"));
     if (more.replace) manage.push(this.button("Mark replaced by…", () => this.open("replace"), "neutral", "replace"));
-    if (can.force) manage.push(this.button("Force approve", () => this.open("force"), "neutral", "force"));
     if (can.reopen) manage.push(this.button("Reopen for review", () => this.open("reopen"), "neutral", "reopen"));
-    if (can.archive) manage.push(this.button("Archive", () => this.open("archive"), "neutral", "archive"));
-    section("Manage", manage);
+    // The rarer, weightier ones last, each with what it does: Force approve, Archive, the set's gate.
+    const weighty: HTMLElement[] = [];
+    const explained = (button: HTMLElement, what: string) =>
+      weighty.push(h("div", { class: "rv-explained" }, button, h("p", { class: "rv-explain muted" }, what)));
+    if (can.force)
+      explained(
+        this.button("Force approve", () => this.open("force"), "neutral", "force"),
+        FORCE_EXPLAIN,
+      );
+    if (can.archive)
+      explained(
+        this.button("Archive", () => this.open("archive"), "neutral", "archive"),
+        ARCHIVE_EXPLAIN,
+      );
+    if (more.gate && r.set) {
+      const on = r.set.gate;
+      explained(
+        this.button(
+          on ? "Remove the gate" : "Make this set a gate",
+          () => void this.act({ action: "gate", gate: !on }),
+          "neutral",
+          "gate",
+        ),
+        on ? GATE_REMOVE_EXPLAIN : GATE_MAKE_EXPLAIN,
+      );
+    }
+    if (manage.length || weighty.length)
+      out.push(
+        h(
+          "div",
+          { class: "rv-section rv-owner" },
+          h("h4", {}, OWNER_ACTIONS),
+          manage.length ? h("div", { class: "rv-actions" }, ...manage) : null,
+          ...weighty,
+        ),
+      );
     const loop = this.loopControls();
     if (loop.length) out.push(h("div", { class: "rv-section" }, h("h4", {}, "Loop"), ...loop));
     return out;
@@ -1086,28 +1127,6 @@ export class ReviewPanel {
       out.push(h("label", { class: "rv-pick" }, "Label ", select));
     }
     const c = stateControls(r);
-    if (c.gate && r.set) {
-      const on = r.set.gate;
-      out.push(
-        h(
-          "div",
-          { class: "rv-actions" },
-          this.button(
-            on ? "Remove the gate" : "Make this set a gate",
-            () => void this.act({ action: "gate", gate: !on }),
-            "neutral",
-            "gate",
-          ),
-        ),
-        h(
-          "p",
-          { class: "rv-gate-note muted" },
-          on
-            ? "A gate is closed by a person, or by an agent at or above its tier; no agent can finish it."
-            : "A gate is closed by a person, or by an agent at or above its tier.",
-        ),
-      );
-    }
     if (c.gateTier && r.set) {
       const tier = h(
         "select",
