@@ -12,6 +12,7 @@
 import type { PrismaClient } from "#prisma";
 import { resolveRouter, routerForRun } from "../review-routing/lineage.js";
 import { documentAccess, type Viewer } from "./access.js";
+import { inReviewTx } from "./review.js";
 import { notifyDocumentChange } from "./events.js";
 
 const MAX_DEPTH = 32;
@@ -79,12 +80,10 @@ export async function setGate(
   const { viewer } = input;
   if (viewer.kind === "guest") return forbidden();
   const set = await db.documentSet.findUnique({ where: { id: input.setId }, select: { ownerId: true, gate: true } });
-  if (!set) throw new Error("document_not_found");
+  // A missing set and one the viewer does not own answer alike: a refusal never confirms a set exists.
+  if (!set) return forbidden();
   if (viewer.kind === "principal") {
-    if (set.ownerId === null || !actsAs(viewer).includes(set.ownerId)) {
-      // Not the owner: never confirm the set exists to someone who cannot see it.
-      return forbidden();
-    }
+    if (set.ownerId === null || !actsAs(viewer).includes(set.ownerId)) return forbidden();
   } else {
     if (!input.gate) return forbidden();
     if (!(await isRouterRunFor(db, { runId: viewer.runId, setId: input.setId }))) return forbidden();
@@ -116,21 +115,23 @@ export async function setStatusPage(
       return forbidden();
     }
   }
-  if (doc.planSetId !== null && input.statusPage) throw new Error("document_review_state_invalid");
-  if (input.statusPage) {
-    // A document people were asked about, or that was finished, is no status page.
-    const history = await db.documentReviewEvent.findFirst({
-      where: { documentId: input.documentId, kind: { in: ["submitted", "finished"] } },
-      select: { id: true },
-    });
-    if (history) throw new Error("document_review_state_invalid");
-    const row = await db.document.findUniqueOrThrow({
-      where: { id: input.documentId },
-      select: { reviewState: true },
-    });
-    if (row.reviewState !== "draft") throw new Error("document_review_state_invalid");
-  }
   if (doc.statusPage === input.statusPage) return;
-  await db.document.update({ where: { id: input.documentId }, data: { statusPage: input.statusPage } });
+  if (input.statusPage && doc.planSetId !== null) throw new Error("document_review_state_invalid");
+  // History, state and write in one Serializable transaction: a submit racing this one cannot slip between them.
+  await inReviewTx(db, async (tx) => {
+    if (input.statusPage) {
+      const history = await tx.documentReviewEvent.findFirst({
+        where: { documentId: input.documentId, kind: { in: ["submitted", "finished"] } },
+        select: { id: true },
+      });
+      const row = await tx.document.findUniqueOrThrow({
+        where: { id: input.documentId },
+        select: { reviewState: true },
+      });
+      // A document people were asked about, or that was finished, is no status page.
+      if (history || row.reviewState !== "draft") throw new Error("document_review_state_invalid");
+    }
+    await tx.document.update({ where: { id: input.documentId }, data: { statusPage: input.statusPage } });
+  });
   await notifyDocumentChange(db, input.documentId, "review");
 }

@@ -10,7 +10,7 @@ import { handleDocumentTool } from "../document-tools.js";
 import { createPrismaClient } from "../db.js";
 import type { Viewer } from "./access.js";
 import { finishDocument } from "./finish.js";
-import { replaceDocuments } from "./replace.js";
+import { REPLACE_REFUSAL_TEXT, replaceDocuments } from "./replace.js";
 import { submitForReview } from "./review.js";
 import { assertMayFlag, isRouterRunFor, setGate, setStatusPage } from "./set-flags.js";
 import { createDocument } from "./service.js";
@@ -116,6 +116,23 @@ describe.skipIf(!process.env.DATABASE_URL)("gates and status pages (database)", 
     );
     expect(await gateOf(setId)).toBe(false);
     expect(await isRouterRunFor(db, { runId: childRun, setId: "no-such-set" })).toBe(false);
+    // A missing set and one the viewer does not own answer alike.
+    await failsWith(setGate(db, { setId: "no-such-set", gate: true, viewer: asStranger }), "document_review_forbidden");
+    await failsWith(setGate(db, { setId, gate: true, viewer: asStranger }), "document_review_forbidden");
+  });
+
+  it("isRouterRunFor_is_false_on_a_cycle_or_a_chain_deeper_than_32", async () => {
+    const setId = await routedSet("gate-loop");
+    const a = await db.run.create({ data: { agentId: outsider } });
+    const b = await db.run.create({ data: { agentId: outsider, parentRunId: a.id } });
+    await db.run.update({ where: { id: a.id }, data: { parentRunId: b.id } });
+    expect(await isRouterRunFor(db, { runId: b.id, setId })).toBe(false);
+    // 35 runs deep, with the router's run at the top: out of reach.
+    let parent: string = routerRun;
+    for (let i = 0; i < 35; i++)
+      parent = (await db.run.create({ data: { agentId: outsider, parentRunId: parent } })).id;
+    expect(await isRouterRunFor(db, { runId: parent, setId })).toBe(false);
+    await db.run.update({ where: { id: a.id }, data: { parentRunId: null } });
   });
 
   it("agent_cannot_unset_gate", async () => {
@@ -162,14 +179,14 @@ describe.skipIf(!process.env.DATABASE_URL)("gates and status pages (database)", 
     // Neither replaced nor replacing.
     await failsWith(
       replaceDocuments(db, cipher, { byDocumentId: plain, replacedIds: [page], viewer: asOwner }),
-      "document_review_state_invalid",
+      "document_replace_refused",
     );
     await failsWith(
       replaceDocuments(db, cipher, { byDocumentId: page, replacedIds: [plain], viewer: asOwner }),
-      "document_review_state_invalid",
+      "document_replace_refused",
     );
     expect((await db.document.findUniqueOrThrow({ where: { id: plain } })).reviewState).toBe("draft");
-    expect((await db.documentReviewEvent.count({ where: { documentId: page } })) + 0).toBe(0);
+    expect(await db.documentReviewEvent.count({ where: { documentId: page } })).toBe(0);
   });
 
   it("status_page_flag_rules", async () => {
@@ -220,6 +237,13 @@ describe.skipIf(!process.env.DATABASE_URL)("gates and status pages (database)", 
     expect(await gateOf(ok.setId)).toBe(true);
     const page = await call(childRun, writer, { title: "Status", markdown: "# s", statusPage: true });
     expect((await db.document.findUniqueOrThrow({ where: { id: page.id } })).statusPage).toBe(true);
+    // A status page in a replaces list is a replaceRefused with the shared cause; the document stays.
+    const plain = await call(childRun, writer, { title: "Plain", markdown: "# p" });
+    const refused = await call(childRun, writer, { title: "Next", markdown: "# n", replaces: [page.id] });
+    expect(refused.replaceRefused.cause).toBe("status_page");
+    expect(refused.replaceRefused.message).toBe(REPLACE_REFUSAL_TEXT.status_page);
+    expect(refused.id).toBeTruthy();
+    expect(plain.id).toBeTruthy();
     await expect(assertMayFlag(db, { runId: outsiderRun, setId: null })).resolves.toBeUndefined();
   });
 });

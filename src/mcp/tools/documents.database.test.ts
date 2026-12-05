@@ -2322,6 +2322,27 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(state.json).toMatchObject({ changed: true, reason: "state", reviewState: "approved" });
     }, 60_000);
 
+    it("set_gate and set_status_page: the owner marks them, others are refused", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const id = (await callOwner("create_document", { title: "Page", markdown: "x" })).json.documentId as string;
+      const set = await db.documentSet.create({ data: { agentId: nativeAgentId, ownerId: owner.id, name: `g-${s}` } });
+      expect((await callOwner("set_gate", { setId: set.id, gate: true })).json).toEqual({ setId: set.id, gate: true });
+      expect((await db.documentSet.findUniqueOrThrow({ where: { id: set.id } })).gate).toBe(true);
+      expect((await callOther("set_gate", { setId: set.id, gate: false })).text).toContain("document_review_forbidden");
+      expect((await callOwner("set_gate", { setId: set.id, gate: false })).json.gate).toBe(false);
+      expect((await callOwner("set_status_page", { documentId: id, statusPage: true })).json).toEqual({
+        documentId: id,
+        statusPage: true,
+      });
+      expect((await db.document.findUniqueOrThrow({ where: { id } })).statusPage).toBe(true);
+      expect((await callOther("set_status_page", { documentId: id, statusPage: false })).isError).toBe(true);
+      expect((await callOwner("submit_for_review", { documentId: id, reviewers: [other.id] })).text).toContain(
+        "document_review_state_invalid",
+      );
+      await db.documentSet.delete({ where: { id: set.id } });
+    });
+
     it("enforces who may act, with the documented statuses", async () => {
       const callOwner = await connect(owner);
       const callOther = await connect(other);

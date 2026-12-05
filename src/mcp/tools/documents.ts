@@ -1554,7 +1554,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "replace_document",
     permission: "documents:write",
-    description: `Marks older documents as replaced by a newer one (for example QA round 2 by round 3): each becomes replaced, read-only, with the newer document linked, and the review router is told once. documentIds (at most ${MAX_REPLACES}) must each be in the same set as byDocumentId or written by the same agent, and you must be able to write them. Unlike an agent, you may replace a document that is in review. A plan's documents are never replaced. Refused with document_replace_refused and a reason: scope, state (archived or already replaced), plan or self; then nothing is replaced. reopen_document takes a replaced document back. Returns replaced: the ids that were replaced.`,
+    description: `Marks older documents as replaced by a newer one (for example QA round 2 by round 3): each becomes replaced, read-only, with the newer document linked, and the review router is told once. documentIds (at most ${MAX_REPLACES}) must each be in the same set as byDocumentId or written by the same agent, and you must be able to write them. Unlike an agent, you may replace a document that is in review. A plan's documents are never replaced. Refused with document_replace_refused and a reason: scope, state (archived or already replaced), plan, self or status_page; then nothing is replaced. reopen_document takes a replaced document back. Returns replaced: the ids that were replaced.`,
     inputSchema: {
       type: "object",
       properties: {

@@ -22,7 +22,7 @@ import { actionTime, inReviewTx, readReview, record, type Cipher } from "./revie
 
 export const MAX_REPLACES = 20;
 
-export type ReplaceRefusal = "scope" | "state" | "plan" | "self";
+export type ReplaceRefusal = "scope" | "state" | "plan" | "self" | "status_page";
 
 /** What each refusal means, for the agent tools and MCP alike (the same words on both paths). */
 export const REPLACE_REFUSAL_TEXT: Record<ReplaceRefusal, string> = {
@@ -31,6 +31,7 @@ export const REPLACE_REFUSAL_TEXT: Record<ReplaceRefusal, string> = {
     "A document someone is deciding (in review) is replaced only by a person; an archived or already replaced document is not replaced again.",
   plan: "A plan's documents are never replaced: their approval is a person's decision.",
   self: "A document cannot replace itself.",
+  status_page: "A status page reports progress: it is never replaced, and it replaces nothing.",
 };
 
 /** The refusal reason of a document_replace_refused error, or null for any other error. */
@@ -81,7 +82,7 @@ export async function replaceDocuments(
       }
       if (ids.includes(byDocumentId)) refuse("self");
       // A status page never replaces anything, and is never replaced (below).
-      if (by.statusPage) throw new Error("document_review_state_invalid");
+      if (by.statusPage) refuse("status_page");
       for (const id of ids) {
         // Unreadable or missing is a scope refusal, so a refusal never confirms a document exists.
         const access = await documentAccess(tx, id, viewer);
@@ -90,7 +91,7 @@ export async function replaceDocuments(
         // A plan's document is named before the write check: nobody replaces one, whatever they can write.
         if (doc.planSetId !== null || by.planSetId !== null) refuse("plan");
         if (!atLeast("document", access, "write")) refuse("scope");
-        if (doc.statusPage) throw new Error("document_review_state_invalid");
+        if (doc.statusPage) refuse("status_page");
         const row = await tx.document.findUniqueOrThrow({ where: { id }, select: { replacedById: true } });
         const sameSet = by.setId !== null && doc.setId === by.setId;
         const sameAgent = by.agentId !== null && doc.agentId === by.agentId;

@@ -34,7 +34,7 @@ import { FINISH_REFUSAL_TEXT, finishDocument, finishRefusalOf } from "./document
 import { MAX_REPLACES, REPLACE_REFUSAL_TEXT, replaceDocuments, replaceRefusalOf } from "./documents/replace.js";
 import { documentSecretValues } from "./documents/redact.js";
 import { contextSetForRun, ensureNamedSet } from "./documents/sets.js";
-import { assertMayFlag, setGate } from "./documents/set-flags.js";
+import { assertMayFlag } from "./documents/set-flags.js";
 import { readableOptionSet } from "./plans/set-view.js";
 import { redactExactSecretValues } from "./secret-spans.js";
 import { parseStoredDocumentTools, type DocumentToolsSetting } from "./documents/tools-setting.js";
@@ -210,7 +210,7 @@ const replacesProp = {
   minItems: 1,
   maxItems: MAX_REPLACES,
   description:
-    "Ids of older documents this one replaces (for example the earlier rounds of a report): each must be in the same set, or written by this agent, and not one a person is deciding (in review), never a plan's document. They become replaced and the router is told once. After the version is stored; a refusal leaves the version and the result has replaceRefused with its reason (scope, state, plan or self) and nothing is replaced.",
+    "Ids of older documents this one replaces (for example the earlier rounds of a report): each must be in the same set, or written by this agent, and not one a person is deciding (in review), never a plan's document. They become replaced and the router is told once. After the version is stored; a refusal leaves the version and the result has replaceRefused with its reason (scope, state, plan, self or status_page) and nothing is replaced.",
 };
 const idProp = (what: string) => ({ type: "string", minLength: 1, maxLength: 128, description: what });
 const filesProp = {
@@ -760,8 +760,8 @@ async function handleWrite(
         ...(setId ? { setId, option: a.option } : {}),
         ...(a.statusPage ? { statusPage: true } : {}),
       });
-      // The same check as the pre-flight above, now on the stored set.
-      if (a.gate && setId) await setGate(db, { setId, gate: true, viewer });
+      // The pre-flight above passed: write the flag directly, so a refusal cannot leave a document behind.
+      if (a.gate && setId) await db.documentSet.update({ where: { id: setId }, data: { gate: true } });
       return JSON.stringify({
         id: out.id,
         pagePath: pagePath(out.id),
@@ -886,8 +886,6 @@ async function handleWrite(
   }
 }
 
-const STATUS_PAGE_REPLACE_TEXT = "A status page reports progress and is never replaced, nor replaces other documents.";
-
 /**
  * `replaces` of doc_create and doc_publish_version, after the version is stored: the result fields. A refusal is not
  * an error (the version stays): replaceRefused names its reason; nothing is replaced then.
@@ -902,10 +900,6 @@ async function replacesAfterWrite(
   try {
     return { replaced: await replaceDocuments(ctx.db, ctx.cipher, { byDocumentId, replacedIds: replaces, viewer }) };
   } catch (err) {
-    // A status page is never replaced, nor replaces: the document stays, and the reason is named.
-    if (err instanceof Error && err.message === "document_review_state_invalid") {
-      return { replaceRefused: { cause: "status_page", message: STATUS_PAGE_REPLACE_TEXT } };
-    }
     const cause = replaceRefusalOf(err);
     if (!cause) throw err;
     return { replaceRefused: { cause, message: REPLACE_REFUSAL_TEXT[cause] } };
