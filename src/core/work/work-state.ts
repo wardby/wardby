@@ -2,7 +2,9 @@
  * Work-level Parked and Stopped (#721, design §6). A person parks or stops a set, or an issue (and with it every set
  * linked to it), with a reason; only a person reopens it. New work is refused wherever it enters (`work_parked`):
  * routed router starts (review-routing/start.ts), `doc_*` writes into the set (document-tools.ts) and, later, Resume
- * stage. The two states differ in wording only. The reason is stored redacted against the set's agent's secret values.
+ * stage. Park pauses: the work stays in the active lists. Stop ends it: the runs still going for it are stopped too
+ * (stop-runs.ts, through the core stop stop_run uses), and it leaves Waiting for me and Active for Done (rows.ts). The
+ * reason is stored redacted against the set's agent's secret values; it is never written on a stopped run.
  *
  * Each affected set records one event (`parked`, `stopped` or `work_reopened`) on every live document, in one
  * transaction, and the review hooks run once per set with that set's event ids, so the router hears once.
@@ -18,6 +20,7 @@ import { redactForDocumentAgent } from "../documents/redact.js";
 import { actionTime, inReviewTx, readReview, record, storedNote, type Cipher } from "../documents/review.js";
 import { isReviewState } from "../documents/review-state.js";
 import { runReviewHooks } from "../documents/review-hooks.js";
+import { stopRunsOfWork, type RunStopper, type StopRunsResult } from "./stop-runs.js";
 
 /** What a person parks or stops: a set, or an issue (a WorkItem) and every set linked to it. */
 export type WorkStateTarget = { setId: string } | { workItemId: string };
@@ -253,7 +256,8 @@ export async function setWorkState(
   db: PrismaClient,
   cipher: Cipher,
   input: { target: WorkStateTarget; state: WorkState | null; reason?: string; viewer: Viewer },
-): Promise<void> {
+  deps: { runStopper?: RunStopper } = {},
+): Promise<StopRunsResult> {
   const { viewer, state, target } = input;
   if (viewer.kind !== "principal" || viewer.shareLinkId) throw new Error("document_review_forbidden");
   const who = workViewerOf(viewer.principalId, viewer.actsFor);
@@ -324,6 +328,14 @@ export async function setWorkState(
       actorId: viewer.principalId,
     });
   }
+  // A stop ends the work's runs still going, after the stop committed: those the person could stop with stop_run.
+  // Never throws, so a failed cancel never undoes the stop. Cancelled runs are not restarted by a reopen.
+  if (state !== "stopped") return { runsStopped: 0, runsNotStopped: 0 };
+  return stopRunsOfWork(db, deps.runStopper, {
+    setIds,
+    workItemId: issueId,
+    who: { principalId: viewer.principalId, actsFor: viewer.actsFor, operator: viewer.operator },
+  });
 }
 
 /** The sets live-linked to the issue; a reopen also reaches a set the issue parked and that was detached since. */

@@ -10,16 +10,16 @@ describe("Park… and Stop… wording", () => {
 
   it("explains each control, the issue's naming every set linked to it", () => {
     expect(workStateControlText("set", "parked").help).toBe(
-      "Pause this work for now. Agents can't write to it or start runs until someone reopens it. You'll be asked why.",
+      "Pause this work for now. Agents can't write to it or start runs until someone reopens it. It stays in your active lists. You'll be asked why.",
     );
     expect(workStateControlText("set", "stopped").help).toBe(
-      "End this work before it finished. Agents can't write to it or start runs. It can be reopened later. You'll be asked why.",
+      "End this work. Runs still going for it are stopped, and it moves out of your active lists into Done. Agents can't write to it or start runs. It can be reopened later. You'll be asked why.",
     );
     expect(workStateControlText("issue", "parked").help).toBe(
-      "Pause this issue and every set linked to it. Agents can't write or start runs for it until someone reopens it. You'll be asked why.",
+      "Pause this issue and every set linked to it. Agents can't write or start runs for it until someone reopens it. It stays in your active lists. You'll be asked why.",
     );
     expect(workStateControlText("issue", "stopped").help).toBe(
-      "End work on this issue and every set linked to it. Agents can't write or start runs for it. It can be reopened later. You'll be asked why.",
+      "End work on this issue and every set linked to it. Runs still going for it are stopped, and it moves into Done. It can be reopened later. You'll be asked why.",
     );
     for (const scope of ["set", "issue"] as const)
       for (const help of Object.values(WORK_STATE_CONTROL_HELP[scope])) expect(help).toMatch(/You'll be asked why\.$/);

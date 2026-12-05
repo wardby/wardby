@@ -110,7 +110,8 @@ export const MAX_PAGES = 50;
 /** One page's place: its open rows, open folds and scroll. */
 export interface PageState {
   expanded: string[];
-  folds: { quiet: boolean; done: boolean };
+  /** `stopped`: the Done tab's Stopped fold (absent in a page saved before it existed). */
+  folds: { quiet: boolean; done: boolean; stopped?: boolean };
   scrollY: number;
 }
 
@@ -130,7 +131,11 @@ function parsePage(v: unknown): PageState | null {
   if (typeof p.scrollY !== "number" || !Number.isFinite(p.scrollY)) return null;
   return {
     expanded: p.expanded.slice(0, MAX_EXPANDED),
-    folds: { quiet: p.folds.quiet, done: p.folds.done },
+    folds: {
+      quiet: p.folds.quiet,
+      done: p.folds.done,
+      ...(typeof p.folds.stopped === "boolean" ? { stopped: p.folds.stopped } : {}),
+    },
     scrollY: Math.max(0, p.scrollY),
   };
 }

@@ -218,8 +218,8 @@ The tabs are grouped as **Documents** (Waiting for me, Active, Done) and
 | Tab            | Shows                                                                                                         |
 | -------------- | ------------------------------------------------------------------------------------------------------------- |
 | Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                                 |
-| Active         | Work in progress. Work untouched for 14 days is listed under **Gone quiet**.                                  |
-| Done           | Closed work, 25 rows a page. Its id in `list_work` and the address stays `approved`.                          |
+| Active         | Work in progress, parked work included. Work untouched for 14 days is listed under **Gone quiet**.            |
+| Done           | Closed work, 25 rows a page; stopped work under **Stopped**. Its id in `list_work` stays `approved`.          |
 | Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Finished projects**. |
 
 **Recently opened by you** shows the last 5 documents a person opened. It is
@@ -335,7 +335,7 @@ Finished — QA: Fail`). A set's strip reads `done n of m`, counting Closed
 documents. The index has a **Label** filter (`label` in the address and in
 `/web/api/work`). A Waiting row shows `Waiting · 3 days`, highlighted once it is
 past the router's `waitingThresholdDays`; any other row names the documents
-the age counts (`1 waiting · 3 days`), and parked or stopped work has none.
+the age counts (`1 waiting · 3 days`), and parked or stopped work has none and is never overdue.
 Rows carry `waitingSince` (when that oldest wait started) with `waitingDays`.
 Every relative time on the work and document pages shows the exact date and
 time, in the viewer's locale and time zone, on hover. A
@@ -382,8 +382,19 @@ says, and a plan ticket build, which posts "did not start (`work_parked`)");
 `doc_create`, `doc_publish_version`, `doc_finish`, `doc_set_label`,
 `doc_submit_for_review`, `doc_reply_to_thread`, `doc_resolve_thread`,
 `doc_pin`, `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` on
-the set's documents. `request_work` always starts new work, and a run already
-going on the issue (with its sub-agents) is not stopped. The issue
+the set's documents. `request_work` always starts new work. Park stops no run
+already going; Stop does: it stops the work's runs still pending or running
+(runs attributed to the issue, the set's router runs for review actions, and
+runs given access to a document of the set), through the same core stop as
+`stop_run` and only those the person could stop with `stop_run`. Each records
+the fixed reason "Stopped with its work", never the person's reason. A run that
+cannot be stopped never undoes the stop. `stop_work` and
+`/web/api/work/work-state` return `runsStopped` and `runsNotStopped`, and the
+web dialog shows them. Parked work stays in Active; stopped work leaves Waiting
+for me and Active for **Stopped** on the Done tab (`list_work` with tab
+`approved` returns it as `stopped`, and `counts.stopped`), and a project whose
+every set is done or stopped is finished. Reopening brings stopped work back;
+stopped runs are not started again. The issue
 view shows the issue's reason redacted against the agent of every set and
 document linked to it when you look. A set parked through its issue shows the
 issue and the reason until more work is linked to the issue; a set linked

@@ -117,7 +117,8 @@ class WorkInputError extends Error {
 
 /**
  * A modal dialog built into the page: a heading, a body, and a form whose submit runs `onSubmit`. A rejected
- * `onSubmit` shows its fixed message in the dialog's alert line and keeps it open. On close, focus goes back to the
+ * `onSubmit` shows its fixed message in the dialog's alert line and keeps it open. An `onSubmit` that resolves with a
+ * text shows it in place of the form, with Close; otherwise the dialog closes. On close, focus goes back to the
  * opener, or to the control with the opener's focus key when a refresh redrew it.
  */
 function openDialog(opts: {
@@ -125,7 +126,7 @@ function openDialog(opts: {
   body: (HTMLElement | string)[];
   submitLabel: string;
   danger?: boolean;
-  onSubmit: () => Promise<void>;
+  onSubmit: () => Promise<string | void>;
 }): HTMLDialogElement {
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const openerKey = opener?.dataset.focusKey;
@@ -162,10 +163,26 @@ function openDialog(opts: {
     e.preventDefault();
     submit.disabled = true;
     alert.textContent = "";
-    opts.onSubmit().then(close, (err: unknown) => {
-      submit.disabled = false;
-      alert.textContent = err instanceof WorkInputError ? err.message : workErrorMessage(err);
-    });
+    opts.onSubmit().then(
+      (result) => {
+        if (typeof result !== "string") return close();
+        // The outcome, then Close: the form's work is done.
+        const done = h("button", { type: "button", class: "primary", onClick: close }, "Close");
+        form.replaceWith(
+          h(
+            "div",
+            { class: "dlg-form" },
+            h("p", { class: "dlg-result", role: "status" }, result),
+            h("div", { class: "dlg-actions" }, done),
+          ),
+        );
+        done.focus();
+      },
+      (err: unknown) => {
+        submit.disabled = false;
+        alert.textContent = err instanceof WorkInputError ? err.message : workErrorMessage(err);
+      },
+    );
   });
   document.body.append(dialog);
   dialog.showModal();
@@ -229,6 +246,17 @@ export function detachDialog(api: WorkApi, row: WorkRowView, done: () => void): 
 }
 
 /**
+ * What a stop did to the work's runs (#721): "2 runs stopped; 1 you can't stop is still running." The runs the person
+ * could not stop (stop_run's rule) or whose stop failed are still running.
+ */
+export function stopRunsText(runsStopped: number, runsNotStopped: number): string {
+  const runs = (n: number) => `${n} ${n === 1 ? "run" : "runs"}`;
+  const stopped = runsStopped === 0 ? "No runs stopped" : `${runs(runsStopped)} stopped`;
+  if (runsNotStopped === 0) return runsStopped === 0 ? "No runs were going for this work." : `${stopped}.`;
+  return `${stopped}; ${runsNotStopped} you can't stop ${runsNotStopped === 1 ? "is" : "are"} still running.`;
+}
+
+/**
  * Park, Stop or Reopen the work: a reason is required (at most 500 characters) to park or stop; reopening needs none.
  * `target` is a set, or an issue and every set linked to it. Never a browser prompt().
  */
@@ -253,8 +281,8 @@ export function workStateDialog(
         "p",
         {},
         state === "parked"
-          ? "Parked work asks no one, starts no new runs and waits for a person to reopen it."
-          : "Stopped work asks no one, starts no new runs and waits for a person to reopen it.",
+          ? "Parked work asks no one and starts no new runs; runs already going finish. It stays in your active lists until a person reopens it."
+          : "Stopped work asks no one and starts no new runs, and the runs still going for it are stopped. It moves to Done until a person reopens it.",
       ),
       h("label", { attrs: { for: inputId } }, "Why (required)"),
       reason,
@@ -265,8 +293,10 @@ export function workStateDialog(
     onSubmit: async () => {
       if (!reasonOk(reason.value))
         throw new WorkInputError(workErrorMessage(new ApiError("work_reason_required", 400)));
-      await api.workState(target, state, reason.value.trim());
+      const result = await api.workState(target, state, reason.value.trim());
       done();
+      // A stop says what it did to the work's runs.
+      if (state === "stopped") return stopRunsText(result.runsStopped ?? 0, result.runsNotStopped ?? 0);
     },
   });
 }

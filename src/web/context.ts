@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { PrismaClient } from "#prisma";
 import type { loadAgentSecretValues } from "../core/secret-guard.js";
 import type { Viewer } from "../core/documents/access.js";
+import type { RunStopper } from "../core/work/stop-runs.js";
 import { BoardFormatError } from "../core/documents/boards/errors.js";
 import type { ExportDeps } from "../core/documents/exports.js";
 import { resolveShareToken, validateSessionLink } from "../core/documents/share-links.js";
@@ -57,6 +58,11 @@ export interface WebDeps {
     setId: string;
     viewer: Extract<Viewer, { kind: "principal" }>;
   }) => Promise<{ runId: string } | { refused: string }>;
+  /**
+   * Stops runs (the executor stop_run uses), for a stop of work (core/work/stop-runs.ts); absent = a stop ends no run
+   * and counts each still going.
+   */
+  runStopper?: RunStopper;
   /** PNG/PDF export jobs (the renderer may be null: those jobs then fail export_renderer_unavailable). */
   exports?: ExportDeps;
   /** Live document events (GET /d/api/<id>/events); absent = that path answers 404. */

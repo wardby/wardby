@@ -109,6 +109,20 @@ describe("buildStrip", () => {
     });
     expect(r.stages.map((s) => s.mark)).toEqual(["parked", "stopped"]);
     expect(r.here).toBe("a");
+    expect(r.done).toBe(false);
+  });
+  it("a stopped stage is never here, and a project whose every set is done or stopped is finished", () => {
+    const r = buildStrip({
+      stages: [
+        stage("a", "QA", st("done"), 1),
+        { ...stage("b", "Ship", st("draft"), 2, ["a"]), workState: "stopped" as const },
+      ],
+      children: [],
+    });
+    expect(r.stages.map((s) => s.mark)).toEqual(["done", "stopped"]);
+    expect(r.stages.some((s) => s.here)).toBe(false);
+    expect(r.here).toBeNull();
+    expect(r.done).toBe(true);
   });
   it("Inputs order beats creation order", () => {
     const r = buildStrip({

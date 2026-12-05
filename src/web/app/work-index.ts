@@ -144,6 +144,9 @@ export class WorkIndex {
   private readonly content = h("div", { class: "panel-content" });
   private readonly quiet: Fold;
   private readonly doneFold: Fold;
+  /** The Done tab's Stopped fold: work a person stopped, out of Waiting for me and Active (#721). */
+  private readonly stoppedFold: Fold;
+  private stopped: WorkRowView[] = [];
 
   constructor(
     private readonly api: WorkApi,
@@ -243,6 +246,12 @@ export class WorkIndex {
       if (this.doneFold.open && !this.done) void this.loadDone();
       this.redraw();
     });
+    this.stoppedFold = this.fold(
+      "stopped-group",
+      "Stopped",
+      "Work a person stopped before it finished. Reopen brings it back to your active lists.",
+      () => this.redraw(),
+    );
     this.panel = h(
       "div",
       { class: "work-panel", role: "tabpanel", attrs: { id: "work-panel", tabindex: "0" } },
@@ -250,6 +259,7 @@ export class WorkIndex {
       this.content,
       this.quiet.el,
       this.doneFold.el,
+      this.stoppedFold.el,
     );
     append(this.el, this.recentHost, search, this.filterBar, this.tablist, this.panel);
   }
@@ -425,7 +435,10 @@ export class WorkIndex {
 
   /** The visible tab's open rows and folds; the page adds the scroll. */
   pageState(): Omit<PageState, "scrollY"> {
-    return { expanded: [...this.expanded], folds: { quiet: this.quiet.open, done: this.doneFold.open } };
+    return {
+      expanded: [...this.expanded],
+      folds: { quiet: this.quiet.open, done: this.doneFold.open, stopped: this.stoppedFold.open },
+    };
   }
 
   /**
@@ -438,13 +451,14 @@ export class WorkIndex {
     for (const id of page?.expanded ?? []) this.expanded.add(id);
     this.quiet.open = page?.folds.quiet ?? false;
     this.doneFold.open = page?.folds.done ?? false;
+    this.stoppedFold.open = page?.folds.stopped ?? false;
     this.pruneExpanded = page !== null;
   }
 
   /** The ids of the rows the visible tab shows now (null while it has none loaded, or on Projects). */
   private shownRowIds(): string[] | null {
     if (!this.hasData(this.tab)) return null;
-    if (this.tab === "approved") return this.approved?.rows.map((r) => r.id) ?? null;
+    if (this.tab === "approved") return [...(this.approved?.rows ?? []), ...this.stopped].map((r) => r.id);
     if (this.tab === "projects") return null;
     return [...(this.list?.rows ?? []), ...(this.list?.quiet ?? [])].map((r) => r.id);
   }
@@ -476,6 +490,7 @@ export class WorkIndex {
       const rows: WorkRowView[] = [];
       let next: string | null = null;
       let failed = false;
+      let stopped: WorkRowView[] = [];
       do {
         const res = await this.fetchList("approved", next ?? undefined);
         if (!current()) return false;
@@ -484,12 +499,15 @@ export class WorkIndex {
           failed = true;
           break;
         }
+        // The first page brings the Stopped fold's rows.
+        if (next === null) stopped = r.stopped ?? [];
         rows.push(...r.rows);
         next = r.next;
       } while (next && rows.length < want);
       if (!failed) {
         this.approved = { rows, next };
-        settleStatuses(this.rowStatus, rows, started);
+        this.stopped = stopped;
+        settleStatuses(this.rowStatus, [...rows, ...stopped], started);
       }
     } else {
       const counts = this.api.list("active", {}).catch(() => null);
@@ -720,6 +738,10 @@ export class WorkIndex {
     const quietRows = tab === "active" ? (list?.quiet ?? []) : [];
     this.drawFold(this.quiet, quietRows.length > 0, quietRows.length, (body) =>
       append(body, renderRows(quietRows, this.rowContext({ quiet: true }))),
+    );
+    const stoppedRows = tab === "approved" && loaded ? this.stopped : [];
+    this.drawFold(this.stoppedFold, stoppedRows.length > 0, stoppedRows.length, (body) =>
+      append(body, renderRows(stoppedRows, this.rowContext())),
     );
     this.drawFold(this.doneFold, tab === "projects" && loaded, null, (body) => {
       if (!this.done) append(body, h("p", { class: "muted loading" }, "Loading…"));

@@ -245,13 +245,19 @@ async function workState(deps: WebDeps, m: Member, body: Record<string, unknown>
   const state = body.state;
   if (state !== "parked" && state !== "stopped" && state !== "open") throw new Error("invalid_request");
   if (body.reason !== undefined && typeof body.reason !== "string") throw new Error("invalid_request");
-  await setWorkState(deps.db, deps.cipher, {
-    target,
-    state: state === "open" ? null : state,
-    ...(state !== "open" && typeof body.reason === "string" ? { reason: body.reason } : {}),
-    viewer: m.viewer,
-  });
-  return { ok: true };
+  const runs = await setWorkState(
+    deps.db,
+    deps.cipher,
+    {
+      target,
+      state: state === "open" ? null : state,
+      ...(state !== "open" && typeof body.reason === "string" ? { reason: body.reason } : {}),
+      viewer: m.viewer,
+    },
+    { runStopper: deps.runStopper },
+  );
+  // A stop says how many of the work's runs it stopped, and how many still run (the dialog shows both).
+  return { ok: true, ...(state === "stopped" ? runs : {}) };
 }
 
 /** Resume stage: starts the failed stage of a set again (resume-stage.ts), started by this person. */

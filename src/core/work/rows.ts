@@ -22,6 +22,8 @@ export type WorkTab = "waiting" | "active" | "projects" | "approved";
 export interface WorkList {
   rows: WorkRow[];
   quiet?: WorkRow[];
+  /** Done tab only: stopped work (#721), newest change first; it is in no other list. */
+  stopped?: WorkRow[];
   next: string | null;
   /** Rows per tab. `projects` is null here: it is computed only with the Projects list (projects.ts listProjects). */
   counts: WorkCounts;
@@ -29,7 +31,11 @@ export interface WorkList {
   filters: WorkFilters;
 }
 
-export type WorkCounts = Record<Exclude<WorkTab, "projects">, number> & { projects: number | null };
+export type WorkCounts = Record<Exclude<WorkTab, "projects">, number> & {
+  projects: number | null;
+  /** Stopped work, shown under the Done tab's Stopped fold. */
+  stopped: number;
+};
 
 export interface WorkFilters {
   agents: { id: string; name: string }[];
@@ -134,7 +140,11 @@ export async function listWork(
   };
   const rows = loaded.rows.filter(matches).map((l) => l.row);
 
-  const open = rows.filter((r) => !r.state.done && !r.state.archived);
+  // Stopped work has ended (#721): it leaves Waiting for me and Active for the Done tab's Stopped fold. Parked work
+  // only pauses, and stays where it is.
+  const isStopped = (r: WorkRow) => r.workState === "stopped";
+  const open = rows.filter((r) => !r.state.done && !r.state.archived && !isStopped(r));
+  const stopped = rows.filter((r) => isStopped(r) && !r.state.archived && !r.state.done);
   const fresh = (r: WorkRow) => now.getTime() - r.updatedAt.getTime() < QUIET_MS;
   const byNewest = (a: WorkRow, b: WorkRow) =>
     b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id);
@@ -143,7 +153,7 @@ export async function listWork(
     .sort((a, b) => Number(isLive(b.working)) - Number(isLive(a.working)) || byNewest(a, b));
   const quiet = open.filter((r) => !fresh(r)).sort(byNewest);
   const waiting = rows
-    .filter((r) => r.ask !== null && !r.state.archived)
+    .filter((r) => r.ask !== null && !r.state.archived && !isStopped(r))
     .sort((a, b) => (a.askedAt as Date).getTime() - (b.askedAt as Date).getTime() || a.id.localeCompare(b.id));
   const approved = rows.filter((r) => r.state.done);
 
@@ -153,6 +163,7 @@ export async function listWork(
     active: active.length,
     projects: null,
     approved: approved.length,
+    stopped: stopped.length,
   };
   const filters = filtersOf(loaded.rows);
   if (opts.tab === "waiting") return { rows: waiting, next: null, counts, filters };
@@ -164,5 +175,6 @@ export async function listWork(
     opts.cursor,
     opts.limit ?? APPROVED_PAGE,
   );
-  return { rows: page, next, counts, filters };
+  // The Stopped fold comes whole with the first page: stopped work is rare, and it is never paged with the done rows.
+  return { rows: page, next, counts, filters, ...(opts.cursor ? {} : { stopped: stopped.sort(byNewest) }) };
 }

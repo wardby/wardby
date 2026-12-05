@@ -21,6 +21,7 @@
  */
 import type { PrismaClient, RunStatus } from "#prisma";
 import type { Executor } from "../providers/executor/types.js";
+import { accessFor, atLeast, type Acting, type GrantDb } from "./grants.js";
 import { logger } from "./logger.js";
 import { emitRunCompletedEvent, type RunCompletedDb } from "./workflow-run-events.js";
 
@@ -41,6 +42,28 @@ export interface StopRunOptions {
   stoppedBy: string;
   /** The caller's own words, if any. */
   reason?: string;
+  /** The tool the stop came through, named in the recorded reason (default stop_run). */
+  via?: "stop_run" | "stop_work";
+}
+
+/** The access a stop needs on the run's agent: execute, the same as trigger_agent (stop_run and stop_work alike). */
+export const STOP_RUN_LEVEL = "execute" as const;
+
+/**
+ * Whether a person may stop a run of this agent: execute on it, through their own grants, a Team's, or as operator.
+ * The one check stop_run (MCP) and a stop of work (work/stop-runs.ts) both use.
+ */
+export async function mayStopRunOf(
+  db: GrantDb,
+  agent: { id: string; ownerId: string | null },
+  actsFor: Acting,
+  opts: { operator?: boolean } = {},
+): Promise<boolean> {
+  return atLeast(
+    "agent",
+    await accessFor(db, "agent", agent, actsFor, { operator: opts.operator === true }),
+    STOP_RUN_LEVEL,
+  );
 }
 
 export interface StopRunResult {
@@ -55,10 +78,10 @@ export interface StopRunResult {
   stoppedChildRunIds: string[];
 }
 
-/** The text recorded on a stopped run: who stopped it and why. */
-export function stopRunReason(stoppedBy: string, reason?: string): string {
+/** The text recorded on a stopped run: who stopped it, through which tool, and why. */
+export function stopRunReason(stoppedBy: string, reason?: string, via: "stop_run" | "stop_work" = "stop_run"): string {
   const why = reason?.trim();
-  return `Stopped by ${stoppedBy} with stop_run${why ? `: ${why}` : "."}`;
+  return `Stopped by ${stoppedBy} with ${via}${why ? `: ${why}` : "."}`;
 }
 
 export async function stopRun(options: StopRunOptions): Promise<StopRunResult> {
@@ -74,7 +97,7 @@ export async function stopRun(options: StopRunOptions): Promise<StopRunResult> {
   if (!DRIVABLE.includes(previousStatus)) {
     return { runId, previousStatus, status: previousStatus, stopRequested: false, stoppedChildRunIds: [] };
   }
-  const reason = stopRunReason(options.stoppedBy, options.reason);
+  const reason = stopRunReason(options.stoppedBy, options.reason, options.via);
   stopLog.info({ runId, stoppedBy: options.stoppedBy, previousStatus, reason }, "stopping run");
   const stoppedChildRunIds: string[] = [];
   await stopOne(options, runId, reason, stoppedChildRunIds, 0, new Set());

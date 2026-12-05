@@ -33,6 +33,15 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           resumed.push(input.setId);
           return { runId: "run-resumed" };
         },
+        // As an executor does: the stop makes the run's terminal write itself.
+        runStopper: {
+          stop: async (runId: string, reason?: string) => {
+            await server.db.run.updateMany({
+              where: { id: runId, status: { in: ["pending", "running"] } },
+              data: { status: "cancelled", error: reason ?? null, finishedAt: new Date() },
+            });
+          },
+        },
       },
     });
     browser = await chromium.launch();
@@ -1090,6 +1099,42 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect((await server.db.documentSet.findUnique({ where: { id: s }, select: { workState: true } }))?.workState).toBe(
       null,
     );
+    await p.context().close();
+  }, 90_000);
+
+  it("stop_work_from_row: Stop… stops the work's run and says so, the set moves to the Done tab's Stopped fold, and Reopen brings it back", async () => {
+    const me = await person("Sol Stopper");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Stopped set");
+    const d = await doc(me.principalId, "Stopped doc", { agentId: a.id, setId: s });
+    const going = await server.db.run.create({ data: { agentId: a.id, status: "running", trigger: "manual" } });
+    await server.db.runDocumentGrant.create({ data: { runId: going.id, documentId: d } });
+    const p = await open(me.cookie, "/d/?tab=active");
+    expect(await rowTitles(p)).toEqual(["Stopped set"]);
+    await p.locator(".w-row").getByRole("button", { name: "Stop…" }).click();
+    const dialog = p.locator("dialog.work-dialog");
+    await dialog.locator("textarea").fill("No longer needed");
+    await dialog.getByRole("button", { name: "Stop", exact: true }).click();
+    // The dialog says what happened to the runs, then closes on Close.
+    await expect.poll(() => dialog.locator(".dlg-result").textContent()).toBe("1 run stopped.");
+    expect((await server.db.run.findUniqueOrThrow({ where: { id: going.id } })).status).toBe("cancelled");
+    await dialog.getByRole("button", { name: "Close" }).click();
+    // It leaves Active (and Gone quiet) for the Done tab's Stopped fold.
+    await expect.poll(() => rowTitles(p)).toEqual([]);
+    await p.getByRole("tab", { name: /^Done/ }).click();
+    const fold = p.getByRole("button", { name: /^Stopped/ });
+    await fold.waitFor();
+    expect(await fold.getAttribute("aria-expanded")).toBe("false");
+    await fold.click();
+    expect(await p.locator(".stopped-group .w-title").allTextContents()).toEqual(["Stopped set"]);
+    expect(await p.locator(".stopped-group .w-flag-stopped").count()).toBe(1);
+    await p.locator(".stopped-group").getByRole("button", { name: "Reopen" }).click();
+    await expect.poll(() => p.locator(".stopped-group .w-title").count()).toBe(0);
+    await p.getByRole("tab", { name: /^Active/ }).click();
+    await expect.poll(() => rowTitles(p)).toEqual(["Stopped set"]);
+    // Reopening restarts no run.
+    expect((await server.db.run.findUniqueOrThrow({ where: { id: going.id } })).status).toBe("cancelled");
+    await server.db.runDocumentGrant.deleteMany({ where: { runId: going.id } });
     await p.context().close();
   }, 90_000);
 

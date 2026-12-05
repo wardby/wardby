@@ -10,7 +10,7 @@
  */
 import { z } from "zod";
 import { atLeast } from "../../core/grants.js";
-import { stopRun } from "../../core/stop-run.js";
+import { STOP_RUN_LEVEL, stopRun } from "../../core/stop-run.js";
 import { agentAccess, agentAccessResolver, insufficientAgentAccess } from "../auth/access.js";
 import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
@@ -69,7 +69,8 @@ export function registerStopRunTool(mcp: WardbyMcpServer): void {
       // exactly as get_run (a Team member's execute counts).
       const runAccess = (await agentAccessResolver(ctx, ctx.db, { excludeEveryone: true }))(agent);
       if (!atLeast("agent", runAccess, "execute") && !isTriggerer) throw notFound;
-      if (!atLeast("agent", access, "execute")) throw insufficientAgentAccess(agent.id, "execute", access);
+      // The level a stop of work (core/work/stop-runs.ts) checks too: one rule for who may stop a run.
+      if (!atLeast("agent", access, STOP_RUN_LEVEL)) throw insufficientAgentAccess(agent.id, STOP_RUN_LEVEL, access);
 
       const result = await stopRun({
         db: ctx.db,

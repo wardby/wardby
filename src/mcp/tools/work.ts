@@ -202,9 +202,9 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     _meta: { ui: { resourceUri: DOCUMENT_CARD_URI } },
     description:
       "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
-      "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (the Done tab: closed work, paged). " +
+      "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (the Done tab: closed work, paged; its first page also lists stopped work). " +
       "Filters: issue (a ref), agentId, repository, label (a loop label set on one of its documents), q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
-      `Returns rows, quiet, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
+      `Returns rows, quiet, stopped, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -251,6 +251,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
           ...result,
           rows: result.rows.map(mcpRow),
           ...(result.quiet ? { quiet: result.quiet.map(mcpRow) } : {}),
+          ...(result.stopped ? { stopped: result.stopped.map(mcpRow) } : {}),
         }),
       );
       return ctx.clientSupportsApps
@@ -434,17 +435,24 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
           if (!item) throw new McpError(404, "work_not_found");
           target = { workItemId: item.id };
         }
-        await mapped(() =>
-          setWorkState(ctx.db, ctx.providers.secrets, {
-            target,
-            state,
-            ...(state && input.reason !== undefined ? { reason: input.reason } : {}),
-            viewer: documentViewerOf(ctx),
-          }),
+        const runs = await mapped(() =>
+          setWorkState(
+            ctx.db,
+            ctx.providers.secrets,
+            {
+              target,
+              state,
+              ...(state && input.reason !== undefined ? { reason: input.reason } : {}),
+              viewer: documentViewerOf(ctx),
+            },
+            { runStopper: ctx.providers.executor },
+          ),
         );
         return textResult({
           ...("setId" in target ? { setId: target.setId } : { issue: input.issue }),
           workState: state,
+          // A stop ends the work's runs still going: those you could stop with stop_run, and a count of the rest.
+          ...(state === "stopped" ? runs : {}),
         });
       },
     });
@@ -491,12 +499,12 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   workStateTool(
     "park_work",
     "parked",
-    "Parks a set (setId) or an issue (issue, with every set linked to it): nothing new starts in it and agents may not write into it until a person reopens it. Only people park work. Needs write access to the set (to one linked set, for an issue). reason is required (500 characters at most, stored redacted). The review router is told once per set. reopen_work undoes it.",
+    "Parks a set (setId) or an issue (issue, with every set linked to it): nothing new starts in it and agents may not write into it until a person reopens it; runs already going are left to finish, and the work stays in Active. Only people park work. Needs write access to the set (to one linked set, for an issue). reason is required (500 characters at most, stored redacted). The review router is told once per set. reopen_work undoes it.",
   );
   workStateTool(
     "stop_work",
     "stopped",
-    "Stops a set (setId) or an issue (issue, with every set linked to it) for good unless a person reopens it: it works as park_work, with the word and icon for work that ended before it finished. Needs write access, as park_work. reason is required.",
+    "Stops a set (setId) or an issue (issue, with every set linked to it) unless a person reopens it. Like park_work, nothing new starts in it and agents may not write into it; unlike park_work, the runs still going for the work are stopped too (runs attributed to the issue, the sets' review-router runs, and runs with access to the sets' documents), and the work leaves Waiting for me and Active for Done (its Stopped fold). Only runs you could stop with stop_run (execute on the run's agent) are stopped; each is recorded as \"Stopped with its work\", never with your reason. Returns runsStopped and runsNotStopped (still running: you can't stop them, or the stop failed). A failed run stop never undoes the stop of the work, and reopen_work restarts no cancelled run. Needs write access, as park_work. reason is required.",
   );
   workStateTool(
     "reopen_work",

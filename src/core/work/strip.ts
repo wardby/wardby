@@ -105,7 +105,9 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
     });
   }
 
-  const hereIdx = stages.findIndex((s) => s.mark !== "done");
+  // Stopped work has ended (#721): like done, it is never "here", and a project whose every set is done or stopped is
+  // finished. Parked work only pauses.
+  const hereIdx = stages.findIndex((s) => s.mark !== "done" && s.mark !== "stopped");
   let here: string | null = null;
   if (hereIdx >= 0) {
     stages[hereIdx].here = true;

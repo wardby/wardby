@@ -691,6 +691,7 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
         },
         input,
       ),
+    runStopper: providers.executor,
     resumeStage: (input) =>
       resumeStage(
         prisma,

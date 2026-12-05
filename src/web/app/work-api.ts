@@ -97,11 +97,13 @@ export interface WorkRowView {
   canResume: boolean;
 }
 
-export type WorkCounts = Record<Exclude<Tab, "projects">, number> & { projects: number | null };
+export type WorkCounts = Record<Exclude<Tab, "projects">, number> & { projects: number | null; stopped?: number };
 
 export interface WorkListView {
   rows: WorkRowView[];
   quiet?: WorkRowView[];
+  /** Done tab, first page: stopped work, for the Stopped fold. */
+  stopped?: WorkRowView[];
   next: string | null;
   /** `projects` is null: only the Projects list (projects()) computes that count, as `openCount`. */
   counts: WorkCounts;
@@ -350,7 +352,7 @@ export class WorkApi {
     target: { setId: string } | { workItemId: string },
     state: "parked" | "stopped" | "open",
     reason?: string,
-  ): Promise<{ ok: true }> {
+  ): Promise<{ ok: true; runsStopped?: number; runsNotStopped?: number }> {
     return this.request("POST", `${API}/work-state`, { ...target, state, ...(reason !== undefined ? { reason } : {}) });
   }
 
