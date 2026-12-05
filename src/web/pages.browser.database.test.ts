@@ -1162,6 +1162,62 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.close();
     }, 60_000);
 
+    it.each(["write", "comment"] as const)(
+      "Comment in the top bar keeps a selection made with the mouse (%s access)",
+      async (access) => {
+        const { documentId, cookie } = await server.design({
+          title: "Mouse Notes",
+          kind: "document",
+          markdown: "# Mouse\n\nHello there, reviewers.\n\n## Comparison\n\nSide by side.\n",
+          access,
+        });
+        const context = await browser.newContext();
+        await context.addCookies([cookie]);
+        const page = await context.newPage();
+        await page.goto(`${server.origin}/d/${documentId}`);
+        const para = page.locator(".editor p").first();
+        await expect.poll(() => para.textContent(), { timeout: 20_000 }).toBe("Hello there, reviewers.");
+        const box = (await para.boundingBox())!;
+        // From the start of the line to past its end, released outside the text (below and right of it).
+        await page.mouse.move(box.x + 1, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width + 120, box.y + box.height + 160, { steps: 8 });
+        await page.mouse.up();
+        expect(await para.evaluate((el) => el.ownerDocument.getSelection()?.toString() ?? "")).toContain("Hello");
+        const comment = page.locator(".topbar").getByRole("button", { name: "Comment" });
+        const at = (await comment.boundingBox())!;
+        await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+        await expect.poll(() => page.locator(".cpop").count()).toBe(1);
+        expect(await page.locator(".btn-hint").isVisible()).toBe(false);
+        await page.keyboard.press("Escape");
+        await expect.poll(() => page.locator(".cpop").count()).toBe(0);
+        // A selection that runs from the text out of the document (up past the page's header, as a drag upward
+        // does): the part inside the document is commented on.
+        await para.evaluate((el) => {
+          const d = el.ownerDocument;
+          d.getSelection()!.setBaseAndExtent(el.firstChild, 5, d.body, 0);
+        });
+        expect(await para.evaluate((el) => el.ownerDocument.getSelection()?.toString() ?? "")).toContain("Hello");
+        await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+        await expect.poll(() => page.locator(".cpop").count()).toBe(1);
+        expect(await page.locator(".btn-hint").isVisible()).toBe(false);
+        await page.keyboard.press("Escape");
+        await expect.poll(() => page.locator(".cpop").count()).toBe(0);
+        // A double-click in the empty part of a heading's line selects only its line break: the button says to
+        // select text. A double-click on the heading's word comments on it.
+        const heading = page.getByRole("heading", { name: "Comparison" });
+        await heading.dblclick();
+        await comment.click();
+        expect(await page.locator(".btn-hint").isVisible()).toBe(true);
+        expect(await page.locator(".cpop").count()).toBe(0);
+        await heading.dblclick({ position: { x: 20, y: 10 } });
+        await comment.click();
+        await expect.poll(() => page.locator(".cpop").count()).toBe(1);
+        await context.close();
+      },
+      60_000,
+    );
+
     it("offers Export PDF on a Markdown page only when the server can render, and downloads <slug>.pdf", async () => {
       const make = async (srv: TestWebServer) => {
         const { documentId, cookie } = await srv.design({

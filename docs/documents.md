@@ -20,7 +20,10 @@ directory.
   the browser, view all boards at once (Overview), click through them as a
   prototype (Play), and export them (see [Designs](#designs)).
 - Select text and choose **Comment** (beside the selection, in the top bar, or
-  ⌘⌥M) to start a comment thread; threads anchor to the quoted text and
+  ⌘⌥M) to start a comment thread (the top bar's button keeps the selection;
+  with no words selected, for example after a double-click in the empty part
+  of a line, it says "Select the text you want to comment on, then click
+  Comment."); threads anchor to the quoted text and
   follow it across versions. If the text is deleted, the thread is marked
   outdated; it still takes replies.
 - Replies, resolve and reopen, edit and delete your own comments (see

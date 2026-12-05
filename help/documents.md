@@ -41,6 +41,7 @@ To link one document or design from another, use its page path in a Markdown lin
 
 - Documents and designs (`kind: "design"` takes `files` instead of `markdown`): `create_document`, `publish_version`, `get_document` (`versionNumber` for an earlier version), `search_document` (find text in a document or design; see the help article `document-search`), `list_documents`, and `link_document` to link a document you own to a coding agent and repository file later (or change or clear the link).
 - Versions: `list_document_versions`, `restore_document_version`.
+- On the page, select some words and choose **Comment** beside the selection, in the top bar or with ⌘⌥M. The top bar's button keeps your selection; with no words selected (a double-click in the empty part of a line selects only its line break) it says "Select the text you want to comment on, then click Comment."
 - Comments: `list_comment_threads`, `get_comment_thread`, `reply_to_thread`, `resolve_thread`.
 - Sharing: `create_share_link`, `list_share_links`, `revoke_share_link`, and `grant_access` / `revoke_access` / `list_access` for people.
 - Export: `export_document` (see [Exports](document-exports.md)).

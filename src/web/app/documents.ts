@@ -447,8 +447,10 @@ async function mount(
   commentBtn.after(commentHint);
   let hintTimer: ReturnType<typeof setTimeout> | undefined;
   commentBtn.addEventListener("click", () => {
+    // A selection of no words (a double-click in the empty part of a line selects only its line break) is no
+    // selection either: say so, rather than starting nothing.
     const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !editorEl.contains(sel.anchorNode)) {
+    if (!sel || sel.isCollapsed || !editorEl.contains(sel.anchorNode) || sel.toString().trim() === "") {
       commentHint.hidden = false;
       clearTimeout(hintTimer);
       hintTimer = setTimeout(() => (commentHint.hidden = true), 3500);
