@@ -160,6 +160,8 @@ const EXACT_STATUS: Record<string, number> = {
   work_parked: 409,
   work_reason_required: 400,
   resume_nothing_failed: 409,
+  resume_in_progress: 409,
+  resume_coding_unsupported: 409,
 };
 
 /** The HTTP status for a documents error code; undefined when it is not one. */

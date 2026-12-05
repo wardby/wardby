@@ -90,7 +90,8 @@ describe.skipIf(!process.env.DATABASE_URL)("resume stage (database)", { timeout:
     expect(grants.map((g) => g.documentId).sort()).toEqual([a, b].sort());
     expect(grants.map((g) => g.documentId)).not.toContain(unrelated);
     // The new run is the latest: nothing is failed any more.
-    await expect(resumeStage(db, deps, { setId, viewer: person() })).rejects.toThrow("resume_nothing_failed");
+    // A second click while the first run is still going.
+    await expect(resumeStage(db, deps, { setId, viewer: person() })).rejects.toThrow("resume_in_progress");
   });
 
   it("a_routed_run_is_counted_against_its_job", async () => {
@@ -111,7 +112,7 @@ describe.skipIf(!process.env.DATABASE_URL)("resume stage (database)", { timeout:
   });
 
   it("a_routed_resume_past_the_limit_is_refused", async () => {
-    const failed = await failedRun(router, "Review action: submitted");
+    const failed = await failedRun(router, "Review action: limit");
     const setId = await nativeSet();
     await doc(setId);
     const agent = await db.agent.findUniqueOrThrow({ where: { id: router }, select: { maxStartsPerDecision: true } });
@@ -182,5 +183,79 @@ describe.skipIf(!process.env.DATABASE_URL)("resume stage (database)", { timeout:
       },
     });
     expect(await resumeStage(db, deps, { setId, viewer: person(reader.id) })).toHaveProperty("runId");
+  });
+
+  it("a_resumer_who_cannot_read_a_granted_input_is_refused", async () => {
+    const failed = await failedRun(writer, "t-input");
+    const setId = await nativeSet(failed.id);
+    const a = await doc(setId);
+    const secretInput = (await createDocument(db, cipher, { ownerId: owner.id, title: "Private", markdown: "# P\n" }))
+      .id;
+    await db.runDocumentGrant.createMany({
+      data: [a, secretInput].map((documentId) => ({ runId: failed.id, documentId })),
+    });
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: a,
+        granteeKind: "principal",
+        granteePrincipalId: reader.id,
+        granteeKey: principalGranteeKey(reader.id),
+        level: "read",
+      },
+    });
+    await db.resourceGrant.deleteMany({
+      where: { resourceType: "agent", resourceId: writer, granteeKey: principalGranteeKey(reader.id) },
+    });
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "agent",
+        resourceId: writer,
+        granteeKind: "principal",
+        granteePrincipalId: reader.id,
+        granteeKey: principalGranteeKey(reader.id),
+        level: "execute",
+      },
+    });
+    const before = await db.run.count({ where: { agentId: writer } });
+    await expect(resumeStage(db, deps, { setId, viewer: person(reader.id) })).rejects.toThrow("document_access_denied");
+    expect(await db.run.count({ where: { agentId: writer } })).toBe(before);
+  });
+
+  it("two_resumes_on_a_routed_set_leave_the_first_jobs_outcome", async () => {
+    const failed = await failedRun(router, "Review action: routed twice");
+    const setId = await nativeSet();
+    const a = await doc(setId);
+    await db.runDocumentGrant.create({ data: { runId: failed.id, documentId: a } });
+    const job = await db.reviewJob.create({
+      data: { reviewEventId: `rs-${s}-d`, setId, routerAgentId: router, routerRunId: failed.id, outcome: "started" },
+    });
+    const first = await resumeStage(db, deps, { setId, viewer: person() });
+    expect(first).toHaveProperty("runId");
+    await expect(resumeStage(db, deps, { setId, viewer: person() })).rejects.toThrow(
+      /resume_(in_progress|nothing_failed)/,
+    );
+    expect(await db.reviewJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({
+      outcome: "started",
+      routerRunId: (first as { runId: string }).runId,
+      startsUsed: 1,
+    });
+  });
+
+  it("a_coding_agents_run_is_not_resumed", async () => {
+    const coder = `rs-coder-${s}`;
+    await db.agent.create({
+      data: { id: coder, name: coder, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner.id, kind: "coding" },
+    });
+    try {
+      const failed = await failedRun(coder, null);
+      const setId = await nativeSet(failed.id);
+      await doc(setId);
+      await expect(resumeStage(db, deps, { setId, viewer: person() })).rejects.toThrow("resume_coding_unsupported");
+    } finally {
+      await db.run.deleteMany({ where: { agentId: coder } });
+      await db.documentSet.deleteMany({ where: { name: { startsWith: `rs-${s}-` } } });
+      await db.agent.deleteMany({ where: { id: coder } });
+    }
   });
 });

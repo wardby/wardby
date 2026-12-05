@@ -76,26 +76,35 @@ export async function resumeStage(
   ) => atLeast("agent", await accessFor(tx, "agent", agent, acting), "execute");
   const agent = await db.agent.findFirst({
     where: liveAgentWhere({ id: failed.agentId }),
-    select: { id: true, ownerId: true },
+    select: { id: true, ownerId: true, kind: true },
   });
   if (!agent) return { refused: "run_refused" };
+  // Carrying over a coding run's plan sections, repository and base ref is not supported yet.
+  if (agent.kind === "coding") throw new Error("resume_coding_unsupported");
   if (!(await mayExecute(db, agent))) return forbidden();
 
   const run = await db.run.findUniqueOrThrow({
     where: { id: failed.runId },
-    select: { taskOverride: true, trigger: true, startedAt: true, codingRun: { select: { request: true } } },
+    select: { taskOverride: true, trigger: true, startedAt: true },
   });
   const failedAt = run.startedAt;
   const documentIds = await grantedDocumentIds(db, failed.runId);
+  // The new run's transcript is readable by the person who started it: they must already read everything it is given.
+  for (const documentId of documentIds) {
+    if ((await documentAccess(db, documentId, viewer)) === "none") throw new Error("document_access_denied");
+  }
   // A refusal at the person's request is made inside the start's own transaction too: access revoked or work parked
   // meanwhile stops a start that has not committed.
   const recheck = async (tx: DispatchTx) => {
     await assertWorkActive(tx, { setId });
     if (!(await mayExecute(tx, agent))) forbidden();
-    // A resume already under way (a second click, another person): a person started this agent again with the same
-    // task since. A stage's run counts for the set only once it writes or is a job's router run, so the flag alone
-    // cannot say.
-    const live = await tx.run.count({
+  };
+  // A resume already under way (a second click, another person): a person started this agent again with the same
+  // task since. A stage's run counts for the set only once it writes or is a job's router run, so the flag alone
+  // cannot say. Checked before anything is counted or started; a throw inside a routed start would mark its job
+  // route_failed, so the routed path relies on this check alone.
+  const underWay = async (tx: DispatchTx | PrismaClient) =>
+    (await tx.run.count({
       where: {
         agentId: agent.id,
         status: { in: ["pending", "running"] },
@@ -103,9 +112,8 @@ export async function resumeStage(
         triggeredById: { not: null },
         taskOverride: run.taskOverride,
       },
-    });
-    if (live > 0) throw new Error("resume_nothing_failed");
-  };
+    })) > 0;
+  if (await underWay(db)) throw new Error("resume_in_progress");
 
   const job = await jobForRun(db, failed.runId);
   if (job) {
@@ -133,10 +141,10 @@ export async function resumeStage(
     agentId: agent.id,
     trigger: "manual",
     ...(run.taskOverride !== null ? { taskOverride: run.taskOverride } : {}),
-    ...(run.codingRun?.request ? { codingTask: run.codingRun.request } : {}),
     triggeredById: viewer.principalId,
     beforePersist: async (tx) => {
       await recheck(tx);
+      if (await underWay(tx)) throw new Error("resume_in_progress");
       return true;
     },
     afterPersist: async (tx, started) => {

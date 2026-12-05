@@ -5,7 +5,7 @@
  * it. Queries are batched per call; nothing here logs.
  */
 import type { PrismaClient } from "#prisma";
-import { accessFor, actsForOwner, atLeast, type Acting } from "../grants.js";
+import { actsForOwner, atLeast, grantedAccessMap, type Acting } from "../grants.js";
 import { documentAccess, type DocumentAccess } from "../documents/access.js";
 import { principalNames } from "../documents/comments.js";
 import { inputChanged } from "../documents/input-changed.js";
@@ -339,8 +339,11 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       where: liveAgentWhere({ id: { in: failedAgents } }),
       select: { id: true, ownerId: true },
     });
+    const granted = await grantedAccessMap(db, "agent", viewer.actsFor);
     for (const a of agents) {
-      if (atLeast("agent", await accessFor(db, "agent", a, viewer.actsFor), "execute")) executable.add(a.id);
+      if (actsForOwner(viewer.actsFor, a.ownerId) || atLeast("agent", granted.get(a.id) ?? "none", "execute")) {
+        executable.add(a.id);
+      }
     }
   }
   // Waiting age (waiting-age.ts): when each Waiting document last moved into review, and the agents whose time zone

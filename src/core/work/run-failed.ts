@@ -61,6 +61,7 @@ export async function runFailed(db: Db, setIds: string[]): Promise<Map<string, F
     const latest = [...ids]
       .flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []))
       .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime() || b.id.localeCompare(a.id))[0];
+    // The work_parked exclusion is defensive: a start refused for parked work persists no run today.
     if (latest && FAILED_RUN_STATUSES.includes(latest.status) && latest.error !== "work_parked") {
       out.set(setId, { runId: latest.id, agentId: latest.agentId, status: latest.status });
     }
