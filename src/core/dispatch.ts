@@ -40,6 +40,7 @@ import {
   unstartableServiceSentence,
 } from "../coding/services/wording.js";
 import { attributeRun, type AttributionIntent } from "./attribution.js";
+import { assertIssueActive } from "./work/issue-state.js";
 import { chooseHeadRef, isRepeatOf, namedHeadRefBase } from "./coding-branch.js";
 import {
   effectiveBudgetForRun,
@@ -1395,6 +1396,12 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
         });
         if (!agent) throw new Error(`Unknown agent "${options.agentId}".`);
         if (options.beforePersist && !(await options.beforePersist(tx, agent))) return null;
+        // A new run attributed to a parked or stopped issue starts nothing (#721): one check for every run source
+        // tied to an issue, read in this transaction. A routed start is review-routing's (it tells the router of
+        // the park itself).
+        if (options.attribution && options.attribution.source !== "routed") {
+          await assertIssueActive(tx, options.attribution.item);
+        }
 
         if (options.taskOverride !== undefined && agent.kind !== "native") {
           throw new Error("taskOverride can only be supplied for a native agent.");

@@ -215,12 +215,12 @@ agent is not named on rows or offered as a filter; its documents stay.
 The tabs are grouped as **Documents** (Waiting for me, Active, Done) and
 **Projects**; on a phone the groups stack.
 
-| Tab            | Shows                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                    |
-| Active         | Work in progress. Work untouched for 14 days is listed under **Gone quiet**.                     |
-| Done           | Closed work, 25 rows a page. Its id in `list_work` and the address stays `approved`.             |
-| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Done**. |
+| Tab            | Shows                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------- |
+| Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                                 |
+| Active         | Work in progress. Work untouched for 14 days is listed under **Gone quiet**.                                  |
+| Done           | Closed work, 25 rows a page. Its id in `list_work` and the address stays `approved`.                          |
+| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Finished projects**. |
 
 **Recently opened by you** shows the last 5 documents a person opened. It is
 private to that person; Wardby keeps their latest 200 and records an open at
@@ -359,14 +359,21 @@ and has no waiting age; `list_work` rows carry `workState` and the reason in
 `titlesText`. The router is told once per set (`parked`, `stopped`,
 `work_reopened`), and new work is refused with `work_parked` (409) wherever it
 enters: a router start for a review action, including one that waited in the
-queue; a run a tracker issue event would start on a parked issue, and
-`trigger_agent` with that `issue`; `resume_stage`; and a native agent's
+queue; any new run attributed to a parked issue (a tracker issue event,
+`trigger_agent` with that `issue`, a webhook whose `wardbyIssue` names it, which
+answers `409 work_parked`, and a pull request review, `@mention` run or review-fix
+round on a pull request linked to it, which the check, reply or skipped round
+says, and a plan ticket build, which posts "did not start (`work_parked`)");
+`resume_stage`; and a native agent's
 `doc_create`, `doc_publish_version`, `doc_finish`, `doc_set_label`,
 `doc_submit_for_review`, `doc_reply_to_thread`, `doc_resolve_thread`,
 `doc_pin`, `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` on
-the set's documents. `request_work` always starts new work. A set parked
-through its issue shows the issue and the reason as redacted for that set; a
-set linked to the issue later, and a document outside a set, show no reason.
+the set's documents. `request_work` always starts new work, and a run already
+going on the issue (with its sub-agents) is not stopped. The issue
+view shows the issue's reason redacted against the agent of every set and
+document linked to it when you look. A set parked through its issue shows the
+issue and the reason until more work is linked to the issue; a set linked
+later, and a document outside a set, show no reason.
 Parking an issue skips a set a person parked on its own; a set linked later to a
 parked issue starts parked; reopening an issue reopens only the sets it parked.
 Errors: `work_parked` (409), `work_reason_required` and `work_reason_too_long`

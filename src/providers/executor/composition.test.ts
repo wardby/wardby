@@ -810,6 +810,15 @@ describe("planTicketStarter", () => {
     expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ expectedPlanSetId: "set-1", planTicket: 4 }));
   });
 
+  it("reports a set whose issue is parked or stopped as refused work_parked (#721)", async () => {
+    const dispatch = vi.fn(async (_options: Parameters<typeof dispatchRunType>[0]) => {
+      throw new Error("work_parked", { cause: "parked" });
+    });
+    expect(await planTicketStarter({ db, executor: () => native, issueTrackers: undefined, dispatch })(input)).toEqual({
+      refused: "work_parked",
+    });
+  });
+
   it("records the run as the chain's only when the chain follows it", async () => {
     for (const followedByChain of [true, false]) {
       const write = vi.fn(async () => [{ id: "set-1" }]);

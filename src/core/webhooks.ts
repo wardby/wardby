@@ -31,6 +31,7 @@ import { PlanRefusedError, type PlanRefusalCode } from "./plans/refusal.js";
 import { atLeast, accessFor } from "./grants.js";
 import { resolveStanding } from "./teams/standing.js";
 import { liveAgentWhere } from "./live-agent.js";
+import { isWorkParked } from "./work/issue-state.js";
 
 export type WebhookMetadata = Pick<Webhook, "id" | "agentId" | "status" | "ownerId" | "createdAt" | "lastFiredAt">;
 
@@ -106,7 +107,9 @@ export type ResolveWebhookRunResult =
   | { ok: false; reason: "invalid_repositories"; code: RepositorySetRefusalCode }
   | { ok: false; reason: "repository_ref_unreadable" }
   | { ok: false; reason: "plan_refused"; code: PlanRefusalCode }
-  | { ok: false; reason: "invalid_issue"; message: string };
+  | { ok: false; reason: "invalid_issue"; message: string }
+  /** The named wardbyIssue is parked or stopped (dispatch.ts checks every attributed run). */
+  | { ok: false; reason: "work_parked" };
 
 /**
  * Validates the presented secret and, if valid + enabled, enqueues a run via
@@ -234,6 +237,7 @@ export async function resolveWebhookRun(
     if (err instanceof RepositorySetRefusedError) return { ok: false, reason: "invalid_repositories", code: err.code };
     if (err instanceof RepositoryRefUnreadableError) return { ok: false, reason: "repository_ref_unreadable" };
     if (err instanceof PlanRefusedError) return { ok: false, reason: "plan_refused", code: err.code };
+    if (isWorkParked(err)) return { ok: false, reason: "work_parked" };
     throw err;
   }
   if (!dispatched) return { ok: false, reason: rejected };

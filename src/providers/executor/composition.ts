@@ -36,6 +36,7 @@ import {
   type PlanApprovalDeps,
 } from "../../core/plans/approval.js";
 import { refusalOf } from "../../core/plans/refusal.js";
+import { isWorkParked, WORK_PARKED } from "../../core/work/issue-state.js";
 import { setReviewActionHook } from "../../core/documents/review-hooks.js";
 import { createReviewRouterHook, type StartRouter } from "../../core/review-routing/hook.js";
 import { startRouterRun } from "../../core/review-routing/start.js";
@@ -357,6 +358,8 @@ export function planTicketStarter(deps: {
     } catch (err) {
       const refusal = refusalOf(err) ?? (err instanceof RepositorySetRefusedError ? { error: err.code } : undefined);
       if (refusal) return { refused: refusal.error };
+      // The set's issue is parked or stopped (dispatch.ts checks every attributed run): the ticket does not start.
+      if (isWorkParked(err)) return { refused: WORK_PARKED };
       throw err;
     }
   };

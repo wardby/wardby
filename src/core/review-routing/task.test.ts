@@ -84,15 +84,19 @@ describe("routerTask", () => {
         { id: "doc-2", label: null, title: "Other", state: "in_review", waitingDays: 1 },
         { id: "doc-3", label: null, title: "Fresh", state: "in_review", waitingDays: 0 },
         { id: "doc-4", label: null, title: "Draft", state: "draft" },
+        { id: "doc-5", label: null, title: "No state", waitingDays: 2 },
       ],
       byName: "Ann",
       note: null,
       builderStarted: false,
     });
-    expect(text).toContain("doc-1 (Spec, waiting, waiting 3 working days, overdue)");
-    expect(text).toContain("doc-2 (Other, waiting, waiting 1 working day)");
-    expect(text).toContain("doc-3 (Fresh, waiting, waiting 0 working days)");
+    expect(text).toContain("doc-1 (Spec, waiting, 3 working days, overdue)");
+    expect(text).toContain("doc-2 (Other, waiting, 1 working day)");
+    expect(text).toContain("doc-3 (Fresh, waiting, 0 working days)");
     expect(text).toContain("doc-4 (Draft, working)");
+    // Said once: "waiting" leads the age only when no state already says it.
+    expect(text).toContain("doc-5 (No state, waiting 2 working days)");
+    expect(text).not.toMatch(/waiting, waiting/);
   });
   it("router_task_shows_the_label_after_the_state", () => {
     const text = routerTask({

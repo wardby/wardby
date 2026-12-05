@@ -85,6 +85,18 @@ async function parkLikeIssue(tx: Tx, setId: string, workItemId: string): Promise
   });
 }
 
+/**
+ * New work on a parked or stopped issue: the copies of the issue's reason on the sets it parked were redacted only
+ * against the agents linked at park time, not the new work's, so they are cleared (no cipher is reachable here). The
+ * issue's own reason stays: every read of it redacts again against everything linked now (projects.ts).
+ */
+async function clearIssueReasonCopies(tx: Tx, workItemId: string): Promise<void> {
+  await tx.documentSet.updateMany({
+    where: { parkedByIssueId: workItemId, workStateReason: { not: null } },
+    data: { workStateReason: null },
+  });
+}
+
 /** Every new live link asks for the issue's documents block to be rewritten (Task 13 fills the writer in). */
 async function onWorkLinked(db: PrismaClient, workItemId: string): Promise<void> {
   await requestBlockWrite(db, workItemId);
@@ -146,6 +158,7 @@ export async function linkWork(
         });
       }
       if ("setId" in target) await parkLikeIssue(tx, target.setId, workItemId);
+      await clearIssueReasonCopies(tx, workItemId);
       return "linked";
     });
   } catch (err) {

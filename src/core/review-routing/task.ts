@@ -88,10 +88,12 @@ export function routerTask(input: RouterTaskInput): string {
   const lines = [`Review action: ${label} on ${oneLine(input.subject.title)} (${versions}).`];
   if (input.setName) lines.push(`In the set: ${oneLine(input.setName)}.`);
   const named = input.documents.map((d) => {
-    const waiting =
-      d.waitingDays === undefined ? undefined : `waiting ${d.waitingDays} working day${d.waitingDays === 1 ? "" : "s"}`;
     // Every state is given as super state and outcome (as stateText), so a loop label reads against it.
     const state = d.state ? taskStateText(d.state) : undefined;
+    // The age says "waiting" only when the state does not already: "waiting, 3 working days".
+    const days =
+      d.waitingDays === undefined ? undefined : `${d.waitingDays} working day${d.waitingDays === 1 ? "" : "s"}`;
+    const waiting = days && !state?.startsWith("waiting") ? `waiting ${days}` : days;
     const stateAndLabel = d.loopLabel ? (state ? `${state} — ${d.loopLabel}` : d.loopLabel) : state;
     const about = [d.label, d.title, stateAndLabel, waiting, d.overdue ? "overdue" : undefined]
       .filter((x): x is string => !!x)

@@ -105,19 +105,6 @@ export async function assertWorkWritable(
 }
 
 /**
- * Refuses with work_parked when a new run would start on a parked or stopped issue (a tracker issue event, or
- * trigger_agent with an issue): read in the run's own transaction, so a park that commits first wins. An issue with
- * no WorkItem row yet has never been parked.
- */
-export async function assertIssueActive(db: StateDb, issue: { provider: string; key: string }): Promise<void> {
-  const item = await db.workItem.findUnique({
-    where: { provider_key: { provider: issue.provider, key: issue.key } },
-    select: { id: true },
-  });
-  if (item) await assertWorkActive(db, { workItemId: item.id });
-}
-
-/**
  * Whether a routed start for this review job is refused: its work is parked or stopped, except for the job of the
  * `parked` or `stopped` action itself (the router is told that work stopped; the router's own run is then held to
  * the same rule when it writes into the set).
@@ -315,9 +302,13 @@ export async function setWorkState(
     return out;
   };
 
+  // An issue's reason, and each linked set's copy of it, are redacted against everything live-linked to the issue,
+  // lone documents too: the project page shows them together. Every read of the issue's reason redacts again
+  // (projects.ts), and a later link clears the sets' copies (issue-links.ts).
+  const issueAgents = issueId ? await issueAgentIds(db, issueId) : [];
   if (issueId) {
     // The issue first, then its links read again: a set linked meanwhile is parked by its link (issue-links.ts).
-    const reason = await redact(await agentsOf(setIds));
+    const reason = await redact(issueAgents);
     await db.workItem.update({
       where: { id: issueId },
       data: state
@@ -327,7 +318,7 @@ export async function setWorkState(
     setIds = [...new Set([...setIds, ...(await issueSetIds(db, issueId, state === null))])];
   }
   for (const setId of setIds) {
-    const reason = await redact(await agentsOf([setId]));
+    const reason = await redact([...new Set([...issueAgents, ...(await agentsOf([setId]))])]);
     const applied = await applyToSet(db, cipher, { setId, state, reason, viewer, byIssueId: issueId });
     if (!applied || applied.documentIds.length === 0) continue;
     for (const documentId of applied.documentIds) await notifyDocumentChange(db, documentId, "review");
@@ -337,6 +328,34 @@ export async function setWorkState(
       actorId: viewer.principalId,
     });
   }
+}
+
+/**
+ * Every agent whose secret values an issue's park reason is redacted against: the agents of the sets live-linked to
+ * the issue and of their documents, and of the documents linked to it on their own. Read again on every read of the
+ * reason (projects.ts), so work linked after the park is covered too.
+ */
+export async function issueAgentIds(
+  db: Pick<PrismaClient, "workIssueLink" | "documentSet" | "document">,
+  issueId: string,
+): Promise<string[]> {
+  const links = await db.workIssueLink.findMany({
+    where: { workItemId: issueId, detachedAt: null },
+    select: { setId: true, documentId: true },
+  });
+  const setIds = links.flatMap((l) => (l.setId ? [l.setId] : []));
+  const documentIds = links.flatMap((l) => (l.documentId ? [l.documentId] : []));
+  const [sets, docs] = await Promise.all([
+    db.documentSet.findMany({ where: { id: { in: setIds } }, select: { agentId: true } }),
+    db.document.findMany({
+      where: {
+        OR: [{ id: { in: documentIds } }, { setId: { in: setIds } }, { planSet: { is: { setId: { in: setIds } } } }],
+        agentId: { not: null },
+      },
+      select: { agentId: true },
+    }),
+  ]);
+  return [...new Set([...sets.map((x) => x.agentId), ...docs.map((d) => d.agentId as string)])];
 }
 
 /** The sets live-linked to the issue; a reopen also reaches a set the issue parked and that was detached since. */

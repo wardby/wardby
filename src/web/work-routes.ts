@@ -196,7 +196,7 @@ function projectRef(q: URLSearchParams): { issue: { provider: string; key: strin
 async function project(deps: WebDeps, m: Member, q: URLSearchParams) {
   const ref = projectRef(q);
   if (!ref) throw new Error("invalid_request");
-  const found = await getProject(deps.db, viewerOf(m), ref);
+  const found = await getProject(deps.db, viewerOf(m), ref, deps.cipher);
   if (!found) throw new Error("work_not_found");
   return found;
 }
@@ -311,7 +311,7 @@ async function workPage(req: IncomingMessage, res: ServerResponse, url: URL, dep
   // The first frame's data; if building it fails, the page fetches it.
   try {
     bootstrap.initial = ref
-      ? { project: await getProject(deps.db, viewerOf(ctx), ref) }
+      ? { project: await getProject(deps.db, viewerOf(ctx), ref, deps.cipher) }
       : await indexInitial(deps, ctx);
   } catch (err) {
     workLog.warn(

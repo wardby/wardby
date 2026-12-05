@@ -579,7 +579,9 @@ A run is attributed when:
   project the agent is linked to. Keys are matched without regard to case or
   surrounding spaces (`proj-123` is read as `PROJ-123`). A malformed key, or a
   key in a project the agent isn't linked to, is refused (`trigger_agent` returns an error; a
-  webhook answers `400 invalid_issue`). A webhook ignores a top-level `issue`
+  webhook answers `400 invalid_issue`). An issue a person parked or stopped in
+  wardby starts no run (`work_parked`; a webhook answers `409 work_parked`). A
+  webhook ignores a top-level `issue`
   field, so payloads forwarded from GitHub or Jira, which carry their own
   `issue` object, still run unattributed;
 - its parent run is attributed (sub-agents and coding runs inherit, and cannot

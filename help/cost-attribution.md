@@ -28,7 +28,8 @@ A run is attributed to an issue when:
   `wardbyIssue`, as `{ "provider": "jira", "key": "PROJ-123" }`, in a project
   the agent is linked to. Keys are matched without regard to case
   (`proj-123` is read as `PROJ-123`). An unlinked project or a malformed key is
-  refused; a webhook answers `400 invalid_issue`. A webhook ignores a
+  refused; a webhook answers `400 invalid_issue`. An issue a person parked or
+  stopped in wardby starts no run; a webhook answers `409 work_parked`. A webhook ignores a
   top-level `issue` field, so forwarded GitHub or Jira payloads still run;
 - its parent run is attributed. Sub-agents and coding runs inherit the issue
   and cannot change it.

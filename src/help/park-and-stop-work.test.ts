@@ -22,4 +22,11 @@ describe("park and stop work help", () => {
   it("finds the work_parked error", () => {
     expect(top3("work_parked")).toContain("errors/work-parked");
   });
+
+  it.each(["webhook work_parked", "wardbyIssue parked", "webhook 409 parked"])(
+    "finds the work_parked error for a webhook refusal (%s)",
+    (query) => {
+      expect(top3(query)).toContain("errors/work-parked");
+    },
+  );
 });

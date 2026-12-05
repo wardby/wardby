@@ -26,6 +26,9 @@ import {
   type WorkWho,
 } from "./loader.js";
 import { pinsFor, statusDocsFor, type PinnedDoc, type StatusDoc } from "./pins.js";
+import { issueAgentIds } from "./work-state.js";
+import { redactForDocumentAgent } from "../documents/redact.js";
+import type { Cipher } from "../documents/review.js";
 import { coarseChild, setState, type SetState } from "./state.js";
 import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
 import { isOverdue } from "./waiting-age.js";
@@ -652,6 +655,8 @@ export async function getProject(
   db: PrismaClient,
   who: WorkWho,
   ref: { issue: { provider: string; key: string } } | { work: string },
+  /** Redacts the issue's park reason on read; without one the reason is left out. */
+  cipher?: Cipher,
 ): Promise<ProjectView | null> {
   const viewer = workViewer(who);
   const { rows } = await loadWork(db, viewer);
@@ -664,14 +669,14 @@ export async function getProject(
     const focus = { workItemId: item.id, ...item };
     const found = await assemble(db, await membership(db, rows, focus), rows);
     const project = found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus, viewer));
-    return project ? { ...project, ...(await pageExtras(db, project, item.id, viewer)) } : null;
+    return project ? { ...project, ...(await pageExtras(db, project, item.id, viewer, cipher)) } : null;
   }
   const projects = await allProjects(db, rows);
   const chain =
     projects.find((p) => (!p.issue && p.id === ref.work) || p.strip.stages.some((s) => s.setId === ref.work)) ??
     projects.find((p) => p.sets.some((r) => r.id === ref.work)) ??
     null;
-  return chain ? { ...chain, ...(await pageExtras(db, chain, null, viewer)) } : null;
+  return chain ? { ...chain, ...(await pageExtras(db, chain, null, viewer, cipher)) } : null;
 }
 
 /** The block, the pins and the status pages of a project's page: computed for the one project only. */
@@ -680,6 +685,7 @@ async function pageExtras(
   project: ProjectDetail,
   workItemId: string | null,
   viewer: WorkViewer,
+  cipher: Cipher | undefined,
 ): Promise<Pick<ProjectView, "block" | "pinned" | "status" | "park">> {
   const setIds = [
     ...new Set([
@@ -697,9 +703,31 @@ async function pageExtras(
   ]);
   const state = item?.workState === "parked" || item?.workState === "stopped" ? item.workState : null;
   const park: ProjectView["park"] = workItemId
-    ? { workItemId, state, reason: state ? (item?.workStateReason ?? null) : null }
+    ? {
+        workItemId,
+        state,
+        reason: state ? await parkReason(db, cipher, workItemId, item?.workStateReason ?? null) : null,
+      }
     : null;
   return { block, pinned, status, park };
+}
+
+/**
+ * The issue's park reason as a viewer reads it: redacted again, on every read, against the agent of every set and
+ * document live-linked to the issue now (it was redacted only against those linked when it was written). No cipher,
+ * no reason.
+ */
+async function parkReason(
+  db: PrismaClient,
+  cipher: Cipher | undefined,
+  workItemId: string,
+  stored: string | null,
+): Promise<string | null> {
+  if (stored === null || !cipher) return null;
+  let out = stored;
+  for (const agentId of await issueAgentIds(db, workItemId))
+    out = await redactForDocumentAgent(db, cipher, agentId, out);
+  return out;
 }
 
 async function blockView(db: PrismaClient, workItemId: string, viewer: WorkViewer): Promise<BlockView | null> {

@@ -20,6 +20,7 @@ import { attachSecret, createSecret } from "../secrets.js";
 import { liftText } from "../../mcp/tools/work.js";
 import { createThread } from "../documents/comments.js";
 import { linkWork } from "./issue-links.js";
+import { getProject } from "./projects.js";
 import { listWork } from "./rows.js";
 import { assertWorkActive, setWorkState, workStateOf } from "./work-state.js";
 
@@ -559,6 +560,61 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     expect(row).toMatchObject({ workState: "parked", workStateReason: null, parkedWith: { workItemId: itemId } });
     expect(row?.parkedWith?.reason).toBeNull();
     expect(JSON.stringify(row)).not.toContain(other.value);
+  });
+
+  it("the project header's park reason is redacted against work linked after the park (#721)", async () => {
+    const late = await agentWithSecret("late");
+    const lone = await agentWithSecret("lone");
+    const itemId = await issue(13);
+    const key = `WS${s.toUpperCase()}-13`;
+    const first = await nativeSet();
+    await doc(first);
+    await linkWork(db, { setId: first }, itemId, "person");
+    await setWorkState(db, cipher, {
+      target: { workItemId: itemId },
+      state: "parked",
+      reason: `because ${late.value} and ${lone.value}`,
+      viewer: person(),
+    });
+    // Stored redacted only against the agents linked at park time: neither secret's agent was.
+    const stored = await db.workItem.findUniqueOrThrow({ where: { id: itemId }, select: { workStateReason: true } });
+    expect(stored.workStateReason).toContain(late.value);
+    // A set whose agent holds one secret, and a lone document whose agent holds the other, link later.
+    const laterSet = (
+      await db.documentSet.create({ data: { agentId: late.id, ownerId: owner.id, name: `ws-late-hdr-${s}` } })
+    ).id;
+    sets.push(laterSet);
+    await doc(laterSet);
+    await linkWork(db, { setId: laterSet }, itemId, "run");
+    const loneDoc = await createDocument(db, cipher, {
+      ownerId: owner.id,
+      title: "Lone late",
+      markdown: "# l\n",
+      agentId: lone.id,
+    });
+    await linkWork(db, { documentId: loneDoc.id }, itemId, "person");
+    const project = await getProject(db, owner.id, { issue: { provider: "jira", key } }, cipher);
+    expect(project?.park).toMatchObject({ workItemId: itemId, state: "parked" });
+    expect(project?.park?.reason).toMatch(/^because /);
+    expect(project?.park?.reason).not.toContain(late.value);
+    expect(project?.park?.reason).not.toContain(lone.value);
+    // The rows' copies of the reason (the first set's) were cleared by the later links.
+    expect(JSON.stringify(project)).not.toContain(late.value);
+    expect(JSON.stringify(project)).not.toContain(lone.value);
+    expect(await state(first)).toMatchObject({ workState: "parked", workStateReason: null });
+    // Without a cipher to redact with, the reason is left out.
+    const bare = await getProject(db, owner.id, { issue: { provider: "jira", key } });
+    expect(bare?.park).toMatchObject({ state: "parked", reason: null });
+    // A park now redacts against the lone document's agent too.
+    await setWorkState(db, cipher, { target: { workItemId: itemId }, state: null, viewer: person() });
+    await setWorkState(db, cipher, {
+      target: { workItemId: itemId },
+      state: "stopped",
+      reason: `again ${lone.value}`,
+      viewer: person(),
+    });
+    const again = await db.workItem.findUniqueOrThrow({ where: { id: itemId }, select: { workStateReason: true } });
+    expect(again.workStateReason).not.toContain(lone.value);
   });
 
   it("a lone document on a parked issue reads as parked: no Waiting, no waiting age", async () => {

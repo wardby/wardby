@@ -97,6 +97,32 @@ describe.skipIf(!process.env.DATABASE_URL)("attribution (database)", () => {
     await db.$disconnect();
   });
 
+  it("refuses a new run attributed to a parked or stopped issue before any run exists; a routed start is not refused (#721)", async () => {
+    const agentId = await nativeAgent("parked");
+    for (const [n, state] of [
+      [401, "parked"],
+      [402, "stopped"],
+    ] as const) {
+      const key = issueKey(n);
+      await db.workItem.create({ data: { provider: "jira", key, scopeKey: project, workState: state } });
+      await expect(dispatchRun({ db, executor, agentId, trigger: "manual", attribution: intent(key) })).rejects.toThrow(
+        "work_parked",
+      );
+      await expect(
+        dispatchRun({
+          db,
+          executor,
+          agentId,
+          trigger: "manual",
+          attribution: { source: "explicit", item: { provider: "jira", key, scopeKey: project, snapshot: null } },
+        }),
+      ).rejects.toThrow("work_parked");
+    }
+    expect(await db.run.count({ where: { agentId } })).toBe(0);
+    const routed = await dispatch(agentId, { attribution: { ...intent(issueKey(401)), source: "routed" } });
+    expect(await db.run.findUnique({ where: { id: routed } })).not.toBeNull();
+  });
+
   it("writes the item, its parent, and a frozen parentKeyAtRun", async () => {
     const agentId = await nativeAgent("a1");
     const key = issueKey(1);

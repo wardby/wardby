@@ -9,7 +9,6 @@ import { planRefusedReply } from "./plans/wording.js";
 const { txStub } = vi.hoisted(() => ({
   txStub: {
     runIssueStatus: { create: vi.fn(async () => undefined) },
-    workItem: { findUnique: vi.fn(async (): Promise<{ id: string; workState: string | null } | null> => null) },
   },
 }));
 vi.mock("./dispatch.js", () => ({
@@ -136,26 +135,15 @@ describe("routeIssueEvent", () => {
     expect(vi.mocked(tracker.comment).mock.calls[0][1].markdown).not.toContain("secret values");
   });
 
-  it("refuses a run on a parked or stopped issue (work_parked), checked in the run's own transaction", async () => {
-    for (const workState of ["parked", "stopped"]) {
-      const { deps, tracker } = setup([{ triggers: ["created"] }]);
-      txStub.workItem.findUnique.mockImplementation(async () => ({ id: "wi-1", workState }));
-      try {
-        const r = await routeIssueEvent(event({}), deps);
-        expect(vi.mocked(dispatchRun)).toHaveBeenCalledTimes(1);
-        expect(txStub.workItem.findUnique).toHaveBeenCalledWith({
-          where: { provider_key: { provider: "jira", key: "PROJ-7" } },
-          select: { id: true },
-        });
-        expect(r.runIds).toEqual([]);
-        expect(r.followUps).toEqual([]);
-        expect(txStub.runIssueStatus.create).not.toHaveBeenCalled();
-        expect(tracker.comment).not.toHaveBeenCalled();
-      } finally {
-        txStub.workItem.findUnique.mockReset();
-        txStub.workItem.findUnique.mockImplementation(async () => null);
-      }
-    }
+  it("skips a run refused on a parked or stopped issue (work_parked) without a comment or a status row", async () => {
+    const { deps, tracker } = setup([{ triggers: ["created"] }]);
+    vi.mocked(dispatchRun).mockRejectedValueOnce(new Error("work_parked", { cause: "parked" }));
+    const r = await routeIssueEvent(event({}), deps);
+    expect(vi.mocked(dispatchRun)).toHaveBeenCalledTimes(1);
+    expect(r.runIds).toEqual([]);
+    expect(r.followUps).toEqual([]);
+    expect(txStub.runIssueStatus.create).not.toHaveBeenCalled();
+    expect(tracker.comment).not.toHaveBeenCalled();
   });
 
   it("dispatches a created trigger with the subject as untrusted context", async () => {

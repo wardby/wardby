@@ -22,7 +22,7 @@ import { contextFollowsNote, REQUEST_COMMENT_LABEL } from "./request-text.js";
 import { composeTaskOverride, cutUntrustedText, MAX_UNTRUSTED_BODY_CHARS, withCutMarker } from "./untrusted-content.js";
 import { dedupeKeys, emitWorkflowEvent } from "./workflow-events.js";
 import { LIVE_AGENT } from "./live-agent.js";
-import { assertIssueActive } from "./work/work-state.js";
+import { isWorkParked } from "./work/issue-state.js";
 
 const log = logger.child({ module: "issue-events" });
 
@@ -211,11 +211,6 @@ export async function routeIssueEvent(event: IssueEvent, deps: RouteIssueEventDe
         trigger: "host_event",
         attribution: { source: "issue_event", item: await workItem() },
         taskOverride: issueTaskText(event, matched, tracker.issueUrl(event.issueKey), link, await openPrs()),
-        // A parked or stopped issue starts nothing (#721), read in the run's own transaction: a park that commits first wins.
-        beforePersist: async (tx) => {
-          await assertIssueActive(tx, { provider: event.provider, key: event.issueKey });
-          return true;
-        },
         afterPersist: async (tx, run) => {
           await tx.runIssueStatus.create({ data: issueStatusRow(event, run.id, link.commentVisibilityRole) });
         },
@@ -258,8 +253,8 @@ export async function routeIssueEvent(event: IssueEvent, deps: RouteIssueEventDe
         });
         continue;
       }
-      if (err instanceof Error && err.message === "work_parked") {
-        // A person parked or stopped the issue: nothing new starts on it until a person reopens it.
+      if (isWorkParked(err)) {
+        // A person parked or stopped the issue (dispatch.ts checks every attributed run): nothing new starts on it.
         log.info(
           { issueKey: event.issueKey, agentId: link.agentId, code: "work_parked" },
           "issue run refused: work_parked",

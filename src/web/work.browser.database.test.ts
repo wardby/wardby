@@ -197,7 +197,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("a project row opens the project view with its strip and child rows; Done folds finished projects", async () => {
+  it("a project row opens the project view with its strip and child rows; the Finished projects fold holds finished ones", async () => {
     const me = await person("Jo Projector");
     const a = await agent(me.principalId);
     const epic = await issue(1, "Lead-to-cash");
@@ -225,7 +225,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect.poll(() => p.locator(".work-panel .p-name").allTextContents()).toEqual(["Lead-to-cash"]);
     const strip = p.locator(".work-panel .strip").first();
     expect(await strip.getAttribute("aria-label")).toMatch(/^Concepts done, Stories /);
-    const done = p.getByRole("button", { name: /^Done/ });
+    const done = p.getByRole("button", { name: /^Finished projects/ });
     expect(await done.getAttribute("aria-expanded")).toBe("false");
     await done.click();
     await expect.poll(() => p.locator(".done-group .p-name").allTextContents()).toEqual(["Release notes"]);
