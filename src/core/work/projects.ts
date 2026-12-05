@@ -545,9 +545,9 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         ? r.row.state.tone === state.tone && own
           ? own
           : { on: state.tone === "choose" ? "choice" : "review", who: [] }
-        : // Sent back while reviewers still owe a verdict, on a routed row: the set's line (the router waits for them).
-          state.tone === "changes" && own?.on === "verdicts"
-          ? own
+        : // Sent back while reviewers still owe this document a verdict: its own line (the router waits for them).
+          state.tone === "changes" && r.verdictsOf.get(d.id)
+          ? r.verdictsOf.get(d.id)!
           : {
               on: "author",
               who: r.row.agentName ?? "its owner",

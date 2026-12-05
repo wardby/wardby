@@ -12,6 +12,8 @@ import {
   submitForReview,
 } from "../documents/review.js";
 import { createDocument } from "../documents/service.js";
+import { createShareLink, registerGuest } from "../documents/share-links.js";
+import { loadWork } from "./loader.js";
 import { listWork, type WorkList } from "./rows.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 120_000 }, () => {
@@ -337,6 +339,94 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       });
       const after = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId);
       expect(after?.waitingOn).toBe(`With ${writer} · changes requested by ${asked}`);
+    } finally {
+      await db.documentSet.deleteMany({ where: { routerAgentId: router } });
+      await db.agent.deleteMany({ where: { id: router } });
+    }
+  });
+
+  it("the verdicts line covers only the documents still owed a verdict, names a guest, and each document has its own", async () => {
+    const router = `wr-router3-${s}`;
+    await db.agent.create({
+      data: {
+        id: router,
+        name: router,
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId,
+        router: true,
+        waitingThresholdDays: 0,
+        timezone: "UTC",
+      },
+    });
+    try {
+      const setId = (
+        await db.documentSet.create({
+          data: { agentId: writer, ownerId, name: "Two sent back", routerAgentId: router },
+          select: { id: true },
+        })
+      ).id;
+      // A: Pager asked for changes, a guest still owes a verdict. B: the viewer asked for changes, nobody owes one.
+      const a = await doc("Owed A", { setId });
+      const b = await doc("Settled B", { setId });
+      for (const id of [a, b]) await setReview(id, "changes_requested");
+      await reviewer(a, pagerId, { verdict: "changes_requested", versionNumber: 1 });
+      const link = await createShareLink(db, {
+        documentId: a,
+        viewer: { kind: "principal", principalId: ownerId },
+        permission: "comment",
+      });
+      const { guestId } = await registerGuest(db, { shareLinkId: link.id, name: "Gail" });
+      await db.documentReviewer.create({ data: { documentId: a, guestId, verdict: "none" } });
+      await reviewer(b, viewerId, { verdict: "changes_requested", versionNumber: 1 });
+      // A was sent to review long ago: a sent-back document still owed a verdict has a waiting age.
+      await db.documentReviewEvent.create({
+        data: {
+          documentId: a,
+          kind: "submitted",
+          fromState: "draft",
+          toState: "in_review",
+          versionNumber: 1,
+          actorPrincipalId: ownerId,
+          createdAt: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000),
+        },
+      });
+
+      const loaded = (await loadWork(db, ownerId)).rows.find((r) => r.setId === setId)!;
+      const line = loaded.row.waitingFor;
+      expect(line).toMatchObject({ on: "verdicts", who: ["Gail (guest)"], router });
+      // Only A's reviewers: the viewer's change request on B is not on A's line.
+      expect(line?.on === "verdicts" ? line.requestedBy : null).toHaveLength(1);
+      expect(loaded.verdictsOf.has(a)).toBe(true);
+      expect(loaded.verdictsOf.has(b)).toBe(false);
+      expect(loaded.row.waitingDays).toBeGreaterThanOrEqual(9);
+      expect(loaded.row.overdue).toBe(true);
+    } finally {
+      await db.documentSet.deleteMany({ where: { routerAgentId: router } });
+      await db.agent.deleteMany({ where: { id: router } });
+    }
+  });
+
+  it("a router its person cannot run is not named: the sent-back document is with its writer", async () => {
+    const router = `wr-router4-${s}`;
+    // Owned by someone else, with no grant to the set's owner: routing would not run it.
+    await db.agent.create({
+      data: { id: router, name: router, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: pagerId, router: true },
+    });
+    try {
+      const setId = (
+        await db.documentSet.create({
+          data: { agentId: writer, ownerId, name: "Unrunnable router", routerAgentId: router },
+          select: { id: true },
+        })
+      ).id;
+      const d = await doc("Sent back", { setId });
+      await setReview(d, "changes_requested");
+      await reviewer(d, pagerId, { verdict: "changes_requested", versionNumber: 1 });
+      await reviewer(d, viewerId);
+      const row = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId);
+      expect(row?.waitingFor).toMatchObject({ on: "author", who: writer });
     } finally {
       await db.documentSet.deleteMany({ where: { routerAgentId: router } });
       await db.agent.deleteMany({ where: { id: router } });

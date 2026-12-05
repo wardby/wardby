@@ -684,9 +684,9 @@ async function mount(
         : {}),
       panel: reviewPanel,
       showReviewTab: () => showTray("review"),
-      showCommentsBy: (name) => {
+      showCommentsBy: (by) => {
         showTray("comments");
-        comments.showBy(name);
+        comments.showBy(by);
       },
       showChanges: (from, to) => {
         showTray("history");

@@ -8,7 +8,7 @@ import { chromium, type Browser, type Frame, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DOCUMENT_CARD_HTML } from "./document-card.js";
 import type { DocumentCard, WorkListCard } from "./card-data.js";
-import { stateBadge, type ReviewState } from "../../core/documents/review-state.js";
+import { reviewersApprovedText, stateBadge, type ReviewState } from "../../core/documents/review-state.js";
 
 const HOST = `<!doctype html><meta charset="utf-8"><iframe id="v" style="width:720px;height:900px"></iframe><script>
 const f = document.getElementById("v"); window.calls = []; window.replies = {};
@@ -36,6 +36,7 @@ const card = (over: Partial<DocumentCard> = {}): DocumentCard => ({
   versionNumber: 3,
   currentVersion: 3,
   progress: { approved: 1, total: 2 },
+  progressText: reviewersApprovedText(over.progress?.approved ?? 1, over.progress?.total ?? 2),
   canReview: true,
   myVerdict: null,
   pageUrl: "https://w.example/d/1",
@@ -462,6 +463,8 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
       [{ state: "changes_requested" }, "Version 3 · Working · changes requested · 1 of 2 reviewers approved"],
       [{ state: "finished" }, "Version 3 · Finished by author"],
       [{ state: "replaced" }, "Version 3 · Closed · Replaced"],
+      // A stage with earlier stages before it: the server's wording names the document, as the page banner does.
+      [{ progressText: reviewersApprovedText(1, 2, "Critique") }, "Version 3 · Waiting · 1 of 2 reviewers approved this Critique"],
       [
         { state: "approved", stateText: stateBadge("approved", { acceptedByAgent: { agentName: "judge", level: 3, tier: 2 } }) },
         "Version 3 · Closed · Accepted by agent judge · 1 of 2 reviewers approved",

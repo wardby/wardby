@@ -270,20 +270,23 @@ describe("CommentsUI with a surface", () => {
 });
 
 describe("CommentsUI: one person's threads", () => {
-  it("showBy lists only the threads that person commented on, any state, until Show all", () => {
+  it("showBy lists only the threads holding the comments counted for that reviewer, any state, until Show all", () => {
+    // Two people named Lee (or a guest shown as "Lee (guest)"): the filter goes by the counted comment ids, not names.
     const by = (id: string, name: string, status = "open"): ThreadView => {
       const t = thread(id, status);
       return { ...t, comments: t.comments.map((c) => ({ ...c, author: { kind: "member" as const, name } })) };
     };
-    const { ui } = setup([by("1", "Lee"), by("2", "Sam"), by("3", "Lee", "resolved")]);
-    ui.showBy("Lee");
+    const { ui } = setup([by("1", "Lee"), by("2", "Sam"), by("3", "Lee", "resolved"), by("4", "Lee")]);
+    ui.showBy({ name: "Lee", commentIds: ["c1", "c3"] });
     const panelText = () => document.body.textContent ?? "";
-    expect(panelText()).toContain("Comments by Lee");
+    expect(panelText()).toContain("Comments by Lee on this version");
     expect(panelText()).toContain("q1");
     expect(panelText()).toContain("q3");
     expect(panelText()).not.toContain("q2");
+    expect(panelText()).not.toContain("q4");
     [...document.querySelectorAll("button")].find((b) => b.textContent === "Show all")!.click();
     expect(panelText()).not.toContain("Comments by Lee");
+    expect(panelText()).toContain("q4");
     expect(panelText()).toContain("q2");
   });
 });

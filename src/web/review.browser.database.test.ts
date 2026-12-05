@@ -284,6 +284,40 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(events.map((e) => e.kind)).toEqual(["submitted", "approved"]);
     }, 90_000);
 
+    it("a reviewer's 'Left N comments on this version' opens the Comments panel on exactly those comments", async () => {
+      const d = await server.design({
+        title: "Commented",
+        kind: "document",
+        markdown: "# C\n\nhello world\n\nsecond line\n",
+        access: "comment",
+      });
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: owner(d.principalIds),
+        reviewers: [d.principalIds.first, d.principalIds.second],
+      });
+      const thread = (principalId: string, quote: string, body: string) =>
+        createThread(server.db, TEST_CIPHER, {
+          documentId: d.documentId,
+          viewer: { kind: "principal", principalId },
+          anchor: { type: "text", quote, prefix: "", suffix: "" },
+          body,
+        });
+      await thread(d.principalIds.first, "hello world", "First's remark");
+      await thread(d.principalIds.second, "second line", "Second's remark");
+      const o = await open(d.ownerCookie, d.documentId);
+      await o.getByRole("tab", { name: "Review" }).click();
+      const links = o.locator(".rv-panel .rv-reviewers .rv-comments");
+      await expect.poll(() => links.count()).toBe(2);
+      expect(await links.first().textContent()).toBe("Left 1 comment on this version");
+      await links.first().click();
+      const by = o.locator(".tp-by");
+      await expect.poll(() => by.textContent()).toMatch(/^Comments by .+ on this version/);
+      const body = () => o.locator("body").textContent();
+      await expect.poll(body).toContain("First's remark");
+      expect(await body()).not.toContain("Second's remark");
+    }, 90_000);
+
     it("the Review tab shows where review actions were routed and the agent each one started", async () => {
       const d = await server.design({ title: "Routed", kind: "document", markdown: "# R\n\nx\n", access: "comment" });
       const tag = d.documentId.slice(-8);

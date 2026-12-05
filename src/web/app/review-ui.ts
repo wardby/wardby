@@ -139,8 +139,8 @@ export interface ReviewHost {
   showReviewTab(): void;
   showChanges(from: number, to: number): void;
   loadLatest(): Promise<void>;
-  /** Opens the Comments panel showing only the threads `name` commented on. */
-  showCommentsBy?(name: string): void;
+  /** Opens the Comments panel showing only the threads holding `commentIds` (a reviewer's, on this version). */
+  showCommentsBy?(by: { name: string; commentIds: readonly string[] }): void;
   /**
    * Locked (approved or archived) changed, or is first known (called once from the constructor), or
    * a locked state changed word (approved to archived and back).
@@ -174,6 +174,8 @@ export class ReviewPanel {
   private noteSaved = false;
   /** Request changes is open: the "What needs to change?" step, nothing recorded until Send. */
   private changesOpen = false;
+  /** Opening Request changes cleared the box of the viewer's saved note (nothing typed to carry in). */
+  private changesCleared = false;
   /** The force note as typed: kept across re-renders (a failed force keeps it). */
   private forceNote = "";
   /** The reject note as typed: kept across re-renders (a failed reject keeps it). */
@@ -393,14 +395,18 @@ export class ReviewPanel {
           h("span", { class: `chip verdict-${x.verdict}${x.current ? "" : " older"}` }, reviewerChip(x)),
           x.note ? h("div", { class: "rv-note" }, x.note) : null,
           // Their comments beside their verdict: a link to the Comments panel showing only their threads.
-          x.commentCount
+          x.commentIds?.length
             ? this.host.showCommentsBy
               ? h(
                   "button",
-                  { type: "button", class: "link rv-comments", onClick: () => this.host.showCommentsBy?.(x.name) },
-                  leftCommentsText(x.commentCount),
+                  {
+                    type: "button",
+                    class: "link rv-comments",
+                    onClick: () => this.host.showCommentsBy?.({ name: x.name, commentIds: x.commentIds ?? [] }),
+                  },
+                  leftCommentsText(x.commentIds.length),
                 )
-              : h("div", { class: "rv-comments muted" }, leftCommentsText(x.commentCount))
+              : h("div", { class: "rv-comments muted" }, leftCommentsText(x.commentIds.length))
             : null,
         ),
       );
@@ -512,13 +518,24 @@ export class ReviewPanel {
         onInput: (e) => {
           this.note = (e.target as HTMLTextAreaElement).value;
           this.noteTyped = true;
+          this.changesCleared = false;
         },
       });
       reason.value = this.note;
       box.append(
         h(
           "div",
-          { class: "rv-changes", role: "group", aria: { label: CHANGES_TITLE } },
+          {
+            class: "rv-changes",
+            role: "group",
+            aria: { label: CHANGES_TITLE },
+            // Escape closes the step as Cancel does.
+            onKeyDown: (e: KeyboardEvent) => {
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              this.closeChanges();
+            },
+          },
           h("h4", {}, CHANGES_TITLE, " ", h("span", { class: "muted" }, CHANGES_HINT)),
           reason,
           h(
@@ -531,10 +548,7 @@ export class ReviewPanel {
                 type: "button",
                 class: "link",
                 disabled: this.busy,
-                onClick: () => {
-                  this.changesOpen = false;
-                  this.render();
-                },
+                onClick: () => this.closeChanges(),
               },
               "Cancel",
             ),
@@ -577,18 +591,26 @@ export class ReviewPanel {
     if (choose) row.append(this.button("Choose this option", () => this.open("choose"), "primary", "choose"));
     if (c.approve)
       row.append(this.button(c.approve, () => void this.verdict("approve"), choose ? "neutral" : "primary", "approve"));
-    if (c.changes)
-      row.append(
-        this.button(
-          c.changes,
-          () => {
-            this.changesOpen = true;
-            this.render();
-          },
-          "neutral",
-          "changes",
-        ),
+    if (c.changes) {
+      const changes = this.button(
+        c.changes,
+        () => {
+          // Carry in only text the viewer typed and has not saved: never their saved note on the other verdict.
+          if (given && (!this.noteTyped || this.note === saved)) {
+            this.note = "";
+            this.noteTyped = true;
+            this.changesCleared = true;
+          }
+          this.changesOpen = true;
+          this.render();
+          this.host.panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea")?.focus();
+        },
+        "neutral",
+        "changes",
       );
+      changes.setAttribute("data-verdict", "changes");
+      row.append(changes);
+    }
     // In a native set, say what else in it is still open: approving this approves only this document.
     const alone = c.approve
       ? approveAloneNote(this.host.planDocuments?.() ?? [], this.host.planKind?.() ?? "plan")
@@ -606,6 +628,15 @@ export class ReviewPanel {
     box.append(row);
     if (alone) box.append(h("p", { class: "rv-set-note muted" }, alone));
     return box;
+  }
+
+  /** Closes "What needs to change?" (Cancel, Escape): nothing recorded, focus back on Request changes. */
+  private closeChanges(): void {
+    this.changesOpen = false;
+    if (this.changesCleared && this.note === "") this.noteTyped = false;
+    this.changesCleared = false;
+    this.render();
+    this.host.panel.querySelector<HTMLButtonElement>('button[data-verdict="changes"]')?.focus();
   }
 
   private open(form: Form): void {
@@ -791,7 +822,7 @@ export class ReviewPanel {
         const lead =
           r.state === "changes_requested"
             ? "Changes requested. A new version goes back to the reviewers."
-            : `${reviewersApprovedText(r.progress.approved, r.progress.total, r.set?.stage)}.`;
+            : `${reviewersApprovedText(r.progress.approved, r.progress.total, r.set?.countStage)}.`;
         return card("wait", "Waiting", text(waiting.length ? `${lead} Waiting for ${waiting.join(", ")}.` : lead));
       }
     }

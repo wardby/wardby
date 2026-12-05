@@ -303,6 +303,30 @@ describe.skipIf(!process.env.DATABASE_URL)("rejectDocument (database)", () => {
       expect((await resolve(number))?.versions.map((v) => v.path)).toEqual(["plan.md", "option-a/"]);
     });
 
+    it("a note saved on a choice's approval afterwards keeps its Chose prefix", async () => {
+      const { ids } = await optionsInReview();
+      setPlanReviewHook(async () => {});
+      await chooseOption(db, cipher, {
+        documentId: ids["option-a/"],
+        viewer: asOwner,
+        versionNumber: 1,
+        reject: [ids["option-b/"], ids["option-c/"]],
+        note: "Simplest",
+      });
+      const noteOf = async () => (await getReviewView(db, ids["option-a/"], asOwner)).reviewers.find((r) => r.me)!.note;
+      expect(await noteOf()).toBe("Chose option-a/: Simplest");
+      await reviewDocument(db, cipher, {
+        documentId: ids["option-a/"],
+        viewer: asOwner,
+        verdict: "approve",
+        versionNumber: 1,
+        note: "Ship it after the copy pass",
+      });
+      expect(await noteOf()).toBe("Chose option-a/: Ship it after the copy pass");
+      const view = await getReviewView(db, ids["option-a/"], asOwner);
+      expect(view.events.find((e) => e.kind === "approved")?.note).toBe("Chose option-a/: Ship it after the copy pass");
+    });
+
     it("adds the viewer's note, and keeps an already approved choice as it is", async () => {
       const { ids } = await optionsInReview();
       await reviewDocument(db, cipher, {

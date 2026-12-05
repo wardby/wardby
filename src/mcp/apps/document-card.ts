@@ -138,7 +138,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     // finished, replaced or archived document, or one without reviewers.
     const noProgress = ["draft", "rejected", "finished", "replaced", "archived"].includes(sc.state) || !p.total;
     $("meta").textContent = "Version " + sc.versionNumber + " · " + badgeOf(sc) +
-      (noProgress ? "" : " · " + p.approved + " of " + p.total + (p.total === 1 ? " reviewer" : " reviewers") + " approved");
+      (noProgress ? "" : " · " + (sc.progressText || (p.approved + " of " + p.total + (p.total === 1 ? " reviewer" : " reviewers") + " approved")));
     $("actions").hidden = !(sc.canReview && !sc.myVerdict);
     $("mine").hidden = !sc.myVerdict;
     $("mine").textContent = sc.myVerdict === "approved" ? "You approved v" + sc.currentVersion

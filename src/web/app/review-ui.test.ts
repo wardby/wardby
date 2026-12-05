@@ -1366,6 +1366,35 @@ describe("ReviewPanel: a note added after the verdict", () => {
     expect(box(panel).placeholder).toBe("Add a note to your change request");
   });
 
+  it("What needs to change? takes the keyboard: focus moves into it, Escape and Cancel return to Request changes", () => {
+    const panel = mount(view("none"), vi.fn());
+    buttonOf(panel, /^Request changes on v2$/)!.click();
+    expect(document.activeElement).toBe(panel.querySelector(".rv-changes textarea"));
+    panel
+      .querySelector(".rv-changes textarea")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(panel.querySelector(".rv-changes")).toBeNull();
+    expect(document.activeElement).toBe(buttonOf(panel, /^Request changes on v2$/));
+    buttonOf(panel, /^Request changes on v2$/)!.click();
+    buttonOf(panel, "Cancel")!.click();
+    expect(document.activeElement).toBe(buttonOf(panel, /^Request changes on v2$/));
+  });
+
+  it("after approving with a note, Request changes starts empty: only unsaved typed text is carried in", () => {
+    const panel = mount(view("approved", "Looks good"), vi.fn());
+    expect(box(panel).value).toBe("Looks good");
+    buttonOf(panel, /^Request changes on v2$/)!.click();
+    expect(panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea")!.value).toBe("");
+    // Cancel: the box shows the saved note again, not marked unsaved.
+    buttonOf(panel, "Cancel")!.click();
+    expect(box(panel).value).toBe("Looks good");
+    expect(unsaved(panel)!.hidden).toBe(true);
+    // Typed and not saved: carried in.
+    type(box(panel), "Actually, the intro");
+    buttonOf(panel, /^Request changes on v2$/)!.click();
+    expect(panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea")!.value).toBe("Actually, the intro");
+  });
+
   it("after requesting changes, the box adds to the change request; the other verdict takes the box's note", async () => {
     const review = vi.fn().mockResolvedValue({ review: view("approved") });
     const panel = mount(view("changes_requested", "Fix the intro"), review);
@@ -1526,9 +1555,9 @@ describe("ReviewPanel: a reviewer's comments beside their verdict", () => {
       {
         ...payload(2),
         reviewers: [
-          { ...payload(2).reviewers[0], name: "Lee", me: false, commentCount: 3 },
-          { ...payload(2).reviewers[0], id: "r2", name: "Sam", me: false, commentCount: 1 },
-          { ...payload(2).reviewers[0], id: "r3", name: "Ada", me: false, commentCount: 0 },
+          { ...payload(2).reviewers[0], name: "Lee", me: false, commentIds: ["a", "b", "c"] },
+          { ...payload(2).reviewers[0], id: "r2", name: "Sam", me: false, commentIds: ["d"] },
+          { ...payload(2).reviewers[0], id: "r3", name: "Ada", me: false, commentIds: [] },
         ],
       },
       2,
@@ -1539,6 +1568,6 @@ describe("ReviewPanel: a reviewer's comments beside their verdict", () => {
       "Left 1 comment on this version",
     ]);
     links[0].click();
-    expect(showCommentsBy).toHaveBeenCalledWith("Lee");
+    expect(showCommentsBy).toHaveBeenCalledWith({ name: "Lee", commentIds: ["a", "b", "c"] });
   });
 });

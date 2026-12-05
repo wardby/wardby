@@ -75,3 +75,40 @@ export async function resolveRouter(
   const fallback = await stillRouter(db, writer?.reviewRouterId);
   return fallback && (await runnableBy(db, fallback, writer?.ownerId ?? null)) ? fallback.id : null;
 }
+
+/**
+ * The router a review action on this document reaches now (resolveRouter): a plan set's shared set carries its
+ * router, a native set is its own home, a lone document its own; null for a missing document or one with none.
+ */
+export async function documentRouter(db: DocumentDb, documentId: string): Promise<string | null> {
+  const setSelect = { select: { routerAgentId: true, agentId: true, ownerId: true, createdByRunId: true } } as const;
+  const doc = await db.document.findUnique({
+    where: { id: documentId },
+    select: {
+      agentId: true,
+      ownerId: true,
+      routerAgentId: true,
+      versions: { where: { number: 1 }, select: { runId: true } },
+      set: setSelect,
+      planSet: { select: { set: setSelect } },
+    },
+  });
+  if (!doc) return null;
+  const set = doc.planSet ? doc.planSet.set : doc.set;
+  return resolveRouter(
+    db,
+    set
+      ? {
+          routerAgentId: set.routerAgentId,
+          writerAgentId: set.agentId,
+          ownerId: set.ownerId,
+          recordedByRunId: set.createdByRunId,
+        }
+      : {
+          routerAgentId: doc.routerAgentId,
+          writerAgentId: doc.agentId,
+          ownerId: doc.ownerId,
+          recordedByRunId: doc.versions[0]?.runId ?? null,
+        },
+  );
+}

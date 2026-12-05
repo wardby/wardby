@@ -114,8 +114,8 @@ export interface ReviewerPayload {
   /** Whether the verdict counts (given since the last reopen). */
   current: boolean;
   me: boolean;
-  /** Comments this reviewer wrote since the current version was published. */
-  commentCount?: number;
+  /** The ids of the comments this reviewer wrote since the current version was published. */
+  commentIds?: string[];
 }
 
 export interface ReviewEventPayload {
@@ -170,8 +170,10 @@ export interface ReviewPayload {
     gateKind: string | null;
     gateTier: number | null;
     report?: boolean;
-    /** The set's stage label (#721): the reviewer count names the document by it. */
+    /** The set's stage label (#721). */
     stage?: string | null;
+    /** The stage label the reviewer count names the document by: only where the work holds earlier stages. */
+    countStage?: string | null;
   } | null;
   currentVersion: number;
   progress: { approved: number; total: number };

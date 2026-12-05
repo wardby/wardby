@@ -823,10 +823,13 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     const comment = (authorId: string, extra: { deletedAt?: Date; createdAt?: Date } = {}) =>
       db.comment.create({ data: { threadId: thread.id, authorId, body: "x", ...extra } });
     // On v1: counted while v1 is current.
-    await comment(ann.id);
+    const counted = await comment(ann.id);
     await comment(ann.id, { deletedAt: new Date() });
     const v = await getReviewView(db, id, as(owner));
     expect(v.reviewers.find((r) => r.ref === ann.id)!.commentCount).toBe(1);
+    // The ids of exactly the comments counted: what the Comments panel's "Comments by" shows.
+    expect(v.reviewers.find((r) => r.ref === ann.id)!.commentIds).toEqual([counted.id]);
+    expect(v.reviewers.find((r) => r.ref === ben.id)!.commentIds).toEqual([]);
     expect(v.reviewers.find((r) => r.ref === ben.id)!.commentCount).toBe(0);
     // A new version: only comments made since it count.
     await publishVersion(db, cipher, { documentId: id, markdown: "v2", via: "mcp" });
@@ -834,6 +837,48 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     const after = await getReviewView(db, id, as(owner));
     expect(after.reviewers.find((r) => r.ref === ann.id)!.commentCount).toBe(0);
     expect(after.reviewers.find((r) => r.ref === ben.id)!.commentCount).toBe(1);
+    expect(after.reviewers.find((r) => r.ref === ann.id)!.commentIds).toEqual([]);
+  });
+
+  it("the count names the document by its stage only where its work holds an earlier stage", async () => {
+    const set = (stage: string) =>
+      db.documentSet.create({ data: { agentId, ownerId: owner.id, name: `Loop ${stage}`, stage } });
+    const brief = await set("Brief");
+    const critique = await set("Critique");
+    const a = (
+      await createDocument(db, cipher, { ownerId: owner.id, title: "Brief", markdown: "# Brief\n", setId: brief.id })
+    ).id;
+    // The critique links to the brief: the brief's set is its Input, an earlier stage.
+    const b = (
+      await createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: "Critique",
+        markdown: `# Critique\n\nOf [the brief](/d/${a})\n`,
+        setId: critique.id,
+      })
+    ).id;
+    try {
+      expect((await getReviewView(db, b, as(owner))).set).toMatchObject({ stage: "Critique", countStage: "Critique" });
+      expect((await getReviewView(db, a, as(owner))).set).toMatchObject({ stage: "Brief", countStage: null });
+    } finally {
+      await db.document.deleteMany({ where: { id: { in: [a, b] } } });
+      await db.documentSet.deleteMany({ where: { id: { in: [brief.id, critique.id] } } });
+    }
+  });
+
+  it("a guest reviewer's comments are counted under them, keyed by guest", async () => {
+    const id = await doc();
+    const link = await createShareLink(db, { documentId: id, viewer: as(owner), permission: "comment" });
+    const { guestId } = await registerGuest(db, { shareLinkId: link.id, name: "Gail" });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [`guest:${guestId}`, ann.id] });
+    const v1 = await db.documentVersion.findFirstOrThrow({ where: { documentId: id, number: 1 } });
+    const thread = await db.commentThread.create({
+      data: { documentId: id, number: 1, versionId: v1.id, anchor: { quote: "hello" } },
+    });
+    const c = await db.comment.create({ data: { threadId: thread.id, guestId, body: "x" } });
+    const v = await getReviewView(db, id, as(owner));
+    expect(v.reviewers.find((r) => r.kind === "guest")).toMatchObject({ commentCount: 1, commentIds: [c.id] });
+    expect(v.reviewers.find((r) => r.ref === ann.id)!.commentIds).toEqual([]);
   });
 
   it("a verdict's job names the reviewers who had not given theirs yet when it was made", async () => {
@@ -844,6 +889,10 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     await verdict(ann);
     await verdict(ben);
     const [first, second] = (await eventsOf(id)).filter((e) => e.kind === "approved");
+    // A reviewer added after both verdicts was not waited for by either of them.
+    await db.documentReviewer.create({
+      data: { documentId: id, principalId: owner.id, createdAt: new Date(Date.now() + 1000) },
+    });
     const routerId = `rv-waiting-router-${s}`;
     await db.agent.create({
       data: {

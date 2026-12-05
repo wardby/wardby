@@ -33,7 +33,7 @@ export const atLeast = (access: string, need: string) => (RANK[access] ?? 0) >= 
 
 /** "Mine": a thread I started (even if I deleted that comment since) or have a live comment on. */
 /** The Comments panel's heading while it shows one person's threads. */
-export const commentsByText = (name: string): string => `Comments by ${name}`;
+export const commentsByText = (name: string): string => `Comments by ${name} on this version`;
 
 const isMine = (t: ThreadView) => t.startedByMe || liveComments(t).some((c) => c.mine);
 
@@ -108,7 +108,8 @@ export class CommentsUI {
   private agentName: string | null = null;
   private filter: Filter = "open";
   /** Showing only the threads one person commented on (the Review tab's "Left N comments"): their name. */
-  private byAuthor: string | null = null;
+  /** "Comments by": whose, and the exact comments counted for them (Review tab, Reviewers list). */
+  private byAuthor: { name: string; ids: Set<string> } | null = null;
   private selected: string | null = null;
   private checked = new Set<string>();
   private pop: Pop | null = null;
@@ -984,16 +985,15 @@ export class CommentsUI {
     return c;
   }
 
-  /** Shows only the threads with a comment by `name` (any state), until "Show all". */
-  showBy(name: string): void {
-    this.byAuthor = name;
+  /** Shows only the threads holding one of `commentIds` (any state), until "Show all". */
+  showBy(by: { name: string; commentIds: readonly string[] }): void {
+    this.byAuthor = { name: by.name, ids: new Set(by.commentIds) };
     this.renderPanel();
   }
 
   private visible(): ThreadView[] {
     const by = this.byAuthor;
-    if (by !== null)
-      return this.threads.filter((t) => liveComments(t).some((c) => c.author.kind !== "agent" && c.author.name === by));
+    if (by !== null) return this.threads.filter((t) => liveComments(t).some((c) => by.ids.has(c.id)));
     if (this.filter === "all") return [...this.threads];
     return this.threads.filter((t) =>
       this.filter === "open"
@@ -1074,7 +1074,7 @@ export class CommentsUI {
         h(
           "div",
           { class: "tp-by", role: "status" },
-          commentsByText(this.byAuthor),
+          commentsByText(this.byAuthor.name),
           " ",
           h(
             "button",

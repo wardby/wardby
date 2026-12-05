@@ -84,9 +84,13 @@ describe("review model", () => {
 
   it("words the banner: state, version, progress; forced; draft and archived", () => {
     expect(bannerText(review({}))).toBe("Waiting · v4 · 1 of 2 reviewers approved");
-    // In a loop's set (a stage), the count names the document by its stage.
+    // In a loop's set whose work holds earlier stages, the count names the document by its stage.
     const set = { id: "s", gate: false, gateKind: null, gateTier: null, report: false, stage: "Critique" };
-    expect(bannerText(review({ set }))).toBe("Waiting · v4 · 1 of 2 reviewers approved this Critique");
+    expect(bannerText(review({ set: { ...set, countStage: "Critique" } }))).toBe(
+      "Waiting · v4 · 1 of 2 reviewers approved this Critique",
+    );
+    // A stage with nothing before it: the plain count.
+    expect(bannerText(review({ set: { ...set, countStage: null } }))).toBe("Waiting · v4 · 1 of 2 reviewers approved");
     expect(bannerText(review({ state: "changes_requested" }))).toBe(
       "Working · changes requested · v4 · 1 of 2 reviewers approved",
     );

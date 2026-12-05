@@ -368,6 +368,8 @@ export function reviewJson(view: ReviewView) {
       note: r.note,
       current: r.current,
       me: r.me,
+      // The comments counted under the reviewer's verdict (ids only: the Comments panel holds their text).
+      commentIds: r.commentIds,
     })),
     finalApprover: view.finalApprover
       ? {

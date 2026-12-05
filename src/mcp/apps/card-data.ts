@@ -9,7 +9,7 @@
  */
 import type { VersionContent } from "../../core/documents/content.js";
 import type { ReviewView } from "../../core/documents/review.js";
-import { isReviewState, stateBadge } from "../../core/documents/review-state.js";
+import { isReviewState, reviewersApprovedText, stateBadge } from "../../core/documents/review-state.js";
 import { chooseCandidates, type SetKind } from "../../core/documents/choose-candidates.js";
 import { reviewerChip } from "../../core/documents/reviewer-chip.js";
 import { markdownToSafeHtml } from "../../core/documents/markdown-export.js";
@@ -31,6 +31,8 @@ export interface DocumentCard {
   versionNumber: number;
   currentVersion: number;
   progress: { approved: number; total: number };
+  /** The count in the page banner's words (review-state.ts reviewersApprovedText), the stage named as the page does. */
+  progressText: string;
   /** Review buttons: the person may review and this is the current version. */
   canReview: boolean;
   /** The person's own verdict on the current version, or null (Task 5 shows "You approved vN"). */
@@ -116,6 +118,7 @@ export async function documentCard(
     versionNumber: number,
     currentVersion: review.currentVersion,
     progress: { approved: review.progress.approved, total: review.progress.total },
+    progressText: reviewersApprovedText(review.progress.approved, review.progress.total, review.set?.countStage),
     canReview: review.can.review && onCurrent,
     myVerdict: mine === "approved" || mine === "changes_requested" ? mine : null,
     reviewers: review.reviewers.map((r) => ({

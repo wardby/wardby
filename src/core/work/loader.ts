@@ -14,6 +14,7 @@ import { memberOption, optionGroup } from "../documents/option-family.js";
 import { acceptedByAgentMany, rejectablePlacement, type ReviewView } from "../documents/review.js";
 import { isReviewState, outcome, superState, type Outcome, type SuperState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
+import { documentRouter } from "../review-routing/lineage.js";
 import { runFailed, type FailedRun } from "./run-failed.js";
 import {
   optionDecision,
@@ -229,6 +230,8 @@ export interface LoadedRow {
   /** Live document-level issues of its readable documents (a story's child ticket), by document id. */
   docIssues: Map<string, LoadedIssue[]>;
   docs: LoadedDoc[];
+  /** Each document sent back that reviewers still owe a verdict on: its own verdicts line (only when the row has one). */
+  verdictsOf: Map<string, WaitingOn>;
   routerAgentId: string | null;
   /** The set's creation (a lone document's own). */
   createdAt: Date;
@@ -407,11 +410,13 @@ export async function loadWork(
       },
     }),
     workingOnSets(db, setIds),
+    // People and share-link guests: a guest's verdict is waited on like anyone's (the review panel names them too).
     db.documentReviewer.findMany({
-      where: { documentId: { in: docIds }, principalId: { not: null } },
+      where: { documentId: { in: docIds } },
       select: {
         documentId: true,
         principalId: true,
+        guestId: true,
         verdict: true,
         versionNumber: true,
         verdictAt: true,
@@ -488,8 +493,13 @@ export async function loadWork(
   }
   // Waiting age (waiting-age.ts): when each Waiting document last moved into review, and the agents whose time zone
   // and threshold count: the row's router (the set's, else a lone document's), then its writer.
+  // A document sent back still waits on the reviewers who owe a verdict (the row's asks): its age counts too.
   const waitingIds = docs
-    .filter((d) => !d.statusPage && superState(toState(d.reviewState)) === "waiting")
+    .filter(
+      (d) =>
+        !d.statusPage &&
+        (superState(toState(d.reviewState)) === "waiting" || toState(d.reviewState) === "changes_requested"),
+    )
     .map((d) => d.id);
   const waitingStart = await waitingStarts(db, waitingIds);
   const ageAgentIds = [
@@ -509,26 +519,7 @@ export async function loadWork(
             name: true,
             timezone: true,
             waitingThresholdDays: true,
-            router: true,
-            reviewRouterId: true,
           },
-        })
-      : []
-    ).map((a) => [a.id, a]),
-  );
-  // The writers' fallback routers (reviewRouter) not loaded above: their names, for the verdicts line.
-  const fallbackIds = [
-    ...new Set(
-      [...ageAgents.values()].flatMap((a) =>
-        a.reviewRouterId && !ageAgents.has(a.reviewRouterId) ? [a.reviewRouterId] : [],
-      ),
-    ),
-  ];
-  const fallbackRouters = new Map(
-    (fallbackIds.length
-      ? await db.agent.findMany({
-          where: liveAgentWhere({ id: { in: fallbackIds } }),
-          select: { id: true, name: true, router: true },
         })
       : []
     ).map((a) => [a.id, a]),
@@ -694,18 +685,32 @@ export async function loadWork(
   const nameOf = (id: string) => (id === principalId ? YOU : (names.get(id) ?? "Former member"));
   const pendingOn = (d: LoadedDoc) =>
     (reviewersOf.get(d.id) ?? [])
-      .filter((r) => r.verdict === "none" || r.versionNumber !== d.version)
+      .filter((r) => r.principalId && (r.verdict === "none" || r.versionNumber !== d.version))
       .map((r) => r.principalId as string);
+  // The verdicts line (a document sent back while reviewers still owe theirs) names guests too, as the review panel
+  // does: each reviewer by key, a principal id or `guest:<id>`.
+  const guestIds = [...new Set(reviewers.flatMap((r) => (r.guestId ? [r.guestId] : [])))];
+  const guestNames = new Map(
+    (guestIds.length
+      ? await db.documentGuest.findMany({ where: { id: { in: guestIds } }, select: { id: true, name: true } })
+      : []
+    ).map((g) => [`guest:${g.id}`, `${g.name} (guest)`]),
+  );
+  const keyOf = (r: { principalId: string | null; guestId: string | null }) =>
+    r.principalId ?? (r.guestId ? `guest:${r.guestId}` : null);
+  const nameOfKey = (k: string) => (k.startsWith("guest:") ? (guestNames.get(k) ?? "Guest") : nameOf(k));
+  const keysOn = (d: LoadedDoc, verdict: "none" | "approved" | "changes_requested") =>
+    (reviewersOf.get(d.id) ?? []).flatMap((r) => {
+      const current = r.verdict !== "none" && r.versionNumber === d.version;
+      const k = keyOf(r);
+      return k && (verdict === "none" ? !current : current && r.verdict === verdict) ? [k] : [];
+    });
+  /** The reviewers (people and guests) who still owe a verdict on the current version. */
+  const owedOn = (d: LoadedDoc) => keysOn(d, "none");
   /** The reviewers whose current verdict (on the current version) approves. */
-  const approvedOn = (d: LoadedDoc) =>
-    (reviewersOf.get(d.id) ?? [])
-      .filter((r) => r.principalId && r.verdict === "approved" && r.versionNumber === d.version)
-      .map((r) => r.principalId as string);
+  const approvedOn = (d: LoadedDoc) => keysOn(d, "approved");
   /** The reviewers whose current verdict (on the current version) asks for changes. */
-  const requestedChangesOn = (d: LoadedDoc) =>
-    (reviewersOf.get(d.id) ?? [])
-      .filter((r) => r.principalId && r.verdict === "changes_requested" && r.versionNumber === d.version)
-      .map((r) => r.principalId as string);
+  const requestedChangesOn = (d: LoadedDoc) => keysOn(d, "changes_requested");
   const askedAtOf = (d: LoadedDoc): Date => {
     const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
     const ev = lastEvent.get(d.id);
@@ -726,18 +731,41 @@ export async function loadWork(
   };
 
   /**
-   * The router review actions on a row reach, by name: the set's (else the lone document's) recorded router, or its
-   * writer's reviewRouter (review-routing/lineage.ts resolveRouter, without its run-rights check: wording only).
+   * The router review actions on a document reach now, by name (review-routing/lineage.ts documentRouter: recorded
+   * router, else the writer's reviewRouter, each only while its person can run it). Asked only for a document sent
+   * back while verdicts are still owed, once per document.
    */
-  const rowRouterName = (
-    set: { routerAgentId: string | null; agentId: string | null } | undefined,
-    d: LoadedDoc,
-  ): string | null => {
-    const recorded = ageAgents.get((set ? set.routerAgentId : routerOfDoc.get(d.id)) ?? "");
-    if (recorded?.router) return recorded.name;
-    const fallbackId = ageAgents.get((set ? set.agentId : d.agentId) ?? "")?.reviewRouterId ?? "";
-    const fallback = ageAgents.get(fallbackId) ?? fallbackRouters.get(fallbackId);
-    return fallback?.router ? fallback.name : null;
+  const routerNames = new Map<string, string | null>();
+  const docRouterName = async (d: LoadedDoc): Promise<string | null> => {
+    if (routerNames.has(d.id)) return routerNames.get(d.id) ?? null;
+    const id = await documentRouter(db, d.id);
+    const name = id
+      ? (ageAgents.get(id)?.name ??
+        (await db.agent.findUnique({ where: liveAgentWhere({ id }), select: { name: true } }))?.name ??
+        null)
+      : null;
+    routerNames.set(d.id, name);
+    return name;
+  };
+  /**
+   * The verdicts line for documents sent back (changes requested) that reviewers still owe a verdict on: who it
+   * waits for, who approved and who asked for changes, on those documents only, and the router that acts once every
+   * verdict is in. Null when no verdict is owed, or when there is no router and the viewer owes none (the writer may
+   * start on the changes at once).
+   */
+  const verdictsLine = async (sentBack: readonly LoadedDoc[]): Promise<WaitingOn | null> => {
+    const owing = sentBack.filter((d) => d.state === "changes_requested" && owedOn(d).length > 0);
+    if (owing.length === 0) return null;
+    const owed = new Set(owing.flatMap(owedOn));
+    const router = await docRouterName(owing[0]);
+    if (router === null && !owed.has(principalId)) return null;
+    return {
+      on: "verdicts",
+      who: [...owed].map(nameOfKey),
+      requestedBy: [...new Set(owing.flatMap(requestedChangesOn))].map(nameOfKey),
+      approvedBy: [...new Set(owing.flatMap(approvedOn))].map(nameOfKey),
+      router,
+    };
   };
 
   const out: LoadedRow[] = [];
@@ -810,35 +838,18 @@ export async function loadWork(
         const writer =
           (set ? liveAgent(set.agentId)?.name : undefined) ?? liveAgent(first.agentId)?.name ?? nameOf(first.ownerId);
         const requestedBy = new Set<string>();
-        /** Reviewers who still owe a verdict on a document sent back (changes requested). */
-        const owed = new Set<string>();
         if (state.tone === "changes")
           for (const d of members)
-            if (d.state === "changes_requested") {
-              for (const p of requestedChangesOn(d)) requestedBy.add(p);
-              for (const p of pendingOn(d)) owed.add(p);
-            }
+            if (d.state === "changes_requested") for (const p of requestedChangesOn(d)) requestedBy.add(p);
         // While reviewers still owe a verdict it waits on them, not on its writer, when a router acts once every
         // verdict is in, and always for a viewer who owes one. Without a router the writer may start on the changes at
-        // once: everyone else sees it with the writer (as before).
-        const router = rowRouterName(set, first);
-        const approvedBy = new Set<string>();
-        for (const d of members) if (d.state === "changes_requested") for (const p of approvedOn(d)) approvedBy.add(p);
-        waitingFor =
-          owed.size > 0 && (router !== null || owed.has(principalId))
-            ? {
-                on: "verdicts",
-                who: [...owed].map(nameOf),
-                requestedBy: [...requestedBy].map(nameOf),
-                approvedBy: [...approvedBy].map(nameOf),
-                router,
-              }
-            : {
-                on: "author",
-                who: writer,
-                changesRequested: state.tone === "changes",
-                requestedBy: [...requestedBy].map(nameOf),
-              };
+        // once: everyone else sees it with the writer (as before). The line covers only the documents still owed one.
+        waitingFor = (state.tone === "changes" ? await verdictsLine(members) : null) ?? {
+          on: "author",
+          who: writer,
+          changesRequested: state.tone === "changes",
+          requestedBy: [...requestedBy].map(nameOfKey),
+        };
       }
     }
     const waitingOn = waitingFor ? waitingOnText(waitingFor) : "";
@@ -861,7 +872,9 @@ export async function loadWork(
     const daysOf = new Map<string, number>();
     for (const d of members) {
       const since = waitingStart.get(d.id);
-      if (workState || d.statusPage || superState(d.state) !== "waiting" || !since) continue;
+      // Waiting, or sent back while reviewers still owe a verdict (as the ask above).
+      const waiting = superState(d.state) === "waiting" || (d.state === "changes_requested" && owedOn(d).length > 0);
+      if (workState || d.statusPage || !waiting || !since) continue;
       daysOf.set(d.id, workingDaysBetween(since, now, zone));
     }
     const waitingDays = daysOf.size ? Math.max(...daysOf.values()) : null;
@@ -957,10 +970,18 @@ export async function loadWork(
       runFailed: failed,
       canResume: failed !== null && !workState && executable.has(failed.agentId),
     };
+    // Each document sent back's own verdicts line (a project's document row reads its own, never its set's).
+    const verdictsOf = new Map<string, WaitingOn>();
+    if (waitingFor?.on === "verdicts")
+      for (const d of members) {
+        const line = d.state === "changes_requested" ? await verdictsLine([d]) : null;
+        if (line) verdictsOf.set(d.id, line);
+      }
     out.push({
       row,
       setId,
       issue,
+      verdictsOf,
       docIssues: new Map(members.filter((d) => docIssues.has(d.id)).map((d) => [d.id, docIssues.get(d.id)!])),
       docs: members,
       routerAgentId: set?.routerAgentId ?? null,

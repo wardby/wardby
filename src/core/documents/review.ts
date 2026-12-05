@@ -30,6 +30,7 @@ import { preferIndexScans, withSerializableRetry } from "../serializable-retry.j
 import { documentAccess, requireDocumentAccess, type DocumentAccess, type Viewer } from "./access.js";
 import { mentionCandidates, principalNames } from "./comments.js";
 import { resolveRouter } from "../review-routing/lineage.js";
+import { earlierSetsOf } from "../work/earlier-sets.js";
 import { notifyDocumentChange } from "./events.js";
 import { planSetIsReport } from "../plans/report.js";
 import { groupFinishJobEventId, groupStillOpen } from "./alternative-group.js";
@@ -90,6 +91,11 @@ export interface ReviewerView {
    * the Comments panel already shows the same viewer.
    */
   commentCount: number;
+  /**
+   * Those comments' ids (commentCount of them), so the Comments panel can show exactly the comments counted (this
+   * reviewer's, on this version) without the viewer being given anyone's principal id.
+   */
+  commentIds: string[];
 }
 
 export interface ReviewEventView {
@@ -186,8 +192,14 @@ export interface ReviewView {
     gateKind: string | null;
     gateTier: number | null;
     report: boolean;
-    /** The set's stage label (#721), e.g. "Critique": the count names the document by it. */
+    /** The set's stage label (#721), e.g. "Critique". */
     stage: string | null;
+    /**
+     * The stage label the approval count names the document by ("0 of 3 reviewers approved this Critique"): the
+     * set's, only when its work holds earlier stages (an earlier set with a stage label: earlierSetsOf), so other
+     * documents' reviews are nearby. Null otherwise.
+     */
+    countStage: string | null;
   } | null;
 }
 
@@ -644,7 +656,8 @@ async function applyVerdict(
   // Live access decides inside the transaction: a grant or link revoked since the early check is seen here.
   await requireDocumentAccess(tx, input.documentId, input.viewer, "comment");
   const { doc: row, reviewers, rule, lastEventAt } = await readReview(tx, input.documentId);
-  const { viewer, verdict, note } = input;
+  const { viewer, verdict } = input;
+  let note = input.note;
   if (viewer.kind === "agent") throw new Error("document_access_denied");
   const mine = reviewers.find((r) =>
     viewer.kind === "principal" ? r.principalId === viewer.principalId : r.guestId === viewer.guestId,
@@ -664,6 +677,16 @@ async function applyVerdict(
       where: { id: mine.id },
       select: { note: true, verdictAt: true },
     });
+    // An approval a choice made (choose_plan_option) keeps its "Chose <option>" prefix: the note is added after it.
+    const choice = await tx.document.findUniqueOrThrow({
+      where: { id: row.id },
+      select: { option: true, planPath: true },
+    });
+    const prefix = choiceNote(choice.option ?? choice.planPath ?? "", null);
+    const chose = verdict === "approved" && stored.note !== null && (choice.option ?? choice.planPath) !== null;
+    if (chose && (stored.note === prefix || stored.note!.startsWith(`${prefix}: `)) && !note?.startsWith(prefix)) {
+      note = note ? `${prefix}: ${note}` : prefix;
+    }
     if (stored.note === note) return null;
     await tx.documentReviewer.update({ where: { id: mine.id }, data: { note } });
     if (stored.verdictAt) {
@@ -1262,18 +1285,25 @@ export async function documentReviewState(
   return row && isReviewState(row.reviewState) ? row.reviewState : null;
 }
 
+/** Whether the work before this set holds an earlier stage: one of its earlier sets (earlierSetsOf) has a stage label. */
+async function holdsEarlierStages(db: PrismaClient, setId: string): Promise<boolean> {
+  const earlier = (await earlierSetsOf(db, [setId])).get(setId) ?? [];
+  if (earlier.length === 0) return false;
+  return (await db.documentSet.count({ where: { id: { in: earlier }, stage: { not: null } } })) > 0;
+}
+
 /** The routing block: the router that applies now (as the hook resolves it) and the newest jobs with their children. */
 /**
  * Each reviewer's comments on this document since its current version was published (not deleted, not an agent's
- * reply), keyed by principal id or `guest:<id>`.
+ * reply): their ids, keyed by principal id or `guest:<id>`.
  */
-async function reviewerCommentCounts(
+async function reviewerComments(
   db: PrismaClient,
   documentId: string,
   currentVersion: number,
   reviewers: readonly { principalId: string | null; guestId: string | null }[],
-): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
   const principals = reviewers.flatMap((r) => (r.principalId ? [r.principalId] : []));
   const guests = reviewers.flatMap((r) => (r.guestId ? [r.guestId] : []));
   if (principals.length + guests.length === 0) return out;
@@ -1282,8 +1312,7 @@ async function reviewerCommentCounts(
     select: { createdAt: true },
   });
   if (!version) return out;
-  const rows = await db.comment.groupBy({
-    by: ["authorId", "guestId"],
+  const rows = await db.comment.findMany({
     where: {
       thread: { documentId },
       deletedAt: null,
@@ -1291,11 +1320,12 @@ async function reviewerCommentCounts(
       createdAt: { gte: version.createdAt },
       OR: [{ authorId: { in: principals } }, { guestId: { in: guests } }],
     },
-    _count: { _all: true },
+    select: { id: true, authorId: true, guestId: true },
+    orderBy: { createdAt: "asc" },
   });
   for (const row of rows) {
     const key = row.authorId ?? (row.guestId ? `guest:${row.guestId}` : null);
-    if (key) out.set(key, (out.get(key) ?? 0) + row._count._all);
+    if (key) out.set(key, [...(out.get(key) ?? []), row.id]);
   }
   return out;
 }
@@ -1306,7 +1336,7 @@ async function routingView(
   viewer: Viewer,
   owner: boolean,
   cipher: Cipher | undefined,
-  reviewers: readonly { principalId: string | null; guestId: string | null; name: string }[] = [],
+  reviewers: readonly { principalId: string | null; guestId: string | null; name: string; createdAt: Date }[] = [],
 ): Promise<ReviewRoutingView | null> {
   // A share-link guest (named or anonymous) is outside the instance: no router or agent names, as the lock banner.
   if (viewer.kind === "guest") return null;
@@ -1354,8 +1384,9 @@ async function routingView(
     take: MAX_ROUTING_JOBS,
     select: { createdAt: true, reviewEventId: true, outcome: true, routerRunId: true, routerAgentId: true },
   });
-  // Who each verdict on this document was still waiting for: the reviewers with no verdict event on its version at
-  // or before it (a router acts once every verdict is in; until then it starts nothing).
+  // Who each verdict on this document was still waiting for: the reviewers already on the document then, with no
+  // verdict event on its version at or before it (a router acts once every verdict is in; until then it starts
+  // nothing). A reviewer added later was not waited for by that verdict.
   const VERDICT_KINDS = ["approved", "changes_requested"];
   const jobEvents = await db.documentReviewEvent.findMany({
     where: { id: { in: jobs.map((j) => j.reviewEventId) }, documentId, kind: { in: VERDICT_KINDS } },
@@ -1377,6 +1408,7 @@ async function routingView(
       reviewers
         .filter(
           (r) =>
+            r.createdAt <= e.createdAt &&
             !verdicts.some(
               (v) =>
                 v.versionNumber === e.versionNumber &&
@@ -1634,7 +1666,7 @@ export async function getReviewView(
   const state = isReviewState(doc.reviewState) ? doc.reviewState : "draft";
   // Whether each reviewer's verdict counts now: the view and the force banner use the same answer.
   const counts = new Map(rule.reviewers.map((r) => [r.id, reviewerCounts(r, rule)]));
-  const commentsBy = await reviewerCommentCounts(db, documentId, rule.currentVersion, reviewers);
+  const commentsBy = await reviewerComments(db, documentId, rule.currentVersion, reviewers);
   const reviewerViews: ReviewerView[] = reviewers.map((r) => ({
     id: r.id,
     kind: r.principalId ? "member" : "guest",
@@ -1646,7 +1678,8 @@ export async function getReviewView(
     verdictAt: r.verdictAt,
     current: counts.get(r.id) ?? false,
     me: isMe(r.principalId, r.guestId),
-    commentCount: commentsBy.get(r.principalId ?? `guest:${r.guestId}`) ?? 0,
+    commentCount: commentsBy.get(r.principalId ?? `guest:${r.guestId}`)?.length ?? 0,
+    commentIds: commentsBy.get(r.principalId ?? `guest:${r.guestId}`) ?? [],
   }));
   // The force that decides the state now: the latest force event, while it counts on the current version.
   const forceEvent = events.find((e) => e.kind === "force_approved");
@@ -1766,6 +1799,7 @@ export async function getReviewView(
             gateTier: doc.set.gateTier,
             report: doc.planReport,
             stage: doc.set.stage,
+            countStage: doc.set.stage && (await holdsEarlierStages(db, doc.set.id)) ? doc.set.stage : null,
           },
     label: doc.label,
     labelOptions:
@@ -1785,6 +1819,7 @@ export async function getReviewView(
         principalId: r.principalId,
         guestId: r.guestId,
         name: nameOf(r.principalId, r.guestId),
+        createdAt: r.createdAt,
       })),
     ),
     can: {
