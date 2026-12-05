@@ -26,6 +26,10 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   },
   "src/mcp/server.ts": { count: 1, reason: "MCP prompts: where built by readableAgentsWhere / liveAgentWhere above" },
   "src/mcp/tools/agent-links.ts": { count: 1, reason: "where built by readableAgentsWhere / LIVE_AGENT above" },
+  "src/core/work/input-changes.ts": {
+    count: 1,
+    reason: "names the author of a past input version: history, so a deleted agent's name still shows",
+  },
   "src/mcp/tools/runs.ts": { count: 1, reason: "where built by readableAgentsWhere / LIVE_AGENT above" },
   "src/mcp/tools/cost-report.ts": { count: 1, reason: "where built by readableAgentsWhere" },
   "src/mcp/tools/scheduling.ts": { count: 1, reason: "update of the row read live in the same transaction" },
