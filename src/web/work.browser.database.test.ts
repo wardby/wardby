@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { submitForReview } from "../core/documents/review.js";
+import { publishPlanFromRun } from "../core/plans/publish.js";
 import { WORK_FAVICON } from "./favicon.js";
 import { createDocument, publishVersion } from "../core/documents/service.js";
 import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
@@ -1587,5 +1588,110 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await row.locator(".w-stage-chip").textContent()).toBe("Design");
     expect(await row.locator(".w-set-name").count()).toBe(0);
     await idx.context().close();
+  }, 90_000);
+
+  it("report_set_display: a report reads Report #N everywhere, counts both documents, names its agent as pinner and offers no gate", async () => {
+    const me = await person("Rhea Reporter");
+    const repo = `rep-${run}/audit`;
+    const number = 142;
+    const key = `${repo}#${number}`;
+    const reporter = await server.db.agent.create({
+      data: {
+        name: `Audit Reporter ${run}`,
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId: me.principalId,
+        kind: "coding",
+        codingProfile: {
+          create: {
+            repository: repo,
+            protectedPaths: [],
+            planDocument: { store: "wardby", review: "none", pin: true },
+          },
+        },
+      },
+    });
+    agents.push(reporter.id);
+    // A simulated coding run that answered the issue with two report files.
+    const runRow = await server.db.run.create({
+      data: { agentId: reporter.id, status: "succeeded", trigger: "manual" },
+    });
+    await server.db.codingRun.create({
+      data: {
+        runId: runRow.id,
+        task: "t",
+        repository: repo,
+        baseRef: "main",
+        headRef: `wardby/run-${runRow.id}`,
+        provider: "codex",
+        model: "m",
+        timeoutSec: 60,
+        protectedPaths: [],
+        budgetReservedUsd: 0.1,
+        collectPlanFiles: true,
+        planNumber: number,
+        issueProvider: "github",
+        issueKey: key,
+        planFilesStatus: "stored",
+      },
+    });
+    await server.db.codingRunPlanFile.createMany({
+      data: [
+        {
+          runId: runRow.id,
+          direction: "output",
+          path: "plan.md",
+          content: "# Card-on-file checkout: code audit\n\nSee [the call map](map.md).\n",
+        },
+        { runId: runRow.id, direction: "output", path: "map.md", content: "# Call map\n" },
+      ],
+    });
+    const plan = await publishPlanFromRun(server.db, { cipher: TEST_CIPHER, origin: null }, runRow.id);
+    if (!plan || "error" in plan || "pending" in plan) throw new Error(`report not published: ${JSON.stringify(plan)}`);
+    expect(plan.pin).toEqual({ pinned: true });
+    const planMd = plan.documents.find((d) => d.path === "plan.md")!.id;
+    try {
+      // The project page: the row and the strip say Report #142, the row counts both documents, the pin names the agent.
+      const p = await open(me.cookie, `/d/?issue=${encodeURIComponent(`github:${key}`)}`);
+      await p.locator(".project-view").waitFor();
+      await expect
+        .poll(() => p.locator(".project-view .w-row .w-title").allTextContents())
+        .toEqual([`Report #${number}`]);
+      expect(await p.locator(".project-view .p-strip .stage-name").allTextContents()).toEqual([`Report #${number}`]);
+      expect(await p.locator(".project-view .w-row").first().textContent()).toContain("2 of 2 done");
+      const pin = p.locator(".pin-row");
+      expect(await pin.count()).toBe(1);
+      expect(await pin.textContent()).toContain("Card-on-file checkout: code audit");
+      expect(await pin.textContent()).toContain(`pinned by ${reporter.name}`);
+      expect(await pin.locator(".w-doc-state").textContent()).toBe("Closed · Finished");
+      await p.context().close();
+
+      // The document page: the breadcrumb and the rail say Report; the Review tab is true for a report, with no gate.
+      const context = await browser.newContext();
+      await context.addCookies([me.cookie]);
+      const d = await context.newPage();
+      await d.goto(`${server.origin}/d/${planMd}`);
+      const rail = d.getByRole("navigation", { name: "Plan" });
+      await expect
+        .poll(() => rail.locator(".plan-count").textContent(), { timeout: 20_000 })
+        .toBe(`Report ${number} · 2 of 2 finished`);
+      await expect.poll(() => d.locator("header .crumbs").textContent()).toContain(`Report #${number}`);
+      expect(await d.locator("header .crumbs").textContent()).not.toContain("Plan #");
+      await d.getByRole("tab", { name: "Review" }).click();
+      const card = d.locator(".rv-card");
+      await expect.poll(() => card.textContent()).toContain(`Finished v1 by ${reporter.name}`);
+      expect(await card.textContent()).toContain(
+        "A new run of the report keeps it finished; its owner's own edit puts it back to Working.",
+      );
+      expect(await d.getByRole("button", { name: "Make this set a gate" }).count()).toBe(0);
+      await context.close();
+    } finally {
+      await server.db.documentPin.deleteMany({ where: { documentId: { in: plan.documents.map((x) => x.id) } } });
+      await server.db.document.deleteMany({ where: { id: { in: plan.documents.map((x) => x.id) } } });
+      await server.db.planSet.deleteMany({ where: { agentId: reporter.id } });
+      await server.db.workIssueLink.deleteMany({ where: { workItem: { provider: "github", key } } });
+      await server.db.workItem.deleteMany({ where: { provider: "github", key } });
+    }
   }, 90_000);
 });
