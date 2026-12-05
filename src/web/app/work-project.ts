@@ -7,9 +7,21 @@
  *
  * Loads carry a generation (a response for an older load is dropped), and redraws keep focus (work-rows.ts).
  */
+import { markdownToPlainText } from "../../core/documents/plain-text.js";
+import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
-import { ApiError, workErrorMessage, type BlockView, type ProjectDetailView, type WorkApi } from "./work-api.js";
+import { icon } from "./icons.js";
 import {
+  ApiError,
+  workErrorMessage,
+  type BlockView,
+  type PinnedView,
+  type ProjectDetailView,
+  type StatusView,
+  type WorkApi,
+} from "./work-api.js";
+import {
+  docBadgeText,
   keepFocus,
   navClick,
   renderRows,
@@ -17,6 +29,8 @@ import {
   startRefresh,
   trackerLink,
   trackerName,
+  workStateDialog,
+  workStateText,
   type RowStatus,
   type WorkNav,
 } from "./work-rows.js";
@@ -150,6 +164,9 @@ export class WorkProject {
       confirming: this.confirming,
       status: this.rowStatus,
       anchors: true,
+      ...(p.issue && p.park
+        ? { pin: { workItemId: p.park.workItemId, pinned: new Set(p.pinned.map((x) => x.documentId)) } }
+        : {}),
     };
     append(
       this.el,
@@ -169,6 +186,9 @@ export class WorkProject {
           )
         : null,
       p.issue && p.block ? this.blockLine(p.block) : null,
+      this.issueWork(p),
+      this.statusSection(p.status, now),
+      this.pinnedSection(p),
       h(
         "div",
         { class: "p-strip" },
@@ -217,6 +237,146 @@ export class WorkProject {
           }),
         ),
       );
+  }
+
+  /** The issue's own Parked or Stopped mark, with its reason, and Park, Stop or Reopen for the issue's sets. */
+  private issueWork(p: ProjectDetailView): HTMLElement | null {
+    const park = p.park;
+    if (!park || !p.issue) return null;
+    const state = workStateText({ workState: park.state, workStateReason: park.reason, parkedWith: null });
+    const actions: HTMLElement[] = [];
+    if (park.state)
+      actions.push(
+        h(
+          "button",
+          {
+            type: "button",
+            class: "pill neutral",
+            data: { focusKey: "issue-reopen" },
+            onClick: () => void this.workAction(() => this.api.workState({ workItemId: park.workItemId }, "open")),
+          },
+          icon("reopen"),
+          "Reopen",
+        ),
+      );
+    else
+      actions.push(
+        h(
+          "button",
+          {
+            type: "button",
+            class: "link",
+            data: { focusKey: "issue-park" },
+            onClick: () =>
+              workStateDialog(this.api, { workItemId: park.workItemId }, "parked", p.issue?.key ?? p.name, () =>
+                this.nav.refresh(),
+              ),
+          },
+          "Park…",
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "link",
+            data: { focusKey: "issue-stop" },
+            onClick: () =>
+              workStateDialog(this.api, { workItemId: park.workItemId }, "stopped", p.issue?.key ?? p.name, () =>
+                this.nav.refresh(),
+              ),
+          },
+          "Stop…",
+        ),
+      );
+    return h(
+      "div",
+      { class: "p-work" },
+      state
+        ? h(
+            "p",
+            { class: `w-flag w-flag-${park.state}`, data: { workState: park.state ?? "" } },
+            icon(park.state === "stopped" ? "stop" : "park"),
+            h("b", {}, state.head),
+            state.reason ? h("span", { class: "w-reason" }, ` — ${state.reason}`) : null,
+          )
+        : null,
+      h("div", { class: "w-actions" }, ...actions),
+    );
+  }
+
+  /** An action on the project: a refusal shows in the page's error line, success refetches. */
+  private async workAction(run: () => Promise<unknown>): Promise<void> {
+    this.showError = null;
+    try {
+      await run();
+      this.nav.refresh();
+    } catch (err) {
+      this.showError = workErrorMessage(err);
+      this.draw();
+    }
+  }
+
+  /**
+   * Status (#721 §4): each status page's excerpt as text (the document page's plain text: nothing in it is markup),
+   * then its writer, version, age and Open. Nothing is shown when the project has none.
+   */
+  private statusSection(status: StatusView[], now: number): HTMLElement | null {
+    if (status.length === 0) return null;
+    return h(
+      "section",
+      { class: "p-status", aria: { labelledby: "p-status-h" } },
+      h("h2", { attrs: { id: "p-status-h" } }, "Status"),
+      ...status.map((s) =>
+        h(
+          "article",
+          { class: "status-doc", data: { documentId: s.documentId } },
+          h("h3", {}, h("a", { attrs: { href: s.pagePath } }, s.title)),
+          h("p", { class: "status-excerpt" }, `${markdownToPlainText(s.excerpt)}${s.truncated ? "…" : ""}`),
+          h(
+            "p",
+            { class: "status-meta muted" },
+            `${s.by} · v${s.version} · updated ${relativeTime(s.updatedAt, now)} · `,
+            h("a", { class: "status-open", attrs: { href: s.pagePath } }, "Open"),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /** Pinned: the loop's and people's pins in pin order, each with Unpin. Nothing is shown without pins. */
+  private pinnedSection(p: ProjectDetailView): HTMLElement | null {
+    if (p.pinned.length === 0 || !p.park) return null;
+    const workItemId = p.park.workItemId;
+    return h(
+      "section",
+      { class: "p-pinned", aria: { labelledby: "p-pinned-h" } },
+      h("h2", { attrs: { id: "p-pinned-h" } }, "Pinned"),
+      h(
+        "ul",
+        { class: "pins" },
+        ...p.pinned.map((x: PinnedView) =>
+          h(
+            "li",
+            { class: "pin-row", data: { documentId: x.documentId } },
+            icon("pin"),
+            h("a", { attrs: { href: x.pagePath } }, x.title),
+            h("span", { class: "w-doc-state" }, docBadgeText({ state: x.state, label: x.label, statusPage: false })),
+            h("span", { class: "muted" }, `pinned by ${x.pinnedBy}`),
+            x.note ? h("span", { class: "pin-note" }, x.note) : null,
+            h(
+              "button",
+              {
+                type: "button",
+                class: "link",
+                data: { focusKey: `unpin:${x.documentId}` },
+                onClick: () => void this.workAction(() => this.api.pin(x.documentId, workItemId, false)),
+              },
+              "Unpin",
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   /** The block's status line, with Show on issue when a person turned it off and this viewer may turn it on. */

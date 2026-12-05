@@ -7,7 +7,13 @@ import {
   settleStatuses,
   startRefresh,
   keepFocus,
+  docBadgeText,
+  doneText,
+  reasonOk,
   renderRow,
+  rowClass,
+  waitingAgeText,
+  workStateText,
   safeHttpUrl,
   trackerLink,
   trackerName,
@@ -44,6 +50,18 @@ const row = (over: Partial<WorkRowView> = {}): WorkRowView => ({
   working: null,
   ask: null,
   askedAt: null,
+  spotChecks: [],
+  workState: null,
+  workStateReason: null,
+  parkedWith: null,
+  gate: false,
+  gateTier: null,
+  waitingDays: null,
+  waitingThresholdDays: null,
+  overdue: false,
+  inputChanged: false,
+  runFailed: null,
+  canResume: false,
   ...over,
 });
 
@@ -117,6 +135,12 @@ const docView = (id: string, over: Partial<DocView> = {}): DocView => ({
   state: "in_review",
   option: null,
   version: 3,
+  label: null,
+  superState: "waiting",
+  outcome: null,
+  statusPage: false,
+  waitingDays: null,
+  inputChanged: false,
   pagePath: `/d/${id}`,
   canApprove: false,
   canOpenReview: false,
@@ -417,5 +441,152 @@ describe("row status lines", () => {
     expect(st.setAt).toBeGreaterThanOrEqual(started);
     settleStatuses(m.ctx.status!, [row({ documents: [docView("a")] })], started);
     expect(m.ctx.status!.has("s1")).toBe(true);
+  });
+});
+
+describe("review states on a row", () => {
+  it("overdue_row_has_highlight_class", () => {
+    expect(rowClass(row({ overdue: true }))).toContain("overdue");
+    expect(rowClass(row({ overdue: false }))).toBe("w-row");
+    const { host } = mount(row({ overdue: true, waitingDays: 6, waitingThresholdDays: 5 }));
+    expect(host.querySelector("li.w-row")?.classList.contains("overdue")).toBe(true);
+    expect(host.querySelector(".w-age")?.textContent).toBe("Waiting · 6 days");
+    expect(host.querySelector(".w-age")?.classList.contains("overdue")).toBe(true);
+    // Under its threshold: the age is shown, the row is not highlighted.
+    const calm = mount(row({ waitingDays: 2, waitingThresholdDays: 5 }));
+    expect(calm.host.querySelector("li.w-row")?.classList.contains("overdue")).toBe(false);
+    expect(calm.host.querySelector(".w-age")?.classList.contains("overdue")).toBe(false);
+  });
+
+  it("words the waiting age and the progress", () => {
+    expect(waitingAgeText(null)).toBeNull();
+    expect(waitingAgeText(0)).toBe("Waiting · today");
+    expect(waitingAgeText(1)).toBe("Waiting · 1 day");
+    expect(waitingAgeText(3)).toBe("Waiting · 3 days");
+    // The strip's count is Closed documents, said as done, never as approved.
+    expect(doneText({ progress: { approved: 2, total: 3 } })).toBe("done 2 of 3");
+    expect(doneText({ progress: { approved: 0, total: 0 } })).toBeNull();
+    expect(
+      texts(mount(row({ state: { ...row().state, progress: { approved: 1, total: 2 } } })).host, ".w-meta")[0],
+    ).toContain("done 1 of 2");
+  });
+
+  it("badges a document with core's wording and its label, and a status page as Status", () => {
+    const d = (over: object) => docBadgeText({ state: "draft", label: null, statusPage: false, ...over });
+    expect(d({})).toBe("Working");
+    expect(d({ state: "finished", label: "QA: Fail" })).toBe("Closed · Finished — QA: Fail");
+    expect(d({ state: "in_review" })).toBe("Waiting");
+    expect(d({ state: "replaced" })).toBe("Closed · Replaced");
+    expect(d({ statusPage: true, state: "draft" })).toBe("Status");
+    const { host } = mount(row({ documents: [docView("a", { statusPage: true, state: "draft" })] }));
+    expect(host.querySelector(".w-doc-state")?.textContent).toBe("Status");
+  });
+
+  it("shows Parked with the issue's key and reason when the issue parked the set", () => {
+    expect(
+      workStateText({
+        workState: "parked",
+        workStateReason: null,
+        parkedWith: { workItemId: "w1", provider: "jira", key: "PROJ-9", reason: "Waiting on legal" },
+      }),
+    ).toEqual({ head: "Parked with PROJ-9", reason: "Waiting on legal" });
+    expect(workStateText({ workState: "stopped", workStateReason: "Wrong brief", parkedWith: null })).toEqual({
+      head: "Stopped",
+      reason: "Wrong brief",
+    });
+    expect(workStateText({ workState: null, workStateReason: null, parkedWith: null })).toBeNull();
+    const { host } = mount(
+      row({
+        workState: "parked",
+        parkedWith: { workItemId: "w1", provider: "jira", key: "PROJ-9", reason: "Waiting on legal" },
+      }),
+    );
+    expect(host.querySelector(".w-flag-parked")?.textContent).toBe("Parked with PROJ-9 — Waiting on legal");
+  });
+
+  it("sets reasons, labels and titles as text, never as markup", () => {
+    const evil = '<img src=x onerror="window.pwned=1">';
+    const { host } = mount(
+      row({
+        workState: "stopped",
+        workStateReason: evil,
+        documents: [docView("a", { label: evil, title: evil, state: "finished" })],
+      }),
+    );
+    expect(host.querySelector("img")).toBeNull();
+    expect(host.querySelector(".w-reason")?.textContent).toBe(` — ${evil}`);
+    expect(host.querySelector(".w-doc-state")?.textContent).toBe(`Closed · Finished — ${evil}`);
+  });
+
+  it("checks a reason: required, 500 characters at most", () => {
+    expect(reasonOk("")).toBe(false);
+    expect(reasonOk("   ")).toBe(false);
+    expect(reasonOk("x".repeat(500))).toBe(true);
+    expect(reasonOk("x".repeat(501))).toBe(false);
+  });
+
+  it("offers Park and Stop on active sets, and only Reopen on a parked one", () => {
+    const active = mount(row());
+    expect(texts(active.host, ".w-actions button")).toEqual(expect.arrayContaining(["Park…", "Stop…"]));
+    const parked = mount(row({ workState: "parked", workStateReason: "Later" }));
+    const labels = texts(parked.host, ".w-actions button");
+    expect(labels).toContain("Reopen");
+    expect(labels).not.toContain("Park…");
+  });
+
+  it("resume_stage_button: Resume stage only when the row says so, then refreshes; a coding agent's refusal is plain", async () => {
+    const failed = { runId: "r1", agentId: "a1", status: "failed" };
+    expect(mount(row({ runFailed: failed })).host.querySelector('[data-focus-key="row:s1:resume"]')).toBeNull();
+    const resume = vi.fn().mockResolvedValue({ runId: "r2" });
+    const m = mount(row({ runFailed: failed, canResume: true }), {}, { resume });
+    expect(m.host.querySelector(".w-flag-failed")?.textContent).toContain("Run failed");
+    m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:resume"]')!.click();
+    await flush();
+    expect(resume).toHaveBeenCalledWith("s1");
+    expect(m.refresh).toHaveBeenCalled();
+    const refused = vi.fn().mockRejectedValue(new ApiError("resume_coding_unsupported", 409));
+    const m2 = mount(row({ runFailed: failed, canResume: true }), {}, { resume: refused });
+    m2.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:resume"]')!.click();
+    await flush();
+    await flush();
+    expect(m2.host.querySelector(".w-error")?.textContent).toMatch(/coding run can't be resumed/);
+  });
+
+  it("Input changed shows with a Clear that posts the document's clear", async () => {
+    const clearInputChange = vi.fn().mockResolvedValue({});
+    const m = mount(
+      row({ inputChanged: true, documents: [docView("a", { inputChanged: true })] }),
+      {},
+      { clearInputChange },
+    );
+    expect(m.host.querySelector(".w-marks")?.textContent).toContain("Input changed");
+    m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:clear-a"]')!.click();
+    await flush();
+    expect(clearInputChange).toHaveBeenCalledWith("a");
+  });
+
+  it("spot check: Agree marks it OK, Reopen reopens the document", async () => {
+    const spotCheckOk = vi.fn().mockResolvedValue({ ok: true });
+    const reopen = vi.fn().mockResolvedValue({});
+    const r = row({
+      ask: "spot_check",
+      spotChecks: [{ id: "sc1", documentId: "a" }],
+      documents: [docView("a", { state: "approved" })],
+    });
+    const m = mount(r, {}, { spotCheckOk, reopen });
+    expect(m.host.querySelector(".w-spot")?.textContent).toContain("Spot check");
+    m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:spot-ok-sc1"]')!.click();
+    await flush();
+    expect(spotCheckOk).toHaveBeenCalledWith("sc1");
+    const m2 = mount(r, {}, { spotCheckOk, reopen });
+    m2.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:spot-reopen-sc1"]')!.click();
+    await flush();
+    expect(reopen).toHaveBeenCalledWith("a");
+  });
+
+  it("shows a gate's lock and tier", () => {
+    expect(mount(row({ gate: true, gateTier: 2 })).host.querySelector(".w-gate")?.textContent).toBe("Gate · tier 2");
+    expect(mount(row({ gate: true })).host.querySelector(".w-gate")?.textContent).toBe("Gate");
+    expect(mount(row()).host.querySelector(".w-gate")).toBeNull();
   });
 });

@@ -32,12 +32,24 @@ const list = (title: string, waiting: number): WorkListView => ({
       working: null,
       ask: null,
       askedAt: null,
+      spotChecks: [],
+      workState: null,
+      workStateReason: null,
+      parkedWith: null,
+      gate: false,
+      gateTier: null,
+      waitingDays: null,
+      waitingThresholdDays: null,
+      overdue: false,
+      inputChanged: false,
+      runFailed: null,
+      canResume: false,
     },
   ],
   quiet: [],
   next: null,
   counts: { waiting, active: 1, projects: null, approved: 0 },
-  filters: { agents: [], repositories: [] },
+  filters: { agents: [], repositories: [], labels: [] },
 });
 
 /** A list() whose answers the test releases one by one, in any order. */
@@ -196,7 +208,7 @@ describe("the search box", () => {
     const go = vi.fn();
     const index = new WorkIndex(api, { go, refresh: () => undefined, now: () => Date.now() });
     document.body.append(index.el);
-    await index.show("active", { q: "wire", agent: "a1", repo: "" });
+    await index.show("active", { q: "wire", agent: "a1", repo: "", label: "" });
     const input = index.el.querySelector<HTMLInputElement>('input[type="search"]')!;
     expect(input.value).toBe("wire");
     input.value = "wires";

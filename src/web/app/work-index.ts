@@ -62,8 +62,9 @@ const EMPTY: Record<Tab, string> = {
 };
 
 const monthOf = (iso: string) => new Date(iso).toLocaleString("en", { month: "long", year: "numeric" });
-const sameQuery = (a: WorkQuery, b: WorkQuery) => a.q === b.q && a.agent === b.agent && a.repo === b.repo;
-const narrowed = (q: WorkQuery) => !!(q.q || q.agent || q.repo);
+const sameQuery = (a: WorkQuery, b: WorkQuery) =>
+  a.q === b.q && a.agent === b.agent && a.repo === b.repo && a.label === b.label;
+const narrowed = (q: WorkQuery) => !!(q.q || q.agent || q.repo || q.label);
 
 type MoreKind = "approved" | "projects" | "done";
 
@@ -109,7 +110,7 @@ export class WorkIndex {
   private tab: Tab = "active";
   private query: WorkQuery = NO_QUERY;
   private counts: WorkCounts | null = null;
-  private filters: WorkFilters = { agents: [], repositories: [] };
+  private filters: WorkFilters = { agents: [], repositories: [], labels: [] };
   private recent: RecentView[] = [];
   private list: WorkListView | null = null;
   private listTab: Tab | null = null;
@@ -132,6 +133,9 @@ export class WorkIndex {
   private readonly searchInput: HTMLInputElement;
   private readonly agentSelect: HTMLSelectElement;
   private readonly repoSelect: HTMLSelectElement;
+  private readonly labelSelect: HTMLSelectElement;
+  /** The label filter's field: shown only while some document carries a label (or one is chosen). */
+  private readonly labelField: HTMLElement;
   private readonly filterBar: HTMLElement;
   private readonly tablist: HTMLElement;
   private readonly tabButtons = new Map<Tab, { button: HTMLButtonElement; count: HTMLElement }>();
@@ -189,9 +193,12 @@ export class WorkIndex {
     const repo = select("Repository", "filter-repo", (v) =>
       this.nav.go(indexHref(this.tab, { ...this.query, repo: v })),
     );
+    const label = select("Label", "filter-label", (v) => this.nav.go(indexHref(this.tab, { ...this.query, label: v })));
     this.agentSelect = agent.el;
     this.repoSelect = repo.el;
-    this.filterBar = h("div", { class: "work-filters" }, agent.field, repo.field);
+    this.labelSelect = label.el;
+    this.labelField = label.field;
+    this.filterBar = h("div", { class: "work-filters" }, agent.field, repo.field, label.field);
 
     // One tablist, shown as two groups. The group wrappers are presentational (the tabs stay the tablist's own),
     // and the captions are hidden from assistive tech, which hears each one as its tabs' description instead.
@@ -635,6 +642,13 @@ export class WorkIndex {
       this.filters.repositories.map((r) => ({ value: r, label: r })),
       this.query.repo,
     );
+    this.labelField.hidden = this.filters.labels.length === 0 && !this.query.label;
+    fill(
+      this.labelSelect,
+      "All labels",
+      this.filters.labels.map((l) => ({ value: l, label: l })),
+      this.query.label,
+    );
   }
 
   private drawTabs(): void {
@@ -763,6 +777,7 @@ export class WorkIndex {
     if (this.query.agent)
       parts.push(`agent ${this.filters.agents.find((a) => a.id === this.query.agent)?.name ?? this.query.agent}`);
     if (this.query.repo) parts.push(`repository ${this.query.repo}`);
+    if (this.query.label) parts.push(`label ${this.query.label}`);
     return parts.join(" · ");
   }
 }

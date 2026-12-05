@@ -19,10 +19,21 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
   const run = randomUUID().slice(0, 8);
   const agents: string[] = [];
   const owners: string[] = [];
+  const resumed: string[] = [];
   const projectKey = `WB${run.toUpperCase().replace(/[^A-Z]/g, "X")}`;
 
   beforeAll(async () => {
-    server = await startTestWebServer({ assetsRoot: "dist/web-assets", work: true });
+    server = await startTestWebServer({
+      assetsRoot: "dist/web-assets",
+      work: true,
+      extra: {
+        // Resume stage is the core's own (resume-stage.database.test.ts); here the page's side is under test.
+        resumeStage: async (input) => {
+          resumed.push(input.setId);
+          return { runId: "run-resumed" };
+        },
+      },
+    });
     browser = await chromium.launch();
   }, 60_000);
   afterAll(async () => {
@@ -296,7 +307,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await grant(d, other.principalId, "comment");
     const p = await open(me.cookie, "/d/?tab=active");
     const row = p.locator(".w-row", { hasText: "Live stories" });
-    expect(await row.locator(".w-state").textContent()).toBe("Draft");
+    expect(await row.locator(".w-state").textContent()).toBe("Working");
     expect(await row.locator(".working").count()).toBe(0);
     await p.locator(".live-state.live").waitFor({ timeout: 10_000 });
 
@@ -305,7 +316,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       viewer: { kind: "principal", principalId: me.principalId },
       reviewers: [other.principalId],
     });
-    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("In review 0 of 1");
+    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("Waiting 0 of 1");
 
     await server.db.run.update({ where: { id: r.id }, data: { status: "running", startedAt: new Date() } });
     await expect
@@ -506,7 +517,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       reviewers: [other.principalId],
     });
     const row = p.locator(".w-row", { hasText: "Focus set" });
-    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("In review 0 of 1");
+    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("Waiting 0 of 1");
     expect(await focusKey(p)).toBe(`row:${s}:toggle`);
     expect(await row.locator(".w-toggle").getAttribute("aria-expanded")).toBe("true");
 
@@ -922,7 +933,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         targetDoc = d;
       }
     }
-    const context = await browser.newContext({ viewport: { width: 1000, height: 420 } });
+    const context = await browser.newContext({ viewport: { width: 1200, height: 420 } });
     await context.addCookies([me.cookie]);
     const p = await context.newPage();
     const key = `issue:jira:${projectKey}-91`;
@@ -1008,4 +1019,100 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await selectedTab(p)).toMatch(/^Active/);
     await context.close();
   }, 120_000);
+
+  it("park_issue_with_reason: Park… asks for a reason, parks the issue's sets, shows Parked with the reason, and Reopen undoes it", async () => {
+    const me = await person("Pia Parker");
+    const a = await agent(me.principalId);
+    const epic = await issue(95, "Parked project");
+    const s = await set(me.principalId, a.id, "Parked set");
+    await doc(me.principalId, "Parked doc", { agentId: a.id, setId: s });
+    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+    const p = await open(me.cookie, `/d/?issue=jira:${projectKey}-95`);
+    await p.getByRole("button", { name: "Park…" }).first().click();
+    const dialog = p.locator("dialog.work-dialog");
+    expect(await dialog.locator("h2").textContent()).toBe("Park the work");
+    // A reason is required: an empty one is explained, and the dialog stays open.
+    await dialog.getByRole("button", { name: "Park", exact: true }).click();
+    await expect.poll(() => dialog.locator(".dlg-error").textContent()).toBe("Say why: a reason is required.");
+    // The box takes at most 500 characters.
+    await dialog.locator("textarea").fill("x".repeat(520));
+    expect(await dialog.locator("textarea").inputValue()).toHaveLength(500);
+    await dialog.locator("textarea").fill("Waiting on <b>legal</b>");
+    await dialog.getByRole("button", { name: "Park", exact: true }).click();
+    await expect.poll(() => p.locator(".p-work .w-flag-parked").textContent()).toBe("Parked — Waiting on <b>legal</b>");
+    // The reason is text: no markup came of it.
+    expect(await p.locator(".p-work .w-reason b").count()).toBe(0);
+    const row = await server.db.documentSet.findUnique({ where: { id: s }, select: { workState: true } });
+    expect(row?.workState).toBe("parked");
+    // The set's row says it is parked with the issue, and gives the issue's reason.
+    await expect
+      .poll(() => p.locator(".w-row .w-flag-parked").textContent())
+      .toBe(`Parked with ${projectKey}-95 — Waiting on <b>legal</b>`);
+    await p.getByRole("button", { name: "Reopen" }).first().click();
+    await expect.poll(() => p.locator(".w-flag-parked").count()).toBe(0);
+    expect((await server.db.documentSet.findUnique({ where: { id: s }, select: { workState: true } }))?.workState).toBe(
+      null,
+    );
+    await p.context().close();
+  }, 90_000);
+
+  it("resume_stage_button: a failed stage shows Run failed with Resume stage, which asks the server and clears nothing by itself", async () => {
+    const me = await person("Rex Resumer");
+    const a = await agent(me.principalId);
+    const failed = await server.db.run.create({ data: { agentId: a.id, status: "failed", startedAt: new Date() } });
+    const s = await set(me.principalId, a.id, "Failed set");
+    await server.db.documentSet.update({ where: { id: s }, data: { createdByRunId: failed.id } });
+    await doc(me.principalId, "Failed doc", { agentId: a.id, setId: s });
+    const p = await open(me.cookie, "/d/?tab=active");
+    await expect
+      .poll(() => p.locator(".w-flag-failed").textContent())
+      .toContain("Run failed: the latest run for this set failed.");
+    await p.getByRole("button", { name: "Resume stage" }).click();
+    await expect.poll(() => resumed).toContain(s);
+    await p.context().close();
+  }, 90_000);
+
+  it("Status shows each status page's excerpt above Pinned, and Pin and Unpin work for a person with access", async () => {
+    const me = await person("Sia Status");
+    const a = await agent(me.principalId);
+    const epic = await issue(96, "Status project");
+    const s = await set(me.principalId, a.id, "Loop set");
+    const work = await doc(me.principalId, "Proposal", { agentId: a.id, setId: s });
+    const status = await doc(me.principalId, "Loop status", { agentId: a.id, setId: s });
+    await server.db.document.update({ where: { id: status }, data: { statusPage: true } });
+    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+    const p = await open(me.cookie, `/d/?issue=jira:${projectKey}-96`);
+    expect(await p.locator(".project-view h2").allTextContents()).toEqual(["Status", "Work"]);
+    expect(await p.locator(".status-doc h3").textContent()).toBe("Loop status");
+    expect(await p.locator(".status-excerpt").textContent()).toContain("Loop status");
+    expect(await p.locator(".status-meta").textContent()).toMatch(/^.+ · v1 · updated .+ · Open$/);
+    // The status page keeps its row in the set's accordion, badged Status.
+    await p.getByRole("button", { name: "Loop set" }).click();
+    await expect.poll(() => p.locator(".w-doc-state.status-page").textContent()).toBe("Status");
+    // Pin the proposal: Pinned appears between Status and Work; Unpin removes it.
+    await p.locator(`[data-focus-key="row:${s}:pin-${work}"]`).click();
+    await expect.poll(() => p.locator(".project-view h2").allTextContents()).toEqual(["Status", "Pinned", "Work"]);
+    expect(await p.locator(".pin-row").textContent()).toContain("Proposal");
+    await p.locator(`[data-focus-key="unpin:${work}"]`).click();
+    await expect.poll(() => p.locator(".project-view h2").allTextContents()).toEqual(["Status", "Work"]);
+    await p.context().close();
+  }, 90_000);
+
+  it("the Label filter narrows the rows to those with a document carrying that label, and lives in the address", async () => {
+    const me = await person("Lia Labeler");
+    const a = await agent(me.principalId);
+    const s1 = await set(me.principalId, a.id, "Labelled set");
+    const d1 = await doc(me.principalId, "Labelled doc", { agentId: a.id, setId: s1 });
+    await server.db.document.update({ where: { id: d1 }, data: { label: "Design draft" } });
+    const s2 = await set(me.principalId, a.id, "Plain set");
+    await doc(me.principalId, "Plain doc", { agentId: a.id, setId: s2 });
+    const p = await open(me.cookie, "/d/?tab=active");
+    expect((await rowTitles(p)).sort()).toEqual(["Labelled set", "Plain set"]);
+    await p.locator("#filter-label").selectOption("Design draft");
+    await expect.poll(() => rowTitles(p)).toEqual(["Labelled set"]);
+    expect(new URL(p.url()).searchParams.get("label")).toBe("Design draft");
+    await p.getByRole("button", { name: "Labelled set" }).click();
+    expect(await p.locator(".w-doc-state").textContent()).toBe("Working — Design draft");
+    await p.context().close();
+  }, 90_000);
 });

@@ -5,6 +5,7 @@
  *
  * The shapes mirror src/core/work (rows.ts, projects.ts, strip.ts, visits.ts) as JSON: dates are ISO strings.
  */
+import type { Outcome, SuperState } from "../../core/documents/review-state.js";
 import type { CoarseChild, DocState, SetState } from "../../core/work/state.js";
 import type { StageMark } from "../../core/work/strip.js";
 import { ApiError, errorMessage, type Viewer } from "./api.js";
@@ -48,6 +49,15 @@ export interface WorkRowView {
     state: DocState;
     option: string | null;
     version: number;
+    /** The loop label set on it (stored redacted): text. */
+    label: string | null;
+    superState: SuperState;
+    outcome: Outcome | null;
+    /** A status page: never counted, never waiting; badged "Status" in the project's Work list. */
+    statusPage: boolean;
+    /** Whole working days this Waiting document has waited; null otherwise. */
+    waitingDays: number | null;
+    inputChanged: boolean;
     pagePath: string;
     /** Approve v<version> here: the viewer is an asked reviewer who may give a verdict and has not approved it. */
     canApprove: boolean;
@@ -64,6 +74,22 @@ export interface WorkRowView {
   working: WorkingView | null;
   ask: "review" | "choose" | "spot_check" | null;
   askedAt: string | null;
+  /** The viewer's open spot checks on the row's documents. */
+  spotChecks: { id: string; documentId: string }[];
+  /** Parked or stopped by a person; the reason is their text (stored redacted). */
+  workState: "parked" | "stopped" | null;
+  workStateReason: string | null;
+  /** Parked through its issue: the issue and the issue's reason (the set stores none of its own). */
+  parkedWith: { workItemId: string; provider: string; key: string; reason: string | null } | null;
+  gate: boolean;
+  gateTier: number | null;
+  /** The oldest Waiting document's age in working days, the router's threshold and whether it is past it. */
+  waitingDays: number | null;
+  waitingThresholdDays: number | null;
+  overdue: boolean;
+  inputChanged: boolean;
+  runFailed: { runId: string; agentId: string; status: string } | null;
+  canResume: boolean;
 }
 
 export type WorkCounts = Record<Exclude<Tab, "projects">, number> & { projects: number | null };
@@ -80,13 +106,16 @@ export interface WorkListView {
 export interface WorkFilters {
   agents: { id: string; name: string }[];
   repositories: string[];
+  /** The loop labels set on any readable document. */
+  labels: string[];
 }
 
-/** The index's narrowing: search, agent (an id) and repository, as in the address. */
+/** The index's narrowing: search, agent (an id), repository and loop label, as in the address. */
 export interface WorkQuery {
   q: string;
   agent: string;
   repo: string;
+  label: string;
 }
 
 export interface StageView {
@@ -133,8 +162,35 @@ export interface BlockView {
   canShow: boolean;
 }
 
+/** A pinned document (core/work/pins.ts PinnedDoc): text as written. */
+export interface PinnedView {
+  documentId: string;
+  title: string;
+  state: DocState;
+  label: string | null;
+  pinnedBy: string;
+  note: string | null;
+  pagePath: string;
+}
+
+/** A status page with the excerpt of its current version (core/work/pins.ts StatusDoc): document text. */
+export interface StatusView {
+  documentId: string;
+  title: string;
+  excerpt: string;
+  truncated: boolean;
+  by: string;
+  version: number;
+  updatedAt: string;
+  pagePath: string;
+}
+
 export interface ProjectDetailView extends ProjectRowView {
   block: BlockView | null;
+  pinned: PinnedView[];
+  status: StatusView[];
+  /** The issue's own Parked or Stopped mark (null for a project with no issue). */
+  park: { workItemId: string; state: "parked" | "stopped" | null; reason: string | null } | null;
   sets: WorkRowView[];
   children: (ChildView & { strip: StageView[] })[];
 }
@@ -220,6 +276,7 @@ export class WorkApi {
     if (opts.q) p.set("q", opts.q);
     if (opts.agent) p.set("agent", opts.agent);
     if (opts.repo) p.set("repo", opts.repo);
+    if (opts.label) p.set("label", opts.label);
     if (opts.cursor) p.set("cursor", opts.cursor);
     return this.request("GET", `${API}?${p.toString()}`);
   }
@@ -281,6 +338,40 @@ export class WorkApi {
     });
   }
 
+  /** Park or Stop (with a reason) or Reopen ("open") a set, or an issue and the sets linked to it. */
+  workState(
+    target: { setId: string } | { workItemId: string },
+    state: "parked" | "stopped" | "open",
+    reason?: string,
+  ): Promise<{ ok: true }> {
+    return this.request("POST", `${API}/work-state`, { ...target, state, ...(reason !== undefined ? { reason } : {}) });
+  }
+
+  /** Resume stage: starts the set's failed stage again. */
+  resume(setId: string): Promise<{ runId: string }> {
+    return this.request("POST", `${API}/resume`, { setId });
+  }
+
+  /** Spot check: OK (the document stays closed). Reopen it from the document's own action instead. */
+  spotCheckOk(spotCheckId: string): Promise<{ ok: true }> {
+    return this.request("POST", `${API}/spot-check`, { spotCheckId, agreed: true });
+  }
+
+  /** Clears a document's Input changed flag (the document API's review action). */
+  clearInputChange(documentId: string): Promise<unknown> {
+    return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, { action: "clear_input" });
+  }
+
+  /** Reopens a closed document for review (the document API's review action): a spot check's "disagree". */
+  reopen(documentId: string): Promise<unknown> {
+    return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, { action: "reopen" });
+  }
+
+  /** Pins or unpins a document on an issue. */
+  pin(documentId: string, workItemId: string, pinned: boolean): Promise<unknown> {
+    return this.request("POST", `${API}/pin`, { documentId, workItemId, pinned });
+  }
+
   logout(): Promise<unknown> {
     return this.request("POST", this.boot.logoutUrl, {});
   }
@@ -293,6 +384,19 @@ const WORK_MESSAGES: Record<string, string> = {
   document_access_denied: "You need edit access to this work's documents to change its issue.",
   work_not_found: "That work isn't there any more, or you can't see it.",
   not_found: "That work isn't there any more, or you can't see it.",
+  work_parked: "This work is parked or stopped. Reopen it first.",
+  work_reason_required: "Say why: a reason is required.",
+  work_reason_too_long: "That reason is too long (500 characters at most).",
+  resume_nothing_failed: "Nothing failed here any more.",
+  resume_in_progress: "This stage was already started again.",
+  resume_coding_unsupported:
+    "A coding run can't be resumed from here yet: its plan, repository and branch aren't carried over. Start it again from its own page.",
+  resume_not_available: "Resuming isn't available on this server.",
+  run_refused: "The run was refused (for example, the agent's budget is used up).",
+  spot_check_not_found: "That spot check is no longer there.",
+  pin_limit: "An issue can have at most 10 pinned documents.",
+  pin_not_linked: "That document isn't linked to this issue.",
+  document_review_forbidden: "Only a person with the right access can do that.",
 };
 
 export function workErrorMessage(err: unknown): string {

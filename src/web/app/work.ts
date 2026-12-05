@@ -38,7 +38,7 @@ function routeOf(loc: Location): Route {
   return {
     kind: "index",
     tab: q.get("tab"),
-    query: { q: param("q", 200), agent: param("agent", 64), repo: param("repo", 200) },
+    query: { q: param("q", 200), agent: param("agent", 64), repo: param("repo", 200), label: param("label", 60) },
   };
 }
 
