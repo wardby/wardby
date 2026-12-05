@@ -268,3 +268,22 @@ describe("CommentsUI with a surface", () => {
     await vi.waitFor(() => expect(document.querySelector(".cpop")?.textContent).toContain("#2 on"));
   });
 });
+
+describe("CommentsUI: one person's threads", () => {
+  it("showBy lists only the threads that person commented on, any state, until Show all", () => {
+    const by = (id: string, name: string, status = "open"): ThreadView => {
+      const t = thread(id, status);
+      return { ...t, comments: t.comments.map((c) => ({ ...c, author: { kind: "member" as const, name } })) };
+    };
+    const { ui } = setup([by("1", "Lee"), by("2", "Sam"), by("3", "Lee", "resolved")]);
+    ui.showBy("Lee");
+    const panelText = () => document.body.textContent ?? "";
+    expect(panelText()).toContain("Comments by Lee");
+    expect(panelText()).toContain("q1");
+    expect(panelText()).toContain("q3");
+    expect(panelText()).not.toContain("q2");
+    [...document.querySelectorAll("button")].find((b) => b.textContent === "Show all")!.click();
+    expect(panelText()).not.toContain("Comments by Lee");
+    expect(panelText()).toContain("q2");
+  });
+});

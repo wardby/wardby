@@ -32,6 +32,9 @@ const RANK: Record<string, number> = { none: 0, read: 1, comment: 2, write: 3, o
 export const atLeast = (access: string, need: string) => (RANK[access] ?? 0) >= RANK[need];
 
 /** "Mine": a thread I started (even if I deleted that comment since) or have a live comment on. */
+/** The Comments panel's heading while it shows one person's threads. */
+export const commentsByText = (name: string): string => `Comments by ${name}`;
+
 const isMine = (t: ThreadView) => t.startedByMe || liveComments(t).some((c) => c.mine);
 
 type Filter = "open" | "all" | "resolved" | "sent" | "mine";
@@ -104,6 +107,8 @@ export class CommentsUI {
   /** The document's linked agent, for the @agent entry (members only, from the page payload). */
   private agentName: string | null = null;
   private filter: Filter = "open";
+  /** Showing only the threads one person commented on (the Review tab's "Left N comments"): their name. */
+  private byAuthor: string | null = null;
   private selected: string | null = null;
   private checked = new Set<string>();
   private pop: Pop | null = null;
@@ -979,7 +984,16 @@ export class CommentsUI {
     return c;
   }
 
+  /** Shows only the threads with a comment by `name` (any state), until "Show all". */
+  showBy(name: string): void {
+    this.byAuthor = name;
+    this.renderPanel();
+  }
+
   private visible(): ThreadView[] {
+    const by = this.byAuthor;
+    if (by !== null)
+      return this.threads.filter((t) => liveComments(t).some((c) => c.author.kind !== "agent" && c.author.name === by));
     if (this.filter === "all") return [...this.threads];
     return this.threads.filter((t) =>
       this.filter === "open"
@@ -1046,6 +1060,7 @@ export class CommentsUI {
             aria: { selected: String(this.filter === k) },
             onClick: () => {
               this.filter = k;
+              this.byAuthor = null;
               this.renderPanel();
             },
           },
@@ -1054,6 +1069,27 @@ export class CommentsUI {
       );
     }
     panel.append(filters);
+    if (this.byAuthor !== null)
+      panel.append(
+        h(
+          "div",
+          { class: "tp-by", role: "status" },
+          commentsByText(this.byAuthor),
+          " ",
+          h(
+            "button",
+            {
+              type: "button",
+              class: "link",
+              onClick: () => {
+                this.byAuthor = null;
+                this.renderPanel();
+              },
+            },
+            "Show all",
+          ),
+        ),
+      );
 
     const list = this.visible();
     const sendable = (t: ThreadView) => this.canSend && t.status !== "resolved" && !this.working(t);

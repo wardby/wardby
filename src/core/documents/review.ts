@@ -85,6 +85,11 @@ export interface ReviewerView {
   /** The verdict counts now (it is on the current version). */
   current: boolean;
   me: boolean;
+  /**
+   * Comments this reviewer wrote (not deleted) since the current version was published: a count only, of comments
+   * the Comments panel already shows the same viewer.
+   */
+  commentCount: number;
 }
 
 export interface ReviewEventView {
@@ -1258,6 +1263,43 @@ export async function documentReviewState(
 }
 
 /** The routing block: the router that applies now (as the hook resolves it) and the newest jobs with their children. */
+/**
+ * Each reviewer's comments on this document since its current version was published (not deleted, not an agent's
+ * reply), keyed by principal id or `guest:<id>`.
+ */
+async function reviewerCommentCounts(
+  db: PrismaClient,
+  documentId: string,
+  currentVersion: number,
+  reviewers: readonly { principalId: string | null; guestId: string | null }[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const principals = reviewers.flatMap((r) => (r.principalId ? [r.principalId] : []));
+  const guests = reviewers.flatMap((r) => (r.guestId ? [r.guestId] : []));
+  if (principals.length + guests.length === 0) return out;
+  const version = await db.documentVersion.findFirst({
+    where: { documentId, number: currentVersion },
+    select: { createdAt: true },
+  });
+  if (!version) return out;
+  const rows = await db.comment.groupBy({
+    by: ["authorId", "guestId"],
+    where: {
+      thread: { documentId },
+      deletedAt: null,
+      runId: null,
+      createdAt: { gte: version.createdAt },
+      OR: [{ authorId: { in: principals } }, { guestId: { in: guests } }],
+    },
+    _count: { _all: true },
+  });
+  for (const row of rows) {
+    const key = row.authorId ?? (row.guestId ? `guest:${row.guestId}` : null);
+    if (key) out.set(key, (out.get(key) ?? 0) + row._count._all);
+  }
+  return out;
+}
+
 async function routingView(
   db: PrismaClient,
   documentId: string,
@@ -1592,6 +1634,7 @@ export async function getReviewView(
   const state = isReviewState(doc.reviewState) ? doc.reviewState : "draft";
   // Whether each reviewer's verdict counts now: the view and the force banner use the same answer.
   const counts = new Map(rule.reviewers.map((r) => [r.id, reviewerCounts(r, rule)]));
+  const commentsBy = await reviewerCommentCounts(db, documentId, rule.currentVersion, reviewers);
   const reviewerViews: ReviewerView[] = reviewers.map((r) => ({
     id: r.id,
     kind: r.principalId ? "member" : "guest",
@@ -1603,6 +1646,7 @@ export async function getReviewView(
     verdictAt: r.verdictAt,
     current: counts.get(r.id) ?? false,
     me: isMe(r.principalId, r.guestId),
+    commentCount: commentsBy.get(r.principalId ?? `guest:${r.guestId}`) ?? 0,
   }));
   // The force that decides the state now: the latest force event, while it counts on the current version.
   const forceEvent = events.find((e) => e.kind === "force_approved");

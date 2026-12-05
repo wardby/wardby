@@ -111,7 +111,7 @@ A locked document or design page shows a banner at the top saying why it can't b
 
 ## The page and the Viewer
 
-Every document and design page shows a banner with the state and the approval count (for example "Waiting · v4 · 1 of 3 reviewers approved"; in a set with a stage label, the count names the document by it: "0 of 3 reviewers approved this Critique") and a **Review** tab with the reviewers, their verdicts, the history, and the actions you may take: Start review, Edit reviewers, Approve, Request changes, Force approve, Reopen for review, Archive, Unarchive, Mark finished, Mark replaced by…. The Documents tab of the desktop Viewer lists each document's state as a chip.
+Every document and design page shows a banner with the state and the approval count (for example "Waiting · v4 · 1 of 3 reviewers approved"; in a set with a stage label, the count names the document by it: "0 of 3 reviewers approved this Critique") and a **Review** tab with the reviewers, their verdicts (with each reviewer's comments on the current version as a link, "Left 3 comments on this version", that opens the Comments panel showing only their threads; **Show all** goes back), the history, and the actions you may take: Start review, Edit reviewers, Approve, Request changes, Force approve, Reopen for review, Archive, Unarchive, Mark finished, Mark replaced by…. The Documents tab of the desktop Viewer lists each document's state as a chip.
 
 ### Choose the reviewers on the page
 

@@ -114,6 +114,8 @@ export interface ReviewerPayload {
   /** Whether the verdict counts (given since the last reopen). */
   current: boolean;
   me: boolean;
+  /** Comments this reviewer wrote since the current version was published. */
+  commentCount?: number;
 }
 
 export interface ReviewEventPayload {

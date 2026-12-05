@@ -813,6 +813,29 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     }
   });
 
+  it("each reviewer's entry counts their comments since the current version was published", async () => {
+    const id = await doc();
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    const v1 = await db.documentVersion.findFirstOrThrow({ where: { documentId: id, number: 1 } });
+    const thread = await db.commentThread.create({
+      data: { documentId: id, number: 1, versionId: v1.id, anchor: { quote: "hello" } },
+    });
+    const comment = (authorId: string, extra: { deletedAt?: Date; createdAt?: Date } = {}) =>
+      db.comment.create({ data: { threadId: thread.id, authorId, body: "x", ...extra } });
+    // On v1: counted while v1 is current.
+    await comment(ann.id);
+    await comment(ann.id, { deletedAt: new Date() });
+    const v = await getReviewView(db, id, as(owner));
+    expect(v.reviewers.find((r) => r.ref === ann.id)!.commentCount).toBe(1);
+    expect(v.reviewers.find((r) => r.ref === ben.id)!.commentCount).toBe(0);
+    // A new version: only comments made since it count.
+    await publishVersion(db, cipher, { documentId: id, markdown: "v2", via: "mcp" });
+    await comment(ben.id);
+    const after = await getReviewView(db, id, as(owner));
+    expect(after.reviewers.find((r) => r.ref === ann.id)!.commentCount).toBe(0);
+    expect(after.reviewers.find((r) => r.ref === ben.id)!.commentCount).toBe(1);
+  });
+
   it("a verdict's job names the reviewers who had not given theirs yet when it was made", async () => {
     const id = await doc();
     await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });

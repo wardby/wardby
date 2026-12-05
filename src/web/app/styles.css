@@ -2090,3 +2090,11 @@ button.ic-chip .icon {
 .rv-changes textarea {
   width: 100%;
 }
+.tp-by {
+  margin: 0.4rem 0;
+  font-size: 13px;
+}
+.rv-comments {
+  display: block;
+  font-size: 13px;
+}

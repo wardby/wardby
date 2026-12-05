@@ -1335,7 +1335,9 @@ router's `timezone`, then the writer's, then UTC) since it entered review.
 Open pages update live (the `review` event). The top bar shows the state and
 approval count beside the title (it opens the Review tab; in a set with a stage
 label it names the document by it: "0 of 3 reviewers approved this Critique"),
-and a **Review** tab with reviewers, verdicts, history
+and a **Review** tab with reviewers, verdicts (under each reviewer, "Left N
+comments on this version" opens the Comments panel showing only that person's
+threads; `get_document` gives each reviewer a `commentCount`), history
 and the actions you may take. The desktop Viewer's Documents tab shows the state
 as a chip. An agent session can wait for approval with `wait_for_review`: create
 the document, submit it, send reviewers a comment link if they have no account,

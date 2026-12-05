@@ -96,6 +96,8 @@ export const finishHandoffText = (router: string): string =>
 /** The verdict note box once the viewer's verdict on the current version is in: what it adds the note to. */
 export const addNoteLabel = (mine: "approved" | "changes_requested"): string =>
   mine === "approved" ? "Add a note to your approval" : "Add a note to your change request";
+/** Under a reviewer in the Reviewers list: their comments since the current version was published. */
+export const leftCommentsText = (n: number): string => `Left ${n} ${n === 1 ? "comment" : "comments"} on this version`;
 export const SAVE_NOTE = "Save note";
 export const NOTE_NOT_SAVED = "Not saved";
 export const NOTE_SAVED = "Note saved";
@@ -137,6 +139,8 @@ export interface ReviewHost {
   showReviewTab(): void;
   showChanges(from: number, to: number): void;
   loadLatest(): Promise<void>;
+  /** Opens the Comments panel showing only the threads `name` commented on. */
+  showCommentsBy?(name: string): void;
   /**
    * Locked (approved or archived) changed, or is first known (called once from the constructor), or
    * a locked state changed word (approved to archived and back).
@@ -388,6 +392,16 @@ export class ReviewPanel {
           h("span", { class: "rv-name" }, x.name),
           h("span", { class: `chip verdict-${x.verdict}${x.current ? "" : " older"}` }, reviewerChip(x)),
           x.note ? h("div", { class: "rv-note" }, x.note) : null,
+          // Their comments beside their verdict: a link to the Comments panel showing only their threads.
+          x.commentCount
+            ? this.host.showCommentsBy
+              ? h(
+                  "button",
+                  { type: "button", class: "link rv-comments", onClick: () => this.host.showCommentsBy?.(x.name) },
+                  leftCommentsText(x.commentCount),
+                )
+              : h("div", { class: "rv-comments muted" }, leftCommentsText(x.commentCount))
+            : null,
         ),
       );
     }

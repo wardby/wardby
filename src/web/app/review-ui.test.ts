@@ -1503,3 +1503,42 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
     expect(all).toContain("feature-router started nothing.");
   });
 });
+
+describe("ReviewPanel: a reviewer's comments beside their verdict", () => {
+  it("links 'Left N comments on this version' to the Comments panel showing only theirs", () => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    const showCommentsBy = vi.fn();
+    new ReviewPanel(
+      {
+        api: { review: vi.fn() } as unknown as Api,
+        banner,
+        panel,
+        showReviewTab: vi.fn(),
+        showChanges: vi.fn(),
+        loadLatest: vi.fn(() => Promise.resolve()),
+        onLock: vi.fn(),
+        onState: vi.fn(),
+        showCommentsBy,
+      },
+      {
+        ...payload(2),
+        reviewers: [
+          { ...payload(2).reviewers[0], name: "Lee", me: false, commentCount: 3 },
+          { ...payload(2).reviewers[0], id: "r2", name: "Sam", me: false, commentCount: 1 },
+          { ...payload(2).reviewers[0], id: "r3", name: "Ada", me: false, commentCount: 0 },
+        ],
+      },
+      2,
+    );
+    const links = [...panel.querySelectorAll<HTMLButtonElement>(".rv-reviewers .rv-comments")];
+    expect(links.map((l) => l.textContent)).toEqual([
+      "Left 3 comments on this version",
+      "Left 1 comment on this version",
+    ]);
+    links[0].click();
+    expect(showCommentsBy).toHaveBeenCalledWith("Lee");
+  });
+});
