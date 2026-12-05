@@ -273,6 +273,7 @@ a.w-issue:hover {
 }
 .w-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
 }
@@ -787,7 +788,8 @@ a.c-link:hover .c-title {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-/* Small icon buttons (Pin, Park…, Stop…). Pin is a toggle: outline when not pinned, filled (pressed) when pinned. */
+/* Small icon buttons (Pin, and Park… / Stop… with their label). Pin is a toggle: outline when not pinned, filled
+   (pressed) when pinned. */
 button.w-icon-btn {
   min-width: 26px;
   height: 26px;
@@ -808,4 +810,17 @@ button.w-pin[aria-pressed="true"] {
 button.w-icon-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+/* Park… and Stop…: the icon then its label, compact and quiet beside Detach; the label never splits mid-word. */
+button.w-labeled-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+button.w-labeled-btn .icon {
+  flex: none;
 }

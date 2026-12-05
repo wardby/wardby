@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { WORK_STATE_CONTROL_HELP, WORK_STATE_CONTROL_LABELS, workStateControlText } from "./work-state-wording.js";
+
+describe("Park… and Stop… wording", () => {
+  it("labels each control with its action, for a set and an issue alike", () => {
+    expect(WORK_STATE_CONTROL_LABELS).toEqual({ parked: "Park…", stopped: "Stop…" });
+    expect(workStateControlText("set", "parked").label).toBe("Park…");
+    expect(workStateControlText("issue", "stopped").label).toBe("Stop…");
+  });
+
+  it("explains each control, the issue's naming every set linked to it", () => {
+    expect(workStateControlText("set", "parked").help).toBe(
+      "Pause this work for now. Agents can't write to it or start runs until someone reopens it. You'll be asked why.",
+    );
+    expect(workStateControlText("set", "stopped").help).toBe(
+      "End this work before it finished. Agents can't write to it or start runs. It can be reopened later. You'll be asked why.",
+    );
+    expect(workStateControlText("issue", "parked").help).toBe(
+      "Pause this issue and every set linked to it. Agents can't write or start runs for it until someone reopens it. You'll be asked why.",
+    );
+    expect(workStateControlText("issue", "stopped").help).toBe(
+      "End work on this issue and every set linked to it. Agents can't write or start runs for it. It can be reopened later. You'll be asked why.",
+    );
+    for (const scope of ["set", "issue"] as const)
+      for (const help of Object.values(WORK_STATE_CONTROL_HELP[scope])) expect(help).toMatch(/You'll be asked why\.$/);
+  });
+});

@@ -1,0 +1,35 @@
+/**
+ * What the Park… and Stop… controls say (#721): their visible label and the tooltip that explains them, for a set row
+ * and for an issue on its project page. One source, so the rows and the issue header never disagree. The browser
+ * bundle imports this file, so it must import nothing.
+ */
+
+export type WorkStateControl = "parked" | "stopped";
+export type WorkStateScope = "set" | "issue";
+
+/** The visible label, which is also the control's accessible name. */
+export const WORK_STATE_CONTROL_LABELS: Record<WorkStateControl, string> = {
+  parked: "Park…",
+  stopped: "Stop…",
+};
+
+/** What each control does, shown as its tooltip and given as its accessible description. */
+export const WORK_STATE_CONTROL_HELP: Record<WorkStateScope, Record<WorkStateControl, string>> = {
+  set: {
+    parked:
+      "Pause this work for now. Agents can't write to it or start runs until someone reopens it. You'll be asked why.",
+    stopped:
+      "End this work before it finished. Agents can't write to it or start runs. It can be reopened later. You'll be asked why.",
+  },
+  issue: {
+    parked:
+      "Pause this issue and every set linked to it. Agents can't write or start runs for it until someone reopens it. You'll be asked why.",
+    stopped:
+      "End work on this issue and every set linked to it. Agents can't write or start runs for it. It can be reopened later. You'll be asked why.",
+  },
+};
+
+/** The label and the explanation of one control. */
+export function workStateControlText(scope: WorkStateScope, state: WorkStateControl): { label: string; help: string } {
+  return { label: WORK_STATE_CONTROL_LABELS[state], help: WORK_STATE_CONTROL_HELP[scope][state] };
+}

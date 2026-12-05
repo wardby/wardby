@@ -353,7 +353,8 @@ its issue). The project page opens with **Status** (each readable status page's
 excerpt as text, its writer, version, age and Open), then **Pinned** with
 **Unpin**, then the strip and the Work list, where a status page is badged
 **Status** and every document has a pin toggle button (**Pin**, or a filled
-**Unpin** when pinned); Park… and Stop… are icon buttons. All of these call the
+**Unpin** when pinned); Park… and Stop… show their icon and label, with a
+tooltip that says what each does. All of these call the
 same core functions as the MCP tools, through `/web/api/work/work-state`,
 `/resume`, `/spot-check` and `/pin` (same-origin, CSRF-checked, members only)
 and the document API's review actions `finish`, `replace`, `clear_input`,

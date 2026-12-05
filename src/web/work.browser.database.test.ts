@@ -4,6 +4,7 @@
  * updates and the working marker, Recently opened, and phone width. Skipped without DATABASE_URL or a Playwright
  * Chromium.
  */
+import { WORK_STATE_CONTROL_HELP } from "../core/work/work-state-wording.js";
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { chromium, type Browser, type Page } from "playwright";
@@ -1036,11 +1037,20 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await doc(me.principalId, "Parked doc", { agentId: a.id, setId: s });
     await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
     const p = await open(me.cookie, `/d/?issue=jira:${projectKey}-95`);
-    // Park… and Stop… are icon buttons, named and titled for their action.
+    // Park… and Stop… show their icon and label, named for their action, with a tooltip that explains it: the
+    // issue's own wording on the issue header.
     const parkButton = p.getByRole("button", { name: "Park…" }).first();
-    expect(await parkButton.getAttribute("title")).toBe("Park…");
-    expect((await parkButton.textContent())?.trim()).toBe("");
-    expect(await p.getByRole("button", { name: "Stop…" }).first().getAttribute("title")).toBe("Stop…");
+    expect((await parkButton.textContent())?.trim()).toBe("Park…");
+    const issueControls = p.locator(".p-work");
+    expect(await issueControls.getByRole("button", { name: "Park…" }).getAttribute("title")).toBe(
+      WORK_STATE_CONTROL_HELP.issue.parked,
+    );
+    expect(await issueControls.getByRole("button", { name: "Stop…" }).getAttribute("title")).toBe(
+      WORK_STATE_CONTROL_HELP.issue.stopped,
+    );
+    expect(await p.locator(".w-row").getByRole("button", { name: "Stop…" }).first().getAttribute("title")).toBe(
+      WORK_STATE_CONTROL_HELP.set.stopped,
+    );
     // Keyboard focus shows a visible outline (reached by the keyboard, so :focus-visible applies).
     await parkButton.focus();
     await p.keyboard.press("Tab");

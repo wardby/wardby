@@ -9,6 +9,7 @@ import { relativeTime } from "./comments.js";
 import { timeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
 import { icon } from "./icons.js";
+import { workStateControlText, type WorkStateScope } from "../../core/work/work-state-wording.js";
 import { stateBadge, SUPER_STATE_LABELS, WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import { raceNote, runFailedText, verdictLabels } from "./review-model.js";
 import {
@@ -333,7 +334,7 @@ export function workStateText(
 }
 
 /**
- * A small icon button (Pin, Park…, Stop…): the icon alone, the action as its accessible name and its tooltip.
+ * A small icon button (Pin): the icon alone, the action as its accessible name and its tooltip.
  * `pressed` makes it a toggle (aria-pressed).
  */
 export function iconButton(opts: {
@@ -358,15 +359,33 @@ export function iconButton(opts: {
   );
 }
 
-/** Park… and Stop… as icon buttons, each opening its reason dialog (the set row's, and the issue's on its page). */
+/**
+ * Park… and Stop… (the set row's, and the issue's on its page): the icon followed by its label, each opening its
+ * reason dialog. The label is the accessible name; what the control does (core work-state-wording.ts, one source for
+ * rows and the issue) is its tooltip and its accessible description.
+ */
 export function parkStopButtons(
   focusKey: (control: "park" | "stop") => string,
   open: (state: "parked" | "stopped") => void,
+  scope: WorkStateScope = "set",
 ): HTMLButtonElement[] {
-  return [
-    iconButton({ icon: icon("park"), label: "Park…", focusKey: focusKey("park"), onClick: () => open("parked") }),
-    iconButton({ icon: icon("stop"), label: "Stop…", focusKey: focusKey("stop"), onClick: () => open("stopped") }),
-  ];
+  const button = (state: "parked" | "stopped", control: "park" | "stop") => {
+    const { label, help } = workStateControlText(scope, state);
+    return h(
+      "button",
+      {
+        type: "button",
+        class: `w-icon-btn w-labeled-btn w-${control}`,
+        title: help,
+        aria: { label, description: help },
+        data: { focusKey: focusKey(control) },
+        onClick: () => open(state),
+      },
+      icon(control),
+      h("span", { class: "w-btn-label" }, label),
+    );
+  };
+  return [button("parked", "park"), button("stopped", "stop")];
 }
 
 /** A meta line: its texts, then the last change as a `<time>` (relativeTime, the exact time on hover), " · " between. */

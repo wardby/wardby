@@ -269,6 +269,7 @@ export class WorkProject {
             workStateDialog(this.api, { workItemId: park.workItemId }, state, p.issue?.key ?? p.name, () =>
               this.nav.refresh(),
             ),
+          "issue",
         ),
       );
     return h(

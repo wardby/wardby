@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { workStateControlText } from "../../core/work/work-state-wording.js";
 import { describe, expect, it, vi } from "vitest";
 import { agentAcceptedText, CHANGES_REQUESTED_TEXT } from "../../core/documents/review-state.js";
 import { ApiError, workErrorMessage, type WorkApi, type WorkRowView } from "./work-api.js";
@@ -602,17 +603,23 @@ describe("review states on a row", () => {
     expect(reasonOk("x".repeat(501))).toBe(false);
   });
 
-  it("offers Park and Stop on active sets as icon buttons, and only Reopen on a parked one", () => {
+  it("offers Park and Stop on active sets as an icon with its label and a tooltip, and only Reopen on a parked one", () => {
     const active = mount(row());
     const names = (el: ParentNode) =>
       [...el.querySelectorAll(".w-actions button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
     expect(names(active.host)).toEqual(expect.arrayContaining(["Park…", "Stop…"]));
-    for (const control of ["park", "stop"]) {
+    for (const [control, state] of [
+      ["park", "parked"],
+      ["stop", "stopped"],
+    ] as const) {
       const b = active.host.querySelector<HTMLButtonElement>(`[data-focus-key="row:s1:${control}"]`)!;
+      const { label, help } = workStateControlText("set", state);
       expect(b.type).toBe("button");
       expect(b.classList.contains("w-icon-btn")).toBe(true);
-      expect(b.title).toBe(b.getAttribute("aria-label"));
-      expect(b.textContent).toBe("");
+      expect(b.getAttribute("aria-label")).toBe(label);
+      expect(b.textContent).toBe(label);
+      expect(b.title).toBe(help);
+      expect(b.getAttribute("aria-description")).toBe(help);
       expect(b.querySelector("svg.icon")).not.toBeNull();
     }
     // Detach stays text.
