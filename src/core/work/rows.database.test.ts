@@ -184,6 +184,84 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(all.rows.find((r) => r.id === setId)?.ask ?? null).toBeNull();
   });
 
+  it("row_overdue_past_router_threshold", async () => {
+    const router = `wr-router-${s}`;
+    await db.agent.create({
+      data: {
+        id: router,
+        name: router,
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId,
+        router: true,
+        waitingThresholdDays: 2,
+        timezone: "UTC",
+      },
+    });
+    try {
+      const setId = (
+        await db.documentSet.create({
+          data: { agentId: writer, ownerId, name: "Overdue set", routerAgentId: router },
+          select: { id: true },
+        })
+      ).id;
+      const old = await doc("Waited a week", { setId });
+      await setReview(old, "in_review");
+      const sent = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
+      const submitted = (at: Date, kind = "submitted") =>
+        db.documentReviewEvent.create({
+          data: {
+            documentId: old,
+            kind,
+            fromState: "draft",
+            toState: "in_review",
+            versionNumber: 1,
+            actorPrincipalId: ownerId,
+            createdAt: at,
+          },
+        });
+      await submitted(sent);
+      // A status page waiting longer never counts toward the age.
+      const page = await doc("Status", { setId });
+      await db.document.update({ where: { id: page }, data: { reviewState: "in_review", statusPage: true } });
+      await db.documentReviewEvent.create({
+        data: {
+          documentId: page,
+          kind: "submitted",
+          fromState: "draft",
+          toState: "in_review",
+          versionNumber: 1,
+          actorPrincipalId: ownerId,
+          createdAt: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000),
+        },
+      });
+
+      const row = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId);
+      expect(row?.waitingThresholdDays).toBe(2);
+      expect(row?.waitingDays).toBeGreaterThanOrEqual(9);
+      expect(row?.overdue).toBe(true);
+
+      // A resubmission restarts the age: a fresh one is no longer overdue.
+      await submitted(new Date());
+      const fresh = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId);
+      expect(fresh?.waitingDays).toBe(0);
+      expect(fresh?.overdue).toBe(false);
+
+      // No threshold set: an age, never overdue.
+      await db.agent.update({ where: { id: router }, data: { waitingThresholdDays: null } });
+      await db.documentReviewEvent.deleteMany({ where: { documentId: old } });
+      await submitted(sent);
+      const open = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId);
+      expect(open?.waitingThresholdDays).toBeNull();
+      expect(open?.overdue).toBe(false);
+      expect(open?.waitingDays).toBeGreaterThanOrEqual(9);
+    } finally {
+      await db.documentSet.deleteMany({ where: { routerAgentId: router } });
+      await db.agent.deleteMany({ where: { id: router } });
+    }
+  });
+
   it("a Working set reads working, a status page is not counted, and a finished set is done", async () => {
     const setId = await newSet("Working set");
     const changes = await doc("Needs changes", { setId });

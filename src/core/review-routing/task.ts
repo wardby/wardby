@@ -11,7 +11,16 @@ export interface RouterTaskInput {
    * The documents the router run may read (its grants), by id for doc_get: a set member's (redacted) option
    * label, null outside a set. doc_list does not list them.
    */
-  documents: { id: string; label: string | null; title?: string; state?: string }[];
+  documents: {
+    id: string;
+    label: string | null;
+    title?: string;
+    state?: string;
+    /** Whole working days a Waiting document has waited (waiting-age.ts); absent when it is not Waiting. */
+    waitingDays?: number;
+    /** Past the router's waitingThresholdDays. */
+    overdue?: boolean;
+  }[];
   /**
    * What the work was based on (set-inputs.ts): documents outside it that its documents link to, which the router
    * may also read. Absent when there are none.
@@ -55,7 +64,11 @@ export function routerTask(input: RouterTaskInput): string {
   const lines = [`Review action: ${label} on ${oneLine(input.subject.title)} (${versions}).`];
   if (input.setName) lines.push(`In the set: ${oneLine(input.setName)}.`);
   const named = input.documents.map((d) => {
-    const about = [d.label, d.title, d.state?.replace(/_/g, " ")].filter((x): x is string => !!x).map(oneLine);
+    const waiting =
+      d.waitingDays === undefined ? undefined : `waiting ${d.waitingDays} working day${d.waitingDays === 1 ? "" : "s"}`;
+    const about = [d.label, d.title, d.state?.replace(/_/g, " "), waiting, d.overdue ? "overdue" : undefined]
+      .filter((x): x is string => !!x)
+      .map(oneLine);
     return about.length ? `${d.id} (${about.join(", ")})` : d.id;
   });
   lines.push(`Documents: ${named.join(", ")}.`);

@@ -369,12 +369,38 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
     expect((await db.agent.findUnique({ where: { id: writer.id } }))?.reviewRouterId).toBeNull();
   });
 
+  it("waitingThresholdDays is set from 1 to 60, shown, and cleared with null", async () => {
+    const router = await agent(owner.id, { description: "routes" });
+    const mcp = await connect(owner);
+    const set = await mcp.call("update_agent", {
+      id: router.id,
+      router: true,
+      documentTools: { access: "read" },
+      waitingThresholdDays: 3,
+    });
+    expect(set.isError).toBeFalsy();
+    expect(JSON.parse((await mcp.call("get_agent", { id: router.id })).content[0].text).waitingThresholdDays).toBe(3);
+    for (const bad of [0, 61, 1.5]) {
+      const refused = await mcp.call("update_agent", { id: router.id, waitingThresholdDays: bad });
+      expect(refused.isError).toBe(true);
+    }
+    const cleared = await mcp.call("update_agent", { id: router.id, waitingThresholdDays: null });
+    await mcp.close();
+    expect(cleared.isError).toBeFalsy();
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.waitingThresholdDays).toBeNull();
+  });
+
   it("router settings are owner-only: a write grantee gets 403 for each, the owner succeeds", async () => {
     const target = await agent(owner.id, { description: "d" });
     const router = await agent(owner.id, { router: true, description: "routes" });
     await grant(target.id, stranger.id, "write");
     const guest = await connect(stranger);
-    for (const change of [{ router: false }, { reviewRouter: router.id }, { maxStartsPerDecision: 5 }]) {
+    for (const change of [
+      { router: false },
+      { reviewRouter: router.id },
+      { maxStartsPerDecision: 5 },
+      { waitingThresholdDays: 3 },
+    ]) {
       const result = await guest.call("update_agent", { id: target.id, ...change });
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toMatch(/only its owner can change/);

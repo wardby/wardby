@@ -226,7 +226,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await settle();
     expect(calls).toHaveLength(1);
     expect(calls[0].task).toContain(`Review action: approved on Concepts ${s} (version 1).`);
-    expect(calls[0].task).toContain(`${b} (concept-b, Spec, in review)`);
+    expect(calls[0].task).toContain(`${b} (concept-b, Spec, in review, waiting 0 working days)`);
     await approve(b);
     await settle();
     expect(calls).toHaveLength(2);
@@ -266,7 +266,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await settle();
     expect(calls).toHaveLength(1);
     expect(calls[0].task).toContain("Review action: approved on Epic (version 1).");
-    expect(calls[0].task).toContain(`${stories} (Stories, in review)`);
+    expect(calls[0].task).toContain(`${stories} (Stories, in review, waiting 0 working days)`);
     // Choosing a wireframe rejects only its alternative, never the epic or the stories.
     calls = [];
     await expect(

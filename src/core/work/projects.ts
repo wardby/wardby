@@ -27,6 +27,7 @@ import {
 } from "./loader.js";
 import { coarseChild, setState, type SetState } from "./state.js";
 import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
+import { isOverdue } from "./waiting-age.js";
 import { workingOnItems, workingOnSets } from "./working.js";
 
 export interface ProjectRow {
@@ -506,6 +507,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         canApprove: listed?.canApprove ?? false,
         canOpenReview: listed?.canOpenReview ?? false,
         canChoose: listed?.canChoose ?? false,
+        waitingDays: listed?.waitingDays ?? null,
       },
     ],
     rejectedCount: 0,
@@ -514,6 +516,9 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     working: null,
     ask: d.state === "in_review" ? r.row.ask : null,
     askedAt: d.state === "in_review" ? r.row.askedAt : null,
+    waitingDays: listed?.waitingDays ?? null,
+    waitingThresholdDays: r.row.waitingThresholdDays,
+    overdue: isOverdue(listed?.waitingDays ?? null, r.row.waitingThresholdDays),
   };
 }
 

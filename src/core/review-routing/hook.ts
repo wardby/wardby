@@ -23,6 +23,7 @@ import { optionGroup } from "../documents/option-family.js";
 import { isReviewState, superState } from "../documents/review-state.js";
 import { setInputIds } from "../documents/set-inputs.js";
 import { claimSetApproval } from "../documents/sets.js";
+import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "../work/waiting-age.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { resolveRouter } from "./lineage.js";
 import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
@@ -252,18 +253,49 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     // The granted documents, in grant order, each with its label when it is a set's member.
     const rows = await db.document.findMany({
       where: { id: { in: [...documentIds, ...inputIds] } },
-      select: { id: true, option: true, planPath: true, planSetId: true, setId: true, title: true, reviewState: true },
+      select: {
+        id: true,
+        option: true,
+        planPath: true,
+        planSetId: true,
+        setId: true,
+        title: true,
+        reviewState: true,
+        statusPage: true,
+      },
     });
     const byId = new Map(rows.map((r) => [r.id, r]));
     // Each with its label when it is a set's member, and its title and review state, so the router sees what is
     // still open (a design beside an approved epic, say).
+    // How long each Waiting document has waited, in the router's time zone, and whether that is past its threshold.
+    const waiting = rows.filter(
+      (r) => !r.statusPage && isReviewState(r.reviewState) && superState(r.reviewState) === "waiting",
+    );
+    const starts = await waitingStarts(
+      db,
+      waiting.map((r) => r.id),
+    );
+    const ageAgents = await db.agent.findMany({
+      where: { id: { in: [routerAgentId, set?.agentId ?? doc.agentId].filter((a): a is string => !!a) } },
+      select: { id: true, timezone: true, waitingThresholdDays: true },
+    });
+    const agentById = new Map(ageAgents.map((a) => [a.id, a]));
+    const routerAgent = agentById.get(routerAgentId);
+    const writerAgent = agentById.get(set?.agentId ?? doc.agentId ?? "");
+    const zone = ageTimeZone(routerAgent, writerAgent);
+    const now = new Date();
     const documents = documentIds.map((id) => {
       const row = byId.get(id);
       const member = row && (row.planSetId !== null || row.setId !== null);
+      const since = starts.get(id);
+      const days = since ? workingDaysBetween(since, now, zone) : undefined;
       return {
         id,
         label: member ? label(row.option ?? row.planPath) : null,
         ...(row ? { title: label(row.title) ?? row.title, state: row.reviewState } : {}),
+        ...(days === undefined
+          ? {}
+          : { waitingDays: days, overdue: isOverdue(days, routerAgent?.waitingThresholdDays ?? null) }),
       };
     });
     const inputs = inputIds.map((id) => {

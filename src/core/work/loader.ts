@@ -14,6 +14,7 @@ import { rejectablePlacement } from "../documents/review.js";
 import { isReviewState, superState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { optionDecision, setState, type DocState, type SetState, type WorkDoc } from "./state.js";
+import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
 
 /**
@@ -93,6 +94,8 @@ export interface WorkRow {
     canApprove: boolean;
     canOpenReview: boolean;
     canChoose: boolean;
+    /** Whole working days this Waiting document has waited (a status page never has an age); null otherwise. */
+    waitingDays: number | null;
   }[];
   rejectedCount: number;
   /**
@@ -104,6 +107,12 @@ export interface WorkRow {
   working: WorkingMark | null;
   ask: "review" | "choose" | null;
   askedAt: Date | null;
+  /** Whole working days the oldest Waiting document (a status page never counts) has waited; null when none. */
+  waitingDays: number | null;
+  /** The row's router's waitingThresholdDays (1-60); null when it has no router or no threshold. */
+  waitingThresholdDays: number | null;
+  /** waitingDays is past waitingThresholdDays (exactly at it is not yet). */
+  overdue: boolean;
 }
 
 /** How many readable documents the index reads at most (listDocumentsFor's limit); the result says when it was hit. */
@@ -241,6 +250,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       updatedAt: true,
       ownerId: true,
       agentId: true,
+      routerAgentId: true,
       repository: true,
       finalApproverId: true,
       currentVersion: { select: { number: true } },
@@ -296,6 +306,30 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   ]);
 
   const setById = new Map(sets.map((s) => [s.id, s]));
+  // Waiting age (waiting-age.ts): when each Waiting document last moved into review, and the agents whose time zone
+  // and threshold count: the row's router (the set's, else a lone document's), then its writer.
+  const waitingIds = docs
+    .filter((d) => !d.statusPage && superState(toState(d.reviewState)) === "waiting")
+    .map((d) => d.id);
+  const waitingStart = await waitingStarts(db, waitingIds);
+  const ageAgentIds = [
+    ...new Set(
+      [
+        ...sets.flatMap((s) => [s.routerAgentId, s.agentId]),
+        ...docs.flatMap((d) => [d.routerAgentId, d.agentId]),
+      ].filter((a): a is string => a !== null),
+    ),
+  ];
+  const ageAgents = new Map(
+    (ageAgentIds.length
+      ? await db.agent.findMany({
+          where: liveAgentWhere({ id: { in: ageAgentIds } }),
+          select: { id: true, timezone: true, waitingThresholdDays: true },
+        })
+      : []
+    ).map((a) => [a.id, a]),
+  );
+  const now = new Date();
   // Agent names only for live agents (as the document page's agentName): a soft-deleted one is no row's agent.
   const agentNames = await liveAgentNames(db, [...sets.map((s) => s.agentId), ...docs.map((d) => d.agentId)]);
   const liveAgent = (id: string | null) =>
@@ -329,6 +363,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   const reviewersOf = new Map<string, typeof reviewers>();
   for (const r of reviewers) reviewersOf.set(r.documentId, [...(reviewersOf.get(r.documentId) ?? []), r]);
 
+  const routerOfDoc = new Map(docs.map((d) => [d.id, d.routerAgentId]));
   const loadedDocs: (LoadedDoc & { setId: string | null })[] = docs.map((d) => ({
     id: d.id,
     title: d.title,
@@ -513,6 +548,19 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       approvedAt ??= updatedAt;
     }
 
+    // The oldest Waiting document's age, in the router's time zone (the writer's, then UTC), against its threshold.
+    const routerAgent = ageAgents.get((set ? set.routerAgentId : routerOfDoc.get(first.id)) ?? "");
+    const writerAgent = ageAgents.get((set ? set.agentId : first.agentId) ?? "");
+    const zone = ageTimeZone(routerAgent, writerAgent);
+    const daysOf = new Map<string, number>();
+    for (const d of members) {
+      const since = waitingStart.get(d.id);
+      if (d.statusPage || superState(d.state) !== "waiting" || !since) continue;
+      daysOf.set(d.id, workingDaysBetween(since, now, zone));
+    }
+    const waitingDays = daysOf.size ? Math.max(...daysOf.values()) : null;
+    const waitingThresholdDays = routerAgent?.waitingThresholdDays ?? null;
+
     const visible = members.filter((d) => d.state !== "rejected");
     const rowAgent = set ? liveAgent(set.agentId) : liveAgent(first.agentId);
     const row: WorkRow = {
@@ -546,6 +594,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           version: d.version,
           pagePath: `/d/${d.id}`,
           ...actionsOf(d),
+          waitingDays: daysOf.get(d.id) ?? null,
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),
@@ -553,6 +602,9 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       working: setId ? (working.get(setId) ?? null) : null,
       ask,
       askedAt,
+      waitingDays,
+      waitingThresholdDays,
+      overdue: isOverdue(waitingDays, waitingThresholdDays),
     };
     out.push({
       row,

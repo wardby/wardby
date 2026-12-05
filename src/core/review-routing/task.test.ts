@@ -73,4 +73,24 @@ describe("routerTask", () => {
     );
     expect(text.split("\n").filter((l) => l.startsWith("By:"))).toEqual(["By: Ann."]);
   });
+  it("router_task_shows_waiting_days", () => {
+    const text = routerTask({
+      action: "submitted",
+      subject: { kind: "document", title: "Spec" },
+      versions: [1],
+      documents: [
+        { id: "doc-1", label: null, title: "Spec", state: "in_review", waitingDays: 3, overdue: true },
+        { id: "doc-2", label: null, title: "Other", state: "in_review", waitingDays: 1 },
+        { id: "doc-3", label: null, title: "Fresh", state: "in_review", waitingDays: 0 },
+        { id: "doc-4", label: null, title: "Draft", state: "draft" },
+      ],
+      byName: "Ann",
+      note: null,
+      builderStarted: false,
+    });
+    expect(text).toContain("doc-1 (Spec, in review, waiting 3 working days, overdue)");
+    expect(text).toContain("doc-2 (Other, in review, waiting 1 working day)");
+    expect(text).toContain("doc-3 (Fresh, in review, waiting 0 working days)");
+    expect(text).toContain("doc-4 (Draft, draft)");
+  });
 });

@@ -384,6 +384,7 @@ const agentFields = {
   router: z.boolean(),
   reviewRouter: z.string().min(1).max(128),
   maxStartsPerDecision: z.number().int().min(1).max(100),
+  waitingThresholdDays: z.number().int().min(1).max(60),
   schedule: z.string().trim().min(1).max(256),
   timezone: z.string().trim().min(1).max(128),
   scheduleEnabled: z.boolean(),
@@ -435,6 +436,7 @@ const CreateAgentSchema = z
     router: agentFields.router.optional(),
     reviewRouter: agentFields.reviewRouter.optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
+    waitingThresholdDays: agentFields.waitingThresholdDays.optional(),
     schedule: agentFields.schedule.optional(),
     timezone: agentFields.timezone.optional(),
     scheduleEnabled: agentFields.scheduleEnabled.optional(),
@@ -507,6 +509,7 @@ const UpdateAgentSchema = z
     router: agentFields.router.optional(),
     reviewRouter: agentFields.reviewRouter.nullable().optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
+    waitingThresholdDays: agentFields.waitingThresholdDays.nullable().optional(),
     schedule: agentFields.schedule.nullable().optional(),
     timezone: agentFields.timezone.optional(),
     scheduleEnabled: agentFields.scheduleEnabled.optional(),
@@ -799,7 +802,7 @@ async function checkRouter(
   input: Parameters<typeof checkRouterSettings>[1],
 ) {
   // Nothing to judge for an agent that is no router and names none.
-  if (!input.router && input.reviewRouterId === null) return;
+  if (!input.router && input.reviewRouterId === null && (input.waitingThresholdDays ?? null) === null) return;
   try {
     await checkRouterSettings(db, input);
   } catch (err) {
@@ -809,6 +812,7 @@ async function checkRouter(
       documents: "a router needs documentTools to read documents",
       kind: "only native agents can be routers",
       review_router: "reviewRouter must name a router agent you can run",
+      waiting_threshold: "waitingThresholdDays must be a whole number of days from 1 to 60",
     };
     throw new McpError(400, `review_router_invalid: ${text[String(err.cause)] ?? "check the setting"}.`);
   }
@@ -1043,6 +1047,13 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           description:
             "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
         },
+        waitingThresholdDays: {
+          type: ["integer"],
+          minimum: 1,
+          maximum: 60,
+          description:
+            "On a router: working days a Waiting document may wait before it counts as overdue (highlighted in Waiting for me and the issue view, and flagged to the router). Counted Mon-Fri in the router's timezone. Null clears it.",
+        },
         schedule: { type: "string" },
         timezone: { type: "string" },
         scheduleEnabled: { type: "boolean" },
@@ -1127,6 +1138,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         documentTools: documentToolsChecked ?? null,
         router: args.router ?? false,
         reviewRouterId: reviewRouter ?? null,
+        waitingThresholdDays: args.waitingThresholdDays ?? null,
       });
       const agentData = {
         ...agentFieldsData,
@@ -1263,6 +1275,13 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           maximum: 100,
           description:
             "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
+        },
+        waitingThresholdDays: {
+          type: ["integer", "null"],
+          minimum: 1,
+          maximum: 60,
+          description:
+            "On a router: working days a Waiting document may wait before it counts as overdue (highlighted in Waiting for me and the issue view, and flagged to the router). Counted Mon-Fri in the router's timezone. Null clears it.",
         },
         schedule: { type: ["string", "null"] },
         timezone: { type: "string" },
@@ -1428,6 +1447,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         args.router !== undefined ||
         args.reviewRouter !== undefined ||
         args.maxStartsPerDecision !== undefined ||
+        args.waitingThresholdDays !== undefined ||
         args.allowTaskOverride !== undefined;
       const refuseOwnerOnly = () => {
         throw new McpError(
@@ -1664,6 +1684,8 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
                   : storedDocumentTools,
             router: args.router ?? existing.router ?? false,
             reviewRouterId: reviewRouterArg !== undefined ? reviewRouterArg : (existing.reviewRouterId ?? null),
+            waitingThresholdDays:
+              args.waitingThresholdDays !== undefined ? args.waitingThresholdDays : existing.waitingThresholdDays,
           });
           const updates = {
             ...fieldUpdates,
