@@ -99,7 +99,8 @@ export interface ChainResult {
  * Walks each set's earlier sets back (spec §2a, as rule 3: its Inputs and its origin sets, earlierSetsOf): only to
  * sets of the same work (sameWorkChain: the same router, or the same root review-job chain), at most CHAIN_DEPTH
  * levels and CHAIN_SETS sets per start, stopping at a set that has an issue. A detach is a person's override: a set
- * whose issue the start set has a detached link to is not reached, and the walk does not go past it. Batched per
+ * whose issue was detached from the start set, or from any set the walk reached before it, is not reached, and the
+ * walk does not go past it. Batched per
  * level.
  */
 export async function walkChains(
@@ -119,12 +120,17 @@ export async function walkChains(
   };
   const infos = caches.sets ?? new Map<string, SetInfo>();
   await setInfos(db, startIds, infos, earlier.runs);
-  const state = new Map<string, { reached: Set<string>; issue: LoadedIssue | null; frontier: string[] }>();
+  const state = new Map<
+    string,
+    { reached: Set<string>; issue: LoadedIssue | null; frontier: string[]; detached: Set<string> }
+  >();
   for (const id of startIds) {
     const info = infos.get(id);
     if (!info) continue;
     state.set(id, {
       reached: new Set([id]),
+      // Every issue detached from a set the walk has reached: never taken from the chain beyond it.
+      detached: new Set(info.detached ?? []),
       issue: info.issue,
       frontier: info.issue || !inSomeChain(info) ? [] : [id],
     });
@@ -143,9 +149,10 @@ export async function walkChains(
           const info = infos.get(cand);
           // The same join rule as rule 3 (issue-links.ts joinInputsChain).
           if (!info || !sameWorkChain(startInfo, info)) continue;
-          // A person detached this issue from the start set: the chain never brings it back.
-          if (info.issue && startInfo.detached?.has(info.issue.workItemId)) continue;
+          // A person detached this issue from the start set or a set on the way: the chain never brings it back.
+          if (info.issue && s.detached.has(info.issue.workItemId)) continue;
           s.reached.add(cand);
+          for (const x of info.detached ?? []) s.detached.add(x);
           if (info.issue) s.issue = info.issue;
           else next.push(cand);
         }

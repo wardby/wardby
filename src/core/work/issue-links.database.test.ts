@@ -554,6 +554,22 @@ describe.skipIf(!process.env.DATABASE_URL)("issue links (database)", { timeout: 
       ]);
     });
 
+    it("a detach also holds for work started later from the detached set", async () => {
+      const workItemId = await freshItem();
+      const o = await set(router);
+      await linkWork(db, { setId: o }, workItemId, "person", { principalId: ownerId });
+      const sSet = await madeBy(await startedFrom([{ setId: o }]));
+      await db.workIssueLink.create({
+        data: { setId: sSet, workItemId, source: "person", detachedAt: new Date() },
+      });
+      const p = await madeBy(await startedFrom([{ setId: sSet }]));
+      expect((await walkChains(db, [p])).get(p)).toMatchObject({ issue: null });
+      expect((await walkChains(db, [p])).get(p)?.reached).not.toContain(o);
+      const later = await madeBy(await startedFrom([{ setId: p }]));
+      expect(await joinEarlierIssue(db, later)).toBeNull();
+      expect(await issueOfSet(db, later)).toBeNull();
+    });
+
     it("joinEarlierIssue: a second call is a no-op; a plan's set and another router's work never join", async () => {
       const workItemId = await freshItem();
       const d = await set(router);

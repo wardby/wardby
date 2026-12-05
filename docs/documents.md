@@ -230,8 +230,8 @@ A project is an issue's work, or work with no issue grouped from its first set.
 A set is shown with the work of an earlier set made by the same router (or in
 the same review-job chain) when it lists that set's documents as Inputs, or was
 started from a document of that work: its agent's run was started by the router
-on a review action there. A set an issue was detached from is not shown under
-that issue. So a loop (directions, then critique, then proposal) is one project even
+on a review action there. A set an issue was detached from, and anything
+started from it, is not shown under that issue. So a loop (directions, then critique, then proposal) is one project even
 when no document links another. A set a person made joins only through its
 Inputs. Inputs themselves, the **Input changed** flag and the router's Inputs
 line still mean links only.
@@ -303,7 +303,8 @@ while something waits for the viewer.
    sets (walk depth 10, at most 50 sets). A later set is shown under an
    earlier set's issue; the link is stored only when a run creates the set,
    otherwise it is shown there through the chain. A plan's shared set never
-   joins, and a detached issue is never brought back this way;
+   joins, and a detached issue is never brought back this way, to that set or
+   anything started from it;
 4. routed runs, which carry the issue of the work that led to them;
 5. by hand: **Attach to issue…** / **Detach** (in a row's **⋯** menu), or `attach_issue` /
    `detach_issue`, with write access to the documents. The issue's Jira

@@ -388,9 +388,13 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     const c = await stage(owner, "Critique detached", await startedFrom({ setId: d, documentId: overview }));
     await doc(owner, "Critique", c);
     await db.workIssueLink.create({ data: { workItemId: issue, setId: c, source: "person", detachedAt: new Date() } });
+    // A set started later from the detached one does not bring it (or itself) back under the issue.
+    const cDoc = (await db.document.findFirstOrThrow({ where: { setId: c }, select: { id: true } })).id;
+    const p = await stage(owner, "Proposal after detach", await startedFrom({ setId: c, documentId: cDoc }));
+    await doc(owner, "Proposal", p);
     const { rows } = await listProjects(db, owner, { done: false });
     expect(rows.find((r) => r.id === issue)?.strip.stages.map((st) => st.setId)).toEqual([d]);
-    expect(rows.find((r) => r.id === c)?.strip.stages.map((st) => st.setId)).toEqual([c]);
+    expect(rows.find((r) => r.id === c)?.strip.stages.map((st) => st.setId)).toEqual([c, p]);
   });
 
   it("an archived issue-less set (every document archived) is not a chain start for others' strips", async () => {
