@@ -147,6 +147,12 @@ export function stateBadge(
   return stateText(state, opts.declinedBy ?? null);
 }
 
+/**
+ * Whether a document has review work open on it: Waiting, or Working because changes were requested. Only then do
+ * the row offers "Open to review"; a Closed or Archived document's title link is enough.
+ */
+export const hasReviewWork = (state: ReviewState): boolean => state === "in_review" || state === "changes_requested";
+
 export const isReviewState = (v: string): v is ReviewState => (REVIEW_STATES as readonly string[]).includes(v);
 
 /** Approved, rejected, replaced and archived documents take no new version by any route; finished does. */

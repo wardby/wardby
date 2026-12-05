@@ -75,7 +75,7 @@ A row offers only what the document's own page would offer you, with the same pe
 | Action             | Where                                  | Who sees it                                                                                                                  |
 | ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | **Approve v`n`**   | A document in an expanded row          | A reviewer asked on that document who has not approved its current version. It approves version `n` only.                    |
-| **Open to review** | A document in an expanded row          | Someone who could request changes on it or reject it. It opens the document's Review tab; notes are written there.           |
+| **Open to review** | A document in an expanded row          | Someone who could request changes on it or reject it, while it is Waiting or has changes requested. It opens the Review tab. |
 | **Choose…**        | A row that is choosing between options | Someone who may choose there. It opens the first undecided option with the choice step open; nothing is chosen on the index. |
 | **Archive**        | Rows on **Active** and **Gone quiet**  | The owner of every document in the row. It asks first, in the row; **Escape** or **Cancel** keeps the work.                  |
 

@@ -12,7 +12,7 @@ import { icon } from "./icons.js";
 import { inputChangedMark } from "./input-changed-popover.js";
 import { kindIcon, kindTitle } from "./kind-icon.js";
 import { workStateControlText, type WorkStateScope } from "../../core/work/work-state-wording.js";
-import { stateBadge, SUPER_STATE_LABELS, WORK_STATE_LABELS } from "../../core/documents/review-state.js";
+import { hasReviewWork, stateBadge, SUPER_STATE_LABELS, WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import { raceNote, runFailedText, verdictLabels } from "./review-model.js";
 import {
   ApiError,
@@ -592,7 +592,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       );
       out.push(btn);
     }
-    if (d.canOpenReview)
+    // Only where there is review work: a Closed or Archived document's title link is enough.
+    if (d.canOpenReview && hasReviewWork(d.state))
       out.push(
         h(
           "a",
@@ -762,7 +763,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           "button",
           {
             type: "button",
-            class: "pill neutral",
+            class: "pill primary",
             data: key("resume"),
             onClick: () => {
               resume!.disabled = true;
@@ -896,7 +897,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
             "button",
             {
               type: "button",
-              class: "pill neutral",
+              class: "pill primary",
               data: key("work-reopen"),
               onClick: () => {
                 showStatus(null);

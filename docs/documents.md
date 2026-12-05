@@ -245,7 +245,8 @@ person, under the same rules. In an expanded row, **Approve v`n`** appears on a
 document for a reviewer asked on it who has not approved its current version
 (a version published meanwhile makes the approval fail, and the row says so),
 and **Open to review** opens its Review tab for someone who could request
-changes or reject there. **Choose…** on a row that is choosing between options
+changes or reject there, only while the document is Waiting or has changes
+requested (a Closed or Archived document's title link is enough). **Choose…** on a row that is choosing between options
 opens the first undecided option with its choice step open, for someone who may
 choose. **Archive** on Active and Gone quiet rows, for the owner of all of the
 row's documents, asks in the row before archiving them; they are unarchived from

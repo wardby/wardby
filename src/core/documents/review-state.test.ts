@@ -3,6 +3,7 @@ import {
   approvedCount,
   computeReviewState,
   forceCounts,
+  hasReviewWork,
   isLocked,
   outcome,
   stateText,
@@ -122,5 +123,12 @@ describe("review state rule", () => {
       "Sam had requested changes on v4",
     );
     expect(overrideSentence(null, null, 4)).toBe("A removed reviewer had not reviewed v4");
+  });
+});
+
+describe("hasReviewWork", () => {
+  it("is true only for Waiting and for Working with changes requested", () => {
+    const open = REVIEW_STATES.filter((s) => hasReviewWork(s));
+    expect(open).toEqual(["in_review", "changes_requested"]);
   });
 });

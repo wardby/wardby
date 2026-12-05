@@ -254,7 +254,7 @@ export class WorkProject {
           "button",
           {
             type: "button",
-            class: "pill neutral",
+            class: "pill primary",
             data: { focusKey: "issue-reopen" },
             onClick: () => void this.workAction(() => this.api.workState({ workItemId: park.workItemId }, "open")),
           },

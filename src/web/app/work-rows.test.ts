@@ -200,6 +200,13 @@ describe("row actions: per document", () => {
     expect(texts(items[1], "button")).toEqual([]);
     expect(items[1].querySelector("a.w-open-review")?.textContent).toBe("Open to review");
     expect(items[2].querySelector("button, a.w-open-review")).toBeNull();
+    // A finished document has no review work: its title link is enough.
+    for (const state of ["approved", "rejected", "archived", "finished", "replaced"] as const) {
+      const closed = mount(row({ documents: [docView("d", { canOpenReview: true, state })] }));
+      expect(closed.host.querySelector("a.w-open-review"), state).toBeNull();
+    }
+    const changes = mount(row({ documents: [docView("d", { canOpenReview: true, state: "changes_requested" })] }));
+    expect(changes.host.querySelector("a.w-open-review")).not.toBeNull();
     // Never an "Approve all" on the set row.
     expect(texts(host.querySelector(".w-actions")!, "button").some((t) => /approve/i.test(t ?? ""))).toBe(false);
   });
