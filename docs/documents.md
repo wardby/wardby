@@ -413,7 +413,10 @@ A person can park or stop a set, or an issue and every set linked to it
 reason of at most 500 characters, stored redacted and redacted again on every
 read against the set's current agents (its own, its documents' and its plan
 documents'). Only people do this; you need
-write access to the set. Parked and stopped work is left out of Waiting for me
+write access to the set, and for an issue write access to every set and
+document linked to it (a reopen also counts the sets the issue parked that were
+detached since). Lacking it on any of them refuses the whole action with
+`document_access_denied` and changes nothing. Parked and stopped work is left out of Waiting for me
 and has no waiting age; `list_work` rows carry `workState` and the reason in
 `titlesText`. The router is told once per set (`parked`, `stopped`,
 `work_reopened`), and new work is refused with `work_parked` (409) wherever it

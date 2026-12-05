@@ -11,9 +11,9 @@
  * Errors are codes. Nothing here logs.
  */
 import type { Prisma, PrismaClient } from "#prisma";
-import { requireWorkWrite } from "./issue-links.js";
+import { requireWorkWrite, type WorkTarget } from "./issue-links.js";
 import { agentsOfSets, issueAgentIds } from "./park-reason.js";
-import { workViewerOf } from "./loader.js";
+import { workViewerOf, type WorkWho } from "./loader.js";
 import { documentAccess, requireDocumentAccess, type Viewer } from "../documents/access.js";
 import { notifyDocumentChange } from "../documents/events.js";
 import { redactForDocumentAgent } from "../documents/redact.js";
@@ -245,8 +245,8 @@ async function applyToSet(
 
 /**
  * A person parks, stops or reopens (`state: null`) a set, or an issue and the sets linked to it. People only: an
- * agent or a share-link visitor is document_review_forbidden, and the person needs write on the set (on at least
- * one linked set, for an issue). `reason` is required to park or stop (work_reason_required), at most 500
+ * agent or a share-link visitor is document_review_forbidden, and the person needs write on the set (for an issue,
+ * on everything linked to it: requireIssueWrite). `reason` is required to park or stop (work_reason_required), at most 500
  * characters (work_reason_too_long), and stored redacted.
  *
  * An issue changes every live-linked set that no person parked on its own, and marks them with the issue
@@ -269,19 +269,7 @@ export async function setWorkState(
     setIds = [target.setId];
   } else {
     issueId = target.workItemId;
-    setIds = await issueSetIds(db, issueId, state === null);
-    let allowed = false;
-    for (const setId of setIds) {
-      try {
-        await requireWorkWrite(db, { setId }, who);
-        allowed = true;
-        break;
-      } catch (err) {
-        if (!(err instanceof Error && ACCESS_REFUSALS.has(err.message))) throw err;
-      }
-    }
-    // An issue with no work you can write looks the same as one Wardby never recorded.
-    if (!allowed) throw new Error("work_not_found");
+    setIds = await requireIssueWrite(db, issueId, who, state === null);
   }
 
   let raw: string | null = null;
@@ -315,7 +303,11 @@ export async function setWorkState(
         ? { workState: state, workStateById: viewer.principalId, workStateAt: new Date(), workStateReason: reason }
         : { workState: null, workStateById: null, workStateAt: null, workStateReason: null },
     });
-    setIds = [...new Set([...setIds, ...(await issueSetIds(db, issueId, state === null))])];
+    // A set linked between the check and this write was never checked: it changes only when the person can write it.
+    for (const setId of await issueSetIds(db, issueId, state === null)) {
+      if (setIds.includes(setId) || !(await canWrite(db, { setId }, who))) continue;
+      setIds.push(setId);
+    }
   }
   for (const setId of setIds) {
     const reason = await redact([...new Set([...issueAgents, ...(await agentsOf([setId]))])]);
@@ -336,6 +328,46 @@ export async function setWorkState(
     workItemId: issueId,
     who: { principalId: viewer.principalId, actsFor: viewer.actsFor, operator: viewer.operator },
   });
+}
+
+/** Whether `who` has write on the set or document: requireWorkWrite's rule, with its access refusals as false. */
+async function canWrite(db: PrismaClient, target: WorkTarget, who: WorkWho): Promise<boolean> {
+  try {
+    await requireWorkWrite(db, target, who);
+    return true;
+  } catch (err) {
+    if (err instanceof Error && ACCESS_REFUSALS.has(err.message)) return false;
+    throw err;
+  }
+}
+
+/**
+ * The one check for an issue's park, stop or reopen (#721), whatever surface asks: the issue's state refuses runs
+ * attributed to it and agent writes into everything linked to it, so the person needs write on every set and every
+ * document live-linked to the issue, and on every set the issue's mark is on that a reopen reaches. Write on none of
+ * them (or nothing linked) is work_not_found, as an issue Wardby never recorded; write on some but not all is
+ * document_access_denied, and nothing changes. Returns the sets the change applies to.
+ */
+async function requireIssueWrite(
+  db: PrismaClient,
+  issueId: string,
+  who: WorkWho,
+  reopening: boolean,
+): Promise<string[]> {
+  const setIds = await issueSetIds(db, issueId, reopening);
+  const docs = await db.workIssueLink.findMany({
+    where: { workItemId: issueId, detachedAt: null, documentId: { not: null } },
+    select: { documentId: true },
+  });
+  const targets: WorkTarget[] = [
+    ...setIds.map((setId) => ({ setId })),
+    ...docs.map((d) => ({ documentId: d.documentId as string })),
+  ];
+  let writable = 0;
+  for (const t of targets) if (await canWrite(db, t, who)) writable++;
+  if (writable === 0) throw new Error("work_not_found");
+  if (writable < targets.length) throw new Error("document_access_denied");
+  return setIds;
 }
 
 /** The sets live-linked to the issue; a reopen also reaches a set the issue parked and that was detached since. */

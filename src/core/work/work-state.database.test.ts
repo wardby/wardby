@@ -26,6 +26,7 @@ import { createThread } from "../documents/comments.js";
 import { linkWork } from "./issue-links.js";
 import { getProject } from "./projects.js";
 import { listWork } from "./rows.js";
+import { assertIssueActive } from "./issue-state.js";
 import { assertWorkActive, setWorkState, workStateOf } from "./work-state.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 60_000 }, () => {
@@ -803,6 +804,75 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
         viewer: { kind: "principal", principalId: stranger.id },
       }),
     ).rejects.toThrow("work_not_found");
+  });
+
+  it("an issue's park, stop or reopen needs write on every set and document linked to it (#721)", async () => {
+    // Owner A has set 1; owner B has set 2 and, later, a lone document; all are linked to the one issue.
+    const b = await db.principal.create({ data: { subject: `ws-b-${s}` } });
+    principals.push(b.id);
+    const itemId = await issue(21);
+    const key = `WS${s.toUpperCase()}-21`;
+    const setA = await nativeSet();
+    await doc(setA);
+    const setB = (await db.documentSet.create({ data: { agentId: writer, ownerId: b.id, name: `ws-b-${s}` } })).id;
+    sets.push(setB);
+    const docB = (
+      await createDocument(db, cipher, { ownerId: b.id, title: "B", markdown: "# b\n", agentId: writer, setId: setB })
+    ).id;
+    await linkWork(db, { setId: setA }, itemId, "person");
+    await linkWork(db, { setId: setB }, itemId, "person");
+    const grantWrite = (documentId: string) =>
+      db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: documentId,
+          granteeKind: "principal",
+          granteePrincipalId: owner.id,
+          granteeKey: `principal:${owner.id}`,
+          level: "write",
+        },
+      });
+    const issueAs = (state: "parked" | "stopped" | null) =>
+      setWorkState(db, cipher, {
+        target: { workItemId: itemId },
+        state,
+        ...(state ? { reason: "hold" } : {}),
+        viewer: person(),
+      });
+    const unchanged = async () => {
+      expect(await workStateOf(db, { workItemId: itemId })).toBeNull();
+      expect((await state(setA)).workState).toBeNull();
+      expect((await state(setB)).workState).toBeNull();
+      expect(await db.documentReviewEvent.count({ where: { documentId: docB } })).toBe(0);
+      // B's runs on the issue are not refused.
+      await expect(assertIssueActive(db, { provider: "jira", key })).resolves.toBeUndefined();
+    };
+    try {
+      // A writes set 1 only: parking or stopping the issue is refused, and nothing changes.
+      for (const st of ["parked", "stopped"] as const) {
+        await expect(issueAs(st)).rejects.toThrow("document_access_denied");
+        await unchanged();
+      }
+      // With write on set 2 as well, A parks the issue and both sets with it.
+      await grantWrite(docB);
+      await issueAs("parked");
+      expect(await workStateOf(db, { workItemId: itemId })).toBe("parked");
+      expect(await state(setB)).toMatchObject({ workState: "parked", parkedByIssueId: itemId });
+      // A lone document of B's linked since: the reopen needs write on it too.
+      const lone = (await createDocument(db, cipher, { ownerId: b.id, title: "L", markdown: "# l\n", agentId: writer }))
+        .id;
+      await linkWork(db, { documentId: lone }, itemId, "person");
+      await expect(issueAs(null)).rejects.toThrow("document_access_denied");
+      expect(await workStateOf(db, { workItemId: itemId })).toBe("parked");
+      await grantWrite(lone);
+      await issueAs(null);
+      expect(await workStateOf(db, { workItemId: itemId })).toBeNull();
+      expect((await state(setB)).workState).toBeNull();
+    } finally {
+      await db.resourceGrant.deleteMany({ where: { resourceType: "document", granteePrincipalId: owner.id } });
+      await db.workIssueLink.deleteMany({ where: { workItemId: itemId } });
+      await db.document.deleteMany({ where: { ownerId: b.id } });
+    }
   });
 
   it("a set a person reopened directly takes agent writes while its issue stays parked", async () => {

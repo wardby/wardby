@@ -500,7 +500,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   workStateTool(
     "park_work",
     "parked",
-    "Parks a set (setId) or an issue (issue, with every set linked to it): nothing new starts in it and agents may not write into it until a person unparks it (reopen_work); runs already going are left to finish, and the work stays in Active. Only people park work. Needs write access to the set (to one linked set, for an issue). reason is required (500 characters at most, stored redacted). The review router is told once per set. reopen_work unparks it.",
+    "Parks a set (setId) or an issue (issue, with every set linked to it): nothing new starts in it and agents may not write into it until a person unparks it (reopen_work); runs already going are left to finish, and the work stays in Active. Only people park work. Needs write access to the set; for an issue, to every set and document linked to it (document_access_denied when you lack it on any, and nothing changes). reason is required (500 characters at most, stored redacted). The review router is told once per set. reopen_work unparks it.",
   );
   workStateTool(
     "stop_work",
@@ -510,6 +510,6 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   workStateTool(
     "reopen_work",
     null,
-    "Unparks parked work or reopens stopped work (the app's Unpark and Reopen): a set (setId; this also clears a park that came from its issue), or an issue (issue; this clears only the sets that issue parked, not sets a person parked on their own). Needs write access. The review router is told once per set.",
+    "Unparks parked work or reopens stopped work (the app's Unpark and Reopen): a set (setId; this also clears a park that came from its issue), or an issue (issue; this clears only the sets that issue parked, not sets a person parked on their own). Needs write access, as park_work. The review router is told once per set.",
   );
 }
