@@ -281,7 +281,7 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
           title ? h("div", { class: "plan-group-head" }, h("h3", {}, title), extra ?? null) : null,
           h("ul", { class: "plan-chips" }, ...docs.map(row)),
         );
-  const name = kind === "options" ? plan.name || "Set" : `${planNoun(plan.report)} ${plan.number}`;
+  const name = kind === "options" ? plan.name || "Set" : `${planNoun(plan.report)} #${plan.number}`;
   // A report is read, not approved: its count is of finished documents.
   const count = plan.report
     ? `${live.filter((d) => d.reviewState === "finished").length} of ${plan.counted} finished`

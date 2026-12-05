@@ -199,10 +199,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => o.getByRole("group", { name: "Reopen for review" }).isVisible()).toBe(true);
       expect(await o.locator("#tray-review").isVisible()).toBe(true);
       expect(await banner(o)).toContain("Closed · Accepted · v1");
-      // A commenter: the ask line, no button, no agent.
+      // The reviewer who approved it, without write: their own Request changes unlocks it; no button, no agent.
       const c = await open(d.cookie, d.documentId);
       expect(await lock(c).textContent()).toBe(
-        "Closed · Accepted (v1) and locked. To change it, ask someone who can edit it to reopen it.",
+        "Closed · Accepted (v1) and locked. Request changes on the Review tab to unlock it, or ask someone who can edit it to reopen it.",
       );
       expect(await lock(c).getByRole("button").count()).toBe(0);
       // Archived: the owner is offered Unarchive, which unarchives it; the banner follows live.

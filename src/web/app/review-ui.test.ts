@@ -924,3 +924,52 @@ describe("ReviewPanel: review states", () => {
     await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "label", label: "Design draft" }));
   });
 });
+
+describe("ReviewPanel: after the viewer's verdict", () => {
+  const mount = (verdict: "approved" | "changes_requested" | "none", others = 0) => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    const p = payload(1);
+    p.state = verdict === "changes_requested" ? "changes_requested" : "in_review";
+    p.reviewers = [
+      { ...p.reviewers[0], verdict, versionNumber: verdict === "none" ? null : 1 },
+      ...Array.from({ length: others }, (_, i) => ({ ...p.reviewers[0], id: `o${i}`, name: `Other ${i}`, me: false })),
+    ];
+    const host = {
+      api: {} as Api,
+      banner,
+      panel,
+      showReviewTab: vi.fn(),
+      showChanges: vi.fn(),
+      loadLatest: vi.fn(),
+      onLock: vi.fn(),
+      onState: vi.fn(),
+    } as unknown as ReviewHost;
+    new ReviewPanel(host, p, 1);
+    return panel;
+  };
+
+  it("before a verdict: Your next step, Give your review", () => {
+    const panel = mount("none");
+    expect(panel.textContent).toContain("Your next step");
+    expect(panel.textContent).toContain("Give your review.");
+  });
+
+  it("after requesting changes: Your review, and it may still approve", () => {
+    const panel = mount("changes_requested");
+    expect(panel.textContent).toContain("Your review");
+    expect(panel.textContent).not.toContain("Your next step");
+    expect(panel.textContent).toContain("A new version comes back to you for review. You can still approve this one.");
+    expect(panel.textContent).toContain("You requested changes on v1");
+    expect(approve(panel)).toBeTruthy();
+  });
+
+  it("after approving while others review: who it waits for", () => {
+    const panel = mount("approved", 1);
+    expect(panel.textContent).toContain("Your review");
+    expect(panel.textContent).toContain("Waiting for Other 0.");
+    expect(panel.textContent).toContain("You approved v1");
+  });
+});

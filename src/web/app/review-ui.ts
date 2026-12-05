@@ -37,6 +37,10 @@ import {
   runFailedText,
   stateControls,
   ASK_TO_REOPEN,
+  ASK_TO_UNLOCK_BELOW,
+  REVIEWED_CHANGES,
+  reviewedApproved,
+  reviewerMayUnlock,
   askToReopen,
   REJECT_EXPLAIN,
   REJECTED_NOTE,
@@ -208,6 +212,7 @@ export class ReviewPanel {
       agentName: this.host.agentName?.() ?? null,
       declinedBy: r.declinedBy ?? null,
       acceptedByAgent: r.acceptedByAgent ?? null,
+      reviewerMayUnlock: reviewerMayUnlock(r),
     });
     clear(el);
     el.hidden = b === null;
@@ -520,7 +525,9 @@ export class ReviewPanel {
               ? h("p", {}, `Accepted v${r.currentVersion} by ${by.actorName}, ${on}`, timeEl(by.createdAt, ago), ".")
               : text(`Accepted v${r.currentVersion}.`),
         ];
-        lines.push(text(can.reopen ? "Nothing to do here." : ASK_TO_REOPEN));
+        lines.push(
+          text(can.reopen ? "Nothing to do here." : reviewerMayUnlock(r) ? ASK_TO_UNLOCK_BELOW : ASK_TO_REOPEN),
+        );
         return card("done", "Accepted", ...lines);
       }
       case "finished": {
@@ -577,6 +584,19 @@ export class ReviewPanel {
         );
       default: {
         if (can.review) {
+          // Already gave a verdict on this version: say where it stands, not "give your review" again.
+          const mine = myCurrentVerdict(r);
+          if (mine !== "none" && !choosable) {
+            const others = r.reviewers
+              .filter((x) => !x.me && !(x.verdict === "approved" && x.current))
+              .map((x) => x.name);
+            return card(
+              "wait",
+              "Your review",
+              text(mine === "changes_requested" ? REVIEWED_CHANGES : reviewedApproved(others)),
+              this.verdictBox(false),
+            );
+          }
           const prompt = !choosable
             ? "Give your review."
             : this.options()

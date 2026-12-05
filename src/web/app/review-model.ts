@@ -322,6 +322,16 @@ export function approveAloneNote(
 const ASK_TO_REOPEN_TAIL = "To change it, ask someone who can edit it to reopen it.";
 export const askToReopen = (head: string): string => `${head} and locked. ${ASK_TO_REOPEN_TAIL}`;
 export const ASK_TO_REOPEN = askToReopen(stateText("approved", null));
+/** A named reviewer's own Request changes unlocks an accepted document (not a force approval or an agent's close). */
+const UNLOCK_TAIL = "or ask someone who can edit it to reopen it.";
+export const ASK_TO_UNLOCK_BELOW = `${stateText("approved", null)} and locked. Request changes below to unlock it, ${UNLOCK_TAIL}`;
+export const reviewerMayUnlock = (r: ReviewPayload): boolean =>
+  r.state === "approved" && r.can.review && !r.can.reopen && r.forced === null && !r.acceptedByAgent;
+
+/** The Review tab's card once the viewer has given a verdict on the current version. */
+export const REVIEWED_CHANGES = "A new version comes back to you for review. You can still approve this one.";
+export const reviewedApproved = (others: string[]): string =>
+  others.length ? `Waiting for ${others.join(", ")}.` : "Nothing else waits on you.";
 
 /**
  * The banner at the top of a locked page (closed or archived): why it can't be edited and what to do. The state is
@@ -337,6 +347,8 @@ export function lockBannerText(i: {
   agentName: string | null;
   declinedBy?: "person" | "choice" | null;
   acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
+  /** The viewer is a named reviewer whose Request changes would unlock it (reviewerMayUnlock). */
+  reviewerMayUnlock?: boolean;
 }): { text: string; action: { kind: "reopen" | "unarchive"; label: string; after: string } | null } | null {
   if (!isLockedState(i.state)) return null;
   const word = stateBadge(i.state, { declinedBy: i.declinedBy ?? null, acceptedByAgent: i.acceptedByAgent ?? null });
@@ -344,7 +356,13 @@ export function lockBannerText(i: {
   const archived = i.state === "archived";
   if (!i.canAct)
     return {
-      text: `${head} and locked. ${archived ? "To change it, ask its owner to unarchive it." : ASK_TO_REOPEN_TAIL}`,
+      text: `${head} and locked. ${
+        archived
+          ? "To change it, ask its owner to unarchive it."
+          : i.reviewerMayUnlock
+            ? `Request changes on the Review tab to unlock it, ${UNLOCK_TAIL}`
+            : ASK_TO_REOPEN_TAIL
+      }`,
       action: null,
     };
   return {

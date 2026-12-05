@@ -22,6 +22,10 @@ import {
   optionSetWords,
   planAlternatives,
   ASK_TO_REOPEN,
+  ASK_TO_UNLOCK_BELOW,
+  REVIEWED_CHANGES,
+  reviewedApproved,
+  reviewerMayUnlock,
   lockBannerText,
   badgeText,
   documentIdOf,
@@ -432,6 +436,46 @@ describe("lockBannerText", () => {
       action: null,
     });
     expect(ASK_TO_REOPEN).toBe("Closed · Accepted and locked. To change it, ask someone who can edit it to reopen it.");
+  });
+
+  it("a named reviewer who could unlock it is told their Request changes does", () => {
+    const b = lockBannerText({
+      state: "approved",
+      version: 5,
+      canAct: false,
+      agentName: null,
+      reviewerMayUnlock: true,
+    });
+    expect(b?.text).toBe(
+      "Closed · Accepted (v5) and locked. Request changes on the Review tab to unlock it, or ask someone who can edit it to reopen it.",
+    );
+    expect(ASK_TO_UNLOCK_BELOW).toBe(
+      "Closed · Accepted and locked. Request changes below to unlock it, or ask someone who can edit it to reopen it.",
+    );
+    // Archived is the owner's to undo, whoever reviewed it.
+    expect(
+      lockBannerText({ state: "archived", version: 5, canAct: false, agentName: null, reviewerMayUnlock: true })?.text,
+    ).toBe("Archived (v5) and locked. To change it, ask its owner to unarchive it.");
+  });
+
+  it("reviewerMayUnlock: a named reviewer on a person-approved document only", () => {
+    const base = {
+      state: "approved",
+      forced: null,
+      acceptedByAgent: null,
+      can: { review: true, reopen: false },
+    } as unknown as Parameters<typeof reviewerMayUnlock>[0];
+    expect(reviewerMayUnlock(base)).toBe(true);
+    expect(reviewerMayUnlock({ ...base, can: { ...base.can, reopen: true } })).toBe(false);
+    expect(reviewerMayUnlock({ ...base, can: { ...base.can, review: false } })).toBe(false);
+    expect(reviewerMayUnlock({ ...base, forced: {} } as typeof base)).toBe(false);
+    expect(reviewerMayUnlock({ ...base, state: "in_review" })).toBe(false);
+  });
+
+  it("the Your review card says where a given verdict stands", () => {
+    expect(REVIEWED_CHANGES).toBe("A new version comes back to you for review. You can still approve this one.");
+    expect(reviewedApproved(["Sam", "Lee"])).toBe("Waiting for Sam, Lee.");
+    expect(reviewedApproved([])).toBe("Nothing else waits on you.");
   });
 
   it("a rejected document has the same shape", () => {

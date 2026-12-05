@@ -36,7 +36,7 @@ describe("renderPlanBar", () => {
         doc("old.md", "in_review", true),
       ],
     });
-    expect(host.querySelector(".plan-count")?.textContent).toBe("Plan 7 · 2 of 2 approved");
+    expect(host.querySelector(".plan-count")?.textContent).toBe("Plan #7 · 2 of 2 approved");
     const states = [...host.querySelectorAll(".plan-state")].map((s) => s.textContent);
     expect(states).toEqual(["Closed · Accepted", "Closed · Accepted", "Closed · Declined", "Removed"]);
     expect([...host.querySelectorAll(".plan-chips s .plan-title")].map((t) => t.textContent)).toEqual([
@@ -54,7 +54,7 @@ describe("renderPlanBar", () => {
       counted: 2,
       documents: [doc("plan.md", "finished"), doc("map.md", "draft"), doc("old.md", "finished", true)],
     });
-    expect(host.querySelector(".plan-count")?.textContent).toBe("Report 4 · 1 of 2 finished");
+    expect(host.querySelector(".plan-count")?.textContent).toBe("Report #4 · 1 of 2 finished");
     expect(host.querySelector(".plan-out summary")?.textContent).toBe("Out of the report (1)");
   });
 
