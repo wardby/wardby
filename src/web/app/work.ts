@@ -89,6 +89,9 @@ function main(): void {
       // Only the index and project views are this page's: a document's own page (a row's or a section's title,
       // Open <stage>) is another page, loaded as a plain link would.
       if (new URL(href, location.href).pathname !== "/d/") {
+        // As for an in-page move: the entry and page being left keep where they were, for Back.
+        markEntry();
+        save();
         location.assign(href);
         return;
       }

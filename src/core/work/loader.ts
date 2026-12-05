@@ -366,6 +366,8 @@ export async function loadWork(
       repository: true,
       finalApproverId: true,
       currentVersion: { select: { number: true } },
+      // The plan's set, which carries a plan document's router (lineage.ts documentRouter): routerKey.
+      planSet: { select: { setId: true } },
     },
   });
   const setIds = [...new Set(docs.map((d) => d.setId).filter((s): s is string => s !== null))];
@@ -740,8 +742,16 @@ export async function loadWork(
    * (a lone document's own), in one batch, and only for the documents that name one: sent back with a verdict still
    * owed, and (Waiting for me only) those the viewer gave a verdict on that wait on no one else.
    */
-  const routerKey = (d: LoadedDoc & { setId: string | null }) =>
-    d.setId ? `set:${d.setId}` : d.planSetId ? `plan:${d.planSetId}` : `doc:${d.id}`;
+  // documentRouter's own precedence: a plan document reads its plan's set (its own fields when the plan has none),
+  // any other document its set, a lone one itself. Documents with the same key resolve to the same router.
+  const planSetOf = new Map(docs.map((d) => [d.id, d.planSet?.setId ?? null]));
+  const routerKey = (d: LoadedDoc & { setId: string | null }) => {
+    if (d.planSetId) {
+      const planSet = planSetOf.get(d.id) ?? null;
+      return planSet ? `set:${planSet}` : `doc:${d.id}`;
+    }
+    return d.setId ? `set:${d.setId}` : `doc:${d.id}`;
+  };
   const reviewedCandidate = (d: LoadedDoc) =>
     !d.statusPage &&
     (d.state === "in_review" || d.state === "changes_requested") &&

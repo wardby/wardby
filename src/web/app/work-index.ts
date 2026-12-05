@@ -325,6 +325,12 @@ export class WorkIndex {
     return f;
   }
 
+  /**
+   * The tab the server's first frame landed on (rows.ts indexLanding, by landsOnWaiting): the first arrival at the
+   * default takes it as decided, with its list, so it neither refetches nor shows Loading…. Used once.
+   */
+  private seededTab: "waiting" | "active" | null = null;
+
   /** The server's first frame (Waiting for me or Active, and Recently opened). */
   seed(initial: {
     tab: "waiting" | "active";
@@ -335,6 +341,7 @@ export class WorkIndex {
     if ("rows" in initial.work) {
       this.tab = initial.tab;
       this.listTab = initial.tab;
+      this.seededTab = initial.tab;
       this.list = initial.work;
       this.setCounts(initial.work.counts);
       this.filters = initial.work.filters;
@@ -343,6 +350,8 @@ export class WorkIndex {
 
   /** Shows the tab and narrowing the address asks for; `tab` null means the default (Waiting for me when it has anything to show). */
   async show(tab: Tab | null, query: WorkQuery): Promise<void> {
+    const seeded = this.seededTab;
+    this.seededTab = null;
     if (!sameQuery(query, this.query)) {
       this.query = query;
       this.gen++; // a load for the old query must not land
@@ -351,6 +360,7 @@ export class WorkIndex {
       this.approved = null;
     }
     this.searchInput.value = query.q;
+    if (tab === null && seeded !== null && this.listTab === seeded) tab = seeded;
     if (tab === null) {
       // The quiet sections are known only from Waiting for me's own list: without it (or a row asking the viewer,
       // which settles it), fetch it.

@@ -140,6 +140,8 @@ export async function indexLanding(
   now: Date = new Date(),
 ): Promise<{ tab: "waiting" | "active"; list: WorkList }> {
   const loaded = await loadWork(db, who, cipher, { reviewed: true });
+  // The waiting summary is built even when it decides against Waiting for me: that answer needs it, and an empty one
+  // is cheap (movingFeatures walks no projects without a row of the viewer's that asks nothing of them).
   const waiting = await tabList(db, who, loaded.rows, { tab: "waiting", cipher }, now);
   if (landsOnWaiting(waiting)) return { tab: "waiting", list: waiting };
   return { tab: "active", list: await tabList(db, who, loaded.rows, { tab: "active", cipher }, now) };

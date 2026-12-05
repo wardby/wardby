@@ -1036,4 +1036,48 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       await db.agent.deleteMany({ where: { id: router } });
     }
   });
+  it("a plan document's router is its plan's set's, as review actions resolve it, never its own set's", async () => {
+    const router = `wr-router7-${s}`;
+    await db.agent.create({
+      data: { id: router, name: router, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId, router: true },
+    });
+    try {
+      const plain = await newSet(`plan-home-${s}`);
+      const routed = (
+        await db.documentSet.create({
+          data: { agentId: writer, ownerId, name: `plan-routed-${s}`, routerAgentId: router },
+          select: { id: true },
+        })
+      ).id;
+      const plan = await db.planSet.create({
+        data: {
+          agentId: writer,
+          repository: `wr-${s.slice(0, 8)}/plans`,
+          number: 1,
+          store: "native",
+          createdByRunId: `wr-run-${s}`,
+          setId: routed,
+        },
+      });
+      // D first, in the same set: a key by set alone would give P the router D resolved (none).
+      const d = await doc("Plain D", { setId: plain });
+      const p = await doc("Plan P", { setId: plain });
+      await db.document.update({ where: { id: p }, data: { planSetId: plan.id } });
+      for (const id of [d, p]) {
+        await setReview(id, "in_review");
+        await grant(id, viewerId, "comment");
+        await reviewer(id, viewerId, { verdict: "approved", versionNumber: 1 });
+      }
+      const row = (await loadWork(db, viewerId, undefined, { reviewed: true })).rows.find((r) =>
+        r.docs.some((x) => x.id === p),
+      );
+      const routerOf = (id: string) => row?.reviewedByMe.find((r) => r.documentId === id)?.router;
+      expect(routerOf(p)).toBe(router);
+      expect(routerOf(d)).toBeNull();
+    } finally {
+      await db.planSet.deleteMany({ where: { agentId: writer } });
+      await db.documentSet.deleteMany({ where: { routerAgentId: router } });
+      await db.agent.deleteMany({ where: { id: router } });
+    }
+  });
 });

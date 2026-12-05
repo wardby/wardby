@@ -202,6 +202,35 @@ describe("the default tab", () => {
     expect(empty.asked).toEqual(["waiting", "active"]);
   });
 
+  it("the server's first frame decides the default: no request and no Loading…, on either landing", async () => {
+    for (const [tab, work] of [
+      ["waiting", quiet({ reviewed: [reviewed] })],
+      ["active", list("Active row", 0)],
+    ] as const) {
+      const asked: string[] = [];
+      const api = {
+        list: (t: string) => {
+          asked.push(t);
+          return new Promise(() => undefined);
+        },
+        recent: () => Promise.resolve({ rows: [] }),
+        projectCount: () => Promise.resolve({ projects: 0 }),
+      } as unknown as WorkApi;
+      const index = new WorkIndex(api, { go: () => undefined, refresh: () => undefined, now: () => Date.now() });
+      document.body.replaceChildren(index.el);
+      index.seed({ tab, work, recent: { rows: [] } });
+      const seen: string[] = [];
+      const observer = new MutationObserver(() => seen.push(index.el.textContent ?? ""));
+      observer.observe(index.el, { childList: true, subtree: true, characterData: true });
+      await index.show(null, NO_QUERY);
+      await flush();
+      observer.disconnect();
+      expect(asked).toEqual([]);
+      expect(seen.some((t) => t.includes("Loading"))).toBe(false);
+      expect(index.el.querySelector('[role="tab"][aria-selected="true"]')?.id).toBe(`tab-${tab}`);
+    }
+  });
+
   it("back at the default from another tab: asks Waiting for me again rather than read another tab's list", async () => {
     const { index, asked } = await landing(quiet({ reviewed: [reviewed] }));
     await index.show("active", NO_QUERY);
