@@ -53,6 +53,17 @@ export interface WaitingSummary {
   reviewed: ReviewedByMe[];
 }
 
+/**
+ * Whether the index opens on Waiting for me: something asks the viewer, or one of the quiet sections has rows (they
+ * are seen only there). Otherwise it opens on Active. The page and the server's first frame share this rule.
+ */
+export function landsOnWaiting(list: {
+  counts: { waiting: number };
+  summary?: { moving: readonly unknown[]; reviewed: readonly unknown[] } | undefined;
+}): boolean {
+  return list.counts.waiting > 0 || (list.summary?.moving.length ?? 0) > 0 || (list.summary?.reviewed.length ?? 0) > 0;
+}
+
 /** Rows each section shows before "Show all (n)". */
 export const MOVING_SHOWN = 5;
 /** The sections' headings. */

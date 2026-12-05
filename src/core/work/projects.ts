@@ -711,13 +711,15 @@ export async function movingFeatures(
   rows: LoadedRow[],
   principalId: string,
 ): Promise<MovingFeature[]> {
-  // Nothing of theirs among the rows: no project can be theirs, and no chain needs walking.
-  if (!rows.some((r) => r.docs.some((d) => d.ownerId === principalId))) return [];
+  // A moving feature starts at a row of theirs that asks nothing of them: with none among the rows no project can
+  // be one, and no chain needs walking (most viewers on most loads).
+  if (!rows.some((r) => r.row.ask === null && r.docs.some((d) => d.ownerId === principalId))) return [];
   const bySet = new Map(rows.flatMap((r) => (r.setId ? [[r.setId, r] as const] : [])));
   const out: MovingFeature[] = [];
   for (const p of await allProjects(db, rows)) {
     if (p.strip.done || p.sets.some((r) => r.ask !== null)) continue;
-    if (p.sets.every((r) => r.state.archived || r.state.done || r.workState === "stopped")) continue;
+    // Nothing left moving: every set ended, stopped or parked (parked work waits on a person, not on the chain).
+    if (p.sets.every((r) => r.state.archived || r.state.done || r.workState !== null)) continue;
     const first = p.strip.stages.find((st) => st.setId !== null);
     const firstRow = first?.setId ? bySet.get(first.setId) : undefined;
     if (!firstRow || !firstRow.docs.some((d) => d.ownerId === principalId)) continue;
@@ -733,7 +735,8 @@ export async function movingFeatures(
       href: p.href,
       stages,
       waitingOn: p.waitingOn,
-      open: doc && here?.label ? { stage: here.label, pagePath: doc.pagePath } : null,
+      // The stage's label names the link; a stage with none (a set no stage kind names) falls back to its set's title.
+      open: doc && hereRow ? { stage: here?.label ?? hereRow.row.title, pagePath: doc.pagePath } : null,
       updatedAt: p.updatedAt,
     });
   }

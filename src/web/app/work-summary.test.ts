@@ -70,6 +70,12 @@ describe("Waiting for me's summary", () => {
     // No tick: "Nothing for you to do" is not a done mark.
     expect(row.querySelector(".w-nothing")?.textContent).not.toContain("✓");
     expect(row.querySelector<HTMLAnchorElement>("a.w-open-stage")?.getAttribute("href")).toBe("/d/doc1");
+    // A plain click navigates in place, as every other link on the index does.
+    nav.go.mockClear();
+    row
+      .querySelector<HTMLAnchorElement>("a.w-open-stage")!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    expect(nav.go).toHaveBeenCalledWith("/d/doc1");
     // The reviewer section has no rows: not drawn at all.
     expect(host.querySelector("section.w-reviewed")).toBeNull();
   });
@@ -80,6 +86,11 @@ describe("Waiting for me's summary", () => {
     const row = host.querySelector("section.w-reviewed li")!;
     expect(host.querySelector("section.w-reviewed h3")?.textContent).toBe("Waiting on others");
     expect(row.querySelector<HTMLAnchorElement>("a.w-title-link")?.getAttribute("href")).toBe("/d/d1");
+    nav.go.mockClear();
+    row
+      .querySelector<HTMLAnchorElement>("a.w-title-link")!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    expect(nav.go).toHaveBeenCalledWith("/d/d1");
     expect(row.querySelector(".w-set-name")?.textContent).toBe("ux1-order-notes");
     expect(row.querySelector(".w-meta")?.textContent).toBe(
       "You approved v2 · Lee Reviewer requested changes · feature-router decides what comes next.",

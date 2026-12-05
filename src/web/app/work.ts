@@ -86,6 +86,12 @@ function main(): void {
   let route = routeOf(location);
   const nav: WorkNav = {
     go: (href) => {
+      // Only the index and project views are this page's: a document's own page (a row's or a section's title,
+      // Open <stage>) is another page, loaded as a plain link would.
+      if (new URL(href, location.href).pathname !== "/d/") {
+        location.assign(href);
+        return;
+      }
       // The entry and page being left keep where they were, for Back and the next arrival.
       markEntry();
       save();

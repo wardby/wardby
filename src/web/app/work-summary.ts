@@ -90,7 +90,15 @@ export function renderSummarySections(
               f.waitingOn ? h("span", {}, f.waitingOn) : null,
               h("span", { class: "w-nothing" }, NOTHING_FOR_YOU_TEXT),
               f.open
-                ? h("a", { class: "w-open-stage", attrs: { href: f.open.pagePath } }, `Open ${f.open.stage}`)
+                ? h(
+                    "a",
+                    {
+                      class: "w-open-stage",
+                      attrs: { href: f.open.pagePath },
+                      onClick: navClick(nav, f.open.pagePath),
+                    },
+                    `Open ${f.open.stage}`,
+                  )
                 : null,
             ),
           ),
@@ -110,7 +118,7 @@ export function renderSummarySections(
           h(
             "div",
             { class: "w-moving-name" },
-            h("a", { class: "w-title-link", attrs: { href: r.pagePath } }, r.title),
+            h("a", { class: "w-title-link", attrs: { href: r.pagePath }, onClick: navClick(nav, r.pagePath) }, r.title),
             r.setName ? h("span", { class: "w-set-name muted" }, r.setName) : null,
           ),
           h(

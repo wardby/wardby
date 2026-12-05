@@ -15,7 +15,7 @@ import {
 } from "./loader.js";
 import type { WorkingMark } from "./working.js";
 import { movingFeatures } from "./projects.js";
-import type { WaitingSummary } from "./waiting-summary-text.js";
+import { landsOnWaiting, type WaitingSummary } from "./waiting-summary-text.js";
 import type { Cipher } from "../documents/review.js";
 
 export type { WorkRow } from "./loader.js";
@@ -99,29 +99,61 @@ const isLive = (w: WorkingMark | null) => w !== null && w.status !== "failed";
  * view. Filters and search narrow the Waiting, Active and Approved rows and counts; `counts.projects` is null (the
  * Projects list carries that count, never filtered: every open project the viewer can see).
  */
+type ListOpts = {
+  tab: Exclude<WorkTab, "projects">;
+  issue?: { provider: string; key: string };
+  agentId?: string;
+  repository?: string;
+  /** A loop label name (labels.ts), matched ignoring case against the label set on any readable document of a row. */
+  label?: string;
+  q?: string;
+  cursor?: string;
+  limit?: number;
+  /** Redacts each row's park reason on read (park-reason.ts); without one every reason is null. */
+  cipher?: Cipher;
+};
+
 export async function listWork(
   db: PrismaClient,
   who: WorkWho,
-  opts: {
-    tab: Exclude<WorkTab, "projects">;
-    issue?: { provider: string; key: string };
-    agentId?: string;
-    repository?: string;
-    /** A loop label name (labels.ts), matched ignoring case against the label set on any readable document of a row. */
-    label?: string;
-    q?: string;
-    cursor?: string;
-    limit?: number;
-    /** Redacts each row's park reason on read (park-reason.ts); without one every reason is null. */
-    cipher?: Cipher;
-  },
+  opts: ListOpts,
   now: Date = new Date(),
 ): Promise<WorkList | { redirect: string }> {
   if (opts.q) {
     const redirect = issueRedirectFor(opts.q);
     if (redirect) return { redirect };
   }
-  const loaded = await loadWork(db, who, opts.cipher);
+  // Waiting on others is read only for Waiting for me (its router lookups cost; no other tab shows it).
+  const loaded = await loadWork(db, who, opts.cipher, { reviewed: opts.tab === "waiting" });
+  return tabList(db, who, loaded.rows, opts, now);
+}
+
+/**
+ * The index's first tab, from one load: Waiting for me when it has something to show (landsOnWaiting: a row asking
+ * the viewer, or a feature or a verdict of theirs moving on), else Active. Landing on Active means the summary was
+ * empty, so nothing built for it is lost.
+ */
+export async function indexLanding(
+  db: PrismaClient,
+  who: WorkWho,
+  cipher?: Cipher,
+  now: Date = new Date(),
+): Promise<{ tab: "waiting" | "active"; list: WorkList }> {
+  const loaded = await loadWork(db, who, cipher, { reviewed: true });
+  const waiting = await tabList(db, who, loaded.rows, { tab: "waiting", cipher }, now);
+  if (landsOnWaiting(waiting)) return { tab: "waiting", list: waiting };
+  return { tab: "active", list: await tabList(db, who, loaded.rows, { tab: "active", cipher }, now) };
+}
+
+/** One tab's list from loaded rows (listWork after its load). */
+async function tabList(
+  db: PrismaClient,
+  who: WorkWho,
+  loadedRows: LoadedRow[],
+  opts: ListOpts,
+  now: Date,
+): Promise<WorkList> {
+  const loaded = { rows: loadedRows };
   const q = opts.q?.trim().toLowerCase() ?? "";
   const matches = (l: LoadedRow) => {
     if (opts.issue) {

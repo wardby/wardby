@@ -825,7 +825,9 @@ describe("ReviewPanel: review states", () => {
       expect(button(panel, "Mark finished")).toBeUndefined();
       finish.click();
       expect(panel.textContent).toContain("goes to Loop router, which decides what starts next");
-      // The finish step's confirm says where it goes too.
+      // The finish step's heading, name and confirm say where it goes too.
+      expect(panel.querySelector(".rv-form h3")?.textContent).toBe("Finish and hand to Loop router");
+      expect(panel.querySelector(".rv-form")?.getAttribute("aria-label")).toBe("Finish and hand to Loop router");
       expect(panel.querySelector(".rv-form button.primary")?.textContent?.trim()).toBe(
         "Finish and hand to Loop router",
       );
@@ -845,7 +847,7 @@ describe("ReviewPanel: review states", () => {
       expect(banner.querySelector(".rb-status")?.contains(top)).toBe(false);
       top.click();
       expect(showReviewTab).toHaveBeenCalled();
-      expect(panel.querySelector(".rv-form")?.getAttribute("aria-label")).toBe("Mark finished");
+      expect(panel.querySelector(".rv-form")?.getAttribute("aria-label")).toBe("Finish and hand to Loop router");
     });
 
     it("no top-bar finish without a router, for an alternative of an open group, or once finished", () => {
@@ -1642,6 +1644,36 @@ describe("ReviewPanel: a reviewer's comments beside their verdict", () => {
       "Left 1 comment on this version",
     ]);
     links[0].click();
-    expect(showCommentsBy).toHaveBeenCalledWith({ name: "Lee", commentIds: ["a", "b", "c"] });
+    expect(showCommentsBy).toHaveBeenCalledWith({ name: "Lee", commentIds: ["a", "b", "c"], total: 3 });
+  });
+
+  it("past the cap: says the exact count, and the panel is told how many of them it holds", () => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    const showCommentsBy = vi.fn();
+    new ReviewPanel(
+      {
+        api: { review: vi.fn() } as unknown as Api,
+        banner,
+        panel,
+        showReviewTab: vi.fn(),
+        showChanges: vi.fn(),
+        loadLatest: vi.fn(() => Promise.resolve()),
+        onLock: vi.fn(),
+        onState: vi.fn(),
+        showCommentsBy,
+      },
+      {
+        ...payload(2),
+        reviewers: [{ ...payload(2).reviewers[0], name: "Lee", me: false, commentIds: ["a", "b"], commentCount: 250 }],
+      },
+      2,
+    );
+    const link = panel.querySelector<HTMLButtonElement>(".rv-reviewers .rv-comments")!;
+    expect(link.textContent).toBe("Left 250 comments on this version");
+    link.click();
+    expect(showCommentsBy).toHaveBeenCalledWith({ name: "Lee", commentIds: ["a", "b"], total: 250 });
   });
 });

@@ -33,7 +33,11 @@ export const atLeast = (access: string, need: string) => (RANK[access] ?? 0) >= 
 
 /** "Mine": a thread I started (even if I deleted that comment since) or have a live comment on. */
 /** The Comments panel's heading while it shows one person's threads. */
-export const commentsByText = (name: string): string => `Comments by ${name} on this version`;
+/** `shown` of `total` past the cap (only the newest comments' ids reach the page): says so rather than seem complete. */
+export const commentsByText = (name: string, shown?: number, total?: number): string =>
+  shown !== undefined && total !== undefined && total > shown
+    ? `Comments by ${name} on this version (the newest ${shown} of ${total})`
+    : `Comments by ${name} on this version`;
 
 const isMine = (t: ThreadView) => t.startedByMe || liveComments(t).some((c) => c.mine);
 
@@ -109,7 +113,7 @@ export class CommentsUI {
   private filter: Filter = "open";
   /** Showing only the threads one person commented on (the Review tab's "Left N comments"): their name. */
   /** "Comments by": whose, and the exact comments counted for them (Review tab, Reviewers list). */
-  private byAuthor: { name: string; ids: Set<string> } | null = null;
+  private byAuthor: { name: string; ids: Set<string>; total: number } | null = null;
   private selected: string | null = null;
   private checked = new Set<string>();
   private pop: Pop | null = null;
@@ -986,8 +990,8 @@ export class CommentsUI {
   }
 
   /** Shows only the threads holding one of `commentIds` (any state), until "Show all". */
-  showBy(by: { name: string; commentIds: readonly string[] }): void {
-    this.byAuthor = { name: by.name, ids: new Set(by.commentIds) };
+  showBy(by: { name: string; commentIds: readonly string[]; total?: number }): void {
+    this.byAuthor = { name: by.name, ids: new Set(by.commentIds), total: by.total ?? by.commentIds.length };
     this.renderPanel();
   }
 
@@ -1074,7 +1078,7 @@ export class CommentsUI {
         h(
           "div",
           { class: "tp-by", role: "status" },
-          commentsByText(this.byAuthor.name),
+          commentsByText(this.byAuthor.name, this.byAuthor.ids.size, this.byAuthor.total),
           " ",
           h(
             "button",

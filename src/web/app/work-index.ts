@@ -21,6 +21,7 @@ import {
   type WorkQuery,
   type WorkRowView,
 } from "./work-api.js";
+import { landsOnWaiting } from "../../core/work/waiting-summary-text.js";
 import { renderSummaryLine, renderSummarySections, type ShownAll } from "./work-summary.js";
 import { indexHref, keepExisting, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
 import {
@@ -340,7 +341,7 @@ export class WorkIndex {
     }
   }
 
-  /** Shows the tab and narrowing the address asks for; `tab` null means the default (Waiting for me when it has rows). */
+  /** Shows the tab and narrowing the address asks for; `tab` null means the default (Waiting for me when it has anything to show). */
   async show(tab: Tab | null, query: WorkQuery): Promise<void> {
     if (!sameQuery(query, this.query)) {
       this.query = query;
@@ -351,7 +352,10 @@ export class WorkIndex {
     }
     this.searchInput.value = query.q;
     if (tab === null) {
-      if (!this.counts || !this.list) {
+      // The quiet sections are known only from Waiting for me's own list: without it (or a row asking the viewer,
+      // which settles it), fetch it.
+      const settled = this.counts && (this.counts.waiting > 0 || (this.list && this.listTab === "waiting"));
+      if (!settled) {
         const gen = ++this.gen;
         const res = await this.fetchList("waiting");
         if (gen !== this.gen) return;
@@ -360,7 +364,9 @@ export class WorkIndex {
         this.list = waiting;
         this.listTab = "waiting";
       }
-      tab = (this.counts?.waiting ?? 0) > 0 ? "waiting" : "active";
+      // Same rule as the server's first frame: a row asking the viewer, or a quiet section with rows.
+      const summary = this.listTab === "waiting" ? this.list?.summary : undefined;
+      tab = this.counts && landsOnWaiting({ counts: this.counts, summary }) ? "waiting" : "active";
     }
     const switched = tab !== this.tab;
     this.tab = tab;
@@ -370,7 +376,7 @@ export class WorkIndex {
     // is not kept live: only the visible tab follows live changes).
     if (!this.hasData(tab) || switched) {
       this.redraw();
-      await this.load();
+      await this.settledLoad();
     }
     const ids = this.pruneExpanded ? this.shownRowIds() : null;
     if (ids) {
@@ -496,8 +502,27 @@ export class WorkIndex {
     return this.counts?.waiting ?? null;
   }
 
+  /** The newest load started (load), for an arrival a live refresh overtook (settledLoad). */
+  private latestLoad: Promise<boolean> | null = null;
+
+  /**
+   * Loads the visible tab, and when a newer load overtakes it (a live refresh or reconnect while arriving), waits for
+   * that one instead: an arrival returns once its tab's rows are drawn, so the page puts its scroll back over rows,
+   * not over Loading….
+   */
+  private async settledLoad(): Promise<void> {
+    let pending = this.load();
+    while (!(await pending) && this.latestLoad && this.latestLoad !== pending) pending = this.latestLoad;
+  }
+
   /** Loads the visible tab; false when a newer load started meanwhile (its result is dropped). */
-  private async load(): Promise<boolean> {
+  private load(): Promise<boolean> {
+    const p = this.loadNow();
+    this.latestLoad = p;
+    return p;
+  }
+
+  private async loadNow(): Promise<boolean> {
     const gen = ++this.gen;
     const started = startRefresh();
     const current = () => gen === this.gen;

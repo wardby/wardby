@@ -114,8 +114,10 @@ export interface ReviewerPayload {
   /** Whether the verdict counts (given since the last reopen). */
   current: boolean;
   me: boolean;
-  /** The ids of the comments this reviewer wrote since the current version was published. */
+  /** The ids of the comments this reviewer wrote since the current version was published (the newest 200 at most). */
   commentIds?: string[];
+  /** How many comments that is, exactly (more than commentIds holds past the cap). */
+  commentCount?: number;
 }
 
 export interface ReviewEventPayload {

@@ -229,6 +229,11 @@ count).
 | Done           | Closed work, 25 rows a page; stopped work under **Stopped**. Its id in `list_work` stays `approved`.          |
 | Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Finished projects**. |
 
+The index opens on Waiting for me when it has anything to show (work waiting
+on the viewer, or a row in one of its quieter sections below), and on Active
+otherwise. A link that names a tab, or the tab remembered in the browser tab,
+wins.
+
 A project is an issue's work, or work with no issue grouped from its first set.
 A set is shown with the work of an earlier set made by the same router (or in
 the same review-job chain) when it lists that set's documents as Inputs, or was
@@ -262,16 +267,19 @@ shown only when it has rows, newest first, five at a time with **Show all
   its set name in grey, the project's stages up to the current one (done and
   current; stages still to come are not drawn), who it is with or waits on in
   the project view's words, a muted **Nothing for you to do** and **Open
-  <stage>**, the current stage's document. A feature with anything waiting on
-  the viewer is never here.
+  <stage>**, the current stage's document (named by its set when the stage has
+  no label). A feature with anything waiting on the viewer, and one whose work
+  is all parked or stopped, is never here.
 - **Waiting on others**: documents in review or with changes requested on
   which the viewer gave a verdict on the current version and which ask nothing
   of them. Each row has the document's title (to the document), its set name,
   **You approved vN** or **You requested changes on vN**, the other reviewers'
-  state (**Lee requested changes · waiting for Priya**) and, once every verdict
-  is in on a document with a review router, **<router> decides what comes
-  next.** A row leaves when the document gets an outcome; whatever the router
-  starts next arrives in Waiting for me as usual.
+  state (**Lee requested changes · waiting for Priya**; reviewers still owed a
+  verdict are named, share-link guests included) and, once every verdict is in
+  on a document with a review router and until the router has acted on the
+  last one, **<router> decides what comes next.** A row leaves when the
+  document gets an outcome; whatever the router starts next arrives in Waiting
+  for me as usual.
 
 `list_work` with `tab: "waiting"` returns the same: `summary` (`needs`,
 `newest`, `moving`, `reviewed`) and the line as `summaryText` (in
@@ -1111,7 +1119,7 @@ author or owner; on a document with a router, the draft card says "Marking it
 finished hands it to <router>, which decides what starts next." and leads with
 **Finish and hand to <router>** as its primary button beside the review button,
 the top bar shows the same button beside the review status (it opens the finish
-step, whose confirm has the same name), and the finished card says "Handed to
+step, whose heading and confirm have the same name), and the finished card says "Handed to
 <router>." with "<router> is deciding what starts next…" and then what the
 router started,
 that it started nothing, or why it was not routed, as it arrives; if no outcome
@@ -1376,8 +1384,9 @@ the document by it: "0 of 3 reviewers approved this Critique"; the
 `get_document` card uses the same words),
 and a **Review** tab with reviewers, verdicts (under each reviewer, "Left N
 comments on this version" opens the Comments panel on the threads holding those
-comments, "Comments by <name> on this version"; `get_document` gives each
-reviewer a `commentCount`), history
+comments, "Comments by <name> on this version"; past 200 comments the panel
+shows the newest 200 and says so, "(the newest 200 of N)"; `get_document`
+gives each reviewer a `commentCount`, always exact), history
 and the actions you may take. The desktop Viewer's Documents tab shows the state
 as a chip. An agent session can wait for approval with `wait_for_review`: create
 the document, submit it, send reviewers a comment link if they have no account,

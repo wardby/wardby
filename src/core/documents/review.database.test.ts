@@ -19,6 +19,7 @@ import {
   forceApprove,
   getReviewView,
   reopenDocument,
+  REVIEWER_COMMENT_IDS,
   reviewCandidates,
   reviewDocument,
   ReviewVersionConflictError,
@@ -838,6 +839,39 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     expect(after.reviewers.find((r) => r.ref === ann.id)!.commentCount).toBe(0);
     expect(after.reviewers.find((r) => r.ref === ben.id)!.commentCount).toBe(1);
     expect(after.reviewers.find((r) => r.ref === ann.id)!.commentIds).toEqual([]);
+  });
+
+  it("past the cap, the count stays exact and the ids are the newest REVIEWER_COMMENT_IDS", async () => {
+    const id = await doc();
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    const v1 = await db.documentVersion.findFirstOrThrow({ where: { documentId: id, number: 1 } });
+    const thread = await db.commentThread.create({
+      data: { documentId: id, number: 1, versionId: v1.id, anchor: { quote: "hello" } },
+    });
+    const base = Date.now();
+    const total = REVIEWER_COMMENT_IDS + 5;
+    await db.comment.createMany({
+      data: Array.from({ length: total }, (_, i) => ({
+        threadId: thread.id,
+        authorId: ann.id,
+        body: "x",
+        createdAt: new Date(base + i * 1000),
+      })),
+    });
+    const ben1 = await db.comment.create({ data: { threadId: thread.id, authorId: ben.id, body: "x" } });
+    const v = await getReviewView(db, id, as(owner));
+    const a = v.reviewers.find((r) => r.ref === ann.id)!;
+    expect(a.commentCount).toBe(total);
+    expect(a.commentIds).toHaveLength(REVIEWER_COMMENT_IDS);
+    const newest = await db.comment.findMany({
+      where: { threadId: thread.id, authorId: ann.id },
+      orderBy: { createdAt: "desc" },
+      take: REVIEWER_COMMENT_IDS,
+      select: { id: true },
+    });
+    expect(new Set(a.commentIds)).toEqual(new Set(newest.map((c) => c.id)));
+    // Another reviewer's ids are their own, never crowded out.
+    expect(v.reviewers.find((r) => r.ref === ben.id)).toMatchObject({ commentCount: 1, commentIds: [ben1.id] });
   });
 
   it("the count names the document by its stage only where its work holds an earlier stage", async () => {

@@ -150,7 +150,7 @@ export interface ReviewHost {
   showChanges(from: number, to: number): void;
   loadLatest(): Promise<void>;
   /** Opens the Comments panel showing only the threads holding `commentIds` (a reviewer's, on this version). */
-  showCommentsBy?(by: { name: string; commentIds: readonly string[] }): void;
+  showCommentsBy?(by: { name: string; commentIds: readonly string[]; total: number }): void;
   /**
    * Locked (approved or archived) changed, or is first known (called once from the constructor), or
    * a locked state changed word (approved to archived and back).
@@ -435,11 +435,16 @@ export class ReviewPanel {
                   {
                     type: "button",
                     class: "link rv-comments",
-                    onClick: () => this.host.showCommentsBy?.({ name: x.name, commentIds: x.commentIds ?? [] }),
+                    onClick: () =>
+                      this.host.showCommentsBy?.({
+                        name: x.name,
+                        commentIds: x.commentIds ?? [],
+                        total: x.commentCount ?? x.commentIds?.length ?? 0,
+                      }),
                   },
-                  leftCommentsText(x.commentIds.length),
+                  leftCommentsText(x.commentCount ?? x.commentIds.length),
                 )
-              : h("div", { class: "rv-comments muted" }, leftCommentsText(x.commentIds.length))
+              : h("div", { class: "rv-comments muted" }, leftCommentsText(x.commentCount ?? x.commentIds.length))
             : null,
         ),
       );
@@ -1150,18 +1155,20 @@ export class ReviewPanel {
   }
 
   private finishForm(): HTMLElement {
-    const form = h("div", { class: "rv-form", role: "group", aria: { label: "Mark finished" } });
+    // Where the finish goes to the router now (not an alternative waiting on its group), the step says so: its
+    // heading, its name and its confirm.
+    const routing = this.review.routing;
+    const handsTo = routing?.router && routing.finishRoutes !== false ? routing.router.name : null;
+    const title = handsTo ? finishAndHandText(handsTo) : "Mark finished";
+    const form = h("div", { class: "rv-form", role: "group", aria: { label: title } });
     const note = h("textarea", {
       attrs: { placeholder: "Note (optional)", rows: "3" },
       aria: { label: "Finish note" },
       onInput: () => (this.finishNote = note.value),
     });
     note.value = this.finishNote;
-    // Where the finish goes to the router now (not an alternative waiting on its group), the confirm says so.
-    const routing = this.review.routing;
-    const handsTo = routing?.router && routing.finishRoutes !== false ? routing.router.name : null;
     form.append(
-      h("h3", {}, "Mark finished"),
+      h("h3", {}, title),
       h(
         "p",
         {},
@@ -1178,7 +1185,7 @@ export class ReviewPanel {
         "div",
         { class: "rv-actions" },
         this.button(
-          handsTo ? finishAndHandText(handsTo) : "Mark finished",
+          title,
           () => void this.act({ action: "finish", ...(this.finishNote.trim() ? { note: this.finishNote } : {}) }),
           "primary",
           "finish",

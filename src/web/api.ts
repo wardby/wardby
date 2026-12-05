@@ -370,6 +370,8 @@ export function reviewJson(view: ReviewView) {
       me: r.me,
       // The comments counted under the reviewer's verdict (ids only: the Comments panel holds their text).
       commentIds: r.commentIds,
+      // Their exact count: commentIds holds only the newest REVIEWER_COMMENT_IDS of them.
+      commentCount: r.commentCount,
     })),
     finalApprover: view.finalApprover
       ? {

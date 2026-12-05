@@ -88,6 +88,24 @@ describe("WorkIndex loads", () => {
     expect(index.el.querySelector("#tab-waiting .count")?.textContent).toBe("1");
   });
 
+  it("an arrival a live refresh overtakes returns once the refresh has drawn the rows, not at Loading…", async () => {
+    const { api, pending } = deferredApi();
+    const index = new WorkIndex(api, { go: () => undefined, refresh: () => undefined, now: () => Date.now() });
+    document.body.replaceChildren(index.el);
+    let arrived = false;
+    const arrival = index.show("active", NO_QUERY).then(() => (arrived = true));
+    await flush();
+    const refresh = index.refresh();
+    await flush();
+    expect(pending.map((p) => p.tab)).toEqual(["active", "active"]);
+    pending[0].resolve(list("Dropped", 0));
+    await flush();
+    expect(arrived).toBe(false);
+    pending[1].resolve(list("Fresh row", 0));
+    await Promise.all([arrival, refresh]);
+    expect([...index.el.querySelectorAll(".w-title")].map((t) => t.textContent)).toEqual(["Fresh row"]);
+  });
+
   it("a late older failure leaves no error line", async () => {
     const { api, pending } = deferredApi();
     const index = new WorkIndex(api, { go: () => undefined, refresh: () => undefined, now: () => Date.now() });
@@ -137,6 +155,62 @@ describe("WorkIndex loads", () => {
     await flush();
     expect(index.el.querySelector<HTMLElement>("#tab-projects .count")?.hidden).toBe(true);
     expect(index.el.querySelector(".w-error[role=alert]")).toBeNull();
+  });
+});
+
+describe("the default tab", () => {
+  const reviewed = {
+    documentId: "d1",
+    title: "Brief",
+    setName: null,
+    pagePath: "/d/d1",
+    verdict: "approved" as const,
+    version: 1,
+    approvedBy: [],
+    requestedBy: [],
+    waitingFor: ["Lee"],
+    router: null,
+    updatedAt: "2026-11-29T11:00:00Z",
+  };
+  const landing = async (waiting: WorkListView) => {
+    const asked: string[] = [];
+    const api = {
+      list: (tab: string) => {
+        asked.push(tab);
+        return Promise.resolve(tab === "waiting" ? waiting : list("Active row", 0));
+      },
+      recent: () => Promise.resolve({ rows: [] }),
+      projectCount: () => Promise.resolve({ projects: 0 }),
+    } as unknown as WorkApi;
+    const index = new WorkIndex(api, { go: () => undefined, refresh: () => undefined, now: () => Date.now() });
+    document.body.replaceChildren(index.el);
+    await index.show(null, NO_QUERY);
+    await flush();
+    return { selected: index.el.querySelector('[role="tab"][aria-selected="true"]')?.id, asked, index };
+  };
+  const quiet = (summary: Partial<NonNullable<WorkListView["summary"]>>): WorkListView => ({
+    ...list("unused", 0),
+    rows: [],
+    summary: { needs: 0, newest: null, moving: [], reviewed: [], ...summary },
+  });
+
+  it("is Waiting for me when a row asks you, or when a quiet section has rows; else Active", async () => {
+    expect((await landing(list("Asks you", 1))).selected).toBe("tab-waiting");
+    expect((await landing(quiet({ reviewed: [reviewed] }))).selected).toBe("tab-waiting");
+    const empty = await landing(quiet({}));
+    expect(empty.selected).toBe("tab-active");
+    expect(empty.asked).toEqual(["waiting", "active"]);
+  });
+
+  it("back at the default from another tab: asks Waiting for me again rather than read another tab's list", async () => {
+    const { index, asked } = await landing(quiet({ reviewed: [reviewed] }));
+    await index.show("active", NO_QUERY);
+    await flush();
+    asked.length = 0;
+    await index.show(null, NO_QUERY);
+    await flush();
+    expect(asked[0]).toBe("waiting");
+    expect(index.el.querySelector('[role="tab"][aria-selected="true"]')?.id).toBe("tab-waiting");
   });
 });
 

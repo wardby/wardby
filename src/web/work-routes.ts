@@ -25,7 +25,7 @@ import { completeSpotCheck } from "../core/documents/spot-checks.js";
 import { pinDocument } from "../core/work/pins.js";
 import { setWorkState } from "../core/work/work-state.js";
 import { countOpenProjects, getProject, listProjects } from "../core/work/projects.js";
-import { listWork } from "../core/work/rows.js";
+import { indexLanding, listWork } from "../core/work/rows.js";
 import { inputChangesFor } from "../core/work/input-changes.js";
 import { recentFor } from "../core/work/visits.js";
 import { workViewerOf, type WorkViewer } from "../core/work/loader.js";
@@ -343,13 +343,8 @@ async function workPage(req: IncomingMessage, res: ServerResponse, url: URL, dep
   sendWorkPage(res, { bootstrap, ...assets });
 }
 
-/** The index's first tab (Waiting for me when it has rows, else Active) and Recently opened. */
+/** The index's first tab (rows.ts indexLanding: Waiting for me when it has anything to show, else Active) and Recently opened. */
 async function indexInitial(deps: WebDeps, m: Member) {
-  const waiting = await listWork(deps.db, viewerOf(m), { tab: "waiting", cipher: deps.cipher });
-  const list =
-    "rows" in waiting && waiting.rows.length === 0
-      ? await listWork(deps.db, viewerOf(m), { tab: "active", cipher: deps.cipher })
-      : waiting;
-  const tab = list === waiting ? "waiting" : "active";
+  const { tab, list } = await indexLanding(deps.db, viewerOf(m), deps.cipher);
   return { tab, work: list, recent: { rows: await recentFor(deps.db, viewerOf(m)) } };
 }

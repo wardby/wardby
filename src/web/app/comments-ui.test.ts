@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type { Api, DocumentPayload, ThreadView } from "./api.js";
-import { CommentsUI } from "./comments-ui.js";
+import { CommentsUI, commentsByText } from "./comments-ui.js";
 import type { AnchorSurface } from "./surface.js";
 
 const thread = (id: string, status = "open"): ThreadView => ({
@@ -288,5 +288,13 @@ describe("CommentsUI: one person's threads", () => {
     expect(panelText()).not.toContain("Comments by Lee");
     expect(panelText()).toContain("q4");
     expect(panelText()).toContain("q2");
+  });
+
+  it("past the cap, says it shows the newest of them", () => {
+    expect(commentsByText("Lee", 200, 250)).toBe("Comments by Lee on this version (the newest 200 of 250)");
+    expect(commentsByText("Lee", 3, 3)).toBe("Comments by Lee on this version");
+    const { ui } = setup([thread("1"), thread("2")]);
+    ui.showBy({ name: "Lee", commentIds: ["c1"], total: 2 });
+    expect(document.body.textContent).toContain("Comments by Lee on this version (the newest 1 of 2)");
   });
 });

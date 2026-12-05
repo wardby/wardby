@@ -14,7 +14,7 @@ import {
 import { createDocument } from "../documents/service.js";
 import { createShareLink, registerGuest } from "../documents/share-links.js";
 import { loadWork } from "./loader.js";
-import { listWork, type WorkList } from "./rows.js";
+import { indexLanding, listWork, type WorkList } from "./rows.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 120_000 }, () => {
   const db = createPrismaClient();
@@ -925,8 +925,113 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       );
       // Other tabs carry no summary.
       expect((await list(danaId, { tab: "active" })).summary).toBeUndefined();
+      // A parked feature waits on a person, not on the chain: not moving. A stage with no label opens by its set's name.
+      const f1 = await routedSet(`feat-f-${s}`, danaId, "Brief");
+      await staged("F brief", f1, danaId);
+      await db.documentSet.update({ where: { id: f1 }, data: { workState: "parked" } });
+      const g1 = (
+        await db.documentSet.create({
+          data: { agentId: writer, ownerId: danaId, name: `feat-g-${s}`, routerAgentId: router },
+          select: { id: true },
+        })
+      ).id;
+      const gDoc = await staged("G draft", g1, danaId);
+      const later = (await list(danaId, { tab: "waiting" })).summary!.moving;
+      expect(later.some((m) => m.id === f1)).toBe(false);
+      expect(later.find((m) => m.id === g1)?.open).toEqual({ stage: `feat-g-${s}`, pagePath: `/d/${gDoc}` });
     } finally {
       await db.document.deleteMany({ where: { set: { routerAgentId: router } } });
+      await db.documentSet.deleteMany({ where: { routerAgentId: router } });
+      await db.agent.deleteMany({ where: { id: router } });
+    }
+  });
+  it("names guests still owed a verdict on the review line; resolves routers for verdicts given only on Waiting for me", async () => {
+    const router = `wr-router6-${s}`;
+    await db.agent.create({
+      data: { id: router, name: router, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId, router: true },
+    });
+    try {
+      const routedSet = async (name: string) =>
+        (
+          await db.documentSet.create({
+            data: { agentId: writer, ownerId, name, routerAgentId: router },
+            select: { id: true },
+          })
+        ).id;
+      // Guest: Pager approved, a guest still owes a verdict: the owner's review line names the guest too.
+      const guestSet = await routedSet(`guest-owed-${s}`);
+      const g = await doc("Guest owed", { setId: guestSet });
+      await setReview(g, "in_review");
+      await reviewer(g, pagerId, { verdict: "approved", versionNumber: 1 });
+      const link = await createShareLink(db, {
+        documentId: g,
+        viewer: { kind: "principal", principalId: ownerId },
+        permission: "comment",
+      });
+      const { guestId } = await registerGuest(db, { shareLinkId: link.id, name: "Gwen" });
+      await db.documentReviewer.create({ data: { documentId: g, guestId, verdict: "none" } });
+      const line = (await loadWork(db, ownerId)).rows.find((r) => r.setId === guestSet)?.row.waitingFor;
+      expect(line).toEqual({ on: "review", who: ["Gwen (guest)"] });
+
+      // The viewer approved H and no one else owes it: on Waiting for me, the router decides what comes next.
+      const hSet = await routedSet(`viewer-approved-${s}`);
+      const hDoc = await doc("Viewer approved", { setId: hSet });
+      await setReview(hDoc, "in_review");
+      await grant(hDoc, viewerId, "comment");
+      await reviewer(hDoc, viewerId, { verdict: "approved", versionNumber: 1 });
+      const looked: string[] = []; // documents whose router was looked up
+      const spied = db.$extends({
+        query: {
+          document: {
+            async findUnique({ args, query }) {
+              // The router lookup's read (lineage.ts documentRouter: the document with its plan set's set).
+              if (typeof args.where?.id === "string" && args.select && "planSet" in args.select)
+                looked.push(args.where.id);
+              return query(args);
+            },
+          },
+        },
+      }) as unknown as typeof db;
+      const reviewedH = async () =>
+        ((await listWork(spied, viewerId, { tab: "waiting" })) as WorkList).summary!.reviewed.find(
+          (r) => r.documentId === hDoc,
+        );
+      expect((await reviewedH())?.router).toBe(router);
+      expect(looked).toContain(hDoc);
+      // Other tabs never resolve it (nor read Waiting on others at all).
+      looked.length = 0;
+      for (const tab of ["active", "approved"] as const) await listWork(spied, viewerId, { tab });
+      expect(looked).not.toContain(hDoc);
+      expect((await loadWork(db, viewerId)).rows.find((r) => r.setId === hSet)?.reviewedByMe).toEqual([]);
+      // Once the router has acted on the last verdict (a routing job for it), it is no longer named.
+      const event = await db.documentReviewEvent.create({
+        data: {
+          documentId: hDoc,
+          kind: "approved",
+          fromState: "in_review",
+          toState: "in_review",
+          versionNumber: 1,
+          actorPrincipalId: viewerId,
+        },
+      });
+      await db.reviewJob.create({ data: { reviewEventId: event.id, routerAgentId: router, documentId: hDoc } });
+      expect((await reviewedH())?.router).toBeNull();
+
+      // The index lands on Waiting for me when a quiet section has rows, even with nothing asking; else on Active.
+      const quietId = (await db.principal.create({ data: { subject: `wr-quiet-${s}` } })).id;
+      const idleId = (await db.principal.create({ data: { subject: `wr-idle-${s}` } })).id;
+      principals.push(quietId, idleId);
+      await grant(hDoc, quietId, "comment");
+      await reviewer(hDoc, quietId, { verdict: "approved", versionNumber: 1 });
+      const quiet = await indexLanding(db, quietId);
+      expect(quiet.tab).toBe("waiting");
+      expect(quiet.list.counts.waiting).toBe(0);
+      expect(quiet.list.summary?.reviewed.map((r) => r.documentId)).toEqual([hDoc]);
+      const idle = await indexLanding(db, idleId);
+      expect(idle.tab).toBe("active");
+      expect(idle.list.summary).toBeUndefined();
+    } finally {
+      await db.reviewJob.deleteMany({ where: { routerAgentId: router } });
       await db.documentSet.deleteMany({ where: { routerAgentId: router } });
       await db.agent.deleteMany({ where: { id: router } });
     }

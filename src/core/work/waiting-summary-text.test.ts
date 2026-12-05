@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ageText, myVerdictText, othersNextText, othersStateText, waitingSummaryText } from "./waiting-summary-text.js";
+import {
+  ageText,
+  landsOnWaiting,
+  myVerdictText,
+  othersNextText,
+  othersStateText,
+  waitingSummaryText,
+} from "./waiting-summary-text.js";
 
 const now = new Date("2026-12-05T12:00:00Z");
 const ago = (ms: number) => new Date(now.getTime() - ms);
@@ -75,5 +82,19 @@ describe("Waiting on others' rows", () => {
     expect(othersNextText(row({ router: "feature-router" }))).toBe("feature-router decides what comes next.");
     expect(othersNextText(row({ router: "feature-router", waitingFor: ["Priya"] }))).toBe("");
     expect(othersNextText(row())).toBe("");
+  });
+});
+
+describe("the index's landing tab", () => {
+  const list = (waiting: number, moving: number, reviewed: number) => ({
+    counts: { waiting },
+    summary: { moving: Array.from({ length: moving }), reviewed: Array.from({ length: reviewed }) },
+  });
+  it("Waiting for me when something asks you, or a quiet section has rows; else Active", () => {
+    expect(landsOnWaiting(list(1, 0, 0))).toBe(true);
+    expect(landsOnWaiting(list(0, 1, 0))).toBe(true);
+    expect(landsOnWaiting(list(0, 0, 1))).toBe(true);
+    expect(landsOnWaiting(list(0, 0, 0))).toBe(false);
+    expect(landsOnWaiting({ counts: { waiting: 0 } })).toBe(false);
   });
 });

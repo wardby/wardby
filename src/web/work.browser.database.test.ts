@@ -209,7 +209,37 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.close();
   }, 90_000);
 
-  it("opens on Waiting for me when a review is asked, else Active; the tabs switch and live in the URL", async () => {
+  it("opens on Waiting for me when only a quiet section has rows: your verdict waiting on others", async () => {
+    const asker = await person("Wes Writer");
+    const quiet = await person("Quinn Quiet");
+    const other = await person("Otto Other");
+    const a = await agent(asker.principalId);
+    const s = await set(asker.principalId, a.id, "Quiet stories");
+    const d = await doc(asker.principalId, "Quiet story", { agentId: a.id, setId: s });
+    for (const p of [quiet, other]) await grant(d, p.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: asker.principalId },
+      reviewers: [quiet.principalId, other.principalId],
+    });
+    await reviewDocument(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: quiet.principalId },
+      verdict: "approve",
+      versionNumber: 1,
+    });
+    const p = await open(quiet.cookie);
+    expect(await selectedTab(p)).toMatch(/^Waiting for me/);
+    expect(await rowTitles(p)).toEqual([]);
+    expect(await p.locator("section.w-reviewed a.w-title-link").allTextContents()).toEqual(["Quiet story"]);
+    // Its title opens the document's own page.
+    await p.locator("section.w-reviewed a.w-title-link").click();
+    await p.waitForURL(`**/d/${d}`);
+    await p.locator(".work-page").waitFor({ state: "detached" });
+    await p.close();
+  }, 90_000);
+
+  it("opens on Waiting for me when a review is asked or your work moves on, else Active; the tabs switch and live in the URL", async () => {
     const asker = await person("Ari Asker");
     const reviewer = await person("Rae Reviewer");
     const a = await agent(asker.principalId);
@@ -240,18 +270,26 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await r.locator(".work-tab-caption").allTextContents()).toEqual(["Documents", "Projects"]);
     expect(await r.locator('[role="tablist"]').count()).toBe(1);
 
-    // The asker has nothing waiting: Active.
+    // The asker owes nothing, but their work moves on without them: Waiting for me still, for that section.
     const o = await open(asker.cookie);
+    expect(await selectedTab(o)).toMatch(/^Waiting for me/);
+    expect(await rowTitles(o)).toEqual([]);
+    expect(await o.locator("section.w-moving a.p-name").allTextContents()).toEqual(["Stories"]);
+    await o.getByRole("tab", { name: /^Active/ }).click();
     expect(await selectedTab(o)).toMatch(/^Active/);
-    expect(await rowTitles(o)).toEqual(["Stories"]);
+    await expect.poll(() => rowTitles(o)).toEqual(["Stories"]);
     await o.getByRole("tab", { name: /^Done/ }).click();
     expect(await selectedTab(o)).toMatch(/^Done/);
     expect(new URL(o.url()).searchParams.get("tab")).toBe("approved");
     await expect.poll(() => o.locator(".work-panel .empty").textContent()).toContain("Nothing approved yet");
     await o.goBack();
     await expect.poll(() => selectedTab(o)).toMatch(/^Active/);
+    // Someone with nothing asking them and nothing of theirs moving: Active.
+    const idle = await open((await person("Ida Idle")).cookie);
+    expect(await selectedTab(idle)).toMatch(/^Active/);
     await r.context().close();
     await o.context().close();
+    await idle.context().close();
   }, 90_000);
 
   it("expanding a set row lists its documents; Gone quiet folds old open work", async () => {
@@ -267,7 +305,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await server.db.documentSet.update({ where: { id: quietSet }, data: { updatedAt: old } });
 
     const p = await open(me.cookie, "/d/?tab=active");
-    expect(await rowTitles(p)).toEqual(["Concepts"]);
+    await expect.poll(() => rowTitles(p)).toEqual(["Concepts"]);
     const toggle = p.getByRole("button", { name: "Concepts" });
     expect(await toggle.getAttribute("aria-expanded")).toBe("false");
     await toggle.click();
@@ -760,7 +798,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       repository: "acme/web",
     });
     const p = await open(me.cookie, "/d/?tab=active");
-    expect((await rowTitles(p)).sort()).toEqual(["By one", "By two"]);
+    await expect.poll(async () => (await rowTitles(p)).sort()).toEqual(["By one", "By two"]);
     await p.getByRole("combobox", { name: "Agent" }).selectOption({ label: `filter-one-${run}` });
     await expect.poll(() => rowTitles(p)).toEqual(["By one"]);
     expect(new URL(p.url()).searchParams.get("agent")).toBe(one.id);
@@ -844,7 +882,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const a = await agent(me.principalId);
     await doc(me.principalId, "First active");
     const p = await open(me.cookie, "/d/?tab=active");
-    expect(await rowTitles(p)).toEqual(["First active"]);
+    await expect.poll(() => rowTitles(p)).toEqual(["First active"]);
     await p.getByRole("tab", { name: /^Done/ }).click();
     await p.locator(".work-panel .empty").waitFor();
     await doc(me.principalId, "Made while away");
@@ -1455,7 +1493,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const going = await server.db.run.create({ data: { agentId: a.id, status: "running", trigger: "manual" } });
     await server.db.runDocumentGrant.create({ data: { runId: going.id, documentId: d } });
     const p = await open(me.cookie, "/d/?tab=active");
-    expect(await rowTitles(p)).toEqual(["Stopped set"]);
+    await expect.poll(() => rowTitles(p)).toEqual(["Stopped set"]);
     await p.locator(".w-row").getByRole("button", { name: "Stop…" }).click();
     const dialog = p.locator("dialog.work-dialog");
     await dialog.locator("textarea").fill("No longer needed");
@@ -1702,7 +1740,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const s2 = await set(me.principalId, a.id, "Plain set");
     await doc(me.principalId, "Plain doc", { agentId: a.id, setId: s2 });
     const p = await open(me.cookie, "/d/?tab=active");
-    expect((await rowTitles(p)).sort()).toEqual(["Labelled set", "Plain set"]);
+    await expect.poll(async () => (await rowTitles(p)).sort()).toEqual(["Labelled set", "Plain set"]);
     await p.locator("#filter-label").selectOption("Design draft");
     await expect.poll(() => rowTitles(p)).toEqual(["Labelled set"]);
     expect(new URL(p.url()).searchParams.get("label")).toBe("Design draft");

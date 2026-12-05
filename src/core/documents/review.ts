@@ -92,8 +92,9 @@ export interface ReviewerView {
    */
   commentCount: number;
   /**
-   * Those comments' ids (commentCount of them), so the Comments panel can show exactly the comments counted (this
-   * reviewer's, on this version) without the viewer being given anyone's principal id.
+   * Those comments' ids, the newest REVIEWER_COMMENT_IDS of them (all of them when commentCount is no more), so the
+   * Comments panel can show the comments counted (this reviewer's, on this version) without the viewer being given
+   * anyone's principal id.
    */
   commentIds: string[];
 }
@@ -1293,40 +1294,45 @@ async function holdsEarlierStages(db: PrismaClient, setId: string): Promise<bool
 }
 
 /** The routing block: the router that applies now (as the hook resolves it) and the newest jobs with their children. */
+/** The most comment ids a reviewer's view carries (the newest); their count is always exact. */
+export const REVIEWER_COMMENT_IDS = 200;
+
 /**
  * Each reviewer's comments on this document since its current version was published (not deleted, not an agent's
- * reply): their ids, keyed by principal id or `guest:<id>`.
+ * reply), keyed by principal id or `guest:<id>`: their exact count and the ids of the newest REVIEWER_COMMENT_IDS.
  */
 async function reviewerComments(
   db: PrismaClient,
   documentId: string,
   currentVersion: number,
   reviewers: readonly { principalId: string | null; guestId: string | null }[],
-): Promise<Map<string, string[]>> {
-  const out = new Map<string, string[]>();
-  const principals = reviewers.flatMap((r) => (r.principalId ? [r.principalId] : []));
-  const guests = reviewers.flatMap((r) => (r.guestId ? [r.guestId] : []));
-  if (principals.length + guests.length === 0) return out;
+): Promise<Map<string, { count: number; ids: string[] }>> {
+  const out = new Map<string, { count: number; ids: string[] }>();
+  if (reviewers.length === 0) return out;
   const version = await db.documentVersion.findFirst({
     where: { documentId, number: currentVersion },
     select: { createdAt: true },
   });
   if (!version) return out;
-  const rows = await db.comment.findMany({
-    where: {
-      thread: { documentId },
-      deletedAt: null,
-      runId: null,
-      createdAt: { gte: version.createdAt },
-      OR: [{ authorId: { in: principals } }, { guestId: { in: guests } }],
-    },
-    select: { id: true, authorId: true, guestId: true },
-    orderBy: { createdAt: "asc" },
-  });
-  for (const row of rows) {
-    const key = row.authorId ?? (row.guestId ? `guest:${row.guestId}` : null);
-    if (key) out.set(key, [...(out.get(key) ?? []), row.id]);
-  }
+  const since = { thread: { documentId }, deletedAt: null, runId: null, createdAt: { gte: version.createdAt } };
+  // One reviewer per query, each capped: a prolific reviewer never crowds out another's ids. Reviewers are few.
+  await Promise.all(
+    reviewers.map(async (r) => {
+      const by = r.principalId ? { authorId: r.principalId } : r.guestId ? { guestId: r.guestId } : null;
+      if (!by) return;
+      const where = { ...since, ...by };
+      const [count, rows] = await Promise.all([
+        db.comment.count({ where }),
+        db.comment.findMany({
+          where,
+          select: { id: true },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: REVIEWER_COMMENT_IDS,
+        }),
+      ]);
+      if (count > 0) out.set(r.principalId ?? `guest:${r.guestId}`, { count, ids: rows.map((c) => c.id) });
+    }),
+  );
   return out;
 }
 
@@ -1680,8 +1686,8 @@ export async function getReviewView(
     verdictAt: r.verdictAt,
     current: counts.get(r.id) ?? false,
     me: isMe(r.principalId, r.guestId),
-    commentCount: commentsBy.get(r.principalId ?? `guest:${r.guestId}`)?.length ?? 0,
-    commentIds: commentsBy.get(r.principalId ?? `guest:${r.guestId}`) ?? [],
+    commentCount: commentsBy.get(r.principalId ?? `guest:${r.guestId}`)?.count ?? 0,
+    commentIds: commentsBy.get(r.principalId ?? `guest:${r.guestId}`)?.ids ?? [],
   }));
   // The force that decides the state now: the latest force event, while it counts on the current version.
   const forceEvent = events.find((e) => e.kind === "force_approved");
