@@ -138,7 +138,7 @@ export class ReviewPanel {
   private busy = false;
   private error = "";
   private wasLocked: boolean;
-  /** The Input changed chip, kept across renders (an open popover stays open) while its count and Dismiss do. */
+  /** The Input changed chip, kept across renders (an open popover stays open) while its flagged inputs and Dismiss do. */
   private inputFlag: { key: string; el: HTMLElement } | null = null;
 
   constructor(
@@ -316,6 +316,9 @@ export class ReviewPanel {
     panel.classList.remove("rv-focused");
     panel.append(this.nextStep(), ...this.flagNotes(), ...this.sections());
     if (keep?.isConnected) keep.focus({ preventScroll: true });
+    // The chip was redrawn (its inputs changed): focus that was in the old one goes to the new chip.
+    else if (keep && this.inputFlag && !keep.isConnected && this.inputFlag.el.isConnected)
+      this.inputFlag.el.querySelector<HTMLElement>("button.ic-chip")?.focus({ preventScroll: true });
     const list = h("ul", { class: "rv-reviewers", aria: { label: "Reviewers" } });
     for (const x of r.reviewers) {
       list.append(
@@ -620,7 +623,9 @@ export class ReviewPanel {
 
   /**
    * Input changed as the work index shows it (a signed-in member): the chip "Input changed · N" and its popover, with
-   * Dismiss flag in the footer when the viewer may clear it. Kept while the count and Dismiss stay the same.
+   * Dismiss flag in the footer when the viewer may clear it. Kept while the flagged inputs (each with its recorded and
+   * current version) and Dismiss stay the same; otherwise drawn again, so its popover loads the current lines (an
+   * input published again keeps the count but changes its line), and opened again if it was open.
    */
   private inputChangedChip(): HTMLElement | null {
     const source = this.host.inputChanges;
@@ -628,8 +633,9 @@ export class ReviewPanel {
     const r = this.review;
     const count = r.flags?.inputChanged.length ?? 0;
     const clearable = stateControls(r).clearInput;
-    const key = `${count}:${clearable}`;
+    const key = JSON.stringify([r.flags?.inputChanged ?? [], clearable]);
     if (this.inputFlag?.key === key) return this.inputFlag.el;
+    const wasOpen = this.inputFlag?.el.querySelector("button.ic-chip")?.getAttribute("aria-expanded") === "true";
     const el = inputChangedFlag({
       target: { documentId: source.documentId },
       load: () => source.load(),
@@ -638,6 +644,7 @@ export class ReviewPanel {
       ...(clearable ? { dismiss: () => this.dismissInputFlag() } : {}),
     });
     this.inputFlag = { key, el };
+    if (wasOpen) el.querySelector<HTMLButtonElement>("button.ic-chip")?.click();
     return el;
   }
 

@@ -847,6 +847,47 @@ describe("ReviewPanel: review states", () => {
     await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "clear_input" }));
   });
 
+  it("a live update that changes an input's version keeps the count but reloads the open popover's lines", async () => {
+    const view = (to: number) => ({
+      groups: [
+        {
+          documentId: "doc1",
+          kind: "document",
+          title: "Spec",
+          pagePath: "/d/doc1",
+          unreadable: 0,
+          lines: [
+            { documentId: "d1", kind: "document", title: "Reqs", pagePath: "/d/d1", from: 1, to, by: null, at: "" },
+          ],
+        },
+      ],
+    });
+    const load = vi.fn().mockResolvedValueOnce(view(2)).mockResolvedValueOnce(view(3));
+    const flagged = (current: number): Partial<ReviewPayload> => ({
+      state: "draft",
+      reviewers: [],
+      flags: { inputChanged: [{ inputId: "d1", recorded: 1, current }], runFailed: null },
+    });
+    const { panel, p } = mountPanel(flagged(2), vi.fn(), { inputChanges: { documentId: "doc1", load } });
+    const chip = () => panel.querySelector<HTMLButtonElement>(".rv-flag-input button.ic-chip")!;
+    chip().click();
+    await vi.waitFor(() => expect(panel.querySelector(".ic-popover")?.textContent).toContain("v1 → v2"));
+
+    // The same flagged inputs: the chip (and its open popover) is kept, nothing is asked for again.
+    const first = chip();
+    p.apply({ ...payload(2), can: { ...payload(2).can, review: false }, ...flagged(2) });
+    expect(chip()).toBe(first);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    // The input is published again: still one, but the popover shows the current line, open as it was.
+    p.apply({ ...payload(2), can: { ...payload(2).can, review: false }, ...flagged(3) });
+    expect(chip().textContent).toBe("Input changed · 1");
+    expect(chip().getAttribute("aria-expanded")).toBe("true");
+    await vi.waitFor(() => expect(panel.querySelector(".ic-popover")?.textContent).toContain("v1 → v3"));
+    expect(panel.querySelector(".ic-popover")?.textContent).not.toContain("v1 → v2");
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("offers a label picker, the gate toggle and the tier from the server's say-so", async () => {
     const review = vi.fn().mockResolvedValue({ review: payload(2) });
     const { panel } = mountPanel(
