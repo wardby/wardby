@@ -469,6 +469,51 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
     expect(ok.isError).toBeFalsy();
   });
 
+  it("loop rules (#721 §11): owner only, versioned with the author, refused with a rule", async () => {
+    const router = await agent(owner.id, { router: true, description: "routes" });
+    const rules = [{ level: 1, minCalls: 5, minAgreement: 0.8, maxSeriousMisses: 0, windowDays: 30 }];
+    await grant(router.id, stranger.id, "write");
+    const guest = await connect(stranger);
+    for (const change of [
+      { levelRules: rules },
+      { gateKinds: { design: { floor: 1 } } },
+      { spotCheckRates: { "1": 1 } },
+    ]) {
+      const result = await guest.call("update_agent", { id: router.id, ...change });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toMatch(/only its owner can change/);
+    }
+    await guest.close();
+    const mcp = await connect(owner);
+    const ok = await mcp.call("update_agent", {
+      id: router.id,
+      documentTools: { access: "read" },
+      levelRules: rules,
+      gateKinds: { design: { floor: 2, closeRequires: ["no_run_failed"] } },
+      spotCheckRates: { "2": 0.5 },
+    });
+    expect(ok.isError).toBeFalsy();
+    const refused = await mcp.call("update_agent", { id: router.id, levelRules: [{ ...rules[0], minAgreement: 1.5 }] });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toContain("level_rules_invalid: minAgreement must be from 0 to 1");
+    const cleared = await mcp.call("update_agent", { id: router.id, spotCheckRates: null });
+    await mcp.close();
+    expect(cleared.isError).toBeFalsy();
+    const stored = await db.agent.findUniqueOrThrow({ where: { id: router.id } });
+    expect(stored.levelRules).toEqual(rules);
+    expect(stored.gateKinds).toEqual({ design: { floor: 2, closeRequires: ["no_run_failed"] } });
+    expect(stored.spotCheckRates).toBeNull();
+    const versions = await db.loopRulesVersion.findMany({
+      where: { routerAgentId: router.id },
+      orderBy: { number: "asc" },
+    });
+    expect(versions.map((v) => [v.number, v.createdById, v.via])).toEqual([
+      [1, owner.id, "update"],
+      [2, owner.id, "update"],
+    ]);
+    expect(versions[0].spotCheckRates).toEqual({ "2": 0.5 });
+  });
+
   it("router: true is refused on a coding agent and on a native agent without documentTools", async () => {
     const coding = await codingAgent(owner.id);
     const native = await agent(owner.id, { description: "d" });

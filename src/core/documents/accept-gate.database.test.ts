@@ -24,6 +24,8 @@ import { createDocument } from "./service.js";
 import { setGateTier } from "./set-flags.js";
 import { closeChecksOf, loadLoopRules } from "../review-routing/loop-rules.js";
 import { createReviewRouterHook, type StartRouter } from "../review-routing/hook.js";
+import { attachSecret, createSecret } from "../secrets.js";
+import { reviewPayload } from "../../mcp/tools/documents.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("accept gate (database)", { timeout: 120_000 }, () => {
   const db = createPrismaClient();
@@ -343,6 +345,43 @@ describe.skipIf(!process.env.DATABASE_URL)("accept gate (database)", { timeout: 
       setId,
     });
     expect((await accept(doc)).state).toBe("approved");
+  });
+
+  it("accept note redacted and kept out of the MCP structure", async () => {
+    const secret = "fake-accept-secret-5521";
+    const name = `AG_J_${fx.s.replace(/-/g, "_")}`;
+    await createSecret(name, secret, fx.owner, cipher, db);
+    await attachSecret(fx.judge, name, fx.owner, db);
+    const setId = await fx.gateSet();
+    const a = await fx.gateDoc(setId, { option: "tone-a" });
+    const b = await fx.gateDoc(setId, { option: "tone-b" });
+    const view = await acceptGate(db, cipher, {
+      documentId: a,
+      viewer: fx.asJudge,
+      note: `fine, key ${secret} unchanged`,
+      reject: [b],
+    });
+    const notes = (
+      await db.documentReviewEvent.findMany({ where: { documentId: { in: [a, b] } }, select: { note: true } })
+    ).map((e) => e.note ?? "");
+    const rec = await db.gateRecommendation.findFirstOrThrow({ where: { documentId: a, agentId: fx.judge } });
+    for (const text of [...notes, rec.note ?? ""]) expect(text).not.toContain(secret);
+    expect(notes.some((n) => n.includes("fine, key"))).toBe(true);
+    // MCP: numbers structured; the agent's name and the note only in reviewText.
+    const payload = reviewPayload(view);
+    const { reviewText, ...structure } = payload;
+    expect(structure.acceptedByAgent).toEqual({ level: expect.any(Number), tier: 1 });
+    expect(JSON.stringify(structure)).not.toContain("fine, key");
+    expect(JSON.stringify(structure)).not.toContain(fx.judge);
+    expect(JSON.stringify(structure)).not.toContain("design");
+    expect(reviewText).not.toContain(secret);
+    expect(reviewText).toContain(`Accepted by agent "${fx.judge}"`);
+    const event = structure.events.find((e) => e.kind === "agent_accepted") as { evidence?: Record<string, unknown> };
+    expect(Object.keys(event.evidence ?? {}).sort()).toEqual(
+      ["agreement", "calls", "level", "rulesVersion", "seriousMisses", "tier", "windowDays"].sort(),
+    );
+    await db.agentSecret.deleteMany({ where: { agentId: fx.judge } });
+    await db.secret.deleteMany({ where: { ownerId: fx.owner } });
   });
 
   it("close_requires_default_all_five", async () => {

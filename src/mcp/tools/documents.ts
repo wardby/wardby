@@ -112,7 +112,8 @@ import {
   replaceDocuments,
   replaceRefusalOf,
 } from "../../core/documents/replace.js";
-import { setGate, setStatusPage } from "../../core/documents/set-flags.js";
+import { MAX_GATE_TIER, MIN_GATE_TIER, setGate, setGateTier, setStatusPage } from "../../core/documents/set-flags.js";
+import { completeSpotCheck } from "../../core/documents/spot-checks.js";
 import { REVIEW_STATES, type ReviewState } from "../../core/documents/review-state.js";
 import {
   MAX_FILE_PATH_CHARS,
@@ -162,11 +163,24 @@ const EXACT_STATUS: Record<string, number> = {
   resume_nothing_failed: 409,
   resume_in_progress: 409,
   resume_coding_unsupported: 409,
+  // Agent levels and gate tiers (#721 §11).
+  gate_level_insufficient: 403,
+  gate_self_accept: 403,
+  gate_no_tier: 409,
+  gate_people_only: 403,
+  gate_stop_signal: 409,
+  gate_tier_below_floor: 409,
+  level_rules_invalid: 400,
+  spot_check_not_found: 404,
 };
 
 /** The HTTP status for a documents error code; undefined when it is not one. */
 export function documentErrorStatus(code: string): number | undefined {
-  if (!/^(document|share|comment|board|export|issue|work|dry_run|label|resume)_[a-z_]+$/.test(code)) return undefined;
+  if (
+    !/^(document|share|comment|board|export|issue|work|dry_run|label|resume|gate|level|spot_check)_[a-z_]+$/.test(code)
+  ) {
+    return undefined;
+  }
   // The same statuses as the web routes (src/web/context.ts STATUS) for these codes.
   const exact = EXACT_STATUS[code];
   if (exact !== undefined) return exact;
@@ -220,6 +234,13 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
     }
     const status = documentErrorStatus(error.message);
     if (status === undefined) throw error;
+    // A stop signal names the check that stopped it (a fixed word); a refused rule names its rule.
+    if (
+      (error.message === "gate_stop_signal" || error.message === "level_rules_invalid") &&
+      typeof error.cause === "string"
+    ) {
+      throw new McpError(status, `${error.message}: ${error.cause}`);
+    }
     throw new McpError(status, error.message);
   }
 }
@@ -246,10 +267,21 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
   // The label is text an agent or person chose: reviewText only, never the structure.
   if (view.label) lines.push(`Label: ${JSON.stringify(view.label)}`);
   if (view.forced) lines.push(`Approved (forced by ${view.forced.byName}) · ${view.forced.notes.join(" · ")}`);
+  // An agent's close: its name is text (reviewText only); level and tier are numbers (also structured).
+  if (view.acceptedByAgent) {
+    const a = view.acceptedByAgent;
+    lines.push(`Accepted by agent ${JSON.stringify(a.agentName)} (level ${a.level}, tier ${a.tier})`);
+  }
   for (const e of view.events) {
     lines.push(
       `${e.createdAt.toISOString()} ${e.kind} v${e.versionNumber} by ${JSON.stringify(e.actorName)}${e.note ? ` — note: ${e.note}` : ""}`,
     );
+    if (e.evidence) {
+      const v = e.evidence;
+      lines.push(
+        `  gate kind ${JSON.stringify(v.gateKind)}: level ${v.level}, tier ${v.tier}; ${v.calls} calls, ${Math.round(v.agreement * 100)}% agreement, ${v.seriousMisses} serious misses in ${v.windowDays} days; rules v${v.rulesVersion}`,
+      );
+    }
   }
   return {
     reviewState: view.state,
@@ -267,6 +299,10 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
     })),
     ...(owner ? { finalApproverId: view.finalApprover?.principalId ?? null } : {}),
     forced: view.forced ? { versionNumber: view.forced.versionNumber } : null,
+    // Numbers only: the agent's name is in reviewText.
+    acceptedByAgent: view.acceptedByAgent
+      ? { level: view.acceptedByAgent.level, tier: view.acceptedByAgent.tier }
+      : null,
     // Input changed and Run failed (#721): ids, versions and a status only.
     inputChanged: view.flags.inputChanged,
     runFailed: view.flags.runFailed,
@@ -277,6 +313,20 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
       versionNumber: e.versionNumber,
       ...(owner ? { actorRef: e.actorRef } : {}),
       overridden: e.overridden,
+      // An agent's close: its evidence as numbers (the gate kind is a name, in reviewText).
+      ...(e.evidence
+        ? {
+            evidence: {
+              level: e.evidence.level,
+              tier: e.evidence.tier,
+              calls: e.evidence.calls,
+              agreement: e.evidence.agreement,
+              seriousMisses: e.evidence.seriousMisses,
+              windowDays: e.evidence.windowDays,
+              rulesVersion: e.evidence.rulesVersion,
+            },
+          }
+        : {}),
       createdAt: e.createdAt.toISOString(),
     })),
     reviewText: wrapUntrusted(UNTRUSTED_TOOL_OUTPUT_TAG, [...lines, ...extraLines].join("\n")),
@@ -603,6 +653,8 @@ const clearInputChangeArgs = z.object({ documentId: id });
 const setLabelArgs = z.object({ documentId: id, label: z.string().min(1).max(60).nullable() });
 const finishArgs = z.object({ documentId: id, note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional() });
 const gateArgs = z.object({ setId: id, gate: z.boolean() });
+const gateTierArgs = z.object({ setId: id, tier: z.number().int().min(MIN_GATE_TIER).max(MAX_GATE_TIER).nullable() });
+const spotCheckArgs = z.object({ spotCheckId: id, agreed: z.boolean() });
 const statusPageArgs = z.object({ documentId: id, statusPage: z.boolean() });
 const replaceArgs = z.object({ documentIds: z.array(id).min(1).max(MAX_REPLACES), byDocumentId: id });
 const chooseArgs = z.object({
@@ -1647,6 +1699,49 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       const input = gateArgs.parse(args);
       await mapped(() => setGate(ctx.db, { setId: input.setId, gate: input.gate, viewer: viewerOf(ctx) }));
       return textResult({ setId: input.setId, gate: input.gate });
+    },
+  });
+
+  mcp.registerTool({
+    name: "set_gate_tier",
+    permission: "documents:write",
+    description:
+      "Sets how risky a gate set is (tier 1-5, higher is riskier), or clears it (null): an agent may close a gate only at a level at least its tier (doc_accept_gate), and a gate with no tier is closed by people only. Only the set's owner; you may set any tier, including below the gate kind's floor (the floor binds the router only). The router may only raise a tier. Returns setId and tier.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        setId: { type: "string" },
+        tier: { type: ["integer", "null"], minimum: MIN_GATE_TIER, maximum: MAX_GATE_TIER },
+      },
+      required: ["setId", "tier"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = gateTierArgs.parse(args);
+      await mapped(() => setGateTier(ctx.db, { setId: input.setId, tier: input.tier, viewer: viewerOf(ctx) }));
+      return textResult({ setId: input.setId, tier: input.tier });
+    },
+  });
+
+  mcp.registerTool({
+    name: "complete_spot_check",
+    permission: "documents:write",
+    description:
+      "Marks a spot check assigned to you (list_work shows them under Waiting for me as spot_check, with spotChecks ids): agreed true marks the agent's close OK. If you disagree, call with agreed false, then reopen the document with reopen_document: the reopen marks the spot check disagreed and counts against the agent's level. spot_check_not_found for a check that is not yours. Returns spotCheckId and what to do next.",
+    inputSchema: {
+      type: "object",
+      properties: { spotCheckId: { type: "string" }, agreed: { type: "boolean" } },
+      required: ["spotCheckId", "agreed"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = spotCheckArgs.parse(args);
+      await mapped(() =>
+        completeSpotCheck(ctx.db, { spotCheckId: input.spotCheckId, viewer: viewerOf(ctx), agreed: input.agreed }),
+      );
+      return textResult(
+        input.agreed
+          ? { spotCheckId: input.spotCheckId, done: true }
+          : { spotCheckId: input.spotCheckId, done: false, next: "reopen_document" },
+      );
     },
   });
 

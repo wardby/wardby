@@ -2343,6 +2343,51 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       await db.documentSet.delete({ where: { id: set.id } });
     });
 
+    it("set_gate_tier and complete_spot_check (#721 §11): the owner and the assignee only", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const set = await db.documentSet.create({
+        data: { agentId: nativeAgentId, ownerId: owner.id, name: `t-${s}`, gate: true, gateKind: "design" },
+      });
+      expect((await callOwner("set_gate_tier", { setId: set.id, tier: 3 })).json).toEqual({ setId: set.id, tier: 3 });
+      expect((await db.documentSet.findUniqueOrThrow({ where: { id: set.id } })).gateTier).toBe(3);
+      expect((await callOther("set_gate_tier", { setId: set.id, tier: 1 })).text).toContain(
+        "document_review_forbidden",
+      );
+      expect((await callOwner("set_gate_tier", { setId: set.id, tier: 6 })).isError).toBe(true);
+      expect((await callOwner("set_gate_tier", { setId: set.id, tier: null })).json.tier).toBeNull();
+      // A spot check assigned to the owner.
+      const id = (await callOwner("create_document", { title: "Checked", markdown: "x" })).json.documentId as string;
+      const doc = await db.document.findUniqueOrThrow({ where: { id } });
+      const event = await db.documentReviewEvent.create({
+        data: { documentId: id, kind: "agent_accepted", fromState: "in_review", toState: "approved", versionNumber: 1 },
+      });
+      const check = await db.spotCheck.create({
+        data: {
+          eventId: event.id,
+          documentId: doc.id,
+          routerAgentId: nativeAgentId,
+          agentId: nativeAgentId,
+          tier: 1,
+          assigneeId: owner.id,
+        },
+      });
+      expect((await callOther("complete_spot_check", { spotCheckId: check.id, agreed: true })).text).toContain(
+        "spot_check_not_found",
+      );
+      expect((await callOwner("complete_spot_check", { spotCheckId: check.id, agreed: false })).json).toEqual({
+        spotCheckId: check.id,
+        done: false,
+        next: "reopen_document",
+      });
+      expect((await callOwner("complete_spot_check", { spotCheckId: check.id, agreed: true })).json).toEqual({
+        spotCheckId: check.id,
+        done: true,
+      });
+      expect((await db.spotCheck.findUniqueOrThrow({ where: { id: check.id } })).agreed).toBe(true);
+      await db.documentSet.delete({ where: { id: set.id } });
+    });
+
     it("enforces who may act, with the documented statuses", async () => {
       const callOwner = await connect(owner);
       const callOther = await connect(other);
