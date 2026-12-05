@@ -34,6 +34,8 @@ Not every document needs a decision. Working material the next stage reads (rese
 
 Only a **draft** can be finished. A finished document is not locked: a new version published by its author (a run of the document's own agent) or its owner makes it a draft (Working) again; a new version from anyone else with write access leaves it finished. A [report's](report-documents.md) own run publishes its new version finished, and the Review tab of a report's document says so. An agent cannot finish a document in a gate set or one ever submitted for review, a plan's documents are never finished (a [report's](report-documents.md) are: they are published finished, and the owner can finish one again after editing it), and a status page never is. Refusals carry a reason: [`document_finish_refused`](errors/document-finish-refused.md).
 
+A finished document can be **submitted for review** as it is: whoever may submit a draft (its owner with `submit_for_review` or **Submit for review** on its Review tab, or an agent with write through `doc_submit_for_review`) sends it from Finished to Waiting. Its current version is reviewed, with no new version, the event is the usual **submitted**, and the reviewers and the review router are told as for a draft. From then on it is never finished again. A report's document can be sent for review this way too; its set is still never built from.
+
 ## Replace
 
 - `replaces` on `doc_create` and on `doc_publish_version` (an array of document ids): the new or updated document replaces those, in the same call. At most 20.

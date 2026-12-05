@@ -1043,6 +1043,14 @@ Refusals are
 `document_finish_refused` (409) with a reason: `gate`, `submitted`, `state`,
 `author`, `plan` or `status_page`.
 
+A finished document can be submitted for review as it is (Finished to
+Waiting): by whoever may submit a draft, the owner (`submit_for_review`, or
+**Submit for review** on the Review tab) or an agent with write
+(`doc_submit_for_review`). Its current version is reviewed with no new version,
+the event is **submitted**, and reviewers and the review router are told as for
+a draft. Once submitted it is never finished again. A report's document may be
+sent for review this way; its set is still never built from.
+
 A newer document **replaces** older ones (QA round 2 by round 3): `replaces`
 (an array of ids, at most 20) on `doc_create` and on `doc_publish_version`,
 `replace_document` (`documentIds`, `byDocumentId`; a person may also replace

@@ -204,7 +204,14 @@ const MAX_ROUTING_JOBS = 20;
 const MAX_ROUTING_CHILDREN_PER_JOB = 10;
 const MAX_TASK_LINE_CHARS = 200;
 
-const SUBMITTABLE = new Set<string>(["draft", "in_review", "changes_requested"]);
+/**
+ * Who may submit is the same for every state here (the owner, or an agent with write). A finished document is
+ * submitted as it is, its current version reviewed with no new version; once submitted it is never finished again
+ * (finishRefusal: an agent by `submitted`, a person by `state`, as no submitted document returns to draft).
+ */
+const SUBMITTABLE = new Set<string>(["draft", "finished", "in_review", "changes_requested"]);
+/** States a submit starts review from: recorded as `submitted`; from the others it changes the reviewers. */
+const FIRST_SUBMIT = new Set<string>(["draft", "finished"]);
 const REVIEWABLE = new Set<string>(["in_review", "changes_requested", "approved"]);
 const FORCEABLE = new Set<string>(["in_review", "changes_requested"]);
 const REJECTABLE = new Set<string>(["in_review", "changes_requested", "approved"]);
@@ -553,12 +560,12 @@ export async function submitForReview(
       // revision is recorded when its version is published (recomputeAfterPublish), so it routes once.
       const added = principalIds.length + guestIds.length - keep.length;
       const approverChanged = approver !== undefined && approver !== doc.finalApproverId;
-      if (doc.reviewState !== "draft" && drop.length === 0 && added === 0 && !approverChanged && !note) return;
+      if (!FIRST_SUBMIT.has(doc.reviewState) && drop.length === 0 && added === 0 && !approverChanged && !note) return;
       const next = await readReview(tx, doc.id);
       const id = await record(tx, {
         documentId: doc.id,
         viewer: input.viewer,
-        kind: doc.reviewState === "draft" ? "submitted" : "reviewers_changed",
+        kind: FIRST_SUBMIT.has(doc.reviewState) ? "submitted" : "reviewers_changed",
         from: doc.reviewState,
         to: computeReviewState(next.rule),
         versionNumber: rule.currentVersion,

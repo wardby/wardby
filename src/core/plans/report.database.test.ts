@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../db.js";
 import { finishDocument, finishRefusalOf } from "../documents/finish.js";
-import { getReviewView } from "../documents/review.js";
+import { getReviewView, submitForReview } from "../documents/review.js";
 import { publishVersion } from "../documents/service.js";
 import { setGate } from "../documents/set-flags.js";
 import { attachSecret, createSecret } from "../secrets.js";
@@ -410,6 +410,39 @@ describe.skipIf(!process.env.DATABASE_URL)("report mode (database)", { timeout: 
     );
     const planCrumbs = await crumbsFor(db, planned.documents[0].id, { kind: "principal", principalId: owner.id }, null);
     expect(planCrumbs.some((c) => /^Plan #\d+$/.test(c.label))).toBe(true);
+  });
+
+  it("one report document can be sent for review as it is; the set is still never built from", async () => {
+    const agentId = await reporter();
+    const number = nextNumber();
+    const plan = published(
+      await publishPlanFromRun(
+        db,
+        deps,
+        await makeRun(
+          agentId,
+          [
+            { path: "plan.md", content: "# R\n" },
+            { path: "map.md", content: "# M\n" },
+          ],
+          { number },
+        ),
+      ),
+    );
+    const map = plan.documents.find((d) => d.path === "map.md")!.id;
+    const viewer = { kind: "principal" as const, principalId: owner.id };
+    const view = await submitForReview(db, cipher, { documentId: map, viewer, reviewers: [owner.id] });
+    expect(view.state).toBe("in_review");
+    expect(view.events[0]).toMatchObject({ kind: "submitted", fromState: "finished", versionNumber: 1 });
+    expect((await db.document.findUniqueOrThrow({ where: { id: plan.documents[0].id } })).reviewState).toBe("finished");
+    const builder = await makeAgent({ store: "wardby" }, { buildFromPlan: true });
+    const err = await resolveBuildPlan(db, cipher, {
+      builderAgentId: builder,
+      builderOwnerId: owner.id,
+      repository: repo,
+      number,
+    }).catch((e: unknown) => e);
+    expect((err as PlanRefusedError).code).toBe("plan_not_approved");
   });
 
   it("a report's set is never made a gate", async () => {

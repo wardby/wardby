@@ -46,6 +46,7 @@ import {
   approveAloneNote,
   chooseCandidates,
   finishedRepublishText,
+  startsReview,
   choiceResult,
   type ChooseCandidate,
   type SetKind,
@@ -530,6 +531,9 @@ export class ReviewPanel {
           text(`Finished v${r.currentVersion}${by ? ` by ${by.actorName}` : ""}, without review. Nothing waits on it.`),
           by?.note ? text(`Note: “${by.note}”`) : null,
           text(finishedRepublishText(r.set?.report === true)),
+          // Whoever may submit a draft may send it for review as it is: its current version, no new one.
+          can.submit ? text("To have it reviewed as it is, submit it: it is then never finished again.") : null,
+          can.submit ? this.button(PICKER.submit, () => void this.openSubmit(), "primary", "send") : null,
         );
       }
       case "replaced": {
@@ -608,7 +612,7 @@ export class ReviewPanel {
     if (can.reject) plan.push(this.button("Reject", () => this.open("reject"), "neutral", "reject"));
     section(this.options() ? "Options" : "Plan", plan);
     const manage: HTMLElement[] = [];
-    if (can.submit && r.state !== "draft")
+    if (can.submit && !startsReview(r.state))
       manage.push(this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"));
     const more = stateControls(r);
     if (more.finish) manage.push(this.button("Mark finished", () => this.open("finish"), "neutral", "finish"));
@@ -1061,8 +1065,8 @@ export class ReviewPanel {
             onClick: () =>
               void this.act({ action: "submit", reviewers: [...this.picked], finalApproverId: this.approver || null }),
           },
-          icon(this.review.state === "draft" ? "send" : "reviewers"),
-          this.review.state === "draft" ? PICKER.submit : PICKER.save,
+          icon(startsReview(this.review.state) ? "send" : "reviewers"),
+          startsReview(this.review.state) ? PICKER.submit : PICKER.save,
         ),
         h("button", { type: "button", class: "neutral", onClick: () => this.closeForm() }, "Cancel"),
       ),

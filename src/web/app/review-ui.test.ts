@@ -751,6 +751,22 @@ describe("ReviewPanel: review states", () => {
     await vi.waitFor(() => expect(banner.textContent).toContain("Finished by author — QA: Fail"));
   });
 
+  it("offers Submit for review on a finished document to whoever may submit, and nothing to anyone else", () => {
+    const { panel } = mountPanel({
+      state: "finished",
+      reviewers: [],
+      can: { ...payload(2).can, review: false, submit: true },
+    });
+    expect(button(panel, "Submit for review")).toBeDefined();
+    expect(button(panel, "Edit reviewers")).toBeUndefined();
+    const other = mountPanel({
+      state: "finished",
+      reviewers: [],
+      can: { ...payload(2).can, review: false, submit: false },
+    });
+    expect(button(other.panel, "Submit for review")).toBeUndefined();
+  });
+
   it("offers no Mark finished without can.finish", () => {
     const { panel } = mountPanel({ state: "draft", reviewers: [] });
     expect(button(panel, "Mark finished")).toBeUndefined();

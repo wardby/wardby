@@ -1558,7 +1558,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "submit_for_review",
     permission: "documents:write",
     description:
-      "Submits a document or design you own for review (draft → in_review), or, while it is in review, replaces the reviewer list (the state is recomputed). reviewers: principal ids and/or guest:<guestId> for a guest of one of this document's comment share links (get_document gives the owner reviewCandidates); at least one. finalApproverId (optional; null clears it) names one person who may force approve. Naming a person gives them comment access if they lack it. note (optional) is stored redacted on the submit event. Returns the review: reviewState, reviewers, events; names and notes are in reviewText, wrapped as untrusted tool output.",
+      "Submits a document or design you own for review (draft or finished → in_review; a finished one is reviewed as it is, on its current version, and can never be finished again), or, while it is in review, replaces the reviewer list (the state is recomputed). reviewers: principal ids and/or guest:<guestId> for a guest of one of this document's comment share links (get_document gives the owner reviewCandidates); at least one. finalApproverId (optional; null clears it) names one person who may force approve. Naming a person gives them comment access if they lack it. note (optional) is stored redacted on the submit event. Returns the review: reviewState, reviewers, events; names and notes are in reviewText, wrapped as untrusted tool output.",
     inputSchema: {
       type: "object",
       properties: {

@@ -230,17 +230,57 @@ describe.skipIf(!process.env.DATABASE_URL)("finishDocument (database)", { timeou
     expect(await db.documentReviewEvent.count({ where: { documentId: id, kind: "reworked" } })).toBe(0);
   });
 
-  it("finish_and_submit_race_one_wins", async () => {
+  it("finish_and_submit_race: the document always ends in review; a finish after the submit is refused", async () => {
     for (let i = 0; i < 3; i++) {
       const id = await doc();
-      const results = await Promise.allSettled([
+      const [finished] = await Promise.allSettled([
         finishDocument(db, cipher, { documentId: id, viewer: asWriter }),
         submit(id, asWriter),
       ]);
-      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-      const kinds = (await db.documentReviewEvent.findMany({ where: { documentId: id } })).map((e) => e.kind);
-      expect(kinds).toHaveLength(1);
-      expect(["finished", "submitted"]).toContain(kinds[0]);
+      const kinds = (
+        await db.documentReviewEvent.findMany({ where: { documentId: id }, orderBy: [{ createdAt: "asc" }] })
+      ).map((e) => e.kind);
+      // Submit first: the finish is refused. Finish first: the submit sends the finished document for review.
+      expect(kinds).toEqual(finished.status === "fulfilled" ? ["finished", "submitted"] : ["submitted"]);
+      expect((await db.document.findUniqueOrThrow({ where: { id } })).reviewState).toBe("in_review");
     }
+  });
+
+  it("submit_from_finished: the owner sends a finished document for review as it is; it is never finished again", async () => {
+    const id = await doc();
+    await finishDocument(db, cipher, { documentId: id, viewer: asWriter });
+    expect((await getReviewView(db, id, asOwner)).can.submit).toBe(true);
+    const view = await submit(id);
+    expect(view.state).toBe("in_review");
+    // The current version is reviewed: no new version.
+    expect(view.currentVersion).toBe(1);
+    expect(view.events[0]).toMatchObject({ kind: "submitted", fromState: "finished", toState: "in_review" });
+    expect(view.reviewers.map((r) => r.ref)).toEqual([reviewer]);
+    // Never finished again: a person by state, the agent by submitted.
+    await refusedWith(finishDocument(db, cipher, { documentId: id, viewer: asOwner }), "state");
+    await refusedWith(finishDocument(db, cipher, { documentId: id, viewer: asWriter }), "submitted");
+  });
+
+  it("submit_from_finished: the writing agent may submit it; a person without ownership may not", async () => {
+    const id = await doc();
+    await finishDocument(db, cipher, { documentId: id, viewer: asWriter });
+    // A person with write, not the owner: submitting needs ownership, as for a draft.
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: id,
+        granteeKind: "principal",
+        granteePrincipalId: reviewer,
+        granteeKey: principalGranteeKey(reviewer),
+        level: "write",
+      },
+    });
+    expect((await getReviewView(db, id, asReviewer)).can.submit).toBe(false);
+    await expect(submit(id, asReviewer)).rejects.toThrow("document_access_denied");
+    expect((await db.document.findUniqueOrThrow({ where: { id } })).reviewState).toBe("finished");
+    // The agent that wrote it, with write: as doc_submit_for_review does.
+    const view = await submit(id, asWriter);
+    expect(view.state).toBe("in_review");
+    expect(view.events[0]).toMatchObject({ kind: "submitted", fromState: "finished" });
   });
 });

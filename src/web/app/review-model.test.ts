@@ -31,6 +31,7 @@ import {
   runFailedText,
   stateControls,
   finishedRepublishText,
+  startsReview,
 } from "./review-model.js";
 
 const rv = (over: Partial<ReviewerPayload>): ReviewerPayload => ({
@@ -552,6 +553,13 @@ describe("review states wording", () => {
     expect(stateControls(review({ can: can({ gate: true }), set: { ...set, report: true } })).gate).toBe(true);
     // Nothing flagged: nothing to clear.
     expect(stateControls(review({ can: can({ clearInputChange: true }) })).clearInput).toBe(false);
+  });
+
+  it("a submit starts review from a draft or a finished document, else it changes the reviewers", () => {
+    expect(startsReview("draft")).toBe(true);
+    expect(startsReview("finished")).toBe(true);
+    expect(startsReview("in_review")).toBe(false);
+    expect(startsReview("changes_requested")).toBe(false);
   });
 
   it("says what a new version does to a finished document: a report's run keeps it finished", () => {

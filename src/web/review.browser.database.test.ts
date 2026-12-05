@@ -1706,6 +1706,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       });
       expect(event?.toState).toBe("finished");
       expect(event?.note).toBe("Done <b>for now</b>");
+      // The owner may still send it for review as it is.
+      expect(await o.locator(".rv-card").getByRole("button", { name: "Submit for review" }).count()).toBe(1);
       // A commenter, on another draft, is not offered it.
       const e = await server.design({ title: "Other", kind: "document", markdown: "# O\n", access: "comment" });
       const a = await open(e.cookie, e.documentId);

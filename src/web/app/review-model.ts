@@ -373,6 +373,12 @@ export const PICKER = {
   refresh: "Refresh list",
 } as const;
 
+/**
+ * Whether a submit from this state starts review (the picker submits) rather than changing the reviewers: a draft,
+ * or a finished document sent for review as it is (review.ts SUBMITTABLE).
+ */
+export const startsReview = (state: ReviewState): boolean => state === "draft" || state === "finished";
+
 /** Whether a candidate's name matches the picker's search (case-insensitive, anywhere in the name). */
 export function matchesQuery(name: string, query: string): boolean {
   const q = query.trim().toLowerCase();
