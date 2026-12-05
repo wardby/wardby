@@ -94,6 +94,30 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     });
   const approve = (id: string) => db.document.update({ where: { id }, data: { reviewState: "approved" } });
 
+  /** A writer run under a router run that a review action on `job` started. */
+  const startedFrom = async (job: { setId?: string; documentId: string }) => {
+    const routerRun = (await db.run.create({ data: { agentId: router, status: "succeeded" } })).id;
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: `wp-origin-${randomUUID()}`,
+        routerAgentId: router,
+        routerRunId: routerRun,
+        outcome: "started",
+        setId: job.setId ?? null,
+        documentId: job.documentId,
+      },
+    });
+    return (await db.run.create({ data: { agentId: writer, status: "succeeded", parentRunId: routerRun } })).id;
+  };
+  /** A routed set made by `createdByRunId`. */
+  const stage = async (ownerId: string, name: string, createdByRunId: string) =>
+    (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId, name, routerAgentId: router, createdByRunId },
+        select: { id: true },
+      })
+    ).id;
+
   it("an epic groups its sets and its child tickets; a child opens its own view", async () => {
     const owner = await fresh("epic-owner");
     const reader = await fresh("epic-reader");
@@ -311,31 +335,13 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
   it("an unlinked loop is one project: each stage joins the set its work was started from, with no links", async () => {
     const owner = await fresh("origin-owner");
     const brief = await doc(owner, "Brief");
-    /** A writer run under a router run that a review action on `job` started. */
-    const startedFrom = async (job: { setId?: string; documentId: string }) => {
-      const routerRun = (await db.run.create({ data: { agentId: router, status: "succeeded" } })).id;
-      await db.reviewJob.create({
-        data: {
-          reviewEventId: `wp-origin-${randomUUID()}`,
-          routerAgentId: router,
-          routerRunId: routerRun,
-          outcome: "started",
-          setId: job.setId ?? null,
-          documentId: job.documentId,
-        },
-      });
-      return (await db.run.create({ data: { agentId: writer, status: "succeeded", parentRunId: routerRun } })).id;
-    };
-    const stage = async (name: string, createdByRunId: string) =>
-      (
-        await db.documentSet.create({
-          data: { agentId: writer, ownerId: owner, name, routerAgentId: router, createdByRunId },
-          select: { id: true },
-        })
-      ).id;
-    const directions = await stage("Directions round", await startedFrom({ documentId: brief }));
+    const directions = await stage(owner, "Directions round", await startedFrom({ documentId: brief }));
     const overview = await doc(owner, "Overview", directions);
-    const critique = await stage("Critique round", await startedFrom({ setId: directions, documentId: overview }));
+    const critique = await stage(
+      owner,
+      "Critique round",
+      await startedFrom({ setId: directions, documentId: overview }),
+    );
     await doc(owner, "Critique", critique);
 
     const { rows } = await listProjects(db, owner, { done: false });
@@ -350,6 +356,41 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
         [critique, []],
       ]),
     );
+  });
+
+  it("an origin set the viewer cannot read is a stage with no name or link, and does not name the project", async () => {
+    const owner = await fresh("origin-reader");
+    const other = await fresh("origin-other");
+    const brief = await doc(other, "Brief");
+    const directions = await stage(other, "Hidden directions", await startedFrom({ documentId: brief }));
+    const overview = await doc(other, "Hidden overview", directions);
+    const critique = await stage(
+      owner,
+      "Critique visible",
+      await startedFrom({ setId: directions, documentId: overview }),
+    );
+    await doc(owner, "Critique", critique);
+    const { rows } = await listProjects(db, owner, { done: false });
+    // The first set is unreadable: the project keeps its id and href, named after the first readable stage.
+    const project = rows.find((r) => r.id === directions);
+    expect(project).toMatchObject({ name: "Critique visible", href: `/d/?work=${directions}` });
+    expect(project?.strip.stages.map((st) => st.setId)).toEqual([directions, critique]);
+    expect(project?.strip.stages.find((st) => st.setId === directions)).toMatchObject({ label: null, href: null });
+    expect(JSON.stringify(project)).not.toContain("Hidden");
+  });
+
+  it("a set detached from an issue is not pulled back into it through its origin", async () => {
+    const owner = await fresh("origin-detach");
+    const d = await newSet(owner, "Directions linked", true);
+    const overview = await doc(owner, "Overview", d);
+    const issue = await item(91, "Detach epic");
+    await linkSet(issue, d);
+    const c = await stage(owner, "Critique detached", await startedFrom({ setId: d, documentId: overview }));
+    await doc(owner, "Critique", c);
+    await db.workIssueLink.create({ data: { workItemId: issue, setId: c, source: "person", detachedAt: new Date() } });
+    const { rows } = await listProjects(db, owner, { done: false });
+    expect(rows.find((r) => r.id === issue)?.strip.stages.map((st) => st.setId)).toEqual([d]);
+    expect(rows.find((r) => r.id === c)?.strip.stages.map((st) => st.setId)).toEqual([c]);
   });
 
   it("an archived issue-less set (every document archived) is not a chain start for others' strips", async () => {

@@ -227,10 +227,11 @@ count).
 | Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Finished projects**. |
 
 A project is an issue's work, or work with no issue grouped from its first set.
-A set joins the work of an earlier set made by the same router (or in the same
-review-job chain) through its Inputs, or because it was started from a document
-of that work: its agent's run was started by the router on a review action
-there. So a loop (directions, then critique, then proposal) is one project even
+A set is shown with the work of an earlier set made by the same router (or in
+the same review-job chain) when it lists that set's documents as Inputs, or was
+started from a document of that work: its agent's run was started by the router
+on a review action there. A set an issue was detached from is not shown under
+that issue. So a loop (directions, then critique, then proposal) is one project even
 when no document links another. A set a person made joins only through its
 Inputs. Inputs themselves, the **Input changed** flag and the router's Inputs
 line still mean links only.
@@ -295,14 +296,14 @@ while something waits for the viewer.
 2. a ticket the run created with `jira_create_issue` (Jira only; Wardby has
    no tool that creates GitHub issues). A `/d/<id>` link in the ticket text
    attaches that document;
-3. the chain of earlier sets: a set made by the same router, or in the same
-   review-job chain, as a set that has an issue, when one came before the
-   other in the work, through its Inputs (the documents it links to) or
-   because it was started from a document of that set (a router run started
-   by a review action on it). A set an agent makes joins the issue of the
-   earlier set it was started from; a set with an issue carries it back to its
-   earlier sets (walk depth 10, at most 50 sets). A plan's shared set never
-   joins;
+3. the chain of earlier sets: sets made by the same router, or in the same
+   review-job chain, where the later one lists the earlier one's documents as
+   Inputs or was started from a document of it (a router run started by a
+   review action there). A set with an issue carries it back to its earlier
+   sets (walk depth 10, at most 50 sets). A later set is shown under an
+   earlier set's issue; the link is stored only when a run creates the set,
+   otherwise it is shown there through the chain. A plan's shared set never
+   joins, and a detached issue is never brought back this way;
 4. routed runs, which carry the issue of the work that led to them;
 5. by hand: **Attach to issue…** / **Detach** (in a row's **⋯** menu), or `attach_issue` /
    `detach_issue`, with write access to the documents. The issue's Jira

@@ -1,9 +1,18 @@
 /**
  * The walks projects and crumbs share (spec §2a): a set's chain of earlier sets (its Inputs and the sets its work
- * was started from, earlier-sets.ts) back to its first set (same router's work, as rule 3), and an issue's path up to its root issue. Batched per level; nothing here logs.
+ * was started from, earlier-sets.ts) back to its first set (same router's work, as rule 3), and an issue's path up to
+ * its root issue. Batched per level; nothing here logs.
  */
 import type { PrismaClient } from "#prisma";
-import { CHAIN_DEPTH, CHAIN_SETS, earlierSetsOf, inSomeChain, rootJobsOfSets, sameWorkChain } from "./earlier-sets.js";
+import {
+  CHAIN_DEPTH,
+  CHAIN_SETS,
+  earlierSetsOf,
+  inSomeChain,
+  rootJobsOfSets,
+  sameWorkChain,
+  type RootRunCache,
+} from "./earlier-sets.js";
 import type { LoadedIssue } from "./loader.js";
 
 export { inputsOfSets, LruMap, resetVersionInputsCache, VERSION_INPUTS_CACHE_MAX } from "./earlier-sets.js";
@@ -23,9 +32,16 @@ export interface SetInfo {
   rootJobs?: ReadonlySet<string>;
   createdAt: Date;
   issue: LoadedIssue | null;
+  /** Issues a person detached from the set (tombstones): its chain never takes one of them. */
+  detached?: ReadonlySet<string>;
 }
 
-async function setInfos(db: PrismaClient, ids: readonly string[], cache: Map<string, SetInfo>): Promise<void> {
+async function setInfos(
+  db: PrismaClient,
+  ids: readonly string[],
+  cache: Map<string, SetInfo>,
+  runs: RootRunCache,
+): Promise<void> {
   const missing = [...new Set(ids)].filter((id) => !cache.has(id));
   if (missing.length === 0) return;
   const rows = await db.documentSet.findMany({
@@ -42,17 +58,28 @@ async function setInfos(db: PrismaClient, ids: readonly string[], cache: Map<str
       },
     },
   });
-  const jobs = await rootJobsOfSets(
-    db,
-    rows.map((r) => r.id),
-  );
+  const foundIds = rows.map((r) => r.id);
+  const [jobs, tombstones] = await Promise.all([
+    rootJobsOfSets(db, foundIds, runs),
+    db.workIssueLink.findMany({
+      where: { setId: { in: foundIds }, detachedAt: { not: null } },
+      select: { setId: true, workItemId: true },
+    }),
+  ]);
+  const detachedOf = new Map<string, Set<string>>();
+  for (const l of tombstones) {
+    if (!l.setId) continue;
+    detachedOf.set(l.setId, (detachedOf.get(l.setId) ?? new Set<string>()).add(l.workItemId));
+  }
   for (const r of rows) {
     const w = r.workIssueLinks[0]?.workItem;
     const rootJobs = jobs.get(r.id);
+    const detached = detachedOf.get(r.id);
     cache.set(r.id, {
       id: r.id,
       routerAgentId: r.routerAgentId,
       ...(rootJobs ? { rootJobs } : {}),
+      ...(detached ? { detached } : {}),
       createdAt: r.createdAt,
       issue: w ? { workItemId: w.id, provider: w.provider, key: w.key, title: w.title, parentKey: w.parentKey } : null,
     });
@@ -69,21 +96,29 @@ export interface ChainResult {
 }
 
 /**
- * Walks each set's earlier sets back (spec §2a, as rule 3: its Inputs and its origin sets, earlierSetsOf): only to sets of the same work (sameWorkChain: the same router,
- * or the same root review-job chain), at most
- * CHAIN_DEPTH levels and CHAIN_SETS sets per start, stopping at a set that has an issue. Batched per level.
+ * Walks each set's earlier sets back (spec §2a, as rule 3: its Inputs and its origin sets, earlierSetsOf): only to
+ * sets of the same work (sameWorkChain: the same router, or the same root review-job chain), at most CHAIN_DEPTH
+ * levels and CHAIN_SETS sets per start, stopping at a set that has an issue. A detach is a person's override: a set
+ * whose issue the start set has a detached link to is not reached, and the walk does not go past it. Batched per
+ * level.
  */
 export async function walkChains(
   db: PrismaClient,
   startIds: readonly string[],
-  caches: { inputs?: Map<string, string[]>; origins?: Map<string, string[]>; sets?: Map<string, SetInfo> } = {},
+  caches: {
+    inputs?: Map<string, string[]>;
+    origins?: Map<string, string[]>;
+    runs?: RootRunCache;
+    sets?: Map<string, SetInfo>;
+  } = {},
 ): Promise<Map<string, ChainResult>> {
   const earlier = {
     inputs: caches.inputs ?? new Map<string, string[]>(),
     origins: caches.origins ?? new Map<string, string[]>(),
+    runs: caches.runs ?? new Map<string, string | null>(),
   };
   const infos = caches.sets ?? new Map<string, SetInfo>();
-  await setInfos(db, startIds, infos);
+  await setInfos(db, startIds, infos, earlier.runs);
   const state = new Map<string, { reached: Set<string>; issue: LoadedIssue | null; frontier: string[] }>();
   for (const id of startIds) {
     const info = infos.get(id);
@@ -98,7 +133,7 @@ export async function walkChains(
     const frontier = [...new Set([...state.values()].flatMap((s) => s.frontier))];
     if (frontier.length === 0) break;
     const ins = await earlierSetsOf(db, frontier, earlier);
-    await setInfos(db, [...ins.values()].flat(), infos);
+    await setInfos(db, [...ins.values()].flat(), infos, earlier.runs);
     for (const [start, s] of state) {
       const startInfo = infos.get(start)!;
       const next: string[] = [];
@@ -108,6 +143,8 @@ export async function walkChains(
           const info = infos.get(cand);
           // The same join rule as rule 3 (issue-links.ts joinInputsChain).
           if (!info || !sameWorkChain(startInfo, info)) continue;
+          // A person detached this issue from the start set: the chain never brings it back.
+          if (info.issue && startInfo.detached?.has(info.issue.workItemId)) continue;
           s.reached.add(cand);
           if (info.issue) s.issue = info.issue;
           else next.push(cand);

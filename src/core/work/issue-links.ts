@@ -14,6 +14,7 @@ import {
 } from "../../providers/issue-tracker/types.js";
 import { RESPONSE_PATH_SNAPSHOT_BUDGET, resolveWorkItem, upsertWorkItemFor } from "../attribution.js";
 import { requireDocumentAccess } from "../documents/access.js";
+import { setInputIds } from "../documents/set-inputs.js";
 import { causeCodeOf } from "../error-code.js";
 import { LIVE_AGENT } from "../live-agent.js";
 import { logger } from "../logger.js";
@@ -241,6 +242,35 @@ export async function linkPlanSet(
 }
 
 /**
+ * Rule 3's Inputs, as they have always been read: each set's documents' links (setInputIds: at most SET_INPUTS_MAX,
+ * never a document of the same set or plan), as the sets of those documents, in first-linked order.
+ */
+async function rule3InputSets(db: PrismaClient, setIds: readonly string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  for (const current of setIds) {
+    const members = await db.document.findMany({ where: { setId: current }, select: { id: true } });
+    const inputs = await setInputIds(
+      db,
+      members.map((m) => m.id),
+    );
+    const sets: string[] = [];
+    if (inputs.length > 0) {
+      const inputDocs = await db.document.findMany({
+        where: { id: { in: inputs } },
+        select: { id: true, setId: true },
+      });
+      const setOf = new Map(inputDocs.map((d) => [d.id, d.setId]));
+      for (const id of inputs) {
+        const s = setOf.get(id);
+        if (s && s !== current && !sets.includes(s)) sets.push(s);
+      }
+    }
+    out.set(current, sets);
+  }
+  return out;
+}
+
+/**
  * Rule 3: walks the set's earlier sets back (its Inputs and the sets its work was started from, earlierSetsOf),
  * breadth first. An earlier set joins the issue when it has no live issue and came from the same router's work: DocumentSet.routerAgentId equal (both set), or both sets made under the
  * same root review-job chain (rootJobsOfSets). A shared reference set made by unrelated work meets neither. A plan's
@@ -250,18 +280,18 @@ export async function linkPlanSet(
 export async function joinInputsChain(db: PrismaClient, setId: string, workItemId: string): Promise<string[]> {
   const start = await db.documentSet.findUnique({ where: { id: setId }, select: { routerAgentId: true } });
   if (!start) return [];
+  const caches = { origins: new Map<string, string[]>(), runs: new Map<string, string | null>() };
   const startKey: ChainKey = {
     routerAgentId: start.routerAgentId,
-    rootJobs: (await rootJobsOfSets(db, [setId])).get(setId),
+    rootJobs: (await rootJobsOfSets(db, [setId], caches.runs)).get(setId),
   };
   if (!inSomeChain(startKey)) return [];
   const joined: string[] = [];
   const seen = new Set([setId]);
-  const caches = { inputs: new Map<string, string[]>(), origins: new Map<string, string[]>() };
   let level = [setId];
   for (let depth = 0; depth < CHAIN_DEPTH && level.length > 0 && joined.length < CHAIN_SETS; depth++) {
     // Every set this level's sets came after (Inputs, then origin sets), in order, batched for the level.
-    const earlier = await earlierSetsOf(db, level, caches);
+    const earlier = await earlierSetsOf(db, level, caches, (sets) => rule3InputSets(db, sets));
     const candidates: string[] = [];
     for (const current of level) {
       for (const candidate of earlier.get(current) ?? []) {
@@ -281,7 +311,9 @@ export async function joinInputsChain(db: PrismaClient, setId: string, workItemI
       sameWorkChain(startKey, { routerAgentId: r.routerAgentId });
     const others = open.filter((r) => !byRouter(r)).map((r) => r.id);
     const jobs =
-      startKey.rootJobs && others.length > 0 ? await rootJobsOfSets(db, others) : new Map<string, Set<string>>();
+      startKey.rootJobs && others.length > 0
+        ? await rootJobsOfSets(db, others, caches.runs)
+        : new Map<string, Set<string>>();
     const eligible = new Set(
       open
         .filter((r) => sameWorkChain(startKey, { routerAgentId: r.routerAgentId, rootJobs: jobs.get(r.id) }))

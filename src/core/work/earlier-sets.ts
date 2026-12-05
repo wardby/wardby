@@ -161,52 +161,71 @@ export async function inputsOfSets(
 /** How far up Run.parentRunId a set's creating run is traced (as review-routing/lineage.ts). */
 const MAX_RUN_DEPTH = 32;
 
+/** Per-request cache of each set's root run (null: none), shared by rootJobsOfSets and originSetsOf. */
+export type RootRunCache = Map<string, string | null>;
+
 /**
  * Each set's creating run (DocumentSet.createdByRunId, else the run that wrote version 1 of its earliest document)
  * traced up Run.parentRunId to its root run. Sets with no such run are left out. One query per level, for every set
- * together.
+ * not in `cache` together.
  */
-async function rootRunsOfSets(db: PrismaClient, setIds: readonly string[]): Promise<Map<string, string>> {
-  const runOf = new Map<string, string>();
-  if (setIds.length === 0) return runOf;
-  const sets = await db.documentSet.findMany({
-    where: { id: { in: [...setIds] } },
-    select: { id: true, createdByRunId: true },
-  });
-  for (const row of sets) if (row.createdByRunId) runOf.set(row.id, row.createdByRunId);
-  const missing = sets.filter((row) => !row.createdByRunId).map((row) => row.id);
+async function rootRunsOfSets(
+  db: PrismaClient,
+  setIds: readonly string[],
+  cache: RootRunCache = new Map(),
+): Promise<Map<string, string>> {
+  const missing = [...new Set(setIds)].filter((id) => !cache.has(id));
   if (missing.length > 0) {
-    const docs = await db.document.findMany({
-      where: { setId: { in: missing } },
-      orderBy: { createdAt: "asc" },
-      select: { setId: true, versions: { where: { number: 1 }, select: { runId: true } } },
+    const runOf = new Map<string, string>();
+    const sets = await db.documentSet.findMany({
+      where: { id: { in: missing } },
+      select: { id: true, createdByRunId: true },
     });
-    for (const d of docs) {
-      const runId = d.versions[0]?.runId;
-      if (d.setId && runId && !runOf.has(d.setId)) runOf.set(d.setId, runId);
+    for (const row of sets) if (row.createdByRunId) runOf.set(row.id, row.createdByRunId);
+    const unrecorded = sets.filter((row) => !row.createdByRunId).map((row) => row.id);
+    if (unrecorded.length > 0) {
+      const docs = await db.document.findMany({
+        where: { setId: { in: unrecorded } },
+        orderBy: { createdAt: "asc" },
+        select: { setId: true, versions: { where: { number: 1 }, select: { runId: true } } },
+      });
+      for (const d of docs) {
+        const runId = d.versions[0]?.runId;
+        if (d.setId && runId && !runOf.has(d.setId)) runOf.set(d.setId, runId);
+      }
     }
-  }
-  const rootOf = new Map<string, string>(runOf);
-  let open = [...new Set(rootOf.values())];
-  for (let i = 0; open.length > 0 && i < MAX_RUN_DEPTH; i++) {
-    const rows = await db.run.findMany({ where: { id: { in: open } }, select: { id: true, parentRunId: true } });
-    const parentOf = new Map(rows.map((r) => [r.id, r.parentRunId]));
-    for (const [setId, runId] of rootOf) {
-      const parent = parentOf.get(runId);
-      if (parent) rootOf.set(setId, parent);
+    const rootOf = new Map<string, string>(runOf);
+    let open = [...new Set(rootOf.values())];
+    for (let i = 0; open.length > 0 && i < MAX_RUN_DEPTH; i++) {
+      const rows = await db.run.findMany({ where: { id: { in: open } }, select: { id: true, parentRunId: true } });
+      const parentOf = new Map(rows.map((r) => [r.id, r.parentRunId]));
+      for (const [setId, runId] of rootOf) {
+        const parent = parentOf.get(runId);
+        if (parent) rootOf.set(setId, parent);
+      }
+      open = [...new Set(rows.map((r) => r.parentRunId).filter((p): p is string => p !== null))];
     }
-    open = [...new Set(rows.map((r) => r.parentRunId).filter((p): p is string => p !== null))];
+    for (const id of missing) cache.set(id, rootOf.get(id) ?? null);
   }
-  return rootOf;
+  const out = new Map<string, string>();
+  for (const id of setIds) {
+    const root = cache.get(id);
+    if (root) out.set(id, root);
+  }
+  return out;
 }
 
 /**
  * The root review jobs each set's work came from: its root run (rootRunsOfSets), then the ReviewJobs that started
  * that root run as their router run, each by its root job (rootJobId, else itself). Batched per call.
  */
-export async function rootJobsOfSets(db: PrismaClient, setIds: readonly string[]): Promise<Map<string, Set<string>>> {
+export async function rootJobsOfSets(
+  db: PrismaClient,
+  setIds: readonly string[],
+  runs: RootRunCache = new Map(),
+): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
-  const rootOf = await rootRunsOfSets(db, setIds);
+  const rootOf = await rootRunsOfSets(db, setIds, runs);
   const roots = [...new Set(rootOf.values())];
   if (roots.length === 0) return out;
   const jobs = await db.reviewJob.findMany({
@@ -228,41 +247,28 @@ export async function rootJobsOfSets(db: PrismaClient, setIds: readonly string[]
 }
 
 /**
- * Each set's origin sets: the sets of the review actions that started its root run (rootRunsOfSets). Those are the
- * ReviewJobs with that routerRunId and the jobs combined into them (a combined run took several), each by its setId,
- * or the set of its documentId. A job on a document outside any set (a brief) gives none; a set is never its own
- * origin. A fixed number of queries per call (the run walk aside), cached per set in `cache`.
+ * Each set's origin sets: the sets of the review actions that started its root run (rootRunsOfSets): the ReviewJobs
+ * with that routerRunId, each by its setId, or the set of its documentId. (Jobs combined into a run share its work
+ * key, review-routing/queue.ts, so they add no other set.) A job on a document outside any set (a brief) gives none;
+ * a set is never its own origin. A fixed number of queries per call (the run walk aside), cached per set in `cache`.
  */
 export async function originSetsOf(
   db: PrismaClient,
   setIds: readonly string[],
   cache: Map<string, string[]> = new Map(),
+  runs: RootRunCache = new Map(),
 ): Promise<Map<string, string[]>> {
   const missing = [...new Set(setIds)].filter((id) => !cache.has(id));
   if (missing.length > 0) {
-    const rootOf = await rootRunsOfSets(db, missing);
+    const rootOf = await rootRunsOfSets(db, missing, runs);
     const roots = [...new Set(rootOf.values())];
-    const leads = roots.length
+    const jobs = roots.length
       ? await db.reviewJob.findMany({
           where: { routerRunId: { in: roots } },
-          select: { id: true, routerRunId: true, setId: true, documentId: true },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { routerRunId: true, setId: true, documentId: true },
         })
       : [];
-    const combined = leads.length
-      ? await db.reviewJob.findMany({
-          where: { combinedIntoId: { in: leads.map((j) => j.id) } },
-          select: { combinedIntoId: true, setId: true, documentId: true },
-        })
-      : [];
-    const runOfLead = new Map(leads.map((j) => [j.id, j.routerRunId as string]));
-    const jobs = [
-      ...leads.map((j) => ({ run: j.routerRunId as string, setId: j.setId, documentId: j.documentId })),
-      ...combined.map((j) => ({
-        run: runOfLead.get(j.combinedIntoId as string) as string,
-        setId: j.setId,
-        documentId: j.documentId,
-      })),
-    ];
     const docIds = [...new Set(jobs.flatMap((j) => (j.setId === null && j.documentId ? [j.documentId] : [])))];
     const setOfDoc = new Map(
       docIds.length
@@ -274,10 +280,10 @@ export async function originSetsOf(
     const setsOfRun = new Map<string, string[]>();
     for (const j of jobs) {
       const origin = j.setId ?? (j.documentId ? (setOfDoc.get(j.documentId) ?? null) : null);
-      if (!origin) continue;
-      const list = setsOfRun.get(j.run) ?? [];
+      if (!origin || !j.routerRunId) continue;
+      const list = setsOfRun.get(j.routerRunId) ?? [];
       if (!list.includes(origin)) list.push(origin);
-      setsOfRun.set(j.run, list);
+      setsOfRun.set(j.routerRunId, list);
     }
     for (const id of missing) {
       const root = rootOf.get(id);
@@ -290,24 +296,38 @@ export async function originSetsOf(
   return new Map(setIds.map((id) => [id, cache.get(id) ?? []]));
 }
 
-/** Per-request caches for earlierSetsOf: Inputs (links only, shared with the Inputs lists) and origins. */
+/**
+ * Per-request caches for earlierSetsOf: Inputs (links only, shared with the Inputs lists), origins, and root runs
+ * (shared with rootJobsOfSets).
+ */
 export interface EarlierCaches {
   inputs?: Map<string, string[]>;
   origins?: Map<string, string[]>;
+  runs?: RootRunCache;
 }
 
+/** Reads each set's Inputs as sets: inputsOfSets for the project walk; rule 3 passes its own (issue-links.ts). */
+export type InputSetsReader = (setIds: readonly string[]) => Promise<Map<string, string[]>>;
+
 /**
- * The sets that came before each set in its work: its Inputs (inputsOfSets), then its origin sets (originSetsOf),
- * without repeats and never the set itself. The caller applies the join rule (sameWorkChain) and the bounds.
+ * The sets that came before each set in its work: its Inputs (inputsOfSets, or `readInputs`), then its origin sets
+ * (originSetsOf), without repeats and never the set itself. The caller applies the join rule (sameWorkChain) and the
+ * bounds.
  */
 export async function earlierSetsOf(
   db: PrismaClient,
   setIds: readonly string[],
   caches: EarlierCaches = {},
+  readInputs?: InputSetsReader,
 ): Promise<Map<string, string[]>> {
   const [ins, origins] = await Promise.all([
-    inputsOfSets(db, setIds, caches.inputs ?? new Map<string, string[]>()),
-    originSetsOf(db, setIds, caches.origins ?? new Map<string, string[]>()),
+    readInputs ? readInputs(setIds) : inputsOfSets(db, setIds, caches.inputs ?? new Map<string, string[]>()),
+    originSetsOf(
+      db,
+      setIds,
+      caches.origins ?? new Map<string, string[]>(),
+      caches.runs ?? new Map<string, string | null>(),
+    ),
   ]);
   return new Map(
     setIds.map((id) => [
