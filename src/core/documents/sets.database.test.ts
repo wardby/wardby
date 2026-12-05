@@ -135,6 +135,58 @@ describe.skipIf(!process.env.DATABASE_URL)("document sets (database)", () => {
     expect(await claimSetApproval(db, ref, null)).toMatchObject({ approved: true });
   });
 
+  const nativeSet = async (name: string, states: string[]) => {
+    const runId = await routedRun();
+    const setId = await ensureNamedSet(db, { agentId: writer, ownerId: owner, runId, name });
+    const ids: string[] = [];
+    for (const [i, reviewState] of states.entries()) {
+      const doc = await createDocument(db, cipher, {
+        ownerId: owner,
+        title: `${name} ${i}`,
+        markdown: `# ${i}\n`,
+        agentId: writer,
+        via: "agent",
+        runId,
+        setId,
+      });
+      await db.document.update({ where: { id: doc.id }, data: { reviewState } });
+      ids.push(doc.id);
+    }
+    return { ref: { kind: "documents" as const, setId }, ids };
+  };
+
+  it("set_of_finished_never_claims_approval", async () => {
+    const { ref } = await nativeSet("all finished", ["finished", "replaced", "finished"]);
+    expect(await claimSetApproval(db, ref, actor)).toBeNull();
+    expect(await db.documentSet.findUniqueOrThrow({ where: { id: ref.setId } })).toMatchObject({ approvedAt: null });
+    // A declined document alone is not an approval either.
+    const declined = await nativeSet("declined", ["rejected", "finished"]);
+    expect(await claimSetApproval(db, declined.ref, actor)).toBeNull();
+  });
+
+  it("approved_plus_finished_claims_approval_once", async () => {
+    const { ref, ids } = await nativeSet("accepted and finished", ["approved", "finished", "rejected"]);
+    expect(await claimSetApproval(db, ref, actor)).toMatchObject({ approved: true });
+    expect(await claimSetApproval(db, ref, actor)).toBeNull();
+    // A status page never blocks or counts.
+    const page = await nativeSet("with page", ["approved"]);
+    const extra = await db.document.create({
+      data: {
+        ownerId: owner,
+        title: "status",
+        agentId: writer,
+        setId: page.ref.setId,
+        reviewState: "draft",
+        statusPage: true,
+      },
+    });
+    expect(await claimSetApproval(db, page.ref, actor)).toMatchObject({ approved: true });
+    // A Working document ends the approval.
+    await db.document.update({ where: { id: ids[1] }, data: { reviewState: "draft" } });
+    expect(await claimSetApproval(db, ref, actor)).toEqual({ approved: false, ended: true });
+    await db.document.delete({ where: { id: extra.id } });
+  });
+
   it("claimSetApproval on a plan set: decides on the PlanSet row and counts plan documents only", async () => {
     const fixture = await createPlanSetFixture(db, {
       plannerId: writer,

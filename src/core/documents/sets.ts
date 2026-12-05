@@ -8,6 +8,7 @@
  */
 import { Prisma } from "#prisma";
 import type { PrismaClient } from "#prisma";
+import { isReviewState, superState } from "./review-state.js";
 import { routerForRun } from "../review-routing/lineage.js";
 import { linkCreatedWork } from "../work/issue-links.js";
 
@@ -118,8 +119,8 @@ const home = {
   /** The documents whose approval counts: still in the set; a plan's only with a plan path. */
   counted(ref: SetRef): Prisma.DocumentWhereInput {
     return ref.kind === "plan"
-      ? { planSetId: ref.planSetId, removedFromPlan: false, planPath: { not: null } }
-      : { setId: ref.setId, removedFromPlan: false };
+      ? { planSetId: ref.planSetId, removedFromPlan: false, planPath: { not: null }, statusPage: false }
+      : { setId: ref.setId, removedFromPlan: false, statusPage: false };
   },
   async write(tx: Tx, ref: SetRef, data: { approvedAt: Date | null; approvedById: string | null }): Promise<void> {
     if (ref.kind === "plan") await tx.planSet.update({ where: { id: ref.planSetId }, data });
@@ -127,12 +128,23 @@ const home = {
   },
 };
 
+/**
+ * Whether the counted documents make the set approved: every one is Closed and at least one was accepted by a person
+ * (approved, with a current version). Finished, replaced and declined documents neither block nor count toward it.
+ * The one place the rule lives, so a further accepting closure extends it here.
+ */
+export function setIsApproved(documents: { reviewState: string; currentVersionId: string | null }[]): boolean {
+  if (documents.length === 0) return false;
+  if (!documents.every((d) => isReviewState(d.reviewState) && superState(d.reviewState) === "closed")) return false;
+  return documents.some((d) => d.reviewState === "approved" && d.currentVersionId);
+}
+
 export type SetApprovalClaim = { approved: true; approvedAt: Date } | { approved: false; ended: true } | null;
 
 /**
  * The set's approval decision inside the caller's transaction, under the set's row lock, so review events on
- * one set are decided one at a time on the states they see: when every counted document is approved (with a
- * current version) and the set is not, claims it (approvedAt from null, approvedById the actor) and returns
+ * one set are decided one at a time on the states they see: when every counted document is Closed and at least one is
+ * approved (with a current version) and the set is not, claims it (approvedAt from null, approvedById the actor) and returns
  * `{approved: true}`; when not every one is and the set is approved, ends the approval and returns
  * `{approved: false, ended: true}`; else null. Exactly once per approval: only the claiming event gets true.
  */
@@ -143,9 +155,7 @@ export async function claimSetApprovalIn(tx: Tx, ref: SetRef, actorId: string | 
     where: home.counted(ref),
     select: { reviewState: true, currentVersionId: true },
   });
-  const allApproved =
-    documents.length > 0 && documents.every((d) => d.reviewState === "approved" && d.currentVersionId);
-  if (!allApproved) {
+  if (!setIsApproved(documents)) {
     // A reopen (or a new waiting document) ends the approval.
     if (!locked.approvedAt) return null;
     await home.write(tx, ref, { approvedAt: null, approvedById: null });

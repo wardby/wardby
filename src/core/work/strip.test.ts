@@ -11,6 +11,8 @@ const st = (kind: "done" | "review" | "partial" | "draft" | "choose"): SetState 
         done: true,
         archived: false,
         progress: { approved: 2, total: 2 },
+        closed: 2,
+        superCounts: { working: 0, waiting: 0, closed: 2, archived: 0 },
       };
     case "review":
       return {
@@ -19,6 +21,8 @@ const st = (kind: "done" | "review" | "partial" | "draft" | "choose"): SetState 
         done: false,
         archived: false,
         progress: { approved: 0, total: 2 },
+        closed: 0,
+        superCounts: { working: 0, waiting: 0, closed: 0, archived: 0 },
       };
     case "partial":
       return {
@@ -27,6 +31,8 @@ const st = (kind: "done" | "review" | "partial" | "draft" | "choose"): SetState 
         done: false,
         archived: false,
         progress: { approved: 1, total: 2 },
+        closed: 1,
+        superCounts: { working: 0, waiting: 0, closed: 1, archived: 0 },
       };
     case "choose":
       return {
@@ -35,9 +41,19 @@ const st = (kind: "done" | "review" | "partial" | "draft" | "choose"): SetState 
         done: false,
         archived: false,
         progress: { approved: 0, total: 1 },
+        closed: 0,
+        superCounts: { working: 0, waiting: 0, closed: 0, archived: 0 },
       };
     default:
-      return { summary: "Draft", tone: "draft", done: false, archived: false, progress: { approved: 0, total: 2 } };
+      return {
+        summary: "Draft",
+        tone: "draft",
+        done: false,
+        archived: false,
+        progress: { approved: 0, total: 2 },
+        closed: 0,
+        superCounts: { working: 0, waiting: 0, closed: 0, archived: 0 },
+      };
   }
 };
 const stage = (
@@ -105,6 +121,8 @@ describe("buildStrip", () => {
       done: false,
       archived: false,
       progress: { approved: 1, total: 2 },
+      closed: 1,
+      superCounts: { working: 0, waiting: 0, closed: 1, archived: 0 },
     };
     expect(buildStrip({ stages: [stage("a", "A", mixed, 1)], children: [] }).stages[0].mark).toBe("partial");
   });
@@ -122,6 +140,8 @@ describe("buildStrip", () => {
       done: true,
       archived: false,
       progress: { approved: 1, total: 1 },
+      closed: 1,
+      superCounts: { working: 0, waiting: 0, closed: 1, archived: 0 },
     };
     const r = buildStrip({ stages: [stage("a", "Layouts", chosen, 1)], children: [] });
     expect(r.stages[0].mark).toBe("done");

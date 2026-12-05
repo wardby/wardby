@@ -258,6 +258,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
                 title: true,
                 kind: true,
                 reviewState: true,
+                statusPage: true,
                 option: true,
                 updatedAt: true,
                 currentVersion: { select: { number: true } },
@@ -284,6 +285,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
         version: d.currentVersion?.number ?? 0,
         updatedAt: d.updatedAt,
         readable: true,
+        statusPage: d.statusPage,
       })),
       optionGroup,
     );
@@ -458,6 +460,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         version: d.version,
         updatedAt: d.updatedAt,
         readable: true,
+        statusPage: d.statusPage,
       },
     ],
     optionGroup,
@@ -470,7 +473,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         ? r.row.state.tone === state.tone
           ? r.row.waitingOn
           : `${state.tone === "choose" ? "choice" : "review"} · reviewers`
-        : `${state.tone === "changes" ? "changes" : "draft"} · ${r.row.agentName ?? "its owner"}`;
+        : `working · ${r.row.agentName ?? "its owner"}`;
   return {
     id: d.id,
     kind: "document",

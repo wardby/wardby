@@ -11,7 +11,7 @@ import { principalNames } from "../documents/comments.js";
 import { listDocumentsFor } from "../documents/list.js";
 import { optionGroup } from "../documents/option-family.js";
 import { rejectablePlacement } from "../documents/review.js";
-import { isReviewState } from "../documents/review-state.js";
+import { isReviewState, superState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { optionDecision, setState, type DocState, type SetState, type WorkDoc } from "./state.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
@@ -116,6 +116,7 @@ export interface LoadedDoc {
   kind: "document" | "design";
   state: DocState;
   option: string | null;
+  statusPage: boolean;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -231,6 +232,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       title: true,
       kind: true,
       reviewState: true,
+      statusPage: true,
       option: true,
       setId: true,
       planSetId: true,
@@ -334,6 +336,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     kind: d.kind === "design" ? "design" : "document",
     state: toState(d.reviewState),
     option: d.option,
+    statusPage: d.statusPage,
     version: d.currentVersion?.number ?? 0,
     createdAt: d.createdAt,
     updatedAt: d.updatedAt,
@@ -473,7 +476,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       for (const d of choosable) earliest(askedAtOf(d));
     }
     for (const d of members) {
-      if (!IN_REVIEW.has(d.state)) continue;
+      if (d.statusPage || !IN_REVIEW.has(d.state)) continue;
       const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
       if (!mine || (mine.verdict !== "none" && mine.versionNumber === d.version)) continue;
       ask ??= "review";
@@ -490,12 +493,13 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
         }
         waitingOn = `choice · ${[...who].map(nameOf).join(", ") || "reviewers"}`;
       } else if (state.tone === "review") {
-        for (const d of members) if (d.state === "in_review") for (const p of pendingOn(d)) who.add(p);
+        for (const d of members)
+          if (!d.statusPage && superState(d.state) === "waiting") for (const p of pendingOn(d)) who.add(p);
         waitingOn = `review · ${[...who].map(nameOf).join(", ") || "reviewers"}`;
       } else {
         const writer =
           (set ? liveAgent(set.agentId)?.name : undefined) ?? liveAgent(first.agentId)?.name ?? nameOf(first.ownerId);
-        waitingOn = `${state.tone === "changes" ? "changes" : "draft"} · ${writer}`;
+        waitingOn = `working · ${writer}`;
       }
     }
 

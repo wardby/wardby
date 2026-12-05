@@ -4,7 +4,7 @@
  * `src/core/documents/option-family.ts`) so this module stays import-light.
  */
 
-import type { ReviewState } from "../documents/review-state.js";
+import { superState, type ReviewState, type SuperState } from "../documents/review-state.js";
 
 export type DocState = ReviewState;
 
@@ -17,17 +17,24 @@ export interface WorkDoc {
   version: number;
   updatedAt: Date;
   readable: boolean;
+  /** A status page is left out of the set's counts and never waits (set-flags.ts). */
+  statusPage: boolean;
 }
 
 export interface SetState {
-  /** "In review 1 of 2", "Choosing A · B", "Approved · chose B", "Draft", "Changes requested". */
+  /** "Waiting 1 of 2", "Choosing A · B", "Done · chose B", "Done", "Working", "Working · changes requested". */
   summary: string;
   tone: "draft" | "review" | "changes" | "approved" | "choose";
-  /** Every counted document approved (rejected alternatives do not count). */
+  /** At least one counted document, and none Working or Waiting. */
   done: boolean;
-  /** Every document archived. */
+  /** Every counted document archived. */
   archived: boolean;
+  /** `approved` is the Closed count (the name stays for API compatibility). */
   progress: { approved: number; total: number };
+  /** Counted units that are Closed. */
+  closed: number;
+  /** Counted units (a plain document, or an option group as one) by super state; archived counts archived documents. */
+  superCounts: Record<SuperState, number>;
 }
 
 /** The option suffix after its group (wireframes-b with group "wireframes-" is "B"); a label without the group is shown whole. */
@@ -36,25 +43,31 @@ function optionSuffix(option: string, group: string): string {
   return (lower.startsWith(group) ? option.slice(group.length) : option).toUpperCase();
 }
 
+const isOpen = (state: DocState): boolean => {
+  const sup = superState(state);
+  return sup === "working" || sup === "waiting";
+};
+
 /**
- * One option group's decision. A group is decided when one member is approved and no other member is open again
- * (in review or changes requested): `winner` is that member. Otherwise `winner` is null and `candidates` are the
- * members still in the running: every non-rejected member, or, when an approved member has a reopened alternative,
- * the approved member and the reopened ones. The work index (setState) and the loader's open choices share this rule.
+ * One option group's decision. A winner is an `approved` member, and the group is decided when no other member is
+ * Working or Waiting. Otherwise `winner` is null and `candidates` are the members still in the running: the Working and
+ * Waiting members, plus the approved one when it has a reopened alternative. Finished, replaced and rejected members are
+ * never candidates. No winner and no candidates: the group has closed without a choice. The work index (setState) and the
+ * loader's open choices share this rule.
  */
 export function optionDecision<T extends { state: DocState }>(members: T[]): { winner: T | null; candidates: T[] } {
   const live = members.filter((d) => d.state !== "archived");
   const winner = live.find((d) => d.state === "approved") ?? null;
-  const reopened = live.filter((d) => d.state === "in_review" || d.state === "changes_requested");
-  if (winner && reopened.length === 0) return { winner, candidates: [winner] };
-  if (winner) return { winner: null, candidates: live.filter((d) => d === winner || reopened.includes(d)) };
-  return { winner: null, candidates: live.filter((d) => d.state !== "rejected") };
+  const open = live.filter((d) => isOpen(d.state));
+  if (winner && open.length === 0) return { winner, candidates: [winner] };
+  if (winner) return { winner: null, candidates: live.filter((d) => d === winner || open.includes(d)) };
+  return { winner: null, candidates: open };
 }
 
 export function setState(docs: WorkDoc[], optionGroup: (option: string) => string): SetState {
-  const readable = docs.filter((d) => d.readable);
-  const live = readable.filter((d) => d.state !== "archived");
-  const archived = readable.length > 0 && live.length === 0;
+  const counted = docs.filter((d) => d.readable && !d.statusPage);
+  const live = counted.filter((d) => d.state !== "archived");
+  const archived = counted.length > 0 && live.length === 0;
 
   const groups = new Map<string, WorkDoc[]>();
   const plain: WorkDoc[] = [];
@@ -68,57 +81,63 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
   }
 
   // A plain document counts once; an option group counts once (one choice), whatever its alternatives do.
-  let approved = 0;
+  const superCounts: Record<SuperState, number> = {
+    working: 0,
+    waiting: 0,
+    closed: 0,
+    archived: counted.length - live.length,
+  };
   let total = 0;
-  let inReview = false;
+  let accepted = 0;
   let changes = false;
   const choosing: string[] = [];
   const chose: string[] = [];
 
-  let deadEnd = false;
   for (const d of plain) {
-    // A rejected plain (non-option) document still counts, so it keeps the set from being done.
     total += 1;
-    if (d.state === "approved") approved += 1;
-    if (d.state === "in_review") inReview = true;
+    superCounts[superState(d.state)] += 1;
+    if (d.state === "approved") accepted += 1;
     if (d.state === "changes_requested") changes = true;
   }
   for (const [group, members] of groups) {
     const { winner, candidates } = optionDecision(members);
-    if (candidates.length === 0) {
-      // Every alternative rejected: a dead end that does not count toward progress.
-      deadEnd = true;
-      continue;
-    }
     total += 1;
     if (winner) {
-      approved += 1;
+      superCounts.closed += 1;
+      accepted += 1;
       chose.push(optionSuffix(winner.option as string, group));
       continue;
     }
+    if (candidates.length === 0) {
+      // Closed with no choice: every member finished, replaced or declined.
+      superCounts.closed += 1;
+      continue;
+    }
     // Undecided (no winner yet, or a winner with an alternative reopened): a choice among the candidates.
+    const waiting = candidates.some((d) => d.state === "in_review");
+    superCounts[waiting ? "waiting" : "working"] += 1;
     if (candidates.some((d) => d.state === "changes_requested")) changes = true;
-    if (candidates.length >= 2 && candidates.some((d) => d.state === "in_review")) {
+    if (candidates.length >= 2 && waiting) {
       choosing.push(...candidates.map((d) => optionSuffix(d.option as string, group)));
-    } else if (candidates.some((d) => d.state === "in_review")) {
-      inReview = true;
     }
   }
 
-  const progress = { approved, total };
-  const done = total > 0 && approved === total;
-  const base = { done, archived, progress };
+  const closed = superCounts.closed;
+  const progress = { approved: closed, total };
+  const done = total > 0 && superCounts.working === 0 && superCounts.waiting === 0;
+  const base = { done, archived, progress, closed, superCounts };
 
-  if (total === 0 && deadEnd) return { ...base, summary: "Rejected", tone: "changes" };
-  if (changes) return { ...base, summary: "Changes requested", tone: "changes" };
+  if (changes) return { ...base, summary: "Working · changes requested", tone: "changes" };
   if (choosing.length > 0) return { ...base, summary: `Choosing ${choosing.join(" · ")}`, tone: "choose" };
   if (done) {
-    const summary = chose.length > 0 ? `Approved · chose ${chose.join(" · ")}` : "Approved";
+    let summary = "Done";
+    if (chose.length > 0) summary = `Done · chose ${chose.join(" · ")}`;
+    else if (accepted === 0) summary = live.every((d) => d.state === "finished") ? "Finished" : "Closed";
     return { ...base, summary, tone: "approved" };
   }
-  if (inReview) return { ...base, summary: `In review ${approved} of ${total}`, tone: "review" };
-  if (approved > 0) return { ...base, summary: `Approved ${approved} of ${total}`, tone: "approved" };
-  return { ...base, summary: "Draft", tone: "draft" };
+  if (superCounts.waiting > 0) return { ...base, summary: `Waiting ${closed} of ${total}`, tone: "review" };
+  if (closed > 0) return { ...base, summary: `Closed ${closed} of ${total}`, tone: "approved" };
+  return { ...base, summary: "Working", tone: "draft" };
 }
 
 export type CoarseChild = "story" | "plan" | "building" | "pr_open" | "merged";

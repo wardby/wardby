@@ -164,6 +164,22 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(owner.rows.map((r) => r.id)).not.toContain(choiceSet);
   });
 
+  it("a Working set reads working, a status page is not counted, and a finished set is done", async () => {
+    const setId = await newSet("Working set");
+    const changes = await doc("Needs changes", { setId });
+    await setReview(changes, "changes_requested");
+    const page = await doc("Status page", { setId });
+    await db.document.update({ where: { id: page }, data: { statusPage: true } });
+    const rows = await list(ownerId, { tab: "active" });
+    const row = rows.rows.find((r) => r.id === setId);
+    expect(row?.state).toMatchObject({ summary: "Working · changes requested", progress: { approved: 0, total: 1 } });
+    expect(row?.waitingOn).toMatch(/^working · /);
+
+    await setReview(changes, "finished");
+    const after = (await list(ownerId, { tab: "approved" })).rows.find((r) => r.id === setId);
+    expect(after?.state).toMatchObject({ summary: "Finished", done: true });
+  });
+
   it("a chosen set with an alternative reopened in review is waiting on its reviewer again, not approved", async () => {
     const setId = await newSet("Reopened choice");
     const optA = await doc("Reopen A", { setId, option: "reopen-a" });

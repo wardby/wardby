@@ -14,6 +14,7 @@ function doc(state: DocState, option: string | null = null, extra: Partial<WorkD
     version: 1,
     updatedAt: new Date(0),
     readable: true,
+    statusPage: false,
     ...extra,
   };
 }
@@ -21,17 +22,19 @@ function doc(state: DocState, option: string | null = null, extra: Partial<WorkD
 describe("setState", () => {
   it("all draft", () => {
     const s = setState([doc("draft"), doc("draft")], optionGroup);
-    expect(s).toMatchObject({ summary: "Draft", tone: "draft", done: false, archived: false });
+    expect(s).toMatchObject({ summary: "Working", tone: "draft", done: false, archived: false });
     expect(s.progress).toEqual({ approved: 0, total: 2 });
   });
   it("one of two approved, other in review", () => {
     const s = setState([doc("approved"), doc("in_review")], optionGroup);
-    expect(s).toMatchObject({ summary: "In review 1 of 2", tone: "review", done: false });
+    expect(s).toMatchObject({ summary: "Waiting 1 of 2", tone: "review", done: false });
     expect(s.progress).toEqual({ approved: 1, total: 2 });
+    expect(s.closed).toBe(1);
+    expect(s.superCounts).toEqual({ working: 0, waiting: 1, closed: 1, archived: 0 });
   });
   it("changes requested wins", () => {
     const s = setState([doc("in_review"), doc("changes_requested")], optionGroup);
-    expect(s).toMatchObject({ summary: "Changes requested", tone: "changes" });
+    expect(s).toMatchObject({ summary: "Working · changes requested", tone: "changes" });
   });
   it("open option group", () => {
     const s = setState([doc("in_review", "wireframes-a"), doc("in_review", "wireframes-b")], optionGroup);
@@ -43,7 +46,7 @@ describe("setState", () => {
       [doc("rejected", "wireframes-a"), doc("approved", "wireframes-b"), doc("rejected", "wireframes-c")],
       optionGroup,
     );
-    expect(s).toMatchObject({ summary: "Approved · chose B", tone: "approved", done: true });
+    expect(s).toMatchObject({ summary: "Done · chose B", tone: "approved", done: true });
     expect(s.progress).toEqual({ approved: 1, total: 1 });
   });
   it("chosen group beside an approved plain document", () => {
@@ -51,14 +54,18 @@ describe("setState", () => {
       [doc("approved"), doc("approved", "wireframes-a"), doc("rejected", "wireframes-b")],
       optionGroup,
     );
-    expect(s).toMatchObject({ summary: "Approved · chose A", done: true });
+    expect(s).toMatchObject({ summary: "Done · chose A", done: true });
     expect(s.progress).toEqual({ approved: 2, total: 2 });
   });
-  it("a group with every alternative rejected is a dead end", () => {
+  it("a group with every alternative rejected is closed with no winner", () => {
     const dead = [doc("rejected", "wireframes-a"), doc("rejected", "wireframes-b")];
-    expect(setState(dead, optionGroup)).toMatchObject({ summary: "Rejected", tone: "changes", done: false });
+    expect(setState(dead, optionGroup)).toMatchObject({
+      summary: "Closed",
+      done: true,
+      progress: { approved: 1, total: 1 },
+    });
     const s = setState([doc("approved"), ...dead], optionGroup);
-    expect(s).toMatchObject({ done: true, progress: { approved: 1, total: 1 } });
+    expect(s).toMatchObject({ done: true, summary: "Done", progress: { approved: 2, total: 2 } });
   });
   it("a chosen group with an alternative reopened in review is a choice again", () => {
     const s = setState(
@@ -73,7 +80,7 @@ describe("setState", () => {
       [doc("changes_requested", "wireframes-a"), doc("approved", "wireframes-c"), doc("archived", "wireframes-d")],
       optionGroup,
     );
-    expect(s).toMatchObject({ summary: "Changes requested", tone: "changes", done: false });
+    expect(s).toMatchObject({ summary: "Working · changes requested", tone: "changes", done: false });
     expect(s.progress).toEqual({ approved: 0, total: 1 });
   });
   it("a chosen group whose alternatives are rejected or archived stays decided", () => {
@@ -81,10 +88,10 @@ describe("setState", () => {
       [doc("rejected", "wireframes-a"), doc("archived", "wireframes-b"), doc("approved", "wireframes-c")],
       optionGroup,
     );
-    expect(s).toMatchObject({ summary: "Approved · chose C", tone: "approved", done: true });
+    expect(s).toMatchObject({ summary: "Done · chose C", tone: "approved", done: true });
   });
   it("all approved", () => {
-    expect(setState([doc("approved")], optionGroup)).toMatchObject({ summary: "Approved", done: true });
+    expect(setState([doc("approved")], optionGroup)).toMatchObject({ summary: "Done", done: true });
   });
   it("all archived", () => {
     const s = setState([doc("archived"), doc("archived")], optionGroup);
@@ -95,8 +102,56 @@ describe("setState", () => {
     const s = setState([doc("approved"), doc("archived"), doc("draft", null, { readable: false })], optionGroup);
     expect(s).toMatchObject({ done: true, archived: false });
   });
+  it("all_finished_is_done_summary_finished", () => {
+    const s = setState([doc("finished"), doc("finished")], optionGroup);
+    expect(s).toMatchObject({ summary: "Finished", done: true, tone: "approved" });
+    const group = setState([doc("finished", "wireframes-a"), doc("finished", "wireframes-b")], optionGroup);
+    expect(group).toMatchObject({ summary: "Finished", done: true, progress: { approved: 1, total: 1 } });
+    expect(setState([doc("replaced"), doc("finished")], optionGroup)).toMatchObject({ summary: "Closed", done: true });
+  });
+  it("declined_plain_doc_no_longer_blocks_done", () => {
+    const s = setState([doc("approved"), doc("rejected")], optionGroup);
+    expect(s).toMatchObject({ summary: "Done", done: true, progress: { approved: 2, total: 2 } });
+  });
+  it("status_page_not_counted", () => {
+    const page = doc("draft", null, { statusPage: true });
+    expect(setState([doc("approved"), page], optionGroup)).toMatchObject({
+      done: true,
+      progress: { approved: 1, total: 1 },
+    });
+    expect(setState([page], optionGroup)).toMatchObject({
+      done: false,
+      summary: "Working",
+      progress: { approved: 0, total: 0 },
+    });
+    const waitingPage = doc("in_review", null, { statusPage: true });
+    expect(setState([doc("approved"), waitingPage], optionGroup).done).toBe(true);
+  });
+  it("approved_plus_finished_done_chose_line", () => {
+    const s = setState(
+      [doc("finished", "wireframes-a"), doc("approved", "wireframes-b"), doc("replaced", "wireframes-c")],
+      optionGroup,
+    );
+    expect(s).toMatchObject({ summary: "Done · chose B", done: true, progress: { approved: 1, total: 1 } });
+  });
+  it("a finished member of an open group is never a candidate", () => {
+    const s = setState(
+      [doc("finished", "wireframes-a"), doc("in_review", "wireframes-b"), doc("in_review", "wireframes-c")],
+      optionGroup,
+    );
+    expect(s).toMatchObject({ summary: "Choosing B · C", done: false });
+    expect(setState([doc("finished", "wireframes-a"), doc("draft", "wireframes-b")], optionGroup)).toMatchObject({
+      summary: "Working",
+      done: false,
+    });
+  });
+  it("changes_requested_is_working", () => {
+    const s = setState([doc("changes_requested")], optionGroup);
+    expect(s).toMatchObject({ summary: "Working · changes requested", tone: "changes", done: false });
+    expect(s.superCounts).toEqual({ working: 1, waiting: 0, closed: 0, archived: 0 });
+  });
   it("empty set is a draft", () => {
-    expect(setState([], optionGroup)).toMatchObject({ summary: "Draft", done: false, archived: false });
+    expect(setState([], optionGroup)).toMatchObject({ summary: "Working", done: false, archived: false });
   });
 });
 
