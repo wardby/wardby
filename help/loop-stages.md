@@ -55,7 +55,7 @@ Keep the feature in the set name: the router still matches on it.
 ## Where stages show
 
 - **Issue view** (`/d/?issue=…` and `/d/?work=…`): a set with a stage is titled by it, with the set name as small muted text beside it and in the title's tooltip. Sets without a stage show as before.
-- **Progress strip** (issue view and Projects tab): a set with a stage is named by it. Sets whose stage the router still declares come first, in `loopStages` order; the rest (no stage, or a stage the router no longer declares) follow in the usual order.
+- **Progress strip** (issue view and Projects tab): a set with a stage is named by it. Sets whose stage the router still declares come first, in `loopStages` order; the rest (no stage, a stage the router no longer declares, or a set you cannot read) follow in the usual order.
 - **Work index** (Waiting for me, Active, Done): the set name stays the title, because the feature matters there; the stage shows as a small chip after it.
 - **MCP and web API**: `list_work` and `get_project` rows carry `stage` (text or `null`). Like other text, MCP gives a stage in `titlesText`, wrapped as untrusted tool output.
 

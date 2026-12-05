@@ -350,7 +350,8 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
       // The stage label replaces the set name on the strip (stage-title.ts); only a readable stage shows either.
       name: issueViewTitle({ title: setName, stage: s.stage }).title,
       setName,
-      stageOrder: stageIndex(s.stage, (s.routerAgentId && loopStagesOf.get(s.routerAgentId)) || []),
+      // Only a readable stage orders by its label (strip.ts orderStages): an unreadable one orders as unstaged.
+      stageOrder: row ? stageIndex(s.stage, (s.routerAgentId && loopStagesOf.get(s.routerAgentId)) || []) : null,
       state,
       createdAt: s.createdAt,
       readable: !!row,

@@ -96,6 +96,20 @@ describe("buildStrip", () => {
     expect(r.stages.map((s) => s.label)).toEqual(["Epic", "Design", "QA", "notes", "Old"]);
     expect(r.here).toBe("d");
   });
+  it("stage labels (#721): a set the viewer cannot read orders as unstaged, so its place tells nothing of its stage", () => {
+    const r = buildStrip({
+      stages: [
+        { ...stage("q", "QA", st("draft"), 1), stageOrder: 2 },
+        // Declared between Epic and QA, but unreadable: it falls in with the unstaged sets, by creation time.
+        { ...stage("h", "Hidden", st("draft"), 2, [], false), stageOrder: 1 },
+        stage("x", "notes", st("draft"), 3),
+        { ...stage("e", "Epic", st("done"), 4), stageOrder: 0 },
+      ],
+      children: [],
+    });
+    expect(r.stages.map((s) => s.setId)).toEqual(["e", "q", "h", "x"]);
+    expect(r.stages.map((s) => s.label)).toEqual(["Epic", "QA", null, "notes"]);
+  });
   it("linear concepts, epic, stories", () => {
     const r = buildStrip({
       stages: [

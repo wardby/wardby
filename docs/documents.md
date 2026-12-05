@@ -1525,7 +1525,8 @@ stage it keeps it: the same stage again is a no-op, a different one is
 On the issue view a set with a stage is titled by it, with the set name as
 muted secondary text and in the title's tooltip; its progress strip stage is
 named by it. Sets whose stage the router still declares come first on the strip,
-in `loopStages` order; the rest follow in the usual order. A stage removed from
+in `loopStages` order; the rest follow in the usual order. A set you cannot
+read orders with the rest, so its place never shows its stage. A stage removed from
 `loopStages` later still shows its stored text. The Projects tab's strip uses
 the stage label too. The work index tabs keep the set name as the title and
 show the stage as a chip after it. `list_work` and `get_project` rows carry

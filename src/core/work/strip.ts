@@ -1,6 +1,6 @@
 /**
  * The project progress strip (spec section 2a), pure. Stages are a project's own sets: those with a stage label its
- * router still declares first, in the order of its loopStages (#721); then the rest in the order they link (Inputs,
+ * router still declares first, in the order of its loopStages (#721), when the viewer can read them; then the rest in the order they link (Inputs,
  * then creation time). Once the work splits into child tickets a final Children stage follows.
  */
 import { coarseLabel, type CoarseChild, type SetState } from "./state.js";
@@ -37,7 +37,10 @@ export interface StripInputStage {
   workState?: "parked" | "stopped" | null;
   createdAt: Date;
   inputs: string[];
-  /** Its stage label's place in its router's current loopStages; null (or absent) for none or one no longer declared. */
+  /**
+   * Its stage label's place in its router's current loopStages; null (or absent) for none or one no longer declared.
+   * Used only when the set is readable: an unreadable set orders as unstaged.
+   */
   stageOrder?: number | null;
   /** Supplied by the caller (this function builds no URLs); ignored for an unreadable stage. */
   href: string | null;
@@ -47,16 +50,16 @@ export interface StripInputStage {
 export const CHILDREN_STAGE_KEY = "children";
 
 /**
- * Sets with a declared stage first, by its place in loopStages (ties by creation time); then the rest, dependencies
- * first (a set follows the sets it links), ties by creation time; a cycle falls back to creation order.
+ * Sets with a declared stage the viewer can read first, by its place in loopStages (ties by creation time); then the
+ * rest, dependencies first (a set follows the sets it links), ties by creation time; a cycle falls back to creation
+ * order. A set the viewer cannot read orders as unstaged: its place never tells them it has a stage, or which.
  */
 function orderStages(stages: StripInputStage[]): StripInputStage[] {
   const byTime = [...stages].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-  const staged = byTime
-    .filter((s) => s.stageOrder != null)
-    .sort((a, b) => (a.stageOrder as number) - (b.stageOrder as number));
+  const isStaged = (s: StripInputStage) => s.readable && s.stageOrder != null;
+  const staged = byTime.filter(isStaged).sort((a, b) => (a.stageOrder as number) - (b.stageOrder as number));
   if (staged.length === 0) return byLinks(byTime);
-  return [...staged, ...byLinks(byTime.filter((s) => s.stageOrder == null))];
+  return [...staged, ...byLinks(byTime.filter((s) => !isStaged(s)))];
 }
 
 function byLinks(byTime: StripInputStage[]): StripInputStage[] {
