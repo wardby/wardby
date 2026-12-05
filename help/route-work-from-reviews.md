@@ -111,4 +111,4 @@ needed, say so and stop. Never start more agents than the work needs.
 
 A run a router starts carries the issue of the work that led to it, so the documents it makes appear on that issue in the work index (help article `work-index`).
 
-[Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · [Documents](documents.md) · The work index (help article `work-index`) · [See how your agents work together](agent-flows.md) · [Connect a client to Wardby](mcp.md)
+[Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · Waiting age (help article `waiting-age`) · Agent levels and gate tiers (help article `agent-levels-and-gate-tiers`) · Document states and outcomes (help article `document-loop-states`) · [Documents](documents.md) · The work index (help article `work-index`) · [See how your agents work together](agent-flows.md) · [Connect a client to Wardby](mcp.md)

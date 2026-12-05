@@ -42,4 +42,4 @@ A readable status page appears in the project's **Status** section, above Pinned
 
 The tracker block lists status pages first as a title, a link and the update time. Their text is never written to the tracker.
 
-Related: [Wardby documents block](issue-documents-block.md), [Work index](work-index.md), [Loop labels](loop-labels.md).
+Related: [Wardby documents block](issue-documents-block.md), [Work index](work-index.md), [Loop labels](loop-labels.md), [Gates and status pages](gates-and-status-pages.md).

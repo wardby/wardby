@@ -52,4 +52,4 @@ On the [work index](work-index.md), each set row has **Park…** and **Stop…**
 - A person reopening a set directly always reopens it.
 - A set linked to a parked issue after the park starts parked without a reason of its own. Parking work already in that state changes nothing and routes nothing. A document outside a set that is on a parked issue is parked too. A park, stop or reopen is told to the router on its own, never combined with other queued actions; actions that waited in the queue on parked work are refused.
 
-See [The work index](work-index.md), [Route work from reviews](route-work-from-reviews.md) and [work_parked](errors/work-parked.md).
+See [The work index](work-index.md), [Route work from reviews](route-work-from-reviews.md) [work_parked](errors/work-parked.md), [Flags and Resume stage](resume-stage.md) (Resume stage is refused on parked work) and [Agent levels and gate tiers](agent-levels-and-gate-tiers.md) (an agent cannot close a gate on parked work).

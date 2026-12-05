@@ -8,6 +8,9 @@ shipped Wardby features:
 - [Recipe B: a builder per language](#recipe-b-a-builder-per-language), a
   coding agent that turns an `@mention` into a draft pull request, with notes for
   Node/TypeScript, Python, and other languages.
+- [Recipe C: a document loop with labels](#recipe-c-a-document-loop-with-labels),
+  a router that runs a write, QA and approve loop over documents and labels
+  where each one stands.
 
 Each recipe gives the one-paragraph ask you paste into Claude or Codex, the
 configuration that results, and what it produces. Both use `your-org/your-repo`
@@ -752,6 +755,62 @@ text stays on the run (`get_run`, `finalText`). `@`-mentions in the reply are
 defused. Each part is posted once; if one cannot be posted, the rest are
 skipped. Shorter replies, and runs that opened a pull request or had a failed
 sub-run, keep the status comment that quotes up to 2,000 characters.
+
+## Recipe C: a document loop with labels
+
+A router, a writer and a QA agent keep a loop of documents moving, and the
+router's labels say where each document stands. It uses
+[review states](documents.md#review-states), [loop labels](documents.md#loop-labels)
+and the [review routing](documents.md#review-routing) feature, so it needs
+Wardby 0.12.0 or later.
+
+### The ask
+
+> Set up a document loop. Create a native agent `spec-router` with `router: true`,
+> `documentTools` with write access and a description "Runs the spec loop". Create
+> two native agents with `documentTools` write access, `spec-writer` and
+> `spec-qa`, and attach them to the router with `attach_subagent`. Give the
+> router these loop labels and a 3 working day waiting threshold.
+
+### The router's configuration
+
+```json
+{
+  "router": true,
+  "waitingThresholdDays": 3,
+  "loopLabels": [
+    { "name": "Drafting", "superState": "working" },
+    { "name": "QA: Fail", "superState": "working" },
+    { "name": "QA: Pass", "superState": "waiting" },
+    { "name": "Signed off", "superState": "closed", "outcome": "accepted" },
+    { "name": "Superseded", "superState": "closed", "outcome": "replaced" }
+  ]
+}
+```
+
+Send it with `update_agent`. Each label is tied to a super state and, for
+Closed, an outcome, and labels never change behaviour.
+
+### The loop
+
+1. A person asks the router for a spec (`request_work`). It starts `spec-writer`
+   with a task. The writer creates the document in a set
+   (`doc_create` `set`) and labels it `Drafting` with `doc_set_label`.
+2. The writer submits it (`doc_submit_for_review`). The router is told and starts
+   `spec-qa`, which reads the document and either labels it `QA: Fail` and
+   comments, or `QA: Pass`. Labels clear when the document's state no longer
+   fits them.
+3. A person approves. The router labels it `Signed off`. When QA round 2
+   replaces round 1, the writer passes `replaces` on `doc_create`, and the
+   older document becomes **Closed · Replaced**, labelled `Superseded`.
+4. Working notes the next stage reads, such as a research outline, are finished
+   with `doc_finish` instead of being submitted.
+
+The work index filters on a label (`label`), and a Waiting document past three
+working days is highlighted. To let `spec-qa` close low-risk gates itself, see
+[Agent levels and gate tiers](../help/agent-levels-and-gate-tiers.md): the
+router's owner sets `levelRules` and `gateKinds`, and every agent close is
+spot checked at the rate the owner chooses.
 
 ## Prompt history and rollback
 

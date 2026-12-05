@@ -70,6 +70,13 @@ directory.
 | `reject_document`                                            | `documents:write` | Reject a document in a set (not a plan's `plan.md`): it leaves the set; owner, final approver, reviewers (`note`)                                                                             |
 | `choose_plan_option`                                         | `documents:write` | Approve one option of a plan and reject the listed others, in one transaction (`versionNumber`, `reject`)                                                                                     |
 | `set_document_label`                                         | `documents:write` | Set, or with `label: null` clear, a document's loop label (needs `write`); see Loop labels                                                                                                    |
+| `finish_document`                                            | `documents:write` | Mark a draft you own as Finished without review (`note`); see Finishing and replacing                                                                                                         |
+| `replace_document`                                           | `documents:write` | Mark older documents replaced by a newer one (`documentIds`, `byDocumentId`)                                                                                                                  |
+| `clear_input_change`                                         | `documents:write` | Clear a document's Input changed flag without a new version (needs `write`)                                                                                                                   |
+| `set_gate`, `set_gate_tier`                                  | `documents:write` | The set's owner marks a set a gate, or sets its tier 1 to 5 (`null` clears); see Gates and status pages                                                                                       |
+| `set_status_page`                                            | `documents:write` | The owner marks a draft a status page, or takes the mark off                                                                                                                                  |
+| `complete_spot_check`                                        | `documents:write` | Mark a spot check assigned to you OK (`agreed: true`); see Agent levels and gate tiers                                                                                                        |
+| `resume_stage`                                               | `runs:trigger`    | Start again the stage of a set whose latest run failed (`setId`); see Flags and Resume stage                                                                                                  |
 | `reopen_document`                                            | `documents:write` | Reopen an approved or rejected document for review as a new version, a copy of the current one (`write`)                                                                                      |
 | `archive_document`                                           | `documents:write` | Archive or unarchive a document you own                                                                                                                                                       |
 | `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                                                                                                   |
@@ -776,9 +783,34 @@ with `{"baseNumber": <n>}` (CSRF and `Origin` as for every change).
 
 ## Review states
 
+### States and outcomes
+
+Every page, row and tool result names where a document stands with one of four
+states, and for a closed document an outcome:
+
+| State        | Outcome      | When                                                                                         |
+| ------------ | ------------ | -------------------------------------------------------------------------------------------- |
+| **Working**  |              | A draft, a document with changes requested, or a status page.                                |
+| **Waiting**  |              | Submitted: verdicts on the current version are awaited.                                      |
+| **Closed**   | **Accepted** | Approved: all reviewers approved, a person force approved, or an agent closed a tiered gate. |
+| **Closed**   | **Declined** | Rejected by a person; **Not chosen** when another option was chosen.                         |
+| **Closed**   | **Finished** | Marked finished without review (see Finishing and replacing).                                |
+| **Closed**   | **Replaced** | A newer document replaced it.                                                                |
+| **Archived** |              | Set aside by the owner.                                                                      |
+
+The stored `reviewState` keeps its values (`draft`, `in_review`,
+`changes_requested`, `approved`, `rejected`, `finished`, `replaced`,
+`archived`); `superState` (`working`, `waiting`, `closed`, `archived`),
+`outcome` (`accepted`, `declined`, `finished`, `replaced`, `null`) and
+`declinedBy` (`person` or `choice`) come with it on `get_document`,
+`list_documents`, `list_work`, the review tools and the viewer API. A loop
+label (see Loop labels) sits after the state and changes nothing. The list
+below describes the review mechanics behind Working, Waiting and Closed ·
+Accepted or Declined.
+
 A whole document or design has a review state, separate from its comment
 threads: **draft** (the default), **in review**, **changes requested**,
-**approved**, **rejected** (plan documents only) and **archived**. The owner submits it for review (`submit_for_review`,
+**approved**, **rejected** (plan documents only), **finished**, **replaced** and **archived**. The owner submits it for review (`submit_for_review`,
 or **Start review** on the page's Review tab) and names the reviewers: members
 with access to the document, or guests of this document's live comment share
 links who gave a name. Naming a member gives them comment access if they lack
@@ -887,6 +919,73 @@ gate toggle and tier. A gate an agent closed shows as **Closed · Accepted by
 agent <name> (level n, tier t)** with its evidence in History. Errors:
 `document_finish_refused`, `document_replace_refused`, `label_unknown` and
 `label_mismatch` (409).
+
+### Finishing and replacing
+
+Not every document needs a decision. A draft that is working material the next
+stage reads (research notes, an outline) is **finished** without review: the
+person who owns it uses `finish_document` (or **Mark finished**), the
+document's own agent uses `doc_finish`. It becomes **Closed · Finished**, is
+not locked, the review router is told once, and publishing a new version makes
+it a draft (Working) again. Only a draft can be finished; an agent is also
+refused for a document in a gate set or one ever submitted for review, and a
+plan's documents and status pages are never finished. Refusals are
+`document_finish_refused` (409) with a reason: `gate`, `submitted`, `state`,
+`author`, `plan` or `status_page`.
+
+A newer document **replaces** older ones (QA round 2 by round 3): `replaces`
+(an array of ids, at most 20) on `doc_create` and on `doc_publish_version`,
+`replace_document` (`documentIds`, `byDocumentId`; a person may also replace
+one that is in review), or **Mark replaced by…**. Each becomes **Closed ·
+Replaced**, read-only, linking to the newer one, and the router is told once.
+They must be in the same set as the newer document, or written by the same
+agent, and writable by the caller. With `replace_document` a refusal replaces
+nothing and is `document_replace_refused` (409) with a reason (`scope`,
+`state`, `plan`, `self` or `status_page`); with `replaces` the document or
+version is already stored, so the result carries `replaceRefused` instead.
+`reopen_document` takes a replaced document back. An agent's finish or replace
+on parked work is refused with `work_parked`.
+
+### Gates and status pages
+
+A **gate** is a set that holds its loop until a person approves it: agents
+cannot finish its documents. `doc_create` `gate: true` (needs `set`) marks it,
+only from a run of the set's router or one it started (otherwise
+`document_review_forbidden`, and nothing is stored); `set_gate` (the set's
+owner) turns it on or off, and only a person turns a gate off. A router's owner
+can let agents close gates of low risk: see Agent levels and gate tiers.
+
+A **status page** reports progress. `doc_create` `statusPage: true` (only from
+a run of a review router, or one it started) or `set_status_page` (the
+document's owner, on a draft never submitted or finished; otherwise
+`document_review_state_invalid`) marks it. It always shows as Working, is never
+counted on a set's strip, and is never submitted, finished or replaced. On a
+project page status pages show inline, as excerpts, in a Status section above
+the pinned documents; in the tracker's Wardby documents block they are links
+with the update time only, then the pins. See Pinned documents and status pages.
+
+### Flags, Resume stage and waiting age
+
+**Input changed** marks a document whose inputs (the documents it links to)
+were edited after it was published. A new version clears it; a person with
+`write` access clears it without one with **Clear** or `clear_input_change`
+(agents cannot). **Run failed** marks a set whose latest run failed, was lost,
+ran out of budget, was cancelled or was refused. **Resume stage** (the button,
+or `resume_stage` with a `setId`) starts the same agent again with the failed
+run's task and exactly its document access, started by the person: they need
+read access to the set's documents and `execute` on the agent. Refused with
+`resume_nothing_failed` (nothing failed any more), `resume_in_progress` (already
+started again), `resume_coding_unsupported` (a coding run is not carried over
+yet: start that agent from its own page), `work_parked`, `run_refused` or
+`run_failed` (the new run failed straight away), all 409 except `run_failed`
+(502); the web button on a server with no run starter answers
+`resume_not_available` (501).
+
+A Waiting document's **age** is the whole working days (Mon-Fri, in the
+router's `timezone`, then the writer's, then UTC) since it entered review.
+`waitingThresholdDays` (1 to 60) on the router marks a Waiting document
+**overdue** when its age is greater; the router's review task lists the age and
+"overdue". It changes nothing else.
 
 Open pages update live (the `review` event). The top bar shows the state and
 approval count beside the title (it opens the Review tab), and a **Review** tab with reviewers, verdicts, history
@@ -1127,7 +1226,7 @@ its runs: `doc_list`, `doc_get`, `doc_search`, `doc_list_threads` and
 `doc_get_thread`, and at
 `access: "write"` also `doc_create`, `doc_publish_version`,
 `doc_reply_to_thread`, `doc_resolve_thread`, `doc_submit_for_review`,
-`doc_set_label` (see Loop labels) and `doc_pin` (see Pinned documents). They run
+`doc_set_label` (see Loop labels), `doc_pin` (see Pinned documents), `doc_finish` (see Finishing and replacing) and `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` (see Agent levels and gate tiers). They run
 in the control plane, never in the sandbox, and act as the agent, not as its
 owner.
 
@@ -1214,16 +1313,17 @@ next piece of work, each with its own task, using its `delegate_to_*` tools
 start nothing. The short guide is the help article
 [Route work from reviews](../help/route-work-from-reviews.md).
 
-| Setting or tool                               | Who                           | Meaning                                                                                                                                                                                                              |
-| --------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `router` on `create_agent` / `update_agent`   | Agent owner                   | The agent routes work. Native agents only; needs a `description` and `documentTools`. Refused with `review_router_invalid`.                                                                                          |
-| `description`                                 | Anyone who can edit the agent | What work the router takes; `request_work` ranks routers by it.                                                                                                                                                      |
-| `reviewRouter`                                | Agent owner                   | On a writer or planner: the router that gets reviews of its documents when no router started the work. A router the owner can run.                                                                                   |
-| `maxStartsPerDecision` (1 to 100)             | Agent owner                   | The most agents one person decision may start (default 20).                                                                                                                                                          |
-| `waitingThresholdDays` (1 to 60, null clears) | Agent owner                   | Working days a Waiting document may wait before it is overdue (Mon-Fri, in the router's `timezone`, then the writer's, then UTC). Overdue rows are highlighted; the router's task shows each Waiting document's age. |
-| `loopLabels` (null or `[]` clears)            | Agent owner                   | The labels this router's loops use; see Loop labels. Refused with `loop_labels_invalid`.                                                                                                                             |
-| `link_document` `routerAgentId`               | Document owner                | Change or clear (`null`) the router of a document not in a set; a router the caller can run.                                                                                                                         |
-| `request_work`                                | Anyone with `runs:trigger`    | Without `router`, ranks up to 5 routers you can run by their descriptions, plus up to 5 exposed tools you can call (`tools`), and starts nothing; with `router`, starts it with your `request`.                      |
+| Setting or tool                                           | Who                           | Meaning                                                                                                                                                                                                              |
+| --------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `router` on `create_agent` / `update_agent`               | Agent owner                   | The agent routes work. Native agents only; needs a `description` and `documentTools`. Refused with `review_router_invalid`.                                                                                          |
+| `description`                                             | Anyone who can edit the agent | What work the router takes; `request_work` ranks routers by it.                                                                                                                                                      |
+| `reviewRouter`                                            | Agent owner                   | On a writer or planner: the router that gets reviews of its documents when no router started the work. A router the owner can run.                                                                                   |
+| `maxStartsPerDecision` (1 to 100)                         | Agent owner                   | The most agents one person decision may start (default 20).                                                                                                                                                          |
+| `waitingThresholdDays` (1 to 60, null clears)             | Agent owner                   | Working days a Waiting document may wait before it is overdue (Mon-Fri, in the router's `timezone`, then the writer's, then UTC). Overdue rows are highlighted; the router's task shows each Waiting document's age. |
+| `loopLabels` (null or `[]` clears)                        | Agent owner                   | The labels this router's loops use; see Loop labels. Refused with `loop_labels_invalid`.                                                                                                                             |
+| `levelRules`, `gateKinds`, `spotCheckRates` (null clears) | Agent owner only              | The router's agent levels, gate kinds and spot check rates; every change is versioned. See Agent levels and gate tiers. Refused with `level_rules_invalid`.                                                          |
+| `link_document` `routerAgentId`                           | Document owner                | Change or clear (`null`) the router of a document not in a set; a router the caller can run.                                                                                                                         |
+| `request_work`                                            | Anyone with `runs:trigger`    | Without `router`, ranks up to 5 routers you can run by their descriptions, plus up to 5 exposed tools you can call (`tools`), and starts nothing; with `router`, starts it with your `request`.                      |
 
 ### Loop labels
 
@@ -1396,6 +1496,67 @@ named or anonymous, sees no Routing section: router and agent names stay inside
 your instance. An action whose
 router run already started agents keeps showing them when a later start is
 refused (the router gets the refusal as its tool result).
+
+## Agent levels and gate tiers
+
+By default a person decides every gate. The owner of a router can hand
+low-risk gates to an agent that has earned it. Nothing is on until the owner
+writes rules, and an agent can never change them.
+
+**Levels** measure judgment, per agent, per router's loop and per gate kind.
+Wardby computes a level from stored facts each time: the agent's recorded calls
+(`doc_recommend_gate`: `accept`, `decline` or `changes` on a Waiting gate
+document while a person still decides, one per document version) on versions a
+person has since decided, how many agree with the decision, and its serious
+misses (an accept on a document a person declined or reopened, or a person's
+reopen of a document the agent closed). Calls on documents of a set the agent
+wrote in (`gate_self_call`), force approved or agent-closed versions, plan
+documents, and calls made after a person's first decision are left out. A level
+is never stored as truth, never read from agent memory, and nothing an agent
+writes raises it.
+
+**Rules**, owner only (the router's owner or an operator), set with
+`create_agent` or `update_agent`, each cleared by `null` and every change saved
+as a new version with its author:
+
+| Field            | Shape                                                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `levelRules`     | Up to 5 rules `{ level (1-5, strictly increasing), minCalls, minAgreement (0-1), maxSeriousMisses, windowDays (1-365) }`. |
+| `gateKinds`      | Up to 50 kinds `{ [kind]: { floor (1-5), peopleOnly, closeRequires } }`. A kind not declared is closed by people only.    |
+| `spotCheckRates` | `{ "<tier 1-5>": 0-1 }`: the share of agent closes at that tier sent to the owner as a spot check.                        |
+
+`closeRequires` lists the checks an agent's close needs from `no_self_accept`,
+`no_input_changed`, `no_run_failed`, `no_changes_requested` and
+`no_open_threads`; none listed means all five. A bad rule is
+`level_rules_invalid` (400) and only a router has rules.
+
+**Tiers.** A gate set has a `gateKind` and a `gateTier` (1 to 5, higher is
+riskier), given on `doc_create` with `gate`. `set_gate_tier` (the set's owner)
+sets any tier or clears it (`null`: people only). The router's
+`doc_set_gate_tier` only raises a tier, never below the kind's `floor`
+(`gate_tier_below_floor`, 409). **Closing:** `doc_accept_gate` (`documentId`,
+`note`, optional `reject` of sibling options) on a Waiting gate document
+succeeds only when the gate has a tier (`gate_no_tier`, 409) of a declared,
+not people-only kind (`gate_people_only`, 403), the work is not parked
+(`work_parked`), the kind's checks hold (`gate_self_accept`, 403;
+`gate_stop_signal`, 409, naming `no_input_changed`, `no_run_failed`,
+`no_changes_requested` or `no_open_threads`) and the agent's level is at least
+the tier or the floor when higher (`gate_level_insufficient`, 403). It closes
+as **Closed · Accepted by agent <name> (level n, tier t)** with its evidence in
+History.
+
+**Spot checks.** A close selected by its tier's rate (fixed per close) appears
+under the owner's Waiting for me. `complete_spot_check` with `agreed: true`
+(or **Agree**) marks it OK; to disagree, reopen the document, which marks it
+disagreed and counts against the agent (`spot_check_not_found`, 404, for one
+that is not yours).
+
+**Memory.** A router with memory on gets `wardby/level/<agent name>/<gate kind>`
+entries (numbers only). Memory keys beginning with `wardby/` are reserved:
+agents and `set_agent_memory` and `delete_agent_memory` cannot write or delete
+them (`memory_key_reserved`, 400).
+
+See the help article `agent-levels-and-gate-tiers`.
 
 ## Sending threads to a coding agent
 
@@ -1680,7 +1841,7 @@ Each error code has an article under `help/errors/`: `document_not_found`,
 `document_agent_unavailable`, `document_repo_link_invalid`,
 `document_send_failed`, `document_send_not_available`,
 `document_too_large_for_agent`, `document_format_mismatch`,
-`document_reject_not_plan_document`, `board_format_invalid`, `board_too_large`, `comment_anchor_invalid`, `comment_too_long`,
+`document_reject_not_plan_document`, `document_finish_refused`, `document_replace_refused`, `label_unknown`, `label_mismatch`, `loop_labels_invalid`, `work_parked`, `work_reason_required`, `work_reason_too_long`, `pin_limit`, `pin_not_linked`, `resume_nothing_failed`, `resume_in_progress`, `resume_coding_unsupported`, `resume_not_available`, `run_refused`, `run_failed`, `gate_level_insufficient`, `gate_self_accept`, `gate_self_call`, `gate_no_tier`, `gate_people_only`, `gate_tier_below_floor`, `gate_stop_signal`, `level_rules_invalid`, `spot_check_not_found`, `memory_key_reserved`, `board_format_invalid`, `board_too_large`, `comment_anchor_invalid`, `comment_too_long`,
 `comment_thread_closed`, `comment_thread_already_sent`,
 `comment_send_rate_limited`, `comment_not_found`, `comment_edit_forbidden`,
 `guest_name_invalid`, `guest_email_invalid`, `share_link_invalid`,
