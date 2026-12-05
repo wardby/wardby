@@ -334,6 +334,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     for (const r of rows) {
       expect(r).not.toHaveProperty("canArchive");
       expect(r).not.toHaveProperty("archiveIds");
+      expect(r).not.toHaveProperty("waitingFor");
       for (const d of r.documents) {
         expect(d).not.toHaveProperty("canApprove");
         expect(d).not.toHaveProperty("canOpenReview");

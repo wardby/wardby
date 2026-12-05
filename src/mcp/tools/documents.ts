@@ -114,7 +114,13 @@ import {
 } from "../../core/documents/replace.js";
 import { MAX_GATE_TIER, MIN_GATE_TIER, setGate, setGateTier, setStatusPage } from "../../core/documents/set-flags.js";
 import { completeSpotCheck } from "../../core/documents/spot-checks.js";
-import { agentAcceptedText, REVIEW_STATES, stateText, type ReviewState } from "../../core/documents/review-state.js";
+import {
+  agentAcceptedDetail,
+  agentAcceptedText,
+  REVIEW_STATES,
+  stateText,
+  type ReviewState,
+} from "../../core/documents/review-state.js";
 import {
   MAX_FILE_PATH_CHARS,
   MAX_READ_PATHS,
@@ -277,7 +283,7 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
   // An agent's close: its name is text (reviewText only); level and tier are numbers (also structured).
   if (view.acceptedByAgent) {
     const a = view.acceptedByAgent;
-    lines.push(agentAcceptedText(JSON.stringify(a.agentName), a.level, a.tier));
+    lines.push(`${agentAcceptedText(JSON.stringify(a.agentName))}. ${agentAcceptedDetail(a.level, a.tier)}.`);
   }
   for (const e of view.events) {
     lines.push(

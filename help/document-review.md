@@ -101,7 +101,7 @@ Besides the verdicts, the Review tab offers (only where the server allows it):
 - **Input changed** with **Clear**, and **Run failed**, are shown above the actions.
 - **Label** (a picker of the labels the document's router declares that fit its state) and, for the person who owns the set, **Make this set a gate** / **Remove the gate** and the gate's **tier** (1 to 5, or people only).
 
-The banner and badge read **Working**, **Waiting**, **Closed · Accepted**, **Closed · Declined** (or **Not chosen**), **Closed · Finished**, **Closed · Replaced by …** or **Archived**, then the label (`Closed · Finished — QA: Fail`). A gate an agent closed reads **Closed · Accepted by agent <name> (level n, tier t)**, never as a person's approval, and the History lists the evidence it was decided on.
+The banner and badge read **Working**, **Waiting**, **Closed · Accepted**, **Closed · Declined** (or **Not chosen**), **Closed · Finished**, **Closed · Replaced by …** or **Archived**, then the label (`Closed · Finished — QA: Fail`). A gate an agent closed reads **Closed · Accepted by agent <name>** (its level and the gate's tier are the badge's tooltip), never as a person's approval, and the History lists the evidence it was decided on.
 
 ## The lock
 

@@ -127,9 +127,15 @@ export function stateText(state: ReviewState, declinedBy: "person" | "choice" | 
 /** Why a send-back reads as work: the author's turn ("Working · changes requested"). */
 export const CHANGES_REQUESTED_TEXT = `${SUPER_STATE_LABELS.working} · changes requested`;
 
-/** An agent's close of a gate: never a person's approval. The name is text the caller keeps as text. */
-export const agentAcceptedText = (name: string, level: number, tier: number): string =>
-  `Accepted by agent ${name} (level ${level}, tier ${tier})`;
+/**
+ * An agent's close of a gate: never a person's approval. The name is text the caller keeps as text. Its level and
+ * tier are the detail (agentAcceptedDetail): a tooltip and accessible description on the page, a sentence of its own
+ * in text.
+ */
+export const agentAcceptedText = (name: string): string => `Accepted by agent ${name}`;
+
+/** The level the agent closed the gate at, and the gate's tier: "Agent level 2, gate tier 1". */
+export const agentAcceptedDetail = (level: number, tier: number): string => `Agent level ${level}, gate tier ${tier}`;
 
 /** The state's wording for people, one source for every surface: a send-back and an agent's close included. */
 export function stateBadge(
@@ -141,10 +147,19 @@ export function stateBadge(
 ): string {
   if (state === "changes_requested") return CHANGES_REQUESTED_TEXT;
   if (state === "approved" && opts.acceptedByAgent) {
-    const a = opts.acceptedByAgent;
-    return `${SUPER_STATE_LABELS.closed} · ${agentAcceptedText(a.agentName, a.level, a.tier)}`;
+    return `${SUPER_STATE_LABELS.closed} · ${agentAcceptedText(opts.acceptedByAgent.agentName)}`;
   }
   return stateText(state, opts.declinedBy ?? null);
+}
+
+/** The badge's detail, for its tooltip and accessible description: an agent's level and tier; null otherwise. */
+export function stateBadgeDetail(
+  state: ReviewState,
+  acceptedByAgent: { level: number; tier: number } | null | undefined,
+): string | null {
+  return state === "approved" && acceptedByAgent
+    ? agentAcceptedDetail(acceptedByAgent.level, acceptedByAgent.tier)
+    : null;
 }
 
 /**

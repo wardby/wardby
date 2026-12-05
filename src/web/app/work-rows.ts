@@ -13,8 +13,14 @@ import { inputChangedMark } from "./input-changed-popover.js";
 import { kindIcon, kindTitle } from "./kind-icon.js";
 import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
 import { workStateControlText, type WorkStateScope } from "../../core/work/work-state-wording.js";
-import { moreInSetText, NEEDS_YOU_TEXT, yourTaskText } from "../../core/work/state.js";
-import { hasReviewWork, stateBadge, SUPER_STATE_LABELS, WORK_STATE_LABELS } from "../../core/documents/review-state.js";
+import { byAgentText, moreInSetText, NEEDS_YOU_TEXT, waitingOnText, yourTaskText } from "../../core/work/state.js";
+import {
+  hasReviewWork,
+  stateBadge,
+  stateBadgeDetail,
+  SUPER_STATE_LABELS,
+  WORK_STATE_LABELS,
+} from "../../core/documents/review-state.js";
 import { raceNote, runFailedText, verdictLabels } from "./review-model.js";
 import {
   ApiError,
@@ -323,10 +329,35 @@ export function docBadgeText(
   return d.label ? `${text} — ${d.label}` : text;
 }
 
+/**
+ * The row's meta line leads with who the work waits on, people first (core's waitingOnText). The row's own agent is
+ * named once, at the end (byAgentText), so the line leaves out "With <that agent>".
+ */
+export function waitingLine(row: Pick<WorkRowView, "waitingOn" | "waitingFor" | "agentName">): string | null {
+  const text = row.waitingFor ? waitingOnText(row.waitingFor, { author: row.agentName }) : row.waitingOn;
+  return text || null;
+}
+
 /** A wait in working days as words: "today", "1 day", "9 days" (null: nothing waits). */
 export function waitingDays(days: number | null): string | null {
   if (days === null) return null;
   return days <= 0 ? "today" : `${days} ${days === 1 ? "day" : "days"}`;
+}
+
+/**
+ * The document's badge as an element: docBadgeText, with an agent's level and tier (core's stateBadgeDetail) as its
+ * tooltip and accessible description.
+ */
+export function docBadge(
+  d: Pick<WorkRowView["documents"][number], "state" | "label" | "statusPage" | "acceptedByAgent">,
+  className: string,
+): HTMLSpanElement {
+  const detail = d.statusPage ? null : stateBadgeDetail(d.state, d.acceptedByAgent);
+  return h(
+    "span",
+    { class: className, ...(detail ? { title: detail, aria: { description: detail } } : {}) },
+    docBadgeText(d),
+  );
 }
 
 /**
@@ -720,7 +751,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         d.title,
       ),
       d.asksYou ? h("span", { class: "w-needs-you" }, NEEDS_YOU_TEXT) : null,
-      h("span", { class: `w-doc-state st-${d.state}${d.statusPage ? " status-page" : ""}` }, docBadgeText(d)),
+      docBadge(d, `w-doc-state st-${d.state}${d.statusPage ? " status-page" : ""}`),
       h("span", { class: "badge" }, `v${d.version}`),
       d.inputChanged ? inputChangedFlag(d) : null,
       docActions(d),
@@ -810,7 +841,11 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           );
         })()
       : null;
-  const meta = metaLine([row.agentName, row.waitingOn || null, doneText(row.state)], row.updatedAt, ctx.nav.now());
+  const meta = metaLine(
+    [waitingLine(row), doneText(row.state), row.agentName ? byAgentText(row.agentName) : null],
+    row.updatedAt,
+    ctx.nav.now(),
+  );
   // The task carries the age on Waiting for me.
   const age = task ? null : rowAgeText(row);
   const parked = workStateText(row);

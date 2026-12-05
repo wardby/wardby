@@ -14,6 +14,20 @@ import { timeEl } from "./time.js";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon, type IconName } from "./icons.js";
+import { stateBadgeDetail } from "../../core/documents/review-state.js";
+
+/** The state chip: core's badge wording, with an agent's level and tier as its tooltip and accessible description. */
+function badgeChip(r: ReviewPayload): HTMLSpanElement {
+  const detail = stateBadgeDetail(r.state, r.acceptedByAgent);
+  return h(
+    "span",
+    {
+      class: `chip review-chip state-${r.state}`,
+      ...(detail ? { title: detail, aria: { description: detail } } : {}),
+    },
+    badgeText(r),
+  );
+}
 import {
   badgeText,
   bannerTail,
@@ -269,7 +283,7 @@ export class ReviewPanel {
       h(
         "div",
         { class: "rv-state" },
-        h("span", { class: `chip review-chip state-${r.state}` }, badgeText(r)),
+        badgeChip(r),
         " ",
         r.state === "approved" && r.forced ? bannerText(r) : bannerTail(r),
       ),

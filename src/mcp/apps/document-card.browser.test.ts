@@ -464,7 +464,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
       [{ state: "replaced" }, "Version 3 · Closed · Replaced"],
       [
         { state: "approved", stateText: stateBadge("approved", { acceptedByAgent: { agentName: "judge", level: 3, tier: 2 } }) },
-        "Version 3 · Closed · Accepted by agent judge (level 3, tier 2) · 1 of 2 approved",
+        "Version 3 · Closed · Accepted by agent judge · 1 of 2 approved",
       ],
     ];
     for (const [over, want] of cases) {

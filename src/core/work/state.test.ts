@@ -6,6 +6,7 @@ import {
   setState,
   waitingOnText,
   yourTaskText,
+  byAgentText,
   moreInSetText,
   withWorkState,
   type DocState,
@@ -200,14 +201,26 @@ describe("work state and waiting-on wording", () => {
     expect(withWorkState(working, null)).toBe(working);
   });
   it("a Waiting set waits on its reviewers; a Working one is with its author", () => {
-    expect(waitingOnText({ on: "review", who: ["ann", "bob"] })).toBe("waiting on review · ann, bob");
-    expect(waitingOnText({ on: "review", who: [] })).toBe("waiting on review · reviewers");
-    expect(waitingOnText({ on: "choice", who: ["ann"] })).toBe("waiting on a choice · ann");
-    expect(waitingOnText({ on: "author", who: "pm-writer", changesRequested: false })).toBe("with pm-writer");
+    expect(waitingOnText({ on: "review", who: ["ann", "bob"] })).toBe("Waiting on ann, bob");
+    expect(waitingOnText({ on: "review", who: [] })).toBe("Waiting on reviewers");
+    expect(waitingOnText({ on: "choice", who: ["ann"] })).toBe("Waiting on ann to choose");
+    expect(waitingOnText({ on: "choice", who: [] })).toBe("Waiting on a choice");
+    expect(waitingOnText({ on: "author", who: "pm-writer", changesRequested: false })).toBe("With pm-writer");
     expect(waitingOnText({ on: "author", who: "pm-writer", changesRequested: true })).toBe(
-      "with pm-writer (changes requested)",
+      "With pm-writer · changes requested",
     );
-    expect(waitingOnText({ on: "children", detail: "1 of 3 merged" })).toBe("waiting on children · 1 of 3 merged");
+    expect(waitingOnText({ on: "author", who: "pm-writer", changesRequested: true, requestedBy: ["Sam"] })).toBe(
+      "With pm-writer · changes requested by Sam",
+    );
+    // The row names its own agent once, at the end: the line leaves the same agent out.
+    const same = { author: "pm-writer" };
+    expect(waitingOnText({ on: "author", who: "pm-writer", changesRequested: true, requestedBy: ["Sam"] }, same)).toBe(
+      "Changes requested by Sam",
+    );
+    expect(waitingOnText({ on: "author", who: "pm-writer", changesRequested: false }, same)).toBe("");
+    expect(waitingOnText({ on: "author", who: "Dana", changesRequested: false }, same)).toBe("With Dana");
+    expect(byAgentText("pm-writer")).toBe("by pm-writer");
+    expect(waitingOnText({ on: "children", detail: "1 of 3 merged" })).toBe("Waiting on children · 1 of 3 merged");
     // The viewer reads one phrase: "Waiting for you".
     expect(waitingOnText({ on: "review", who: ["you"] })).toBe("Waiting for you");
     expect(waitingOnText({ on: "review", who: ["ann", "you"] })).toBe("Waiting for you and ann");

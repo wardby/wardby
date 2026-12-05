@@ -6,7 +6,7 @@
  * The shapes mirror src/core/work (rows.ts, projects.ts, strip.ts, visits.ts) as JSON: dates are ISO strings.
  */
 import type { Outcome, SuperState } from "../../core/documents/review-state.js";
-import type { CoarseChild, DocState, SetState } from "../../core/work/state.js";
+import type { CoarseChild, DocState, SetState, WaitingOn } from "../../core/work/state.js";
 import type { StageMark } from "../../core/work/strip.js";
 import type { InputChangesView } from "../../core/work/input-changes-view.js";
 import { ApiError, errorMessage, type Viewer } from "./api.js";
@@ -42,6 +42,8 @@ export interface WorkRowView {
   repository: string | null;
   state: SetState;
   waitingOn: string;
+  /** What waitingOn was written from: the row writes it without its own agent, which it names at the end. */
+  waitingFor?: WaitingOn | null;
   updatedAt: string;
   approvedAt: string | null;
   documents: {

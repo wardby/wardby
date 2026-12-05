@@ -354,10 +354,14 @@ Every relative time on the work and document pages shows the exact date and
 time, in the viewer's locale and time zone, on hover. A
 parked or stopped set reads **Parked** or **Stopped** on its row and its
 strip stage. A row's `waitingOn` line (rows, the project page and
-`list_work`) reads `waiting on review · <reviewers>` or `waiting on a choice ·
-<reviewers>` while it waits on people, and `with <author>` (`with <author>
-(changes requested)` after a send-back) while its author works on it; it is
-empty for parked or stopped work. Rows carry the Input changed flag
+`list_work`) names people first: `Waiting on <reviewers>` (or `Waiting on
+<people> to choose`), `Waiting for you` when it waits on the viewer, and
+`With <author>` while its author works on it (`With <author> · changes requested
+by <reviewers>` after a send-back, naming the reviewers whose current verdict
+asked for changes); it is empty for parked or stopped work. On a row the line
+leads the meta line and leaves out the row's own agent, which is named once at
+the end (`by <agent>`): a send-back to it reads `Changes requested by Sam ·
+… · by checkout-writer`. Names follow the same readability rules as before. Rows carry the Input changed flag
 (with **Clear**), Run failed (with **Resume stage** for people who can execute
 the agent), spot
 checks (**Agree** or **Reopen**), the gate lock and tier, and the Parked or
@@ -1634,8 +1638,10 @@ not people-only kind (`gate_people_only`, 403), the work is not parked
 `gate_stop_signal`, 409, naming `no_input_changed`, `no_run_failed`,
 `no_changes_requested` or `no_open_threads`) and the agent's level is at least
 the tier or the floor when higher (`gate_level_insufficient`, 403). It closes
-as **Closed · Accepted by agent <name> (level n, tier t)** with its evidence in
-History.
+as **Closed · Accepted by agent <name>** with its evidence in History; the
+agent's level and the gate's tier are the badge's tooltip and accessible
+description (in MCP and router text, a sentence of their own: "Agent level n,
+gate tier t.").
 
 **Spot checks.** A close selected by its tier's rate (fixed per close) appears
 under the owner's Waiting for me. `complete_spot_check` with `agreed: true`

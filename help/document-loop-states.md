@@ -52,7 +52,7 @@ A set's row reads its documents together (**Waiting 1 of 2**, **Done · chose B*
 
 ## Closing a gate
 
-In a gate set a person decides each document. A router's owner may let agents close a gate of a given kind and tier once the agent has earned a level: the document is then **Closed · Accepted by agent <name> (level n, tier t)**, never a person's approval, with its evidence in History. See [Gates and status pages](gates-and-status-pages.md) and [Agent levels and gate tiers](agent-levels-and-gate-tiers.md).
+In a gate set a person decides each document. A router's owner may let agents close a gate of a given kind and tier once the agent has earned a level: the document is then **Closed · Accepted by agent <name>** (its level and the gate's tier are the badge's tooltip), never a person's approval, with its evidence in History. See [Gates and status pages](gates-and-status-pages.md) and [Agent levels and gate tiers](agent-levels-and-gate-tiers.md).
 
 ## Moving between states
 

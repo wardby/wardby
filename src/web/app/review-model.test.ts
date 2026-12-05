@@ -476,7 +476,7 @@ describe("review states wording", () => {
   it("shows an agent's close as the agent's, never as a person's approval", () => {
     const accepted = { agentName: "gate-keeper", level: 2, tier: 1 };
     expect(badgeText(review({ state: "approved", acceptedByAgent: accepted }))).toBe(
-      "Closed · Accepted by agent gate-keeper (level 2, tier 1)",
+      "Closed · Accepted by agent gate-keeper",
     );
     expect(EVENT_LABEL.agent_accepted).toBe("accepted it as an agent");
     expect(
@@ -584,9 +584,7 @@ describe("agent-closed gates never read as approvals", () => {
       agentName: null,
       acceptedByAgent: accepted,
     });
-    expect(b?.text).toBe(
-      "Closed · Accepted by agent gate-keeper (level 2, tier 1) (v3). It's locked, so it can't be edited.",
-    );
+    expect(b?.text).toBe("Closed · Accepted by agent gate-keeper (v3). It's locked, so it can't be edited.");
     expect(
       lockBannerText({ state: "approved", version: 3, canAct: false, agentName: null, acceptedByAgent: accepted })
         ?.text,

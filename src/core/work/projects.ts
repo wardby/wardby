@@ -28,7 +28,7 @@ import {
 import { pinsFor, statusDocsFor, type PinnedDoc, type StatusDoc } from "./pins.js";
 import { issueAgentIds, redactReasons } from "./park-reason.js";
 import type { Cipher } from "../documents/review.js";
-import { coarseChild, setState, waitingOnText, withWorkState, type SetState } from "./state.js";
+import { coarseChild, setState, waitingOnText, withWorkState, type SetState, type WaitingOn } from "./state.js";
 import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
 import { isOverdue } from "./waiting-age.js";
 import { workingOnItems, workingOnSets } from "./working.js";
@@ -486,18 +486,27 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     optionGroup,
   );
   // What this one document waits on: its set's line when the set waits on review too; otherwise its writer.
-  const waitingOn =
+  const own = r.row.waitingFor;
+  const waitingFor: WaitingOn | null =
     state.done || state.archived || r.row.workState
-      ? ""
+      ? null
       : state.tone === "review" || state.tone === "choose"
-        ? r.row.state.tone === state.tone
-          ? r.row.waitingOn
-          : waitingOnText({ on: state.tone === "choose" ? "choice" : "review", who: [] })
-        : waitingOnText({
+        ? r.row.state.tone === state.tone && own
+          ? own
+          : { on: state.tone === "choose" ? "choice" : "review", who: [] }
+        : {
             on: "author",
             who: r.row.agentName ?? "its owner",
             changesRequested: state.tone === "changes",
-          });
+            // Who asked for changes: the set's names, when this is the set's only document sent back.
+            requestedBy:
+              state.tone === "changes" &&
+              own?.on === "author" &&
+              r.row.documents.filter((x) => x.state === "changes_requested").length === 1
+                ? (own.requestedBy ?? [])
+                : [],
+          };
+  const waitingOn = waitingFor ? waitingOnText(waitingFor) : "";
   return {
     id: d.id,
     kind: "document",
@@ -518,6 +527,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     repository: d.repository ?? r.row.repository,
     state,
     waitingOn,
+    waitingFor,
     updatedAt: d.updatedAt,
     approvedAt: state.done ? d.updatedAt : null,
     documents: [

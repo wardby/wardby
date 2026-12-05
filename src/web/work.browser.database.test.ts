@@ -329,8 +329,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const p = await open(me.cookie, "/d/?tab=active");
     const row = p.locator(".w-row", { hasText: "Live stories" });
     expect(await row.locator(".w-state").textContent()).toBe("Working");
-    // A Working set is with its author, never "waiting on working".
-    expect(await row.locator(".w-meta").textContent()).toContain(`with pm-live-${run}`);
+    // A Working set is with its author, never "waiting on working": the row names its agent once, at the end.
+    expect(await row.locator(".w-meta").textContent()).toContain(`by pm-live-${run}`);
+    expect(await row.locator(".w-meta").textContent()).not.toContain("With ");
     expect(await row.locator(".w-meta").textContent()).not.toContain("waiting on working");
     // The last change is a <time>: the machine time, and the exact local time on hover.
     const when = row.locator(".w-meta time");
@@ -345,7 +346,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       reviewers: [other.principalId],
     });
     await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("Waiting 0 of 1");
-    expect(await row.locator(".w-meta").textContent()).toContain("waiting on review · Ota Other");
+    expect(await row.locator(".w-meta").textContent()).toMatch(/^Waiting on Ota Other · /);
 
     await server.db.run.update({ where: { id: r.id }, data: { status: "running", startedAt: new Date() } });
     await expect

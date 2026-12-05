@@ -157,7 +157,7 @@ export function withWorkState(state: SetState, workState: "parked" | "stopped" |
 /** What a row waits on, before its people's names are joined. */
 export type WaitingOn =
   | { on: "review" | "choice"; who: string[] }
-  | { on: "author"; who: string; changesRequested: boolean }
+  | { on: "author"; who: string; changesRequested: boolean; requestedBy?: string[] }
   | { on: "children"; detail: string };
 
 /** The viewer, as the loader names them among the people a row waits on. */
@@ -167,28 +167,39 @@ export const YOU = "you";
 export const WAITING_FOR_YOU_TEXT = "Waiting for you";
 
 /**
- * The "waiting on" line, one wording for every surface (the row's meta line, the project page, list_work). A row that
- * waits on the viewer reads "Waiting for you" (with anyone else after it); otherwise a Waiting set reads
- * "waiting on review · ann", and a Working one is with its author, "with pm-writer (changes requested)".
+ * The "waiting on" line, one wording for every surface (the row's meta line, the project page, list_work). It names
+ * people first: "Waiting on Dana, Sam" (reviewers), "Waiting for you" (with anyone else after it), and while the author
+ * works on it, "With checkout-writer · changes requested by Sam". `author` is the row's own agent, which the row names
+ * once at the end (byAgentText): when the work is with that same agent the line leaves the "With …" out, so a
+ * send-back reads "Changes requested by Sam" and plain work by the author reads nothing at all.
  */
-export function waitingOnText(w: WaitingOn): string {
+export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {}): string {
   switch (w.on) {
     case "review":
     case "choice": {
+      const tail = w.on === "choice" ? " to choose" : "";
       if (w.who.includes(YOU)) {
         const others = w.who.filter((n) => n !== YOU);
-        const tail = w.on === "choice" ? " to choose" : "";
         return `${WAITING_FOR_YOU_TEXT}${others.length ? ` and ${others.join(", ")}` : ""}${tail}`;
       }
-      const what = w.on === "review" ? "review" : "a choice";
-      return `waiting on ${what} · ${w.who.join(", ") || "reviewers"}`;
+      if (w.who.length === 0) return w.on === "choice" ? "Waiting on a choice" : "Waiting on reviewers";
+      return `Waiting on ${w.who.join(", ")}${tail}`;
     }
-    case "author":
-      return `with ${w.who}${w.changesRequested ? " (changes requested)" : ""}`;
+    case "author": {
+      const by = w.requestedBy?.length ? ` by ${w.requestedBy.join(", ")}` : "";
+      const changes = w.changesRequested ? `changes requested${by}` : "";
+      if (opts.author && opts.author === w.who) return changes ? sentence(changes) : "";
+      return `With ${w.who}${changes ? ` · ${changes}` : ""}`;
+    }
     case "children":
-      return `waiting on children · ${w.detail}`;
+      return `Waiting on children · ${w.detail}`;
   }
 }
+
+const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The row's own agent, named once and quietly at the end of its meta line: "by checkout-writer". */
+export const byAgentText = (name: string): string => `by ${name}`;
 
 /** What a row asks of the viewer, as the Waiting for me tab leads with it. */
 export const YOUR_TASK_LABELS: Record<"review" | "choose" | "spot_check", string> = {

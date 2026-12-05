@@ -671,10 +671,24 @@ describe("review states on a row", () => {
     expect(t.getAttribute("title")).not.toBe("");
   });
 
-  it("prints core's waiting-on line as it is", () => {
-    const { host } = mount(row({ waitingOn: "with pm-stories (changes requested)" }));
-    expect(host.querySelector(".w-meta")?.textContent).toContain("pm-stories · with pm-stories (changes requested)");
-    expect(host.querySelector(".w-meta")?.textContent).not.toMatch(/waiting on working/);
+  it("leads with the people the work waits on and names its own agent once, at the end", () => {
+    const meta = (over: Partial<WorkRowView>) => mount(row(over)).host.querySelector(".w-meta")!.textContent;
+    // A send-back to the row's own agent: who asked, and the agent once, quietly, at the end.
+    const sentBack = meta({
+      waitingOn: "With pm-stories · changes requested by Sam",
+      waitingFor: { on: "author", who: "pm-stories", changesRequested: true, requestedBy: ["Sam"] },
+    });
+    expect(sentBack).toMatch(/^Changes requested by Sam · .*by pm-stories · /);
+    expect(sentBack).not.toContain("With pm-stories");
+    expect(sentBack.match(/pm-stories/g)).toHaveLength(1);
+    // Reviewers first.
+    expect(meta({ waitingOn: "Waiting on Dana, Sam", waitingFor: { on: "review", who: ["Dana", "Sam"] } })).toMatch(
+      /^Waiting on Dana, Sam · .*by pm-stories/,
+    );
+    // Work with someone else than the row's agent keeps the "With …".
+    expect(meta({ waitingFor: { on: "author", who: "Dana", changesRequested: false } })).toMatch(/^With Dana · /);
+    // A row without the structure prints core's line as it is.
+    expect(meta({ waitingOn: "Waiting on children · 1 of 3 merged" })).toMatch(/^Waiting on children · 1 of 3 merged/);
   });
 
   it("words the waiting age and the progress", () => {
@@ -700,8 +714,25 @@ describe("review states on a row", () => {
     expect(d({ statusPage: true, state: "draft" })).toBe("Status");
     // An agent's close reads as the agent's (core's agentAcceptedText), never a plain "Accepted".
     expect(d({ state: "approved", acceptedByAgent: { agentName: "judge", level: 3, tier: 2 } })).toBe(
-      `Closed · ${agentAcceptedText("judge", 3, 2)}`,
+      `Closed · ${agentAcceptedText("judge")}`,
     );
+    expect(agentAcceptedText("judge")).toBe("Accepted by agent judge");
+    // Level and tier are the badge's tooltip and accessible description, not its text.
+    const agentRow = mount(
+      row({
+        documents: [
+          docView("g", {
+            state: "approved",
+            superState: "closed",
+            acceptedByAgent: { agentName: "judge", level: 3, tier: 2 },
+          }),
+        ],
+      }),
+    );
+    const badge = agentRow.host.querySelector(".w-doc-state")!;
+    expect(badge.textContent).toBe("Closed · Accepted by agent judge");
+    expect(badge.getAttribute("title")).toBe("Agent level 3, gate tier 2");
+    expect(badge.getAttribute("aria-description")).toBe("Agent level 3, gate tier 2");
     expect(d({ state: "approved" })).toBe("Closed · Accepted");
     const { host } = mount(row({ documents: [docView("a", { statusPage: true, state: "draft" })] }));
     expect(host.querySelector(".w-doc-state")?.textContent).toBe("Status");

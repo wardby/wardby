@@ -3,6 +3,7 @@
  * the note are stored (redacted) values; no version content is included — the router reads that through doc_get.
  */
 import {
+  agentAcceptedDetail,
   agentAcceptedText,
   CHANGES_REQUESTED_TEXT,
   isReviewState,
@@ -116,7 +117,7 @@ export function routerTask(input: RouterTaskInput): string {
   }
   if (input.agentAccepted) {
     const a = input.agentAccepted;
-    lines.push(`${agentAcceptedText(oneLine(a.agentName), a.level, a.tier)}.`);
+    lines.push(`${agentAcceptedText(oneLine(a.agentName))}. ${agentAcceptedDetail(a.level, a.tier)}.`);
   }
   lines.push(`By: ${who}.`);
   // One line: a multi-line note cannot imitate the task's own lines.

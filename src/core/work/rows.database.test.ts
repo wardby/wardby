@@ -271,12 +271,19 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     const setId = await newSet("Working set");
     const changes = await doc("Needs changes", { setId });
     await setReview(changes, "changes_requested");
+    // The send-back names the reviewer whose current verdict asked for changes; an older one on v0 does not count.
+    await reviewer(changes, viewerId, { verdict: "changes_requested", versionNumber: 1 });
+    await reviewer(changes, pagerId, { verdict: "changes_requested", versionNumber: 0 });
     const page = await doc("Status page", { setId });
     await db.document.update({ where: { id: page }, data: { statusPage: true } });
     const rows = await list(ownerId, { tab: "active" });
     const row = rows.rows.find((r) => r.id === setId);
     expect(row?.state).toMatchObject({ summary: "Working · changes requested", progress: { approved: 0, total: 1 } });
-    expect(row?.waitingOn).toMatch(/^with .+ \(changes requested\)$/);
+    // One name: the current request only (the person's display name, as the row names its reviewers).
+    expect(row?.waitingFor).toMatchObject({ on: "author", who: writer, changesRequested: true });
+    const by = row?.waitingFor?.on === "author" ? (row.waitingFor.requestedBy ?? []) : [];
+    expect(by).toHaveLength(1);
+    expect(row?.waitingOn).toBe(`With ${writer} · changes requested by ${by[0]}`);
 
     await setReview(changes, "finished");
     const after = (await list(ownerId, { tab: "approved" })).rows.find((r) => r.id === setId);

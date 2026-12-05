@@ -23,7 +23,7 @@ import {
   type WorkApi,
 } from "./work-api.js";
 import {
-  docBadgeText,
+  docBadge,
   keepFocus,
   navClick,
   renderRows,
@@ -351,15 +351,9 @@ export class WorkProject {
             { class: "pin-row", data: { documentId: x.documentId } },
             icon("pin"),
             h("a", { attrs: { href: x.pagePath, title: kindTitle(x.kind, x.title) } }, kindIcon(x.kind), x.title),
-            h(
-              "span",
-              { class: "w-doc-state" },
-              docBadgeText({
-                state: x.state,
-                label: x.label,
-                statusPage: false,
-                acceptedByAgent: x.acceptedByAgent ?? null,
-              }),
+            docBadge(
+              { state: x.state, label: x.label, statusPage: false, acceptedByAgent: x.acceptedByAgent ?? null },
+              "w-doc-state",
             ),
             h("span", { class: "muted" }, `pinned by ${x.pinnedBy}`),
             x.note ? h("span", { class: "pin-note" }, x.note) : null,

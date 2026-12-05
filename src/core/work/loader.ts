@@ -20,6 +20,7 @@ import {
   setState,
   waitingOnText,
   YOU,
+  type WaitingOn,
   withWorkState,
   type DocState,
   type SetState,
@@ -92,6 +93,11 @@ export interface WorkRow {
   state: SetState;
   /** The whole "waiting on" line (waitingOnText); empty when done, archived, parked or stopped. */
   waitingOn: string;
+  /**
+   * What waitingOn was written from (null when it is empty), so a row can leave out its own agent, which it names
+   * once at the end (waitingOnText's `author`). Names are the ones waitingOn already shows.
+   */
+  waitingFor: WaitingOn | null;
   updatedAt: Date;
   approvedAt: Date | null;
   documents: {
@@ -627,6 +633,11 @@ export async function loadWork(
     (reviewersOf.get(d.id) ?? [])
       .filter((r) => r.verdict === "none" || r.versionNumber !== d.version)
       .map((r) => r.principalId as string);
+  /** The reviewers whose current verdict (on the current version) asks for changes. */
+  const requestedChangesOn = (d: LoadedDoc) =>
+    (reviewersOf.get(d.id) ?? [])
+      .filter((r) => r.principalId && r.verdict === "changes_requested" && r.versionNumber === d.version)
+      .map((r) => r.principalId as string);
   const askedAtOf = (d: LoadedDoc): Date => {
     const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
     const ev = lastEvent.get(d.id);
@@ -695,25 +706,36 @@ export async function loadWork(
       }
     }
 
-    // Who it waits on: no one while it is parked or stopped.
-    let waitingOn = "";
+    // Who it waits on: no one while it is parked or stopped. People first: the reviewers, or the author and the
+    // reviewers whose current verdict asked for changes (they are the send-back; their names are the reviewers' own).
+    let waitingFor: WaitingOn | null = null;
     if (!state.done && !state.archived && !workState) {
       const who = new Set<string>();
       if (state.tone === "choose") {
         for (const group of openGroups.get(k) ?? []) {
           for (const d of group) for (const p of pendingOn(d)) who.add(p);
         }
-        waitingOn = waitingOnText({ on: "choice", who: [...who].map(nameOf) });
+        waitingFor = { on: "choice", who: [...who].map(nameOf) };
       } else if (state.tone === "review") {
         for (const d of members)
           if (!d.statusPage && superState(d.state) === "waiting") for (const p of pendingOn(d)) who.add(p);
-        waitingOn = waitingOnText({ on: "review", who: [...who].map(nameOf) });
+        waitingFor = { on: "review", who: [...who].map(nameOf) };
       } else {
         const writer =
           (set ? liveAgent(set.agentId)?.name : undefined) ?? liveAgent(first.agentId)?.name ?? nameOf(first.ownerId);
-        waitingOn = waitingOnText({ on: "author", who: writer, changesRequested: state.tone === "changes" });
+        const requestedBy = new Set<string>();
+        if (state.tone === "changes")
+          for (const d of members)
+            if (d.state === "changes_requested") for (const p of requestedChangesOn(d)) requestedBy.add(p);
+        waitingFor = {
+          on: "author",
+          who: writer,
+          changesRequested: state.tone === "changes",
+          requestedBy: [...requestedBy].map(nameOf),
+        };
       }
     }
+    const waitingOn = waitingFor ? waitingOnText(waitingFor) : "";
 
     let updatedAt = members.reduce((a, d) => (d.updatedAt > a ? d.updatedAt : a), first.updatedAt);
     if (set && set.updatedAt > updatedAt) updatedAt = set.updatedAt;
@@ -765,6 +787,7 @@ export async function loadWork(
       repository: set?.planSet?.repository ?? members.find((d) => d.repository)?.repository ?? null,
       state: withWorkState(state, workState),
       waitingOn,
+      waitingFor,
       updatedAt,
       approvedAt,
       documents: [...visible]

@@ -283,9 +283,7 @@ describe.skipIf(!process.env.DATABASE_URL)("accept gate (database)", { timeout: 
       const pins = await pinsFor(db, { workItemId: item.id, viewer: workViewerOf(fx.owner, undefined) });
       expect(pins.find((p) => p.documentId === doc)?.acceptedByAgent).toMatchObject(closer);
       const model = await buildModel(db, fx.owner, { ...item, parentKey: null }, "https://w.example");
-      expect(model.pinned?.[0]?.state).toMatch(
-        new RegExp(`^Closed · Accepted by agent ${fx.judge} \\(level \\d, tier 1\\)$`),
-      );
+      expect(model.pinned?.[0]?.state).toMatch(new RegExp(`^Closed · Accepted by agent ${fx.judge}$`));
     } finally {
       await db.documentPin.deleteMany({ where: { workItemId: item.id } });
       await db.workIssueLink.deleteMany({ where: { workItemId: item.id } });
@@ -413,7 +411,7 @@ describe.skipIf(!process.env.DATABASE_URL)("accept gate (database)", { timeout: 
     expect(calls[0].routerAgentId).toBe(fx.router);
     expect(calls[0].task).toContain("Review action: agent accepted");
     // The judge's level by now (a reopen earlier in this file cost it level 2), and the gate's tier.
-    expect(calls[0].task).toMatch(new RegExp(`Accepted by agent ${fx.judge} \\(level [12], tier 1\\)\\.`));
+    expect(calls[0].task).toMatch(new RegExp(`Accepted by agent ${fx.judge}\\. Agent level [12], gate tier 1\\.`));
     expect(calls[0].task).toContain(`By: ${fx.judge}.`);
   });
 
