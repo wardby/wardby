@@ -355,7 +355,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       viewer: { kind: "principal", principalId: me.principalId },
       reviewers: [other.principalId],
     });
-    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("Waiting 0 of 1");
+    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("Waiting 1");
     expect(await row.locator(".w-meta").textContent()).toMatch(/^Waiting on Ota Other · /);
 
     await server.db.run.update({ where: { id: r.id }, data: { status: "running", startedAt: new Date() } });
@@ -399,6 +399,20 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.goto(`${server.origin}/d/?issue=jira:${projectKey}-5`);
     await p.locator(".project-view").waitFor();
     expect(await sideways(p)).toBe(0);
+    // The strip scrolls sideways in its own box rather than wrapping.
+    const strip = p.locator(".project-view .p-strip .strip");
+    expect(await strip.evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).flexWrap)).toBe("nowrap");
+    expect(await strip.evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).overflowX)).toBe("auto");
+    // A row's actions take their own line, the ⋯ menu at its right end, a 24px target at least.
+    await p.locator(".project-view .w-row button.w-more").waitFor();
+    const fit = await p.evaluate<{ gap: number; width: number; height: number }>(`(() => {
+      const more = document.querySelector(".project-view .w-row button.w-more").getBoundingClientRect();
+      const line = document.querySelector(".project-view .w-row .w-actions").getBoundingClientRect();
+      return { gap: Math.abs(line.right - more.right), width: more.width, height: more.height };
+    })()`);
+    expect(fit.gap).toBeLessThan(2);
+    expect(fit.width).toBeGreaterThanOrEqual(24);
+    expect(fit.height).toBeGreaterThanOrEqual(24);
     await p.context().close();
   }, 90_000);
 
@@ -557,7 +571,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       reviewers: [other.principalId],
     });
     const row = p.locator(".w-row", { hasText: "Focus set" });
-    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("Waiting 0 of 1");
+    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("Waiting 1");
     expect(await focusKey(p)).toBe(`row:${s}:toggle`);
     expect(await row.locator(".w-toggle").getAttribute("aria-expanded")).toBe("true");
 
@@ -1091,10 +1105,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await parkButton.focus();
     await p.keyboard.press("Tab");
     await p.keyboard.press("Shift+Tab");
-    expect(await parkButton.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
-    expect(await parkButton.evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).outlineStyle)).toBe(
-      "solid",
-    );
+    // Read from the focused element itself: a live refresh may redraw the button meanwhile (focus is kept by its key).
+    expect(await focusKey(p)).toBe("issue-park");
+    expect(
+      await p.evaluate<string>("document.activeElement ? getComputedStyle(document.activeElement).outlineStyle : ''"),
+    ).toBe("solid");
     await parkButton.click();
     const dialog = p.locator("dialog.work-dialog");
     expect(await dialog.locator("h2").textContent()).toBe("Park the work");

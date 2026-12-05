@@ -1014,3 +1014,42 @@ button.w-more-docs {
 .p-needs a {
   overflow-wrap: anywhere;
 }
+
+/* Contrast: the state colours used for small text here (overdue ages, "changes requested", done marks) meet WCAG AA
+   (4.5:1) on both themes; the muted meta text already does (var(--muted) is 5.4:1 light, 6.4:1 dark). */
+.work-page {
+  --warn: #975a00;
+}
+@media (prefers-color-scheme: dark) {
+  .work-page {
+    --ok: #4cc38a;
+    --warn: #f0a33a;
+  }
+}
+/* Targets: text buttons in rows (Dismiss flag, N more in this set) are at least 24px tall, like the icon buttons. */
+.w-row button.link {
+  min-height: 24px;
+}
+
+/* A phone: the strip scrolls sideways in its own box instead of wrapping, and a row's actions take their own line,
+   with the ⋯ menu at its right end. */
+@media (max-width: 600px) {
+  .strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding-bottom: 0.2rem;
+    -webkit-overflow-scrolling: touch;
+  }
+  .strip .stage {
+    flex: none;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .strip .stage-name {
+    overflow-wrap: normal;
+  }
+  .w-line .w-actions {
+    flex-basis: 100%;
+  }
+}

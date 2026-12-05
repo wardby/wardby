@@ -7,6 +7,7 @@ tags:
   [
     input changed,
     clear_input_change,
+    dismiss flag,
     run failed,
     resume stage,
     resume_stage,
@@ -31,7 +32,7 @@ A document links to other documents as its inputs. When one of them is edited af
 
 - On the [work index](work-index.md) and an issue's view, **Input changed** is a button: hover, focus or tap it for **Inputs changed since this was written**, one line per changed input you can read: its title (linked to it), the versions (`v1 → v2`), who published the newer one (a person's name or the agent's) and when (the exact time on hover). Inputs you cannot read are only counted (**1 input you can't read**), with no title, version or author. On a set's row the lines are grouped under each flagged document's title. At most 8 lines are shown, then **and N more**. Escape closes it.
 - Publishing a new version clears it (an agent clears it this way).
-- A person with `write` access clears it without a new version, after checking the document still holds: **Clear** on the page, or `clear_input_change` (`documentId`). It returns when an input is edited again. Agents cannot clear it.
+- A person with `write` access clears it without a new version, after checking the document still holds: **Dismiss flag** on the page or the work row (its tooltip: hide this flag without publishing a new version; it comes back if an input changes again), or `clear_input_change` (`documentId`). It returns when an input is edited again. Agents cannot clear it.
 - A gate set's stop signals include it: see [Agent levels and gate tiers](agent-levels-and-gate-tiers.md).
 
 ## Run failed

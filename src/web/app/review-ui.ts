@@ -15,6 +15,7 @@ import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon, type IconName } from "./icons.js";
 import { stateBadgeDetail } from "../../core/documents/review-state.js";
+import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL } from "../../core/work/work-state-wording.js";
 
 /** The state chip: core's badge wording, with an agent's level and tier as its tooltip and accessible description. */
 function badgeChip(r: ReviewPayload): HTMLSpanElement {
@@ -452,6 +453,14 @@ export class ReviewPanel {
     return b;
   }
 
+  /** Dismiss flag: ends Input changed without a new version; what it does is its tooltip and description. */
+  private dismissFlagButton(): HTMLButtonElement {
+    const b = this.button(DISMISS_FLAG_LABEL, () => void this.act({ action: "clear_input" }), "neutral");
+    b.title = DISMISS_FLAG_HELP;
+    b.setAttribute("aria-description", DISMISS_FLAG_HELP);
+    return b;
+  }
+
   /**
    * The next-step card: the one boxed thing in the panel, its edge coloured by state, saying what (if anything) the
    * viewer should do now, with that action as the panel's only primary button.
@@ -613,9 +622,7 @@ export class ReviewPanel {
           { class: "rv-flag rv-flag-input", role: "status" },
           icon("flag"),
           h("span", {}, input),
-          stateControls(r).clearInput
-            ? this.button("Clear", () => void this.act({ action: "clear_input" }), "neutral")
-            : null,
+          stateControls(r).clearInput ? this.dismissFlagButton() : null,
         ),
       );
     }

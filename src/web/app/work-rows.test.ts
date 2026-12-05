@@ -600,7 +600,7 @@ describe("review states on a row", () => {
   it("overdue_row_has_highlight_class", () => {
     expect(rowClass(row({ overdue: true }))).toContain("overdue");
     expect(rowClass(row({ overdue: false }))).toBe("w-row");
-    const waiting = { ...row().state, summary: "Waiting 0 of 1", tone: "review" as const };
+    const waiting = { ...row().state, summary: "Waiting 1", tone: "review" as const };
     const { host } = mount(row({ state: waiting, overdue: true, waitingDays: 6, waitingThresholdDays: 5 }));
     expect(host.querySelector("li.w-row")?.classList.contains("overdue")).toBe(true);
     expect(host.querySelector(".w-age")?.textContent).toBe("Waiting · 6 days");
@@ -697,11 +697,13 @@ describe("review states on a row", () => {
     expect(waitingAgeText(1)).toBe("Waiting · 1 day");
     expect(waitingAgeText(3)).toBe("Waiting · 3 days");
     // The strip's count is Closed documents, said as done, never as approved.
-    expect(doneText({ progress: { approved: 2, total: 3 } })).toBe("done 2 of 3");
+    expect(doneText({ progress: { approved: 2, total: 3 } })).toBe("2 of 3 done");
+    // No zero count beside the state.
+    expect(doneText({ progress: { approved: 0, total: 1 } })).toBeNull();
     expect(doneText({ progress: { approved: 0, total: 0 } })).toBeNull();
     expect(
       texts(mount(row({ state: { ...row().state, progress: { approved: 1, total: 2 } } })).host, ".w-meta")[0],
-    ).toContain("done 1 of 2");
+    ).toContain("1 of 2 done");
   });
 
   it("badges a document with core's wording and its label, and a status page as Status", () => {
@@ -852,7 +854,7 @@ describe("review states on a row", () => {
     expect(m2.host.querySelector(".w-error")?.textContent).toMatch(/can't be resumed/);
   });
 
-  it("Input changed shows with a Clear that posts the document's clear", async () => {
+  it("Input changed shows with a Dismiss flag that posts the document's clear", async () => {
     const clearInputChange = vi.fn().mockResolvedValue({});
     const m = mount(
       row({ inputChanged: true, documents: [docView("a", { inputChanged: true })] }),
@@ -860,7 +862,13 @@ describe("review states on a row", () => {
       { clearInputChange },
     );
     expect(m.host.querySelector(".w-marks")?.textContent).toContain("Input changed");
-    m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:clear-a"]')!.click();
+    const dismiss = m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:clear-a"]')!;
+    expect(dismiss.textContent).toBe("Dismiss flag");
+    expect(dismiss.title).toBe(
+      "Hide this flag without publishing a new version. It comes back if an input changes again.",
+    );
+    expect(dismiss.getAttribute("aria-description")).toBe(dismiss.title);
+    dismiss.click();
     await flush();
     expect(clearInputChange).toHaveBeenCalledWith("a");
   });

@@ -141,7 +141,13 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
     else if (accepted === 0) summary = live.every((d) => d.state === "finished") ? "Finished" : "Closed";
     return { ...base, summary, tone: "approved" };
   }
-  if (superCounts.waiting > 0) return { ...base, summary: `Waiting ${closed} of ${total}`, tone: "review" };
+  // With nothing closed yet, "Waiting 0 of 1" would say a zero: it reads how many wait instead ("Waiting 1").
+  if (superCounts.waiting > 0)
+    return {
+      ...base,
+      summary: closed === 0 ? `Waiting ${superCounts.waiting}` : `Waiting ${closed} of ${total}`,
+      tone: "review",
+    };
   if (closed > 0) return { ...base, summary: `Closed ${closed} of ${total}`, tone: "approved" };
   return { ...base, summary: "Working", tone: "draft" };
 }
@@ -281,3 +287,6 @@ export function needsYouItemText(item: NeedsYouItem): string {
 /** The most items the bar lists; the rest are counted ("and 2 more"). */
 export const NEEDS_YOU_MAX = 5;
 export const needsYouMoreText = (n: number): string => `and ${n} more`;
+
+/** A set's progress, the documents Closed out of those counted: "2 of 3 done". */
+export const doneCountText = (done: number, total: number): string => `${done} of ${total} done`;

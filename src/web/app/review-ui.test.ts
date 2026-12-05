@@ -799,7 +799,7 @@ describe("ReviewPanel: review states", () => {
     expect(accepted.panel.textContent).not.toMatch(/approved by/i);
   });
 
-  it("Input changed shows with Clear, which posts clear_input", async () => {
+  it("Input changed shows with Dismiss flag, which posts clear_input", async () => {
     const review = vi.fn().mockResolvedValue({ review: { ...payload(2), state: "draft", reviewers: [] } });
     const { panel } = mountPanel(
       {
@@ -811,7 +811,11 @@ describe("ReviewPanel: review states", () => {
       review,
     );
     expect(panel.querySelector(".rv-flag-input")?.textContent).toContain("Input changed");
-    button(panel, "Clear")!.click();
+    const dismiss = button(panel, "Dismiss flag")!;
+    expect(dismiss.title).toBe(
+      "Hide this flag without publishing a new version. It comes back if an input changes again.",
+    );
+    dismiss.click();
     await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "clear_input" }));
   });
 

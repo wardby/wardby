@@ -33,3 +33,11 @@ export const WORK_STATE_CONTROL_HELP: Record<WorkStateScope, Record<WorkStateCon
 export function workStateControlText(scope: WorkStateScope, state: WorkStateControl): { label: string; help: string } {
   return { label: WORK_STATE_CONTROL_LABELS[state], help: WORK_STATE_CONTROL_HELP[scope][state] };
 }
+
+/**
+ * The control that ends a document's Input changed flag without a new version (clear_input_change), on work rows and
+ * the document page alike: its label, and its tooltip and accessible description.
+ */
+export const DISMISS_FLAG_LABEL = "Dismiss flag";
+export const DISMISS_FLAG_HELP =
+  "Hide this flag without publishing a new version. It comes back if an input changes again.";

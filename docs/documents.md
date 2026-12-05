@@ -213,7 +213,10 @@ their own, with the same ownership (Archive) as on their pages. A deleted
 agent is not named on rows or offered as a filter; its documents stay.
 
 The tabs are grouped as **Documents** (Waiting for me, Active, Done) and
-**Projects**; on a phone the groups stack.
+**Projects**; on a phone the groups stack, the strip scrolls sideways instead of
+wrapping, and a row's actions take their own line with the **⋯** menu at its
+right end. A set waiting with nothing closed yet reads `Waiting 1` (no zero
+count).
 
 | Tab            | Shows                                                                                                         |
 | -------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -345,7 +348,7 @@ help article `pinned-documents`.
 Rows and the project page show the review states in the fixed words **Working**,
 **Waiting**, **Closed** (with **Accepted**, **Declined** or **Not chosen**,
 **Finished** or **Replaced**) and **Archived**, then the loop label (`Closed ·
-Finished — QA: Fail`). A set's strip reads `done n of m`, counting Closed
+Finished — QA: Fail`). A set's strip reads `n of m done` (left out while none is), counting Closed
 documents. The index has a **Label** filter (`label` in the address and in
 `/web/api/work`). A Waiting row shows `Waiting · 3 days`, highlighted once it is
 past the router's `waitingThresholdDays`; any other row names the documents
@@ -363,7 +366,8 @@ asked for changes); it is empty for parked or stopped work. On a row the line
 leads the meta line and leaves out the row's own agent, which is named once at
 the end (`by <agent>`): a send-back to it reads `Changes requested by Sam ·
 … · by checkout-writer`. Names follow the same readability rules as before. Rows carry the Input changed flag
-(with **Clear**), Run failed (with **Resume stage** for people who can execute
+(with **Dismiss flag**, which hides it without a new version; it comes back if
+an input changes again), Run failed (with **Resume stage** for people who can execute
 the agent), spot
 checks (**Agree** or **Reopen**), the gate lock and tier, and the Parked or
 Stopped mark with its reason (**Parked with PROJ-1** for a set parked through
@@ -989,7 +993,7 @@ owns, outside a gate, a plan and a status page; the document closes as
 **Finished**, stays editable and returns to **Working** on a new version by its
 author or owner), **Mark
 replaced by…** (a newer document of the same set or by the same agent, picked or
-pasted as a link), **Clear** for Input changed, a label picker (the labels the
+pasted as a link), **Dismiss flag** for Input changed, a label picker (the labels the
 document's router declares for its state), and for the person who owns the set a
 gate toggle and tier. A gate an agent closed shows as **Closed · Accepted by
 agent <name> (level n, tier t)** with its evidence in History. Errors:

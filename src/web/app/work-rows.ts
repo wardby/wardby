@@ -12,8 +12,20 @@ import { icon } from "./icons.js";
 import { inputChangedMark } from "./input-changed-popover.js";
 import { kindIcon, kindTitle } from "./kind-icon.js";
 import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
-import { workStateControlText, type WorkStateScope } from "../../core/work/work-state-wording.js";
-import { byAgentText, moreInSetText, NEEDS_YOU_TEXT, waitingOnText, yourTaskText } from "../../core/work/state.js";
+import {
+  DISMISS_FLAG_HELP,
+  DISMISS_FLAG_LABEL,
+  workStateControlText,
+  type WorkStateScope,
+} from "../../core/work/work-state-wording.js";
+import {
+  byAgentText,
+  doneCountText,
+  moreInSetText,
+  NEEDS_YOU_TEXT,
+  waitingOnText,
+  yourTaskText,
+} from "../../core/work/state.js";
 import {
   hasReviewWork,
   stateBadge,
@@ -390,9 +402,14 @@ export function rowClass(row: Pick<WorkRowView, "overdue" | "workState">): strin
     .join(" ");
 }
 
-/** "done 2 of 3": the strip's progress (Closed documents), never "approved". Null when nothing is counted. */
+/**
+ * "2 of 3 done": the strip's progress (Closed documents, core doneCountText), never "approved". Null when nothing is
+ * counted or nothing is done yet (no zero count beside the state).
+ */
 export function doneText(state: Pick<WorkRowView["state"], "progress">): string | null {
-  return state.progress.total > 0 ? `done ${state.progress.approved} of ${state.progress.total}` : null;
+  return state.progress.total > 0 && state.progress.approved > 0
+    ? doneCountText(state.progress.approved, state.progress.total)
+    : null;
 }
 
 /**
@@ -694,13 +711,15 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     return btn;
   };
 
-  /** Input changed on one document, with Clear (a person with write access: the server decides). */
+  /** Input changed on one document, with Dismiss flag (a person with write access: the server decides). */
   const inputChangedFlag = (d: WorkRowView["documents"][number]) => {
     const btn: HTMLButtonElement = h(
       "button",
       {
         type: "button",
         class: "link",
+        title: DISMISS_FLAG_HELP,
+        aria: { description: DISMISS_FLAG_HELP },
         data: key(`clear-${d.id}`),
         onClick: () => {
           btn.disabled = true;
@@ -714,7 +733,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           );
         },
       },
-      "Clear",
+      DISMISS_FLAG_LABEL,
     );
     return h(
       "span",

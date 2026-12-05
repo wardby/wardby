@@ -7,6 +7,7 @@ import {
   waitingOnText,
   yourTaskText,
   byAgentText,
+  doneCountText,
   moreInSetText,
   withWorkState,
   type DocState,
@@ -35,6 +36,11 @@ describe("setState", () => {
     const s = setState([doc("draft"), doc("draft")], optionGroup);
     expect(s).toMatchObject({ summary: "Working", tone: "draft", done: false, archived: false });
     expect(s.progress).toEqual({ approved: 0, total: 2 });
+  });
+  it("nothing closed yet: says how many wait, never a zero count", () => {
+    expect(setState([doc("in_review")], optionGroup).summary).toBe("Waiting 1");
+    expect(setState([doc("in_review"), doc("in_review"), doc("draft")], optionGroup).summary).toBe("Waiting 2");
+    expect(doneCountText(2, 2)).toBe("2 of 2 done");
   });
   it("one of two approved, other in review", () => {
     const s = setState([doc("approved"), doc("in_review")], optionGroup);

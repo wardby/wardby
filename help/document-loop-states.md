@@ -48,7 +48,7 @@ A loop label is a short name such as "QA: Fail" tied to a state, shown after it 
 
 ## Sets, strips and rows
 
-A set's row reads its documents together (**Waiting 1 of 2**, **Done · chose B**) with **done n of m**, counting Closed documents. Status pages are not counted. A set can also be **Parked** or **Stopped** by a person ([Park and stop work](park-and-stop-work.md)), and a Waiting document shows its age ([Flags and Resume stage](resume-stage.md) · [Waiting age](waiting-age.md)).
+A set's row reads its documents together (**Waiting 1**, **Waiting 1 of 2**, **Done · chose B**) with **n of m done**, counting Closed documents (left out while none is). Status pages are not counted. A set can also be **Parked** or **Stopped** by a person ([Park and stop work](park-and-stop-work.md)), and a Waiting document shows its age ([Flags and Resume stage](resume-stage.md) · [Waiting age](waiting-age.md)).
 
 ## Closing a gate
 
