@@ -1507,9 +1507,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const title = p.locator(`#stage-${design} .w-title`);
     expect(await title.textContent()).toBe("Design");
     expect(await title.getAttribute("title")).toBe("Set: expense-hub-design");
-    expect(await p.locator(`#stage-${design} .w-set-name`).textContent()).toBe("expense-hub-design");
-    // A set without a stage displays as before: its name, no secondary text.
-    expect(await p.locator(`#stage-${notes} .w-title`).textContent()).toBe("expense-hub-notes");
+    // The issue view drops the page's shared name prefix ("expense hub") from the set name beside the stage, and from
+    // a plain title; the full name stays in the tooltip and accessible name.
+    expect(await p.locator(`#stage-${design} .w-set-name`).textContent()).toBe("design");
+    // A set without a stage displays as before: its name (less the shared prefix), no secondary text.
+    expect(await p.locator(`#stage-${notes} .w-title`).textContent()).toBe("notes");
+    expect(await p.locator(`#stage-${notes} .w-toggle`).getAttribute("aria-label")).toBe("expense-hub-notes");
     expect(await p.locator(`#stage-${notes} .w-set-name`).count()).toBe(0);
     await p.context().close();
 
