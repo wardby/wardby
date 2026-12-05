@@ -953,6 +953,11 @@ export class ReviewPanel {
     if (this.routingTimer !== undefined || this.routingWatch.count >= ROUTING_POLLS) return;
     const watch = this.routingWatch;
     const timer = setTimeout(() => {
+      // The panel is gone from the page (discarded): stop asking. The page has no other end-of-life hook.
+      if (!this.host.panel.isConnected) {
+        if (this.routingTimer === timer) this.routingTimer = undefined;
+        return;
+      }
       watch.count += 1;
       void this.host
         .loadLatest()

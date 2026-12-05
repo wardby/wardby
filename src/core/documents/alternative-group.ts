@@ -22,9 +22,16 @@ export async function groupMembers(db: PrismaClient, setId: string, option: stri
  */
 export async function groupStillOpen(
   db: PrismaClient,
-  input: { setId: string; option: string; exceptId?: string },
+  input: {
+    setId: string;
+    option: string;
+    exceptId?: string;
+    /** The group's members when the caller has them already (groupMembers): not looked up again. */
+    members?: readonly string[];
+  },
 ): Promise<boolean> {
-  const members = (await groupMembers(db, input.setId, input.option)).filter((id) => id !== input.exceptId);
+  const all = input.members ?? (await groupMembers(db, input.setId, input.option));
+  const members = all.filter((id) => id !== input.exceptId);
   if (members.length === 0) return false;
   const states = await db.document.findMany({ where: { id: { in: members } }, select: { reviewState: true } });
   return states.some((r) => {
@@ -41,19 +48,28 @@ export async function groupStillOpen(
  */
 export async function groupFinishJobEventId(
   db: PrismaClient,
-  input: { documentId: string; setId: string; option: string },
+  input: {
+    documentId: string;
+    setId: string;
+    option: string;
+    /** The group's members when the caller has them already (groupMembers): not looked up again. */
+    members?: readonly string[];
+    /** Review events the caller already knows have a routing job: its own finish among them answers at once. */
+    jobEventIds?: ReadonlySet<string>;
+  },
 ): Promise<string | null> {
   const finish = await db.documentReviewEvent.findFirst({
     where: { documentId: input.documentId, kind: "finished" },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { createdAt: true },
+    select: { id: true, createdAt: true },
   });
   if (!finish) return null;
-  const members = await groupMembers(db, input.setId, input.option);
+  if (input.jobEventIds?.has(finish.id)) return finish.id;
+  const members = input.members ?? (await groupMembers(db, input.setId, input.option));
+  // Every member's finish at or after this one, with no cap: a cap could leave out the finish that carries the job.
+  // A member finishes again only after a new version reopens it, so these stay few.
   const later = await db.documentReviewEvent.findMany({
-    where: { documentId: { in: members }, kind: "finished", createdAt: { gte: finish.createdAt } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take: 50,
+    where: { documentId: { in: [...members] }, kind: "finished", createdAt: { gte: finish.createdAt } },
     select: { id: true },
   });
   if (later.length === 0) return null;

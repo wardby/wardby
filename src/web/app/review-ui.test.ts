@@ -900,6 +900,20 @@ describe("ReviewPanel: review states", () => {
       }
     });
 
+    it("a fresh finish polls for its outcome, and stops once the panel is gone from the page", () => {
+      vi.useFakeTimers();
+      try {
+        const loadLatest = vi.fn(() => Promise.resolve());
+        const { panel } = mountPanel(finishedOver([]), vi.fn(), { loadLatest });
+        expect(panel.querySelector(".rv-card")!.textContent).toContain("deciding");
+        panel.remove();
+        vi.advanceTimersByTime(60_000);
+        expect(loadLatest).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("an older finish with no routing job claims no hand-off and does not poll", () => {
       vi.useFakeTimers();
       try {

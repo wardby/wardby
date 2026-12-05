@@ -23,6 +23,7 @@ import {
 } from "../documents/review.js";
 import { documentSecretValues } from "../documents/redact.js";
 import { finishDocument } from "../documents/finish.js";
+import { groupFinishJobEventId } from "../documents/alternative-group.js";
 import { replaceDocuments } from "../documents/replace.js";
 import { closeStage } from "../documents/close-stage.js";
 import { createDocument, publishVersion } from "../documents/service.js";
@@ -857,6 +858,39 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls).toHaveLength(1);
     const reworked = (await eventsOf(id)).find((e) => e.kind === "reworked")!;
     expect(await db.reviewJob.count({ where: { reviewEventId: reworked.id } })).toBe(0);
+  });
+
+  it("an alternative's finish finds the group's job however many member finishes came after it", async () => {
+    const setId = await nativeSet(`Many ${s}`);
+    const a = await doc({ setId, option: "many-a" });
+    const b = await doc({ setId, option: "many-b" });
+    const t0 = Date.now() - 3600_000;
+    const finished = (documentId: string, i: number) =>
+      db.documentReviewEvent.create({
+        data: {
+          documentId,
+          kind: "finished",
+          fromState: "draft",
+          toState: "finished",
+          versionNumber: 1,
+          actorPrincipalId: owner.id,
+          createdAt: new Date(t0 + i * 1000),
+        },
+      });
+    await finished(a, 0);
+    // More member finishes after a's than any page of them: the one that carries the job is the last.
+    let last = { id: "" };
+    for (let i = 1; i <= 55; i++) last = await finished(b, i);
+    await db.reviewJob.create({ data: { reviewEventId: last.id, documentId: b, routerAgentId: router } });
+    try {
+      expect(await groupFinishJobEventId(db, { documentId: a, setId, option: "many-a" })).toBe(last.id);
+      // The caller's known jobs answer for the document's own finish without a lookup.
+      expect(
+        await groupFinishJobEventId(db, { documentId: b, setId, option: "many-b", jobEventIds: new Set([last.id]) }),
+      ).toBe(last.id);
+    } finally {
+      await db.reviewJob.deleteMany({ where: { reviewEventId: last.id } });
+    }
   });
 
   it("a group of finished alternatives routes from the finish that completes it, with the whole group", async () => {

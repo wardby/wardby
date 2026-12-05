@@ -33,7 +33,7 @@ import { resolveRouter } from "../review-routing/lineage.js";
 import { earlierSetsOf } from "../work/earlier-sets.js";
 import { notifyDocumentChange } from "./events.js";
 import { planSetIsReport } from "../plans/report.js";
-import { groupFinishJobEventId, groupStillOpen } from "./alternative-group.js";
+import { groupFinishJobEventId, groupMembers, groupStillOpen } from "./alternative-group.js";
 import { runReviewHooks } from "./review-hooks.js";
 import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
@@ -1479,17 +1479,19 @@ async function routingView(
         .slice(0, MAX_TASK_LINE_CHARS) || null
     );
   };
-  const finishRoutes =
-    router !== null &&
-    !(
-      !doc.planSet &&
-      doc.set &&
-      doc.option &&
-      (await groupStillOpen(db, { setId: doc.set.id, option: doc.option, exceptId: documentId }))
-    );
+  // A native set's alternative: its group's members, looked up once for both questions below.
+  const group =
+    !doc.planSet && doc.set && doc.option
+      ? { setId: doc.set.id, option: doc.option, members: await groupMembers(db, doc.set.id, doc.option) }
+      : null;
+  const finishRoutes = router !== null && !(group && (await groupStillOpen(db, { ...group, exceptId: documentId })));
   const finishJobEventId =
-    !doc.planSet && doc.set && doc.option && doc.reviewState === "finished"
-      ? await groupFinishJobEventId(db, { documentId, setId: doc.set.id, option: doc.option })
+    group && doc.reviewState === "finished"
+      ? await groupFinishJobEventId(db, {
+          ...group,
+          documentId,
+          jobEventIds: new Set(jobs.map((j) => j.reviewEventId)),
+        })
       : null;
   return {
     router,
