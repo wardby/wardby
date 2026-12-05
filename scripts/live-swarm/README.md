@@ -204,7 +204,7 @@ and Stopped at once; a double Resume never leaves two runs going at once (a run 
 second start after the first ended is counted, not failed: see `resumeRaces`); Approve against Stop leaves the
 document as the answer said; after 15 s quiet, one more pin change on a quiet page must reach the other issue pages
 within 10 s; then each set's state, flags and pins on every live page = a freshly loaded issue view = the database
-(index tabs: a stopped set is off them, flags match); focus never leaves a held control; no page errors, reloads or
+(index tabs: a stopped set is off them, flags match); focus never leaves a held control (when the held row leaves an index tab, focus moving to the next row or the tab counts as kept); no page errors, reloads or
 5xx. How often a live redraw happened during a hold, and how often it closed the open menu or popover, is recorded in
 `counts`, not failed. Results: `work-swarm-result.json`.
 

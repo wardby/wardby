@@ -62,6 +62,7 @@ const counts = {
   focusHolds: 0,
   focusHoldsWithRedraw: 0,
   focusStolen: 0,
+  focusMovedRowLeft: 0,
   bothParkedAndStopped: 0,
 };
 const focusSteals: string[] = [];
@@ -281,6 +282,14 @@ async function act(person: Person) {
     const r = await hold(p, async () => (await activeKey(p)) === focused);
     if (r.redrawn) counts.focusHoldsWithRedraw++;
     if (!r.kept) {
+      // The held row left the list (its set was stopped or approved off this index tab): focus moving to another
+      // row's control or to the selected tab is the intended behaviour. Only focus lost from the controls counts.
+      const now = await activeKey(p);
+      const rowGone = (await p.locator(`[data-focus-key="${focused}"]`).count()) === 0;
+      if (rowGone && now && (now.startsWith("row:") || now.startsWith("tab:"))) {
+        counts.focusMovedRowLeft++;
+        return;
+      }
       counts.focusStolen++;
       focusSteals.push(
         `${who} ${secs(Date.now())}s ${focused.replace(/[A-Za-z0-9_-]{20,}/g, "<id>")} -> ${String(await activeKey(p)).replace(/[A-Za-z0-9_-]{20,}/g, "<id>")}`,
