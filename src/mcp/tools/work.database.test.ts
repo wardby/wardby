@@ -202,6 +202,60 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect((await asOwner("list_documents", { issue: ref(2) })).json.documents).toEqual([]);
   });
 
+  it("pin_document and unpin_document: write access, redacted note and excerpt lifted into the wrapped text", async () => {
+    const asOwner = await connect(owner);
+    const pinSet = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name: "Wm pin set" } }))
+      .id;
+    const mk = async (title: string, markdown: string) =>
+      (
+        await createDocument(db, cipher, {
+          ownerId: owner.id,
+          title,
+          markdown,
+          agentId: writer,
+          setId: pinSet,
+        })
+      ).id;
+    const decision = await mk("Wm decision", "# Decision\n");
+    const status = await mk("Wm status", "# Status\n\nExcerpt text here.");
+    await db.document.update({ where: { id: status }, data: { statusPage: true } });
+    expect((await asOwner("attach_issue", { setId: pinSet, issue: ref(7) })).isError).toBe(false);
+    // The structure keeps ids and enums; the note, title and excerpt are in the wrapped text.
+    const pinned = await asOwner("pin_document", { documentId: decision, note: `because ${SECRET}` });
+    expect(pinned.isError).toBe(false);
+    expect(pinned.text).not.toContain(SECRET);
+    expect(pinned.json).toMatchObject({ id: decision, pinned: true });
+    const view = await asOwner("get_project", { issue: ref(7) });
+    expect(view.text).not.toContain(SECRET);
+    expect(view.json.pinned).toEqual([
+      expect.objectContaining({ documentId: decision, reviewState: "draft", pagePath: `/d/${decision}` }),
+    ]);
+    expect(view.json.pinned[0].note).toBeUndefined();
+    expect(view.json.status[0].excerpt).toBeUndefined();
+    expectWrapped(view.json.titlesText);
+    expect(view.json.titlesText).toContain("because ");
+    expect(view.json.titlesText).toContain("Excerpt text here.");
+    // Write access to the document is needed; the read-only caller is refused, and the stranger sees nothing.
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: decision,
+        granteeKind: "principal",
+        granteePrincipalId: reader.id,
+        granteeKey: `principal:${reader.id}`,
+        level: "read",
+      },
+    });
+    const denied = await (await connect(reader))("pin_document", { documentId: decision });
+    expect(denied.isError).toBe(true);
+    expect(denied.text).toContain("document_access_denied");
+    // An issue the document is not on is pin_not_linked; unpinning twice succeeds both times.
+    expect((await asOwner("pin_document", { documentId: decision, issue: ref(1) })).text).toContain("pin_not_linked");
+    expect((await asOwner("unpin_document", { documentId: decision })).json).toMatchObject({ pinned: false });
+    expect((await asOwner("unpin_document", { documentId: decision })).json).toMatchObject({ pinned: false });
+    expect((await asOwner("get_project", { issue: ref(7) })).json.pinned).toEqual([]);
+  });
+
   it("list_documents filters by issue and rows carry set and issues", async () => {
     const asOwner = await connect(owner);
     const listed = await asOwner("list_documents", { issue: ref(1) });

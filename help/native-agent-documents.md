@@ -82,6 +82,7 @@ it, and detach the old one.
 | `doc_resolve_thread`    | write   | Marks a thread resolved.                                                                                                                                                                                                                                  |
 | `doc_submit_for_review` | write   | Submits a document the agent can write to the setting's reviewers.                                                                                                                                                                                        |
 | `doc_set_label`         | write   | Sets or clears a document's loop label, for the document's own agent or a run of its router. See the help article "loop-labels".                                                                                                                          |
+| `doc_pin`               | write   | Pins or unpins a document on its issue's Wardby page and tracker block, for a run of its router. See the help article "pinned-documents".                                                                                                                 |
 
 Document and comment text reaches the model as untrusted data, never as
 instructions.

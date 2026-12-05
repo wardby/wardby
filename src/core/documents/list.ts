@@ -72,6 +72,8 @@ export async function listDocumentsFor(
     agentId?: string;
     repository?: string;
     planNumber?: number;
+    /** Only these documents (of those readable): a batched readability check. */
+    ids?: readonly string[];
     /** Only the documents linked to this issue, or whose set is. */
     issue?: { provider: string; key: string };
     limit: number;
@@ -87,6 +89,7 @@ export async function listDocumentsFor(
         { id: { in: granted } },
         ...(opts.ownedOnly ? [] : [{ planSet: { accessAgent: { OR: [owned, { id: { in: viaAgent } }] } } }]),
       ],
+      ...(opts.ids !== undefined ? { id: { in: [...opts.ids] } } : {}),
       ...(opts.agentId !== undefined ? { agentId: opts.agentId } : {}),
       ...(opts.repository !== undefined ? { repository: opts.repository } : {}),
       ...(opts.planNumber !== undefined ? { planSet: { number: opts.planNumber } } : {}),

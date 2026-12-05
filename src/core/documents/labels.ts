@@ -104,7 +104,7 @@ const setPick = { agentId: true, ownerId: true, routerAgentId: true, createdByRu
  * The router that routes this document's review actions (as review-routing/hook.ts resolves it: the plan's or set's
  * shared set, else the document itself), and the set that holds it, if any.
  */
-async function routerOfDocument(
+export async function routerOfDocument(
   db: LabelDb,
   documentId: string,
 ): Promise<{ routerAgentId: string | null; setId: string | null }> {

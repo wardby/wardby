@@ -159,6 +159,8 @@ const EXACT_STATUS: Record<string, number> = {
   issue_not_tracked: 400,
   work_not_found: 404,
   work_parked: 409,
+  pin_limit: 409,
+  pin_not_linked: 409,
   work_reason_required: 400,
   resume_nothing_failed: 409,
   resume_in_progress: 409,
@@ -178,7 +180,9 @@ const EXACT_STATUS: Record<string, number> = {
 /** The HTTP status for a documents error code; undefined when it is not one. */
 export function documentErrorStatus(code: string): number | undefined {
   if (
-    !/^(document|share|comment|board|export|issue|work|dry_run|label|resume|gate|level|spot_check)_[a-z_]+$/.test(code)
+    !/^(document|share|comment|board|export|issue|work|dry_run|label|resume|gate|level|spot_check|pin)_[a-z_]+$/.test(
+      code,
+    )
   ) {
     return undefined;
   }

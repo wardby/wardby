@@ -36,6 +36,7 @@ import { documentSecretValues } from "./documents/redact.js";
 import { setDocumentLabel } from "./documents/labels.js";
 import { contextSetForRun, ensureNamedSet } from "./documents/sets.js";
 import { assertMayFlag, isRouterRunFor, MAX_GATE_TIER, MIN_GATE_TIER, setGateTier } from "./documents/set-flags.js";
+import { MAX_PIN_NOTE_CHARS, pinDocument } from "./work/pins.js";
 import { acceptGate } from "./documents/accept-gate.js";
 import { GATE_VERDICTS, recommendGate } from "./documents/gate-recommendations.js";
 import { GATE_KIND_PATTERN } from "./review-routing/loop-rules.js";
@@ -141,6 +142,9 @@ const MESSAGES: Record<string, string> = {
     "Something stops the close (reason says what: input changed, run failed, changes requested or an open comment thread). A person decides it.",
   gate_tier_below_floor: "The tier is below the floor the router's owner set for this kind of gate.",
   document_choice_not_alternative: "Only options of the same group of alternatives can be declined by a choice.",
+  pin_limit: "That issue already has the most pinned documents it can hold; unpin one first.",
+  pin_not_linked:
+    "The document is not linked to that issue (or one of its child tickets), so it cannot be pinned there.",
   document_tool_failed: "The document tool failed; try again or tell the operator.",
 };
 
@@ -229,6 +233,14 @@ const PublishArgs = z
 const ReplyArgs = z.object({ threadId: Id, body: z.string().min(1).max(MAX_COMMENT_CHARS) }).strict();
 const DocumentIdArgs = z.object({ documentId: Id }).strict();
 const SetLabelArgs = z.object({ documentId: Id, label: z.string().min(1).max(60).nullable() }).strict();
+const PinArgs = z
+  .object({
+    documentId: Id,
+    issue: z.string().min(1).max(64).optional(),
+    pinned: z.boolean(),
+    note: z.string().max(MAX_PIN_NOTE_CHARS).optional(),
+  })
+  .strict();
 const FinishArgs = z.object({ documentId: Id, note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional() }).strict();
 const RecommendArgs = z
   .object({
@@ -537,6 +549,21 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
         label: { type: ["string", "null"], maxLength: 60, description: "A declared label name, or null to clear it." },
       },
       required: ["documentId", "label"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "doc_pin",
+    description: `Pins (or, with pinned false, unpins) a document at the top of its issue's Wardby page and its Wardby documents block in the tracker: the loop's status page, the chosen proposal, the product decision. Display only: it changes no state and starts nothing. Only a run of the document's review router, or one it started; any other agent gets document_review_forbidden. issue is the issue's work item id (default: the issue the document's set or the document is linked to); the document must be linked to that issue or one of its child tickets (pin_not_linked). At most 10 pins per issue (pin_limit), shown in the order pinned. Unpinning a document that is not pinned succeeds. note (optional, 500 characters) is stored redacted and shown beside the pin. Refused on parked work (work_parked). ${DATA_NOTE}`,
+    jsonSchema: {
+      type: "object",
+      properties: {
+        documentId: idProp("The document id."),
+        issue: { type: "string", maxLength: 64, description: "The work item id of the issue to pin on." },
+        pinned: { type: "boolean", description: "true to pin, false to unpin." },
+        note: { type: "string", maxLength: MAX_PIN_NOTE_CHARS, description: "Why it is pinned." },
+      },
+      required: ["documentId", "pinned"],
       additionalProperties: false,
     },
   },
@@ -1072,6 +1099,21 @@ async function handleWrite(
       // setDocumentLabel checks the agent is the document's own, or a run of its router; the name is stored redacted.
       const out = await setDocumentLabel(db, cipher, { documentId: a.documentId, label: a.label, viewer });
       return JSON.stringify({ id: a.documentId, label: out.label });
+    }
+    case "doc_pin": {
+      const a = parse(PinArgs);
+      if (typeof a === "string") return a;
+      // Refused for parked work before anything is said about the pin; pinDocument checks read access, the router
+      // run, the link and the limit, and stores the note redacted.
+      await assertWritable(db, viewer, { documentId: a.documentId });
+      const out = await pinDocument(db, cipher, {
+        documentId: a.documentId,
+        workItemId: a.issue ?? null,
+        pinned: a.pinned,
+        ...(a.note !== undefined ? { note: a.note } : {}),
+        viewer,
+      });
+      return JSON.stringify({ id: a.documentId, pinned: out.pinned, issue: out.workItemId });
     }
     case "doc_recommend_gate": {
       const a = parse(RecommendArgs);

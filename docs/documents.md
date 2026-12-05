@@ -77,7 +77,8 @@ directory.
 | `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                                                                                                   |
 | `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `label`, `q`); see Work index                                                                                                |
 | `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                                                                                             |
-| `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets                                                                                                                                   |
+| `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets, `status` pages with an excerpt, `pinned` documents                                                                               |
+| `pin_document`, `unpin_document`                             | `documents:write` | Pin a document to its issue's Wardby page (`documentId`, `issue`, `note`), or take it off; see Pinned documents                                                                               |
 | `attach_issue`                                               | `documents:write` | Put a set or document on a tracked issue                                                                                                                                                      |
 | `detach_issue`                                               | `documents:write` | Take a set or document off its issue                                                                                                                                                          |
 | `park_work`, `stop_work`, `reopen_work`                      | `documents:write` | Park or stop a set (`setId`) or an issue (`issue`) with a `reason`, or reopen it; see Park and stop work                                                                                      |
@@ -285,6 +286,38 @@ an `issue` filter and its rows carry `set` and `issues`; a native agent's
 `doc_list` rows carry `issues`. Free text arrives wrapped in `titlesText`, as
 with `list_documents`. Errors: `work_not_found` (404) and `issue_not_tracked`
 (400).
+
+### Pinned documents and status pages
+
+A project that has an issue shows **Pinned** documents at the top of its page
+and at the top of the Wardby documents block written into the tracker. A pin is
+display only: it changes no state, records no review event and is never routed.
+
+- `pin_document` and `unpin_document` (people with `write` access to the
+  document), and the agent tool `doc_pin` (a run of the document's router, or
+  one it started; any other agent gets `document_review_forbidden`). `issue`
+  defaults to the issue the document's set, or the document, is linked to; the
+  document must be linked to that issue or to one of its child tickets
+  (`pin_not_linked`, 409). At most 10 pins per issue (`pin_limit`, 409); new
+  pins go last and the order cannot be edited. Pinning a pinned document, and
+  unpinning one that is not pinned, succeed. Work with no issue cannot be pinned.
+- A pin shows the title, state, label, who pinned it and an optional `note` (500
+  characters, stored redacted). A pinned document the viewer cannot read is left
+  out. An archived document stays pinned and shows as Archived.
+- `get_project` returns `pinned` (ids, state and path in the structure; title,
+  label, who and note in `titlesText`) and `status`.
+- A **status page** (`statusPage`) that is readable shows in the project's
+  Status section, above Pinned: a 1,200-character excerpt of its current
+  version, the writer's or router's name, the version, the update time and a
+  link. Projects with no issue show the status pages of their sets the same way.
+  The excerpt is document content: it is given in `titlesText`, wrapped as
+  untrusted tool output, and only to people who can read the document.
+- The tracker block lists status pages first as a title, a link and the update
+  time only (never their text), then the pins in pin order. A pin's note is
+  written there as text, redacted by the deciding agent's secret values.
+
+An agent's `doc_pin` into parked work is refused with `work_parked`. See the
+help article `pinned-documents`.
 
 ### Park and stop work
 
@@ -1059,8 +1092,8 @@ A native agent whose owner sets `documentTools` gets built-in `doc_*` tools in
 its runs: `doc_list`, `doc_get`, `doc_search`, `doc_list_threads` and
 `doc_get_thread`, and at
 `access: "write"` also `doc_create`, `doc_publish_version`,
-`doc_reply_to_thread`, `doc_resolve_thread`, `doc_submit_for_review` and
-`doc_set_label` (see Loop labels). They run
+`doc_reply_to_thread`, `doc_resolve_thread`, `doc_submit_for_review`,
+`doc_set_label` (see Loop labels) and `doc_pin` (see Pinned documents). They run
 in the control plane, never in the sandbox, and act as the agent, not as its
 owner.
 

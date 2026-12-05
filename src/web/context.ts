@@ -218,6 +218,8 @@ const STATUS = {
   share_link_invalid: 404,
   work_not_found: 404,
   work_parked: 409,
+  pin_limit: 409,
+  pin_not_linked: 409,
   work_reason_required: 400,
   resume_nothing_failed: 409,
   resume_in_progress: 409,

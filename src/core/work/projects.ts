@@ -25,6 +25,7 @@ import {
   type WorkViewer,
   type WorkWho,
 } from "./loader.js";
+import { pinsFor, statusDocsFor, type PinnedDoc, type StatusDoc } from "./pins.js";
 import { coarseChild, setState, type SetState } from "./state.js";
 import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
 import { isOverdue } from "./waiting-age.js";
@@ -59,7 +60,12 @@ export interface BlockView {
   canShow: boolean;
 }
 
-export type ProjectView = ProjectDetail & { block: BlockView | null };
+/**
+ * One project's page (#721 §4, §12): `status` the readable status pages with an excerpt of each, newest first (an
+ * issue-less project's too), and `pinned` the issue's pins in pin order (never on a project with no issue). The
+ * excerpt is document content: shown only to people who can read the document.
+ */
+export type ProjectView = ProjectDetail & { block: BlockView | null; pinned: PinnedDoc[]; status: StatusDoc[] };
 
 export type ProjectDetail = ProjectRow & { sets: WorkRow[]; children: (StripChild & { strip: StripStage[] })[] };
 
@@ -647,14 +653,35 @@ export async function getProject(
     const focus = { workItemId: item.id, ...item };
     const found = await assemble(db, await membership(db, rows, focus), rows);
     const project = found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus, viewer));
-    return project ? { ...project, block: await blockView(db, item.id, viewer) } : null;
+    return project ? { ...project, ...(await pageExtras(db, project, item.id, viewer)) } : null;
   }
   const projects = await allProjects(db, rows);
   const chain =
     projects.find((p) => (!p.issue && p.id === ref.work) || p.strip.stages.some((s) => s.setId === ref.work)) ??
     projects.find((p) => p.sets.some((r) => r.id === ref.work)) ??
     null;
-  return chain ? { ...chain, block: null } : null;
+  return chain ? { ...chain, ...(await pageExtras(db, chain, null, viewer)) } : null;
+}
+
+/** The block, the pins and the status pages of a project's page: computed for the one project only. */
+async function pageExtras(
+  db: PrismaClient,
+  project: ProjectDetail,
+  workItemId: string | null,
+  viewer: WorkViewer,
+): Promise<Pick<ProjectView, "block" | "pinned" | "status">> {
+  const setIds = [
+    ...new Set([
+      ...project.strip.stages.flatMap((s) => (s.setId ? [s.setId] : [])),
+      ...project.sets.flatMap((r) => (r.kind === "set" ? [r.id] : [])),
+    ]),
+  ];
+  const [block, pinned, status] = await Promise.all([
+    workItemId ? blockView(db, workItemId, viewer) : null,
+    workItemId ? pinsFor(db, { workItemId, viewer }) : [],
+    statusDocsFor(db, { workItemId, setIds, viewer }),
+  ]);
+  return { block, pinned, status };
 }
 
 async function blockView(db: PrismaClient, workItemId: string, viewer: WorkViewer): Promise<BlockView | null> {

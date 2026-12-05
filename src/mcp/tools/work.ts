@@ -17,6 +17,7 @@ import { attachIssue, detachIssue, requireWorkWrite, type WorkTarget } from "../
 import { issueRef, parseIssueRef } from "../../core/work/issue-refs.js";
 import { workViewerOf, type WorkViewer } from "../../core/work/loader.js";
 import { getProject, listProjects } from "../../core/work/projects.js";
+import { MAX_PIN_NOTE_CHARS, pinDocument } from "../../core/work/pins.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
 import {
   MAX_WORK_STATE_REASON_CHARS,
@@ -74,7 +75,8 @@ const SAFE_KEYS = new Set([
 function ownerOf(value: Record<string, unknown>, parent: string, key: string): string {
   const named = (k: string) => (typeof value[k] === "string" ? value[k] : null);
   const issue = named("provider") && named("key") ? `${named("provider")}:${named("key")}` : null;
-  return named("id") ?? named("setId") ?? named("workItemId") ?? issue ?? `${parent}.${key}`;
+  // A pin or a status page is known by its document.
+  return named("id") ?? named("setId") ?? named("workItemId") ?? issue ?? named("documentId") ?? `${parent}.${key}`;
 }
 
 /**
@@ -148,6 +150,7 @@ const listProjectsArgs = z.object({ done: z.boolean().optional(), cursor: z.stri
 const getProjectArgs = z.object({ issue: z.string().min(1).max(200).optional(), work: id.optional() });
 const attachArgs = z.object({ setId: id.optional(), documentId: id.optional(), issue: z.string().min(1).max(200) });
 
+const pinArgs = z.object({ documentId: id, issue: z.string().min(1).max(200).optional() });
 const resumeArgs = z.object({ setId: id });
 const workStateArgs = z.object({
   setId: id.optional(),
@@ -273,7 +276,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "get_project",
     permission: "documents:read",
-    description: `One project: its stage strip, its sets (rows as in list_work) and its child tickets. Give issue (a ref) or work (a set id, for issue-less work), not both. work_not_found when you can read none of it. ${UNTRUSTED_NOTE}`,
+    description: `One project: its stage strip, its sets (rows as in list_work) and its child tickets, and the page's Status section and Pinned documents. status lists the readable status pages, newest update first (documentId, version, pagePath), with title, by, updatedAt and an excerpt (the first 1,200 characters of the current version; truncated says it was cut) lifted into titlesText; pinned lists the issue's pins in pin order (documentId, state, pagePath) with title, label, pinnedBy and note lifted. A project with no issue has no pins. Give issue (a ref) or work (a set id, for issue-less work), not both. work_not_found when you can read none of it. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { issue: ISSUE_PROP, work: { type: "string" } } },
     handler: async (args: unknown, ctx) => {
       const input = getProjectArgs.parse(args ?? {});
@@ -282,7 +285,14 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       const ref = input.issue ? { issue: refOf(input.issue) } : { work: input.work! };
       const found = await mapped(() => getProject(ctx.db, viewerOf(ctx), ref));
       if (!found) throw new McpError(404, "work_not_found");
-      return textResult(present({ ...found, sets: found.sets.map(mcpRow) }));
+      return textResult(
+        present({
+          ...found,
+          sets: found.sets.map(mcpRow),
+          // `state` is the pin's review state: given as reviewState, the fixed enum the structure keeps.
+          pinned: found.pinned.map(({ state, ...pin }) => ({ ...pin, reviewState: state })),
+        }),
+      );
     },
   });
 
@@ -333,6 +343,51 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       return textResult({ detached: true, issue: issueRef({ provider, key }) });
     },
   });
+
+  const pinTool = (name: "pin_document" | "unpin_document", pinned: boolean, description: string) =>
+    mcp.registerTool({
+      name,
+      permission: "documents:write",
+      description,
+      inputSchema: {
+        type: "object",
+        properties: {
+          documentId: { type: "string" },
+          issue: {
+            ...ISSUE_PROP,
+            description: "The issue to pin on (default: the one the document's set is linked to).",
+          },
+          ...(pinned
+            ? { note: { type: "string", maxLength: MAX_PIN_NOTE_CHARS, description: "Why it is pinned (optional)." } }
+            : {}),
+        },
+        required: ["documentId"],
+      },
+      handler: async (args: unknown, ctx) => {
+        const input = pinArgs.extend({ note: z.string().max(MAX_PIN_NOTE_CHARS).optional() }).parse(args);
+        let workItemId: string | null = null;
+        if (input.issue !== undefined) {
+          const { provider, key } = refOf(input.issue);
+          const item = await ctx.db.workItem.findUnique({
+            where: { provider_key: { provider, key } },
+            select: { id: true },
+          });
+          // An issue Wardby has not recorded has nothing linked to it: the same refusal as an unlinked one.
+          if (!item) throw new McpError(409, "pin_not_linked");
+          workItemId = item.id;
+        }
+        const out = await mapped(() =>
+          pinDocument(ctx.db, ctx.providers.secrets, {
+            documentId: input.documentId,
+            workItemId,
+            pinned,
+            ...(pinned && input.note !== undefined ? { note: input.note } : {}),
+            viewer: documentViewerOf(ctx),
+          }),
+        );
+        return textResult({ id: input.documentId, pinned: out.pinned, workItemId: out.workItemId });
+      },
+    });
 
   const workStateTool = (
     name: "park_work" | "stop_work" | "reopen_work",
@@ -420,6 +475,16 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     },
   });
 
+  pinTool(
+    "pin_document",
+    true,
+    "Pins a document at the top of its issue's Wardby page and its Wardby documents block in the tracker (a loop's status page, the chosen proposal, the product decision). Display only: it changes no state and starts nothing. Needs write access to the document. issue (a ref) defaults to the issue the document's set or the document is linked to; the document must be linked to that issue or one of its child tickets (pin_not_linked, 409). At most 10 pins per issue (pin_limit, 409); new pins go last. note (optional, 500 characters) is stored redacted. Pinning a pinned document succeeds. Returns the issue's workItemId.",
+  );
+  pinTool(
+    "unpin_document",
+    false,
+    "Takes a document off its issue's pins (issue as for pin_document). Needs write access to the document. Unpinning a document that is not pinned succeeds.",
+  );
   workStateTool(
     "park_work",
     "parked",

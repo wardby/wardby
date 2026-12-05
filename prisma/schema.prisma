@@ -2502,6 +2502,7 @@ model WorkItem {
   attributions    RunAttribution[]
   workIssueLinks  WorkIssueLink[]
   documentBlock   IssueDocumentsBlock?
+  pins            DocumentPin[]
 
   @@unique([provider, key])
   @@index([provider, parentKey])
@@ -2957,6 +2958,7 @@ model Document {
   option                   String?
   workIssueLinks           WorkIssueLink[]
   visits                   DocumentVisit[]
+  pins                     DocumentPin[]
   /// A short name for the document within a loop (#721).
   label                    String?
   /// The document that replaced this one; null when it was not replaced (#721).
@@ -3589,6 +3591,24 @@ model WorkIssueLink {
   @@unique([workItemId, setId])
   @@unique([workItemId, documentId])
   @@index([setId])
+  @@index([documentId])
+}
+
+/// A document pinned to an issue's Wardby page and documents block (#721 §12): display only, at most 10 per issue.
+/// `pinnedByPrincipalId` and `pinnedByRunId` are plain text, like WorkIssueLink.createdById. `note` is stored redacted.
+model DocumentPin {
+  id                  String   @id @default(cuid())
+  workItemId          String
+  workItem            WorkItem @relation(fields: [workItemId], references: [id], onDelete: Cascade)
+  documentId          String
+  document            Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  position            Int
+  pinnedByPrincipalId String?
+  pinnedByRunId       String?
+  note                String?
+  createdAt           DateTime @default(now())
+
+  @@unique([workItemId, documentId])
   @@index([documentId])
 }
 
