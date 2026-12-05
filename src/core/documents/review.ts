@@ -19,6 +19,7 @@
  * Errors are codes; nothing here logs.
  */
 import { optionGroup } from "./option-family.js";
+import { labelStillFits } from "./labels.js";
 import { Prisma, type PrismaClient } from "#prisma";
 import { accessFor, atLeast, principalGranteeKey } from "../grants.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
@@ -42,12 +43,16 @@ import {
   isLocked,
   isReviewState,
   overriddenReviewerIds,
+  outcome,
   overrideSentence,
   reviewerCounts,
+  superState,
   type Mark,
+  type Outcome,
   type ReviewEventKind,
   type ReviewState,
   type RuleInput,
+  type SuperState,
   type Verdict,
 } from "./review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
@@ -125,6 +130,11 @@ export interface ReviewView {
   declinedBy: "person" | "choice" | null;
   /** The newer document that replaced this one, while the state is replaced; else null. */
   replacedBy: { id: string; title: string } | null;
+  /** The loop label set on it (labels.ts), stored redacted; null when none. */
+  label: string | null;
+  /** The state's super state and, once closed, its outcome (review-state.ts). */
+  superState: SuperState;
+  outcome: Outcome | null;
 }
 
 export interface ReviewRoutingView {
@@ -249,6 +259,7 @@ export async function readReview(tx: Tx, documentId: string) {
       removedFromPlan: true,
       // For Finish (finish.ts and the view's can.finish), in the same snapshot.
       statusPage: true,
+      label: true,
       set: { select: { gate: true } },
     },
   });
@@ -308,7 +319,19 @@ export async function record(
   },
 ): Promise<string> {
   if (input.from !== input.to || input.extra) {
-    await tx.document.update({ where: { id: input.documentId }, data: { reviewState: input.to, ...input.extra } });
+    // A label that no longer fits the new state is cleared with it (labels.ts); one that still fits stays.
+    const held =
+      input.from !== input.to
+        ? await tx.document.findUnique({
+            where: { id: input.documentId },
+            select: { label: true },
+          })
+        : null;
+    const clearLabel = held?.label != null && !(await labelStillFits(tx, input.documentId, held.label, input.to));
+    await tx.document.update({
+      where: { id: input.documentId },
+      data: { reviewState: input.to, ...input.extra, ...(clearLabel ? { label: null } : {}) },
+    });
   }
   const event = await tx.documentReviewEvent.create({
     select: { id: true },
@@ -1313,6 +1336,9 @@ export async function getReviewView(
         ? eventDeclinedBy(events.find((e) => e.kind === "rejected" && e.versionNumber === rule.currentVersion) ?? null)
         : null,
     replacedBy: state === "replaced" ? await replacedByOf(db, documentId, viewer) : null,
+    label: doc.label,
+    superState: superState(state),
+    outcome: outcome(state),
     routing: await routingView(db, documentId, viewer, owner, cipher),
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),

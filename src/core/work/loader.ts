@@ -11,7 +11,7 @@ import { principalNames } from "../documents/comments.js";
 import { listDocumentsFor } from "../documents/list.js";
 import { optionGroup } from "../documents/option-family.js";
 import { rejectablePlacement } from "../documents/review.js";
-import { isReviewState, superState } from "../documents/review-state.js";
+import { isReviewState, outcome, superState, type Outcome, type SuperState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { optionDecision, setState, type DocState, type SetState, type WorkDoc } from "./state.js";
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
@@ -84,6 +84,10 @@ export interface WorkRow {
     kind: "document" | "design";
     state: DocState;
     option: string | null;
+    /** The loop label set on it (labels.ts), stored redacted; null when none. */
+    label: string | null;
+    superState: SuperState;
+    outcome: Outcome | null;
     version: number;
     pagePath: string;
     /**
@@ -125,6 +129,7 @@ export interface LoadedDoc {
   kind: "document" | "design";
   state: DocState;
   option: string | null;
+  label: string | null;
   statusPage: boolean;
   version: number;
   createdAt: Date;
@@ -242,6 +247,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       reviewState: true,
       statusPage: true,
       option: true,
+      label: true,
       setId: true,
       planSetId: true,
       planPath: true,
@@ -370,6 +376,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     kind: d.kind === "design" ? "design" : "document",
     state: toState(d.reviewState),
     option: d.option,
+    label: d.label,
     statusPage: d.statusPage,
     version: d.currentVersion?.number ?? 0,
     createdAt: d.createdAt,
@@ -591,6 +598,9 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           kind: d.kind,
           state: d.state,
           option: d.option,
+          label: d.label,
+          superState: superState(d.state),
+          outcome: outcome(d.state),
           version: d.version,
           pagePath: `/d/${d.id}`,
           ...actionsOf(d),

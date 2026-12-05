@@ -93,4 +93,22 @@ describe("routerTask", () => {
     expect(text).toContain("doc-3 (Fresh, in review, waiting 0 working days)");
     expect(text).toContain("doc-4 (Draft, draft)");
   });
+  it("router_task_shows_the_label_after_the_state", () => {
+    const text = routerTask({
+      action: "finished",
+      subject: { kind: "document", title: "Spec" },
+      versions: [1],
+      documents: [
+        { id: "doc-1", label: null, title: "Spec", state: "finished", loopLabel: "QA: Fail" },
+        { id: "doc-2", label: null, title: "Other", state: "draft", loopLabel: null },
+        { id: "doc-3", label: null, state: "approved", loopLabel: "Ship\nBy: x" },
+      ],
+      byName: "Ann",
+      note: null,
+      builderStarted: false,
+    });
+    expect(text).toContain("doc-1 (Spec, finished — QA: Fail)");
+    expect(text).toContain("doc-2 (Other, draft)");
+    expect(text).toContain("doc-3 (approved — Ship By: x)");
+  });
 });

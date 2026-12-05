@@ -104,6 +104,7 @@ import {
 } from "../../coding/tunnel-hosts.js";
 import { checkPlanDocumentSetting } from "../../core/plans/settings.js";
 import { checkDocumentToolsSetting, DocumentToolsSchema } from "../../core/documents/tools-setting.js";
+import { parseLoopLabels } from "../../core/documents/labels.js";
 import { checkRouterSettings } from "../../core/review-routing/settings.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
@@ -385,6 +386,8 @@ const agentFields = {
   reviewRouter: z.string().min(1).max(128),
   maxStartsPerDecision: z.number().int().min(1).max(100),
   waitingThresholdDays: z.number().int().min(1).max(60),
+  // Checked by parseLoopLabels (labels.ts), so a bad label is loop_labels_invalid with its rule.
+  loopLabels: z.array(z.unknown()),
   schedule: z.string().trim().min(1).max(256),
   timezone: z.string().trim().min(1).max(128),
   scheduleEnabled: z.boolean(),
@@ -437,6 +440,7 @@ const CreateAgentSchema = z
     reviewRouter: agentFields.reviewRouter.optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
     waitingThresholdDays: agentFields.waitingThresholdDays.optional(),
+    loopLabels: agentFields.loopLabels.optional(),
     schedule: agentFields.schedule.optional(),
     timezone: agentFields.timezone.optional(),
     scheduleEnabled: agentFields.scheduleEnabled.optional(),
@@ -510,6 +514,7 @@ const UpdateAgentSchema = z
     reviewRouter: agentFields.reviewRouter.nullable().optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
     waitingThresholdDays: agentFields.waitingThresholdDays.nullable().optional(),
+    loopLabels: agentFields.loopLabels.nullable().optional(),
     schedule: agentFields.schedule.nullable().optional(),
     timezone: agentFields.timezone.optional(),
     scheduleEnabled: agentFields.scheduleEnabled.optional(),
@@ -796,16 +801,37 @@ async function checkDocumentTools(
   }
 }
 
+/** Declared labels as stored: parsed (names trimmed), as JSON. */
+const storedLabels = (raw: unknown[]) => parseLoopLabels(raw) as unknown as Prisma.InputJsonValue;
+
 /** checkRouterSettings with its error mapped to a fixed-text 400. */
 async function checkRouter(
   db: Parameters<typeof checkRouterSettings>[0],
   input: Parameters<typeof checkRouterSettings>[1],
 ) {
   // Nothing to judge for an agent that is no router and names none.
-  if (!input.router && input.reviewRouterId === null && (input.waitingThresholdDays ?? null) === null) return;
+  if (
+    !input.router &&
+    input.reviewRouterId === null &&
+    (input.waitingThresholdDays ?? null) === null &&
+    (input.loopLabels ?? null) === null
+  )
+    return;
   try {
     await checkRouterSettings(db, input);
   } catch (err) {
+    if (err instanceof Error && err.message === "loop_labels_invalid") {
+      const rule: Record<string, string> = {
+        shape: "loopLabels must be a list of { name, superState, outcome } objects",
+        too_many: "loopLabels may have at most 100 labels",
+        name: "each label name must be 1 to 60 characters",
+        duplicate: "label names must be unique, ignoring case",
+        super_state: "superState must be working, waiting or closed",
+        outcome:
+          "outcome is required when superState is closed (accepted, declined, finished or replaced), and not allowed otherwise",
+      };
+      throw new McpError(400, `loop_labels_invalid: ${rule[String(err.cause)] ?? "check the labels"}.`);
+    }
     if (!(err instanceof Error) || err.message !== "review_router_invalid") throw err;
     const text: Record<string, string> = {
       description: "a router needs a description of the work it takes",
@@ -1054,6 +1080,12 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           description:
             "On a router: working days a Waiting document may wait before it counts as overdue (highlighted in Waiting for me and the issue view, and flagged to the router). Counted Mon-Fri in the router's timezone. Null clears it.",
         },
+        loopLabels: {
+          type: "array",
+          items: { type: "object" },
+          description:
+            "On a router: the labels its loops use, each { name (1-60 characters), superState (working, waiting or closed), outcome (accepted, declined, finished or replaced; required when closed, not allowed otherwise) }. At most 100, names unique ignoring case. A label ties a document's name to its state; labels never change behaviour. Empty or omitted: the defaults (Draft, Changes requested, In review, Approved, Declined, Not chosen, Finished, Replaced). Refused with loop_labels_invalid.",
+        },
         schedule: { type: "string" },
         timezone: { type: "string" },
         scheduleEnabled: { type: "boolean" },
@@ -1120,6 +1152,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         nativeExecutionMode,
         documentTools,
         reviewRouter,
+        loopLabels: _loopLabels,
         ...agentFieldsData
       } = args;
       const documentToolsChecked = documentTools
@@ -1139,9 +1172,12 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         router: args.router ?? false,
         reviewRouterId: reviewRouter ?? null,
         waitingThresholdDays: args.waitingThresholdDays ?? null,
+        loopLabels: args.loopLabels ?? null,
       });
       const agentData = {
         ...agentFieldsData,
+        // Stored as parsed (names trimmed); an empty list means the defaults, so it is not stored.
+        ...(args.loopLabels && args.loopLabels.length ? { loopLabels: storedLabels(args.loopLabels) } : {}),
         ...(reviewRouter ? { reviewRouterId: reviewRouter } : {}),
         ...(documentToolsChecked ? { documentTools: documentToolsChecked } : {}),
         ...(nativeExecutionMode ? { nativeExecutionMode: toStoredMode(nativeExecutionMode) } : {}),
@@ -1282,6 +1318,12 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           maximum: 60,
           description:
             "On a router: working days a Waiting document may wait before it counts as overdue (highlighted in Waiting for me and the issue view, and flagged to the router). Counted Mon-Fri in the router's timezone. Null clears it.",
+        },
+        loopLabels: {
+          type: ["array", "null"],
+          items: { type: "object" },
+          description:
+            "On a router: the labels its loops use, each { name (1-60 characters), superState (working, waiting or closed), outcome (accepted, declined, finished or replaced; required when closed, not allowed otherwise) }. At most 100, names unique ignoring case. A label ties a document's name to its state; labels never change behaviour. Null or empty clears them: the defaults (Draft, Changes requested, In review, Approved, Declined, Not chosen, Finished, Replaced). Refused with loop_labels_invalid.",
         },
         schedule: { type: ["string", "null"] },
         timezone: { type: "string" },
@@ -1448,6 +1490,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         args.reviewRouter !== undefined ||
         args.maxStartsPerDecision !== undefined ||
         args.waitingThresholdDays !== undefined ||
+        args.loopLabels !== undefined ||
         args.allowTaskOverride !== undefined;
       const refuseOwnerOnly = () => {
         throw new McpError(
@@ -1646,6 +1689,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             promptSummary,
             documentTools: documentToolsArg,
             reviewRouter: reviewRouterArg,
+            loopLabels: _loopLabels,
             ...fieldUpdates
           } = args;
           // The setting is judged against the kind the agent has after this update; a coding agent
@@ -1686,9 +1730,18 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             reviewRouterId: reviewRouterArg !== undefined ? reviewRouterArg : (existing.reviewRouterId ?? null),
             waitingThresholdDays:
               args.waitingThresholdDays !== undefined ? args.waitingThresholdDays : existing.waitingThresholdDays,
+            loopLabels: args.loopLabels !== undefined ? args.loopLabels : existing.loopLabels,
           });
           const updates = {
             ...fieldUpdates,
+            ...(args.loopLabels !== undefined
+              ? {
+                  loopLabels:
+                    args.loopLabels === null || args.loopLabels.length === 0
+                      ? Prisma.DbNull
+                      : storedLabels(args.loopLabels),
+                }
+              : {}),
             ...(reviewRouterArg !== undefined ? { reviewRouterId: reviewRouterArg } : {}),
             ...documentToolsData,
             ...(modeArg ? { nativeExecutionMode: toStoredMode(modeArg) } : {}),

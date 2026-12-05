@@ -33,6 +33,7 @@ import { createDocument, getDocument, publishVersion } from "./documents/service
 import { FINISH_REFUSAL_TEXT, finishDocument, finishRefusalOf } from "./documents/finish.js";
 import { MAX_REPLACES, REPLACE_REFUSAL_TEXT, replaceDocuments, replaceRefusalOf } from "./documents/replace.js";
 import { documentSecretValues } from "./documents/redact.js";
+import { setDocumentLabel } from "./documents/labels.js";
 import { contextSetForRun, ensureNamedSet } from "./documents/sets.js";
 import { assertMayFlag } from "./documents/set-flags.js";
 import { readableOptionSet } from "./plans/set-view.js";
@@ -113,6 +114,9 @@ const MESSAGES: Record<string, string> = {
   document_review_forbidden: "This agent may not do that to the document's review.",
   document_finish_refused: "The document cannot be finished; reason says why.",
   document_replace_refused: "The documents cannot be replaced; reason says why.",
+  label_unknown: "That label is not declared by the document's router (or among the defaults when it declares none).",
+  label_mismatch:
+    "That label does not match the document's current state; its super state and outcome must equal the document's.",
   document_summary_invalid: "The version summary is not valid.",
   edit_not_found:
     "An edit's find text does not occur in its file of baseNumber (or the design has no such path); read the version again and copy find exactly. Nothing was stored.",
@@ -199,6 +203,7 @@ const PublishArgs = z
   .strict();
 const ReplyArgs = z.object({ threadId: Id, body: z.string().min(1).max(MAX_COMMENT_CHARS) }).strict();
 const DocumentIdArgs = z.object({ documentId: Id }).strict();
+const SetLabelArgs = z.object({ documentId: Id, label: z.string().min(1).max(60).nullable() }).strict();
 const FinishArgs = z.object({ documentId: Id, note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional() }).strict();
 
 const DATA_NOTE =
@@ -465,6 +470,19 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
       type: "object",
       properties: { documentId: idProp("The document id.") },
       required: ["documentId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "doc_set_label",
+    description: `Sets (or, with null, clears) a document's loop label: a short name its router declares (set_document_label has the same rule for people). Allowed for the document's own agent and for a run of the document's router. The label must be declared by the router (or be one of the defaults: Draft, Changes requested, In review, Approved, Declined, Not chosen, Finished, Replaced when it declares none), matched ignoring case, and its state must equal the document's current state: otherwise label_unknown or label_mismatch. A label is cleared when the document moves to a state it no longer fits. Labels never change behaviour. ${DATA_NOTE}`,
+    jsonSchema: {
+      type: "object",
+      properties: {
+        documentId: idProp("The document id."),
+        label: { type: ["string", "null"], maxLength: 60, description: "A declared label name, or null to clear it." },
+      },
+      required: ["documentId", "label"],
       additionalProperties: false,
     },
   },
@@ -860,6 +878,13 @@ async function handleWrite(
       // setThreadStatus needs read on the document, then write for an agent.
       await threadMissingAsDocument(setThreadStatus(db, { threadId: a.threadId, viewer, status: "resolved" }));
       return JSON.stringify({ threadId: a.threadId, status: "resolved" });
+    }
+    case "doc_set_label": {
+      const a = parse(SetLabelArgs);
+      if (typeof a === "string") return a;
+      // setDocumentLabel checks the agent is the document's own, or a run of its router; the name is stored redacted.
+      const out = await setDocumentLabel(db, cipher, { documentId: a.documentId, label: a.label, viewer });
+      return JSON.stringify({ id: a.documentId, label: out.label });
     }
     case "doc_finish": {
       const a = parse(FinishArgs);

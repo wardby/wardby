@@ -390,6 +390,61 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
     expect((await db.agent.findUnique({ where: { id: router.id } }))?.waitingThresholdDays).toBeNull();
   });
 
+  it("loopLabels are set, shown, trimmed, refused with a rule, and cleared with null", async () => {
+    const router = await agent(owner.id, { description: "routes" });
+    const mcp = await connect(owner);
+    const labels = [
+      { name: " QA: Fail ", superState: "closed", outcome: "finished" },
+      { name: "Working", superState: "working" },
+    ];
+    const set = await mcp.call("update_agent", {
+      id: router.id,
+      router: true,
+      documentTools: { access: "read" },
+      loopLabels: labels,
+    });
+    expect(set.isError).toBeFalsy();
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.loopLabels).toEqual([
+      { name: "QA: Fail", superState: "closed", outcome: "finished" },
+      { name: "Working", superState: "working", outcome: null },
+    ]);
+    expect(JSON.parse((await mcp.call("get_agent", { id: router.id })).content[0].text).loopLabels).toHaveLength(2);
+    const bad: [unknown[], string][] = [
+      [[{ name: "A", superState: "closed" }], "outcome is required"],
+      [[{ name: "A", superState: "archived" }], "superState"],
+      [
+        [
+          { name: "A", superState: "working" },
+          { name: "a", superState: "waiting" },
+        ],
+        "unique",
+      ],
+      [[{ name: "x".repeat(61), superState: "working" }], "1 to 60"],
+      [Array.from({ length: 101 }, (_, i) => ({ name: `L${i}`, superState: "working" })), "at most 100"],
+    ];
+    for (const [value, rule] of bad) {
+      const refused = await mcp.call("update_agent", { id: router.id, loopLabels: value });
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0].text).toContain("loop_labels_invalid");
+      expect(refused.content[0].text).toContain(rule);
+    }
+    const created = await mcp.call("create_agent", {
+      name: `lbl-${randomUUID()}`,
+      systemPrompt: "p",
+      model: "gpt-5.6-luna",
+      budgetUsd: 1,
+      loopLabels: [{ name: "A", superState: "waiting" }],
+    });
+    const cleared = await mcp.call("update_agent", { id: router.id, loopLabels: null });
+    await mcp.close();
+    expect(created.isError).toBeFalsy();
+    const made = JSON.parse(created.content[0].text);
+    agentIds.push(made.id);
+    expect(made.loopLabels).toEqual([{ name: "A", superState: "waiting", outcome: null }]);
+    expect(cleared.isError).toBeFalsy();
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.loopLabels).toBeNull();
+  });
+
   it("router settings are owner-only: a write grantee gets 403 for each, the owner succeeds", async () => {
     const target = await agent(owner.id, { description: "d" });
     const router = await agent(owner.id, { router: true, description: "routes" });

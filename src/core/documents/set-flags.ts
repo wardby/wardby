@@ -37,14 +37,19 @@ export async function isRouterRunFor(db: PrismaClient, input: { runId: string; s
     recordedByRunId: set.createdByRunId,
   });
   if (!router) return false;
-  let id: string | null = input.runId;
+  return runIsOrStartedBy(db, input.runId, router);
+}
+
+/** True when the run is a run of `agentId`, or one that agent's run started (its `parentRunId` chain reaches one). */
+export async function runIsOrStartedBy(db: PrismaClient, runId: string, agentId: string): Promise<boolean> {
+  let id: string | null = runId;
   for (let i = 0; id && i < MAX_DEPTH; i++) {
     const run: { agentId: string; parentRunId: string | null } | null = await db.run.findUnique({
       where: { id },
       select: { agentId: true, parentRunId: true },
     });
     if (!run) return false;
-    if (run.agentId === router) return true;
+    if (run.agentId === agentId) return true;
     id = run.parentRunId;
   }
   return false;

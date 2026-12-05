@@ -69,12 +69,13 @@ directory.
 | `force_approve_document`                                     | `documents:write` | Owner or final approver approves the current version over missing verdicts (`note` required)                                                                                                  |
 | `reject_document`                                            | `documents:write` | Reject a document in a set (not a plan's `plan.md`): it leaves the set; owner, final approver, reviewers (`note`)                                                                             |
 | `choose_plan_option`                                         | `documents:write` | Approve one option of a plan and reject the listed others, in one transaction (`versionNumber`, `reject`)                                                                                     |
+| `set_document_label`                                         | `documents:write` | Set, or with `label: null` clear, a document's loop label (needs `write`); see Loop labels                                                                                                    |
 | `reopen_document`                                            | `documents:write` | Reopen an approved or rejected document for review as a new version, a copy of the current one (`write`)                                                                                      |
 | `archive_document`                                           | `documents:write` | Archive or unarchive a document you own                                                                                                                                                       |
 | `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                                                                                                   |
 | `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run and the exposed tools you can call (`tools`), or starts a router (`router`) with your request                                      |
 | `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                                                                                                   |
-| `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `q`); see Work index                                                                                                         |
+| `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `label`, `q`); see Work index                                                                                                |
 | `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                                                                                             |
 | `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets                                                                                                                                   |
 | `attach_issue`                                               | `documents:write` | Put a set or document on a tracked issue                                                                                                                                                      |
@@ -1040,7 +1041,8 @@ A native agent whose owner sets `documentTools` gets built-in `doc_*` tools in
 its runs: `doc_list`, `doc_get`, `doc_search`, `doc_list_threads` and
 `doc_get_thread`, and at
 `access: "write"` also `doc_create`, `doc_publish_version`,
-`doc_reply_to_thread`, `doc_resolve_thread` and `doc_submit_for_review`. They run
+`doc_reply_to_thread`, `doc_resolve_thread`, `doc_submit_for_review` and
+`doc_set_label` (see Loop labels). They run
 in the control plane, never in the sandbox, and act as the agent, not as its
 owner.
 
@@ -1134,8 +1136,47 @@ start nothing. The short guide is the help article
 | `reviewRouter`                                | Agent owner                   | On a writer or planner: the router that gets reviews of its documents when no router started the work. A router the owner can run.                                                                                   |
 | `maxStartsPerDecision` (1 to 100)             | Agent owner                   | The most agents one person decision may start (default 20).                                                                                                                                                          |
 | `waitingThresholdDays` (1 to 60, null clears) | Agent owner                   | Working days a Waiting document may wait before it is overdue (Mon-Fri, in the router's `timezone`, then the writer's, then UTC). Overdue rows are highlighted; the router's task shows each Waiting document's age. |
+| `loopLabels` (null or `[]` clears)            | Agent owner                   | The labels this router's loops use; see Loop labels. Refused with `loop_labels_invalid`.                                                                                                                             |
 | `link_document` `routerAgentId`               | Document owner                | Change or clear (`null`) the router of a document not in a set; a router the caller can run.                                                                                                                         |
 | `request_work`                                | Anyone with `runs:trigger`    | Without `router`, ranks up to 5 routers you can run by their descriptions, plus up to 5 exposed tools you can call (`tools`), and starts nothing; with `router`, starts it with your `request`.                      |
+
+### Loop labels
+
+A label is a short name for where a document stands in a loop, such as "QA:
+Fail". Each label is tied to one super state (Working, Waiting or Closed) and,
+for Closed, one outcome (Accepted, Declined, Finished or Replaced), so a label
+only names a state a document can be in. Labels are for people and routers to
+read and to filter on; **they never change behaviour**.
+
+A router declares its labels with `loopLabels` on `create_agent` /
+`update_agent`: a list of `{ name, superState, outcome }`.
+
+- At most 100 labels. A name is 1 to 60 characters after trimming, and names
+  are unique ignoring case.
+- `superState` is `working`, `waiting` or `closed` (`archived` is not allowed).
+- `outcome` (`accepted`, `declined`, `finished`, `replaced`) is required when
+  `superState` is `closed`, and not allowed otherwise.
+- A router that declares none uses the defaults: Draft and Changes requested
+  (Working); In review (Waiting); Approved (Accepted); Declined and Not chosen
+  (Declined); Finished; Replaced.
+
+A document's label is the one its router declares, found as for review routing
+(its set's router, else the document's own). `set_document_label` (people with
+`write` access) and the agent tool `doc_set_label` (the document's own agent, or
+a run of its router) set it, matching the name ignoring case and storing the
+declared spelling, redacted against the document agent's secret values. Both
+refuse with `label_unknown` (not declared by that router) or `label_mismatch`
+(the label's super state and outcome differ from the document's current ones).
+`label: null` clears it and needs the same access. When a document's state
+changes, its label is cleared unless the router still declares it and it still
+fits the new state. A router needs `documentTools` with `write` access to call
+`doc_set_label`.
+
+The label is shown after the state ("Closed · Finished — QA: Fail"), the
+router's review task lists it next to each document's state, and `list_work`
+filters on it with `label`. In MCP output a label is text a person or agent
+wrote: `list_work` gives it in `titlesText`, and the review result gives it in
+`reviewText`, wrapped as untrusted tool output.
 
 **Which router.** The router whose work produced the document, found up the run
 tree when the document is created (router, then lead, then writer, at any

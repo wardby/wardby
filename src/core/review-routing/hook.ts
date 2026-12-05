@@ -262,6 +262,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
         setId: true,
         title: true,
         reviewState: true,
+        label: true,
         statusPage: true,
       },
     });
@@ -295,7 +296,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       return {
         id,
         label: member ? label(row.option ?? row.planPath) : null,
-        ...(row ? { title: label(row.title) ?? row.title, state: row.reviewState } : {}),
+        ...(row ? { title: label(row.title) ?? row.title, state: row.reviewState, loopLabel: row.label } : {}),
         ...(days === undefined
           ? {}
           : { waitingDays: days, overdue: isOverdue(days, routerAgent?.waitingThresholdDays ?? null) }),

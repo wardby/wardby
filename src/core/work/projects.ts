@@ -10,7 +10,7 @@
 import type { PrismaClient } from "#prisma";
 import { showOnIssueAccess } from "./block-access.js";
 import { optionGroup } from "../documents/option-family.js";
-import { isReviewState } from "../documents/review-state.js";
+import { isReviewState, outcome, superState } from "../documents/review-state.js";
 import { inputsOfSets, rootPaths, walkChains, workHref, type ChainResult, type SetInfo } from "./chains.js";
 import {
   canArchiveAll,
@@ -502,6 +502,9 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         kind: d.kind,
         state: d.state,
         option: d.option,
+        label: d.label,
+        superState: superState(d.state),
+        outcome: outcome(d.state),
         version: d.version,
         pagePath: `/d/${d.id}`,
         canApprove: listed?.canApprove ?? false,

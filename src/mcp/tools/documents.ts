@@ -104,6 +104,7 @@ import {
   type ReviewView,
 } from "../../core/documents/review.js";
 import { FINISH_REFUSAL_TEXT, finishDocument, finishRefusalOf } from "../../core/documents/finish.js";
+import { setDocumentLabel } from "../../core/documents/labels.js";
 import {
   MAX_REPLACES,
   REPLACE_REFUSAL_TEXT,
@@ -151,13 +152,15 @@ const EXACT_STATUS: Record<string, number> = {
   document_choice_not_alternative: 409,
   document_finish_refused: 409,
   document_replace_refused: 409,
+  label_unknown: 409,
+  label_mismatch: 409,
   issue_not_tracked: 400,
   work_not_found: 404,
 };
 
 /** The HTTP status for a documents error code; undefined when it is not one. */
 export function documentErrorStatus(code: string): number | undefined {
-  if (!/^(document|share|comment|board|export|issue|work|dry_run)_[a-z_]+$/.test(code)) return undefined;
+  if (!/^(document|share|comment|board|export|issue|work|dry_run|label)_[a-z_]+$/.test(code)) return undefined;
   // The same statuses as the web routes (src/web/context.ts STATUS) for these codes.
   const exact = EXACT_STATUS[code];
   if (exact !== undefined) return exact;
@@ -234,6 +237,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
     lines.push(
       `Final approver ${owner ? `${view.finalApprover.principalId} ` : ""}${JSON.stringify(view.finalApprover.name)}`,
     );
+  // The label is text an agent or person chose: reviewText only, never the structure.
+  if (view.label) lines.push(`Label: ${JSON.stringify(view.label)}`);
   if (view.forced) lines.push(`Approved (forced by ${view.forced.byName}) · ${view.forced.notes.join(" · ")}`);
   for (const e of view.events) {
     lines.push(
@@ -242,6 +247,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
   }
   return {
     reviewState: view.state,
+    superState: view.superState,
+    outcome: view.outcome,
     currentVersion: view.currentVersion,
     progress: view.progress,
     reviewers: view.reviewers.map((r) => ({
@@ -583,6 +590,7 @@ const verdictArgs = z.object({
 });
 const forceArgs = z.object({ documentId: id, note: z.string().trim().min(1).max(MAX_REVIEW_NOTE_CHARS) });
 const rejectArgs = forceArgs;
+const setLabelArgs = z.object({ documentId: id, label: z.string().min(1).max(60).nullable() });
 const finishArgs = z.object({ documentId: id, note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional() });
 const gateArgs = z.object({ setId: id, gate: z.boolean() });
 const statusPageArgs = z.object({ documentId: id, statusPage: z.boolean() });
@@ -1548,6 +1556,26 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         }),
       );
       return textResult(reviewPayload(view));
+    },
+  });
+
+  mcp.registerTool({
+    name: "set_document_label",
+    permission: "documents:write",
+    description:
+      "Sets (or, with label null, clears) a document's loop label: a short name its router declares, such as \"QA: Fail\" (update_agent loopLabels). Needs write access to the document. The label must be declared by the document's router (or be a default: Draft, Changes requested, In review, Approved, Declined, Not chosen, Finished, Replaced, when it declares none), matched ignoring case, and its super state and outcome must equal the document's current ones: otherwise label_unknown or label_mismatch (409). A label is cleared when the document moves to a state it no longer fits. Labels never change behaviour. Returns the review: reviewState, superState, outcome, events; the label is in reviewText, wrapped as untrusted tool output.",
+    inputSchema: {
+      type: "object",
+      properties: { documentId: { type: "string" }, label: { type: ["string", "null"], maxLength: 60 } },
+      required: ["documentId", "label"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = setLabelArgs.parse(args);
+      const viewer = viewerOf(ctx);
+      await mapped(() =>
+        setDocumentLabel(ctx.db, ctx.providers.secrets, { documentId: input.documentId, label: input.label, viewer }),
+      );
+      return textResult(reviewPayload(await mapped(() => getReviewView(ctx.db, input.documentId, viewer))));
     },
   });
 

@@ -51,6 +51,9 @@ const SAFE_KEYS = new Set([
   "next",
   "parentKey",
   "reviewState",
+  // Fixed enums (review-state.ts); a document's `label` is text, so it is not here and is lifted.
+  "superState",
+  "outcome",
   "access",
   "here",
 ]);
@@ -125,6 +128,7 @@ const listWorkArgs = z.object({
   issue: z.string().min(1).max(200).optional(),
   agentId: id.optional(),
   repository: z.string().min(1).max(200).optional(),
+  label: z.string().min(1).max(60).optional(),
   q: z.string().min(1).max(200).optional(),
   cursor: z.string().min(1).max(200).optional(),
 });
@@ -172,7 +176,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     description:
       "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
       "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (paged). " +
-      "Filters: issue (a ref), agentId, repository, q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
+      "Filters: issue (a ref), agentId, repository, label (a loop label set on one of its documents), q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
       `Returns rows, quiet, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
     inputSchema: {
       type: "object",
@@ -181,6 +185,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
         issue: ISSUE_PROP,
         agentId: { type: "string" },
         repository: { type: "string" },
+        label: { type: "string", maxLength: 60, description: "A loop label name, matched ignoring case." },
         q: { type: "string" },
         cursor: { type: "string" },
       },
@@ -196,6 +201,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
           ...(issue ? { issue } : {}),
           ...(input.agentId ? { agentId: input.agentId } : {}),
           ...(input.repository ? { repository: input.repository } : {}),
+          ...(input.label ? { label: input.label } : {}),
           ...(input.q ? { q: input.q } : {}),
           ...(input.cursor ? { cursor: input.cursor } : {}),
         }),

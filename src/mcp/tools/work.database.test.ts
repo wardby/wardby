@@ -217,6 +217,63 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect((await (await connect(stranger))("list_documents", { issue: ref(1) })).json.documents).toEqual([]);
   });
 
+  it("label_redacted_and_lifted: set_document_label stores it redacted; list_work filters on it and lifts the text", async () => {
+    const router = `wm-router-${s}`;
+    const doc = (
+      await createDocument(db, cipher, { ownerId: owner.id, title: "Wm labelled", markdown: "# L", agentId: writer })
+    ).id;
+    await db.agent.create({
+      data: {
+        id: router,
+        name: router,
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId: owner.id,
+        router: true,
+        description: "routes",
+        loopLabels: [{ name: `Draft ${SECRET}`, superState: "working" }],
+      },
+    });
+    try {
+      await db.document.update({ where: { id: doc }, data: { routerAgentId: router } });
+      const asOwner = await connect(owner);
+      const set = await asOwner("set_document_label", { documentId: doc, label: `draft ${SECRET}` });
+      expect(set.isError).toBe(false);
+      expect(set.text).not.toContain(SECRET);
+      expect(set.json).toMatchObject({ reviewState: "draft", superState: "working", outcome: null });
+      expect(set.json.reviewText).toContain("Label:");
+      expect(set.json).not.toHaveProperty("label");
+      const stored = (await db.document.findUniqueOrThrow({ where: { id: doc } })).label;
+      expect(stored).not.toBeNull();
+      expect(stored).not.toContain(SECRET);
+
+      const listed = await asOwner("list_work", { tab: "active", label: stored!.toUpperCase() });
+      expect(listed.text).not.toContain(SECRET);
+      const row = listed.json.rows.find((r: any) => r.documents.some((d: any) => d.id === doc));
+      expect(row).toBeDefined();
+      const found = row.documents.find((d: any) => d.id === doc);
+      // The label is text: not in the structure, only in titlesText; superState and outcome are enums and stay.
+      expect(found).not.toHaveProperty("label");
+      expect(found).toMatchObject({ superState: "working", outcome: null });
+      expect(listed.json.titlesText).toContain(`${doc}.label`);
+      expect(listed.json.titlesText).toContain(stored);
+      expectWrapped(listed.json.titlesText);
+      // Another label filters the row out; a refused label names its code.
+      expect((await asOwner("list_work", { tab: "active", label: "nothing" })).json.rows).toEqual([]);
+      const mismatch = await asOwner("set_document_label", { documentId: doc, label: "Nope" });
+      expect(mismatch.isError).toBe(true);
+      expect(mismatch.text).toContain("label_unknown");
+      expect((await asOwner("set_document_label", { documentId: doc, label: null })).isError).toBe(false);
+      expect((await (await connect(reader))("set_document_label", { documentId: doc, label: null })).isError).toBe(
+        true,
+      );
+    } finally {
+      await db.document.delete({ where: { id: doc } });
+      await db.agent.delete({ where: { id: router } });
+    }
+  });
+
   /** The web index's row-action fields (can*, archiveIds) never reach MCP: list_work and get_project are unchanged. */
   const expectNoRowActions = (rows: any[]) => {
     expect(rows.length).toBeGreaterThan(0);

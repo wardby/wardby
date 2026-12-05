@@ -16,6 +16,8 @@ export interface RouterTaskInput {
     label: string | null;
     title?: string;
     state?: string;
+    /** The loop label set on it (stored redacted), shown after the state. */
+    loopLabel?: string | null;
     /** Whole working days a Waiting document has waited (waiting-age.ts); absent when it is not Waiting. */
     waitingDays?: number;
     /** Past the router's waitingThresholdDays. */
@@ -66,7 +68,9 @@ export function routerTask(input: RouterTaskInput): string {
   const named = input.documents.map((d) => {
     const waiting =
       d.waitingDays === undefined ? undefined : `waiting ${d.waitingDays} working day${d.waitingDays === 1 ? "" : "s"}`;
-    const about = [d.label, d.title, d.state?.replace(/_/g, " "), waiting, d.overdue ? "overdue" : undefined]
+    const state = d.state?.replace(/_/g, " ");
+    const stateAndLabel = d.loopLabel ? (state ? `${state} — ${d.loopLabel}` : d.loopLabel) : state;
+    const about = [d.label, d.title, stateAndLabel, waiting, d.overdue ? "overdue" : undefined]
       .filter((x): x is string => !!x)
       .map(oneLine);
     return about.length ? `${d.id} (${about.join(", ")})` : d.id;

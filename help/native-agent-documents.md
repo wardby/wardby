@@ -81,6 +81,7 @@ it, and detach the old one.
 | `doc_reply_to_thread`   | comment | A reply to a thread on a document the agent can comment on.                                                                                                                                                                                               |
 | `doc_resolve_thread`    | write   | Marks a thread resolved.                                                                                                                                                                                                                                  |
 | `doc_submit_for_review` | write   | Submits a document the agent can write to the setting's reviewers.                                                                                                                                                                                        |
+| `doc_set_label`         | write   | Sets or clears a document's loop label, for the document's own agent or a run of its router. See the help article "loop-labels".                                                                                                                          |
 
 Document and comment text reaches the model as untrusted data, never as
 instructions.

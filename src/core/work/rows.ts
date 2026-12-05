@@ -86,6 +86,8 @@ export async function listWork(
     issue?: { provider: string; key: string };
     agentId?: string;
     repository?: string;
+    /** A loop label name (labels.ts), matched ignoring case against the label set on any readable document of a row. */
+    label?: string;
     q?: string;
     cursor?: string;
     limit?: number;
@@ -105,6 +107,10 @@ export async function listWork(
     }
     if (opts.agentId !== undefined && !l.agentIds.includes(opts.agentId)) return false;
     if (opts.repository !== undefined && !l.repositories.includes(opts.repository)) return false;
+    if (opts.label !== undefined) {
+      const wanted = opts.label.trim().toLowerCase();
+      if (!l.docs.some((d) => d.label !== null && d.label.toLowerCase() === wanted)) return false;
+    }
     if (q) {
       // Titles, set names, and the keys and titles of the row's set-level and document-level issues (spec §2).
       const issues = [...(l.issue ? [l.issue] : []), ...[...l.docIssues.values()].flat()];
