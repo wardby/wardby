@@ -8,6 +8,9 @@ import { createPrismaClient } from "../db.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import { levelsFixture, rejection, testCipher as cipher, type LevelsFixture } from "./agent-levels.test-support.js";
 import { recommendGate } from "./gate-recommendations.js";
+import { agentRecord } from "./agent-levels.js";
+import { reviewDocument } from "./review.js";
+import { createDocument } from "./service.js";
 
 const WRITER_SECRET = "fake-writer-secret-4471";
 const JUDGE_SECRET = "fake-judge-secret-9182";
@@ -88,5 +91,47 @@ describe.skipIf(!process.env.DATABASE_URL)("gate recommendations (database)", { 
     expect(
       (await rejection(recommendGate(db, cipher, { documentId: doc, viewer: outsider, verdict: "accept" }))).message,
     ).toBe("document_not_found");
+  });
+
+  it("no call on a set the agent wrote in, and none counts", async () => {
+    const set = await fx.gateSet();
+    const doc = await fx.gateDoc(set);
+    const call = (viewer: LevelsFixture["asJudge"]) =>
+      recommendGate(db, cipher, { documentId: doc, viewer, verdict: "accept" });
+    // The writer never grades its own document.
+    expect((await rejection(call(fx.asWriter))).message).toBe("gate_self_call");
+    // Nor an agent that wrote another document of the set.
+    await createDocument(db, cipher, {
+      ownerId: fx.owner,
+      title: "Judge's own",
+      markdown: "# Mine",
+      agentId: fx.judge2,
+      via: "agent",
+      runId: fx.judge2Run,
+      setId: set,
+    });
+    expect((await rejection(call(fx.asJudge2))).message).toBe("gate_self_call");
+    expect(await db.gateRecommendation.count({ where: { documentId: doc } })).toBe(0);
+    // A call stored on its own set anyway (written before this rule) never counts toward the writer's record.
+    await db.gateRecommendation.create({
+      data: {
+        documentId: doc,
+        versionNumber: 1,
+        agentId: fx.writer,
+        runId: fx.writerRun,
+        routerAgentId: fx.router,
+        gateKind: "design",
+        verdict: "accept",
+      },
+    });
+    await reviewDocument(db, cipher, { documentId: doc, viewer: fx.asAnn, verdict: "approve", versionNumber: 1 });
+    const rec = await agentRecord(db, {
+      agentId: fx.writer,
+      routerAgentId: fx.router,
+      gateKind: "design",
+      windowDays: 30,
+      now: new Date(),
+    });
+    expect(rec).toEqual({ calls: 0, agreements: 0, seriousMisses: 0 });
   });
 });

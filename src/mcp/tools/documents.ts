@@ -166,6 +166,7 @@ const EXACT_STATUS: Record<string, number> = {
   // Agent levels and gate tiers (#721 §11).
   gate_level_insufficient: 403,
   gate_self_accept: 403,
+  gate_self_call: 403,
   gate_no_tier: 409,
   gate_people_only: 403,
   gate_stop_signal: 409,
@@ -1706,7 +1707,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "set_gate_tier",
     permission: "documents:write",
     description:
-      "Sets how risky a gate set is (tier 1-5, higher is riskier), or clears it (null): an agent may close a gate only at a level at least its tier (doc_accept_gate), and a gate with no tier is closed by people only. Only the set's owner; you may set any tier, including below the gate kind's floor (the floor binds the router only). The router may only raise a tier. Returns setId and tier.",
+      "Sets how risky a gate set is (tier 1-5, higher is riskier), or clears it (null): an agent may close a gate only at a level at least its tier (doc_accept_gate), and a gate with no tier is closed by people only. Only the set's owner; you may set any tier, including below the gate kind's floor, though an agent still closes it only at a level at least the floor. The router may only raise a tier (doc_set_gate_tier). Returns setId and tier.",
     inputSchema: {
       type: "object",
       properties: {

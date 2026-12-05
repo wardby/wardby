@@ -191,4 +191,57 @@ describe.skipIf(!process.env.DATABASE_URL)("agent levels (database)", { timeout:
     });
     expect(after).toEqual(before);
   });
+
+  it("a team owner's members deciding are the owner deciding", async () => {
+    const teamP = `${fx.s}-team`;
+    const member = `${fx.s}-member`;
+    const judgeT = `${fx.s}-judgeT`;
+    for (const id of [teamP, member]) await db.principal.create({ data: { id, subject: id } });
+    const team = await db.team.create({ data: { name: teamP, principalId: teamP } });
+    await db.teamMember.create({ data: { teamId: team.id, principalId: member } });
+    await db.agent.create({
+      data: {
+        id: judgeT,
+        name: judgeT,
+        systemPrompt: "p",
+        model: "m",
+        budgetUsd: 1,
+        ownerId: teamP,
+        documentTools: { access: "read", reviewers: [fx.ann], finalApproverId: null, maxNewPerRun: 20, plans: [] },
+      },
+    });
+    const run = await db.run.create({ data: { agentId: judgeT, parentRunId: fx.routerRun, status: "succeeded" } });
+    const asJudgeT = { kind: "agent" as const, agentId: judgeT, runId: run.id };
+    try {
+      const set = await fx.gateSet();
+      // ann is named beside the team's member: the member deciding is the agent's owner deciding.
+      const named = await fx.gateDoc(set, { reviewers: [fx.ann, member] });
+      await db.runDocumentGrant.create({ data: { runId: run.id, documentId: named } });
+      await recommendGate(db, cipher, { documentId: named, viewer: asJudgeT, verdict: "decline" });
+      await rejectDocument(db, cipher, {
+        documentId: named,
+        viewer: { kind: "principal", principalId: member },
+        note: "no",
+      });
+      expect(await record(judgeT)).toEqual({ calls: 0, agreements: 0, seriousMisses: 0 });
+      // With only team members named, a member's decision counts.
+      const own = await fx.gateDoc(set, { reviewers: [member] });
+      await db.runDocumentGrant.create({ data: { runId: run.id, documentId: own } });
+      await recommendGate(db, cipher, { documentId: own, viewer: asJudgeT, verdict: "decline" });
+      await rejectDocument(db, cipher, {
+        documentId: own,
+        viewer: { kind: "principal", principalId: member },
+        note: "no",
+      });
+      expect(await record(judgeT)).toEqual({ calls: 1, agreements: 1, seriousMisses: 0 });
+    } finally {
+      await db.gateRecommendation.deleteMany({ where: { agentId: judgeT } });
+      await db.run.deleteMany({ where: { agentId: judgeT } });
+      await db.agent.deleteMany({ where: { id: judgeT } });
+      await db.team.deleteMany({ where: { id: team.id } });
+      await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: [teamP, member] } } });
+      await db.document.deleteMany({ where: { ownerId: fx.owner, reviewers: { some: { principalId: member } } } });
+      await db.principal.deleteMany({ where: { id: { in: [teamP, member] } } });
+    }
+  });
 });

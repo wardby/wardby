@@ -14,7 +14,7 @@
  * Secrets: no text is stored or logged; errors are codes. A gate kind is model-written: doc_create redacts it before
  * it is stored, as it does a set name.
  */
-import type { PrismaClient } from "#prisma";
+import type { Prisma, PrismaClient } from "#prisma";
 import { resolveRouter, routerForRun } from "../review-routing/lineage.js";
 import { documentAccess, type Viewer } from "./access.js";
 import { inReviewTx } from "./review.js";
@@ -22,6 +22,8 @@ import { notifyDocumentChange } from "./events.js";
 import { loadLoopRules } from "../review-routing/loop-rules.js";
 
 const MAX_DEPTH = 32;
+
+type Tx = Prisma.TransactionClient;
 
 /**
  * True when the run is the set's router run, or a run the set's router started (its `parentRunId` chain reaches a
@@ -37,7 +39,7 @@ export async function isRouterRunFor(db: PrismaClient, input: { runId: string; s
 }
 
 /** The router routing resolves for a set (lineage.ts resolveRouter); null for a missing set or one with none. */
-export async function routerOfSet(db: PrismaClient, setId: string): Promise<string | null> {
+export async function routerOfSet(db: Tx, setId: string): Promise<string | null> {
   const set = await db.documentSet.findUnique({
     where: { id: setId },
     select: { agentId: true, ownerId: true, routerAgentId: true, createdByRunId: true },
@@ -52,7 +54,7 @@ export async function routerOfSet(db: PrismaClient, setId: string): Promise<stri
 }
 
 /** True when the run is a run of `agentId`, or one that agent's run started (its `parentRunId` chain reaches one). */
-export async function runIsOrStartedBy(db: PrismaClient, runId: string, agentId: string): Promise<boolean> {
+export async function runIsOrStartedBy(db: Tx, runId: string, agentId: string): Promise<boolean> {
   let id: string | null = runId;
   for (let i = 0; id && i < MAX_DEPTH; i++) {
     const run: { agentId: string; parentRunId: string | null } | null = await db.run.findUnique({
@@ -117,7 +119,7 @@ export async function assertMayFlag(
  * a kind whose tier a person cleared); and never below the kind's floor (gate_tier_below_floor).
  */
 async function assertAgentTier(
-  db: PrismaClient,
+  db: Tx,
   input: {
     routerAgentId: string;
     current: { gateKind: string | null; gateTier: number | null } | null;
@@ -126,9 +128,11 @@ async function assertAgentTier(
   },
 ): Promise<void> {
   const { current } = input;
-  if (current?.gateKind != null) {
-    if (current.gateKind !== input.gateKind) forbidden();
-    if (input.gateTier !== null && (current.gateTier === null || input.gateTier < current.gateTier)) forbidden();
+  if (current?.gateKind != null && current.gateKind !== input.gateKind) forbidden();
+  if (input.gateTier !== null && current) {
+    // A tier only goes up, whoever set it and whatever the kind; and never onto a kind whose tier a person cleared.
+    if (current.gateTier !== null && input.gateTier < current.gateTier) forbidden();
+    if (current.gateTier === null && current.gateKind !== null) forbidden();
   }
   if (input.gateTier === null) return;
   const floor = (await loadLoopRules(db, input.routerAgentId)).gateKinds[input.gateKind]?.floor;
@@ -156,28 +160,28 @@ export async function setGateTier(
   ) {
     throw new Error("document_review_state_invalid");
   }
-  const set = await db.documentSet.findUnique({
-    where: { id: input.setId },
-    select: { ownerId: true, gate: true, gateKind: true, gateTier: true },
-  });
-  if (!set) return forbidden();
-  if (viewer.kind === "principal") {
-    if (viewer.shareLinkId !== undefined || set.ownerId === null || !actsAs(viewer).includes(set.ownerId)) {
-      return forbidden();
+  // Read, check and write in one serializable transaction: a racing change is retried against the tier it left.
+  const changed = await inReviewTx(db, async (tx) => {
+    const set = await tx.documentSet.findUnique({
+      where: { id: input.setId },
+      select: { ownerId: true, gate: true, gateKind: true, gateTier: true },
+    });
+    if (!set) return forbidden();
+    if (viewer.kind === "principal") {
+      if (viewer.shareLinkId !== undefined || set.ownerId === null || !actsAs(viewer).includes(set.ownerId)) {
+        return forbidden();
+      }
+    } else {
+      if (input.tier === null || !set.gate || set.gateKind === null || set.gateTier === null) return forbidden();
+      const routerAgentId = await routerOfSet(tx, input.setId);
+      if (!routerAgentId || !(await runIsOrStartedBy(tx, viewer.runId, routerAgentId))) return forbidden();
+      await assertAgentTier(tx, { routerAgentId, current: set, gateKind: set.gateKind, gateTier: input.tier });
     }
-  } else {
-    if (input.tier === null || !set.gate || set.gateKind === null || set.gateTier === null) return forbidden();
-    const routerAgentId = await routerOfSet(db, input.setId);
-    if (!routerAgentId || !(await runIsOrStartedBy(db, viewer.runId, routerAgentId))) return forbidden();
-    await assertAgentTier(db, { routerAgentId, current: set, gateKind: set.gateKind, gateTier: input.tier });
-  }
-  if (set.gateTier === input.tier) return;
-  // Raise-only is decided on the tier read above: an update that finds it changed since writes nothing.
-  const done = await db.documentSet.updateMany({
-    where: { id: input.setId, gateTier: set.gateTier },
-    data: { gateTier: input.tier },
+    if (set.gateTier === input.tier) return false;
+    await tx.documentSet.update({ where: { id: input.setId }, data: { gateTier: input.tier } });
+    return true;
   });
-  if (done.count === 0) throw new Error("document_review_state_invalid");
+  if (!changed) return;
   const docs = await db.document.findMany({ where: { setId: input.setId }, select: { id: true } });
   for (const d of docs) await notifyDocumentChange(db, d.id, "review");
 }

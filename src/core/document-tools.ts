@@ -35,7 +35,7 @@ import { MAX_REPLACES, REPLACE_REFUSAL_TEXT, replaceDocuments, replaceRefusalOf 
 import { documentSecretValues } from "./documents/redact.js";
 import { setDocumentLabel } from "./documents/labels.js";
 import { contextSetForRun, ensureNamedSet } from "./documents/sets.js";
-import { assertMayFlag, MAX_GATE_TIER, MIN_GATE_TIER } from "./documents/set-flags.js";
+import { assertMayFlag, isRouterRunFor, MAX_GATE_TIER, MIN_GATE_TIER, setGateTier } from "./documents/set-flags.js";
 import { acceptGate } from "./documents/accept-gate.js";
 import { GATE_VERDICTS, recommendGate } from "./documents/gate-recommendations.js";
 import { GATE_KIND_PATTERN } from "./review-routing/loop-rules.js";
@@ -133,6 +133,8 @@ const MESSAGES: Record<string, string> = {
   gate_level_insufficient:
     "Your level for this kind of gate in this loop is below the gate's tier: a person decides it. Recommend with doc_recommend_gate instead.",
   gate_self_accept: "You wrote this document or another document of its set: a gate is never closed by its own writer.",
+  gate_self_call:
+    "You wrote this document or another document of its set: a writer never makes a gate call on its own work.",
   gate_no_tier: "The set is not a gate with a tier: only a person closes it.",
   gate_people_only: "This kind of gate is closed by people only (or the router's owner never declared it).",
   gate_stop_signal:
@@ -235,6 +237,7 @@ const RecommendArgs = z
     note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional(),
   })
   .strict();
+const SetGateTierArgs = z.object({ setId: Id, tier: z.number().int().min(MIN_GATE_TIER).max(MAX_GATE_TIER) }).strict();
 const AcceptGateArgs = z
   .object({
     documentId: Id,
@@ -552,7 +555,7 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
   },
   {
     name: "doc_recommend_gate",
-    description: `Records your call on a Waiting document of a gate set while a person decides it: accept, decline or changes. It changes nothing on the document; it is the evidence your level for this kind of gate is earned from (calls that match the person's decision raise it, an accept on a document a person declined or reopened is a serious miss). One call per document version: a later call replaces it. note (optional) is stored redacted. ${DATA_NOTE}`,
+    description: `Records your call on a Waiting document of a gate set while a person decides it: accept, decline or changes. It changes nothing on the document; it is the evidence your level for this kind of gate is earned from (calls that match the person's decision raise it, an accept on a document a person declined or reopened is a serious miss). One call per document version: a later call replaces it. Never on a set you wrote in (gate_self_call). note (optional) is stored redacted. ${DATA_NOTE}`,
     jsonSchema: {
       type: "object",
       properties: {
@@ -561,6 +564,24 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
         note: { type: "string", maxLength: MAX_REVIEW_NOTE_CHARS, description: "Why, for the person and the router." },
       },
       required: ["documentId", "verdict"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "doc_set_gate_tier",
+    description: `Raises the tier of a gate set in your loop (as its router, or a run it started): only a set that has a kind and a tier, only upward, and never below the kind's floor (gate_tier_below_floor). Only a person lowers or clears a tier. Refused on other sets (document_review_forbidden) and on parked work (work_parked). ${DATA_NOTE}`,
+    jsonSchema: {
+      type: "object",
+      properties: {
+        setId: idProp("The gate set's id."),
+        tier: {
+          type: "integer",
+          minimum: MIN_GATE_TIER,
+          maximum: MAX_GATE_TIER,
+          description: "The new tier (1-5, higher is riskier), at least the set's current tier.",
+        },
+      },
+      required: ["setId", "tier"],
       additionalProperties: false,
     },
   },
@@ -924,15 +945,18 @@ async function handleWrite(
       // The pre-flight above passed: write the flag directly, so a refusal cannot leave a document behind.
       if (a.gate && setId) {
         await db.documentSet.update({ where: { id: setId }, data: { gate: true } });
-        // The kind and tier as the pre-flight allowed them, only while that still holds: a kind not yet set (the first
-        // tiering), or the same kind at a tier no higher. A person's clear or change since leaves the set as it is.
+        // The kind and tier as the pre-flight allowed them, only while that still holds: a kind not yet set or the
+        // same kind, and a tier never lowered (a person's tier binds whatever the kind) nor set on a kind whose tier a
+        // person cleared. A person's change since leaves the set as it is.
         if (gateKind !== undefined) {
           await db.documentSet.updateMany({
             where: {
               id: setId,
-              OR: [
-                { gateKind: null },
-                ...(a.gateTier !== undefined ? [{ gateKind, gateTier: { lte: a.gateTier } }] : [{ gateKind }]),
+              AND: [
+                { OR: [{ gateKind: null }, { gateKind }] },
+                ...(a.gateTier !== undefined
+                  ? [{ OR: [{ gateTier: null, gateKind: null }, { gateTier: { lte: a.gateTier } }] }]
+                  : []),
               ],
             },
             data: { gateKind, ...(a.gateTier !== undefined ? { gateTier: a.gateTier } : {}) },
@@ -1060,6 +1084,18 @@ async function handleWrite(
         ...(a.note !== undefined ? { note: a.note } : {}),
       });
       return JSON.stringify({ id: a.documentId, verdict: a.verdict });
+    }
+    case "doc_set_gate_tier": {
+      const a = parse(SetGateTierArgs);
+      if (typeof a === "string") return a;
+      // Only a run of the set's router: a refusal before the parked check never confirms another loop's set.
+      if (viewer.kind !== "agent" || !(await isRouterRunFor(db, { runId: viewer.runId, setId: a.setId }))) {
+        throw new Error("document_review_forbidden");
+      }
+      await assertWritable(db, viewer, { setId: a.setId });
+      // setGateTier re-checks the router, raise-only and the floor in its transaction.
+      await setGateTier(db, { setId: a.setId, tier: a.tier, viewer });
+      return JSON.stringify({ setId: a.setId, gateTier: a.tier });
     }
     case "doc_accept_gate": {
       const a = parse(AcceptGateArgs);

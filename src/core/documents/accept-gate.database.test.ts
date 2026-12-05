@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { handleDocumentTool } from "../document-tools.js";
 import { acceptGate } from "./accept-gate.js";
-import { agentRecord } from "./agent-levels.js";
+import { agentLevel, agentRecord } from "./agent-levels.js";
 import {
   levelsFixture,
   rejection,
@@ -396,5 +396,68 @@ describe.skipIf(!process.env.DATABASE_URL)("accept gate (database)", { timeout: 
       data: { documentId: doc, number: 1, versionId: row.currentVersionId!, anchor: {}, status: "open" },
     });
     expect((await rejection(accept(doc))).cause).toBe("no_open_threads");
+  });
+
+  it("doc_create never lowers a person's tier, whatever the kind", async () => {
+    const ctx = { db, cipher, agentId: fx.router, runId: fx.routerRun };
+    const create = (extra: Record<string, unknown>) =>
+      handleDocumentTool(
+        "doc_create",
+        JSON.stringify({ title: "Stage", markdown: "# Stage", set: "person-tiered", gate: true, ...extra }),
+        ctx,
+      );
+    const made = JSON.parse(await create({}));
+    expect(made.error).toBeUndefined();
+    const tierOf = async () => (await db.documentSet.findUniqueOrThrow({ where: { id: made.setId } })).gateTier;
+    // A person sets tier 3 on the set before the router names a kind.
+    await setGateTier(db, { setId: made.setId, tier: 3, viewer: fx.asOwner });
+    expect(JSON.parse(await create({ gateKind: "design", gateTier: 2 })).error).toBe("document_review_forbidden");
+    expect(await tierOf()).toBe(3);
+    // Raising stays allowed.
+    expect(JSON.parse(await create({ gateKind: "design", gateTier: 4 })).error).toBeUndefined();
+    expect(await tierOf()).toBe(4);
+  });
+
+  it("doc_set_gate_tier: the router raises a tier, never lowers it or goes below the floor", async () => {
+    const call = (agentId: string, runId: string, setId: string, tier: number) =>
+      handleDocumentTool("doc_set_gate_tier", JSON.stringify({ setId, tier }), { db, cipher, agentId, runId });
+    const setId = await fx.gateSet({ tier: 2 });
+    const tierOf = async (id = setId) => (await db.documentSet.findUniqueOrThrow({ where: { id } })).gateTier;
+    expect(JSON.parse(await call(fx.router, fx.routerRun, setId, 3))).toEqual({ setId, gateTier: 3 });
+    expect(await tierOf()).toBe(3);
+    expect(JSON.parse(await call(fx.router, fx.routerRun, setId, 2)).error).toBe("document_review_forbidden");
+    expect(await tierOf()).toBe(3);
+    // Another loop's router is refused.
+    expect(JSON.parse(await call(fx.router2, fx.router2Run, setId, 4)).error).toBe("document_review_forbidden");
+    expect(await tierOf()).toBe(3);
+    // Below the kind's floor (build: 3), even when raising.
+    const build = await fx.gateSet({ kind: "build", tier: 1 });
+    expect(JSON.parse(await call(fx.router, fx.routerRun, build, 2)).error).toBe("gate_tier_below_floor");
+    expect(await tierOf(build)).toBe(1);
+  });
+
+  it("the floor binds at close: raised above the set's tier, an agent at the old tier is refused", async () => {
+    const doc = await fx.gateDoc(await fx.gateSet({ tier: 1 }));
+    const kinds = {
+      design: {},
+      build: { floor: 3 },
+      people: { peopleOnly: true },
+      lax: { closeRequires: ["no_run_failed" as const] },
+    };
+    // By here the judge is at level 1: it meets the set's tier, not the floor of 2.
+    const { level } = await agentLevel(db, {
+      agentId: fx.judge,
+      routerAgentId: fx.router,
+      gateKind: "design",
+      now: new Date(),
+    });
+    expect(level).toBe(1);
+    await fx.setRules({ gateKinds: { ...kinds, design: { floor: 2 } } });
+    try {
+      expect((await rejection(accept(doc))).message).toBe("gate_level_insufficient");
+      expect(await stateOf(doc)).toBe("in_review");
+    } finally {
+      await fx.setRules({ gateKinds: kinds });
+    }
   });
 });

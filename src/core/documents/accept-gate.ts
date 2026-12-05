@@ -22,7 +22,7 @@ import type { Prisma, PrismaClient } from "#prisma";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import { agentLevel } from "./agent-levels.js";
 import { notifyDocumentChange } from "./events.js";
-import { agentNote, gateOfDocument } from "./gate-recommendations.js";
+import { agentNote, gateOfDocument, wroteInSet } from "./gate-recommendations.js";
 import { inputChanged } from "./input-changed.js";
 import { MAX_REVIEW_NOTE_CHARS } from "./limits.js";
 import {
@@ -57,19 +57,6 @@ export type StopSignal = Exclude<CloseCheck, "no_self_accept">;
 const fail = (code: string, cause?: string): never => {
   throw cause === undefined ? new Error(code) : new Error(code, { cause });
 };
-
-/** Whether the agent wrote the document or any document of the set (as its own agent, or in a run of it). */
-async function wroteInSet(tx: Tx, agentId: string, setId: string): Promise<boolean> {
-  if (await tx.document.findFirst({ where: { setId, agentId }, select: { id: true } })) return true;
-  const versions = await tx.documentVersion.findMany({
-    where: { document: { setId }, runId: { not: null } },
-    distinct: ["runId"],
-    select: { runId: true },
-  });
-  const runIds = versions.flatMap((v) => (v.runId ? [v.runId] : []));
-  if (runIds.length === 0) return false;
-  return (await tx.run.count({ where: { id: { in: runIds }, agentId } })) > 0;
-}
 
 /** The first stop signal the kind's checks find on the document, or null. */
 async function stopSignal(
@@ -173,13 +160,15 @@ async function decideClose(
     gateKind: set.gateKind,
     now: input.now,
   });
-  if (level < set.gateTier) return fail("gate_level_insufficient");
+  // The floor binds at close too: an owner who raised it since the router set the tier raised the bar.
+  const tier = Math.max(set.gateTier, kind.floor ?? set.gateTier);
+  if (level < tier) return fail("gate_level_insufficient");
   const router = await tx.agent.findUnique({ where: liveAgentWhere({ id: routerAgentId }), select: { ownerId: true } });
   return {
     setId: doc.setId,
     routerAgentId,
     routerOwnerId: router?.ownerId ?? null,
-    evidence: { ...evidence, tier: set.gateTier },
+    evidence: { ...evidence, tier },
     spotCheckRates: rules.spotCheckRates,
     currentVersion: doc.currentVersion.number,
   };

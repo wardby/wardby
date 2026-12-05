@@ -23,7 +23,7 @@ import { liveAgentWhere } from "../live-agent.js";
 import { PostgresAgentMemory } from "../../providers/memory/postgres.js";
 import { MEMORY_KEY_MAX_BYTES } from "../../providers/memory/types.js";
 import { loadLoopRules, type LevelRule } from "../review-routing/loop-rules.js";
-import { gateOfDocument } from "./gate-recommendations.js";
+import { gateOfDocument, wroteInSet } from "./gate-recommendations.js";
 
 const log = logger.child({ module: "agent-levels" });
 
@@ -68,7 +68,7 @@ function highestRule(rules: LevelRule[], recordFor: (windowDays: number) => Agen
 
 type LevelDb = Pick<
   Prisma.TransactionClient,
-  "gateRecommendation" | "document" | "documentReviewEvent" | "agent" | "run"
+  "gateRecommendation" | "document" | "documentReviewEvent" | "agent" | "run" | "documentVersion" | "teamMember"
 >;
 
 type Decision = "accept" | "decline" | "changes" | "reopened";
@@ -95,7 +95,12 @@ export async function agentRecord(
     db.agent.findFirst({ where: liveAgentWhere({ id: input.agentId }), select: { ownerId: true } }),
     db.document.findMany({
       where: { id: { in: docIds } },
-      select: { id: true, planSetId: true, reviewers: { select: { principalId: true, guestId: true } } },
+      select: {
+        id: true,
+        setId: true,
+        planSetId: true,
+        reviewers: { select: { principalId: true, guestId: true } },
+      },
     }),
     db.documentReviewEvent.findMany({
       where: {
@@ -133,11 +138,25 @@ export async function agentRecord(
   const docById = new Map(docs.map((d) => [d.id, d]));
   const eventsOf = new Map<string, typeof events>();
   for (const e of events) eventsOf.set(e.documentId, [...(eventsOf.get(e.documentId) ?? []), e]);
+  // The agent's owner, and every member of it when the owner is a team: any of them deciding is the owner deciding.
   const ownerId = agent?.ownerId ?? null;
+  const owners = new Set<string>(ownerId ? [ownerId] : []);
+  if (ownerId) {
+    const members = await db.teamMember.findMany({
+      where: { team: { principalId: ownerId } },
+      select: { principalId: true },
+    });
+    for (const m of members) owners.add(m.principalId);
+  }
+  // Sets the agent wrote in: a call there is never counted (doc_recommend_gate refuses one; this holds for any older).
+  const ownWork = new Set<string>();
+  for (const setId of new Set(docs.flatMap((d) => (d.setId ? [d.setId] : [])))) {
+    if (await wroteInSet(db, input.agentId, setId)) ownWork.add(setId);
+  }
 
   for (const rec of recs) {
     const doc = docById.get(rec.documentId);
-    if (!doc || doc.planSetId !== null) continue;
+    if (!doc || doc.planSetId !== null || (doc.setId !== null && ownWork.has(doc.setId))) continue;
     const evs = eventsOf.get(rec.documentId) ?? [];
     const v = rec.versionNumber;
     const person = (e: (typeof evs)[number]) =>
@@ -169,9 +188,9 @@ export async function agentRecord(
     if (decisions[0].createdAt.getTime() <= rec.createdAt.getTime()) continue;
     // The agent's own owner deciding where someone else was asked is no independent judgment.
     const othersNamed = doc.reviewers.some(
-      (r) => r.guestId !== null || (r.principalId !== null && r.principalId !== ownerId),
+      (r) => r.guestId !== null || (r.principalId !== null && !owners.has(r.principalId)),
     );
-    if (ownerId !== null && last.actorPrincipalId === ownerId && othersNamed) continue;
+    if (last.actorPrincipalId !== null && owners.has(last.actorPrincipalId) && othersNamed) continue;
     const decision: Decision =
       last.kind === "approved"
         ? "accept"
@@ -184,6 +203,8 @@ export async function agentRecord(
     const agrees =
       decision === "reopened" ? rec.verdict === "decline" || rec.verdict === "changes" : rec.verdict === decision;
     if (agrees) out.agreements += 1;
+    // §11 names a person's decline: a decline by choice (another option of the group was chosen) says nothing about
+    // this one's quality, so it counts toward agreement but is never a serious miss.
     const personDecline = decision === "decline" && last.declinedBy !== "choice";
     if (rec.verdict === "accept" && (personDecline || decision === "reopened")) out.seriousMisses += 1;
   }
@@ -235,7 +256,7 @@ export function levelMemoryText(e: LevelEvidence): string {
  */
 export async function refreshLevelMemory(
   db: PrismaClient,
-  input: { routerAgentId: string; agentIds: string[] },
+  input: { routerAgentId: string; agentIds: string[]; gateKinds?: string[] },
 ): Promise<void> {
   try {
     if (input.agentIds.length === 0) return;
@@ -245,7 +266,8 @@ export async function refreshLevelMemory(
     });
     if (!router?.memoryEnabled) return;
     const rules = await loadLoopRules(db, input.routerAgentId);
-    const kinds = Object.keys(rules.gateKinds);
+    // Only declared kinds; of those, only the ones asked for when the caller names them.
+    const kinds = Object.keys(rules.gateKinds).filter((k) => !input.gateKinds || input.gateKinds.includes(k));
     if (kinds.length === 0) return;
     const agents = await db.agent.findMany({
       where: liveAgentWhere({ id: { in: [...new Set(input.agentIds)] } }),
@@ -276,7 +298,7 @@ export async function refreshLevelMemory(
 
 /**
  * After a review action on a document of a gate set (a person's decision may have changed a record): refreshes the
- * router's level memory for every agent with a call on the document. Best effort, like refreshLevelMemory; a
+ * router's level memory, for the document's gate kind only, for every agent with a call on the document. Best effort, like refreshLevelMemory; a
  * document outside a gate set with a kind costs one read.
  */
 export async function refreshLevelMemoryForDocument(db: PrismaClient, documentId: string): Promise<void> {
@@ -288,7 +310,11 @@ export async function refreshLevelMemoryForDocument(db: PrismaClient, documentId
       distinct: ["agentId"],
       select: { agentId: true },
     });
-    await refreshLevelMemory(db, { routerAgentId: gate.routerAgentId, agentIds: calls.map((c) => c.agentId) });
+    await refreshLevelMemory(db, {
+      routerAgentId: gate.routerAgentId,
+      agentIds: calls.map((c) => c.agentId),
+      gateKinds: [gate.gateKind],
+    });
   } catch (err) {
     log.warn({ documentId, errorName: err instanceof Error ? err.name : typeof err }, "level memory refresh failed");
   }
