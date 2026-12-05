@@ -68,6 +68,8 @@ export interface WorkRowView {
     canOpenReview: boolean;
     /** An option of an open choice the viewer may make (Choose…). */
     canChoose: boolean;
+    /** It asks the viewer: their review, their choice, their spot check (the Waiting for me rule). */
+    asksYou?: boolean;
     /** While an agent's close decides it: who closed it, at which level and tier (shown as core's wording). */
     acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
   }[];

@@ -5,6 +5,8 @@ import {
   coarseLabel,
   setState,
   waitingOnText,
+  yourTaskText,
+  moreInSetText,
   withWorkState,
   type DocState,
   type WorkDoc,
@@ -206,5 +208,18 @@ describe("work state and waiting-on wording", () => {
       "with pm-writer (changes requested)",
     );
     expect(waitingOnText({ on: "children", detail: "1 of 3 merged" })).toBe("waiting on children · 1 of 3 merged");
+    // The viewer reads one phrase: "Waiting for you".
+    expect(waitingOnText({ on: "review", who: ["you"] })).toBe("Waiting for you");
+    expect(waitingOnText({ on: "review", who: ["ann", "you"] })).toBe("Waiting for you and ann");
+    expect(waitingOnText({ on: "choice", who: ["you"] })).toBe("Waiting for you to choose");
+  });
+});
+
+describe("the viewer's task", () => {
+  it("leads with the task and the first document, and counts the rest", () => {
+    expect(yourTaskText("review", ["Checkout UI build notes"])).toBe("Your review · Checkout UI build notes");
+    expect(yourTaskText("choose", ["A", "B"])).toBe("Your choice · A and 1 more");
+    expect(yourTaskText("spot_check", [])).toBe("Your spot check");
+    expect(moreInSetText(3)).toBe("3 more in this set");
   });
 });

@@ -137,6 +137,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const r = await open(reviewer.cookie);
     expect(await selectedTab(r)).toMatch(/^Waiting for me/);
     expect(await rowTitles(r)).toEqual(["Stories"]);
+    // The row leads with the reviewer's task, and their document shows, tagged, without opening the row.
+    expect(await r.locator(".w-row .w-task").textContent()).toBe("Your review · Story one · today");
+    expect(await r.locator(".w-row .w-meta").textContent()).toContain("Waiting for you");
+    expect(await r.locator(".w-docs li.needs-you .w-needs-you").textContent()).toBe("Needs you");
+    expect(await r.locator(".w-docs li.needs-you").isVisible()).toBe(true);
     expect(await r.locator("header .crumbs").textContent()).toBe("Work");
     expect(await r.locator('[role="tab"]').allTextContents()).toEqual([
       expect.stringMatching(/^Waiting for me/),

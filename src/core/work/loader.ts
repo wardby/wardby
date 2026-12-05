@@ -19,6 +19,7 @@ import {
   optionDecision,
   setState,
   waitingOnText,
+  YOU,
   withWorkState,
   type DocState,
   type SetState,
@@ -113,6 +114,8 @@ export interface WorkRow {
     canApprove: boolean;
     canOpenReview: boolean;
     canChoose: boolean;
+    /** It asks the viewer (the Waiting for me rule): their review, their choice among its options, their spot check. */
+    asksYou: boolean;
     /** Whole working days this Waiting document has waited (a status page never has an age); null otherwise. */
     waitingDays: number | null;
     /** When that wait started (it last entered review); null when waitingDays is. */
@@ -619,7 +622,7 @@ export async function loadWork(
     for (const r of reviewersOf.get(d.id) ?? []) if (r.principalId) nameIds.add(r.principalId);
   }
   const names = await principalNames(db, [...nameIds]);
-  const nameOf = (id: string) => (id === principalId ? "you" : (names.get(id) ?? "Former member"));
+  const nameOf = (id: string) => (id === principalId ? YOU : (names.get(id) ?? "Former member"));
   const pendingOn = (d: LoadedDoc) =>
     (reviewersOf.get(d.id) ?? [])
       .filter((r) => r.verdict === "none" || r.versionNumber !== d.version)
@@ -663,24 +666,33 @@ export async function loadWork(
     const earliest = (at: Date) => {
       if (!askedAt || at < askedAt) askedAt = at;
     };
+    /** The documents that ask the viewer (asksYou): their choice, their review, their spot check. */
+    const asking = new Set<string>();
     for (const group of workState ? [] : (openGroups.get(k) ?? [])) {
       const choosable = group.filter((d) => canFor(d).choose);
       if (choosable.length === 0) continue;
       ask = "choose";
-      for (const d of choosable) earliest(askedAtOf(d));
+      for (const d of choosable) {
+        asking.add(d.id);
+        earliest(askedAtOf(d));
+      }
     }
     for (const d of members) {
       if (workState || d.statusPage || superState(d.state) !== "waiting") continue;
       const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
       if (!mine || (mine.verdict !== "none" && mine.versionNumber === d.version)) continue;
       ask ??= "review";
+      asking.add(d.id);
       earliest(askedAtOf(d));
     }
     // A spot check asks without reopening anything; parked work asks no one.
     const rowSpotChecks = workState ? [] : members.flatMap((d) => spotChecksOf.get(d.id) ?? []);
     if (rowSpotChecks.length) {
       ask ??= "spot_check";
-      for (const c of rowSpotChecks) earliest(c.createdAt);
+      for (const c of rowSpotChecks) {
+        asking.add(c.documentId);
+        earliest(c.createdAt);
+      }
     }
 
     // Who it waits on: no one while it is parked or stopped.
@@ -769,6 +781,7 @@ export async function loadWork(
           version: d.version,
           pagePath: `/d/${d.id}`,
           ...actionsOf(d),
+          asksYou: asking.has(d.id),
           waitingDays: daysOf.get(d.id) ?? null,
           waitingSince: sinceOf(d.id),
           inputChanged: changedBy.has(d.id),

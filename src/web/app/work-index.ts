@@ -577,8 +577,11 @@ export class WorkIndex {
     if (gen === this.gen) this.redraw();
   }
 
-  /** Rows' context: Gone quiet rows (`quiet`) have Open and Archive; Active rows (`archive`) have Archive. */
-  private rowContext(opts: { quiet?: boolean; archive?: boolean } = {}): RowContext {
+  /**
+   * Rows' context: Gone quiet rows (`quiet`) have Open and Archive; Active rows (`archive`) have Archive; Waiting for
+   * me rows (`mine`) lead with the viewer's task.
+   */
+  private rowContext(opts: { quiet?: boolean; archive?: boolean; mine?: boolean } = {}): RowContext {
     return {
       api: this.api,
       nav: this.nav,
@@ -763,7 +766,7 @@ export class WorkIndex {
       append(
         this.content,
         list.rows.length
-          ? renderRows(list.rows, this.rowContext({ archive: tab === "active" }))
+          ? renderRows(list.rows, this.rowContext({ archive: tab === "active", mine: tab === "waiting" }))
           : h("p", { class: "empty muted" }, EMPTY[tab]),
       );
       return;

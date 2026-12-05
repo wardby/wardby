@@ -60,6 +60,8 @@ The tabs come in two groups: **Documents** (Waiting for me, Active, Done) and **
 | **Done**           | Closed work (accepted, declined, finished or replaced), 25 rows at a time; stopped work is under **Stopped**. Over MCP its id stays `approved`. |
 | **Projects**       | One entry per issue (a Jira ticket or GitHub issue) that has work on it, with a progress strip. Finished ones are under **Finished projects**.  |
 
+On **Waiting for me**, each row leads with your task: **Your review · Checkout UI build notes · 9 days** (or **Your choice**, **Your spot check**), then the set's state. The documents that need you come first, always shown, with a **Needs you** tag and an accent on the left; the rest of the set is folded under **N more in this set**. The meta line reads **Waiting for you**, the one phrase used for work that waits on you.
+
 **Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
 
 Filter by issue, agent, repository or loop **label** (the Label filter lists the labels set on documents you can read), or search. A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. Clearing the search box shows everything again without pressing **Search**. You only ever see rows for documents you can read.

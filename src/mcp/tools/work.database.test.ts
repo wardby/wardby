@@ -338,6 +338,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
         expect(d).not.toHaveProperty("canApprove");
         expect(d).not.toHaveProperty("canOpenReview");
         expect(d).not.toHaveProperty("canChoose");
+        expect(d).not.toHaveProperty("asksYou");
       }
     }
   };

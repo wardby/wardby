@@ -222,6 +222,13 @@ The tabs are grouped as **Documents** (Waiting for me, Active, Done) and
 | Done           | Closed work, 25 rows a page; stopped work under **Stopped**. Its id in `list_work` stays `approved`.          |
 | Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Finished projects**. |
 
+On Waiting for me, each row leads with the viewer's task (**Your review ·
+<document> · <age>**, **Your choice**, **Your spot check**) before the set's
+state. The documents that ask the viewer come first, always shown, tagged
+**Needs you** with a left accent; the rest of the set folds under **N more in
+this set**. Work that waits on the viewer reads **Waiting for you** everywhere
+(the tab keeps its name, Waiting for me).
+
 **Recently opened by you** shows the last 5 documents a person opened. It is
 private to that person; Wardby keeps their latest 200 and records an open at
 most once a minute per document. The filters are issue, agent and repository;

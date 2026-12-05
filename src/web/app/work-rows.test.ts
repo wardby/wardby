@@ -374,6 +374,60 @@ describe("row actions: Archive with an in-page confirm", () => {
   });
 });
 
+describe("Waiting for me: the row leads with the viewer's task", () => {
+  const waitingRow = () =>
+    row({
+      ask: "review",
+      waitingDays: 9,
+      documents: [
+        idle("a", { title: "Vault API contract" }),
+        docView("b", { title: "Checkout UI build notes", asksYou: true, waitingDays: 9, canApprove: true }),
+        idle("c", { title: "Design A", state: "approved", superState: "closed" }),
+      ],
+    });
+
+  it("puts the viewer's documents first with Needs you; the rest fold under N more in this set", () => {
+    const { host } = mount(waitingRow(), { mine: true, expanded: new Set() });
+    const docs = host.querySelector<HTMLElement>(".w-docs")!;
+    expect(docs.hidden).toBe(false);
+    const items = [...docs.querySelectorAll<HTMLLIElement>(":scope > li")];
+    expect(items[0].classList.contains("needs-you")).toBe(true);
+    expect(items[0].querySelector(".w-needs-you")?.textContent).toBe("Needs you");
+    expect(items[0].querySelector("a")?.textContent).toBe("Checkout UI build notes");
+    expect(items.slice(1, 3).map((li) => li.hidden)).toEqual([true, true]);
+    const more = host.querySelector<HTMLButtonElement>(".w-more-docs")!;
+    expect(more.textContent).toBe("2 more in this set");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    more.click();
+    expect(items.slice(1, 3).map((li) => li.hidden)).toEqual([false, false]);
+    expect(host.querySelector(".w-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    // The row's toggle folds them again.
+    host.querySelector<HTMLButtonElement>(".w-toggle")!.click();
+    expect(items[1].hidden).toBe(true);
+    expect(more.hidden).toBe(false);
+  });
+
+  it("the summary is the viewer's task with its age, before the set's state badge", () => {
+    const { host } = mount(waitingRow(), { mine: true });
+    const head = host.querySelector(".w-head")!;
+    expect(head.querySelector(".w-task")?.textContent).toBe("Your review · Checkout UI build notes · 9 days");
+    const order = [...head.children].map((c) => c.className.split(" ")[0]);
+    expect(order.indexOf("w-task")).toBeLessThan(order.indexOf("w-state"));
+    // The task carries the age: no second age slot.
+    expect(host.querySelector(".w-line > .w-age")).toBeNull();
+  });
+
+  it("other tabs keep the set's own order and no task line", () => {
+    const { host } = mount(waitingRow());
+    expect(host.querySelector(".w-task")).toBeNull();
+    expect([...host.querySelectorAll(".w-docs > li > a")].map((a) => a.textContent)).toEqual([
+      "Vault API contract",
+      "Checkout UI build notes",
+      "Design A",
+    ]);
+  });
+});
+
 describe("row actions: the ⋯ menu", () => {
   const key = (e: Element | null) => (e as HTMLElement | null)?.dataset.focusKey;
   const press = (el: Element, k: string) =>

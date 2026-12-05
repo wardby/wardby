@@ -156,6 +156,11 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(waiting.rows.find((r) => r.id === pending)).toMatchObject({ ask: "review" });
     expect(waiting.rows.find((r) => r.id === choiceSet)).toMatchObject({ ask: "choose" });
     expect(waiting.rows.find((r) => r.id === choiceSet)?.state.summary).toBe("Choosing A · B");
+    // asksYou marks the documents that ask the viewer: the pending review and both options of the open choice.
+    expect(waiting.rows.find((r) => r.id === pending)?.documents[0].asksYou).toBe(true);
+    expect(waiting.rows.find((r) => r.id === choiceSet)?.documents.map((d) => d.asksYou)).toEqual([true, true]);
+    const active = await list(viewerId, { tab: "active" });
+    expect(active.rows.find((r) => r.id === done)?.documents[0].asksYou).toBe(false);
     expect(ids.indexOf(choiceSet)).toBeLessThan(ids.indexOf(pending));
     expect(waiting.counts.waiting).toBe(waiting.rows.length);
 

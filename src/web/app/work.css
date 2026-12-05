@@ -948,3 +948,35 @@ button.w-menu-item:focus-visible {
 button.w-menu-item.danger {
   color: var(--bad);
 }
+
+/* Waiting for me: the row leads with the viewer's task; their own documents come first, with a left accent and a
+   "Needs you" tag, and the rest of the set is muted and folded under "N more in this set". */
+.w-task {
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.w-task .w-age {
+  font-weight: 400;
+}
+.w-docs li.needs-you {
+  border-left: 3px solid var(--accent);
+  margin-left: -0.8rem;
+  padding-left: calc(0.8rem - 3px);
+}
+.w-needs-you {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  white-space: nowrap;
+}
+.w-docs li.w-doc-other > a {
+  color: var(--muted);
+}
+button.w-more-docs {
+  font-size: 0.8rem;
+}

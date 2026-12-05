@@ -179,14 +179,15 @@ const UNTRUSTED_NOTE =
 
 /**
  * A row as list_work and get_project give it: the web index's row-action fields (canApprove, canOpenReview,
- * canChoose, canArchive, archiveIds) are the page's buttons, not part of the tools' rows, so they are left out.
+ * canChoose, asksYou, canArchive, archiveIds) are the page's buttons and marks, not part of the tools' rows, so they
+ * are left out.
  */
 export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds"> {
   const { canArchive: _a, archiveIds: _ids, documents, ...rest } = row;
   return {
     ...rest,
     documents: documents.map(
-      ({ canApprove: _ap, canOpenReview: _or, canChoose: _ch, ...d }) => d,
+      ({ canApprove: _ap, canOpenReview: _or, canChoose: _ch, asksYou: _ay, ...d }) => d,
     ) as WorkRow["documents"],
   };
 }

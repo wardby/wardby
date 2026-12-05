@@ -13,6 +13,7 @@ import { inputChangedMark } from "./input-changed-popover.js";
 import { kindIcon, kindTitle } from "./kind-icon.js";
 import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
 import { workStateControlText, type WorkStateScope } from "../../core/work/work-state-wording.js";
+import { moreInSetText, NEEDS_YOU_TEXT, yourTaskText } from "../../core/work/state.js";
 import { hasReviewWork, stateBadge, SUPER_STATE_LABELS, WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import { raceNote, runFailedText, verdictLabels } from "./review-model.js";
 import {
@@ -322,6 +323,12 @@ export function docBadgeText(
   return d.label ? `${text} — ${d.label}` : text;
 }
 
+/** A wait in working days as words: "today", "1 day", "9 days" (null: nothing waits). */
+export function waitingDays(days: number | null): string | null {
+  if (days === null) return null;
+  return days <= 0 ? "today" : `${days} ${days === 1 ? "day" : "days"}`;
+}
+
 /**
  * The row's age slot: how long its oldest Waiting document has waited, in working days (null: none waits). A row
  * whose own state is Waiting (or Choosing) reads "Waiting · 3 days"; any other row (Working, say, with one document
@@ -331,8 +338,8 @@ export function waitingAgeText(
   days: number | null,
   row: { waiting: boolean; waitingDocs: number } = { waiting: true, waitingDocs: 1 },
 ): string | null {
-  if (days === null) return null;
-  const age = days <= 0 ? "today" : `${days} ${days === 1 ? "day" : "days"}`;
+  const age = waitingDays(days);
+  if (age === null) return null;
   return row.waiting ? `${SUPER_STATE_LABELS.waiting} · ${age}` : `${row.waitingDocs} waiting · ${age}`;
 }
 
@@ -496,6 +503,8 @@ export interface RowContext {
   quiet?: boolean;
   /** The project view: each row is the target of its stage's `#stage-<id>` link. */
   anchors?: boolean;
+  /** Waiting for me: the row leads with the viewer's task and their own documents (asksYou). */
+  mine?: boolean;
   /** The issue view: each document gets Pin or Unpin on this issue. */
   pin?: { workItemId: string; pinned: ReadonlySet<string> };
 }
@@ -690,37 +699,79 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     );
   };
 
-  const docs = h(
-    "ul",
-    { class: "w-docs", hidden: !open, attrs: { id: docsId } },
-    ...row.documents.map((d) =>
+  // Waiting for me leads with the viewer's own documents: they come first and always show; the rest of the set
+  // folds under "N more in this set" (the row's toggle opens them too).
+  const own = row.documents.filter((d) => d.asksYou);
+  const lead = !!ctx.mine && own.length > 0;
+  const others = lead ? row.documents.filter((d) => !d.asksYou) : [];
+  const ordered = lead ? [...own, ...others] : row.documents;
+  const folded: HTMLElement[] = [];
+  const docItem = (d: WorkRowView["documents"][number]) => {
+    const li = h(
+      "li",
+      { class: d.asksYou ? "needs-you" : lead ? "w-doc-other" : "" },
       h(
-        "li",
-        {},
-        h(
-          "a",
-          {
-            attrs: { href: d.pagePath, title: kindTitle(d.kind, d.title) },
-            data: { focusKey: `row:${row.id}:doc-${d.id}` },
-          },
-          kindIcon(d.kind),
-          d.title,
-        ),
-        h("span", { class: `w-doc-state st-${d.state}${d.statusPage ? " status-page" : ""}` }, docBadgeText(d)),
-        h("span", { class: "badge" }, `v${d.version}`),
-        d.inputChanged ? inputChangedFlag(d) : null,
-        docActions(d),
-        pinControl(d),
+        "a",
+        {
+          attrs: { href: d.pagePath, title: kindTitle(d.kind, d.title) },
+          data: { focusKey: `row:${row.id}:doc-${d.id}` },
+        },
+        kindIcon(d.kind),
+        d.title,
       ),
-    ),
+      d.asksYou ? h("span", { class: "w-needs-you" }, NEEDS_YOU_TEXT) : null,
+      h("span", { class: `w-doc-state st-${d.state}${d.statusPage ? " status-page" : ""}` }, docBadgeText(d)),
+      h("span", { class: "badge" }, `v${d.version}`),
+      d.inputChanged ? inputChangedFlag(d) : null,
+      docActions(d),
+      pinControl(d),
+    );
+    if (lead && !d.asksYou) folded.push(li);
+    return li;
+  };
+  const items = ordered.map(docItem);
+  const rejected =
     row.rejectedCount > 0
       ? h(
           "li",
           { class: "muted w-rejected" },
           row.rejectedCount === 1 ? "1 rejected alternative" : `${row.rejectedCount} rejected alternatives`,
         )
-      : null,
+      : null;
+  if (lead && rejected) folded.push(rejected);
+  const moreButton: HTMLButtonElement | null =
+    lead && others.length > 0
+      ? h(
+          "button",
+          {
+            type: "button",
+            class: "link w-more-docs",
+            aria: { expanded: String(open), controls: docsId },
+            data: key("more-docs"),
+            onClick: () => setOpen(!ctx.expanded.has(row.id)),
+          },
+          moreInSetText(others.length),
+        )
+      : null;
+  const docs = h(
+    "ul",
+    { class: "w-docs", hidden: !open && !lead, attrs: { id: docsId } },
+    ...items,
+    rejected,
+    moreButton ? h("li", { class: "w-more-docs-item" }, moreButton) : null,
   );
+  for (const li of folded) li.hidden = !open;
+  /** Opens or closes the row's documents (on Waiting for me, the ones folded under the viewer's own). */
+  const setOpen = (now: boolean) => {
+    if (now) ctx.expanded.add(row.id);
+    else ctx.expanded.delete(row.id);
+    toggle.setAttribute("aria-expanded", String(now));
+    moreButton?.setAttribute("aria-expanded", String(now));
+    if (moreButton) moreButton.hidden = now;
+    if (lead) for (const li of folded) li.hidden = !now;
+    else docs.hidden = !now;
+  };
+  if (moreButton) moreButton.hidden = open;
   const toggle = h(
     "button",
     {
@@ -728,19 +779,40 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       class: "w-toggle",
       aria: { expanded: String(open), controls: docsId },
       data: key("toggle"),
-      onClick: () => {
-        const now = !ctx.expanded.has(row.id);
-        if (now) ctx.expanded.add(row.id);
-        else ctx.expanded.delete(row.id);
-        toggle.setAttribute("aria-expanded", String(now));
-        docs.hidden = !now;
-      },
+      onClick: () => setOpen(!ctx.expanded.has(row.id)),
     },
     row.kind === "document" ? kindIcon(row.documents[0]?.kind) : null,
     h("span", { class: "w-title" }, row.title),
   );
+  /** On Waiting for me, the row's summary is the viewer's task: "Your review · Checkout UI build notes · 9 days". */
+  const task =
+    ctx.mine && row.ask
+      ? (() => {
+          const days = own.reduce<number | null>(
+            (a, d) => (d.waitingDays === null ? a : Math.max(a ?? 0, d.waitingDays)),
+            null,
+          );
+          const ageText = waitingDays(days ?? row.waitingDays);
+          const ageCls = `w-age${row.overdue ? " overdue" : ""}`;
+          return h(
+            "span",
+            { class: "w-task" },
+            yourTaskText(
+              row.ask,
+              own.map((d) => d.title),
+            ),
+            ageText ? " · " : null,
+            ageText
+              ? row.waitingSince
+                ? timeEl(row.waitingSince, ageText, { class: ageCls, titlePrefix: "Waiting since" })
+                : h("span", { class: ageCls }, ageText)
+              : null,
+          );
+        })()
+      : null;
   const meta = metaLine([row.agentName, row.waitingOn || null, doneText(row.state)], row.updatedAt, ctx.nav.now());
-  const age = rowAgeText(row);
+  // The task carries the age on Waiting for me.
+  const age = task ? null : rowAgeText(row);
   const parked = workStateText(row);
   /** The marks under the head: Parked or Stopped with its reason, Input changed, Run failed, spot checks. */
   const marks = h("div", { class: "w-marks" });
@@ -1005,6 +1077,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       { class: "w-head" },
       toggle,
       row.issue ? issueTag(row.issue, ctx.nav) : null,
+      task,
       h("span", { class: `w-state tone-${row.state.tone}` }, row.state.summary),
       row.gate
         ? h(

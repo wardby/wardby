@@ -535,6 +535,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         canApprove: listed?.canApprove ?? false,
         canOpenReview: listed?.canOpenReview ?? false,
         canChoose: listed?.canChoose ?? false,
+        asksYou: listed?.asksYou ?? false,
         waitingDays: listed?.waitingDays ?? null,
         waitingSince: listed?.waitingSince ?? null,
         inputChanged: listed?.inputChanged ?? false,

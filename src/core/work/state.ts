@@ -160,22 +160,59 @@ export type WaitingOn =
   | { on: "author"; who: string; changesRequested: boolean }
   | { on: "children"; detail: string };
 
+/** The viewer, as the loader names them among the people a row waits on. */
+export const YOU = "you";
+
+/** The one phrase for work that waits on the viewer, on every surface ("Waiting for me" stays the tab's name). */
+export const WAITING_FOR_YOU_TEXT = "Waiting for you";
+
 /**
- * The "waiting on" line, one wording for every surface (the row's meta line, the project page, list_work): a Waiting
- * set reads "waiting on review · ann"; a Working one is with its author, "with pm-writer (changes requested)".
+ * The "waiting on" line, one wording for every surface (the row's meta line, the project page, list_work). A row that
+ * waits on the viewer reads "Waiting for you" (with anyone else after it); otherwise a Waiting set reads
+ * "waiting on review · ann", and a Working one is with its author, "with pm-writer (changes requested)".
  */
 export function waitingOnText(w: WaitingOn): string {
   switch (w.on) {
     case "review":
-      return `waiting on review · ${w.who.join(", ") || "reviewers"}`;
-    case "choice":
-      return `waiting on a choice · ${w.who.join(", ") || "reviewers"}`;
+    case "choice": {
+      if (w.who.includes(YOU)) {
+        const others = w.who.filter((n) => n !== YOU);
+        const tail = w.on === "choice" ? " to choose" : "";
+        return `${WAITING_FOR_YOU_TEXT}${others.length ? ` and ${others.join(", ")}` : ""}${tail}`;
+      }
+      const what = w.on === "review" ? "review" : "a choice";
+      return `waiting on ${what} · ${w.who.join(", ") || "reviewers"}`;
+    }
     case "author":
       return `with ${w.who}${w.changesRequested ? " (changes requested)" : ""}`;
     case "children":
       return `waiting on children · ${w.detail}`;
   }
 }
+
+/** What a row asks of the viewer, as the Waiting for me tab leads with it. */
+export const YOUR_TASK_LABELS: Record<"review" | "choose" | "spot_check", string> = {
+  review: "Your review",
+  choose: "Your choice",
+  spot_check: "Your spot check",
+};
+
+/** The tag on a document that asks the viewer. */
+export const NEEDS_YOU_TEXT = "Needs you";
+
+/**
+ * The viewer's task on a row: "Your review · Checkout UI build notes", "… and 1 more" when several of its documents
+ * ask them. The caller adds the age ("· 9 days") as a time element.
+ */
+export function yourTaskText(ask: keyof typeof YOUR_TASK_LABELS, titles: readonly string[]): string {
+  const label = YOUR_TASK_LABELS[ask];
+  if (titles.length === 0) return label;
+  const more = titles.length > 1 ? ` and ${titles.length - 1} more` : "";
+  return `${label} · ${titles[0]}${more}`;
+}
+
+/** The fold under a row's own documents on Waiting for me: "3 more in this set". */
+export const moreInSetText = (n: number): string => `${n} more in this set`;
 
 export type CoarseChild = "story" | "plan" | "building" | "pr_open" | "merged";
 
