@@ -97,7 +97,7 @@
   color: inherit;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 0.35rem 0.6rem;
 }
 .work-tabs {
@@ -594,7 +594,7 @@ a.c-link:hover .c-title {
   color: inherit;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 0.35rem 0.6rem;
 }
 .dlg-hint {
@@ -672,12 +672,6 @@ a.c-link:hover .c-title {
   max-width: 100%;
 }
 .work-filter select {
-  font: inherit;
-  color: inherit;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.2rem 0.4rem;
   min-width: 0;
   max-width: 100%;
 }

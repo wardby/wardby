@@ -1298,6 +1298,19 @@ a.plan-review:hover .plan-state {
   width: 100%;
   box-sizing: border-box;
 }
+/* The review panel's text boxes: the cards' corners and border, like the dropdowns. */
+.rv-verdict textarea,
+.rv-form textarea,
+.rv-form > input[type="text"],
+.rv-search,
+.ch-step input[type="text"] {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
+}
 .rv-actions,
 .rv-verdict {
   display: flex;
@@ -1483,6 +1496,34 @@ a.plan-review:hover .plan-state {
 .rv-pick-list {
   max-height: 14rem;
   overflow-y: auto;
+}
+/* Every dropdown in the app: the cards' 8px corners and border, with a drawn arrow (no image, so no CSP question).
+   The page designer's own fields (designs.css, .gjs-field) keep the editor's look. */
+select:not(.gjs-field select) {
+  appearance: none;
+  font: inherit;
+  color: var(--text);
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 13px) 55%,
+    calc(100% - 8px) 55%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.3rem 1.7rem 0.3rem 0.6rem;
+  cursor: pointer;
+}
+select:not(.gjs-field select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+select:not(.gjs-field select):disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 .rv-form .rv-pick select {
   flex: 1;
