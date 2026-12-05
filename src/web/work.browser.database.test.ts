@@ -1091,7 +1091,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // issue's own wording on the issue header.
     const parkButton = p.getByRole("button", { name: "Park…" }).first();
     expect((await parkButton.textContent())?.trim()).toBe("Park…");
-    const issueControls = p.locator(".p-work");
+    const issueControls = p.locator(".p-head-actions");
     expect(await issueControls.getByRole("button", { name: "Park…" }).getAttribute("title")).toBe(
       WORK_STATE_CONTROL_HELP.issue.parked,
     );

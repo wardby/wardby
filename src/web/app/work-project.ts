@@ -197,13 +197,19 @@ export class WorkProject {
         ? { pin: { workItemId: p.park.workItemId, pinned: new Set(p.pinned.map((x) => x.documentId)) } }
         : {}),
     };
+    const issueWork = this.issueWork(p);
     append(
       this.el,
       h(
-        "h1",
-        { class: "p-title" },
-        p.issue ? h("span", { class: "w-issue-key" }, p.issue.key) : null,
-        h("span", {}, p.name),
+        "div",
+        { class: "p-head" },
+        h(
+          "h1",
+          { class: "p-title" },
+          p.issue ? h("span", { class: "w-issue-key" }, p.issue.key) : null,
+          h("span", {}, p.name),
+        ),
+        issueWork?.actions ?? null,
       ),
       p.issue
         ? h(
@@ -215,7 +221,7 @@ export class WorkProject {
           )
         : null,
       p.issue && p.block ? this.blockLine(p.block) : null,
-      this.issueWork(p),
+      issueWork?.flag ?? null,
       this.needsYouBar(p),
       this.statusSection(p.status, now),
       this.pinnedSection(p),
@@ -269,8 +275,11 @@ export class WorkProject {
       );
   }
 
-  /** The issue's own Parked or Stopped mark, with its reason, and Park, Stop or Reopen for the issue's sets. */
-  private issueWork(p: ProjectDetailView): HTMLElement | null {
+  /**
+   * The issue's own Parked or Stopped mark, with its reason (`flag`, under the title), and Park, Stop or
+   * Reopen for the issue's sets (`actions`, at the right of the title row so they take no height of their own).
+   */
+  private issueWork(p: ProjectDetailView): { flag: HTMLElement | null; actions: HTMLElement } | null {
     const park = p.park;
     if (!park || !p.issue) return null;
     const state = workStateText({ workState: park.state, workStateReason: park.reason, parkedWith: null });
@@ -300,20 +309,22 @@ export class WorkProject {
           "issue",
         ),
       );
-    return h(
-      "div",
-      { class: "p-work" },
-      state
+    return {
+      flag: state
         ? h(
-            "p",
-            { class: `w-flag w-flag-${park.state}`, data: { workState: park.state ?? "" } },
-            icon(park.state === "stopped" ? "stop" : "park"),
-            h("b", {}, state.head),
-            state.reason ? h("span", { class: "w-reason" }, ` — ${state.reason}`) : null,
+            "div",
+            { class: "p-work" },
+            h(
+              "p",
+              { class: `w-flag w-flag-${park.state}`, data: { workState: park.state ?? "" } },
+              icon(park.state === "stopped" ? "stop" : "park"),
+              h("b", {}, state.head),
+              state.reason ? h("span", { class: "w-reason" }, ` — ${state.reason}`) : null,
+            ),
           )
         : null,
-      h("div", { class: "w-actions" }, ...actions),
-    );
+      actions: h("div", { class: "w-actions p-head-actions" }, ...actions),
+    };
   }
 
   /** An action on the project: a refusal shows in the page's error line, success refetches. */

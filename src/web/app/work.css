@@ -447,6 +447,20 @@ a.stage-name:hover {
   align-items: baseline;
   gap: 0.5rem;
 }
+/* The title row: the title on the left, the issue's Park/Stop (or Reopen) on the right; wraps on narrow screens. */
+.p-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem 1rem;
+}
+.p-head .p-title {
+  margin-block: 0.4em;
+}
+.p-head-actions {
+  margin-left: auto;
+}
 .p-title .w-issue-key {
   font-size: 0.85rem;
 }
