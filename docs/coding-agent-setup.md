@@ -527,7 +527,8 @@ are added and nothing is submitted: every document is published **Closed ·
 Finished** and stays finished when a later run versions it. A report never
 waits in anyone's Waiting list, is never approved, so a `buildFromPlan` builder
 refuses it with `plan_not_approved`, and has no `onApproved` hand-off. Its set
-cannot be made a gate. The reply and the document rail say "Report N". With
+cannot be made a gate. The reply and the document rail say "Report N", and the work index, project
+page and breadcrumb name its set "Report #N". With
 `pin: true`, a run that answers an issue pins `plan.md` to the issue's project
 page; a failed pin (such as the pin limit) never fails the publish, and the
 reply names the code. Report mode is read from the agent's setting at each

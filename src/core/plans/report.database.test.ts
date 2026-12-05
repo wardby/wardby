@@ -14,6 +14,7 @@ import { attachSecret, createSecret } from "../secrets.js";
 import { listWork, type WorkList } from "../work/rows.js";
 import { MAX_PINS_PER_ISSUE } from "../work/pins.js";
 import { getProject } from "../work/projects.js";
+import { crumbsFor } from "../work/crumbs.js";
 import { resolveBuildPlan } from "./build.js";
 import { PlanRefusedError } from "./refusal.js";
 import { planSetIsReport } from "./report.js";
@@ -364,7 +365,7 @@ describe.skipIf(!process.env.DATABASE_URL)("report mode (database)", { timeout: 
     expect(view.state).toBe("finished");
   });
 
-  it("the project page counts every document of a report set: plan.md and map.md are two, not one choice", async () => {
+  it("the project page counts every document of a report set (plan.md and map.md are two) and names it Report #N", async () => {
     const agentId = await reporter({ pin: true });
     const number = nextNumber();
     const runId = await makeRun(
@@ -375,13 +376,28 @@ describe.skipIf(!process.env.DATABASE_URL)("report mode (database)", { timeout: 
       ],
       { number },
     );
-    published(await publishPlanFromRun(db, deps, runId));
+    const plan = published(await publishPlanFromRun(db, deps, runId));
     const view = await getProject(db, owner.id, { issue: { provider: "github", key: `${repo}#${number}` } }, cipher);
     const row = view!.sets[0];
     expect(row.documents).toHaveLength(2);
     expect(row.state.progress).toEqual({ approved: 2, total: 2 });
     expect(row.state.tone).toBe("approved");
     expect(view!.strip.stages[0].mark).toBe("done");
+    // One noun on every surface (planNoun): the row, the strip and the breadcrumb say Report, as the rail does.
+    expect(row.title).toBe(`Report #${number}`);
+    expect(view!.strip.stages[0].label).toBe(`Report #${number}`);
+    const crumbs = await crumbsFor(db, plan.documents[0].id, { kind: "principal", principalId: owner.id }, null);
+    expect(crumbs.map((c) => c.label)).toContain(`Report #${number}`);
+    // A reviewed plan's set still reads Plan.
+    const planned = published(
+      await publishPlanFromRun(
+        db,
+        deps,
+        await makeRun(await planner(), [{ path: "plan.md", content: "# P\n" }], { number: nextNumber() }),
+      ),
+    );
+    const planCrumbs = await crumbsFor(db, planned.documents[0].id, { kind: "principal", principalId: owner.id }, null);
+    expect(planCrumbs.some((c) => /^Plan #\d+$/.test(c.label))).toBe(true);
   });
 
   it("a report's set is never made a gate", async () => {

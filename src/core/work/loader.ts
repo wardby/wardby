@@ -29,6 +29,8 @@ import {
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
 import { openSpotChecks } from "../documents/spot-checks.js";
+import { planNoun } from "../plans/page-payload.js";
+import { PLANNER_REPORT_SELECT, plannerIsReport } from "../plans/report.js";
 import type { Cipher } from "../documents/review.js";
 import { agentsOfSets, redactReasons } from "./park-reason.js";
 
@@ -239,11 +241,36 @@ export interface LoadedRow {
 
 const toState = (s: string): DocState => (isReviewState(s) ? s : "draft");
 
-/** A set's label: its name, a plan's number, else its first document's title. */
-export function setLabel(set: { name: string | null; planNumber: number | null }, firstTitle: string): string {
+/**
+ * A set's label: its name, a plan's number ("Plan #7", or "Report #7" for a report set: planNoun, the one word every
+ * surface uses), else its first document's title. A plan set's stored name is empty; the noun is read from its
+ * planner's setting now (plans/report.ts), as the rail and the run's reply read it.
+ */
+export function setLabel(
+  set: { name: string | null; planNumber: number | null; report?: boolean },
+  firstTitle: string,
+): string {
   if (set.name) return set.name;
-  if (set.planNumber !== null) return `Plan #${set.planNumber}`;
+  if (set.planNumber !== null) return `${planNoun(set.report)} #${set.planNumber}`;
   return firstTitle;
+}
+
+/** What setLabelOf reads of a set's plan set (a prisma select): its number and whether its planner reports. */
+export const SET_LABEL_PLAN_SELECT = { number: true, agent: { select: PLANNER_REPORT_SELECT } } as const;
+
+/** setLabel for a set read with `planSet: { select: SET_LABEL_PLAN_SELECT }` (or a superset). */
+export function setLabelOf(
+  set: {
+    name: string | null;
+    planSet: { number: number; agent: Parameters<typeof plannerIsReport>[0] } | null;
+  },
+  firstTitle: string,
+): string {
+  const plan = set.planSet;
+  return setLabel(
+    { name: set.name, planNumber: plan?.number ?? null, report: plan ? plannerIsReport(plan.agent) : false },
+    firstTitle,
+  );
 }
 
 // review.ts reviewView: the states can.review and can.reject (and so can.choose) allow.
@@ -352,7 +379,7 @@ export async function loadWork(
             gate: true,
             gateTier: true,
             stage: true,
-            planSet: { select: { number: true, repository: true } },
+            planSet: { select: { ...SET_LABEL_PLAN_SELECT, repository: true } },
           },
         })
       : [],
@@ -783,7 +810,7 @@ export async function loadWork(
     const row: WorkRow = {
       id: setId ?? first.id,
       kind: setId ? "set" : "document",
-      title: set ? setLabel({ name: set.name, planNumber: set.planSet?.number ?? null }, first.title) : first.title,
+      title: set ? setLabelOf(set, first.title) : first.title,
       issue: issue
         ? {
             workItemId: issue.workItemId,

@@ -561,8 +561,10 @@ the same kind of set as a report: no reviewers, nothing submitted, every
 document **Closed · Finished**, and a new version from a later run leaves it
 finished. A report is never approved, so it never waits in anyone's Waiting
 list, is never built from (`plan_not_approved`), and its set is never a gate.
-The rail and the run's reply say "Report N", and the rail counts finished
-documents ("Report N · X of Y finished"). With `pin: true` the report's
+The rail and the run's reply say "Report N", the rail counts finished
+documents ("Report N · X of Y finished"), and the work index, the project page
+(its row and stage strip) and the breadcrumb name the set "Report #N" where a
+plan's reads "Plan #N". With `pin: true` the report's
 `plan.md` is pinned to the issue's project page; a pin that fails (the pin
 limit, say) leaves the report published and the reply names the code. See
 [report mode](coding-agent-setup.md#plan-documents).

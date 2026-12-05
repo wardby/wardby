@@ -17,7 +17,8 @@ import {
   issueHref,
   loadWork,
   pageByTime,
-  setLabel,
+  SET_LABEL_PLAN_SELECT,
+  setLabelOf,
   workViewer,
   type LoadedIssue,
   type LoadedRow,
@@ -280,7 +281,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
             workState: true,
             stage: true,
             routerAgentId: true,
-            planSet: { select: { number: true } },
+            planSet: { select: SET_LABEL_PLAN_SELECT },
             documents: {
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               select: {
@@ -346,7 +347,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
     );
     const workState = s.workState === "parked" || s.workState === "stopped" ? s.workState : null;
     const state = row ? { ...whole, summary: row.row.state.summary } : withWorkState(whole, workState);
-    const setName = row?.row.title ?? setLabel({ name: s.name, planNumber: s.planSet?.number ?? null }, "");
+    const setName = row?.row.title ?? setLabelOf(s, "");
     stageInfo.set(s.id, {
       // The stage label replaces the set name on the strip (stage-title.ts); only a readable stage shows either.
       name: issueViewTitle({ title: setName, stage: s.stage }).title,

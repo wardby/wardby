@@ -113,7 +113,8 @@ and the run's reply. The differences:
   (`pin_limit`, `pin_not_linked` or `pin_failed`). Without an issue there is
   nothing to pin.
 - **Wording.** The reply and the document's rail say "Report N" instead of
-  "Plan N".
+  "Plan N", and the work index, the project page (row and stage strip) and the
+  breadcrumb name the set "Report #N" instead of "Plan #N".
 
 `create_agent` and `update_agent` refuse a report setting with `reviewers`,
 `finalApproverId`, `onApproved: "build"` or a `builderAgentId`, and `pin`
