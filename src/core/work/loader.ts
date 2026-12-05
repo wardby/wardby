@@ -5,14 +5,16 @@
  * it. Queries are batched per call; nothing here logs.
  */
 import type { PrismaClient } from "#prisma";
-import { actsForOwner, atLeast, type Acting } from "../grants.js";
+import { accessFor, actsForOwner, atLeast, type Acting } from "../grants.js";
 import { documentAccess, type DocumentAccess } from "../documents/access.js";
 import { principalNames } from "../documents/comments.js";
+import { inputChanged } from "../documents/input-changed.js";
 import { listDocumentsFor } from "../documents/list.js";
 import { optionGroup } from "../documents/option-family.js";
 import { rejectablePlacement } from "../documents/review.js";
 import { isReviewState, outcome, superState, type Outcome, type SuperState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
+import { runFailed, type FailedRun } from "./run-failed.js";
 import { optionDecision, setState, type DocState, type SetState, type WorkDoc } from "./state.js";
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
@@ -100,6 +102,8 @@ export interface WorkRow {
     canChoose: boolean;
     /** Whole working days this Waiting document has waited (a status page never has an age); null otherwise. */
     waitingDays: number | null;
+    /** Input changed (#721): a document it links to was edited since it was published (input-changed.ts). */
+    inputChanged: boolean;
   }[];
   rejectedCount: number;
   /**
@@ -121,6 +125,12 @@ export interface WorkRow {
   waitingThresholdDays: number | null;
   /** waitingDays is past waitingThresholdDays (exactly at it is not yet). */
   overdue: boolean;
+  /** Input changed on any live document of the row (#721). */
+  inputChanged: boolean;
+  /** Run failed (#721): the set's latest run ended badly (ids and a status only); null for none, and for a lone document. */
+  runFailed: FailedRun | null;
+  /** The viewer may Resume stage (resume-stage.ts): the set's run failed, its work is active and they may execute the agent. */
+  canResume: boolean;
 }
 
 /** How many readable documents the index reads at most (listDocumentsFor's limit); the result says when it was hit. */
@@ -318,6 +328,21 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   ]);
 
   const setById = new Map(sets.map((s) => [s.id, s]));
+  // The flags (#721), each in one batch: documents whose inputs changed, sets whose latest run failed, and which of
+  // those runs' agents the viewer may execute (Resume stage), asked once per agent.
+  const changedBy = await inputChanged(db, docIds);
+  const failedBy = await runFailed(db, setIds);
+  const failedAgents = [...new Set([...failedBy.values()].flatMap((f) => (f ? [f.agentId] : [])))];
+  const executable = new Set<string>();
+  if (failedAgents.length) {
+    const agents = await db.agent.findMany({
+      where: liveAgentWhere({ id: { in: failedAgents } }),
+      select: { id: true, ownerId: true },
+    });
+    for (const a of agents) {
+      if (atLeast("agent", await accessFor(db, "agent", a, viewer.actsFor), "execute")) executable.add(a.id);
+    }
+  }
   // Waiting age (waiting-age.ts): when each Waiting document last moved into review, and the agents whose time zone
   // and threshold count: the row's router (the set's, else a lone document's), then its writer.
   const waitingIds = docs
@@ -576,6 +601,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     const waitingDays = daysOf.size ? Math.max(...daysOf.values()) : null;
     const waitingThresholdDays = routerAgent?.waitingThresholdDays ?? null;
 
+    const failed = setId ? (failedBy.get(setId) ?? null) : null;
     const visible = members.filter((d) => d.state !== "rejected");
     const rowAgent = set ? liveAgent(set.agentId) : liveAgent(first.agentId);
     const row: WorkRow = {
@@ -613,6 +639,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           pagePath: `/d/${d.id}`,
           ...actionsOf(d),
           waitingDays: daysOf.get(d.id) ?? null,
+          inputChanged: changedBy.has(d.id),
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),
@@ -625,6 +652,9 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       waitingDays,
       waitingThresholdDays,
       overdue: isOverdue(waitingDays, waitingThresholdDays),
+      inputChanged: members.some((d) => d.state !== "archived" && changedBy.has(d.id)),
+      runFailed: failed,
+      canResume: failed !== null && !workState && executable.has(failed.agentId),
     };
     out.push({
       row,

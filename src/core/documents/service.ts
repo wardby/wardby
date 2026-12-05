@@ -11,6 +11,7 @@ import { preferIndexScans, withSerializableRetry } from "../serializable-retry.j
 import type { VersionContent } from "./content.js";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
+import { inputVersionsFor } from "./input-changed.js";
 import { DOCUMENT_WRITE_ATTEMPTS } from "./limits.js";
 import { loadContent, storeVersionFiles } from "./files.js";
 import { formatFor, type DocumentKind } from "./formats/index.js";
@@ -100,6 +101,8 @@ export async function createDocument(
         via: input.via ?? "editor",
         createdById: input.createdById ?? input.ownerId,
         runId: input.runId ?? null,
+        // What its direct inputs were when it was written (input-changed.ts).
+        inputVersions: await inputVersionsFor(tx, prepared.content, doc.id),
       },
     });
     if (prepared.content.format === "boards-v1") {

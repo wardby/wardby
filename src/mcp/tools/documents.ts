@@ -104,6 +104,7 @@ import {
   type ReviewView,
 } from "../../core/documents/review.js";
 import { FINISH_REFUSAL_TEXT, finishDocument, finishRefusalOf } from "../../core/documents/finish.js";
+import { clearInputChange } from "../../core/documents/input-changed.js";
 import { setDocumentLabel } from "../../core/documents/labels.js";
 import {
   MAX_REPLACES,
@@ -158,11 +159,12 @@ const EXACT_STATUS: Record<string, number> = {
   work_not_found: 404,
   work_parked: 409,
   work_reason_required: 400,
+  resume_nothing_failed: 409,
 };
 
 /** The HTTP status for a documents error code; undefined when it is not one. */
 export function documentErrorStatus(code: string): number | undefined {
-  if (!/^(document|share|comment|board|export|issue|work|dry_run|label)_[a-z_]+$/.test(code)) return undefined;
+  if (!/^(document|share|comment|board|export|issue|work|dry_run|label|resume)_[a-z_]+$/.test(code)) return undefined;
   // The same statuses as the web routes (src/web/context.ts STATUS) for these codes.
   const exact = EXACT_STATUS[code];
   if (exact !== undefined) return exact;
@@ -263,6 +265,9 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
     })),
     ...(owner ? { finalApproverId: view.finalApprover?.principalId ?? null } : {}),
     forced: view.forced ? { versionNumber: view.forced.versionNumber } : null,
+    // Input changed and Run failed (#721): ids, versions and a status only.
+    inputChanged: view.flags.inputChanged,
+    runFailed: view.flags.runFailed,
     events: view.events.map((e) => ({
       kind: e.kind,
       fromState: e.fromState,
@@ -592,6 +597,7 @@ const verdictArgs = z.object({
 });
 const forceArgs = z.object({ documentId: id, note: z.string().trim().min(1).max(MAX_REVIEW_NOTE_CHARS) });
 const rejectArgs = forceArgs;
+const clearInputChangeArgs = z.object({ documentId: id });
 const setLabelArgs = z.object({ documentId: id, label: z.string().min(1).max(60).nullable() });
 const finishArgs = z.object({ documentId: id, note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional() });
 const gateArgs = z.object({ setId: id, gate: z.boolean() });
@@ -1558,6 +1564,24 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         }),
       );
       return textResult(reviewPayload(view));
+    },
+  });
+
+  mcp.registerTool({
+    name: "clear_input_change",
+    permission: "documents:write",
+    description:
+      "Clears a document's Input changed flag without republishing it: the documents it links to were edited since it was published, and you have checked that it still holds. Needs write access to the document; only people clear it (an agent clears it by publishing a new version). The flag returns when an input is edited again.",
+    inputSchema: {
+      type: "object",
+      properties: { documentId: { type: "string" } },
+      required: ["documentId"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = clearInputChangeArgs.parse(args);
+      const viewer = viewerOf(ctx);
+      await mapped(() => clearInputChange(ctx.db, { documentId: input.documentId, viewer }));
+      return textResult(reviewPayload(await mapped(() => getReviewView(ctx.db, input.documentId, viewer))));
     },
   });
 

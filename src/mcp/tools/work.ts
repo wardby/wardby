@@ -24,6 +24,7 @@ import {
   type WorkState,
   type WorkStateTarget,
 } from "../../core/work/work-state.js";
+import { resumeStage } from "../../core/work/resume-stage.js";
 import { viewerOf as documentViewerOf } from "./document-context.js";
 import { mapped } from "./documents.js";
 import { textResult } from "./text-result.js";
@@ -46,6 +47,8 @@ const SAFE_KEYS = new Set([
   "ref",
   "workItemId",
   "agentId",
+  // A failed run flagged on a set (runFailed): ids and a status only, never the run's error text.
+  "runId",
   "setId",
   "documentId",
   "tone",
@@ -145,6 +148,7 @@ const listProjectsArgs = z.object({ done: z.boolean().optional(), cursor: z.stri
 const getProjectArgs = z.object({ issue: z.string().min(1).max(200).optional(), work: id.optional() });
 const attachArgs = z.object({ setId: id.optional(), documentId: id.optional(), issue: z.string().min(1).max(200) });
 
+const resumeArgs = z.object({ setId: id });
 const workStateArgs = z.object({
   setId: id.optional(),
   issue: z.string().min(1).max(200).optional(),
@@ -386,6 +390,36 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
         });
       },
     });
+  mcp.registerTool({
+    name: "resume_stage",
+    permission: "runs:trigger",
+    description:
+      "Starts again the stage of a set (setId) whose latest run failed, was lost, ran out of budget, was cancelled or was refused (the set's runFailed flag in list_work): the same agent, with the failed run's task and exactly the document access it had, started by you. Needs read access to the set's documents and execute access on that agent; only people resume. A routed run counts against its decision's start limit (review_route_limit). Refused with resume_nothing_failed when nothing failed, and work_parked while the work is parked or stopped. Returns the new run's id.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: { setId: { type: "string" } },
+      required: ["setId"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = resumeArgs.parse(args ?? {});
+      const result = await mapped(() =>
+        resumeStage(
+          ctx.db,
+          {
+            db: ctx.db,
+            executor: ctx.providers.executor,
+            cipher: ctx.providers.secrets,
+            selfDefects: { db: ctx.db, issueTrackers: ctx.providers.issueTrackers },
+          },
+          { setId: input.setId, viewer: documentViewerOf(ctx) },
+        ),
+      );
+      if ("refused" in result) throw new McpError(409, result.refused);
+      return textResult({ setId: input.setId, runId: result.runId });
+    },
+  });
+
   workStateTool(
     "park_work",
     "parked",

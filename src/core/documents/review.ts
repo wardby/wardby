@@ -20,6 +20,8 @@
  */
 import { optionGroup } from "./option-family.js";
 import { labelStillFits } from "./labels.js";
+import { inputChanged, type InputChange } from "./input-changed.js";
+import { runFailed, type FailedRun } from "../work/run-failed.js";
 import { Prisma, type PrismaClient } from "#prisma";
 import { accessFor, atLeast, principalGranteeKey } from "../grants.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
@@ -110,6 +112,8 @@ export interface ReviewCan {
   unarchive: boolean;
   /** Finish this document without review (finish.ts): finishRefusal finds nothing to refuse. */
   finish: boolean;
+  /** Clear the Input changed flag (input-changed.ts): a person with write access, while it is flagged. */
+  clearInputChange: boolean;
 }
 
 export interface ReviewView {
@@ -135,6 +139,14 @@ export interface ReviewView {
   /** The state's super state and, once closed, its outcome (review-state.ts). */
   superState: SuperState;
   outcome: Outcome | null;
+  /** Input changed and Run failed (#721): ids, versions and a status only. Empty for a share-link visitor. */
+  flags: ReviewFlags;
+}
+
+/** The flags a document carries: the direct inputs edited since it was published, and its set's failed latest run. */
+export interface ReviewFlags {
+  inputChanged: InputChange[];
+  runFailed: FailedRun | null;
 }
 
 export interface ReviewRoutingView {
@@ -865,7 +877,7 @@ export async function reopenDocument(
         kind: true,
         agentId: true,
         reviewState: true,
-        currentVersion: { select: { id: true, number: true, format: true, markdown: true } },
+        currentVersion: { select: { id: true, number: true, format: true, markdown: true, inputVersions: true } },
       },
     });
     if (!row?.currentVersion) throw new Error("document_not_found");
@@ -887,6 +899,12 @@ export async function reopenDocument(
           createdById: principalId,
           summary: reopenedSummary(approved.number),
           expectedNumber: approved.number,
+          // The copy is the same content: it keeps the inputs it was written against (an edit since still flags).
+          ...(approved.inputVersions &&
+          typeof approved.inputVersions === "object" &&
+          !Array.isArray(approved.inputVersions)
+            ? { inputVersions: approved.inputVersions as Record<string, number> }
+            : {}),
         });
         const eventId = await record(tx, {
           documentId: doc.id,
@@ -1308,6 +1326,17 @@ export async function getReviewView(
     (owner ||
       (((listed && viewer.kind === "principal") || doc.finalApproverId === principalId) &&
         atLeast("document", access, "comment")));
+  // The flags (#721): a share-link visitor sees none; the set's failed run is the set-level one its documents share.
+  const visitor = viewer.kind === "guest" || (viewer.kind === "principal" && viewer.shareLinkId !== undefined);
+  const inputsChanged = visitor ? [] : ((await inputChanged(db, [documentId])).get(documentId) ?? []);
+  const setIdOf = visitor
+    ? null
+    : ((await db.document.findUnique({
+        where: { id: documentId },
+        select: { setId: true, planSet: { select: { setId: true } } },
+      })) ?? null);
+  const flagSetId = setIdOf ? (setIdOf.setId ?? setIdOf.planSet?.setId ?? null) : null;
+  const failedRun = flagSetId ? ((await runFailed(db, [flagSetId])).get(flagSetId) ?? null) : null;
   return {
     documentId,
     state,
@@ -1343,6 +1372,7 @@ export async function getReviewView(
     label: doc.label,
     superState: superState(state),
     outcome: outcome(state),
+    flags: { inputChanged: inputsChanged, runFailed: failedRun },
     routing: await routingView(db, documentId, viewer, owner, cipher),
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
@@ -1357,6 +1387,7 @@ export async function getReviewView(
       archive: owner && state !== "archived",
       unarchive: owner && state === "archived",
       finish: canFinish,
+      clearInputChange: inputsChanged.length > 0 && viewer.kind === "principal" && atLeast("document", access, "write"),
     },
   };
 }

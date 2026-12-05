@@ -8,6 +8,7 @@ import type { Prisma, PrismaClient } from "#prisma";
 import { contentHash, type VersionContent } from "./content.js";
 import { storeDocumentContent, storeVersionFileRows } from "./files.js";
 import type { DocumentFormat, PreparedContent } from "./formats/index.js";
+import { inputVersionsFor } from "./input-changed.js";
 import { liveAnchoredThreadIds } from "./live/anchors.js";
 
 type Tx = Prisma.TransactionClient;
@@ -81,6 +82,8 @@ export async function writeVersion(
     runId?: string | null;
     summary?: string | null;
     expectedNumber?: number;
+    /** The input versions to record (a copy of an existing version keeps its own); default: the current ones. */
+    inputVersions?: Record<string, number>;
   },
 ): Promise<{ versionId: string; number: number; reanchored: { kept: number; outdated: number } }> {
   const { fmt, prepared, files, checked, liveAnchored } = staged;
@@ -89,6 +92,8 @@ export async function writeVersion(
     throw new Error("document_version_conflict");
   }
   const number = (last._max.number ?? 0) + 1;
+  // What the direct inputs were when this version was written (input-changed.ts): a later edit of one flags it.
+  const inputVersions = meta.inputVersions ?? (await inputVersionsFor(tx, prepared.content, documentId));
   const version = await tx.documentVersion.create({
     data: {
       documentId,
@@ -99,6 +104,7 @@ export async function writeVersion(
       runId: meta.runId ?? null,
       summary: meta.summary ?? null,
       baseNumber: meta.expectedNumber ?? null,
+      inputVersions,
     },
   });
   if (files) await storeVersionFileRows(tx, documentId, version.id, files);

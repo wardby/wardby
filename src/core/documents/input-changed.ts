@@ -1,0 +1,154 @@
+/**
+ * Input changed (#721, design §5): a document is flagged when a document its current version links to (a direct input,
+ * `linkedDocumentIds`, at most SET_INPUTS_MAX) has a newer current version than the one recorded when the document
+ * was last published (`DocumentVersion.inputVersions`). It is computed when read; an archived input never flags.
+ * Direct inputs only (#717 covers more hops).
+ *
+ * The author's next publish records the current input versions and so ends the flag. A person's Clear stores the
+ * input versions cleared against (`Document.inputVersionsCleared`), who and when; an input counts as cleared while
+ * its current version equals the stored one, so the next edit of that input flags again. Clear is a person's with
+ * write access (an agent or a share-link visitor is document_review_forbidden) and records `input_change_cleared`,
+ * an event no router is told about.
+ *
+ * Errors are codes. Nothing here logs; versions and ids only.
+ */
+import type { Prisma, PrismaClient } from "#prisma";
+import type { VersionContent } from "./content.js";
+import { requireDocumentAccess, type Viewer } from "./access.js";
+import { notifyDocumentChange } from "./events.js";
+import { actionTime, inReviewTx, readReview, record } from "./review.js";
+import { isReviewState } from "./review-state.js";
+import { linkedDocumentIds, SET_INPUTS_MAX } from "./set-inputs.js";
+
+type Db = Pick<PrismaClient, "document">;
+
+/** One input whose current version is newer than the one the document was last published against. */
+export interface InputChange {
+  inputId: string;
+  recorded: number;
+  current: number;
+}
+
+/**
+ * The direct inputs of `content` as `{ documentId: currentVersionNumber }`: existing documents only, in first-linked
+ * order, at most SET_INPUTS_MAX. `exceptId` leaves the document itself out (a link to itself is no input).
+ */
+export async function inputVersionsFor(
+  db: Db,
+  content: VersionContent,
+  exceptId?: string,
+): Promise<Record<string, number>> {
+  const ids = linkedDocumentIds(content).filter((id) => id !== exceptId);
+  if (ids.length === 0) return {};
+  const rows = await db.document.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, currentVersion: { select: { number: true } } },
+  });
+  const current = new Map(rows.flatMap((r) => (r.currentVersion ? [[r.id, r.currentVersion.number] as const] : [])));
+  const out: Record<string, number> = {};
+  for (const id of ids) {
+    const n = current.get(id);
+    if (n !== undefined && Object.keys(out).length < SET_INPUTS_MAX) out[id] = n;
+  }
+  return out;
+}
+
+/** A stored `{ documentId: number }` snapshot; anything else (null, an old shape) reads as none. */
+function snapshot(value: unknown): Record<string, number> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((e): e is [string, number] => typeof e[1] === "number"));
+}
+
+/**
+ * The inputs that changed since each document was last published, for the documents of `documentIds` that have any
+ * (the others are absent). Two batched reads, whatever the number of documents.
+ */
+export async function inputChanged(db: Db, documentIds: string[]): Promise<Map<string, InputChange[]>> {
+  const out = new Map<string, InputChange[]>();
+  if (documentIds.length === 0) return out;
+  const docs = await db.document.findMany({
+    where: { id: { in: documentIds } },
+    select: { id: true, inputVersionsCleared: true, currentVersion: { select: { inputVersions: true } } },
+  });
+  const recordedOf = new Map(docs.map((d) => [d.id, snapshot(d.currentVersion?.inputVersions)]));
+  const inputIds = [...new Set([...recordedOf.values()].flatMap((r) => Object.keys(r)))];
+  if (inputIds.length === 0) return out;
+  const inputs = await db.document.findMany({
+    where: { id: { in: inputIds }, reviewState: { not: "archived" } },
+    select: { id: true, currentVersion: { select: { number: true } } },
+  });
+  const currentOf = new Map(
+    inputs.flatMap((i) => (i.currentVersion ? [[i.id, i.currentVersion.number] as const] : [])),
+  );
+  for (const d of docs) {
+    const cleared = snapshot(d.inputVersionsCleared);
+    const changes: InputChange[] = [];
+    for (const [inputId, recorded] of Object.entries(recordedOf.get(d.id) ?? {})) {
+      const current = currentOf.get(inputId);
+      if (current === undefined || current <= recorded || cleared[inputId] === current) continue;
+      changes.push({ inputId, recorded, current });
+    }
+    if (changes.length) out.set(d.id, changes);
+  }
+  return out;
+}
+
+const forbidden = (): never => {
+  throw new Error("document_review_forbidden");
+};
+
+/** Write access, as the clear needs it: read-only is the review action's refusal, no access at all is not found. */
+async function requireWrite(db: Parameters<typeof requireDocumentAccess>[0], documentId: string, viewer: Viewer) {
+  try {
+    await requireDocumentAccess(db, documentId, viewer, "write");
+  } catch (err) {
+    if (err instanceof Error && err.message === "document_access_denied") forbidden();
+    throw err;
+  }
+}
+
+/**
+ * A person ends the Input changed flag on a document without republishing it: the input versions it is cleared
+ * against, the time and the person are stored, and one `input_change_cleared` event is recorded (never routed).
+ * Nothing changes (and no event is made) when nothing is flagged.
+ */
+export async function clearInputChange(db: PrismaClient, input: { documentId: string; viewer: Viewer }): Promise<void> {
+  const { viewer, documentId } = input;
+  if (viewer.kind !== "principal" || viewer.shareLinkId) return forbidden();
+  // Read first: no access at all is document_not_found, as everywhere.
+  await requireDocumentAccess(db, documentId, viewer, "read");
+  await requireWrite(db, documentId, viewer);
+  const cleared = await inReviewTx(db, async (tx) => {
+    await requireWrite(tx, documentId, viewer);
+    const flagged = (await inputChanged(tx, [documentId])).get(documentId);
+    if (!flagged) return false;
+    const { doc, rule, lastEventAt } = await readReview(tx, documentId);
+    if (!isReviewState(doc.reviewState)) return false;
+    const at = await actionTime(tx, lastEventAt);
+    // Every recorded input at its current version: a later edit of any of them is a new change.
+    const row = await tx.document.findUniqueOrThrow({
+      where: { id: documentId },
+      select: { currentVersion: { select: { inputVersions: true } } },
+    });
+    const recorded = snapshot(row.currentVersion?.inputVersions);
+    const current: Record<string, number> = {};
+    for (const c of flagged) current[c.inputId] = c.current;
+    for (const [id, n] of Object.entries(recorded)) current[id] ??= n;
+    await record(tx, {
+      documentId,
+      viewer,
+      kind: "input_change_cleared",
+      from: doc.reviewState,
+      to: doc.reviewState,
+      versionNumber: rule.currentVersion,
+      at,
+      extra: {
+        inputVersionsCleared: current as Prisma.InputJsonObject,
+        inputChangeClearedAt: at,
+        inputChangeClearedById: viewer.principalId,
+      },
+    });
+    return true;
+  });
+  if (cleared) await notifyDocumentChange(db, documentId, "review");
+}
