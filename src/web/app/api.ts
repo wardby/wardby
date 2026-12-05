@@ -525,6 +525,8 @@ const MESSAGES: Record<string, string> = {
     "This can't be finished: only a draft you own, outside a gate or a plan, and not a status page, is finished without review.",
   document_replace_refused:
     "That can't replace this document: it must be in the same set or by the same agent, not a plan's or a status page, and a different document.",
+  stage_close_refused:
+    "This stage can't be closed: a review is still waiting, a document isn't an agent's, or the set isn't one this loop can close.",
   label_unknown: "That label isn't one this loop declares.",
   label_mismatch: "That label doesn't fit the document's current state.",
   work_parked: "This work is parked or stopped. Unpark or reopen it first.",

@@ -213,6 +213,7 @@ const STATUS = {
   document_choice_not_alternative: 409,
   document_finish_refused: 409,
   document_replace_refused: 409,
+  stage_close_refused: 409,
   guest_name_invalid: 400,
   guest_email_invalid: 400,
   web_login_failed: 400,

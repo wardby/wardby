@@ -32,6 +32,13 @@ import { getReviewView, submitForReview } from "./documents/review.js";
 import { createDocument, getDocument, publishVersion } from "./documents/service.js";
 import { FINISH_REFUSAL_TEXT, finishDocument, finishRefusalOf } from "./documents/finish.js";
 import { MAX_REPLACES, REPLACE_REFUSAL_TEXT, replaceDocuments, replaceRefusalOf } from "./documents/replace.js";
+import {
+  closeStage,
+  routerSetByIdOrName,
+  STAGE_CLOSE_DESCRIPTION,
+  STAGE_CLOSE_REFUSAL_TEXT,
+  stageCloseRefusalOf,
+} from "./documents/close-stage.js";
 import { documentSecretValues } from "./documents/redact.js";
 import { setDocumentLabel } from "./documents/labels.js";
 import { contextSetForRun, ensureNamedSet } from "./documents/sets.js";
@@ -129,6 +136,7 @@ const MESSAGES: Record<string, string> = {
     "A person parked or stopped this work: nothing new is written into it until a person unparks or reopens it. Do not retry; finish without writing.",
   document_finish_refused: "The document cannot be finished; reason says why.",
   document_replace_refused: "The documents cannot be replaced; reason says why.",
+  stage_close_refused: "The stage cannot be closed; reason says why. Nothing was changed.",
   label_unknown: "That label is not declared by the document's router (or among the defaults when it declares none).",
   stage_unknown:
     "That stage is not one the set's router declares in its loopStages (matched ignoring case); nothing was stored.",
@@ -179,6 +187,8 @@ function toolError(name: string, err: unknown): string {
   const replaceRefusal = replaceRefusalOf(err);
   if (replaceRefusal)
     return errorResult(code, { reason: replaceRefusal, message: REPLACE_REFUSAL_TEXT[replaceRefusal] });
+  const stageRefusal = stageCloseRefusalOf(err);
+  if (stageRefusal) return errorResult(code, { reason: stageRefusal, message: STAGE_CLOSE_REFUSAL_TEXT[stageRefusal] });
   // The edit's index and path only ("the document" for a Markdown document, as MCP says), never its find/replace
   // text or the file's content.
   if (err instanceof PublishEditError) return errorResult(code, { edit: err.index, path: err.path ?? "the document" });
@@ -253,6 +263,15 @@ const PinArgs = z
   })
   .strict();
 const FinishArgs = z.object({ documentId: Id, note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional() }).strict();
+const CloseStageArgs = z
+  .object({
+    set: z.string().min(1).max(128),
+    outcome: z.enum(["replaced", "declined"]),
+    by: Id.optional(),
+    label: z.string().min(1).max(60).nullable().optional(),
+    note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional(),
+  })
+  .strict();
 const RecommendArgs = z
   .object({
     documentId: Id,
@@ -595,6 +614,30 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
         note: { type: "string", maxLength: MAX_REVIEW_NOTE_CHARS, description: "Why it is finished, for the router." },
       },
       required: ["documentId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "doc_close_stage",
+    description: `${STAGE_CLOSE_DESCRIPTION} Only you, as the set's router, in your own run (not an agent you started), and only for a set of your loop: set is the set's id, or its name as doc_list shows it (among your loop's sets only; when several of them have that name, give the id). Your own close does not start you again. ${DATA_NOTE}`,
+    jsonSchema: {
+      type: "object",
+      properties: {
+        set: { type: "string", minLength: 1, maxLength: 128, description: "The set's id, or its name." },
+        outcome: { type: "string", enum: ["replaced", "declined"] },
+        by: idProp("For replaced only: the id of the document in another set of this loop that carries the work on."),
+        label: {
+          type: ["string", "null"],
+          maxLength: 60,
+          description: "A closed loop label you declare that fits the outcome, set on every document closed.",
+        },
+        note: {
+          type: "string",
+          maxLength: MAX_REVIEW_NOTE_CHARS,
+          description: "Why the stage is closed, stored with each event.",
+        },
+      },
+      required: ["set", "outcome"],
       additionalProperties: false,
     },
   },
@@ -1161,6 +1204,28 @@ async function handleWrite(
         ...(a.note !== undefined ? { note: a.note } : {}),
       });
       return JSON.stringify({ id: a.documentId, reviewState: view.state });
+    }
+    case "doc_close_stage": {
+      const a = parse(CloseStageArgs);
+      if (typeof a === "string") return a;
+      // Resolved among this router's own sets only: another loop's set of the same name is never reached, and a
+      // refusal never confirms it exists. closeStage checks the router again, parked work and every rule.
+      const found = await routerSetByIdOrName(db, ctx.agentId, a.set);
+      if (found.ambiguous) {
+        return errorResult("invalid_arguments", {
+          fields: ["set"],
+          message: "Several sets of your loop have that name: give the set's id (doc_list shows it).",
+        });
+      }
+      const out = await closeStage(db, cipher, {
+        setId: found.setId ?? a.set,
+        outcome: a.outcome,
+        ...(a.by !== undefined ? { byDocumentId: a.by } : {}),
+        ...(a.label != null ? { label: a.label } : {}),
+        ...(a.note !== undefined ? { note: a.note } : {}),
+        viewer,
+      });
+      return JSON.stringify({ set: found.setId ?? a.set, closed: out.closed, reviewState: out.state });
     }
     default: {
       const a = parse(DocumentIdArgs);

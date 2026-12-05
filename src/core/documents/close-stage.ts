@@ -54,6 +54,12 @@ export const STAGE_CLOSE_REFUSAL_TEXT: Record<StageCloseRefusal, string> = {
 /** The causes, in the order the tools name them. */
 export const STAGE_CLOSE_REFUSALS = Object.keys(STAGE_CLOSE_REFUSAL_TEXT) as StageCloseRefusal[];
 
+/**
+ * What a stage close does, for doc_close_stage and close_stage alike: the same words on both paths (each tool adds
+ * only who may call it and its argument names).
+ */
+export const STAGE_CLOSE_DESCRIPTION = `Closes a stage the loop has moved past: every open document of the set (draft, changes requested, in review) is closed at once. outcome replaced: each becomes replaced by a document of another set of the same loop (the later stage that carries the work on). outcome declined: each becomes declined (a pivot: nothing builds on the stage). Documents already closed (approved, finished, declined, replaced) or archived are left as they are. A document in review closes only when every reviewer has given a verdict on its current version. label (optional) is a closed loop label the router declares, set on every document closed (label_unknown, label_mismatch). note (optional) is stored redacted with each event. Refused with stage_close_refused and a reason: ${STAGE_CLOSE_REFUSALS.join(", ")}; on parked or stopped work with work_parked; then nothing changes. A set with nothing open changes nothing (closed is empty). Reopen for review takes a closed document back.`;
+
 /** The refusal reason of a stage_close_refused error, or null for any other error. */
 export function stageCloseRefusalOf(err: unknown): StageCloseRefusal | null {
   if (!(err instanceof Error) || err.message !== "stage_close_refused") return null;
@@ -68,6 +74,36 @@ const refuse = (cause: StageCloseRefusal): never => {
 
 /** The states a stage close closes. */
 export const OPEN_STATES: readonly ReviewState[] = ["draft", "changes_requested", "in_review"];
+
+/** The most sets one name is looked up among. */
+const MAX_NAMED_SETS = 200;
+
+/**
+ * A set of this router's loop by id or name (doc_close_stage): only sets whose router is `routerAgentId` count, so a
+ * name another loop also uses never reaches that loop's set. An id wins; several of the router's sets sharing the name
+ * is ambiguous; none is setId null.
+ */
+export async function routerSetByIdOrName(
+  db: PrismaClient,
+  routerAgentId: string,
+  idOrName: string,
+): Promise<{ setId: string | null; ambiguous: boolean }> {
+  const rows = await db.documentSet.findMany({
+    where: {
+      OR: [{ id: idOrName }, { name: idOrName }],
+      // Only sets this router could resolve for (recorded, or the writer's reviewRouter); routerOfSet decides.
+      AND: [{ OR: [{ routerAgentId }, { agent: { reviewRouterId: routerAgentId } }] }],
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: MAX_NAMED_SETS,
+    select: { id: true },
+  });
+  const mine: string[] = [];
+  for (const row of rows) if ((await routerOfSet(db, row.id)) === routerAgentId) mine.push(row.id);
+  if (mine.includes(idOrName)) return { setId: idOrName, ambiguous: false };
+  if (mine.length > 1) return { setId: null, ambiguous: true };
+  return { setId: mine[0] ?? null, ambiguous: false };
+}
 
 export async function closeStage(
   db: PrismaClient,

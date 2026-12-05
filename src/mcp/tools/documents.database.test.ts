@@ -2526,6 +2526,47 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect((await readOnly("replace_document", { documentIds: [older], byDocumentId: newer })).isError).toBe(true);
     });
 
+    it("close_stage closes a set's open documents for a person who can write them; refusals name their reason", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const agent = await db.agent.create({
+        data: { name: `cs-${s}`.slice(0, 40), systemPrompt: "p", model: "m", budgetUsd: 1, ownerId: owner.id },
+      });
+      const set = await db.documentSet.create({ data: { agentId: agent.id, ownerId: owner.id, name: `Dir ${s}` } });
+      try {
+        const make = async (title: string, agentId: string | null) => {
+          const id = (await callOwner("create_document", { title, markdown: `# ${title}` })).json.documentId as string;
+          await db.document.update({ where: { id }, data: { agentId, setId: set.id } });
+          return id;
+        };
+        const a = await make("Stage A", agent.id);
+        const b = await make("Stage B", agent.id);
+        const mine = await make("Stage mine", null);
+        // A person's own document in the set: refused, nothing closed.
+        const refused = await callOwner("close_stage", { setId: set.id, outcome: "declined" });
+        expect(refused.isError).toBe(true);
+        expect(refused.text).toContain("stage_close_refused: person_document:");
+        expect((await db.document.findUniqueOrThrow({ where: { id: a } })).reviewState).toBe("draft");
+        await db.document.update({ where: { id: mine }, data: { setId: null } });
+        // Someone who cannot read the set's documents learns nothing about it.
+        const stranger = await callOther("close_stage", { setId: set.id, outcome: "declined" });
+        expect(stranger.isError).toBe(true);
+        expect(stranger.text).toContain("document_not_found");
+        const readOnly = await connect(owner, ["documents:read"]);
+        expect((await readOnly("close_stage", { setId: set.id, outcome: "declined" })).isError).toBe(true);
+        const done = await callOwner("close_stage", { setId: set.id, outcome: "declined", note: "Pivoted" });
+        expect(done.isError).toBe(false);
+        expect(done.json.closed.sort()).toEqual([a, b].sort());
+        expect(done.json.reviewState).toBe("rejected");
+        const again = await callOwner("close_stage", { setId: set.id, outcome: "declined" });
+        expect(again.json.closed).toEqual([]);
+      } finally {
+        await db.document.deleteMany({ where: { setId: set.id } });
+        await db.documentSet.delete({ where: { id: set.id } });
+        await db.agent.delete({ where: { id: agent.id } });
+      }
+    });
+
     it("finish_document closes the owner's draft; another person and a submitted document are refused with the reason", async () => {
       const callOwner = await connect(owner);
       const callOther = await connect(other);

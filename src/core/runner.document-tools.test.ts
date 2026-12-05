@@ -22,7 +22,7 @@ import { createNativeRunTools, executeRun, loadNativeRun, sandboxWorkerInput, ty
 // agents only, dispatched live, and served through the sandbox gateway like any other built-in.
 
 const READ = ["doc_list", "doc_get", "doc_search", "doc_list_threads", "doc_get_thread"];
-const ALL_WRITE = 16;
+const ALL_WRITE = 17;
 const toolCall = (name: string, args: unknown): LlmStreamEvent[] => [
   { type: "tool_call", id: "c1", name, argsJson: JSON.stringify(args) },
   { type: "done", stopReason: "tool_calls", usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.01 } },
@@ -130,7 +130,7 @@ async function loadStep(h: ReturnType<typeof harness>) {
 const docNames = (names: string[]) => names.filter((n) => n.startsWith("doc_"));
 
 describe("doc_* built-ins in the native run loop", () => {
-  it("offers all 16 tools for write, the 5 read tools for read, none when off", async () => {
+  it("offers all 17 tools for write, the 5 read tools for read, none when off", async () => {
     for (const [documentTools, expected] of [
       [setting("write"), ALL_WRITE],
       [setting("read"), READ.length],

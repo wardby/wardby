@@ -7,9 +7,10 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
+import { handleDocumentTool } from "../document-tools.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import type { Viewer } from "./access.js";
-import { closeStage, stageCloseRefusalOf } from "./close-stage.js";
+import { closeStage, STAGE_CLOSE_REFUSAL_TEXT, stageCloseRefusalOf } from "./close-stage.js";
 import { setReviewActionHook, type ReviewAction } from "./review-hooks.js";
 import { getReviewView, reopenDocument, reviewDocument, submitForReview } from "./review.js";
 import { createDocument, publishVersion } from "./service.js";
@@ -29,7 +30,7 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
   const writer = `cs-writer-${s}`;
   const otherRouter = `cs-other-router-${s}`;
   const asOwner: Viewer = { kind: "principal", principalId: owner };
-  const setting = { access: "write", reviewers: [r1], finalApproverId: null, maxNewPerRun: 50, plans: [] };
+  const setting = { access: "write", reviewers: [r1], finalApproverId: null, maxNewPerRun: 20, plans: [] };
   let routerRun: string;
   let childRun: string;
   let otherRouterRun: string;
@@ -91,13 +92,13 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
 
   let n = 0;
   /** A set a writer run under the router made, so its router is the router (or the other router). */
-  const routedSet = async (other = false) =>
+  const routedSet = async (other = false, name = `stage-${n++}`) =>
     (
       await db.documentSet.create({
         data: {
           agentId: writer,
           ownerId: owner,
-          name: `stage-${n++}`,
+          name,
           createdByRunId: other ? otherChildRun : childRun,
           routerAgentId: other ? otherRouter : router,
         },
@@ -429,5 +430,80 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
     const back = await reopenDocument(db, cipher, { documentId: e.drafts[0], viewer: asOwner });
     expect(back.state).toBe("in_review");
     expect((await row(e.drafts[0])).removedFromPlan).toBe(false);
+  });
+
+  describe("doc_close_stage", () => {
+    const call = async (agentId: string, runId: string, args: Record<string, unknown>) =>
+      JSON.parse(await handleDocumentTool("doc_close_stage", JSON.stringify(args), { db, cipher, agentId, runId }));
+
+    it("resolves set by name among the router's own sets only", async () => {
+      const name = `Directions ${s}`;
+      const mine = await routedSet(false, name);
+      const theirs = await routedSet(true, name);
+      const myDraft = await doc(mine);
+      const theirDraft = await doc(theirs);
+      const critique = await doc(await routedSet(), "Critique");
+      const out = await call(router, routerRun, {
+        set: name,
+        outcome: "replaced",
+        by: critique,
+        label: "Carried into critique",
+        note: "The critic has it now",
+      });
+      expect(out).toEqual({ set: mine, closed: [myDraft], reviewState: "replaced" });
+      expect(await stateOf(theirDraft)).toBe("draft");
+      // The other router reaches only its own set of that name, and never this one by id.
+      expect(await call(otherRouter, otherRouterRun, { set: mine, outcome: "declined" })).toMatchObject({
+        error: "stage_close_refused",
+        reason: "not_router_set",
+        message: STAGE_CLOSE_REFUSAL_TEXT.not_router_set,
+      });
+      expect(await call(otherRouter, otherRouterRun, { set: name, outcome: "declined" })).toEqual({
+        set: theirs,
+        closed: [theirDraft],
+        reviewState: "rejected",
+      });
+      // A name nobody in this loop uses: refused alike.
+      expect(await call(router, routerRun, { set: `nothing ${s}`, outcome: "declined" })).toMatchObject({
+        reason: "not_router_set",
+      });
+      // Two of the router's own sets with that name: it must give the id.
+      await routedSet(false, `${name} twice`);
+      const second = await db.documentSet.create({
+        data: {
+          agentId: writer,
+          ownerId: owner,
+          name: `${name} twice`,
+          createdByRunId: routerRun,
+          routerAgentId: router,
+        },
+      });
+      expect(await call(router, routerRun, { set: `${name} twice`, outcome: "declined" })).toMatchObject({
+        error: "invalid_arguments",
+        fields: ["set"],
+      });
+      expect(await call(router, routerRun, { set: second.id, outcome: "declined" })).toMatchObject({ set: second.id });
+    });
+
+    it("refuses a router whose documentTools access is read: it needs write", async () => {
+      const setId = await routedSet();
+      const draft = await doc(setId);
+      await db.agent.update({ where: { id: router }, data: { documentTools: { ...setting, access: "read" } } });
+      try {
+        expect(await call(router, routerRun, { set: setId, outcome: "declined" })).toMatchObject({
+          error: "document_access_denied",
+        });
+        expect(await stateOf(draft)).toBe("draft");
+      } finally {
+        await db.agent.update({ where: { id: router }, data: { documentTools: setting } });
+      }
+    });
+
+    it("checks its arguments: an outcome it does not know is invalid_arguments", async () => {
+      expect(await call(router, routerRun, { set: "x", outcome: "approved" })).toMatchObject({
+        error: "invalid_arguments",
+        fields: ["outcome"],
+      });
+    });
   });
 });

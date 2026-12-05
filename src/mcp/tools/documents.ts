@@ -112,6 +112,12 @@ import {
   replaceDocuments,
   replaceRefusalOf,
 } from "../../core/documents/replace.js";
+import {
+  closeStage,
+  STAGE_CLOSE_DESCRIPTION,
+  STAGE_CLOSE_REFUSAL_TEXT,
+  stageCloseRefusalOf,
+} from "../../core/documents/close-stage.js";
 import { MAX_GATE_TIER, MIN_GATE_TIER, setGate, setGateTier, setStatusPage } from "../../core/documents/set-flags.js";
 import { completeSpotCheck } from "../../core/documents/spot-checks.js";
 import {
@@ -243,6 +249,11 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
     const replaceRefusal = replaceRefusalOf(error);
     if (replaceRefusal) {
       throw new McpError(409, `document_replace_refused: ${replaceRefusal}: ${REPLACE_REFUSAL_TEXT[replaceRefusal]}`);
+    }
+    // A refused stage close: its reason and the fixed words doc_close_stage gives too.
+    const stageRefusal = stageCloseRefusalOf(error);
+    if (stageRefusal) {
+      throw new McpError(409, `stage_close_refused: ${stageRefusal}: ${STAGE_CLOSE_REFUSAL_TEXT[stageRefusal]}`);
     }
     const status = documentErrorStatus(error.message);
     if (status === undefined) throw error;
@@ -673,6 +684,13 @@ const gateTierArgs = z.object({ setId: id, tier: z.number().int().min(MIN_GATE_T
 const spotCheckArgs = z.object({ spotCheckId: id, agreed: z.boolean() });
 const statusPageArgs = z.object({ documentId: id, statusPage: z.boolean() });
 const replaceArgs = z.object({ documentIds: z.array(id).min(1).max(MAX_REPLACES), byDocumentId: id });
+const closeStageArgs = z.object({
+  setId: id,
+  outcome: z.enum(["replaced", "declined"]),
+  byDocumentId: id.optional(),
+  label: z.string().min(1).max(60).nullable().optional(),
+  note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional(),
+});
 const chooseArgs = z.object({
   documentId: id,
   versionNumber: z.number().int().min(1),
@@ -1698,6 +1716,37 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         }),
       );
       return textResult({ byDocumentId: input.byDocumentId, replaced });
+    },
+  });
+
+  mcp.registerTool({
+    name: "close_stage",
+    permission: "documents:write",
+    description: `${STAGE_CLOSE_DESCRIPTION} You need write access to every open document of the set (setId, as list_documents shows it); byDocumentId is the replacing document for replaced. Returns closed (the ids closed) and reviewState.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        setId: { type: "string" },
+        outcome: { type: "string", enum: ["replaced", "declined"] },
+        byDocumentId: { type: "string" },
+        label: { type: ["string", "null"], maxLength: 60 },
+        note: { type: "string", maxLength: MAX_REVIEW_NOTE_CHARS },
+      },
+      required: ["setId", "outcome"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = closeStageArgs.parse(args);
+      const out = await mapped(() =>
+        closeStage(ctx.db, ctx.providers.secrets, {
+          setId: input.setId,
+          outcome: input.outcome,
+          ...(input.byDocumentId !== undefined ? { byDocumentId: input.byDocumentId } : {}),
+          ...(input.label != null ? { label: input.label } : {}),
+          ...(input.note !== undefined ? { note: input.note } : {}),
+          viewer: viewerOf(ctx),
+        }),
+      );
+      return textResult({ setId: input.setId, closed: out.closed, reviewState: out.state });
     },
   });
 
