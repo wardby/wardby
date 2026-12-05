@@ -129,7 +129,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
 
     // An older verdict (on v0) counts as pending again.
     const stale = await doc("Stale verdict");
-    await setReview(stale, "changes_requested");
+    await setReview(stale, "in_review");
     await grant(stale, viewerId, "comment");
     await reviewer(stale, viewerId, { verdict: "changes_requested", versionNumber: 0 });
 
@@ -162,6 +162,26 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     // Read access only: no choosing (can.choose needs comment), and the owner who is no reviewer is not asked.
     const owner = await list(ownerId, { tab: "waiting" });
     expect(owner.rows.map((r) => r.id)).not.toContain(choiceSet);
+  });
+
+  it("a reviewer asked on a changes_requested document or an in_review status page gets no review ask", async () => {
+    const working = await doc("Author's turn");
+    await setReview(working, "changes_requested");
+    await grant(working, viewerId, "comment");
+    await reviewer(working, viewerId);
+    const setId = await newSet("Status page set");
+    const page = await doc("Status", { setId });
+    await db.document.update({ where: { id: page }, data: { reviewState: "in_review", statusPage: true } });
+    await grant(page, viewerId, "comment");
+    await reviewer(page, viewerId);
+
+    const waiting = await list(viewerId, { tab: "waiting" });
+    const ids = waiting.rows.map((r) => r.id);
+    expect(ids).not.toContain(working);
+    expect(ids).not.toContain(setId);
+    const all = await list(viewerId, { tab: "active" });
+    expect(all.rows.find((r) => r.id === working)?.ask ?? null).toBeNull();
+    expect(all.rows.find((r) => r.id === setId)?.ask ?? null).toBeNull();
   });
 
   it("a Working set reads working, a status page is not counted, and a finished set is done", async () => {

@@ -167,7 +167,6 @@ export function setLabel(set: { name: string | null; planNumber: number | null }
   return firstTitle;
 }
 
-const IN_REVIEW = new Set<DocState>(["in_review", "changes_requested"]);
 // review.ts reviewView: the states can.review and can.reject (and so can.choose) allow.
 const REVIEWABLE = new Set<DocState>(["in_review", "changes_requested", "approved"]);
 const REJECTABLE = new Set<DocState>(["in_review", "changes_requested", "approved"]);
@@ -476,7 +475,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       for (const d of choosable) earliest(askedAtOf(d));
     }
     for (const d of members) {
-      if (d.statusPage || !IN_REVIEW.has(d.state)) continue;
+      if (d.statusPage || superState(d.state) !== "waiting") continue;
       const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
       if (!mine || (mine.verdict !== "none" && mine.versionNumber === d.version)) continue;
       ask ??= "review";

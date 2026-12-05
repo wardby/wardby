@@ -443,8 +443,6 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
   return out;
 }
 
-const IN_REVIEW_STATES = new Set(["in_review", "changes_requested"]);
-
 /** One readable document linked to an issue, as its own row (a lone-document row of that issue's view). */
 function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: LoadedIssue, viewer: WorkViewer): WorkRow {
   // The row actions the set's row computed for this document (none for a rejected one, which that row leaves out).
@@ -514,8 +512,8 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     canArchive: canArchiveAll([d], viewer.actsFor),
     archiveIds: d.state === "archived" ? [] : [d.id],
     working: null,
-    ask: IN_REVIEW_STATES.has(d.state) ? r.row.ask : null,
-    askedAt: IN_REVIEW_STATES.has(d.state) ? r.row.askedAt : null,
+    ask: d.state === "in_review" ? r.row.ask : null,
+    askedAt: d.state === "in_review" ? r.row.askedAt : null,
   };
 }
 
