@@ -70,7 +70,6 @@ import {
 import { LINK_NOTE } from "./documents/link-check.js";
 import { warningText } from "./documents/warnings.js";
 import { issueRefsOfDocuments } from "./work/issue-refs.js";
-import { issuesOfDocument } from "./work/issue-links.js";
 import { assertWorkActive, setIdOfDocument } from "./work/work-state.js";
 
 const log = logger.child({ module: "document-tools" });
@@ -722,24 +721,29 @@ async function assertWritable(
 ): Promise<void> {
   const setIds = new Set<string>();
   if (target.setId) setIds.add(target.setId);
+  const written: string[] = [];
   if (target.documentId) {
     await requireDocumentAccess(db, target.documentId, viewer, "read");
-    const setId = await setIdOfDocument(db, target.documentId);
-    if (setId) setIds.add(setId);
+    written.push(target.documentId);
   }
-  const checked: string[] = [];
   for (const id of target.replaces ?? []) {
-    if ((await documentAccess(db, id, viewer)) === "none") continue;
-    checked.push(id);
+    if ((await documentAccess(db, id, viewer)) !== "none") written.push(id);
+  }
+  for (const id of written) {
     const setId = await setIdOfDocument(db, id);
-    if (setId) setIds.add(setId);
+    if (setId) {
+      // A document in a set is governed by the set's own state: a person's reopen of the set stands whatever its issue.
+      setIds.add(setId);
+      continue;
+    }
+    // A document outside a set is parked with the issue it is linked to (its own live links).
+    const links = await db.workIssueLink.findMany({
+      where: { documentId: id, detachedAt: null },
+      select: { workItemId: true },
+    });
+    for (const link of links) await assertWorkActive(db, { workItemId: link.workItemId });
   }
   for (const setId of setIds) await assertWorkActive(db, { setId });
-  // A document outside a set (or in one) linked to a parked or stopped issue counts as parked (its own live links).
-  const written = [...(target.documentId ? [target.documentId] : []), ...checked];
-  for (const id of written) {
-    for (const workItemId of await issuesOfDocument(db, id)) await assertWorkActive(db, { workItemId });
-  }
 }
 
 /** assertWritable for the document a thread is on; an unknown thread is left to the tool's own refusal. */
@@ -786,20 +790,8 @@ async function handleWrite(
         : null;
       // Checked before anything is stored: a refusal leaves no set and no document.
       if (a.gate && !contextSet && named === undefined) throw new Error("document_review_state_invalid");
-      if (a.gate || a.statusPage) {
-        const existingSetId =
-          named === undefined || named === contextSet?.name
-            ? (contextSet?.id ?? null)
-            : ((
-                await db.documentSet.findUnique({
-                  where: { createdByRunId_name: { createdByRunId: ctx.runId, name: named } },
-                  select: { id: true },
-                })
-              )?.id ?? null);
-        await assertMayFlag(db, { runId: ctx.runId, setId: existingSetId, gate: a.gate, statusPage: a.statusPage });
-      }
-      // Before ensureNamedSet: a refusal leaves no orphan named set. A set not made yet cannot be parked.
-      const candidateSetId =
+      // The set the document would go into, if it exists already (a set not made yet cannot be parked or flagged).
+      const existingSetId =
         named === undefined || named === contextSet?.name
           ? (contextSet?.id ?? null)
           : ((
@@ -808,7 +800,11 @@ async function handleWrite(
                 select: { id: true },
               })
             )?.id ?? null);
-      await assertWritable(db, viewer, { setId: candidateSetId, replaces: a.replaces });
+      if (a.gate || a.statusPage) {
+        await assertMayFlag(db, { runId: ctx.runId, setId: existingSetId, gate: a.gate, statusPage: a.statusPage });
+      }
+      // Before ensureNamedSet: a refusal leaves no orphan named set.
+      await assertWritable(db, viewer, { setId: existingSetId, replaces: a.replaces });
       const setId =
         named === undefined || named === contextSet?.name
           ? (contextSet?.id ?? null)

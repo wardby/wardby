@@ -621,4 +621,27 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
       }),
     ).rejects.toThrow("work_not_found");
   });
+
+  it("a set a person reopened directly takes agent writes while its issue stays parked", async () => {
+    const itemId = await issue(10);
+    const setId = await nativeSet();
+    const id = await doc(setId);
+    await linkWork(db, { setId }, itemId, "person");
+    await setWorkState(db, cipher, {
+      target: { workItemId: itemId },
+      state: "parked",
+      reason: "hold",
+      viewer: person(),
+    });
+    const call = (name: string, args: unknown) =>
+      handleDocumentTool(name, JSON.stringify(args), { db, cipher, agentId: writer, runId }).then((r) => JSON.parse(r));
+    expect(await call("doc_publish_version", { documentId: id, markdown: "# a\n", baseNumber: 1 })).toMatchObject({
+      error: "work_parked",
+    });
+    await setWorkState(db, cipher, { target: { setId }, state: null, viewer: person() });
+    expect(await workStateOf(db, { workItemId: itemId })).toBe("parked");
+    expect(await call("doc_publish_version", { documentId: id, markdown: "# a\n", baseNumber: 1 })).toMatchObject({
+      number: 2,
+    });
+  });
 });
