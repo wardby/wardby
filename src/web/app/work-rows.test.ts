@@ -874,6 +874,8 @@ describe("review states on a row", () => {
 
   it("Input changed is a chip with its count; Dismiss flag is in the document's popover footer, not on the row", async () => {
     const clearInputChange = vi.fn().mockResolvedValue({});
+    // Opening the popover loads its list; an empty one is enough here.
+    const inputChanges = vi.fn().mockResolvedValue({ groups: [] });
     const m = mount(
       row({
         inputChanged: true,
@@ -881,7 +883,7 @@ describe("review states on a row", () => {
         documents: [docView("a", { inputChanged: true, inputChangeCount: 2 })],
       }),
       {},
-      { clearInputChange },
+      { clearInputChange, inputChanges },
     );
     const rowChip = m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:inputs"]')!;
     expect(rowChip.textContent).toBe("Input changed · 2");
