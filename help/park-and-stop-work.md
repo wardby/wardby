@@ -1,11 +1,12 @@
 ---
 id: park-and-stop-work
 title: Park and stop work (park_work, stop_work, reopen_work)
-summary: A person parks or stops a set, or an issue and every set linked to it, with a reason. Nothing in it counts as Waiting, no router run starts for it and agents cannot write into it until a person reopens it. Stop also stops the runs still going on the work and moves it to the Done tab. Refused with work_parked.
+summary: A person parks or stops a set, or an issue and every set linked to it, with a reason. Nothing in it counts as Waiting, no router run starts for it and agents cannot write into it until a person unparks it (or reopens stopped work). Stop also stops the runs still going on the work and moves it to the Done tab. Refused with work_parked.
 audience: operator
 tags:
   [
     park_work,
+    unpark,
     stop_work,
     reopen_work,
     parked,
@@ -21,12 +22,12 @@ appliesTo: ">=0.12.0"
 
 # Park and stop work
 
-Parking and stopping act on **work**, not on one document: a set, or an issue and every set linked to it. Both hold the work the same way and are reopened the same way. They differ in two things:
+Parking and stopping act on **work**, not on one document: a set, or an issue and every set linked to it. Both hold the work the same way and are cleared the same way: parked work is **unparked**, stopped work is **reopened**. They differ in two things:
 
 - **Park** pauses the work: it stays in **Active**, and runs already going on it carry on (their writes into the work are refused).
 - **Stop** ends the work: it also stops the runs still going on it, and the work leaves **Waiting for me** and **Active** for the **Stopped** section of the **Done** tab.
 
-Only a person parks, stops or reopens work. An agent, a guest or a share-link visitor is refused with `document_review_forbidden`.
+Only a person parks, stops, unparks or reopens work. An agent, a guest or a share-link visitor is refused with `document_review_forbidden`.
 
 ## Over MCP
 
@@ -34,13 +35,13 @@ Only a person parks, stops or reopens work. An agent, a guest or a share-link vi
 | ------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `park_work`   | `documents:write` | Park a set (`setId`) or an issue (`issue`, a ref such as `jira:PROJ-1`). `reason` is required, at most 500 characters. |
 | `stop_work`   | `documents:write` | The same, as stopped, and stops the work's runs still going: see [Stop stops runs](#stop-stops-runs).                  |
-| `reopen_work` | `documents:write` | Reopen a set or an issue.                                                                                              |
+| `reopen_work` | `documents:write` | Unpark a parked set or issue, or reopen a stopped one.                                                                 |
 
 You need write access to the set (to at least one linked set, for an issue). The reason is stored redacted by exact value against the secret values of the set's agent and its documents' agents, and redacted again each time it is shown, against the agents the set has then (a document from another agent may have joined it). It is text people wrote: `list_work` rows carry `workState` (`parked` or `stopped`) in the structure and the reason in `titlesText`, wrapped as untrusted tool output.
 
 ## On the web
 
-On the [work index](work-index.md), each set row has **Park…** and **Stop…** buttons (a pause or stop icon and the label); the issue view has the same for the issue. Hover or focus one for what it does. A parked or stopped set's state reads **Parked** or **Stopped** on its row and its strip stage. Each opens a dialog that asks why (required, 500 characters at most); after a stop the dialog says how many runs were stopped and how many you cannot stop are still running (for example **2 runs stopped; 1 you can't stop is still running.**); a parked or stopped row shows the mark and the reason, and **Reopen** undoes it. The issue view shows the issue's reason redacted against the agent of every set and document linked to the issue when you look. A set parked through its issue reads **Parked with PROJ-1** and shows the reason until more work is linked to the issue; a set linked to the issue later, and a document outside a set, show no reason.
+On the [work index](work-index.md), each set row has **Park…** and **Stop…** buttons (a pause or stop icon and the label); the issue view has the same for the issue. Hover or focus one for what it does. A parked or stopped set's state reads **Parked** or **Stopped** on its row and its strip stage. Each opens a dialog that asks why (required, 500 characters at most); after a stop the dialog says how many runs were stopped and how many you cannot stop are still running (for example **2 runs stopped; 1 you can't stop is still running.**); a parked or stopped row shows the mark and the reason. On parked work, **Unpark** (a play icon) undoes it: hover or focus it for what it does. On stopped work, **Reopen** does. The issue view shows the issue's reason redacted against the agent of every set and document linked to the issue when you look. A set parked through its issue reads **Parked with PROJ-1** and shows the reason until more work is linked to the issue; a set linked to the issue later, and a document outside a set, show no reason.
 
 ## What changes
 
@@ -63,8 +64,8 @@ Reopening stopped work brings it back to **Waiting for me** or **Active**; the r
 ## Issues and sets
 
 - Parking an issue parks every set linked to it, except a set a person parked on its own. A set linked to a parked issue later starts parked.
-- Reopening an issue reopens only the sets it parked. A set parked on its own stays parked.
-- A person reopening a set directly always reopens it.
-- A set linked to a parked issue after the park starts parked without a reason of its own. Parking work already in that state changes nothing and routes nothing. A document outside a set that is on a parked issue is parked too. A park, stop or reopen is told to the router on its own, never combined with other queued actions; actions that waited in the queue on parked work are refused.
+- Unparking or reopening an issue clears only the sets it parked. A set parked on its own stays parked.
+- A person unparking or reopening a set directly always clears it.
+- A set linked to a parked issue after the park starts parked without a reason of its own. Parking work already in that state changes nothing and routes nothing. A document outside a set that is on a parked issue is parked too. A park, stop, unpark or reopen is told to the router on its own, never combined with other queued actions; actions that waited in the queue on parked work are refused.
 
 See [The work index](work-index.md), [Route work from reviews](route-work-from-reviews.md), [work_parked](errors/work-parked.md), [Flags and Resume stage](resume-stage.md) (Resume stage is refused on parked work) and [Agent levels and gate tiers](agent-levels-and-gate-tiers.md) (an agent cannot close a gate on parked work).

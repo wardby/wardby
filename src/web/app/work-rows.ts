@@ -16,6 +16,7 @@ import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
 import {
   DISMISS_FLAG_HELP,
   DISMISS_FLAG_LABEL,
+  WORK_STATE_OPEN_TEXT,
   workStateControlText,
   type WorkStateScope,
 } from "../../core/work/work-state-wording.js";
@@ -284,7 +285,7 @@ export function stopRunsText(runsStopped: number, runsNotStopped: number): strin
 }
 
 /**
- * Park, Stop or Reopen the work: a reason is required (at most 500 characters) to park or stop; reopening needs none.
+ * Park or Stop the work: a reason is required (at most 500 characters). Unpark and Reopen (openWorkButton) need none.
  * `target` is a set, or an issue and every set linked to it. Never a browser prompt().
  */
 export function workStateDialog(
@@ -308,7 +309,7 @@ export function workStateDialog(
         "p",
         {},
         state === "parked"
-          ? "Parked work asks no one and starts no new runs; runs already going finish. It stays in your active lists until a person reopens it."
+          ? "Parked work asks no one and starts no new runs; runs already going finish. It stays in your active lists until a person unparks it."
           : "Stopped work asks no one and starts no new runs, and the runs still going for it are stopped. It moves to Done until a person reopens it.",
       ),
       h("label", { attrs: { for: inputId } }, "Why (required)"),
@@ -475,6 +476,27 @@ export function parkStopButtons(
     );
   };
   return [button("parked", "park"), button("stopped", "stop")];
+}
+
+/**
+ * The control that clears a park or a stop (the "open" work-state action), on a set row and on an issue's page:
+ * Unpark (secondary, a play icon, with what it does as its tooltip and accessible description) for parked work,
+ * Reopen (primary) for stopped work. Its words come from core work-state-wording.ts.
+ */
+export function openWorkButton(state: "parked" | "stopped", focusKey: string, onClick: () => void): HTMLButtonElement {
+  const { label, help } = WORK_STATE_OPEN_TEXT[state];
+  return h(
+    "button",
+    {
+      type: "button",
+      class: state === "parked" ? "pill neutral" : "pill primary",
+      ...(help ? { title: help, aria: { description: help } } : {}),
+      data: { focusKey },
+      onClick,
+    },
+    icon(state === "parked" ? "play" : "reopen"),
+    label,
+  );
 }
 
 /** A meta line: its texts, then the last change as a `<time>` (relativeTime, the exact time on hover), " · " between. */
@@ -1014,23 +1036,13 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       if (row.workState)
         append(
           actions,
-          h(
-            "button",
-            {
-              type: "button",
-              class: "pill primary",
-              data: key("work-reopen"),
-              onClick: () => {
-                showStatus(null);
-                ctx.api.workState({ setId: row.id }, "open").then(
-                  () => ctx.nav.refresh(),
-                  (err: unknown) => showStatus({ text: workErrorMessage(err) }),
-                );
-              },
-            },
-            icon("reopen"),
-            "Reopen",
-          ),
+          openWorkButton(row.workState, key("work-reopen").focusKey, () => {
+            showStatus(null);
+            ctx.api.workState({ setId: row.id }, "open").then(
+              () => ctx.nav.refresh(),
+              (err: unknown) => showStatus({ text: workErrorMessage(err) }),
+            );
+          }),
         );
       else if (!row.state.done && !row.state.archived)
         append(

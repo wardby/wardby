@@ -4,7 +4,7 @@
  * updates and the working marker, Recently opened, and phone width. Skipped without DATABASE_URL or a Playwright
  * Chromium.
  */
-import { WORK_STATE_CONTROL_HELP } from "../core/work/work-state-wording.js";
+import { WORK_STATE_CONTROL_HELP, WORK_STATE_OPEN_TEXT } from "../core/work/work-state-wording.js";
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { chromium, type Browser, type Page } from "playwright";
@@ -1132,7 +1132,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await context.close();
   }, 120_000);
 
-  it("park_issue_with_reason: Park… asks for a reason, parks the issue's sets, shows Parked with the reason, and Reopen undoes it", async () => {
+  it("park_issue_with_reason: Park… asks for a reason, parks the issue's sets, shows Parked with the reason, and Unpark undoes it", async () => {
     const me = await person("Pia Parker");
     const a = await agent(me.principalId);
     const epic = await issue(95, "Parked project");
@@ -1189,7 +1189,15 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await p.locator(".strip").first().getAttribute("aria-label")).toBe("Parked set parked");
     expect(await p.locator(".w-row .w-meta").textContent()).not.toContain("waiting on");
     expect(await p.locator(".p-waiting").count()).toBe(0);
-    await p.getByRole("button", { name: "Reopen" }).first().click();
+    // Parked work offers Unpark (the secondary pill, explained), on the issue and on its set, never Reopen.
+    expect(await p.getByRole("button", { name: "Reopen", exact: true }).count()).toBe(0);
+    expect(await p.locator(".w-row").getByRole("button", { name: "Unpark" }).getAttribute("class")).toBe(
+      "pill neutral",
+    );
+    const unpark = issueControls.getByRole("button", { name: "Unpark" });
+    expect(await unpark.getAttribute("class")).toBe("pill neutral");
+    expect(await unpark.getAttribute("title")).toBe(WORK_STATE_OPEN_TEXT.parked.help);
+    await unpark.click();
     await expect.poll(() => p.locator(".w-flag-parked").count()).toBe(0);
     expect((await server.db.documentSet.findUnique({ where: { id: s }, select: { workState: true } }))?.workState).toBe(
       null,
@@ -1223,7 +1231,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await fold.click();
     expect(await p.locator(".stopped-group .w-title").allTextContents()).toEqual(["Stopped set"]);
     expect(await p.locator(".stopped-group .w-flag-stopped").count()).toBe(1);
-    await p.locator(".stopped-group").getByRole("button", { name: "Reopen" }).click();
+    // Stopped work keeps Reopen, the primary pill.
+    const reopen = p.locator(".stopped-group").getByRole("button", { name: "Reopen" });
+    expect(await reopen.getAttribute("class")).toBe("pill primary");
+    await reopen.click();
     await expect.poll(() => p.locator(".stopped-group .w-title").count()).toBe(0);
     await p.getByRole("tab", { name: /^Active/ }).click();
     await expect.poll(() => rowTitles(p)).toEqual(["Stopped set"]);

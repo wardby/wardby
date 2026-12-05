@@ -33,6 +33,7 @@ import {
   startRefresh,
   trackerLink,
   trackerName,
+  openWorkButton,
   parkStopButtons,
   workStateDialog,
   workStateText,
@@ -280,7 +281,7 @@ export class WorkProject {
   }
 
   /**
-   * The issue's own Parked or Stopped mark, with its reason (`flag`, under the title), and Park, Stop or
+   * The issue's own Parked or Stopped mark, with its reason (`flag`, under the title), and Park, Stop, Unpark or
    * Reopen for the issue's sets (`actions`, at the right of the title row so they take no height of their own).
    */
   private issueWork(p: ProjectDetailView): { flag: HTMLElement | null; actions: HTMLElement } | null {
@@ -290,16 +291,10 @@ export class WorkProject {
     const actions: HTMLElement[] = [];
     if (park.state)
       actions.push(
-        h(
-          "button",
-          {
-            type: "button",
-            class: "pill primary",
-            data: { focusKey: "issue-reopen" },
-            onClick: () => void this.workAction(() => this.api.workState({ workItemId: park.workItemId }, "open")),
-          },
-          icon("reopen"),
-          "Reopen",
+        openWorkButton(
+          park.state,
+          "issue-reopen",
+          () => void this.workAction(() => this.api.workState({ workItemId: park.workItemId }, "open")),
         ),
       );
     else

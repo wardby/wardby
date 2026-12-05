@@ -20,7 +20,7 @@ export const isWorkParked = (err: unknown): boolean => err instanceof Error && e
  * the issue's work in wardby: one wording for every surface (a check summary, a mention reply).
  */
 export const ISSUE_PARKED_TEXT =
-  "The work on this issue is parked or stopped in wardby, so no new run starts until a person reopens it.";
+  "The work on this issue is parked or stopped in wardby, so no new run starts until a person unparks or reopens it.";
 
 /** Refuses with work_parked (cause: the state) when the issue is parked or stopped; an unknown issue never was. */
 export async function assertIssueActive(db: IssueDb, issue: { provider: string; key: string }): Promise<void> {

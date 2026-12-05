@@ -118,7 +118,7 @@ const MESSAGES: Record<string, string> = {
     "The document cannot take that review action in its current state. A status page is never submitted, finished or replaced, and a gate needs a set.",
   document_review_forbidden: "This agent may not do that to the document's review.",
   work_parked:
-    "A person parked or stopped this work: nothing new is written into it until a person reopens it. Do not retry; finish without writing.",
+    "A person parked or stopped this work: nothing new is written into it until a person unparks or reopens it. Do not retry; finish without writing.",
   document_finish_refused: "The document cannot be finished; reason says why.",
   document_replace_refused: "The documents cannot be replaced; reason says why.",
   label_unknown: "That label is not declared by the document's router (or among the defaults when it declares none).",

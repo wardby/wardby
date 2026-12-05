@@ -138,13 +138,16 @@ describe("the project page's Status and Pinned sections", () => {
     expect(document.activeElement?.textContent).toBe("Pinned");
   });
 
-  it("shows the issue's Parked mark with its reason, and Reopen", async () => {
+  it("shows the issue's Parked mark with its reason, and Unpark", async () => {
     const workState = vi.fn().mockResolvedValue({ ok: true });
     const el = await draw(project({ park: { workItemId: "w1", state: "parked", reason: "Waiting on legal" } }), {
       workState,
     });
     expect(el.querySelector(".w-flag-parked")?.textContent).toBe("Parked — Waiting on legal");
-    el.querySelector<HTMLButtonElement>('[data-focus-key="issue-reopen"]')!.click();
+    const unpark = el.querySelector<HTMLButtonElement>('[data-focus-key="issue-reopen"]')!;
+    expect(unpark.textContent).toBe("Unpark");
+    expect(unpark.className).toBe("pill neutral");
+    unpark.click();
     expect(workState).toHaveBeenCalledWith({ workItemId: "w1" }, "open");
   });
 });

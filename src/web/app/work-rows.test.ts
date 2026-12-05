@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { workStateControlText } from "../../core/work/work-state-wording.js";
+import { WORK_STATE_OPEN_TEXT, workStateControlText } from "../../core/work/work-state-wording.js";
 import { describe, expect, it, vi } from "vitest";
 import { agentAcceptedText, CHANGES_REQUESTED_TEXT } from "../../core/documents/review-state.js";
 import { icon } from "./icons.js";
@@ -786,7 +786,7 @@ describe("review states on a row", () => {
     expect(reasonOk("x".repeat(501))).toBe(false);
   });
 
-  it("offers Park and Stop on active sets as an icon with its label and a tooltip, and only Reopen on a parked one", () => {
+  it("offers Park and Stop on active sets as an icon with its label and a tooltip, only Unpark on a parked one and Reopen on a stopped one", () => {
     const active = mount(row());
     const names = (el: ParentNode) =>
       [...el.querySelectorAll(".w-actions button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
@@ -809,8 +809,19 @@ describe("review states on a row", () => {
     expect(texts(active.host, ".w-actions button")).toContain("Detach");
     const parked = mount(row({ workState: "parked", workStateReason: "Later" }));
     const labels = names(parked.host);
-    expect(labels).toContain("Reopen");
+    expect(labels).toContain("Unpark");
+    expect(labels).not.toContain("Reopen");
     expect(labels).not.toContain("Park…");
+    const unpark = parked.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:work-reopen"]')!;
+    expect(unpark.className).toBe("pill neutral");
+    expect(unpark.title).toBe(WORK_STATE_OPEN_TEXT.parked.help);
+    expect(unpark.getAttribute("aria-description")).toBe(WORK_STATE_OPEN_TEXT.parked.help);
+    expect(unpark.querySelector("svg.icon")).not.toBeNull();
+    // Stopped work keeps Reopen, the primary pill.
+    const stopped = mount(row({ workState: "stopped", workStateReason: "Done" }));
+    const reopen = stopped.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:work-reopen"]')!;
+    expect(reopen.textContent).toBe("Reopen");
+    expect(reopen.className).toBe("pill primary");
   });
 
   it("pin_toggle: an outline Pin, or a filled pressed Unpin, from the page's pins; each posts its change", async () => {

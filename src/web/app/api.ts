@@ -517,7 +517,7 @@ const MESSAGES: Record<string, string> = {
     "That can't replace this document: it must be in the same set or by the same agent, not a plan's or a status page, and a different document.",
   label_unknown: "That label isn't one this loop declares.",
   label_mismatch: "That label doesn't fit the document's current state.",
-  work_parked: "This work is parked or stopped. Reopen it first.",
+  work_parked: "This work is parked or stopped. Unpark or reopen it first.",
   document_not_found: "That document isn't there, or you can't see it.",
   network_error: "Can't reach the server. Check your connection.",
 };

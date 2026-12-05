@@ -394,7 +394,8 @@ reasons, notes, excerpts) are shown as text.
 ### Park and stop work
 
 A person can park or stop a set, or an issue and every set linked to it
-(`park_work`, `stop_work`; `reopen_work` undoes either), with a required
+(`park_work`, `stop_work`; `reopen_work` undoes either: the web app's
+**Unpark** for parked work and **Reopen** for stopped work), with a required
 reason of at most 500 characters, stored redacted and redacted again on every
 read against the set's current agents (its own, its documents' and its plan
 documents'). Only people do this; you need
@@ -430,7 +431,8 @@ document linked to it when you look. A set parked through its issue shows the
 issue and the reason until more work is linked to the issue; a set linked
 later, and a document outside a set, show no reason.
 Parking an issue skips a set a person parked on its own; a set linked later to a
-parked issue starts parked; reopening an issue reopens only the sets it parked.
+parked issue starts parked; unparking or reopening an issue clears only the sets
+it parked.
 Errors: `work_parked` (409), `work_reason_required` and `work_reason_too_long`
 (400). See the help article `park-and-stop-work`.
 
