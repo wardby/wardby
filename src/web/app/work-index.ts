@@ -138,6 +138,9 @@ export class WorkIndex {
   /** The label filter's field: shown only while some document carries a label (or one is chosen). */
   private readonly labelField: HTMLElement;
   private readonly filterBar: HTMLElement;
+  /** The phone's "Filters" button, and whether it has the filters open. */
+  private readonly filterToggle: HTMLButtonElement;
+  private filtersOpen = false;
   private readonly tablist: HTMLElement;
   private readonly tabButtons = new Map<Tab, { button: HTMLButtonElement; count: HTMLElement }>();
   private readonly panel: HTMLElement;
@@ -202,7 +205,28 @@ export class WorkIndex {
     this.repoSelect = repo.el;
     this.labelSelect = label.el;
     this.labelField = label.field;
-    this.filterBar = h("div", { class: "work-filters" }, agent.field, repo.field, label.field);
+    this.filterBar = h(
+      "div",
+      { class: "work-filters", attrs: { id: "work-filters" } },
+      agent.field,
+      repo.field,
+      label.field,
+    );
+    // A phone folds the filters behind this button (work.css hides it, and shows the filters, on wider screens).
+    this.filterToggle = h(
+      "button",
+      {
+        type: "button",
+        class: "work-filters-toggle",
+        aria: { expanded: "false", controls: "work-filters" },
+        data: { focusKey: "filters-toggle" },
+        onClick: () => {
+          this.filtersOpen = !this.filtersOpen;
+          this.drawFilterToggle();
+        },
+      },
+      "Filters",
+    );
 
     // One tablist, shown as two groups. The group wrappers are presentational (the tabs stay the tablist's own),
     // and the captions are hidden from assistive tech, which hears each one as its tabs' description instead.
@@ -262,7 +286,7 @@ export class WorkIndex {
       this.doneFold.el,
       this.stoppedFold.el,
     );
-    append(this.el, this.recentHost, search, this.filterBar, this.tablist, this.panel);
+    append(this.el, this.recentHost, search, this.filterToggle, this.filterBar, this.tablist, this.panel);
   }
 
   private fold(cls: string, label: string, note: string, onToggle: () => void): Fold {
@@ -641,6 +665,8 @@ export class WorkIndex {
   /** The options (from the viewer's readable rows) and the address's choice; a choice no longer offered is kept. */
   private drawFilters(): void {
     this.filterBar.hidden = this.tab === "projects";
+    this.filterToggle.hidden = this.tab === "projects";
+    this.drawFilterToggle();
     const fill = (el: HTMLSelectElement, all: string, options: { value: string; label: string }[], chosen: string) => {
       const want = [{ value: "", label: all }, ...options];
       if (chosen && !options.some((o) => o.value === chosen)) want.push({ value: chosen, label: chosen });
@@ -672,6 +698,14 @@ export class WorkIndex {
       this.filters.labels.map((l) => ({ value: l, label: l })),
       this.query.label,
     );
+  }
+
+  /** "Filters" or "Filters (2)" (how many are set), and the filters shown or folded (a phone only). */
+  private drawFilterToggle(): void {
+    const set = [this.query.agent, this.query.repo, this.query.label].filter(Boolean).length;
+    this.filterToggle.textContent = set > 0 ? `Filters (${set})` : "Filters";
+    this.filterToggle.setAttribute("aria-expanded", String(this.filtersOpen));
+    this.filterBar.classList.toggle("folded", !this.filtersOpen);
   }
 
   private drawTabs(): void {

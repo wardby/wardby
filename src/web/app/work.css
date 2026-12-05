@@ -314,6 +314,13 @@ a.w-issue:hover {
 .w-docs a {
   overflow-wrap: anywhere;
 }
+/* The state badge and the version badge stay together on one line; the actions wrap below. */
+.w-doc-badges {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
 .w-doc-state {
   font-size: 0.78rem;
   color: var(--muted);
@@ -457,6 +464,14 @@ a.stage-name:hover {
 }
 .p-head .p-title {
   margin-block: 0.4em;
+}
+/* The title and, under it, the tracker line: the actions sit right of both, or wrap below both on a phone. */
+.p-head-main {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+.p-head-main .p-tracker {
+  margin: -0.2rem 0 0.4rem;
 }
 .p-head-actions {
   margin-left: auto;
@@ -665,6 +680,10 @@ a.c-link:hover .c-title {
   padding: 0.2rem 0.4rem;
   min-width: 0;
   max-width: 100%;
+}
+/* The phone's Filters button: not on wider screens, where the filters are always shown. */
+.work-filters-toggle {
+  display: none;
 }
 .w-issue-tag {
   display: inline-flex;
@@ -1065,5 +1084,75 @@ button.w-more-docs {
   }
   .w-line .w-actions {
     flex-basis: 100%;
+  }
+}
+
+/* A phone, continued (#721). */
+@media (max-width: 600px) {
+  /* The top bar is one line: the breadcrumb title gives way with an ellipsis, and Sign out stays. */
+  .work-page .topbar {
+    flex-wrap: nowrap;
+  }
+  .work-page .crumbs {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .work-page .crumbs .title {
+    min-width: 0;
+  }
+  .work-page .topbar button {
+    flex: none;
+    white-space: nowrap;
+  }
+  .p-head-main {
+    flex-basis: 100%;
+  }
+  .p-head-actions {
+    margin-left: 0;
+  }
+
+  /* A strip that can scroll further fades at that edge. */
+  .strip.can-scroll-end {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+  }
+  .strip.can-scroll-start {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 1.5rem);
+    mask-image: linear-gradient(to right, transparent, #000 1.5rem);
+  }
+  .strip.can-scroll-start.can-scroll-end {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent);
+  }
+
+  /* A Pinned entry: the icon and title on the first line; state, who pinned it and the pin toggle on the second. */
+  .pin-row > a {
+    flex-basis: 100%;
+  }
+  .pin-row > button.w-pin {
+    order: 1;
+  }
+  .pin-row > .pin-note {
+    order: 2;
+    flex-basis: 100%;
+  }
+
+  /* A row whose only action is the ⋯ menu keeps it on the meta line instead of a line of its own. */
+  .w-line .w-actions:has(> .w-overflow:only-child) {
+    flex-basis: auto;
+    margin-left: auto;
+  }
+
+  /* The filters fold behind a button; the search box stays. */
+  .work-filters-toggle {
+    display: inline-flex;
+    align-items: center;
+    margin: 0 0 0.6rem;
+  }
+  .work-filters-toggle[hidden] {
+    display: none;
+  }
+  .work-filters.folded {
+    display: none;
   }
 }

@@ -204,22 +204,26 @@ export class WorkProject {
         "div",
         { class: "p-head" },
         h(
-          "h1",
-          { class: "p-title" },
-          p.issue ? h("span", { class: "w-issue-key" }, p.issue.key) : null,
-          h("span", {}, p.name),
+          "div",
+          { class: "p-head-main" },
+          h(
+            "h1",
+            { class: "p-title" },
+            p.issue ? h("span", { class: "w-issue-key" }, p.issue.key) : null,
+            h("span", {}, p.name),
+          ),
+          p.issue
+            ? h(
+                "p",
+                { class: "p-tracker muted" },
+                trackerName(p.issue.provider),
+                trackerLink(p.issue) ? " · " : null,
+                trackerLink(p.issue),
+              )
+            : null,
         ),
         issueWork?.actions ?? null,
       ),
-      p.issue
-        ? h(
-            "p",
-            { class: "p-tracker muted" },
-            trackerName(p.issue.provider),
-            trackerLink(p.issue) ? " · " : null,
-            trackerLink(p.issue),
-          )
-        : null,
       p.issue && p.block ? this.blockLine(p.block) : null,
       issueWork?.flag ?? null,
       this.needsYouBar(p),

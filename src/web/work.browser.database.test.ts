@@ -416,6 +416,56 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
+  it("at 375 px the project title row, the stage strip and the index filters fit a phone", async () => {
+    const me = await person("Pho Narrow");
+    const a = await agent(me.principalId);
+    const epic = await issue(6, "A project whose title is long enough to wrap across a phone screen");
+    const s = await set(me.principalId, a.id, "Phone set");
+    await doc(me.principalId, "Phone doc", { agentId: a.id, setId: s });
+    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+    const p = await open(me.cookie, `/d/?issue=jira:${projectKey}-6`, 375);
+    await p.locator(".project-view .p-strip .strip").waitFor();
+    // The tracker line sits with the title, above the actions (which wrap below both).
+    const box = (sel: string) =>
+      p
+        .locator(sel)
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().toJSON());
+    const tracker = await box(".project-view .p-head .p-tracker");
+    const title = await box(".project-view .p-head .p-title");
+    const actions = await box(".project-view .p-head-actions");
+    expect(tracker.top).toBeGreaterThanOrEqual(title.bottom - 1);
+    expect(actions.top).toBeGreaterThanOrEqual(tracker.bottom - 1);
+    // The top bar is one line.
+    expect(await p.locator(".topbar").evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(60);
+    // The strip is scrolled to the current stage, so it is in view, and the strip is faded where it scrolls on.
+    await expect
+      .poll(() =>
+        p.evaluate<boolean>(`(() => {
+          const strip = document.querySelector(".project-view .p-strip .strip").getBoundingClientRect();
+          const here = document.querySelector(".project-view .p-strip .stage.here").getBoundingClientRect();
+          return here.left >= strip.left - 1 && here.right <= strip.right + 1;
+        })()`),
+      )
+      .toBe(true);
+    // The index folds the filters behind a button; the search box stays.
+    await p.goto(`${server.origin}/d/?tab=active`);
+    const toggle = p.getByRole("button", { name: /^Filters/ });
+    await toggle.waitFor();
+    expect(await p.locator("#filter-agent").isVisible()).toBe(false);
+    expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+    await toggle.click();
+    expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(await p.locator("#filter-agent").isVisible()).toBe(true);
+    await p.context().close();
+    // A wide screen shows the filters and no button.
+    const w = await open(me.cookie, "/d/?tab=active", 1000);
+    await w.locator("#filter-agent").waitFor();
+    expect(await w.locator("#filter-agent").isVisible()).toBe(true);
+    expect(await w.locator(".work-filters-toggle").isVisible()).toBe(false);
+    await w.context().close();
+  }, 90_000);
+
   it("the issue's block state shows on the issue view; Show on issue turns it back on for someone who may", async () => {
     const owner = await person("Blk Owner");
     const reader = await person("Blk Reader");

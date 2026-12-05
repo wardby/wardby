@@ -83,7 +83,7 @@ export function renderStrip(
   now: number = Date.now(),
   onNavigate?: (href: string, e: MouseEvent) => void,
 ): HTMLOListElement {
-  return h(
+  const strip = h(
     "ol",
     { class: "strip", aria: { label: stripLabel(stages) } },
     ...stages.map((s) => {
@@ -115,6 +115,31 @@ export function renderStrip(
       );
     }),
   );
+  trackStrip(strip);
+  return strip;
+}
+
+/**
+ * On a phone the strip scrolls sideways: once it is on the page, scroll its own box (never the page) so the current
+ * stage is in view, and keep `can-scroll-start` / `can-scroll-end` current for the edge fades in work.css.
+ */
+function trackStrip(strip: HTMLOListElement): void {
+  const edges = () => {
+    const max = strip.scrollWidth - strip.clientWidth;
+    strip.classList.toggle("can-scroll-start", strip.scrollLeft > 1);
+    strip.classList.toggle("can-scroll-end", strip.scrollLeft < max - 1);
+  };
+  strip.addEventListener("scroll", edges, { passive: true });
+  if (typeof requestAnimationFrame !== "function") return;
+  requestAnimationFrame(() => {
+    const here = strip.querySelector<HTMLElement>(".stage.here") ?? strip.querySelector<HTMLElement>(".stage-progress");
+    if (here && strip.scrollWidth > strip.clientWidth) {
+      const box = strip.getBoundingClientRect();
+      const at = here.getBoundingClientRect();
+      strip.scrollLeft += at.left - box.left - (strip.clientWidth - at.width) / 2;
+    }
+    edges();
+  });
 }
 
 /** A child ticket's coarse state as words (D11): story, plan, building, PR open, merged. */

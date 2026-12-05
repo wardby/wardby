@@ -66,7 +66,7 @@ On **Waiting for me**, each row leads with your task: **Your review · Checkout 
 
 **Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
 
-Filter by issue, agent, repository or loop **label** (the Label filter lists the labels set on documents you can read), or search. A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. Clearing the search box shows everything again without pressing **Search**. You only ever see rows for documents you can read.
+Filter by issue, agent, repository or loop **label** (the Label filter lists the labels set on documents you can read), or search. A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. On a phone the filters fold behind a **Filters** button (it shows how many are set, such as **Filters (1)**); the search box stays in view. Clearing the search box shows everything again without pressing **Search**. You only ever see rows for documents you can read.
 
 The index remembers your tab, search and filters while the browser tab is open: the **Work** crumb or **Back** returns you there. A link that names a tab or search shows what it names. Each list (every tab) and each project view also remembers its own open rows, folded sections and scroll position, so it looks as you left it whenever you come back to it.
 
