@@ -4,7 +4,18 @@ title: Stage labels for sets (loopStages)
 summary: A router's owner declares loopStages, an ordered list of stage labels such as Epic, Design and QA; a run of the router names a set's stage with doc_create stage, and the issue view shows the stage instead of the set name and orders the progress strip by it. The set name stays the key routing matches on.
 audience: operator
 tags:
-  [loop stages, stage label, stage labels, loopStages, stage_unknown, loop_stages_invalid, progress strip, issue view]
+  [
+    loop stages,
+    stage label,
+    stage labels,
+    loopStages,
+    stage_unknown,
+    loop_stages_invalid,
+    progress strip,
+    issue view,
+    set stage,
+    doc_create stage,
+  ]
 appliesTo: ">=0.12.0"
 ---
 
