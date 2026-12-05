@@ -102,8 +102,9 @@ and the run's reply. The differences:
 - **No build.** A report is never approved, so a builder with `buildFromPlan`
   refuses it with [`plan_not_approved`](errors/plan-not-approved.md). There is
   no `onApproved` hand-off and no build chain.
-- **Not a gate or a status page.** A report's set cannot be made a gate, and its
-  documents cannot be status pages.
+- **Not a gate or a status page.** A report's set cannot be made a gate
+  (`set_gate` refuses it with `document_review_state_invalid`, and the Review
+  tab offers no gate toggle), and its documents cannot be status pages.
 - **Finish.** The owner can finish a report's document again after editing it
   (an edit by its owner makes it a draft, as for any finished document). A
   normal plan's documents are still never finished.

@@ -133,7 +133,10 @@ export interface ReviewCan {
   clearInputChange: boolean;
   /** Mark this document replaced by a newer one (replace.ts): a person with write access, on a document that can be. */
   replace: boolean;
-  /** The set's gate toggle and tier (set-flags.ts): the person who owns the set. */
+  /**
+   * The set's gate toggle and tier (set-flags.ts): the person who owns the set. Never to make a report set a gate
+   * (setGate refuses it); only to remove a gate such a set somehow has.
+   */
   gate: boolean;
 }
 
@@ -166,8 +169,12 @@ export interface ReviewView {
   flags: ReviewFlags;
   /** While an agent's close decides the state (#721 §11): who closed it, at which level and tier; else null. */
   acceptedByAgent: { agentName: string; level: number; tier: number } | null;
-  /** The document's set when it is in one and the viewer is a member: its id, gate and tier. Null outside a set. */
-  set: { id: string; gate: boolean; gateKind: string | null; gateTier: number | null } | null;
+  /**
+   * The document's set when it is in one and the viewer is a member: its id, gate and tier, and whether it is a report
+   * set (plans/report.ts: never a gate, and its run's new version keeps a finished document finished). Null outside
+   * a set.
+   */
+  set: { id: string; gate: boolean; gateKind: string | null; gateTier: number | null; report: boolean } | null;
 }
 
 /** The flags a document carries: the direct inputs edited since it was published, and its set's failed latest run. */
@@ -1564,7 +1571,13 @@ export async function getReviewView(
     set:
       visitor || !doc.set
         ? null
-        : { id: doc.set.id, gate: doc.set.gate, gateKind: doc.set.gateKind, gateTier: doc.set.gateTier },
+        : {
+            id: doc.set.id,
+            gate: doc.set.gate,
+            gateKind: doc.set.gateKind,
+            gateTier: doc.set.gateTier,
+            report: doc.planReport,
+          },
     label: doc.label,
     labelOptions:
       viewer.kind === "principal" && !visitor && atLeast("document", access, "write")
@@ -1600,7 +1613,9 @@ export async function getReviewView(
         !visitor &&
         doc.set !== null &&
         doc.set.ownerId !== null &&
-        (viewer.actsFor ?? [viewer.principalId]).includes(doc.set.ownerId),
+        (viewer.actsFor ?? [viewer.principalId]).includes(doc.set.ownerId) &&
+        // A report set is never made a gate (setGate: document_review_state_invalid).
+        (!doc.planReport || doc.set.gate),
     },
   };
 }

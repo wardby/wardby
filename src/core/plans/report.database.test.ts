@@ -425,5 +425,18 @@ describe.skipIf(!process.env.DATABASE_URL)("report mode (database)", { timeout: 
       setGate(db, { setId: setId!, gate: true, viewer: { kind: "principal", principalId: owner.id } }),
     ).rejects.toThrow("document_review_state_invalid");
     expect((await db.documentSet.findUniqueOrThrow({ where: { id: setId! } })).gate).toBe(false);
+    // The review payload says it is a report set and offers no gate toggle to its owner; a plan's owner gets one.
+    const viewer = { kind: "principal" as const, principalId: owner.id };
+    const view = await getReviewView(db, report.documents[0].id, viewer);
+    expect([view.set?.report, view.can.gate]).toEqual([true, false]);
+    const plan = published(
+      await publishPlanFromRun(
+        db,
+        deps,
+        await makeRun(await planner(), [{ path: "plan.md", content: "# P\n" }], { number: nextNumber() }),
+      ),
+    );
+    const planView = await getReviewView(db, plan.documents[0].id, viewer);
+    expect([planView.set?.report, planView.can.gate]).toEqual([false, true]);
   });
 });

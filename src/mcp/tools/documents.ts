@@ -1705,7 +1705,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "set_gate",
     permission: "documents:write",
     description:
-      "Marks a set you own as a gate, or takes the mark off. A gate holds its loop until a person approves it: agents cannot finish its documents. Only the set's owner. Returns setId and gate.",
+      "Marks a set you own as a gate, or takes the mark off. A gate holds its loop until a person approves it: agents cannot finish its documents. Only the set's owner. A report set (a planner with planDocument review none) is never a gate: making one a gate is refused with document_review_state_invalid. Returns setId and gate.",
     inputSchema: {
       type: "object",
       properties: { setId: { type: "string" }, gate: { type: "boolean" } },

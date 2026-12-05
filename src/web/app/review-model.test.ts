@@ -30,6 +30,7 @@ import {
   inputChangedText,
   runFailedText,
   stateControls,
+  finishedRepublishText,
 } from "./review-model.js";
 
 const rv = (over: Partial<ReviewerPayload>): ReviewerPayload => ({
@@ -544,8 +545,20 @@ describe("review states wording", () => {
       gateTier: false,
     });
     expect(stateControls(review({ can: can({ gate: true }), set: null }))).toMatchObject({ gate: false });
+    // A report set is never made a gate: no toggle, unless a gate it somehow has is to be removed.
+    expect(stateControls(review({ can: can({ gate: true }), set: { ...set, gate: false, report: true } })).gate).toBe(
+      false,
+    );
+    expect(stateControls(review({ can: can({ gate: true }), set: { ...set, report: true } })).gate).toBe(true);
     // Nothing flagged: nothing to clear.
     expect(stateControls(review({ can: can({ clearInputChange: true }) })).clearInput).toBe(false);
+  });
+
+  it("says what a new version does to a finished document: a report's run keeps it finished", () => {
+    expect(finishedRepublishText(true)).toBe(
+      "A new run of the report keeps it finished; its owner's own edit puts it back to Working.",
+    );
+    expect(finishedRepublishText(false)).toBe("A new version from its author or owner puts it back to Working.");
   });
 
   it("words the flags", () => {

@@ -114,9 +114,21 @@ export function stateControls(r: ReviewPayload): StateControls {
     finish: r.can.finish === true && r.state === "draft",
     replace: r.can.replace === true,
     clearInput: r.can.clearInputChange === true && (r.flags?.inputChanged.length ?? 0) > 0,
-    gate: r.can.gate === true && !!r.set,
+    // A report set is never made a gate: only a gate it somehow has may be removed (the server's can.gate agrees).
+    gate: r.can.gate === true && !!r.set && (r.set.report !== true || r.set.gate),
     gateTier: r.can.gate === true && gateSet,
   };
+}
+
+/**
+ * What a new version does to a finished document (review.ts recomputeAfterPublish), said on its Review tab and in
+ * Mark finished. A report's own run keeps it finished (plans/publish.ts re-finishes it); its author's or owner's
+ * edit puts any finished document back to Working; anyone else's leaves it finished.
+ */
+export function finishedRepublishText(report: boolean): string {
+  return report
+    ? "A new run of the report keeps it finished; its owner's own edit puts it back to Working."
+    : "A new version from its author or owner puts it back to Working.";
 }
 
 /**

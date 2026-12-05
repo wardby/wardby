@@ -45,6 +45,7 @@ import {
   alternativeSets,
   approveAloneNote,
   chooseCandidates,
+  finishedRepublishText,
   choiceResult,
   type ChooseCandidate,
   type SetKind,
@@ -528,7 +529,7 @@ export class ReviewPanel {
           "Finished",
           text(`Finished v${r.currentVersion}${by ? ` by ${by.actorName}` : ""}, without review. Nothing waits on it.`),
           by?.note ? text(`Note: “${by.note}”`) : null,
-          text("Publishing a new version puts it back to Working."),
+          text(finishedRepublishText(r.set?.report === true)),
         );
       }
       case "replaced": {
@@ -757,7 +758,7 @@ export class ReviewPanel {
       h(
         "p",
         {},
-        "This closes the document as finished without a review: nothing waits on it, and the loop is told. Publishing a new version puts it back to Working.",
+        `This closes the document as finished without a review: nothing waits on it, and the loop is told. ${finishedRepublishText(this.review.set?.report === true)}`,
       ),
       note,
       h(
