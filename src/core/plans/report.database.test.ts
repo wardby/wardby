@@ -1,6 +1,6 @@
 /**
  * Report mode (`planDocument.review: "none"`) against real PostgreSQL: a report publish leaves its documents
- * Closed · Finished with no reviewers, a rerun adds versions and they stay finished, nothing builds from it, its pin,
+ * Finished by author with no reviewers, a rerun adds versions and they stay finished, nothing builds from it, its pin,
  * the repository store, secret redaction, the Waiting list, Finish and gates. Skipped without DATABASE_URL.
  */
 import { randomUUID } from "node:crypto";
@@ -109,7 +109,7 @@ describe.skipIf(!process.env.DATABASE_URL)("report mode (database)", { timeout: 
   const states = (plan: PublishedPlan) => plan.documents.map((d) => [d.path, d.change, d.reviewState, d.versionNumber]);
   const nextNumber = () => 100 + ++issue;
 
-  it("a report publish leaves every document Closed · Finished with no reviewers and nothing submitted", async () => {
+  it("a report publish leaves every document Finished by author with no reviewers and nothing submitted", async () => {
     const agentId = await reporter();
     const runId = await makeRun(agentId, [
       { path: "plan.md", content: "# Findings\n" },

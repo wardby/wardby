@@ -9,7 +9,7 @@ appliesTo: ">=0.12.0"
 
 # document_finish_refused
 
-`document_finish_refused` (HTTP 409). Finishing closes a draft as **Closed · Finished** without review, for working material the next stage reads. It was refused, and the refusal carries one reason:
+`document_finish_refused` (HTTP 409). Finishing closes a draft as **Finished by author** without review, for working material the next stage reads. It was refused, and the refusal carries one reason:
 
 | Reason        | Meaning                                                                                                            |
 | ------------- | ------------------------------------------------------------------------------------------------------------------ |

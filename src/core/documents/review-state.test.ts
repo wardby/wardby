@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  stateBadgeDetail,
   approvedCount,
   computeReviewState,
   forceCounts,
@@ -59,7 +60,9 @@ describe("review state rule", () => {
   it("words the state for people", () => {
     expect(stateText("rejected", "choice")).toBe("Closed · Not chosen");
     expect(stateText("rejected", "person")).toBe("Closed · Declined");
-    expect(stateText("finished", null)).toBe("Closed · Finished");
+    expect(stateText("finished", null)).toBe("Finished by author");
+    expect(stateBadgeDetail("finished", null)).toBe("Its author closed it. It didn't go through review.");
+    expect(stateBadgeDetail("approved", null)).toBeNull();
     expect(stateText("in_review", null)).toBe("Waiting");
     expect(stateText("draft", null)).toBe("Working");
   });

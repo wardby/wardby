@@ -30,21 +30,21 @@ appliesTo: ">=0.12.0"
 
 Documents move through a review loop, and every page, work-index row, MCP result and tracker block names where a document stands in the same four words.
 
-| State        | Outcome      | Reached when                                                                                                                      |
-| ------------ | ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| **Working**  |              | The document is a draft, has changes requested, or is a status page (which always shows as Working).                              |
-| **Waiting**  |              | It was submitted and reviewers' verdicts on the current version are awaited.                                                      |
-| **Closed**   | **Accepted** | Approved: every reviewer approved, a person force approved, or an agent closed a tiered gate (see below).                         |
-| **Closed**   | **Declined** | Rejected by a person. When another option was chosen instead it reads **Not chosen**.                                             |
-| **Closed**   | **Finished** | Marked finished without review: working material the next stage reads. See [Finish and replace](finish-and-replace-documents.md). |
-| **Closed**   | **Replaced** | A newer document replaced it, with a link to that document.                                                                       |
-| **Archived** |              | Set aside by its owner. Unarchive returns the state it had.                                                                       |
+| State        | Outcome      | Reached when                                                                                                                                                                                                                            |
+| ------------ | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Working**  |              | The document is a draft, has changes requested, or is a status page (which always shows as Working).                                                                                                                                    |
+| **Waiting**  |              | It was submitted and reviewers' verdicts on the current version are awaited.                                                                                                                                                            |
+| **Closed**   | **Accepted** | Approved: every reviewer approved, a person force approved, or an agent closed a tiered gate (see below).                                                                                                                               |
+| **Closed**   | **Declined** | Rejected by a person. When another option was chosen instead it reads **Not chosen**.                                                                                                                                                   |
+| **Closed**   | **Finished** | Marked finished without review: working material the next stage reads. Its badge reads **Finished by author** (hover: "Its author closed it. It didn't go through review."). See [Finish and replace](finish-and-replace-documents.md). |
+| **Closed**   | **Replaced** | A newer document replaced it, with a link to that document.                                                                                                                                                                             |
+| **Archived** |              | Set aside by its owner. Unarchive returns the state it had.                                                                                                                                                                             |
 
 The older review-state names (`draft`, `in_review`, `changes_requested`, `approved`, `rejected`, `finished`, `replaced`, `archived`) still exist and are what `reviewState` carries. The new fields are `superState` (`working`, `waiting`, `closed`, `archived`) and `outcome` (`accepted`, `declined`, `finished`, `replaced`, or `null`), and for a rejected document `declinedBy` (`person` or `choice`). They are on `get_document`, `list_documents`, `list_work`, the review tools and the [viewer API](../docs/viewer-api.md).
 
 ## Labels sit on top
 
-A loop label is a short name such as "QA: Fail" tied to a state, shown after it (`Closed · Finished — QA: Fail`). It never changes behaviour. See [Loop labels](loop-labels.md).
+A loop label is a short name such as "QA: Fail" tied to a state, shown after it (`Finished by author — QA: Fail`). It never changes behaviour. See [Loop labels](loop-labels.md).
 
 ## Sets, strips and rows
 

@@ -558,7 +558,7 @@ set that the viewer can read.
 
 **Reports.** A planner in report mode (`planDocument.review: "none"`) publishes
 the same kind of set as a report: no reviewers, nothing submitted, every
-document **Closed · Finished**, and a new version from a later run leaves it
+document **Finished by author**, and a new version from a later run leaves it
 finished. A report is never approved, so it never waits in anyone's Waiting
 list, is never built from (`plan_not_approved`), and its set is never a gate
 (`set_gate` refuses it with `document_review_state_invalid`, and the Review
@@ -1030,7 +1030,7 @@ agent <name> (level n, tier t)** with its evidence in History. Errors:
 Not every document needs a decision. A draft that is working material the next
 stage reads (research notes, an outline) is **finished** without review: the
 person who owns it uses `finish_document` (or **Mark finished**), the
-document's own agent uses `doc_finish`. It becomes **Closed · Finished**, is
+document's own agent uses `doc_finish`. It becomes **Finished by author**, is
 not locked, the review router is told once, and a new version published by its
 author (a run of the document's own agent) or its owner makes it a draft
 (Working) again; a new version from anyone else with write access leaves it
@@ -1504,7 +1504,7 @@ changes, its label is cleared unless the router still declares it and it still
 fits the new state. A router needs `documentTools` with `write` access to call
 `doc_set_label`.
 
-The label is shown after the state ("Closed · Finished — QA: Fail"), the
+The label is shown after the state ("Finished by author — QA: Fail"), the
 router's review task lists it next to each document's state, and `list_work`
 filters on it with `label`. In MCP output a label is text a person or agent
 wrote: `list_work` gives it in `titlesText`, and the review result gives it in

@@ -43,12 +43,12 @@ export const EVENT_LABEL: Record<string, string> = {
   input_change_cleared: "cleared the Input changed flag on",
 };
 
-/** What the viewer sees of a state: the fixed wording of core (Working / Waiting / Closed · Finished …), the label last. */
+/** What the viewer sees of a state: the fixed wording of core (Working / Waiting / Finished by author …), the label last. */
 type Badged = Pick<ReviewPayload, "state"> &
   Partial<Pick<ReviewPayload, "declinedBy" | "replacedBy" | "acceptedByAgent" | "label">>;
 
 /**
- * The state badge ("Closed · Finished — QA: Fail"): core's stateText, then the loop's label. A send-back reads
+ * The state badge ("Finished by author — QA: Fail"): core's stateText, then the loop's label. A send-back reads
  * "Working · changes requested" (the author's turn); a replaced document names its replacement; an agent's close names
  * the agent, its level and tier, and never reads as a person's approval.
  */

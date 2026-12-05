@@ -1,7 +1,7 @@
 ---
 id: report-documents
 title: Report documents (planDocument review none)
-summary: A coding agent that produces knowledge (a code search, an architecture map, an audit) publishes it as report documents with planDocument review "none" (reportDocument): published Closed · Finished, never reviewed, never built from, optionally pinned to the issue.
+summary: A coding agent that produces knowledge (a code search, an architecture map, an audit) publishes it as report documents with planDocument review "none" (reportDocument): published Finished by author, never reviewed, never built from, optionally pinned to the issue.
 audience: operator
 tags:
   [
@@ -29,7 +29,7 @@ an architecture map, an audit, an upgrade impact study) can publish it as
 ```
 
 A report is published like a plan (same folder, layout, numbering and versions
-on a rerun), but every document is **Closed · Finished**: nobody is asked to
+on a rerun), but every document is **Finished by author**: nobody is asked to
 review it, it never shows in a Waiting list, and no builder builds from it.
 Add `pin: true` to pin its `plan.md` to the issue's project page.
 

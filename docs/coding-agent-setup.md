@@ -478,7 +478,7 @@ plan. The short version is the help article `plan-documents`.
 | `planDocument.finalApproverId` | Optional person who may force an approval.                                                                                                                                                           |
 | `planDocument.onApproved`      | On approval: `notify` (default) posts a notice on the issue; `build` starts the builder on ticket 1, then the chain.                                                                                 |
 | `planDocument.builderAgentId`  | The coding agent started by `build` or `build ticket <t>`; it needs `buildFromPlan`.                                                                                                                 |
-| `planDocument.review`          | `required` (default): documents go to review. `none`: report mode, documents are published Closed · Finished with no review and are never built from.                                                |
+| `planDocument.review`          | `required` (default): documents go to review. `none`: report mode, documents are published Finished by author with no review and are never built from.                                               |
 | `planDocument.pin`             | Report mode only: pin the report's `plan.md` to its issue's project page.                                                                                                                            |
 | `buildFromPlan`                | Build only from an approved plan: a run with an issue or `planNumber` is refused while that plan has unapproved documents (`plan_not_approved`). A run with neither is not checked against any plan. |
 

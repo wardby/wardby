@@ -748,7 +748,7 @@ describe("ReviewPanel: review states", () => {
     expect(panel.textContent).toContain("closes the document as finished");
     button(panel, "Mark finished")!.click();
     await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "finish" }));
-    await vi.waitFor(() => expect(banner.textContent).toContain("Closed · Finished — QA: Fail"));
+    await vi.waitFor(() => expect(banner.textContent).toContain("Finished by author — QA: Fail"));
   });
 
   it("offers no Mark finished without can.finish", () => {

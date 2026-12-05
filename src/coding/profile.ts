@@ -246,7 +246,7 @@ export const PlanDocumentSchema = z
     builderAgentId: z.string().min(1).max(200).optional(),
     /**
      * "required" (the default): every document is submitted for review. "none": report mode, for knowledge an agent
-     * produces (a search, an audit, a map): documents are published Closed · Finished, never reviewed, never built
+     * produces (a search, an audit, a map): documents are published Finished by author, never reviewed, never built
      * from. Its save-time rules are in plans/settings.ts (reviewers, a final approver and a build hand-off refused).
      */
     review: z.enum(["required", "none"]).default("required"),

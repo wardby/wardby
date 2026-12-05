@@ -460,7 +460,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
       [{ progress: { approved: 0, total: 0 } }, "Version 3 · Waiting"],
       [{ state: "approved", progress: { approved: 2, total: 2 } }, "Version 3 · Closed · Accepted · 2 of 2 approved"],
       [{ state: "changes_requested" }, "Version 3 · Working · changes requested · 1 of 2 approved"],
-      [{ state: "finished" }, "Version 3 · Closed · Finished"],
+      [{ state: "finished" }, "Version 3 · Finished by author"],
       [{ state: "replaced" }, "Version 3 · Closed · Replaced"],
       [
         { state: "approved", stateText: stateBadge("approved", { acceptedByAgent: { agentName: "judge", level: 3, tier: 2 } }) },

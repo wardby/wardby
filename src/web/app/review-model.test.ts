@@ -463,14 +463,14 @@ describe("review states wording", () => {
     expect(badge({ state: "approved" })).toBe("Closed · Accepted");
     expect(badge({ state: "rejected", declinedBy: "person" })).toBe("Closed · Declined");
     expect(badge({ state: "rejected", declinedBy: "choice" })).toBe("Closed · Not chosen");
-    expect(badge({ state: "finished" })).toBe("Closed · Finished");
+    expect(badge({ state: "finished" })).toBe("Finished by author");
     expect(badge({ state: "replaced" })).toBe("Closed · Replaced");
     expect(badge({ state: "replaced", replacedBy: { id: "d2", title: "Round 3" } })).toBe(
       "Closed · Replaced by Round 3",
     );
     expect(badge({ state: "archived" })).toBe("Archived");
     // The label comes last, after the state.
-    expect(badge({ state: "finished", label: "QA: Fail" })).toBe("Closed · Finished — QA: Fail");
+    expect(badge({ state: "finished", label: "QA: Fail" })).toBe("Finished by author — QA: Fail");
     expect(badge({ state: "in_review", label: "Design review" })).toBe("Waiting — Design review");
   });
 

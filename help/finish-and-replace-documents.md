@@ -26,11 +26,11 @@ Not every document needs a decision. Working material the next stage reads (rese
 
 ## Finish
 
-| Tool                          | Who                               | Does                                                                                         |
-| ----------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------- |
-| `finish_document` (MCP)       | The person who owns the document  | `documentId`, optional `note` (stored redacted). The document becomes **Closed · Finished**. |
-| `doc_finish` (native agent)   | The agent that wrote the document | The same, for an agent's own draft.                                                          |
-| **Mark finished** on the page | The owner                         | A confirm step with an optional note.                                                        |
+| Tool                          | Who                               | Does                                                                                          |
+| ----------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------- |
+| `finish_document` (MCP)       | The person who owns the document  | `documentId`, optional `note` (stored redacted). The document becomes **Finished by author**. |
+| `doc_finish` (native agent)   | The agent that wrote the document | The same, for an agent's own draft.                                                           |
+| **Mark finished** on the page | The owner                         | A confirm step with an optional note.                                                         |
 
 Only a **draft** can be finished. A finished document is not locked: a new version published by its author (a run of the document's own agent) or its owner makes it a draft (Working) again; a new version from anyone else with write access leaves it finished. A [report's](report-documents.md) own run publishes its new version finished, and the Review tab of a report's document says so. An agent cannot finish a document in a gate set or one ever submitted for review, a plan's documents are never finished (a [report's](report-documents.md) are: they are published finished, and the owner can finish one again after editing it), and a status page never is. Refusals carry a reason: [`document_finish_refused`](errors/document-finish-refused.md).
 

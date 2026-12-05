@@ -1,6 +1,6 @@
 /**
  * Report mode (`planDocument.review: "none"`): a coding agent's documents are knowledge to read (a code search, an
- * architecture map, an audit), published Closed · Finished, never reviewed and never built from.
+ * architecture map, an audit), published Finished by author, never reviewed and never built from.
  *
  * Where it is recorded: nowhere new. A plan set is a report set while its planner's current planDocument setting is
  * report mode, read here; no column or migration. Each publish acts on the setting it reads, and what it did stays

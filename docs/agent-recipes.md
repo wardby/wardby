@@ -845,7 +845,7 @@ Wardby 0.12.0 or later.
 
 Each run on an issue (or with `planNumber` from a lead) writes its findings to
 `/tmp/wardby-plan` (`plan.md` first, more `*.md` files as needed). Wardby
-publishes them as a report: every document **Closed · Finished**, never in a
+publishes them as a report: every document **Finished by author**, never in a
 Waiting list, never built from, and `plan.md` pinned to the issue's project page.
 A later run on the same number versions the documents, which stay finished. See
 [report mode](coding-agent-setup.md#plan-documents).

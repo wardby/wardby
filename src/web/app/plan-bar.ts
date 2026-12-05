@@ -22,6 +22,8 @@ import {
 import { errorMessage, type ReviewAction } from "./api.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon } from "./icons.js";
+import { detailBadge } from "./detail-badge.js";
+import { isReviewState, stateBadgeDetail } from "../../core/documents/review-state.js";
 
 const stateLabel = docStateText;
 
@@ -246,7 +248,11 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
         attrs: d.pagePath ? { href: withTab(d.pagePath, "review") } : {},
         title: d.pagePath ? `Review of ${d.path}` : "",
       },
-      h("span", { class: "plan-state" }, stateText),
+      detailBadge(
+        "plan-state",
+        stateText,
+        !d.removed && isReviewState(d.reviewState) ? stateBadgeDetail(d.reviewState, null) : null,
+      ),
       d.pagePath ? h("span", { class: "plan-more", aria: { hidden: "true" } }, "›") : null,
     );
     const body = h("div", { class: `plan-row state-${d.reviewState}${d.current ? " current" : ""}` }, link, state);

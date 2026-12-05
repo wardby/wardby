@@ -756,7 +756,7 @@ describe("review states on a row", () => {
   it("badges a document with core's wording and its label, and a status page as Status", () => {
     const d = (over: object) => docBadgeText({ state: "draft", label: null, statusPage: false, ...over });
     expect(d({})).toBe("Working");
-    expect(d({ state: "finished", label: "QA: Fail" })).toBe("Closed · Finished — QA: Fail");
+    expect(d({ state: "finished", label: "QA: Fail" })).toBe("Finished by author — QA: Fail");
     expect(d({ state: "in_review" })).toBe("Waiting");
     expect(d({ state: "changes_requested", label: "Needs work" })).toBe(`${CHANGES_REQUESTED_TEXT} — Needs work`);
     expect(d({ state: "replaced" })).toBe("Closed · Replaced");
@@ -823,7 +823,10 @@ describe("review states on a row", () => {
     );
     expect(host.querySelector("img")).toBeNull();
     expect(host.querySelector(".w-reason")?.textContent).toBe(` — ${evil}`);
-    expect(host.querySelector(".w-doc-state")?.textContent).toBe(`Closed · Finished — ${evil}`);
+    // The badge's text, then its detail for screen readers (detailBadge's sr-only span).
+    expect(host.querySelector(".w-doc-state")?.textContent).toBe(
+      `Finished by author — ${evil}, Its author closed it. It didn't go through review.`,
+    );
   });
 
   it("checks a reason: required, 500 characters at most", () => {

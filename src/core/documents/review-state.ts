@@ -112,6 +112,13 @@ export const WORK_STATE_LABELS: Record<"parked" | "stopped", string> = {
   stopped: "Stopped",
 };
 
+/**
+ * A finished document's badge: Finished is its author's close, never a review's outcome, so it never reads
+ * "Closed · Finished". FINISHED_DETAIL is the badge's detail (tooltip and screen-reader text).
+ */
+export const FINISHED_TEXT = "Finished by author";
+export const FINISHED_DETAIL = "Its author closed it. It didn't go through review.";
+
 /** The outcome's wording for a decline made by a choice. */
 export const NOT_CHOSEN_TEXT = "Not chosen";
 
@@ -120,6 +127,7 @@ export function stateText(state: ReviewState, declinedBy: "person" | "choice" | 
   const sup = SUPER_STATE_LABELS[superState(state)];
   const out = outcome(state);
   if (out === null) return sup;
+  if (out === "finished") return FINISHED_TEXT;
   const word = out === "declined" && declinedBy === "choice" ? NOT_CHOSEN_TEXT : OUTCOME_LABELS[out];
   return `${sup} · ${word}`;
 }
@@ -152,11 +160,15 @@ export function stateBadge(
   return stateText(state, opts.declinedBy ?? null);
 }
 
-/** The badge's detail, for its tooltip and accessible description: an agent's level and tier; null otherwise. */
+/**
+ * The badge's detail, for its tooltip and accessible description: an agent's level and tier, or what Finished means;
+ * null otherwise.
+ */
 export function stateBadgeDetail(
   state: ReviewState,
   acceptedByAgent: { level: number; tier: number } | null | undefined,
 ): string | null {
+  if (state === "finished") return FINISHED_DETAIL;
   return state === "approved" && acceptedByAgent
     ? agentAcceptedDetail(acceptedByAgent.level, acceptedByAgent.tier)
     : null;

@@ -1689,8 +1689,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await o.locator(".rv-form").textContent()).toContain("closes the document as finished without a review");
       await o.getByRole("textbox", { name: "Finish note" }).fill("Done <b>for now</b>");
       await o.locator(".rv-form").getByRole("button", { name: "Mark finished" }).click();
-      await expect.poll(() => banner(o)).toContain("Closed · Finished · v1");
-      expect(await o.locator(".review-chip").textContent()).toBe("Closed · Finished");
+      await expect.poll(() => banner(o)).toContain("Finished by author · v1");
+      // Visible text, then the detail a screen reader reads after it; the same detail is the hover tip.
+      expect(await o.locator(".review-chip").textContent()).toBe(
+        "Finished by author, Its author closed it. It didn't go through review.",
+      );
+      expect(await o.locator(".review-chip").getAttribute("data-tip")).toBe(
+        "Its author closed it. It didn't go through review.",
+      );
       // Finished is not locked: the owner may still edit, and the note is shown as text.
       expect(await o.locator(".lock-banner").isVisible()).toBe(false);
       expect(await o.locator(".rv-card").textContent()).toContain("Note: “Done <b>for now</b>”");

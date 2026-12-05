@@ -96,7 +96,7 @@ with store `repository`), the layout, the number, the set, versions on a rerun
 and the run's reply. The differences:
 
 - **No review.** No reviewers are added and nothing is submitted. Every
-  document is published **Closed · Finished**, and stays finished when a later
+  document is published **Finished by author**, and stays finished when a later
   run publishes a new version of it. A report never appears in anyone's Waiting
   list.
 - **No build.** A report is never approved, so a builder with `buildFromPlan`

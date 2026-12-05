@@ -728,7 +728,7 @@ export const profileJsonSchema = {
     planDocument: {
       type: ["object", "null"],
       description:
-        "Publish this coding agent's plan as Wardby documents for review (see help article plan-documents). store wardby (default) keeps the plan out of the repository; store repository writes it to path, a folder with one {n}. reviewers: 1-50 principal ids with access to this agent (default: the owner). finalApproverId, onApproved (notify or build; build needs builderAgentId, a coding agent with buildFromPlan). review: required (default) or none: report mode (help article report-documents), where documents are published Closed · Finished with no review and never built from; it refuses reviewers, finalApproverId and a build hand-off. pin: true (report mode only) pins plan.md to its issue's project page. null turns it off.",
+        "Publish this coding agent's plan as Wardby documents for review (see help article plan-documents). store wardby (default) keeps the plan out of the repository; store repository writes it to path, a folder with one {n}. reviewers: 1-50 principal ids with access to this agent (default: the owner). finalApproverId, onApproved (notify or build; build needs builderAgentId, a coding agent with buildFromPlan). review: required (default) or none: report mode (help article report-documents), where documents are published Finished by author with no review and never built from; it refuses reviewers, finalApproverId and a build hand-off. pin: true (report mode only) pins plan.md to its issue's project page. null turns it off.",
     },
     buildFromPlan: {
       type: "boolean",

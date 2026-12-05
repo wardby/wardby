@@ -350,7 +350,7 @@ export function workStateDialog(
 
 /**
  * The document's badge in a row's list: core's state wording (an agent's close names the agent), then its loop label
- * ("Closed · Finished — QA: Fail").
+ * ("Finished by author — QA: Fail").
  */
 export function docBadgeText(
   d: Pick<WorkRowView["documents"][number], "state" | "label" | "statusPage" | "acceptedByAgent">,
