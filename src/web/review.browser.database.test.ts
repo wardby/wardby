@@ -298,10 +298,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect.poll(() => panel.textContent()).toContain(`Routed to Review router ${tag}`);
         const text = (await panel.textContent()) ?? "";
         expect(text).toContain(`Review router ${tag} started Builder bee ${tag}`);
-        // The task is folded under "Task", its first line only, as before.
+        // The task is folded under "Task for <agent>", its first line only.
         const task = panel.locator("details.rv-task");
         expect(await task.getAttribute("open")).toBeNull();
-        expect(await task.locator("summary").textContent()).toBe("Task");
+        expect(await task.locator("summary").textContent()).toBe(`Task for Builder bee ${tag}`);
         expect(await task.textContent()).toContain("Draft the rollout");
         expect(text).not.toContain("more detail");
         // A job shows its own router after the document's router changed, and a null outcome shows Routing...
@@ -365,10 +365,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect
           .poll(() => card.textContent())
           .toContain(`Marking it finished hands it to Loop router ${tag}, which decides what starts next.`);
+        // Mark finished is the card's one primary action; Start review is beside it, tonal.
+        expect(await card.locator("button.primary").count()).toBe(1);
         await card.getByRole("button", { name: "Mark finished" }).click();
         await o.locator(".rv-form").getByRole("button", { name: "Mark finished" }).click();
         await expect.poll(() => card.textContent()).toContain(`Handed to Loop router ${tag}.`);
         expect(await card.textContent()).toContain(`Loop router ${tag} is deciding what starts next…`);
+        // Announced as it changes: the hand-off lines are one polite status region.
+        expect(await card.getByRole("status").textContent()).toContain(`Handed to Loop router ${tag}.`);
         // The router's outcome arrives: the card asks again and shows it.
         const event = await server.db.documentReviewEvent.findFirstOrThrow({
           where: { documentId: d.documentId, kind: "finished" },

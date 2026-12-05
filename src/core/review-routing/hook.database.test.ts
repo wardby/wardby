@@ -14,6 +14,7 @@ import { runReviewHooks, setReviewActionHook } from "../documents/review-hooks.j
 import {
   chooseOption,
   forceApprove,
+  getReviewView,
   rejectDocument,
   reopenDocument,
   reviewDocument,
@@ -842,10 +843,16 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     const setId = await nativeSet(`Sketches ${s}`);
     const a = await doc({ setId, option: "sketch-a" });
     const b = await doc({ setId, option: "sketch-b" });
+    // The Review tab reads the same rule: finishing a now would not reach the router (b is still Working).
+    const finishRoutes = async (id: string) => (await getReviewView(db, id, as(owner))).routing!.finishRoutes;
+    expect(await finishRoutes(a)).toBe(false);
     await finishDocument(db, cipher, { documentId: a, viewer: as(owner) });
     await settle();
     // b is still Working: a's finish does not route.
     expect(calls).toHaveLength(0);
+    expect(await finishRoutes(a)).toBe(false);
+    // b is the last open member: its finish routes, as the view says.
+    expect(await finishRoutes(b)).toBe(true);
     await finishDocument(db, cipher, { documentId: b, viewer: as(owner) });
     await settle();
     expect(calls).toHaveLength(1);

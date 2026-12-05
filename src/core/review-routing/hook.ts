@@ -18,8 +18,8 @@ import { logger } from "../logger.js";
 import { documentAccess } from "../documents/access.js";
 import { principalNames } from "../documents/comments.js";
 import type { ReviewAction, ReviewActionHook } from "../documents/review-hooks.js";
+import { groupMembers, groupStillOpen } from "../documents/alternative-group.js";
 import { choiceNote } from "../documents/review.js";
-import { optionGroup } from "../documents/option-family.js";
 import { isReviewState, isWorkLevel, superState } from "../documents/review-state.js";
 import { setInputIds } from "../documents/set-inputs.js";
 import { claimSetApproval } from "../documents/sets.js";
@@ -170,15 +170,9 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
   // A group of alternatives is finished as one (#721): only the finish after which no member is Working or Waiting
   // routes, so the router hears once, with the whole group. A rework and a finish that complete it again route again.
   // A finished document that is not an option routes every time.
+  // The Review tab's routing view reads the same rule (review.ts finishRoutes).
   if (!planSet && set && doc.option && kinds.every((k) => k === "finished")) {
-    const members = await groupMembers(db, set.id, doc.option);
-    const states = await db.document.findMany({ where: { id: { in: members } }, select: { reviewState: true } });
-    const open = states.some((r) => {
-      if (!isReviewState(r.reviewState)) return false;
-      const sup = superState(r.reviewState);
-      return sup === "working" || sup === "waiting";
-    });
-    if (open) return;
+    if (await groupStillOpen(db, { setId: set.id, option: doc.option })) return;
   }
 
   // Archiving a set's documents routes once for the set (archiving an old set's five documents is one decision):
@@ -501,16 +495,6 @@ async function setAlreadySubmitted(
 /** A plan's documents, for its review round. */
 async function planMembers(db: PrismaClient, planSetId: string): Promise<string[]> {
   return (await db.document.findMany({ where: { planSetId }, select: { id: true } })).map((d) => d.id);
-}
-
-/** A native set's group of alternatives that `option` belongs to (optionGroup), for its review round. */
-async function groupMembers(db: PrismaClient, setId: string, option: string): Promise<string[]> {
-  const group = optionGroup(option);
-  const rows = await db.document.findMany({
-    where: { setId, option: { not: null } },
-    select: { id: true, option: true },
-  });
-  return rows.filter((r) => optionGroup(r.option!) === group).map((r) => r.id);
 }
 
 /** The planner's onApproved, read as plans/approval.ts reads it; an unreadable setting is none. */

@@ -172,6 +172,8 @@ export interface ReviewPayload {
   /** Null for a share-link guest: no Routing section. */
   routing: {
     router: { id: string; name: string } | null;
+    /** False when marking it finished now would not reach the router (an alternative whose group is still open). */
+    finishRoutes?: boolean;
     jobs: {
       at: string;
       eventId: string;

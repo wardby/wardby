@@ -98,7 +98,7 @@ To restart one step yourself, start that agent with `trigger_agent` and a `task`
 
 ## See what happened
 
-The document's **Review** tab has a **Routing** section: the router (or "No router: review actions start nothing."), each action's outcome ("<router> started <agent>", or "<router> started nothing."), the agents started (the 10 newest per action) with the first line of their task folded under **Task**, secret values removed, and a plain sentence when a start was refused. On the tab, the task text is shown only to the document's owner and people who can run that router; the person who started an action can still open its runs with `get_run`. A share-link guest, named or anonymous, sees no Routing section.
+The document's **Review** tab has a **Routing** section: the router (or "No router: review actions start nothing."), each action's outcome ("<router> started <agent>", or "<router> started nothing."), the agents started (the 10 newest per action) with the first line of their task folded under **Task for <agent>**, secret values removed, and a plain sentence when a start was refused. On the tab, the task text is shown only to the document's owner and people who can run that router; the person who started an action can still open its runs with `get_run`. A share-link guest, named or anonymous, sees no Routing section.
 
 ## A starting system prompt for a router
 

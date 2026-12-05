@@ -777,10 +777,13 @@ describe("ReviewPanel: review states", () => {
       routerName: "Loop router",
       started,
     });
-    const finishedOver = (jobs: ReturnType<typeof job>[]) => ({
+    const finishedOver = (
+      jobs: ReturnType<typeof job>[],
+      { at = new Date().toISOString(), finishRoutes = true }: { at?: string; finishRoutes?: boolean } = {},
+    ) => ({
       state: "finished" as const,
       reviewers: [],
-      routing: { router, jobs },
+      routing: { router, finishRoutes, jobs },
       events: [
         {
           id: "ev-fin",
@@ -790,12 +793,12 @@ describe("ReviewPanel: review states", () => {
           toState: "finished" as const,
           versionNumber: 2,
           note: null,
-          createdAt: new Date().toISOString(),
+          createdAt: at,
         },
       ],
     });
 
-    it("the draft card says what finishing does, with Mark finished as prominent as Start review", () => {
+    it("the draft card says what finishing does, with Mark finished its one primary action", () => {
       const { panel } = mountPanel({ state: "draft", reviewers: [], routing: { router, jobs: [] }, can: draft });
       const card = panel.querySelector(".rv-card")!;
       expect(card.textContent).toContain(
@@ -803,7 +806,10 @@ describe("ReviewPanel: review states", () => {
       );
       const finish = [...card.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Mark finished")!;
       expect(finish.className).toBe("primary");
-      expect([...card.querySelectorAll("button.primary")].length).toBe(2);
+      expect([...card.querySelectorAll("button.primary")].length).toBe(1);
+      expect(
+        [...card.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Start review")?.className,
+      ).toBe("tonal");
       // Not offered a second time under Manage.
       expect(
         [...panel.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Mark finished"),
@@ -816,6 +822,63 @@ describe("ReviewPanel: review states", () => {
       const { panel } = mountPanel({ state: "draft", reviewers: [], can: draft });
       expect(panel.querySelector(".rv-card")?.textContent).not.toContain("hands it to");
       expect(button(panel, "Mark finished")!.className).toBe("neutral");
+    });
+
+    it("an alternative whose group is still open: no hand-off promised, and Mark finished stays under Manage", () => {
+      const { panel } = mountPanel({
+        state: "draft",
+        reviewers: [],
+        routing: { router, finishRoutes: false, jobs: [] },
+        can: draft,
+      });
+      const card = panel.querySelector(".rv-card")!;
+      expect(card.textContent).not.toContain("hands it to");
+      expect(button(panel, "Mark finished")!.className).toBe("neutral");
+      button(panel, "Mark finished")!.click();
+      expect(panel.textContent).not.toContain("which decides what starts next");
+      expect(panel.textContent).toContain(
+        "Loop router gets it with the rest of its group, once the other alternatives are finished.",
+      );
+    });
+
+    it("after finishing an alternative of an open group, the card says it waits for the group and asks nothing", () => {
+      vi.useFakeTimers();
+      try {
+        const loadLatest = vi.fn(() => Promise.resolve());
+        const { panel } = mountPanel(finishedOver([], { finishRoutes: false }), vi.fn(), { loadLatest });
+        const card = panel.querySelector(".rv-card")!.textContent;
+        expect(card).not.toContain("Handed to");
+        expect(card).not.toContain("deciding");
+        expect(card).toContain("Loop router gets it with the rest of its group");
+        vi.advanceTimersByTime(10_000);
+        expect(loadLatest).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("an older finish with no routing job claims no hand-off and does not poll", () => {
+      vi.useFakeTimers();
+      try {
+        const loadLatest = vi.fn(() => Promise.resolve());
+        const old = new Date(Date.now() - 5 * 60_000).toISOString();
+        const { panel } = mountPanel(finishedOver([], { at: old }), vi.fn(), { loadLatest });
+        const card = panel.querySelector(".rv-card")!;
+        expect(card.textContent).not.toContain("Handed to");
+        expect(card.textContent).not.toContain("deciding");
+        expect(card.querySelector(".rv-handoff")).toBeNull();
+        vi.advanceTimersByTime(10_000);
+        expect(loadLatest).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a refused hand-off shows only why, not 'Handed to'", () => {
+      const { panel } = mountPanel(finishedOver([job("run_refused")]));
+      const card = panel.querySelector(".rv-card")!.textContent;
+      expect(card).not.toContain("Handed to");
+      expect(card).toContain("Not routed: the router's run was refused (budget).");
     });
 
     it("after finishing, the card names the router and what it started", () => {
@@ -833,8 +896,34 @@ describe("ReviewPanel: review states", () => {
         const loadLatest = vi.fn(() => Promise.resolve());
         const { panel } = mountPanel(finishedOver([]), vi.fn(), { loadLatest });
         expect(panel.querySelector(".rv-card")!.textContent).toContain("Loop router is deciding what starts next…");
+        const status = panel.querySelector(".rv-handoff")!;
+        expect(status.getAttribute("role")).toBe("status");
+        expect(status.getAttribute("aria-live")).toBe("polite");
         vi.advanceTimersByTime(3000);
         expect(loadLatest).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps asking when a reload fails or renders nothing, then says so after the last ask", async () => {
+      vi.useFakeTimers();
+      try {
+        // A failed load, then loads that change nothing and render nothing (documents.ts refresh on error or defer).
+        const loadLatest = vi
+          .fn<() => Promise<void>>()
+          .mockRejectedValueOnce(new Error("offline"))
+          .mockResolvedValue(undefined);
+        const { panel } = mountPanel(finishedOver([]), vi.fn(), { loadLatest });
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(loadLatest).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(loadLatest).toHaveBeenCalledTimes(2);
+        for (let i = 0; i < 25; i++) await vi.advanceTimersByTimeAsync(3000);
+        expect(loadLatest).toHaveBeenCalledTimes(20);
+        const card = panel.querySelector(".rv-card")!.textContent;
+        expect(card).toContain("No outcome yet; reload to check.");
+        expect(card).not.toContain("deciding");
       } finally {
         vi.useRealTimers();
       }
@@ -852,9 +941,9 @@ describe("ReviewPanel: review states", () => {
       const log = panel.querySelector(".rv-events")!;
       expect(log.textContent).toContain("Loop router started Critic");
       expect(log.textContent).not.toContain("started:");
-      const details = log.querySelector("details.rv-task")!;
+      const details = log.querySelector<HTMLDetailsElement>("details.rv-task")!;
       expect(details.open).toBe(false);
-      expect(details.querySelector("summary")!.textContent).toBe("Task");
+      expect(details.querySelector("summary")!.textContent).toBe("Task for Critic");
       expect(details.textContent).toContain("Critique the overview");
       expect(log.textContent).toContain("Loop router started nothing.");
     });

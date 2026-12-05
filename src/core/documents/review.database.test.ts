@@ -800,7 +800,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
   it("the view shows the routing: the router now, each job's outcome, and the agents it started with their task's first line", async () => {
     const id = await doc();
     const none = await getReviewView(db, id, as(owner));
-    expect(none.routing).toEqual({ router: null, jobs: [] });
+    expect(none.routing).toEqual({ router: null, finishRoutes: false, jobs: [] });
 
     const routerId = `rv-router-${s}`;
     const childAgent = `rv-child-${s}`;

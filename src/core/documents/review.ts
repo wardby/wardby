@@ -32,6 +32,7 @@ import { mentionCandidates, principalNames } from "./comments.js";
 import { resolveRouter } from "../review-routing/lineage.js";
 import { notifyDocumentChange } from "./events.js";
 import { planSetIsReport } from "../plans/report.js";
+import { groupStillOpen } from "./alternative-group.js";
 import { runReviewHooks } from "./review-hooks.js";
 import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
@@ -187,6 +188,12 @@ export interface ReviewFlags {
 export interface ReviewRoutingView {
   /** The router the next review action would reach, or null (nothing is started). */
   router: { id: string; name: string } | null;
+  /**
+   * Whether marking this document finished now would reach the router: false for one alternative while another of
+   * its group is still Working or Waiting (the group goes to the router once, when its last member finishes; as
+   * the review router hook reads it).
+   */
+  finishRoutes: boolean;
   /** The document's (or its set's) newest jobs, newest first. */
   jobs: {
     at: Date;
@@ -1209,12 +1216,13 @@ async function routingView(
       agentId: true,
       ownerId: true,
       routerAgentId: true,
+      option: true,
       versions: { where: { number: 1 }, select: { runId: true } },
       set: setSelect,
       planSet: { select: { set: setSelect } },
     },
   });
-  if (!doc) return { router: null, jobs: [] };
+  if (!doc) return { router: null, finishRoutes: false, jobs: [] };
   // A plan set's shared set carries its router; a native option set is its own home (as the hook reads it).
   const set = doc.planSet ? doc.planSet.set : doc.set;
   const routerId = await resolveRouter(
@@ -1302,8 +1310,17 @@ async function routingView(
         .slice(0, MAX_TASK_LINE_CHARS) || null
     );
   };
+  const finishRoutes =
+    router !== null &&
+    !(
+      !doc.planSet &&
+      doc.set &&
+      doc.option &&
+      (await groupStillOpen(db, { setId: doc.set.id, option: doc.option, exceptId: documentId }))
+    );
   return {
     router,
+    finishRoutes,
     jobs: await Promise.all(
       jobs.map(async (j) => ({
         at: j.createdAt,

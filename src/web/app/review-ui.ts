@@ -85,6 +85,13 @@ export const finishHandoffText = (router: string): string =>
   `Marking it finished hands it to ${router}, which decides what starts next.`;
 export const handedToText = (router: string): string => `Handed to ${router}.`;
 export const routingDecidingText = (router: string): string => `${router} is deciding what starts next…`;
+/** The finished card once its hand-off has been asked for ROUTING_POLLS times without an outcome. */
+export const ROUTING_NO_OUTCOME = "No outcome yet; reload to check.";
+/** One alternative finished while another of its group is still open: the group goes to the router as one. */
+export const groupWaitText = (router: string): string =>
+  `${router} gets it with the rest of its group, once the other alternatives are finished.`;
+/** How long after a finish a missing routing job still reads as "deciding" (the hook has not claimed it yet). */
+const ROUTING_FRESH_MS = 60_000;
 
 /** How often, and how many times, a finished card asks again while its routing outcome has not arrived. */
 const ROUTING_POLL_MS = 3000;
@@ -404,7 +411,14 @@ export class ReviewPanel {
                     { class: "rv-started" },
                     ` ${routingStartedText(j.routerName, c.agentName)}`,
                     // The task as the server sent it (redacted there), folded so the log stays readable.
-                    c.task ? h("details", { class: "rv-task" }, h("summary", {}, "Task"), h("div", {}, c.task)) : null,
+                    c.task
+                      ? h(
+                          "details",
+                          { class: "rv-task" },
+                          h("summary", {}, `Task for ${c.agentName}`),
+                          h("div", {}, c.task),
+                        )
+                      : null,
                   ),
                 )
               : [
@@ -518,14 +532,14 @@ export class ReviewPanel {
     switch (r.state) {
       case "draft": {
         // A document with a router: Mark finished hands it to the router, which starts what comes next.
-        const router = r.routing?.router ?? null;
-        if (router && stateControls(r).finish) {
+        const router = this.finishLeadsCard();
+        if (router) {
           return card(
             "draft",
             "Not in review yet",
             text(finishHandoffText(router.name)),
             this.button("Mark finished", () => this.open("finish"), "primary", "finish"),
-            can.submit ? this.button(PICKER.start, () => void this.openSubmit(), "primary", "send") : null,
+            can.submit ? this.button(PICKER.start, () => void this.openSubmit(), "tonal", "send") : null,
           );
         }
         return can.submit
@@ -573,7 +587,7 @@ export class ReviewPanel {
           "Finished",
           text(`Finished v${r.currentVersion}${by ? ` by ${by.actorName}` : ""}, without review. Nothing waits on it.`),
           by?.note ? text(`Note: “${by.note}”`) : null,
-          ...this.handoff(by?.id ?? null),
+          ...this.handoff(by ?? null),
           text(finishedRepublishText(r.set?.report === true)),
           // Whoever may submit a draft may send it for review as it is: its current version, no new one.
           can.submit ? text("Want it reviewed? Submit it: reviewers get this version as it is.") : null,
@@ -652,39 +666,101 @@ export class ReviewPanel {
   }
 
   /**
-   * The finished card's hand-off: "Handed to <router>." and what the router did with it, in the Routing log's words,
-   * asked for again every few seconds (at most ROUTING_POLLS times) until it arrives. Nothing without a router.
+   * The router Mark finished hands a draft to, when Mark finished leads the draft card; null when it does not (no
+   * router, a choice just made, not a draft, or an alternative whose group is still open, which the router does not
+   * hear of yet). Manage shows Mark finished exactly when this is null, so it is never in neither place.
    */
-  private handoff(eventId: string | null): HTMLElement[] {
-    const routing = this.review.routing;
-    if (!routing?.router || !eventId) return [];
-    const job = routing.jobs.find((j) => j.eventId === eventId);
-    const name = job?.routerName ?? routing.router.name;
-    const p = (t: string) => h("p", {}, t);
-    const lines = [p(handedToText(name))];
-    const pending = !job || job.outcome === null || job.outcome === "starting" || job.outcome === "queued";
-    if (!job || job.outcome === null || job.outcome === "starting") lines.push(p(routingDecidingText(name)));
-    else if (job.outcome in ROUTING_WAIT) lines.push(p(ROUTING_WAIT[job.outcome]));
-    else if (job.outcome === "started")
-      lines.push(
-        ...(job.started.length
-          ? job.started.map((c) => p(`${routingStartedText(name, c.agentName)}.`))
-          : [p(routingNothingText(name))]),
-      );
-    else lines.push(p(ROUTING_REFUSAL[job.outcome] ?? "Not routed."));
-    if (pending) this.watchRouting(eventId);
-    return lines;
+  private finishLeadsCard(): { id: string; name: string } | null {
+    const r = this.review;
+    const router = r.routing?.router ?? null;
+    if (this.lastChoice || r.state !== "draft" || !router || r.routing?.finishRoutes === false) return null;
+    return stateControls(r).finish ? router : null;
   }
 
-  /** Asks for the review again in a few seconds, while a finished card waits for its routing outcome. */
+  /**
+   * What the finished card says about its hand-off, in the Routing log's words: the router's job for this finish
+   * when there is one; "deciding" while the job may still be on its way (a finish under ROUTING_FRESH_MS old, or one
+   * being watched), until ROUTING_POLLS asks have gone unanswered; nothing when this finish was never routed.
+   */
+  private handoffLines(event: { id: string; createdAt: string }): { lines: string[]; pending: boolean } {
+    const routing = this.review.routing;
+    if (!routing?.router) return { lines: [], pending: false };
+    const job = routing.jobs.find((j) => j.eventId === event.id);
+    const watch = this.routingWatch?.eventId === event.id ? this.routingWatch : null;
+    const exhausted = watch !== null && watch.count >= ROUTING_POLLS;
+    if (job) {
+      const name = job.routerName;
+      if (job.outcome === null || job.outcome === "starting" || job.outcome in ROUTING_WAIT) {
+        const now = job.outcome === "queued" || job.outcome === "combined" ? ROUTING_WAIT[job.outcome] : null;
+        const lines = [handedToText(name), now ?? routingDecidingText(name)];
+        if (exhausted) lines.push(ROUTING_NO_OUTCOME);
+        return { lines, pending: job.outcome !== "combined" && !exhausted };
+      }
+      if (job.outcome === "started")
+        return {
+          lines: [
+            handedToText(name),
+            ...(job.started.length
+              ? job.started.map((c) => `${routingStartedText(name, c.agentName)}.`)
+              : [routingNothingText(name)]),
+          ],
+          pending: false,
+        };
+      // A refusal: the router never took it, so nothing was handed to it.
+      return { lines: [ROUTING_REFUSAL[job.outcome] ?? "Not routed."], pending: false };
+    }
+    const name = routing.router.name;
+    if (routing.finishRoutes === false) return { lines: [groupWaitText(name)], pending: false };
+    const fresh = Date.now() - Date.parse(event.createdAt) < ROUTING_FRESH_MS;
+    if (!fresh && watch === null) return { lines: [], pending: false };
+    if (exhausted) return { lines: [handedToText(name), ROUTING_NO_OUTCOME], pending: false };
+    return { lines: [handedToText(name), routingDecidingText(name)], pending: true };
+  }
+
+  /** The finished card's hand-off lines, announced as they change; asks again while the outcome is pending. */
+  private handoff(event: { id: string; createdAt: string } | null): HTMLElement[] {
+    if (!event) return [];
+    const { lines, pending } = this.handoffLines(event);
+    if (pending) this.watchRouting(event.id);
+    if (!lines.length) return [];
+    return [
+      h(
+        "div",
+        { class: "rv-handoff", attrs: { role: "status", "aria-live": "polite" } },
+        ...lines.map((l) => h("p", {}, l)),
+      ),
+    ];
+  }
+
+  /** The finished event a watch is for, while it is still the document's current finish. */
+  private watchedFinish(eventId: string): { id: string; createdAt: string } | null {
+    if (this.review.state !== "finished") return null;
+    const by = this.review.events.find((e) => e.kind === "finished");
+    return by?.id === eventId ? by : null;
+  }
+
+  /**
+   * Asks for the review again in a few seconds, while a finished card waits for its routing outcome. The timer
+   * re-arms itself after each ask, whether or not that ask rendered (a failed or deferred load renders nothing), and
+   * renders the "no outcome yet" line once ROUTING_POLLS asks have gone unanswered.
+   */
   private watchRouting(eventId: string): void {
     if (this.routingWatch?.eventId !== eventId) this.routingWatch = { eventId, count: 0 };
     if (this.routingTimer !== undefined || this.routingWatch.count >= ROUTING_POLLS) return;
     const watch = this.routingWatch;
     this.routingTimer = setTimeout(() => {
-      this.routingTimer = undefined;
       watch.count += 1;
-      void this.host.loadLatest();
+      void this.host
+        .loadLatest()
+        .catch(() => undefined)
+        .finally(() => {
+          this.routingTimer = undefined;
+          if (this.routingWatch !== watch) return;
+          const event = this.watchedFinish(eventId);
+          if (!event) return;
+          if (watch.count >= ROUTING_POLLS) this.render();
+          else if (this.handoffLines(event).pending) this.watchRouting(eventId);
+        });
     }, ROUTING_POLL_MS);
   }
 
@@ -709,8 +785,8 @@ export class ReviewPanel {
     if (can.submit && !startsReview(r.state))
       manage.push(this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"));
     const more = stateControls(r);
-    // With a router, Mark finished leads the draft card instead (nextStep).
-    if (more.finish && !r.routing?.router)
+    // When Mark finished leads the draft card (finishLeadsCard), it is there instead.
+    if (more.finish && !this.finishLeadsCard())
       manage.push(this.button("Mark finished", () => this.open("finish"), "neutral", "finish"));
     if (more.replace) manage.push(this.button("Mark replaced by…", () => this.open("replace"), "neutral", "replace"));
     if (can.force) manage.push(this.button("Force approve", () => this.open("force"), "neutral", "force"));
@@ -860,7 +936,9 @@ export class ReviewPanel {
         {},
         `This closes the document as finished without a review: nothing waits on it${
           this.review.routing?.router
-            ? `, and it goes to ${this.review.routing.router.name}, which decides what starts next`
+            ? this.review.routing.finishRoutes === false
+              ? `. ${groupWaitText(this.review.routing.router.name)}`.replace(/\.$/, "")
+              : `, and it goes to ${this.review.routing.router.name}, which decides what starts next`
             : ", and the loop is told"
         }. ${finishedRepublishText(this.review.set?.report === true)}`,
       ),
