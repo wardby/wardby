@@ -10,8 +10,9 @@
  *     a decline or changes call agrees with it;
  *   - serious misses: an accept call on a version a person declined (by a person, not by a choice) or reopened, and a
  *     person's reopen of a version the agent accepted itself (agent_accepted);
- *   - excluded: versions that were force approved or agent accepted (no independent decision), plan documents, and
- *     decisions by the agent's own owner when another reviewer was named.
+ *   - excluded: versions that were force approved or agent accepted (no independent decision), plan documents,
+ *     decisions by the agent's own owner when another reviewer was named, and calls made (or last replaced) after a
+ *     person's first decision on that version.
  * Level = the highest rule whose calls, agreement and serious misses are met; 0 otherwise, and 0 with no rules.
  *
  * Ids and numbers only. refreshLevelMemory logs ids and error names only.
@@ -85,13 +86,13 @@ export async function agentRecord(
       gateKind: input.gateKind,
       createdAt: { gte: since, lte: input.now },
     },
-    select: { documentId: true, versionNumber: true, verdict: true },
+    select: { documentId: true, versionNumber: true, verdict: true, createdAt: true },
   });
   const out: AgentRecord = { calls: 0, agreements: 0, seriousMisses: 0 };
   if (recs.length === 0) return out;
   const docIds = [...new Set(recs.map((r) => r.documentId))];
   const [agent, docs, events] = await Promise.all([
-    db.agent.findUnique({ where: { id: input.agentId }, select: { ownerId: true } }),
+    db.agent.findFirst({ where: liveAgentWhere({ id: input.agentId }), select: { ownerId: true } }),
     db.document.findMany({
       where: { id: { in: docIds } },
       select: { id: true, planSetId: true, reviewers: { select: { principalId: true, guestId: true } } },
@@ -111,6 +112,7 @@ export async function agentRecord(
         actorGuestId: true,
         actorRunId: true,
         declinedBy: true,
+        createdAt: true,
       },
     }),
   ]);
@@ -162,6 +164,9 @@ export async function agentRecord(
     );
     const last = decisions[decisions.length - 1];
     if (!last) continue;
+    // A call counts only when it came before any person's decision on that version: a call made after a reviewer's
+    // verdict (another reviewer still to decide) could copy it.
+    if (decisions[0].createdAt.getTime() <= rec.createdAt.getTime()) continue;
     // The agent's own owner deciding where someone else was asked is no independent judgment.
     const othersNamed = doc.reviewers.some(
       (r) => r.guestId !== null || (r.principalId !== null && r.principalId !== ownerId),

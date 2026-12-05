@@ -113,6 +113,22 @@ describe.skipIf(!process.env.DATABASE_URL)("agent levels (database)", { timeout:
     expect(after.agreements - before.agreements).toBe(1);
   });
 
+  it("a call made after a reviewer's verdict is not counted", async () => {
+    const before = await record(fx.judge2, "design");
+    const set = await fx.gateSet();
+    const doc = await fx.gateDoc(set, { reviewers: [fx.ann, fx.bob] });
+    await approve(doc);
+    // Still Waiting on bob: a call now could copy ann's verdict.
+    await recommendGate(db, cipher, { documentId: doc, viewer: fx.asJudge2, verdict: "accept" });
+    await reviewDocument(db, cipher, {
+      documentId: doc,
+      viewer: { kind: "principal", principalId: fx.bob },
+      verdict: "approve",
+      versionNumber: 1,
+    });
+    expect(await record(fx.judge2, "design")).toEqual(before);
+  });
+
   it("levels_separate_per_gate_kind", async () => {
     const designBefore = await record(fx.judge2, "design");
     const set = await fx.gateSet({ kind: "review-x" });

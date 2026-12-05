@@ -242,7 +242,7 @@ export async function saveLoopRulesIn(tx: RulesDb, input: SaveLoopRulesInput): P
     ...(spotCheckRates !== undefined ? { spotCheckRates: json(spotCheckRates) } : {}),
   };
   const updated = await tx.agent.update({
-    where: { id: input.routerAgentId },
+    where: liveAgentWhere({ id: input.routerAgentId }),
     data,
     select: { levelRules: true, gateKinds: true, spotCheckRates: true },
   });

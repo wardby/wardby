@@ -1282,15 +1282,18 @@ async function acceptedByAgentOf(
   state: ReviewState,
   rule: RuleInput,
   events: { kind: string; versionNumber: number; actorRunId: string | null; evidence: Prisma.JsonValue | null }[],
+  /** A share-link visitor is outside the instance: no agent names (as the routing block). */
+  visitor: boolean,
 ): Promise<ReviewView["acceptedByAgent"]> {
   if (state !== "approved") return null;
   const last = events.find((e) => e.kind === "force_approved" || e.kind === "agent_accepted");
   if (!last || last.kind !== "agent_accepted" || last.versionNumber !== rule.currentVersion) return null;
   const evidence = eventEvidence(last);
   if (!evidence) return null;
-  const run = last.actorRunId
-    ? await db.run.findUnique({ where: { id: last.actorRunId }, select: { agent: { select: { name: true } } } })
-    : null;
+  const run =
+    last.actorRunId && !visitor
+      ? await db.run.findUnique({ where: { id: last.actorRunId }, select: { agent: { select: { name: true } } } })
+      : null;
   return { agentName: run?.agent.name ?? "an agent", level: evidence.level, tier: evidence.tier };
 }
 
@@ -1458,7 +1461,7 @@ export async function getReviewView(
         ? eventDeclinedBy(events.find((e) => e.kind === "rejected" && e.versionNumber === rule.currentVersion) ?? null)
         : null,
     replacedBy: state === "replaced" ? await replacedByOf(db, documentId, viewer) : null,
-    acceptedByAgent: await acceptedByAgentOf(db, state, rule, events),
+    acceptedByAgent: await acceptedByAgentOf(db, state, rule, events, visitor),
     label: doc.label,
     superState: superState(state),
     outcome: outcome(state),

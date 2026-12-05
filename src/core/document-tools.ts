@@ -923,14 +923,21 @@ async function handleWrite(
       });
       // The pre-flight above passed: write the flag directly, so a refusal cannot leave a document behind.
       if (a.gate && setId) {
-        await db.documentSet.update({
-          where: { id: setId },
-          data: {
-            gate: true,
-            ...(gateKind !== undefined ? { gateKind } : {}),
-            ...(a.gateTier !== undefined ? { gateTier: a.gateTier } : {}),
-          },
-        });
+        await db.documentSet.update({ where: { id: setId }, data: { gate: true } });
+        // The kind and tier as the pre-flight allowed them, only while that still holds: a kind not yet set (the first
+        // tiering), or the same kind at a tier no higher. A person's clear or change since leaves the set as it is.
+        if (gateKind !== undefined) {
+          await db.documentSet.updateMany({
+            where: {
+              id: setId,
+              OR: [
+                { gateKind: null },
+                ...(a.gateTier !== undefined ? [{ gateKind, gateTier: { lte: a.gateTier } }] : [{ gateKind }]),
+              ],
+            },
+            data: { gateKind, ...(a.gateTier !== undefined ? { gateTier: a.gateTier } : {}) },
+          });
+        }
       }
       return JSON.stringify({
         id: out.id,
