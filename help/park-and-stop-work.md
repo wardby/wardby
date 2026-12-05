@@ -35,6 +35,10 @@ Only a person parks, stops or reopens work. An agent, a guest or a share-link vi
 
 You need write access to the set (to at least one linked set, for an issue). The reason is stored redacted by exact value against the set's agent's secret values, and is text people wrote: `list_work` rows carry `workState` (`parked` or `stopped`) in the structure and the reason in `titlesText`, wrapped as untrusted tool output.
 
+## On the web
+
+On the [work index](work-index.md), each set row has **Park…** and **Stop…**; the issue view has the same for the issue. Each opens a dialog that asks why (required, 500 characters at most); a parked or stopped row shows the mark and the reason, and **Reopen** undoes it. A set parked through its issue reads **Parked with PROJ-1** and shows the issue's reason.
+
 ## What changes
 
 - The work is left out of **Waiting for me**, and its documents have no waiting age.

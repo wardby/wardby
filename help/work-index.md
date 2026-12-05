@@ -1,7 +1,7 @@
 ---
 id: work-index
 title: The work index (find work, projects and what is waiting for you)
-summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Approved and Projects, filters and search by issue key, row actions (Approve, Open to review, Choose…, Archive), an issue view with a progress strip, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
+summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Approved and Projects, filters and search by issue key, state badges and loop labels, a Label filter, waiting age with an overdue highlight, Parked and Stopped marks with Park, Stop and Reopen, Input changed and Run failed flags with Clear and Resume stage, spot checks, row actions (Approve, Open to review, Choose…, Archive), an issue view with Status and Pinned sections with a progress strip, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
 audience: operator
 tags:
   [
@@ -27,6 +27,18 @@ tags:
     choose,
     archive,
     favicon,
+    label filter,
+    waiting age,
+    overdue,
+    parked,
+    stopped,
+    input changed,
+    run failed,
+    resume stage,
+    spot check,
+    status page,
+    pinned,
+    gate,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -50,7 +62,7 @@ The tabs come in two groups: **Documents** (Waiting for me, Active, Approved) an
 
 **Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
 
-Filter by issue, agent or repository, or search. A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. Clearing the search box shows everything again without pressing **Search**. You only ever see rows for documents you can read.
+Filter by issue, agent, repository or loop **label** (the Label filter lists the labels set on documents you can read), or search. A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. Clearing the search box shows everything again without pressing **Search**. You only ever see rows for documents you can read.
 
 The index remembers your tab, search and filters while the browser tab is open: the **Work** crumb or **Back** returns you there. A link that names a tab or search shows what it names. Each list (every tab) and each project view also remembers its own open rows, folded sections and scroll position, so it looks as you left it whenever you come back to it.
 
@@ -69,9 +81,21 @@ A row offers only what the document's own page would offer you, with the same pe
 
 If a newer version was published before your approval, the approval is not recorded: the row says so and links the document so you can review what changed. Archived documents leave the index; unarchive one from its own page.
 
+## State, label and flags on a row
+
+A row's summary reads **Working**, **Waiting 1 of 2**, **Choosing A · B**, **Working · changes requested**, **Done · chose B** or **Done**, with **done n of m** beside it: the documents Closed out of those counted. Inside the row, each document's badge uses the same words as its page: **Working**, **Waiting**, **Closed · Accepted**, **Closed · Declined** (**Not chosen** when another option was chosen), **Closed · Finished**, **Closed · Replaced**, then its loop label last (`Closed · Finished — QA: Fail`). A [status page](pinned-documents.md) is badged **Status** and is not counted. A gate set shows a lock and its tier.
+
+- **Waiting · 3 days** is the age, in working days, of the row's oldest Waiting document. A row past its router's `waitingThresholdDays` is highlighted.
+- **Parked** and **Stopped** rows show the reason. A set parked through its issue stores no reason of its own and reads **Parked with PROJ-1**, with the issue's reason. **Park…** and **Stop…** (each asks why, at most 500 characters) and **Reopen** are for people only: see [Park and stop work](park-and-stop-work.md).
+- **Input changed** marks a document whose inputs were edited after it was published; **Clear** (people with write access) ends the flag without a new version.
+- **Run failed** marks a set whose latest run ended badly. **Resume stage** (people who can execute that agent) starts the same agent again with the same task and document access. It is refused while the work is parked or stopped, and for a coding agent's run (its plan, repository and branch are not carried over): start that one again from its own page.
+- **Spot check** appears under Waiting for me when an agent closed a gate and a person is to look: **Agree** marks it OK, **Reopen** reopens the document, which counts against the agent's record.
+
 ## The issue view
 
 `/d/?issue=jira:PROJ-123` or `/d/?issue=github:owner/repo#12` shows one issue's work: its documents and sets in order, and a **progress strip** with one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not started) and **You are here** on the stage you are in. Child tickets roll up under their parent: a parent is a project even when the work is only on its children. Work with no issue opens at `/d/?work=<setId>`.
+
+The page opens with a **Status** section, one card per readable status page (the first 1,200 characters as text, who wrote it, `v<n>`, `updated <age>` and **Open**), then **Pinned** (each pin's title, badge, who pinned it and the note, with **Unpin**). Each document in an expanded row has **Pin** or **Unpin** for people with write access. The issue has its own **Park…** / **Stop…** / **Reopen** controls: parking it parks every set linked to it. See [Pinned documents and status pages](pinned-documents.md).
 
 A row shows an **agent working** marker while a run is live: the agent's name and minutes (`<agent> working · 5 min`), `starting` before it begins, or `the last run failed`. It carries no run content.
 
@@ -106,8 +130,8 @@ Work made before an upgrade to a version with the work index is linked by the up
 
 ## Errors
 
-[`work_not_found`](errors/work-not-found.md) (404) and [`issue_not_tracked`](errors/issue-not-tracked.md) (400).
+[`work_not_found`](errors/work-not-found.md) (404), [`issue_not_tracked`](errors/issue-not-tracked.md) (400) and [`work_parked`](errors/work-parked.md) (409). A refused Resume stage says why in plain words: nothing failed any more, already started again, a coding run that cannot be resumed here, or the run was refused (for example, the budget).
 
 ## Related
 
-[Documents](documents.md) · [Issue documents block](issue-documents-block.md) · [Route work from reviews](route-work-from-reviews.md) · [Park and stop work](park-and-stop-work.md) · [Documents from native agents](native-agent-documents.md) · [Attribute agent spend to issues](cost-attribution.md)
+[Documents](documents.md) · [Issue documents block](issue-documents-block.md) · [Route work from reviews](route-work-from-reviews.md) · [Park and stop work](park-and-stop-work.md) · [Pinned documents and status pages](pinned-documents.md) · [Loop labels](loop-labels.md) · [Review and approve documents](document-review.md) · [Documents from native agents](native-agent-documents.md) · [Attribute agent spend to issues](cost-attribution.md)

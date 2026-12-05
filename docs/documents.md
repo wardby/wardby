@@ -319,6 +319,29 @@ display only: it changes no state, records no review event and is never routed.
 An agent's `doc_pin` into parked work is refused with `work_parked`. See the
 help article `pinned-documents`.
 
+### Review states on the work index and project page
+
+Rows and the project page show the review states in the fixed words **Working**,
+**Waiting**, **Closed** (with **Accepted**, **Declined** or **Not chosen**,
+**Finished** or **Replaced**) and **Archived**, then the loop label (`Closed ·
+Finished — QA: Fail`). A set's strip reads `done n of m`, counting Closed
+documents. The index has a **Label** filter (`label` in the address and in
+`/web/api/work`). A Waiting row shows `Waiting · 3 days`, highlighted once it is
+past the router's `waitingThresholdDays`. Rows carry the Input changed flag
+(with **Clear**), Run failed (with **Resume stage** for people who can execute
+the agent; refused with `resume_coding_unsupported` for a coding agent), spot
+checks (**Agree** or **Reopen**), the gate lock and tier, and the Parked or
+Stopped mark with its reason (**Parked with PROJ-1** for a set parked through
+its issue). The project page opens with **Status** (each readable status page's
+excerpt as text, its writer, version, age and Open), then **Pinned** with
+**Unpin**, then the strip and the Work list, where a status page is badged
+**Status** and every document has **Pin** or **Unpin**. All of these call the
+same core functions as the MCP tools, through `/web/api/work/work-state`,
+`/resume`, `/spot-check` and `/pin` (same-origin, CSRF-checked, members only)
+and the document API's review actions `finish`, `replace`, `clear_input`,
+`label`, `gate` and `gate_tier`. Strings written by agents or people (labels,
+reasons, notes, excerpts) are shown as text.
+
 ### Park and stop work
 
 A person can park or stop a set, or an issue and every set linked to it
@@ -853,6 +876,17 @@ nothing and records no event.
   Markdown page is editable again in place, and a design page that was opened
   read-only must be reloaded to edit. An agent edit that finishes after the lock
   is not applied; each thread gets a reply naming the branch with the edit.
+
+On the page, the Review tab also offers **Mark finished** (a draft the viewer
+owns, outside a gate, a plan and a status page; the document closes as
+**Finished**, stays editable and returns to **Working** on a new version), **Mark
+replaced by…** (a newer document of the same set or by the same agent, picked or
+pasted as a link), **Clear** for Input changed, a label picker (the labels the
+document's router declares for its state), and for the person who owns the set a
+gate toggle and tier. A gate an agent closed shows as **Closed · Accepted by
+agent <name> (level n, tier t)** with its evidence in History. Errors:
+`document_finish_refused`, `document_replace_refused`, `label_unknown` and
+`label_mismatch` (409).
 
 Open pages update live (the `review` event). The top bar shows the state and
 approval count beside the title (it opens the Review tab), and a **Review** tab with reviewers, verdicts, history

@@ -27,6 +27,7 @@ A loop can pin the documents that matter most, such as its status page, the chos
 ## Pin and unpin
 
 - People with `write` access to the document: `pin_document` and `unpin_document` (`documentId`, optional `issue` as `jira:PROJ-1`, and for a pin an optional `note`).
+- On the web, **Pin** and **Unpin** sit on each document in the [issue view](work-index.md)'s expanded rows, and **Unpin** on each pin, for people with write access.
 - Agents: `doc_pin` (`documentId`, `pinned`, optional `issue` work item id and `note`), for a run of the document's review router or one it started. Any other agent gets `document_review_forbidden`. The router needs `documentTools` with `write` access.
 
 `issue` defaults to the issue the document's set (or the document) is linked to. The document must be linked to that issue or to one of its child tickets, otherwise [`pin_not_linked`](errors/pin-not-linked.md). Work with no issue cannot be pinned. An issue holds at most 10 pins ([`pin_limit`](errors/pin-limit.md)). New pins go last, and the order cannot be edited. Pinning a pinned document, and unpinning one that is not pinned, succeed. An agent's pin into parked work is refused with [`work_parked`](errors/work-parked.md).

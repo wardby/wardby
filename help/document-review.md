@@ -92,6 +92,17 @@ The top bar shows the review status beside the title; clicking it opens the Revi
 
 A writer reopens a rejected document for review to bring it back into its set: like reopening an approved one, it starts a new version and every reviewer gives their verdict again. A plan's own `plan.md`, and a document that is not part of a plan or a set, cannot be rejected ([`document_reject_not_plan_document`](errors/document-reject-not-plan-document.md)).
 
+## Finished, replaced and the loop's marks on the page
+
+Besides the verdicts, the Review tab offers (only where the server allows it):
+
+- **Mark finished** (the owner, on a draft outside a gate, a plan and a status page): a confirm step with an optional note, then the document is **Closed · Finished**. Nothing waits on it and it is not locked; publishing a new version puts it back to **Working**.
+- **Mark replaced by…**: pick a newer document of the same set, or paste a document link or id; the document becomes **Closed · Replaced by** that document, with a link. Reopen brings it back.
+- **Input changed** with **Clear**, and **Run failed**, are shown above the actions.
+- **Label** (a picker of the labels the document's router declares that fit its state) and, for the person who owns the set, **Make this set a gate** / **Remove the gate** and the gate's **tier** (1 to 5, or people only).
+
+The banner and badge read **Working**, **Waiting**, **Closed · Accepted**, **Closed · Declined** (or **Not chosen**), **Closed · Finished**, **Closed · Replaced by …** or **Archived**, then the label (`Closed · Finished — QA: Fail`). A gate an agent closed reads **Closed · Accepted by agent <name> (level n, tier t)**, never as a person's approval, and the History lists the evidence it was decided on.
+
 ## The lock
 
 An approved, rejected or archived document takes no new version by any route: the editor, board saves, `publish_version`, restore, and agent edits are refused with [`document_locked`](errors/document-locked.md), and threads cannot be sent to the agent. Comments stay open in every state.
@@ -100,7 +111,7 @@ A locked document or design page shows a banner at the top saying why it can't b
 
 ## The page and the Viewer
 
-Every document and design page shows a banner with the state and the approval count (for example "In review · v4 · 1 of 3 approved") and a **Review** tab with the reviewers, their verdicts, the history, and the actions you may take: Start review, Edit reviewers, Approve, Request changes, Force approve, Reopen for review, Archive, Unarchive. The Documents tab of the desktop Viewer lists each document's state as a chip.
+Every document and design page shows a banner with the state and the approval count (for example "Waiting · v4 · 1 of 3 approved") and a **Review** tab with the reviewers, their verdicts, the history, and the actions you may take: Start review, Edit reviewers, Approve, Request changes, Force approve, Reopen for review, Archive, Unarchive, Mark finished, Mark replaced by…. The Documents tab of the desktop Viewer lists each document's state as a chip.
 
 ### Choose the reviewers on the page
 
