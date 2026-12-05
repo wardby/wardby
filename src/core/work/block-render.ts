@@ -3,10 +3,11 @@
  * finds and replaces its own part. GitHub: Markdown between hidden markers, everything outside them kept byte for
  * byte. Jira: an ADF tail (the last rule, the heading, the index link) replaced from that rule to the end.
  *
- * No document content: only titles, states and links (a status page is a title, a link and its update time; its text
- * never reaches the tracker). A pin's note is the one text people wrote about a document, written like a title. Titles are people's and agents' text, so they are written as
- * text (escaped, never as links or block syntax). Redaction must see the raw text, before escaping changes its
- * bytes: pass `redact` (the shared exact-value redactor over the writer's secret values).
+ * No document content: only titles, states and links (a status page is a title, a link and its update time; its
+ * text never reaches the tracker). A pin's note is the one text people wrote about a document, written like a title.
+ * Titles are people's and agents' text, so they are written as text (escaped, never as links or block syntax).
+ * Redaction must see the raw text, before escaping changes its bytes: pass `redact` (the shared exact-value redactor
+ * over the writer's secret values).
  */
 import { createHash } from "node:crypto";
 import type { AdfNode } from "../../providers/issue-tracker/adf.js";

@@ -106,13 +106,14 @@ export async function pinDocument(
   db: PrismaClient,
   cipher: Cipher,
   input: { documentId: string; workItemId: string | null; pinned: boolean; note?: string; viewer: Viewer },
-): Promise<{ pinned: boolean; workItemId: string }> {
+): Promise<{ pinned: boolean; workItemId: string | null }> {
   const { documentId, viewer } = input;
   await authorize(db, documentId, viewer);
 
   if (!input.pinned) {
     const target = input.workItemId ?? (await issuesOfDocument(db, documentId))[0] ?? null;
-    if (!target) return refuse("pin_not_linked");
+    // Nothing to unpin from: a no-op success.
+    if (!target) return { pinned: false, workItemId: null };
     const { count } = await db.documentPin.deleteMany({ where: { workItemId: target, documentId } });
     if (count > 0) await requestBlockWrite(db, target);
     return { pinned: false, workItemId: target };
@@ -203,6 +204,34 @@ async function pinnerNames(
   return { ofRun, ofPrincipal };
 }
 
+/**
+ * The documents among `ids` still linked (not detached) to the issue or one of its child tickets, through their set
+ * or themselves. A pin whose link was detached keeps its row but is not shown.
+ */
+async function stillLinked(db: PrismaClient, workItemId: string, ids: readonly string[]): Promise<Set<string>> {
+  const item = await db.workItem.findUnique({ where: { id: workItemId }, select: { provider: true, key: true } });
+  if (!item) return new Set();
+  const children = await db.workItem.findMany({
+    where: { provider: item.provider, parentKey: item.key },
+    select: { id: true },
+  });
+  const docs = await db.document.findMany({ where: { id: { in: [...ids] } }, select: { id: true, setId: true } });
+  const setIds = [...new Set(docs.flatMap((d) => (d.setId ? [d.setId] : [])))];
+  const links = await db.workIssueLink.findMany({
+    where: {
+      detachedAt: null,
+      workItemId: { in: [workItemId, ...children.map((c) => c.id)] },
+      OR: [{ documentId: { in: [...ids] } }, ...(setIds.length ? [{ setId: { in: setIds } }] : [])],
+    },
+    select: { documentId: true, setId: true },
+  });
+  const linkedSets = new Set(links.flatMap((l) => (l.setId ? [l.setId] : [])));
+  const linkedDocs = new Set(links.flatMap((l) => (l.documentId ? [l.documentId] : [])));
+  return new Set(
+    docs.filter((d) => linkedDocs.has(d.id) || (d.setId !== null && linkedSets.has(d.setId))).map((d) => d.id),
+  );
+}
+
 /** The issue's pins in pin order, without those the viewer cannot read. Archived documents stay, as Archived. */
 export async function pinsFor(
   db: PrismaClient,
@@ -225,7 +254,12 @@ export async function pinsFor(
     input.viewer,
     pins.map((p) => p.documentId),
   );
-  const shown = pins.filter((p) => readable.has(p.documentId));
+  const current = await stillLinked(
+    db,
+    input.workItemId,
+    pins.map((p) => p.documentId),
+  );
+  const shown = pins.filter((p) => readable.has(p.documentId) && current.has(p.documentId));
   const names = await pinnerNames(db, shown);
   return shown.map((p) => ({
     documentId: p.documentId,
@@ -257,33 +291,42 @@ export async function statusDocsFor(
     : [];
   const setIds = [...new Set([...input.setIds, ...linked.flatMap((l) => (l.setId ? [l.setId] : []))])];
   if (setIds.length === 0 && !input.workItemId) return [];
-  const docs = await db.document.findMany({
-    where: {
-      statusPage: true,
-      reviewState: { not: "archived" },
-      OR: [
-        ...(setIds.length ? [{ setId: { in: setIds } }] : []),
-        ...(input.workItemId ? [{ workIssueLinks: { some: { workItemId: input.workItemId, detachedAt: null } } }] : []),
-      ],
-    },
-    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-    take: MAX_STATUS_DOCS * 2,
-    select: {
-      id: true,
-      title: true,
-      updatedAt: true,
-      agentId: true,
-      routerAgentId: true,
-      set: { select: { routerAgentId: true } },
-      currentVersion: { select: { number: true } },
-    },
-  });
-  const readable = await readableAmong(
-    db,
-    input.viewer,
-    docs.map((d) => d.id),
-  );
-  const shown = docs.filter((d) => readable.has(d.id)).slice(0, MAX_STATUS_DOCS);
+  const where = {
+    statusPage: true,
+    reviewState: { not: "archived" },
+    OR: [
+      ...(setIds.length ? [{ setId: { in: setIds } }] : []),
+      ...(input.workItemId ? [{ workIssueLinks: { some: { workItemId: input.workItemId, detachedAt: null } } }] : []),
+    ],
+  } satisfies Prisma.DocumentWhereInput;
+  const select = {
+    id: true,
+    title: true,
+    updatedAt: true,
+    agentId: true,
+    routerAgentId: true,
+    set: { select: { routerAgentId: true } },
+    currentVersion: { select: { number: true } },
+  } satisfies Prisma.DocumentSelect;
+  // Readability is applied before the limit: page through the newest first until enough are readable.
+  const shown: Prisma.DocumentGetPayload<{ select: typeof select }>[] = [];
+  const PAGE = 100;
+  for (let skip = 0; shown.length < MAX_STATUS_DOCS; skip += PAGE) {
+    const page = await db.document.findMany({
+      where,
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      skip,
+      take: PAGE,
+      select,
+    });
+    const readable = await readableAmong(
+      db,
+      input.viewer,
+      page.map((d) => d.id),
+    );
+    for (const d of page) if (readable.has(d.id) && shown.length < MAX_STATUS_DOCS) shown.push(d);
+    if (page.length < PAGE) break;
+  }
   if (shown.length === 0) return [];
   const names = await liveAgentNames(
     db,

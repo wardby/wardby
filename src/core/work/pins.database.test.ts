@@ -402,4 +402,33 @@ describe.skipIf(!process.env.DATABASE_URL)("pinned documents and status pages (d
     expect(JSON.stringify(blockAdf(model))).not.toContain("Private progress");
     expect(JSON.stringify(model)).not.toContain("Private progress");
   });
+
+  it("unpin_with_no_issue_is_a_no_op", async () => {
+    const lone = await doc("Lone unpin");
+    expect(
+      await pinDocument(db, cipher, { documentId: lone, workItemId: null, pinned: false, viewer: asOwner }),
+    ).toEqual({ pinned: false, workItemId: null });
+  });
+
+  it("detached_link_hides_pin_but_keeps_row", async () => {
+    const { item, setId, documentId } = await linked("Soon detached");
+    await pin(documentId, null, asOwner);
+    expect(await pinsFor(db, { workItemId: item.id, viewer: ownerView })).toHaveLength(1);
+    await db.workIssueLink.updateMany({ where: { setId, workItemId: item.id }, data: { detachedAt: new Date() } });
+    expect(await pinsFor(db, { workItemId: item.id, viewer: ownerView })).toEqual([]);
+    expect(await db.documentPin.count({ where: { workItemId: item.id } })).toBe(1);
+    // Linked again, it shows again.
+    await db.workIssueLink.updateMany({ where: { setId, workItemId: item.id }, data: { detachedAt: null } });
+    expect(await pinsFor(db, { workItemId: item.id, viewer: ownerView })).toHaveLength(1);
+  });
+
+  it("status_limit_applies_after_readability", async () => {
+    const { item, setId, documentId } = await linked("Readable old status");
+    await statusPage(documentId);
+    await db.document.update({ where: { id: documentId }, data: { updatedAt: new Date(Date.now() - 3_600_000) } });
+    await grantRead(documentId, stranger);
+    for (let i = 0; i < 55; i++) await statusPage(await doc(`Hidden status ${i}`, setId));
+    const found = await statusDocsFor(db, { workItemId: item.id, setIds: [], viewer: strangerView });
+    expect(found.map((d) => d.title)).toEqual(["Readable old status"]);
+  });
 });
