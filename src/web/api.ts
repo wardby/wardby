@@ -10,6 +10,7 @@
  * /frames only rewrites links in stored boards (frames.ts). Names only: no email of
  * any viewer, member or guest is ever part of a response. Review names and notes are stored redacted (review.ts).
  */
+import { planSetIsReport } from "../core/plans/report.js";
 import type { ServerResponse } from "node:http";
 import { atLeast } from "../core/grants.js";
 import { documentAccess, refuseAgentViewer, requireDocumentAccess, type Viewer } from "../core/documents/access.js";
@@ -222,6 +223,8 @@ async function planPayload(
   const planSet: PlanSetPayload = {
     setId: planSetId,
     number: set.number,
+    // Report mode (plans/report.ts): the bar says "Report N" and counts finished documents.
+    ...((await planSetIsReport(deps.db, planSetId)) ? { report: true } : {}),
     ...setBar(set.documents, documentId, viewer),
     ...(await barInputs(deps, set.documents, viewer)),
   };

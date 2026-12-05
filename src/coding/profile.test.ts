@@ -338,7 +338,7 @@ describe("planDocument", () => {
   it("accepts store wardby with reviewers, and store repository with a {n} folder", () => {
     expect(
       CodingProfileSchema.parse({ ...base, planDocument: { store: "wardby", reviewers: ["p1"] } }).planDocument,
-    ).toEqual({ store: "wardby", reviewers: ["p1"], onApproved: "notify" });
+    ).toEqual({ store: "wardby", reviewers: ["p1"], onApproved: "notify", review: "required" });
     expect(
       CodingProfileSchema.parse({
         ...base,

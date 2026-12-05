@@ -32,7 +32,7 @@ Not every document needs a decision. Working material the next stage reads (rese
 | `doc_finish` (native agent)   | The agent that wrote the document | The same, for an agent's own draft.                                                          |
 | **Mark finished** on the page | The owner                         | A confirm step with an optional note.                                                        |
 
-Only a **draft** can be finished. A finished document is not locked: a new version published by its author (a run of the document's own agent) or its owner makes it a draft (Working) again; a new version from anyone else with write access leaves it finished. An agent cannot finish a document in a gate set or one ever submitted for review, a plan's documents are never finished, and a status page never is. Refusals carry a reason: [`document_finish_refused`](errors/document-finish-refused.md).
+Only a **draft** can be finished. A finished document is not locked: a new version published by its author (a run of the document's own agent) or its owner makes it a draft (Working) again; a new version from anyone else with write access leaves it finished. An agent cannot finish a document in a gate set or one ever submitted for review, a plan's documents are never finished (a [report's](report-documents.md) are: they are published finished, and the owner can finish one again after editing it), and a status page never is. Refusals carry a reason: [`document_finish_refused`](errors/document-finish-refused.md).
 
 ## Replace
 
@@ -44,4 +44,4 @@ Each replaced document becomes **Closed · Replaced**, read-only, and links to t
 
 Both are refused with [`work_parked`](errors/work-parked.md) when an agent acts on parked work.
 
-Related: [Document states and outcomes](document-loop-states.md) · [Native agents and documents](native-agent-documents.md) · [Review and approve documents](document-review.md)
+Related: [Report documents](report-documents.md) · [Document states and outcomes](document-loop-states.md) · [Native agents and documents](native-agent-documents.md) · [Review and approve documents](document-review.md)

@@ -45,6 +45,19 @@ describe("renderPlanBar", () => {
     ]);
   });
 
+  it("a report says Report N and counts finished documents, not approvals", () => {
+    const host = document.createElement("nav");
+    renderPlanBar(host, {
+      number: 4,
+      report: true,
+      approved: 0,
+      counted: 2,
+      documents: [doc("plan.md", "finished"), doc("map.md", "draft"), doc("old.md", "finished", true)],
+    });
+    expect(host.querySelector(".plan-count")?.textContent).toBe("Report 4 · 1 of 2 finished");
+    expect(host.querySelector(".plan-out summary")?.textContent).toBe("Out of the report (1)");
+  });
+
   it("carries the open side-panel tab in its links, set before or after rendering", () => {
     const host = document.createElement("nav");
     const plan = {

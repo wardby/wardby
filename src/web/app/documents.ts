@@ -297,7 +297,7 @@ async function mount(
       append(
         planWarnings,
         h("h2", {}, "Checks"),
-        h("ul", {}, h("li", {}, unresolvedLinksText(p.planSet.number, unresolved))),
+        h("ul", {}, h("li", {}, unresolvedLinksText(p.planSet.number, unresolved, p.planSet.report))),
       );
   };
   renderPlan(payload);

@@ -11,6 +11,9 @@ shipped Wardby features:
 - [Recipe C: a document loop with labels](#recipe-c-a-document-loop-with-labels),
   a router that runs a write, QA and approve loop over documents and labels
   where each one stands.
+- [Recipe D: research reports](#recipe-d-research-reports), a coding agent that
+  publishes what it finds as finished report documents, and a native lead that
+  combines several sources into one document of its own.
 
 Each recipe gives the one-paragraph ask you paste into Claude or Codex, the
 configuration that results, and what it produces. Both use `your-org/your-repo`
@@ -811,6 +814,52 @@ working days is highlighted. To let `spec-qa` close low-risk gates itself, see
 [Agent levels and gate tiers](../help/agent-levels-and-gate-tiers.md): the
 router's owner sets `levelRules` and `gateKinds`, and every agent close is
 spot checked at the rate the owner chooses.
+
+## Recipe D: research reports
+
+Some questions are answered by reading code, not changing it: where a feature
+lives, what an upgrade would touch, how a service is wired. A coding agent in
+**report mode** answers them as Wardby documents nobody has to approve. Needs
+Wardby 0.12.0 or later.
+
+### One source: a coding agent in report mode
+
+> For `your-org/your-repo`, create a Codex coding agent called `<repo>-researcher`
+> with a $3 budget. Give it `planDocument` with `review: "none"` and
+> `pin: true`. It answers questions about the code and changes nothing.
+
+```json
+{
+  "codingProfile": {
+    "repository": "your-org/your-repo",
+    "planDocument": { "store": "wardby", "review": "none", "pin": true }
+  }
+}
+```
+
+Each run on an issue (or with `planNumber` from a lead) writes its findings to
+`/tmp/wardby-plan` (`plan.md` first, more `*.md` files as needed). Wardby
+publishes them as a report: every document **Closed · Finished**, never in a
+Waiting list, never built from, and `plan.md` pinned to the issue's project page.
+A later run on the same number versions the documents, which stay finished. See
+[report mode](coding-agent-setup.md#plan-documents).
+
+### Several sources: a native lead writes its own document
+
+When the answer needs more than one repository, or the repository plus other
+material, let a native lead do the synthesis:
+
+> Create a native agent `<repo>-analyst` with `documentTools` write access. Attach
+> `<repo>-researcher` to it as a sub-agent named `researcher`. For a question,
+> delegate one precise search to the researcher per source, read the reports it
+> publishes, then write one document of your own with `doc_create` that answers
+> the question with links to the reports, and finish it with `doc_finish`.
+
+The lead's own document is working material it finishes itself
+([Finishing and replacing](documents.md#finishing-and-replacing)); the
+researcher's reports are its inputs, linked from it. Nobody is asked to review
+either. Use a planner with `review: "required"` instead when a person must
+decide before anything is built.
 
 ## Prompt history and rollback
 

@@ -9,7 +9,7 @@
  * lists what they link to outside the set (set-inputs.ts), uncounted. An input opens with `?set=<id>`, and its page
  * shows this rail read-only (`asInput`), the input marked under Inputs.
  */
-import type { PlanSetPayload } from "../../core/plans/page-payload.js";
+import { planNoun, type PlanSetPayload } from "../../core/plans/page-payload.js";
 import { append, clear, h } from "./dom.js";
 import {
   alternativeSets,
@@ -275,10 +275,12 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
           title ? h("div", { class: "plan-group-head" }, h("h3", {}, title), extra ?? null) : null,
           h("ul", { class: "plan-chips" }, ...docs.map(row)),
         );
-  const name = kind === "options" ? plan.name || "Set" : `Plan ${plan.number}`;
-  host.append(
-    h("div", { class: "plan-count" }, plan.partial ? name : `${name} · ${plan.approved} of ${plan.counted} approved`),
-  );
+  const name = kind === "options" ? plan.name || "Set" : `${planNoun(plan.report)} ${plan.number}`;
+  // A report is read, not approved: its count is of finished documents.
+  const count = plan.report
+    ? `${live.filter((d) => d.reviewState === "finished").length} of ${plan.counted} finished`
+    : `${plan.approved} of ${plan.counted} approved`;
+  host.append(h("div", { class: "plan-count" }, plan.partial ? name : `${name} · ${count}`));
   const pickSlots = new Map(sets.map((s) => [s.family, h("span", { class: "plan-pick-slot" })]));
   append(
     host,
@@ -303,7 +305,11 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
     const fold = h(
       "details",
       { class: "plan-group plan-out" },
-      h("summary", {}, `Out of the ${kind === "options" ? "set" : "plan"} (${out.length})`),
+      h(
+        "summary",
+        {},
+        `Out of the ${kind === "options" ? "set" : planNoun(plan.report).toLowerCase()} (${out.length})`,
+      ),
       h("ul", { class: "plan-chips" }, ...out.map(row)),
     );
     // Open while the current page is one of them, so "you are here" is never folded away.

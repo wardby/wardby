@@ -1612,7 +1612,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "finish_document",
     permission: "documents:write",
     description:
-      "Marks a draft you own as finished, without review: for working material the next stage reads, not work a person should decide. The review router is told, as after a submit. Refused with document_finish_refused and a reason: state (it is not a draft), author (you do not own it), plan (a plan's document) or status_page; an agent is also refused on gate and submitted, a person who owns the document is not. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. Returns the review: reviewState, events; names and notes are in reviewText, wrapped as untrusted tool output.",
+      "Marks a draft you own as finished, without review: for working material the next stage reads, not work a person should decide. The review router is told, as after a submit. Refused with document_finish_refused and a reason: state (it is not a draft), author (you do not own it), plan (a plan's document; a report's, review none, can be finished) or status_page; an agent is also refused on gate and submitted, a person who owns the document is not. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. Returns the review: reviewState, events; names and notes are in reviewText, wrapped as untrusted tool output.",
     inputSchema: {
       type: "object",
       properties: { documentId: { type: "string" }, note: { type: "string", maxLength: MAX_REVIEW_NOTE_CHARS } },

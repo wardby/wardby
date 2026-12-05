@@ -205,3 +205,48 @@ describe("withoutPlanSections", () => {
     expect(withoutPlanSections(inline, { number: 12, ticket: null, repositoryPath: null })).toBe(inline);
   });
 });
+
+describe("report mode wording (review none)", () => {
+  const doc = (path: string, change: "created" | "updated" | "removed", reviewState = "finished") => ({
+    id: `id-${path}`,
+    pagePath: `/d/id-${path}`,
+    kind: "document" as const,
+    path,
+    reviewState,
+    versionNumber: 1,
+    change,
+  });
+  const base = { number: 9, planSetId: "s", ignored: [], withheld: [], skippedReviewers: [] };
+
+  it("says Report, finished and removed from the report; a plan still says Plan", () => {
+    const lines = planReplyLines({
+      ...base,
+      report: true,
+      documents: [doc("plan.md", "created"), doc("old.md", "removed")],
+    });
+    expect(lines).toEqual([
+      "Report 9:",
+      "- plan.md (finished): /d/id-plan.md",
+      "- old.md (removed from the report): /d/id-old.md",
+    ]);
+    expect(planReplyLines({ ...base, documents: [doc("plan.md", "created", "in_review")] })[0]).toBe("Plan 9:");
+  });
+
+  it("names the pin: pinned, or the code it was not pinned for", () => {
+    expect(planReplyLines({ ...base, report: true, documents: [], pin: { pinned: true } })).toContain(
+      "Pinned to the issue's project page.",
+    );
+    expect(
+      planReplyLines({ ...base, report: true, documents: [], pin: { pinned: false, error: "pin_limit" } }).at(-1),
+    ).toBe("Not pinned to the issue's project page (pin_limit); the report is published.");
+  });
+
+  it("a pending or failed report says Report too", () => {
+    expect(planSummaryLines({ number: 9, documents: [], pending: true, report: true })).toEqual([
+      "Report 9: being published.",
+    ]);
+    expect(planSummaryLines({ number: 9, error: "plan_too_large", report: true })).toEqual([
+      "Report 9: not published (plan_too_large).",
+    ]);
+  });
+});

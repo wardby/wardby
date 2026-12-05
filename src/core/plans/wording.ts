@@ -1,6 +1,7 @@
 import { PLAN_FOLDER_PATH } from "../../coding/protocol.js";
 import { defuseMentions } from "../reply-parts.js";
-import type { PlanSummary, PublishedPlan } from "./publish.js";
+import { planNoun } from "./page-payload.js";
+import type { PlanSummary, PublishedPlan, ReportPin } from "./publish.js";
 import type { PlanRefusedError } from "./refusal.js";
 
 /** The layout a planner (or a revision) writes, shared by both notes. */
@@ -76,14 +77,28 @@ const STATE_WORDS: Record<string, string> = {
   approved: "approved",
   rejected: "rejected",
   archived: "archived",
+  finished: "finished",
 };
 
-/** A published plan's reply: file names, states and links only, never a document's text or a reviewer's name. */
+/** A report's pin line (plans/publish.ts pinReport): pinned, or why not by code. */
+function pinLine(pin: ReportPin): string {
+  return pin.pinned
+    ? "Pinned to the issue's project page."
+    : `Not pinned to the issue's project page (${pin.error}); the report is published.`;
+}
+
+/**
+ * A published plan's reply: file names, states and links only, never a document's text or a reviewer's name. A
+ * report (`review: "none"`) says "Report" (page-payload.ts planNoun) and how its pin went.
+ */
 export function planReplyLines(plan: PublishedPlan): string[] {
-  const lines = [`Plan ${plan.number}:`];
+  const noun = planNoun(plan.report);
+  const lines = [`${noun} ${plan.number}:`];
   for (const doc of plan.documents) {
     const state =
-      doc.change === "removed" ? "removed from the plan" : (STATE_WORDS[doc.reviewState] ?? doc.reviewState);
+      doc.change === "removed"
+        ? `removed from the ${noun.toLowerCase()}`
+        : (STATE_WORDS[doc.reviewState] ?? doc.reviewState);
     const note =
       doc.change === "approved_unchanged"
         ? "; not changed, reopen it first"
@@ -98,6 +113,7 @@ export function planReplyLines(plan: PublishedPlan): string[] {
     lines.push(`Not published, because it held a token-shaped value: ${plan.withheld.join(", ")}`);
   }
   if (plan.ignored.length > 0) lines.push(`Ignored: ${plan.ignored.join(", ")}`);
+  if (plan.pin) lines.push(pinLine(plan.pin));
   if (plan.skippedReviewers.length > 0) {
     lines.push(
       `Not asked to review (no longer has access to the agent): ${plan.skippedReviewers.length} ${plan.skippedReviewers.length === 1 ? "person" : "people"}`,
@@ -108,8 +124,8 @@ export function planReplyLines(plan: PublishedPlan): string[] {
 
 /** planReplyLines for a published plan; one line for a failure or a publish still running. */
 export function planSummaryLines(plan: PlanSummary): string[] {
-  if ("error" in plan) return [`Plan ${plan.number}: not published (${plan.error}).`];
-  if ("pending" in plan) return [`Plan ${plan.number}: being published.`];
+  if ("error" in plan) return [`${planNoun(plan.report)} ${plan.number}: not published (${plan.error}).`];
+  if ("pending" in plan) return [`${planNoun(plan.report)} ${plan.number}: being published.`];
   return planReplyLines(plan);
 }
 

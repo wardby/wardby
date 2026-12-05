@@ -569,7 +569,7 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
   },
   {
     name: "doc_finish",
-    description: `Marks a draft this agent wrote as finished, without review: for working material the next stage reads (research notes, an outline, a draft the next agent builds on), not for work a person should decide. The review router is told, as after a submit. Refused with document_finish_refused and a reason: gate (the document is in a gate set), submitted (it was ever submitted for review), state (it is not a draft), author (another agent wrote it), plan (a plan's document) or status_page. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. ${DATA_NOTE}`,
+    description: `Marks a draft this agent wrote as finished, without review: for working material the next stage reads (research notes, an outline, a draft the next agent builds on), not for work a person should decide. The review router is told, as after a submit. Refused with document_finish_refused and a reason: gate (the document is in a gate set), submitted (it was ever submitted for review), state (it is not a draft), author (another agent wrote it), plan (a plan's document; a report's, review none, can be finished) or status_page. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. ${DATA_NOTE}`,
     jsonSchema: {
       type: "object",
       properties: {

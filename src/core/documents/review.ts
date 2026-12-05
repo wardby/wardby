@@ -31,6 +31,7 @@ import { documentAccess, requireDocumentAccess, type DocumentAccess, type Viewer
 import { mentionCandidates, principalNames } from "./comments.js";
 import { resolveRouter } from "../review-routing/lineage.js";
 import { notifyDocumentChange } from "./events.js";
+import { planSetIsReport } from "../plans/report.js";
 import { runReviewHooks } from "./review-hooks.js";
 import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
@@ -259,7 +260,8 @@ export type FinishRefusal = "gate" | "submitted" | "state" | "author" | "plan" |
 
 /**
  * The Finish rule (#721): only the document's own agent, or the person who owns it, closes a draft as finished
- * without review. Never a plan document (its approval starts the coding chain) or a status page. An agent is also
+ * without review. Never a plan document (its approval starts the coding chain), unless its set is a report set
+ * (`review: "none"`, plans/report.ts), and never a status page. An agent is also
  * refused once the document was ever submitted (a person was asked, so only people move it) and in a gate set.
  */
 export function finishRefusal(input: {
@@ -269,6 +271,8 @@ export function finishRefusal(input: {
     agentId: string | null;
     reviewState: string;
     planSetId: string | null;
+    /** A plan document whose set is a report set (plans/report.ts): published finished, so Finish applies. */
+    planReport?: boolean;
     statusPage: boolean;
     set: { gate: boolean } | null;
   };
@@ -279,7 +283,7 @@ export function finishRefusal(input: {
   const agent = viewer.kind === "agent";
   const author = agent ? doc.agentId !== null && viewer.agentId === doc.agentId : input.access === "owner";
   if (!author) return "author";
-  if (doc.planSetId !== null) return "plan";
+  if (doc.planSetId !== null && doc.planReport !== true) return "plan";
   if (doc.statusPage) return "status_page";
   if (agent && input.submitted) return "submitted";
   if (agent && doc.set?.gate) return "gate";
@@ -311,6 +315,8 @@ export async function readReview(tx: Tx, documentId: string) {
     },
   });
   if (!doc) throw new Error("document_not_found");
+  // A plan document of a report set may be finished (finishRefusal): read in the same snapshot.
+  const planReport = doc.planSetId !== null && (await planSetIsReport(tx, doc.planSetId));
   const last = await tx.documentVersion.aggregate({ where: { documentId }, _max: { number: true } });
   const reviewers = await tx.documentReviewer.findMany({
     where: { documentId },
@@ -335,7 +341,7 @@ export async function readReview(tx: Tx, documentId: string) {
     // An agent's close of a gate (agent_accepted) decides the state as a force does: no verdict changes it.
     force: await latest(["force_approved", "agent_accepted"]),
   };
-  return { doc, reviewers, rule, lastEventAt: (await latest())?.at ?? null };
+  return { doc: { ...doc, planReport }, reviewers, rule, lastEventAt: (await latest())?.at ?? null };
 }
 
 /**

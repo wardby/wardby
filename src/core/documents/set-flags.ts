@@ -14,6 +14,7 @@
  * Secrets: no text is stored or logged; errors are codes. A gate kind is model-written: doc_create redacts it before
  * it is stored, as it does a set name.
  */
+import { planSetIsReport } from "../plans/report.js";
 import type { Prisma, PrismaClient } from "#prisma";
 import { resolveRouter, routerForRun } from "../review-routing/lineage.js";
 import { documentAccess, type Viewer } from "./access.js";
@@ -192,7 +193,10 @@ export async function setGate(
 ): Promise<void> {
   const { viewer } = input;
   if (viewer.kind === "guest") return forbidden();
-  const set = await db.documentSet.findUnique({ where: { id: input.setId }, select: { ownerId: true, gate: true } });
+  const set = await db.documentSet.findUnique({
+    where: { id: input.setId },
+    select: { ownerId: true, gate: true, planSet: { select: { id: true } } },
+  });
   // A missing set and one the viewer does not own answer alike: a refusal never confirms a set exists.
   if (!set) return forbidden();
   if (viewer.kind === "principal") {
@@ -200,6 +204,10 @@ export async function setGate(
   } else {
     if (!input.gate) return forbidden();
     if (!(await isRouterRunFor(db, { runId: viewer.runId, setId: input.setId }))) return forbidden();
+  }
+  // A report (plans/report.ts) is read, never decided: it is never a gate.
+  if (input.gate && set.planSet && (await planSetIsReport(db, set.planSet.id))) {
+    throw new Error("document_review_state_invalid");
   }
   if (set.gate === input.gate) return;
   await db.documentSet.update({ where: { id: input.setId }, data: { gate: input.gate } });

@@ -21,6 +21,7 @@ import { getVersionState } from "./live/store.js";
 import { isLocked } from "./review-state.js";
 import { assertNotLocked, recomputeAfterPublish } from "./review.js";
 import { runReviewHooks } from "./review-hooks.js";
+import { recordFinished } from "./finish.js";
 import { stageVersion, versionColumns, writeVersion, type PublishVia } from "./version-write.js";
 import type { VersionWarning } from "./warnings.js";
 
@@ -143,6 +144,12 @@ export async function publishVersion(
     strictBase?: boolean;
     /** Plan publish: a revision's review hooks skip routing and its event id is added here (as submitForReview). */
     deferRouting?: { eventIds: string[] };
+    /**
+     * Report publish (plans/publish.ts, `review: "none"`): in the same transaction the new version is finished by
+     * this viewer (finish.ts recordFinished) instead of the usual recompute, so a finished document stays finished and
+     * a draft becomes finished. A document in any other state is recomputed as usual.
+     */
+    finish?: Viewer;
   },
 ): Promise<{
   versionId: string;
@@ -208,11 +215,16 @@ export async function publishVersion(
             summary,
             expectedNumber,
           });
-          const revisedEventId = await recomputeAfterPublish(tx, input.documentId, {
-            principalId: input.createdById,
-            runId: input.runId,
-            agentId: doc.agentId,
-          });
+          const finishedEventId = input.finish
+            ? await recordFinished(tx, { documentId: input.documentId, viewer: input.finish })
+            : null;
+          const revisedEventId =
+            finishedEventId ??
+            (await recomputeAfterPublish(tx, input.documentId, {
+              principalId: input.createdById,
+              runId: input.runId,
+              agentId: doc.agentId,
+            }));
           return { ...written, warnings: prepared.warnings, revisedEventId };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

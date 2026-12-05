@@ -22,7 +22,7 @@ import {
   CodingProfileSchema,
   MAX_GIT_HISTORY_DEPTH,
   type CodingProfile,
-  type PlanDocument,
+  type PlanDocumentInput,
 } from "../../coding/profile.js";
 import {
   DEFAULT_CLAUDE_MAX_OUTPUT_TOKENS,
@@ -102,7 +102,7 @@ import {
   tunnelHostsWithinCeiling,
   type TunnelAgentHostLevel,
 } from "../../coding/tunnel-hosts.js";
-import { checkPlanDocumentSetting } from "../../core/plans/settings.js";
+import { checkPlanDocumentSetting, planSettingsErrorText } from "../../core/plans/settings.js";
 import { checkDocumentToolsSetting, DocumentToolsSchema } from "../../core/documents/tools-setting.js";
 import { parseLoopLabels } from "../../core/documents/labels.js";
 import { checkRouterSettings } from "../../core/review-routing/settings.js";
@@ -725,7 +725,7 @@ export const profileJsonSchema = {
     planDocument: {
       type: ["object", "null"],
       description:
-        "Publish this coding agent's plan as Wardby documents for review (see help article plan-documents). store wardby (default) keeps the plan out of the repository; store repository writes it to path, a folder with one {n}. reviewers: 1-50 principal ids with access to this agent (default: the owner). finalApproverId, onApproved (notify or build; build needs builderAgentId, a coding agent with buildFromPlan). null turns it off.",
+        "Publish this coding agent's plan as Wardby documents for review (see help article plan-documents). store wardby (default) keeps the plan out of the repository; store repository writes it to path, a folder with one {n}. reviewers: 1-50 principal ids with access to this agent (default: the owner). finalApproverId, onApproved (notify or build; build needs builderAgentId, a coding agent with buildFromPlan). review: required (default) or none: report mode (help article report-documents), where documents are published Closed · Finished with no review and never built from; it refuses reviewers, finalApproverId and a build hand-off. pin: true (report mode only) pins plan.md to its issue's project page. null turns it off.",
     },
     buildFromPlan: {
       type: "boolean",
@@ -1239,7 +1239,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             adminOverride: repositoryAdminOverride === true,
           })
         : null;
-      let planChecked: PlanDocument | null = null;
+      let planChecked: PlanDocumentInput | null = null;
       if (codingProfile?.planDocument) {
         try {
           planChecked = await checkPlanDocumentSetting(
@@ -1248,7 +1248,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             codingProfile.planDocument,
           );
         } catch (err) {
-          throw new McpError(400, err instanceof Error ? err.message : "plan_settings_invalid");
+          throw new McpError(400, planSettingsErrorText(err));
         }
       }
       // Per-agent tunnel hosts: within the operator's ceiling, and * only with an admin's approval.
@@ -1691,7 +1691,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
                   args.codingProfile.planDocument,
                 );
               } catch (err) {
-                throw new McpError(400, err instanceof Error ? err.message : "plan_settings_invalid");
+                throw new McpError(400, planSettingsErrorText(err));
               }
             }
             if (typeof args.codingProfile?.workspaceDiskMb === "number" || nextKind !== existing.kind) {

@@ -3,7 +3,18 @@ id: plan-documents
 title: Plan documents (planner and builder coding agents)
 summary: A coding agent with planDocument publishes its plan as Wardby documents for review; a builder with buildFromPlan builds only from an approved plan, ticket by ticket, started by the approval or by a build ticket comment.
 audience: operator
-tags: [plans, planDocument, buildFromPlan, onApproved, build ticket, plan_approved, plan_not_approved]
+tags:
+  [
+    plans,
+    planDocument,
+    buildFromPlan,
+    onApproved,
+    build ticket,
+    plan_approved,
+    plan_not_approved,
+    report mode,
+    review none,
+  ]
 appliesTo: ">=0.10.0"
 ---
 
@@ -43,6 +54,9 @@ Set it with `update_agent` (or `create_agent`) on a coding agent you own:
 - `finalApproverId`: optional; may force an approval.
 - `onApproved`: `notify` (the default) or `build`, with `builderAgentId`. The
   build hand-off is covered below.
+- `review`: `required` (the default) submits every document for review. `none`
+  is [report mode](#report-mode-review-none).
+- `pin`: report mode only; see below.
 
 `planDocument: null` turns it off.
 
@@ -54,12 +68,64 @@ it with:
 - `plan_builder_invalid`: the builder is not a coding agent with
   `buildFromPlan`; the planner's owner can't execute the builder or give it a
   task; or the builder's owner can't execute the planner.
-- `plan_settings_invalid`: the setting could not be checked.
+- `plan_settings_invalid`: the setting could not be checked, or a report-mode
+  setting has `reviewers`, `finalApproverId` or a build hand-off, or `pin` is set
+  without report mode. The refusal names the cause.
 
 With `create_agent` the agent is new, so nobody else has access to it yet: only
 you (its owner) can be a reviewer or the final approver, and the builder must be
 one you own. Add other reviewers, or a builder someone else owns, with
 `update_agent` after you share the planner with them.
+
+## Report mode (`review: "none"`)
+
+Some coding agents produce knowledge rather than code: a deep code search, an
+architecture map, an audit, an upgrade impact study. A report is read, not
+approved, so it should never wait on anyone. Set `review: "none"`:
+
+```json
+{
+  "codingProfile": {
+    "planDocument": { "store": "wardby", "review": "none", "pin": true }
+  }
+}
+```
+
+Everything else works as for a plan: the folder (`/tmp/wardby-plan`, or `path`
+with store `repository`), the layout, the number, the set, versions on a rerun
+and the run's reply. The differences:
+
+- **No review.** No reviewers are added and nothing is submitted. Every
+  document is published **Closed · Finished**, and stays finished when a later
+  run publishes a new version of it. A report never appears in anyone's Waiting
+  list.
+- **No build.** A report is never approved, so a builder with `buildFromPlan`
+  refuses it with [`plan_not_approved`](errors/plan-not-approved.md). There is
+  no `onApproved` hand-off and no build chain.
+- **Not a gate or a status page.** A report's set cannot be made a gate, and its
+  documents cannot be status pages.
+- **Finish.** The owner can finish a report's document again after editing it
+  (an edit by its owner makes it a draft, as for any finished document). A
+  normal plan's documents are still never finished.
+- **Pin.** With `pin: true`, a run that answers an issue pins the report's
+  `plan.md` to the issue's project page. The usual pin limit applies; when the
+  pin fails, the report is still published and the reply says why
+  (`pin_limit`, `pin_not_linked` or `pin_failed`). Without an issue there is
+  nothing to pin.
+- **Wording.** The reply and the document's rail say "Report N" instead of
+  "Plan N".
+
+`create_agent` and `update_agent` refuse a report setting with `reviewers`,
+`finalApproverId`, `onApproved: "build"` or a `builderAgentId`, and `pin`
+without report mode, with `plan_settings_invalid` and the cause.
+
+Report mode is read from the planner's setting each time: change it and the next
+publish follows the new setting. Switched back to `required`, the next run's
+changed documents go to review; switched to `none`, documents already in review
+keep their review, since only people move them.
+
+A run on a parked or stopped issue is refused like any other run
+(`work_parked`).
 
 ## The plan number
 

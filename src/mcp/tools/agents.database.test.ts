@@ -156,6 +156,59 @@ describe.skipIf(!process.env.DATABASE_URL)("plan settings (PostgreSQL)", () => {
     expect(accepted.isError).toBeFalsy();
   });
 
+  it("report mode (review none): saved and returned without reviewers; reviewers, an approver, a build or pin on a plan refused", async () => {
+    const target = await codingAgent(owner.id);
+    const builder = await codingAgent(owner.id, { buildFromPlan: true });
+    const mcp = await connect(owner);
+    const refusals: [Record<string, unknown>, RegExp][] = [
+      [{ store: "wardby", review: "none", reviewers: [owner.id] }, /plan_settings_invalid: .*no reviewers/],
+      [{ store: "wardby", review: "none", finalApproverId: owner.id }, /plan_settings_invalid: .*no finalApproverId/],
+      [
+        { store: "wardby", review: "none", onApproved: "build", builderAgentId: builder.id },
+        /plan_settings_invalid: .*builder/,
+      ],
+      [{ store: "wardby", pin: true }, /plan_settings_invalid: pin applies only/],
+    ];
+    for (const [planDocument, message] of refusals) {
+      const refused = await mcp.call("update_agent", { id: target.id, codingProfile: { planDocument } });
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0].text).toMatch(message);
+    }
+    const saved = await mcp.call("update_agent", {
+      id: target.id,
+      codingProfile: { planDocument: { store: "wardby", review: "none", pin: true } },
+    });
+    expect(saved.isError).toBeFalsy();
+    const row = await db.codingAgentProfile.findUnique({ where: { agentId: target.id } });
+    expect(row?.planDocument).toMatchObject({ store: "wardby", review: "none", pin: true });
+    expect(row?.planDocument).not.toHaveProperty("reviewers");
+    const got = await mcp.call("get_agent", { id: target.id });
+    expect(got.content[0].text).toContain('"review":"none"');
+    const admin = await connect(owner, true);
+    const created = await admin.call("create_agent", {
+      name: `plan-settings-${randomUUID()}`,
+      systemPrompt: "x",
+      model: "gpt-5.6-luna",
+      budgetUsd: 1,
+      kind: "coding",
+      codingProfile: { repository: "o/r", planDocument: { store: "wardby", review: "none" } },
+      repositoryAdminOverride: true,
+    });
+    await admin.close();
+    expect(created.isError, created.content[0].text).toBeFalsy();
+    // The default is unchanged: a planner without review is reviewed, its reviewers defaulting to the owner.
+    const plain = await mcp.call("update_agent", {
+      id: target.id,
+      codingProfile: { planDocument: { store: "wardby" } },
+    });
+    await mcp.close();
+    expect(plain.isError).toBeFalsy();
+    const after = await db.codingAgentProfile.findUnique({ where: { agentId: target.id } });
+    expect(after?.planDocument).toMatchObject({ review: "required", reviewers: [owner.id] });
+    const createdId = /"id":\s*"([^"]+)"/.exec(created.content[0].text)?.[1];
+    if (createdId) agentIds.push(createdId);
+  });
+
   it("checks reviewers on create_agent: only the creator passes", async () => {
     const mcp = await connect(owner);
     const refused = await mcp.call("create_agent", {
@@ -266,7 +319,8 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
 
   it("create_agent on a native agent stores the defaults and get_agent shows them", async () => {
     const mcp = await connect(owner);
-    const created = await mcp.call("create_agent", {
+    const admin = await connect(owner, true);
+    const created = await admin.call("create_agent", {
       name: `dt-${randomUUID()}`,
       systemPrompt: "x",
       model: "gpt-5.6-luna",
@@ -428,7 +482,8 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
       expect(refused.content[0].text).toContain("loop_labels_invalid");
       expect(refused.content[0].text).toContain(rule);
     }
-    const created = await mcp.call("create_agent", {
+    const admin = await connect(owner, true);
+    const created = await admin.call("create_agent", {
       name: `lbl-${randomUUID()}`,
       systemPrompt: "p",
       model: "gpt-5.6-luna",

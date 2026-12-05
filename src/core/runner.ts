@@ -918,6 +918,8 @@ export function codingChildResult(
                   ignored: plan.ignored,
                   withheld: plan.withheld,
                   skippedReviewers: plan.skippedReviewers.length,
+                  ...(plan.report ? { report: true } : {}),
+                  ...(plan.pin ? { pinned: plan.pin.pinned } : {}),
                 },
         }
       : {}),

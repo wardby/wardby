@@ -3,6 +3,14 @@
  * imports this file, so it must import nothing.
  */
 
+/**
+ * The one word people see for a coding agent's set of documents: "Report" in report mode (`review: "none"`), else
+ * "Plan". Shared by the run reply (wording.ts), the plan bar and the page's warnings, so they never disagree.
+ */
+export function planNoun(report: boolean | undefined): "Plan" | "Report" {
+  return report ? "Report" : "Plan";
+}
+
 export interface PlanSetPayload {
   /**
    * "options" for a native writer's option set (doc_create `set` + `option`): every open member is an
@@ -18,6 +26,8 @@ export interface PlanSetPayload {
    * rail is shown read-only, with this page marked under Inputs, and nothing in it acts on the set.
    */
   asInput?: boolean;
+  /** A report set (`review: "none"`): its documents are finished, never reviewed; the bar says "Report N". */
+  report?: boolean;
   /** The plan's number; 0 for an option set, which the page never shows. */
   number: number;
   /** Counted documents (not removed) that are approved. */
@@ -62,6 +72,6 @@ export interface PlanLinksPayload {
 }
 
 /** The page warning for links that match no document of the set. */
-export function unresolvedLinksText(planNumber: number, unresolved: readonly string[]): string {
-  return `Links to files that are not in plan ${planNumber}: ${unresolved.join(", ")}`;
+export function unresolvedLinksText(planNumber: number, unresolved: readonly string[], report?: boolean): string {
+  return `Links to files that are not in ${planNoun(report).toLowerCase()} ${planNumber}: ${unresolved.join(", ")}`;
 }

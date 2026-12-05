@@ -495,6 +495,17 @@ then Style and Settings for a design's editors. A share-link guest sees only
 stream also carries the review and version events of the other documents of its
 set that the viewer can read.
 
+**Reports.** A planner in report mode (`planDocument.review: "none"`) publishes
+the same kind of set as a report: no reviewers, nothing submitted, every
+document **Closed · Finished**, and a new version from a later run leaves it
+finished. A report is never approved, so it never waits in anyone's Waiting
+list, is never built from (`plan_not_approved`), and its set is never a gate.
+The rail and the run's reply say "Report N", and the rail counts finished
+documents ("Report N · X of Y finished"). With `pin: true` the report's
+`plan.md` is pinned to the issue's project page; a pin that fails (the pin
+limit, say) leaves the report published and the reply names the code. See
+[report mode](coding-agent-setup.md#plan-documents).
+
 **Revisions.** Sending threads to the agent starts the plan's own planner with
 the current version of every document still in the plan (not removed); only a
 document it changed, and nobody edited meanwhile, gets a new version, and the
@@ -958,7 +969,10 @@ author (a run of the document's own agent) or its owner makes it a draft
 (Working) again; a new version from anyone else with write access leaves it
 finished. Only a draft can be finished; an agent is also
 refused for a document in a gate set or one ever submitted for review, and a
-plan's documents and status pages are never finished. Refusals are
+plan's documents and status pages are never finished. A report's documents
+(a plan set in report mode, see [Plan sets](#plan-sets)) are the exception:
+they are published finished, and the owner can finish one again after an edit.
+Refusals are
 `document_finish_refused` (409) with a reason: `gate`, `submitted`, `state`,
 `author`, `plan` or `status_page`.
 
