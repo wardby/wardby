@@ -373,6 +373,38 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
+  it("menu_survives_refresh: an open ⋯ menu stays open, its item focused, when a live refresh redraws its row", async () => {
+    const me = await person("Mo Menu");
+    const other = await person("Rae Reviewer");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Menu stories");
+    const d = await doc(me.principalId, "Menu story", { agentId: a.id, setId: s });
+    await grant(d, other.principalId, "comment");
+    const p = await open(me.cookie, "/d/?tab=active");
+    await p.locator(".live-state.live").waitFor({ timeout: 10_000 });
+    const row = p.locator(".w-row", { hasText: "Menu stories" });
+    expect(await row.locator(".w-state").textContent()).toBe("Working");
+    const more = row.getByRole("button", { name: "More actions" });
+    await more.click();
+    // Attach to issue… stays on the row's menu whatever its state (Archive does not, once it is in review).
+    await row.getByRole("menuitem", { name: "Attach to issue…" }).focus();
+    // A review elsewhere: the row is redrawn live.
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: me.principalId },
+      reviewers: [other.principalId],
+    });
+    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 15_000 }).toBe("Waiting 1");
+    expect(await more.getAttribute("aria-expanded")).toBe("true");
+    expect(await row.getByRole("menuitem", { name: "Attach to issue…" }).isVisible()).toBe(true);
+    await expect.poll(() => focusKey(p)).toBe(`row:${s}:more-attach`);
+    // Escape still closes it and returns focus to the button.
+    await p.keyboard.press("Escape");
+    expect(await more.getAttribute("aria-expanded")).toBe("false");
+    expect(await focusKey(p)).toBe(`row:${s}:more`);
+    await p.context().close();
+  }, 90_000);
+
   it("Recently opened lists a document after it was opened", async () => {
     const me = await person("Rex Recent");
     const d = await doc(me.principalId, "Fresh notes");

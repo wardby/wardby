@@ -87,7 +87,7 @@ A row offers only what the document's own page would offer you, with the same pe
 | **Detach**           | The row's **⋯** menu, on a row attached to an issue                     | Someone with write access to the documents. Shown as a destructive action; it asks first in a dialog.                                                                   |
 | **Archive**          | The last item of the row's **⋯** menu, on **Active** and **Gone quiet** | The owner of every document in the row, and not while a document is Waiting or the last run failed. It asks first, in the row; **Escape** or **Cancel** keeps the work. |
 
-The **⋯** menu is at the far right of each row: arrow keys, **Home** and **End** move through it, and **Escape** closes it and returns to the button. **Park…**, **Stop…**, **Unpark** and **Reopen** stay on the row.
+The **⋯** menu is at the far right of each row: arrow keys, **Home** and **End** move through it, and **Escape** closes it and returns to the button. A live update of the row leaves an open menu open, with focus where it was; a click outside, Tab or choosing an item also closes it. **Park…**, **Stop…**, **Unpark** and **Reopen** stay on the row.
 
 If a newer version was published before your approval, the approval is not recorded: the row says so and links the document so you can review what changed. Archived documents leave the index; unarchive one from its own page.
 

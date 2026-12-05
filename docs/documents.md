@@ -266,7 +266,9 @@ last, **Archive**. Archive is offered on Active and Gone quiet rows to the owner
 of all of the row's documents, but not while a document is Waiting or the last
 run failed; it asks in the row before archiving them, and they are unarchived
 from each document's page. The menu takes the arrow keys, Home and End, and
-Escape closes it and returns focus to its button.
+Escape closes it and returns focus to its button. A live update that redraws
+the row keeps an open menu open, with focus on the same item; a click outside,
+Tab or choosing an item closes it.
 
 The index remembers its tab, search and filters for the browser tab (session
 storage), so the **Work** crumb and **Back** return to them; an address that
