@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { optionGroup } from "../documents/option-family.js";
-import { coarseChild, coarseLabel, setState, type DocState, type WorkDoc } from "./state.js";
+import {
+  coarseChild,
+  coarseLabel,
+  setState,
+  waitingOnText,
+  withWorkState,
+  type DocState,
+  type WorkDoc,
+} from "./state.js";
 
 let n = 0;
 function doc(state: DocState, option: string | null = null, extra: Partial<WorkDoc> = {}): WorkDoc {
@@ -179,5 +187,24 @@ describe("coarseChild", () => {
       "PR open",
       "merged",
     ]);
+  });
+});
+
+describe("work state and waiting-on wording", () => {
+  it("a parked or stopped set reads Parked or Stopped; active work keeps its summary", () => {
+    const working = setState([doc("draft")], optionGroup);
+    expect(withWorkState(working, "parked")).toMatchObject({ summary: "Parked", tone: working.tone });
+    expect(withWorkState(working, "stopped").summary).toBe("Stopped");
+    expect(withWorkState(working, null)).toBe(working);
+  });
+  it("a Waiting set waits on its reviewers; a Working one is with its author", () => {
+    expect(waitingOnText({ on: "review", who: ["ann", "bob"] })).toBe("waiting on review · ann, bob");
+    expect(waitingOnText({ on: "review", who: [] })).toBe("waiting on review · reviewers");
+    expect(waitingOnText({ on: "choice", who: ["ann"] })).toBe("waiting on a choice · ann");
+    expect(waitingOnText({ on: "author", who: "pm-writer", changesRequested: false })).toBe("with pm-writer");
+    expect(waitingOnText({ on: "author", who: "pm-writer", changesRequested: true })).toBe(
+      "with pm-writer (changes requested)",
+    );
+    expect(waitingOnText({ on: "children", detail: "1 of 3 merged" })).toBe("waiting on children · 1 of 3 merged");
   });
 });

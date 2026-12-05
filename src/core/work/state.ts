@@ -4,7 +4,13 @@
  * `src/core/documents/option-family.ts`) so this module stays import-light.
  */
 
-import { CHANGES_REQUESTED_TEXT, superState, type ReviewState, type SuperState } from "../documents/review-state.js";
+import {
+  CHANGES_REQUESTED_TEXT,
+  superState,
+  WORK_STATE_LABELS,
+  type ReviewState,
+  type SuperState,
+} from "../documents/review-state.js";
 
 export type DocState = ReviewState;
 
@@ -138,6 +144,37 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
   if (superCounts.waiting > 0) return { ...base, summary: `Waiting ${closed} of ${total}`, tone: "review" };
   if (closed > 0) return { ...base, summary: `Closed ${closed} of ${total}`, tone: "approved" };
   return { ...base, summary: "Working", tone: "draft" };
+}
+
+/**
+ * A parked or stopped set's state as people see it: "Parked" or "Stopped" in place of its documents' summary (its
+ * counts and tone stay). Active work (null) comes back as it is.
+ */
+export function withWorkState(state: SetState, workState: "parked" | "stopped" | null): SetState {
+  return workState ? { ...state, summary: WORK_STATE_LABELS[workState] } : state;
+}
+
+/** What a row waits on, before its people's names are joined. */
+export type WaitingOn =
+  | { on: "review" | "choice"; who: string[] }
+  | { on: "author"; who: string; changesRequested: boolean }
+  | { on: "children"; detail: string };
+
+/**
+ * The "waiting on" line, one wording for every surface (the row's meta line, the project page, list_work): a Waiting
+ * set reads "waiting on review · ann"; a Working one is with its author, "with pm-writer (changes requested)".
+ */
+export function waitingOnText(w: WaitingOn): string {
+  switch (w.on) {
+    case "review":
+      return `waiting on review · ${w.who.join(", ") || "reviewers"}`;
+    case "choice":
+      return `waiting on a choice · ${w.who.join(", ") || "reviewers"}`;
+    case "author":
+      return `with ${w.who}${w.changesRequested ? " (changes requested)" : ""}`;
+    case "children":
+      return `waiting on children · ${w.detail}`;
+  }
 }
 
 export type CoarseChild = "story" | "plan" | "building" | "pr_open" | "merged";

@@ -10,6 +10,7 @@
 import { ApiError, errorMessage, type Api, type ReviewAction, type ReviewPayload, type ReviewState } from "./api.js";
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
+import { timeEl } from "./time.js";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon, type IconName } from "./icons.js";
@@ -316,7 +317,7 @@ export class ReviewPanel {
             h(
               "li",
               {},
-              h("span", { class: "rv-when", title: e.createdAt }, relativeTime(e.createdAt)),
+              timeEl(e.createdAt, relativeTime(e.createdAt), { class: "rv-when" }),
               ` ${e.actorName} ${eventText(e)} v${e.versionNumber}`,
               e.evidence ? h("div", { class: "rv-note rv-evidence" }, evidenceText(e.evidence)) : null,
               e.note ? h("div", { class: "rv-note" }, e.note) : null,
@@ -346,7 +347,7 @@ export class ReviewPanel {
           h(
             "li",
             {},
-            h("span", { class: "rv-when", title: j.at }, relativeTime(j.at)),
+            timeEl(j.at, relativeTime(j.at), { class: "rv-when" }),
             j.outcome === null || j.outcome === "starting"
               ? " Routing…"
               : j.outcome in ROUTING_WAIT
@@ -473,9 +474,16 @@ export class ReviewPanel {
         const by = r.events.find((e) => e.kind === "approved" || e.kind === "force_approved");
         const when = by ? relativeTime(by.createdAt) : "";
         // "12m" reads as "12m ago"; "just now" as is; an older date as "on 2026-11-20".
-        const ago = /^\d+[mhd]$/.test(when) ? `${when} ago` : when === "just now" ? when : `on ${when}`;
-        const who = by ? ` by ${by.actorName}, ${ago}` : "";
-        const lines = [text(r.forced ? bannerText(r) : `Accepted v${r.currentVersion}${who}.`)];
+        const relative = /^\d+[mhd]$/.test(when);
+        const ago = relative ? `${when} ago` : when;
+        const on = relative || when === "just now" ? "" : "on ";
+        const lines = [
+          r.forced
+            ? text(bannerText(r))
+            : by
+              ? h("p", {}, `Accepted v${r.currentVersion} by ${by.actorName}, ${on}`, timeEl(by.createdAt, ago), ".")
+              : text(`Accepted v${r.currentVersion}.`),
+        ];
         lines.push(text(can.reopen ? "Nothing to do here." : ASK_TO_REOPEN));
         return card("done", "Accepted", ...lines);
       }

@@ -231,7 +231,7 @@ issue view.
 **Issue view.** `/d/?issue=jira:KEY` or `/d/?issue=github:owner/repo#N` shows
 an issue's work, and `/d/?work=<setId>` a set that has no issue. A strip shows
 one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not
-started) with **You are here** on the stage the viewer is in. A parent issue
+started, `‖` parked, `■` stopped) with **You are here** on the stage the viewer is in. A parent issue
 is a project even when the work is only on its child tickets, which roll up
 under it. While a run on a set is pending or running, its rows show the
 agent's name and minutes (`<agent> working · <n> min`), `starting`, or `the
@@ -334,7 +334,17 @@ Rows and the project page show the review states in the fixed words **Working**,
 Finished — QA: Fail`). A set's strip reads `done n of m`, counting Closed
 documents. The index has a **Label** filter (`label` in the address and in
 `/web/api/work`). A Waiting row shows `Waiting · 3 days`, highlighted once it is
-past the router's `waitingThresholdDays`. Rows carry the Input changed flag
+past the router's `waitingThresholdDays`; any other row names the documents
+the age counts (`1 waiting · 3 days`), and parked or stopped work has none.
+Rows carry `waitingSince` (when that oldest wait started) with `waitingDays`.
+Every relative time on the work and document pages shows the exact date and
+time, in the viewer's locale and time zone, on hover. A
+parked or stopped set reads **Parked** or **Stopped** on its row and its
+strip stage. A row's `waitingOn` line (rows, the project page and
+`list_work`) reads `waiting on review · <reviewers>` or `waiting on a choice ·
+<reviewers>` while it waits on people, and `with <author>` (`with <author>
+(changes requested)` after a send-back) while its author works on it; it is
+empty for parked or stopped work. Rows carry the Input changed flag
 (with **Clear**), Run failed (with **Resume stage** for people who can execute
 the agent), spot
 checks (**Agree** or **Reopen**), the gate lock and tier, and the Parked or
@@ -342,7 +352,8 @@ Stopped mark with its reason (**Parked with PROJ-1** for a set parked through
 its issue). The project page opens with **Status** (each readable status page's
 excerpt as text, its writer, version, age and Open), then **Pinned** with
 **Unpin**, then the strip and the Work list, where a status page is badged
-**Status** and every document has **Pin** or **Unpin**. All of these call the
+**Status** and every document has a pin toggle button (**Pin**, or a filled
+**Unpin** when pinned); Park… and Stop… are icon buttons. All of these call the
 same core functions as the MCP tools, through `/web/api/work/work-state`,
 `/resume`, `/spot-check` and `/pin` (same-origin, CSRF-checked, members only)
 and the document API's review actions `finish`, `replace`, `clear_input`,

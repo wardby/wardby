@@ -1,20 +1,30 @@
 /**
  * The project progress strip and the agent-working marker (spec §2a, §2c), drawn from the strip JSON as plain DOM.
- * Symbols: ✓ done, ● in progress, ◐ partly done, ○ not started; each has an accessible label, and the strip as a
+ * Symbols: ✓ done, ● in progress, ◐ partly done, ○ not started, ‖ parked, ■ stopped; each has an accessible label, and the strip as a
  * whole is labelled "Concepts done, Stories partly done, …". A stage the viewer cannot read is its mark alone (no
  * title, no link). Every server string is set as text.
  */
+import { WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import { coarseLabel } from "../../core/work/state.js";
 import type { StageMark } from "../../core/work/strip.js";
 import { h } from "./dom.js";
 import type { ChildView, StageView, WorkingView } from "./work-api.js";
 
-const SYMBOL: Record<StageMark, string> = { done: "✓", progress: "●", partial: "◐", todo: "○" };
+const SYMBOL: Record<StageMark, string> = {
+  done: "✓",
+  progress: "●",
+  partial: "◐",
+  todo: "○",
+  parked: "‖",
+  stopped: "■",
+};
 const SPOKEN: Record<StageMark, string> = {
   done: "done",
   progress: "in progress",
   partial: "partly done",
   todo: "not started",
+  parked: WORK_STATE_LABELS.parked.toLowerCase(),
+  stopped: WORK_STATE_LABELS.stopped.toLowerCase(),
 };
 /** How an unreadable stage is named to a screen reader (its title is not the viewer's to see). */
 const HIDDEN_STAGE = "Another stage";

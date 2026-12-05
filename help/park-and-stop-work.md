@@ -37,7 +37,7 @@ You need write access to the set (to at least one linked set, for an issue). The
 
 ## On the web
 
-On the [work index](work-index.md), each set row has **Park…** and **Stop…**; the issue view has the same for the issue. Each opens a dialog that asks why (required, 500 characters at most); a parked or stopped row shows the mark and the reason, and **Reopen** undoes it. The issue view shows the issue's reason redacted against the agent of every set and document linked to the issue when you look. A set parked through its issue reads **Parked with PROJ-1** and shows the reason until more work is linked to the issue; a set linked to the issue later, and a document outside a set, show no reason.
+On the [work index](work-index.md), each set row has **Park…** and **Stop…** icon buttons (a pause and a stop icon); the issue view has the same for the issue. A parked or stopped set's state reads **Parked** or **Stopped** on its row and its strip stage. Each opens a dialog that asks why (required, 500 characters at most); a parked or stopped row shows the mark and the reason, and **Reopen** undoes it. The issue view shows the issue's reason redacted against the agent of every set and document linked to the issue when you look. A set parked through its issue reads **Parked with PROJ-1** and shows the reason until more work is linked to the issue; a set linked to the issue later, and a document outside a set, show no reason.
 
 ## What changes
 

@@ -45,6 +45,19 @@ describe("renderStrip", () => {
     ]);
   });
 
+  it("says a parked or stopped stage as parked or stopped, never not started", () => {
+    const el = renderStrip([
+      stage({ label: "QA", mark: "parked", sub: "Parked", here: true }),
+      stage({ label: "Ship", mark: "stopped", sub: "Stopped" }),
+    ]);
+    expect(el.getAttribute("aria-label")).toBe("QA parked, Ship stopped");
+    expect([...el.querySelectorAll(".stage-sub")].map((s) => s.textContent)).toEqual(["Parked", "Stopped"]);
+    expect([...el.querySelectorAll(".stage-mark")].map((m) => m.className)).toEqual([
+      "stage-mark mark-parked",
+      "stage-mark mark-stopped",
+    ]);
+  });
+
   it("puts the You are here pill on the here stage only, with what it waits on", () => {
     const el = renderStrip([
       stage({ label: "Concepts", mark: "done" }),

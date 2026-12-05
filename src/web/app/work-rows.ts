@@ -6,9 +6,10 @@
  * Every server string is set as text (dom.ts h()). A tracker URL is linked only when it parses as http: or https:.
  */
 import { relativeTime } from "./comments.js";
+import { timeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
 import { icon } from "./icons.js";
-import { stateBadge } from "../../core/documents/review-state.js";
+import { stateBadge, SUPER_STATE_LABELS, WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import { raceNote, runFailedText, verdictLabels } from "./review-model.js";
 import {
   ApiError,
@@ -283,11 +284,27 @@ export function docBadgeText(
   return d.label ? `${text} — ${d.label}` : text;
 }
 
-/** "Waiting · 3 days": how long the row's oldest Waiting document has waited, in working days (null: none waits). */
-export function waitingAgeText(days: number | null): string | null {
+/**
+ * The row's age slot: how long its oldest Waiting document has waited, in working days (null: none waits). A row
+ * whose own state is Waiting (or Choosing) reads "Waiting · 3 days"; any other row (Working, say, with one document
+ * in review) names the documents it is counting, "1 waiting · 3 days", so the slot never contradicts the row's state.
+ */
+export function waitingAgeText(
+  days: number | null,
+  row: { waiting: boolean; waitingDocs: number } = { waiting: true, waitingDocs: 1 },
+): string | null {
   if (days === null) return null;
-  if (days <= 0) return "Waiting · today";
-  return `Waiting · ${days} ${days === 1 ? "day" : "days"}`;
+  const age = days <= 0 ? "today" : `${days} ${days === 1 ? "day" : "days"}`;
+  return row.waiting ? `${SUPER_STATE_LABELS.waiting} · ${age}` : `${row.waitingDocs} waiting · ${age}`;
+}
+
+/** The age slot of a row (waitingAgeText): none for parked or stopped work, which waits on no one. */
+export function rowAgeText(row: Pick<WorkRowView, "workState" | "waitingDays" | "state" | "documents">): string | null {
+  if (row.workState) return null;
+  return waitingAgeText(row.waitingDays, {
+    waiting: row.state.tone === "review" || row.state.tone === "choose",
+    waitingDocs: Math.max(1, row.documents.filter((d) => d.waitingDays !== null).length),
+  });
 }
 
 /** The class of a row's `li`: an overdue row (past its router's threshold) and a parked or stopped one are marked. */
@@ -310,9 +327,54 @@ export function workStateText(
   row: Pick<WorkRowView, "workState" | "workStateReason" | "parkedWith">,
 ): { head: string; reason: string | null } | null {
   if (!row.workState) return null;
-  const word = row.workState === "parked" ? "Parked" : "Stopped";
+  const word = WORK_STATE_LABELS[row.workState];
   if (row.parkedWith) return { head: `${word} with ${row.parkedWith.key}`, reason: row.parkedWith.reason };
   return { head: word, reason: row.workStateReason };
+}
+
+/**
+ * A small icon button (Pin, Park…, Stop…): the icon alone, the action as its accessible name and its tooltip.
+ * `pressed` makes it a toggle (aria-pressed).
+ */
+export function iconButton(opts: {
+  icon: SVGSVGElement;
+  label: string;
+  focusKey: string;
+  pressed?: boolean;
+  className?: string;
+  onClick: () => void;
+}): HTMLButtonElement {
+  return h(
+    "button",
+    {
+      type: "button",
+      class: `icon-only w-icon-btn${opts.className ? ` ${opts.className}` : ""}`,
+      title: opts.label,
+      aria: { label: opts.label, ...(opts.pressed !== undefined ? { pressed: String(opts.pressed) } : {}) },
+      data: { focusKey: opts.focusKey },
+      onClick: opts.onClick,
+    },
+    opts.icon,
+  );
+}
+
+/** Park… and Stop… as icon buttons, each opening its reason dialog (the set row's, and the issue's on its page). */
+export function parkStopButtons(
+  focusKey: (control: "park" | "stop") => string,
+  open: (state: "parked" | "stopped") => void,
+): HTMLButtonElement[] {
+  return [
+    iconButton({ icon: icon("park"), label: "Park…", focusKey: focusKey("park"), onClick: () => open("parked") }),
+    iconButton({ icon: icon("stop"), label: "Stop…", focusKey: focusKey("stop"), onClick: () => open("stopped") }),
+  ];
+}
+
+/** A meta line: its texts, then the last change as a `<time>` (relativeTime, the exact time on hover), " · " between. */
+function metaLine(parts: (string | null)[], updatedAt: string, now: number): (string | HTMLElement)[] {
+  const out: (string | HTMLElement)[] = [];
+  for (const part of parts) if (part) out.push(part, " · ");
+  out.push(timeEl(updatedAt, relativeTime(updatedAt, now)));
+  return out;
 }
 
 /** The longest reason Park and Stop take (the server's MAX_WORK_STATE_REASON_CHARS). */
@@ -495,32 +557,35 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     return out.length ? h("span", { class: "w-doc-actions" }, ...out) : null;
   };
 
-  /** Pin or Unpin on the issue (the issue view only); the server decides who may. */
+  /**
+   * Pin or Unpin on the issue (the issue view only, from the page's pins list): an icon toggle, an outline pin
+   * ("Pin") or a filled one ("Unpin", pressed). The server decides who may.
+   */
   const pinControl = (d: WorkRowView["documents"][number]) => {
     const pin = ctx.pin;
     if (!pin || d.statusPage) return null;
     const pinned = pin.pinned.has(d.id);
-    const btn: HTMLButtonElement = h(
-      "button",
-      {
-        type: "button",
-        class: "link",
-        data: key(`pin-${d.id}`),
-        onClick: () => {
-          btn.disabled = true;
-          showStatus(null);
-          ctx.api.pin(d.id, pin.workItemId, !pinned).then(
-            () => ctx.nav.refresh(),
-            (err: unknown) => {
-              btn.disabled = false;
-              showStatus({ text: workErrorMessage(err) });
-            },
-          );
-        },
+    const label = pinned ? "Unpin" : "Pin";
+    const glyph = icon("pin");
+    if (pinned) glyph.setAttribute("fill", "currentColor");
+    const btn = iconButton({
+      icon: glyph,
+      label,
+      pressed: pinned,
+      className: "w-pin",
+      focusKey: key(`pin-${d.id}`).focusKey,
+      onClick: () => {
+        btn.disabled = true;
+        showStatus(null);
+        ctx.api.pin(d.id, pin.workItemId, !pinned).then(
+          () => ctx.nav.refresh(),
+          (err: unknown) => {
+            btn.disabled = false;
+            showStatus({ text: workErrorMessage(err) });
+          },
+        );
       },
-      icon("pin"),
-      pinned ? "Unpin" : "Pin",
-    );
+    });
     return btn;
   };
 
@@ -589,13 +654,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     },
     h("span", { class: "w-title" }, row.title),
   );
-  const meta = [
-    row.agentName,
-    row.waitingOn ? `waiting on ${row.waitingOn}` : null,
-    doneText(row.state),
-    relativeTime(row.updatedAt, ctx.nav.now()),
-  ].filter((x): x is string => !!x);
-  const age = row.workState ? null : waitingAgeText(row.waitingDays);
+  const meta = metaLine([row.agentName, row.waitingOn || null, doneText(row.state)], row.updatedAt, ctx.nav.now());
+  const age = rowAgeText(row);
   const parked = workStateText(row);
   /** The marks under the head: Parked or Stopped with its reason, Input changed, Run failed, spot checks. */
   const marks = h("div", { class: "w-marks" });
@@ -769,25 +829,9 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       else if (!row.state.done && !row.state.archived)
         append(
           actions,
-          h(
-            "button",
-            {
-              type: "button",
-              class: "link",
-              data: key("park"),
-              onClick: () => workStateDialog(ctx.api, { setId: row.id }, "parked", row.title, () => ctx.nav.refresh()),
-            },
-            "Park…",
-          ),
-          h(
-            "button",
-            {
-              type: "button",
-              class: "link",
-              data: key("stop"),
-              onClick: () => workStateDialog(ctx.api, { setId: row.id }, "stopped", row.title, () => ctx.nav.refresh()),
-            },
-            "Stop…",
+          ...parkStopButtons(
+            (control) => key(control).focusKey,
+            (state) => workStateDialog(ctx.api, { setId: row.id }, state, row.title, () => ctx.nav.refresh()),
           ),
         );
     }
@@ -897,8 +941,15 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     h(
       "div",
       { class: "w-line" },
-      h("span", { class: "w-meta muted" }, meta.join(" · ")),
-      age ? h("span", { class: `w-age${row.overdue ? " overdue" : ""}` }, age) : null,
+      h("span", { class: "w-meta muted" }, ...meta),
+      age
+        ? row.waitingSince
+          ? timeEl(row.waitingSince, age, {
+              class: `w-age${row.overdue ? " overdue" : ""}`,
+              titlePrefix: "Waiting since",
+            })
+          : h("span", { class: `w-age${row.overdue ? " overdue" : ""}` }, age)
+        : null,
       actions,
       status,
     ),
@@ -913,9 +964,7 @@ export function renderRows(rows: readonly WorkRowView[], ctx: RowContext): HTMLU
 
 /** A Projects row: name (opens the project view), issue key and tracker, the strip, what it waits on, last change. */
 export function renderProjectRow(p: ProjectRowView, nav: WorkNav): HTMLLIElement {
-  const meta = [p.waitingOn ? `waiting on ${p.waitingOn}` : null, relativeTime(p.updatedAt, nav.now())].filter(
-    (x): x is string => !!x,
-  );
+  const meta = metaLine([p.waitingOn || null], p.updatedAt, nav.now());
   return h(
     "li",
     { class: "p-row" },
@@ -942,6 +991,6 @@ export function renderProjectRow(p: ProjectRowView, nav: WorkNav): HTMLLIElement
         : null,
     ),
     renderStrip(p.strip.stages, nav.now(), (href, e) => navClick(nav, href)(e)),
-    h("div", { class: "w-meta muted" }, meta.join(" · ")),
+    h("div", { class: "w-meta muted" }, ...meta),
   );
 }

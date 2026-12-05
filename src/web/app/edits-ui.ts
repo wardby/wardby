@@ -10,6 +10,7 @@
 import type { Editor } from "@tiptap/core";
 import { errorMessage, ApiError, type Api } from "./api.js";
 import { append, clear, h } from "./dom.js";
+import { timeEl } from "./time.js";
 import { createVersionViewer } from "./editor.js";
 import { ago, describeRow, groupVersions, parseMarkdown, plainOf, type EditRow, type VersionItem } from "./history.js";
 
@@ -188,7 +189,7 @@ export class EditsTray {
       h(
         "div",
         { class: "m" },
-        h("span", {}, ago(newest.createdAt)),
+        timeEl(newest.createdAt, ago(newest.createdAt)),
         ...threads.map((n) =>
           h(
             "button",

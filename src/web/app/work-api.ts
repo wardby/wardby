@@ -57,6 +57,7 @@ export interface WorkRowView {
     statusPage: boolean;
     /** Whole working days this Waiting document has waited; null otherwise. */
     waitingDays: number | null;
+    waitingSince: string | null;
     inputChanged: boolean;
     pagePath: string;
     /** Approve v<version> here: the viewer is an asked reviewer who may give a verdict and has not approved it. */
@@ -87,6 +88,8 @@ export interface WorkRowView {
   gateTier: number | null;
   /** The oldest Waiting document's age in working days, the router's threshold and whether it is past it. */
   waitingDays: number | null;
+  /** When the oldest Waiting document's wait started (ISO); null when waitingDays is. */
+  waitingSince: string | null;
   waitingThresholdDays: number | null;
   overdue: boolean;
   inputChanged: boolean;

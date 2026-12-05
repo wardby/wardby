@@ -271,7 +271,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     const rows = await list(ownerId, { tab: "active" });
     const row = rows.rows.find((r) => r.id === setId);
     expect(row?.state).toMatchObject({ summary: "Working · changes requested", progress: { approved: 0, total: 1 } });
-    expect(row?.waitingOn).toMatch(/^working · /);
+    expect(row?.waitingOn).toMatch(/^with .+ \(changes requested\)$/);
 
     await setReview(changes, "finished");
     const after = (await list(ownerId, { tab: "approved" })).rows.find((r) => r.id === setId);

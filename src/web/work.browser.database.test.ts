@@ -308,6 +308,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const p = await open(me.cookie, "/d/?tab=active");
     const row = p.locator(".w-row", { hasText: "Live stories" });
     expect(await row.locator(".w-state").textContent()).toBe("Working");
+    // A Working set is with its author, never "waiting on working".
+    expect(await row.locator(".w-meta").textContent()).toContain(`with pm-live-${run}`);
+    expect(await row.locator(".w-meta").textContent()).not.toContain("waiting on working");
+    // The last change is a <time>: the machine time, and the exact local time on hover.
+    const when = row.locator(".w-meta time");
+    expect(await when.getAttribute("datetime")).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(await when.getAttribute("title")).toBeTruthy();
     expect(await row.locator(".working").count()).toBe(0);
     await p.locator(".live-state.live").waitFor({ timeout: 10_000 });
 
@@ -317,6 +324,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       reviewers: [other.principalId],
     });
     await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("Waiting 0 of 1");
+    expect(await row.locator(".w-meta").textContent()).toContain("waiting on review · Ota Other");
 
     await server.db.run.update({ where: { id: r.id }, data: { status: "running", startedAt: new Date() } });
     await expect
@@ -1028,7 +1036,20 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await doc(me.principalId, "Parked doc", { agentId: a.id, setId: s });
     await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
     const p = await open(me.cookie, `/d/?issue=jira:${projectKey}-95`);
-    await p.getByRole("button", { name: "Park…" }).first().click();
+    // Park… and Stop… are icon buttons, named and titled for their action.
+    const parkButton = p.getByRole("button", { name: "Park…" }).first();
+    expect(await parkButton.getAttribute("title")).toBe("Park…");
+    expect((await parkButton.textContent())?.trim()).toBe("");
+    expect(await p.getByRole("button", { name: "Stop…" }).first().getAttribute("title")).toBe("Stop…");
+    // Keyboard focus shows a visible outline (reached by the keyboard, so :focus-visible applies).
+    await parkButton.focus();
+    await p.keyboard.press("Tab");
+    await p.keyboard.press("Shift+Tab");
+    expect(await parkButton.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    expect(await parkButton.evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).outlineStyle)).toBe(
+      "solid",
+    );
+    await parkButton.click();
     const dialog = p.locator("dialog.work-dialog");
     expect(await dialog.locator("h2").textContent()).toBe("Park the work");
     // A reason is required: an empty one is explained, and the dialog stays open.
@@ -1048,6 +1069,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect
       .poll(() => p.locator(".w-row .w-flag-parked").textContent())
       .toBe(`Parked with ${projectKey}-95 — Waiting on <b>legal</b>`);
+    // Its state badge and its strip stage read Parked, never Working or not started; it waits on no one.
+    expect(await p.locator(".w-row .w-state").textContent()).toBe("Parked");
+    expect(await p.locator(".strip .stage-sub").first().textContent()).toBe("Parked");
+    expect(await p.locator(".strip").first().getAttribute("aria-label")).toBe("Parked set parked");
+    expect(await p.locator(".w-row .w-meta").textContent()).not.toContain("waiting on");
+    expect(await p.locator(".p-waiting").count()).toBe(0);
     await p.getByRole("button", { name: "Reopen" }).first().click();
     await expect.poll(() => p.locator(".w-flag-parked").count()).toBe(0);
     expect((await server.db.documentSet.findUnique({ where: { id: s }, select: { workState: true } }))?.workState).toBe(
@@ -1089,10 +1116,25 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // The status page keeps its row in the set's accordion, badged Status.
     await p.getByRole("button", { name: "Loop set" }).click();
     await expect.poll(() => p.locator(".w-doc-state.status-page").textContent()).toBe("Status");
-    // Pin the proposal: Pinned appears between Status and Work; Unpin removes it.
-    await p.locator(`[data-focus-key="row:${s}:pin-${work}"]`).click();
+    // Pin the proposal with the row's icon toggle: Pinned appears between Status and Work, and the toggle reads Unpin.
+    const toggle = p.locator(`[data-focus-key="row:${s}:pin-${work}"]`);
+    expect(await toggle.getAttribute("aria-label")).toBe("Pin");
+    expect(await toggle.getAttribute("title")).toBe("Pin");
+    expect(await toggle.getAttribute("aria-pressed")).toBe("false");
+    await toggle.click();
     await expect.poll(() => p.locator(".project-view h2").allTextContents()).toEqual(["Status", "Pinned", "Work"]);
     expect(await p.locator(".pin-row").textContent()).toContain("Proposal");
+    await expect.poll(() => toggle.getAttribute("aria-label")).toBe("Unpin");
+    expect(await toggle.getAttribute("title")).toBe("Unpin");
+    expect(await toggle.getAttribute("aria-pressed")).toBe("true");
+    // Unpin from the row: back to Pin, and Pinned is gone.
+    await toggle.click();
+    await expect.poll(() => p.locator(".project-view h2").allTextContents()).toEqual(["Status", "Work"]);
+    await expect.poll(() => toggle.getAttribute("aria-label")).toBe("Pin");
+    expect(await toggle.getAttribute("aria-pressed")).toBe("false");
+    // The Pinned section's own Unpin still works.
+    await toggle.click();
+    await expect.poll(() => p.locator(".project-view h2").allTextContents()).toEqual(["Status", "Pinned", "Work"]);
     await p.locator(`[data-focus-key="unpin:${work}"]`).click();
     await expect.poll(() => p.locator(".project-view h2").allTextContents()).toEqual(["Status", "Work"]);
     await p.context().close();

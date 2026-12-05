@@ -5,7 +5,8 @@
 import { coarseLabel, type CoarseChild, type SetState } from "./state.js";
 import type { WorkingMark } from "./working.js";
 
-export type StageMark = "done" | "progress" | "partial" | "todo";
+/** A stage's mark; "parked" and "stopped" are a set a person holds (#721), whatever its documents' progress. */
+export type StageMark = "done" | "progress" | "partial" | "todo" | "parked" | "stopped";
 
 export interface StripStage {
   /** Null when the viewer cannot read the set: the stage keeps its mark but not its name. */
@@ -31,6 +32,8 @@ export interface StripInputStage {
   name: string;
   readable: boolean;
   state: SetState;
+  /** Parked or stopped by a person: the stage's mark says so. Null (or absent) when active. */
+  workState?: "parked" | "stopped" | null;
   createdAt: Date;
   inputs: string[];
   /** Supplied by the caller (this function builds no URLs); ignored for an unreadable stage. */
@@ -58,7 +61,8 @@ function orderStages(stages: StripInputStage[]): StripInputStage[] {
   return out;
 }
 
-function stageMark(state: SetState): StageMark {
+function stageMark(state: SetState, workState: "parked" | "stopped" | null | undefined): StageMark {
+  if (workState) return workState;
   if (state.done) return "done";
   if (state.progress.approved > 0) return "partial";
   if (state.tone === "review" || state.tone === "changes" || state.tone === "choose") return "progress";
@@ -81,7 +85,7 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
 } {
   const stages: StripStage[] = orderStages(input.stages).map((s) => ({
     label: s.readable ? s.name : null,
-    mark: stageMark(s.state),
+    mark: stageMark(s.state, s.workState),
     sub: s.readable ? s.state.summary : "",
     here: false,
     href: s.readable ? s.href : null,

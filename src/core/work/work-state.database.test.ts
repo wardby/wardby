@@ -676,7 +676,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     });
     // Rows (list_work and the web read listWork with the cipher).
     const row = (await rowsOf(owner.id, "active")).find((r) => r.id === setId);
-    expect(row).toMatchObject({ workState: "parked" });
+    expect(row).toMatchObject({ workState: "parked", waitingOn: "" });
+    // Its state reads Parked, not its documents' Working.
+    expect(row?.state.summary).toBe("Parked");
     expect(row?.workStateReason).toMatch(/^waiting on /);
     expect(JSON.stringify(row)).not.toContain(joiner.value);
     // list_work over MCP.
@@ -686,6 +688,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     // get_project, core and over MCP.
     const project = await getProject(db, owner.id, { issue: { provider: "jira", key } }, cipher);
     expect(project?.sets.find((r) => r.id === setId)?.workStateReason).toMatch(/^waiting on /);
+    // The project strip's stage for it is marked parked and reads Parked.
+    expect(project?.strip.stages.find((st) => st.setId === setId)).toMatchObject({ mark: "parked", sub: "Parked" });
     expect(JSON.stringify(project)).not.toContain(joiner.value);
     const viaMcp = await handleWorkTool("get_project", { issue: `jira:${key}` });
     expect(viaMcp).toContain(setId);

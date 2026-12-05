@@ -15,7 +15,15 @@ import { acceptedByAgentMany, rejectablePlacement, type ReviewView } from "../do
 import { isReviewState, outcome, superState, type Outcome, type SuperState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { runFailed, type FailedRun } from "./run-failed.js";
-import { optionDecision, setState, type DocState, type SetState, type WorkDoc } from "./state.js";
+import {
+  optionDecision,
+  setState,
+  waitingOnText,
+  withWorkState,
+  type DocState,
+  type SetState,
+  type WorkDoc,
+} from "./state.js";
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
 import { openSpotChecks } from "../documents/spot-checks.js";
@@ -79,7 +87,9 @@ export interface WorkRow {
   agentName: string | null;
   /** The repository the work is for, where known (a plan set's, else the first readable document's). */
   repository: string | null;
+  /** The set's state; "Parked" or "Stopped" as its summary while a person holds it (withWorkState). */
   state: SetState;
+  /** The whole "waiting on" line (waitingOnText); empty when done, archived, parked or stopped. */
   waitingOn: string;
   updatedAt: Date;
   approvedAt: Date | null;
@@ -105,6 +115,8 @@ export interface WorkRow {
     canChoose: boolean;
     /** Whole working days this Waiting document has waited (a status page never has an age); null otherwise. */
     waitingDays: number | null;
+    /** When that wait started (it last entered review); null when waitingDays is. */
+    waitingSince: Date | null;
     /** Input changed (#721): a document it links to was edited since it was published (input-changed.ts). */
     inputChanged: boolean;
     /** A status page (#721 §4): never counted, never waiting; the project page badges it "Status". */
@@ -140,6 +152,8 @@ export interface WorkRow {
   gateTier: number | null;
   /** Whole working days the oldest Waiting document (a status page never counts) has waited; null when none. */
   waitingDays: number | null;
+  /** When the oldest Waiting document's wait started (the age slot's hover); null when waitingDays is. */
+  waitingSince: Date | null;
   /** The row's router's waitingThresholdDays (1-60); null when it has no router or no threshold. */
   waitingThresholdDays: number | null;
   /** waitingDays is past waitingThresholdDays (exactly at it is not yet). */
@@ -669,23 +683,23 @@ export async function loadWork(
       for (const c of rowSpotChecks) earliest(c.createdAt);
     }
 
-    // Who it waits on.
+    // Who it waits on: no one while it is parked or stopped.
     let waitingOn = "";
-    if (!state.done && !state.archived) {
+    if (!state.done && !state.archived && !workState) {
       const who = new Set<string>();
       if (state.tone === "choose") {
         for (const group of openGroups.get(k) ?? []) {
           for (const d of group) for (const p of pendingOn(d)) who.add(p);
         }
-        waitingOn = `choice · ${[...who].map(nameOf).join(", ") || "reviewers"}`;
+        waitingOn = waitingOnText({ on: "choice", who: [...who].map(nameOf) });
       } else if (state.tone === "review") {
         for (const d of members)
           if (!d.statusPage && superState(d.state) === "waiting") for (const p of pendingOn(d)) who.add(p);
-        waitingOn = `review · ${[...who].map(nameOf).join(", ") || "reviewers"}`;
+        waitingOn = waitingOnText({ on: "review", who: [...who].map(nameOf) });
       } else {
         const writer =
           (set ? liveAgent(set.agentId)?.name : undefined) ?? liveAgent(first.agentId)?.name ?? nameOf(first.ownerId);
-        waitingOn = `working · ${writer}`;
+        waitingOn = waitingOnText({ on: "author", who: writer, changesRequested: state.tone === "changes" });
       }
     }
 
@@ -711,6 +725,11 @@ export async function loadWork(
       daysOf.set(d.id, workingDaysBetween(since, now, zone));
     }
     const waitingDays = daysOf.size ? Math.max(...daysOf.values()) : null;
+    const sinceOf = (id: string) => (daysOf.has(id) ? (waitingStart.get(id) ?? null) : null);
+    const waitingSince = [...daysOf.keys()].reduce<Date | null>((a, id) => {
+      const at = sinceOf(id);
+      return at && (!a || at < a) ? at : a;
+    }, null);
     const waitingThresholdDays = routerAgent?.waitingThresholdDays ?? null;
 
     const failed = setId ? (failedBy.get(setId) ?? null) : null;
@@ -732,7 +751,7 @@ export async function loadWork(
       agentId: rowAgent?.id ?? null,
       agentName: rowAgent?.name ?? null,
       repository: set?.planSet?.repository ?? members.find((d) => d.repository)?.repository ?? null,
-      state,
+      state: withWorkState(state, workState),
       waitingOn,
       updatedAt,
       approvedAt,
@@ -751,6 +770,7 @@ export async function loadWork(
           pagePath: `/d/${d.id}`,
           ...actionsOf(d),
           waitingDays: daysOf.get(d.id) ?? null,
+          waitingSince: sinceOf(d.id),
           inputChanged: changedBy.has(d.id),
           statusPage: d.statusPage,
           acceptedByAgent: acceptedBy.get(d.id) ?? null,
@@ -776,6 +796,7 @@ export async function loadWork(
       gate: set?.gate ?? false,
       gateTier: set?.gateTier ?? null,
       waitingDays,
+      waitingSince,
       waitingThresholdDays,
       overdue: isOverdue(waitingDays, waitingThresholdDays),
       inputChanged: members.some((d) => d.state !== "archived" && changedBy.has(d.id)),

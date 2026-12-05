@@ -276,7 +276,7 @@ a.w-issue:hover {
   gap: 0.5rem;
   align-items: center;
 }
-.w-actions button:not(.link):not(.pill) {
+.w-actions button:not(.link):not(.pill):not(.w-icon-btn) {
   font-size: 0.8rem;
   padding: 0.15rem 0.5rem;
 }
@@ -424,6 +424,10 @@ a.stage-name:hover {
 }
 .mark-partial {
   color: var(--warn);
+}
+.mark-parked,
+.mark-stopped {
+  color: var(--muted);
 }
 .mark-todo {
   color: var(--muted);
@@ -782,4 +786,26 @@ a.c-link:hover .c-title {
 .pin-note {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+/* Small icon buttons (Pin, Park…, Stop…). Pin is a toggle: outline when not pinned, filled (pressed) when pinned. */
+button.w-icon-btn {
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+button.w-icon-btn:hover:not(:disabled) {
+  border-color: var(--border);
+  color: var(--accent);
+}
+button.w-pin[aria-pressed="true"] {
+  color: var(--accent);
+}
+button.w-icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }

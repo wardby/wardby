@@ -99,6 +99,17 @@ describe("buildStrip", () => {
     expect(r.stages.map((s) => s.here)).toEqual([false, true, false]);
     expect(r.done).toBe(false);
   });
+  it("a parked or stopped set's stage is marked parked or stopped, whatever its progress, and can be here", () => {
+    const r = buildStrip({
+      stages: [
+        { ...stage("a", "QA", st("draft"), 1), workState: "parked" as const },
+        { ...stage("b", "Ship", st("partial"), 2, ["a"]), workState: "stopped" as const },
+      ],
+      children: [],
+    });
+    expect(r.stages.map((s) => s.mark)).toEqual(["parked", "stopped"]);
+    expect(r.here).toBe("a");
+  });
   it("Inputs order beats creation order", () => {
     const r = buildStrip({
       stages: [stage("b", "B", st("draft"), 1, ["a"]), stage("a", "A", st("draft"), 2)],

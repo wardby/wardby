@@ -52,7 +52,14 @@ function updatedText(iso: string): string {
   return Number.isNaN(t.getTime()) ? "" : `updated ${t.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
-const MARK_SYMBOL: Record<StageMark, string> = { done: "✓", progress: "●", partial: "◐", todo: "○" };
+const MARK_SYMBOL: Record<StageMark, string> = {
+  done: "✓",
+  progress: "●",
+  partial: "◐",
+  todo: "○",
+  parked: "‖",
+  stopped: "■",
+};
 
 /** The strip as one line: "✓ Concepts · ● Plan · ○ Build"; a stage the writer cannot name keeps only its mark. */
 export function stripLine(stages: ReadonlyArray<{ label: string | null; mark: StageMark }>): string {

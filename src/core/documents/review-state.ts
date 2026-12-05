@@ -106,6 +106,12 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
   replaced: "Replaced",
 };
 
+/** Work a person parked or stopped (#721): its state's wording wherever the work's state is shown. */
+export const WORK_STATE_LABELS: Record<"parked" | "stopped", string> = {
+  parked: "Parked",
+  stopped: "Stopped",
+};
+
 /** The outcome's wording for a decline made by a choice. */
 export const NOT_CHOSEN_TEXT = "Not chosen";
 

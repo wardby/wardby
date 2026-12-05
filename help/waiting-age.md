@@ -13,7 +13,7 @@ A document in **Waiting** has an age: the whole working days (Monday to Friday) 
 
 ## Where it shows
 
-- The work index and the project page: `Waiting · 3 days` on a row, for its oldest Waiting document.
+- The work index and the project page: `Waiting · 3 days` on a Waiting row, for its oldest Waiting document. A row in another state names the documents it counts: `1 waiting · 3 days`.
 - The router's review task: each Waiting document's age and, when late, "overdue".
 
 ## The threshold

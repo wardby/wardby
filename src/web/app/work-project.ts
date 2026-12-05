@@ -10,6 +10,7 @@
 import { markdownToPlainText } from "../../core/documents/plain-text.js";
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
+import { timeEl } from "./time.js";
 import { icon } from "./icons.js";
 import {
   ApiError,
@@ -29,6 +30,7 @@ import {
   startRefresh,
   trackerLink,
   trackerName,
+  parkStopButtons,
   workStateDialog,
   workStateText,
   type RowStatus,
@@ -193,7 +195,7 @@ export class WorkProject {
         "div",
         { class: "p-strip" },
         renderStrip(p.strip.stages, now, (href, e) => this.stageClick(href, e)),
-        p.waitingOn ? h("p", { class: "muted p-waiting" }, `Waiting on ${p.waitingOn}`) : null,
+        p.waitingOn ? h("p", { class: "muted p-waiting" }, sentenceCase(p.waitingOn)) : null,
         p.strip.done ? h("p", { class: "p-done" }, "Done") : null,
       ),
       h("h2", {}, "Work"),
@@ -261,31 +263,12 @@ export class WorkProject {
       );
     else
       actions.push(
-        h(
-          "button",
-          {
-            type: "button",
-            class: "link",
-            data: { focusKey: "issue-park" },
-            onClick: () =>
-              workStateDialog(this.api, { workItemId: park.workItemId }, "parked", p.issue?.key ?? p.name, () =>
-                this.nav.refresh(),
-              ),
-          },
-          "Park…",
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            class: "link",
-            data: { focusKey: "issue-stop" },
-            onClick: () =>
-              workStateDialog(this.api, { workItemId: park.workItemId }, "stopped", p.issue?.key ?? p.name, () =>
-                this.nav.refresh(),
-              ),
-          },
-          "Stop…",
+        ...parkStopButtons(
+          (control) => `issue-${control}`,
+          (state) =>
+            workStateDialog(this.api, { workItemId: park.workItemId }, state, p.issue?.key ?? p.name, () =>
+              this.nav.refresh(),
+            ),
         ),
       );
     return h(
@@ -335,7 +318,9 @@ export class WorkProject {
           h(
             "p",
             { class: "status-meta muted" },
-            `${s.by} · v${s.version} · updated ${relativeTime(s.updatedAt, now)} · `,
+            `${s.by} · v${s.version} · updated `,
+            timeEl(s.updatedAt, relativeTime(s.updatedAt, now)),
+            " · ",
             h("a", { class: "status-open", attrs: { href: s.pagePath } }, "Open"),
           ),
         ),
@@ -458,4 +443,9 @@ export class WorkProject {
     el.scrollIntoView({ block: "start" });
     return true;
   }
+}
+
+/** The waiting-on line (core's waitingOnText) as a line of its own: its first letter capitalized. */
+function sentenceCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

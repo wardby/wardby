@@ -13,6 +13,7 @@ import {
   reasonOk,
   renderRow,
   rowClass,
+  rowAgeText,
   waitingAgeText,
   workStateText,
   safeHttpUrl,
@@ -58,6 +59,7 @@ const row = (over: Partial<WorkRowView> = {}): WorkRowView => ({
   gate: false,
   gateTier: null,
   waitingDays: null,
+  waitingSince: null,
   waitingThresholdDays: null,
   overdue: false,
   inputChanged: false,
@@ -141,6 +143,7 @@ const docView = (id: string, over: Partial<DocView> = {}): DocView => ({
   outcome: null,
   statusPage: false,
   waitingDays: null,
+  waitingSince: null,
   inputChanged: false,
   pagePath: `/d/${id}`,
   canApprove: false,
@@ -449,7 +452,8 @@ describe("review states on a row", () => {
   it("overdue_row_has_highlight_class", () => {
     expect(rowClass(row({ overdue: true }))).toContain("overdue");
     expect(rowClass(row({ overdue: false }))).toBe("w-row");
-    const { host } = mount(row({ overdue: true, waitingDays: 6, waitingThresholdDays: 5 }));
+    const waiting = { ...row().state, summary: "Waiting 0 of 1", tone: "review" as const };
+    const { host } = mount(row({ state: waiting, overdue: true, waitingDays: 6, waitingThresholdDays: 5 }));
     expect(host.querySelector("li.w-row")?.classList.contains("overdue")).toBe(true);
     expect(host.querySelector(".w-age")?.textContent).toBe("Waiting · 6 days");
     expect(host.querySelector(".w-age")?.classList.contains("overdue")).toBe(true);
@@ -457,6 +461,72 @@ describe("review states on a row", () => {
     const calm = mount(row({ waitingDays: 2, waitingThresholdDays: 5 }));
     expect(calm.host.querySelector("li.w-row")?.classList.contains("overdue")).toBe(false);
     expect(calm.host.querySelector(".w-age")?.classList.contains("overdue")).toBe(false);
+  });
+
+  it("a Working row names the documents its age counts, never Waiting; parked work has no age", () => {
+    const doc = (id: string, waitingDays: number | null) => ({
+      id,
+      title: id,
+      kind: "document" as const,
+      state: (waitingDays === null ? "changes_requested" : "in_review") as "in_review",
+      option: null,
+      label: null,
+      superState: (waitingDays === null ? "working" : "waiting") as "waiting",
+      outcome: null,
+      version: 1,
+      pagePath: `/d/${id}`,
+      canApprove: false,
+      canOpenReview: false,
+      canChoose: false,
+      waitingDays,
+      waitingSince: waitingDays === null ? null : "2026-11-16T09:00:00Z",
+      inputChanged: false,
+      statusPage: false,
+      acceptedByAgent: null,
+    });
+    const working = row({
+      state: { ...row().state, summary: "Working · changes requested", tone: "changes" },
+      documents: [doc("a", 9), doc("b", null)],
+      waitingDays: 9,
+      waitingThresholdDays: 5,
+      overdue: true,
+    });
+    expect(rowAgeText(working)).toBe("1 waiting · 9 days");
+    const { host } = mount({ ...working, waitingSince: "2026-11-16T09:00:00Z" });
+    expect(host.querySelector(".w-age")?.textContent).toBe("1 waiting · 9 days");
+    // The age is in working days: its hover gives the date the wait started.
+    const age = host.querySelector("time.w-age")!;
+    expect(age.getAttribute("datetime")).toBe("2026-11-16T09:00:00.000Z");
+    expect(age.getAttribute("title")).toMatch(/^Waiting since .+/);
+    // The highlight still says a document inside has waited past the threshold.
+    expect(host.querySelector(".w-age")?.classList.contains("overdue")).toBe(true);
+    expect(waitingAgeText(3, { waiting: false, waitingDocs: 2 })).toBe("2 waiting · 3 days");
+    expect(rowAgeText({ ...working, workState: "parked" })).toBeNull();
+  });
+
+  it("a parked or stopped set's state badge reads Parked or Stopped, and it waits on no one", () => {
+    const parked = row({
+      state: { ...row().state, summary: "Parked" },
+      workState: "parked",
+      workStateReason: "hold",
+    });
+    const { host } = mount(parked);
+    expect(host.querySelector(".w-state")?.textContent).toBe("Parked");
+    expect(host.querySelector(".w-meta")?.textContent).not.toContain("waiting on");
+  });
+
+  it("the last change is a <time> with the exact time on hover", () => {
+    const { host } = mount(row({ updatedAt: "2026-11-29T11:00:00Z" }));
+    const t = host.querySelector(".w-meta time")!;
+    expect(t.textContent).toBe("1h");
+    expect(t.getAttribute("datetime")).toBe("2026-11-29T11:00:00.000Z");
+    expect(t.getAttribute("title")).not.toBe("");
+  });
+
+  it("prints core's waiting-on line as it is", () => {
+    const { host } = mount(row({ waitingOn: "with pm-stories (changes requested)" }));
+    expect(host.querySelector(".w-meta")?.textContent).toContain("pm-stories · with pm-stories (changes requested)");
+    expect(host.querySelector(".w-meta")?.textContent).not.toMatch(/waiting on working/);
   });
 
   it("words the waiting age and the progress", () => {
@@ -532,13 +602,51 @@ describe("review states on a row", () => {
     expect(reasonOk("x".repeat(501))).toBe(false);
   });
 
-  it("offers Park and Stop on active sets, and only Reopen on a parked one", () => {
+  it("offers Park and Stop on active sets as icon buttons, and only Reopen on a parked one", () => {
     const active = mount(row());
-    expect(texts(active.host, ".w-actions button")).toEqual(expect.arrayContaining(["Park…", "Stop…"]));
+    const names = (el: ParentNode) =>
+      [...el.querySelectorAll(".w-actions button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    expect(names(active.host)).toEqual(expect.arrayContaining(["Park…", "Stop…"]));
+    for (const control of ["park", "stop"]) {
+      const b = active.host.querySelector<HTMLButtonElement>(`[data-focus-key="row:s1:${control}"]`)!;
+      expect(b.type).toBe("button");
+      expect(b.classList.contains("w-icon-btn")).toBe(true);
+      expect(b.title).toBe(b.getAttribute("aria-label"));
+      expect(b.textContent).toBe("");
+      expect(b.querySelector("svg.icon")).not.toBeNull();
+    }
+    // Detach stays text.
+    expect(texts(active.host, ".w-actions button")).toContain("Detach");
     const parked = mount(row({ workState: "parked", workStateReason: "Later" }));
-    const labels = texts(parked.host, ".w-actions button");
+    const labels = names(parked.host);
     expect(labels).toContain("Reopen");
     expect(labels).not.toContain("Park…");
+  });
+
+  it("pin_toggle: an outline Pin, or a filled pressed Unpin, from the page's pins; each posts its change", async () => {
+    const pin = vi.fn().mockResolvedValue({});
+    const doc = docView("a", { state: "draft" });
+    const off = mount(row({ documents: [doc] }), { pin: { workItemId: "w1", pinned: new Set() } }, { pin });
+    const b = off.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:pin-a"]')!;
+    expect(b.type).toBe("button");
+    expect(b.getAttribute("aria-label")).toBe("Pin");
+    expect(b.title).toBe("Pin");
+    expect(b.getAttribute("aria-pressed")).toBe("false");
+    expect(b.querySelector("svg")?.getAttribute("fill")).toBe("none");
+    b.click();
+    await flush();
+    expect(pin).toHaveBeenCalledWith("a", "w1", true);
+    const on = mount(row({ documents: [doc] }), { pin: { workItemId: "w1", pinned: new Set(["a"]) } }, { pin });
+    const u = on.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:pin-a"]')!;
+    expect(u.getAttribute("aria-label")).toBe("Unpin");
+    expect(u.title).toBe("Unpin");
+    expect(u.getAttribute("aria-pressed")).toBe("true");
+    expect(u.querySelector("svg")?.getAttribute("fill")).toBe("currentColor");
+    u.click();
+    await flush();
+    expect(pin).toHaveBeenCalledWith("a", "w1", false);
+    // No issue to pin to: no button.
+    expect(mount(row({ documents: [doc] })).host.querySelector('[data-focus-key="row:s1:pin-a"]')).toBeNull();
   });
 
   it("resume_stage_button: Resume stage only when the row says so, then refreshes; a coding run's refusal is plain", async () => {

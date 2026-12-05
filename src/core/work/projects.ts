@@ -28,7 +28,7 @@ import {
 import { pinsFor, statusDocsFor, type PinnedDoc, type StatusDoc } from "./pins.js";
 import { issueAgentIds, redactReasons } from "./park-reason.js";
 import type { Cipher } from "../documents/review.js";
-import { coarseChild, setState, type SetState } from "./state.js";
+import { coarseChild, setState, waitingOnText, withWorkState, type SetState } from "./state.js";
 import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
 import { isOverdue } from "./waiting-age.js";
 import { workingOnItems, workingOnSets } from "./working.js";
@@ -265,6 +265,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
             id: true,
             name: true,
             createdAt: true,
+            workState: true,
             planSet: { select: { number: true } },
             documents: {
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -285,7 +286,10 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
     inputsOfSets(db, [...stageIds], m.inputs),
     workingOnSets(db, [...stageIds]),
   ]);
-  const stageInfo = new Map<string, { name: string; state: SetState; createdAt: Date; readable: boolean }>();
+  const stageInfo = new Map<
+    string,
+    { name: string; state: SetState; createdAt: Date; readable: boolean; workState: "parked" | "stopped" | null }
+  >();
   for (const s of stageSets) {
     const row = rowBySet.get(s.id);
     // The mark comes from every document of the set, so every viewer sees the same strip; only the name, the link
@@ -304,12 +308,14 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
       })),
       optionGroup,
     );
-    const state = row ? { ...whole, summary: row.row.state.summary } : whole;
+    const workState = s.workState === "parked" || s.workState === "stopped" ? s.workState : null;
+    const state = row ? { ...whole, summary: row.row.state.summary } : withWorkState(whole, workState);
     stageInfo.set(s.id, {
       name: row?.row.title ?? setLabel({ name: s.name, planNumber: s.planSet?.number ?? null }, ""),
       state,
       createdAt: s.createdAt,
       readable: !!row,
+      workState,
     });
   }
 
@@ -373,6 +379,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
           name: info.name,
           readable: info.readable,
           state: info.state,
+          workState: info.workState,
           createdAt: info.createdAt,
           inputs: ins.get(id) ?? [],
           href: `${projectHref}#stage-${id}`,
@@ -436,7 +443,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
       ? ""
       : hereStage.setId
         ? (rowBySet.get(hereStage.setId)?.row.waitingOn ?? "")
-        : `children · ${hereStage.sub}`;
+        : waitingOnText({ on: "children", detail: hereStage.sub });
     const name = issue
       ? (issue.title ?? issue.key)
       : (strip.stages.find((s) => s.label !== null)?.label ?? e.rows[0].row.title);
@@ -480,13 +487,17 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
   );
   // What this one document waits on: its set's line when the set waits on review too; otherwise its writer.
   const waitingOn =
-    state.done || state.archived
+    state.done || state.archived || r.row.workState
       ? ""
       : state.tone === "review" || state.tone === "choose"
         ? r.row.state.tone === state.tone
           ? r.row.waitingOn
-          : `${state.tone === "choose" ? "choice" : "review"} · reviewers`
-        : `working · ${r.row.agentName ?? "its owner"}`;
+          : waitingOnText({ on: state.tone === "choose" ? "choice" : "review", who: [] })
+        : waitingOnText({
+            on: "author",
+            who: r.row.agentName ?? "its owner",
+            changesRequested: state.tone === "changes",
+          });
   return {
     id: d.id,
     kind: "document",
@@ -525,6 +536,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         canOpenReview: listed?.canOpenReview ?? false,
         canChoose: listed?.canChoose ?? false,
         waitingDays: listed?.waitingDays ?? null,
+        waitingSince: listed?.waitingSince ?? null,
         inputChanged: listed?.inputChanged ?? false,
         statusPage: d.statusPage,
         acceptedByAgent: listed?.acceptedByAgent ?? null,
@@ -547,6 +559,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     gate: false,
     gateTier: null,
     waitingDays: listed?.waitingDays ?? null,
+    waitingSince: listed?.waitingSince ?? null,
     waitingThresholdDays: r.row.waitingThresholdDays,
     overdue: isOverdue(listed?.waitingDays ?? null, r.row.waitingThresholdDays),
     inputChanged: listed?.inputChanged ?? false,
