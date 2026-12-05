@@ -23,6 +23,7 @@ import {
 import { documentSecretValues } from "../documents/redact.js";
 import { finishDocument } from "../documents/finish.js";
 import { replaceDocuments } from "../documents/replace.js";
+import { closeStage } from "../documents/close-stage.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { createPlanReviewHook, setPlanReviewHook } from "../plans/approval.js";
 import { createPlanSetFixture } from "../plans/build.test-support.js";
@@ -773,6 +774,31 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await settle();
     expect(calls).toHaveLength(2);
     expect(calls[1].task).toContain("Review action: reopened on Round 1");
+  });
+
+  it("a person's stage close routes once, as a stage close on the set; the router's own close routes nothing", async () => {
+    install();
+    const setId = await nativeSet(`Directions ${s}`);
+    const a = await doc({ setId, option: "dir-a", title: "Direction A" });
+    const b = await doc({ setId, option: "dir-b", title: "Direction B" });
+    await closeStage(db, cipher, { setId, outcome: "declined", viewer: as(owner), note: "Pivoted" });
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].task).toContain(`Review action: stage closed on Directions ${s} (version 1).`);
+    expect(calls[0].task).not.toContain("was chosen");
+    expect(calls[0].task).toContain('Note from Olive Owner: "Pivoted"');
+    expect(calls[0].documentIds).toEqual(expect.arrayContaining([a, b]));
+    calls = [];
+    const other = await nativeSet(`Directions 2 ${s}`);
+    await doc({ setId: other, option: "dir-c" });
+    const run = await db.run.create({ data: { agentId: router } });
+    await closeStage(db, cipher, {
+      setId: other,
+      outcome: "declined",
+      viewer: { kind: "agent", agentId: router, runId: run.id },
+    });
+    await settle();
+    expect(calls).toHaveLength(0);
   });
 
   it("a finished alternative routes nothing while another of its group is waiting", async () => {

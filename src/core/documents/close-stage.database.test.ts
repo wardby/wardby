@@ -1,0 +1,433 @@
+/**
+ * Closing a stage (close-stage.ts closeStage, #721) against real PostgreSQL: the router's own run closes every open
+ * document of a set its loop moved past, replaced by a later stage's document or declined; closed documents keep
+ * their state; every refusal changes nothing; the note and label are stored redacted; the router's own close does
+ * not route back to it, a person's routes once; Reopen undoes it. Skipped without DATABASE_URL.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { createPrismaClient } from "../db.js";
+import { attachSecret, createSecret } from "../secrets.js";
+import type { Viewer } from "./access.js";
+import { closeStage, stageCloseRefusalOf } from "./close-stage.js";
+import { setReviewActionHook, type ReviewAction } from "./review-hooks.js";
+import { getReviewView, reopenDocument, reviewDocument, submitForReview } from "./review.js";
+import { createDocument, publishVersion } from "./service.js";
+
+const ROUTER_SECRET = "r0uter-cl0se-stage-secret";
+
+describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 60_000 }, () => {
+  const db = createPrismaClient();
+  const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
+  const s = randomUUID().slice(0, 8);
+  const owner = `cs-owner-${s}`;
+  const r1 = `cs-r1-${s}`;
+  const r2 = `cs-r2-${s}`;
+  const stranger = `cs-stranger-${s}`;
+  const partial = `cs-partial-${s}`;
+  const router = `cs-router-${s}`;
+  const writer = `cs-writer-${s}`;
+  const otherRouter = `cs-other-router-${s}`;
+  const asOwner: Viewer = { kind: "principal", principalId: owner };
+  const setting = { access: "write", reviewers: [r1], finalApproverId: null, maxNewPerRun: 50, plans: [] };
+  let routerRun: string;
+  let childRun: string;
+  let otherRouterRun: string;
+  let otherChildRun: string;
+  let asRouter: Viewer;
+  let asChild: Viewer;
+  let asOtherRouter: Viewer;
+  let actions: ReviewAction[] = [];
+
+  beforeAll(async () => {
+    for (const id of [owner, r1, r2, stranger, partial]) await db.principal.create({ data: { id, subject: id } });
+    for (const id of [router, writer, otherRouter]) {
+      await db.agent.create({
+        data: {
+          id,
+          name: id,
+          systemPrompt: "p",
+          model: "m",
+          budgetUsd: 1,
+          ownerId: owner,
+          router: id !== writer,
+          documentTools: setting,
+          ...(id === router
+            ? {
+                loopLabels: [
+                  { name: "Carried into critique", superState: "closed", outcome: "replaced" },
+                  { name: "Not taken forward", superState: "closed", outcome: "declined" },
+                  { name: "Drafting", superState: "working" },
+                ],
+              }
+            : {}),
+        },
+      });
+    }
+    await createSecret(`CS_KEY_${s}`, ROUTER_SECRET, owner, cipher, db);
+    await attachSecret(router, `CS_KEY_${s}`, owner, db);
+    routerRun = (await db.run.create({ data: { agentId: router } })).id;
+    childRun = (await db.run.create({ data: { agentId: writer, parentRunId: routerRun } })).id;
+    otherRouterRun = (await db.run.create({ data: { agentId: otherRouter } })).id;
+    otherChildRun = (await db.run.create({ data: { agentId: writer, parentRunId: otherRouterRun } })).id;
+    asRouter = { kind: "agent", agentId: router, runId: routerRun };
+    asChild = { kind: "agent", agentId: writer, runId: childRun };
+    asOtherRouter = { kind: "agent", agentId: otherRouter, runId: otherRouterRun };
+  });
+  afterEach(() => setReviewActionHook(undefined));
+  afterAll(async () => {
+    await db.document.deleteMany({ where: { ownerId: owner } });
+    await db.documentSet.deleteMany({ where: { agentId: writer } });
+    await db.planSet.deleteMany({ where: { agentId: writer } });
+    await db.agentSecret.deleteMany({ where: { agentId: router } });
+    await db.secret.deleteMany({ where: { ownerId: owner } });
+    await db.run.deleteMany({ where: { agentId: writer } });
+    await db.run.deleteMany({ where: { agentId: { in: [router, otherRouter] } } });
+    await db.agent.deleteMany({ where: { id: { in: [router, writer, otherRouter] } } });
+    await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: [r1, r2, partial] } } });
+    await db.principal.deleteMany({ where: { id: { in: [owner, r1, r2, stranger, partial] } } });
+    await db.$disconnect();
+  });
+
+  let n = 0;
+  /** A set a writer run under the router made, so its router is the router (or the other router). */
+  const routedSet = async (other = false) =>
+    (
+      await db.documentSet.create({
+        data: {
+          agentId: writer,
+          ownerId: owner,
+          name: `stage-${n++}`,
+          createdByRunId: other ? otherChildRun : childRun,
+          routerAgentId: other ? otherRouter : router,
+        },
+      })
+    ).id;
+  const doc = async (setId: string, title = "Direction", agentId: string | undefined = writer) =>
+    (await createDocument(db, cipher, { ownerId: owner, title, markdown: `# ${title}`, agentId, setId })).id;
+  const submit = (id: string, reviewers = [r1]) =>
+    submitForReview(db, cipher, { documentId: id, viewer: asOwner, reviewers });
+  const verdict = (id: string, who: string, v: "approve" | "request_changes", versionNumber = 1) =>
+    reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: { kind: "principal", principalId: who },
+      verdict: v,
+      versionNumber,
+    });
+  const row = (id: string) => db.document.findUniqueOrThrow({ where: { id } });
+  const stateOf = async (id: string) => (await row(id)).reviewState;
+  const refusedWith = async (p: Promise<unknown>, cause: string) => {
+    const err = await p.then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe("stage_close_refused");
+    expect(stageCloseRefusalOf(err)).toBe(cause);
+  };
+  const failsWith = async (p: Promise<unknown>, code: string) => {
+    const err = await p.then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe(code);
+  };
+  const eventsOf = (ids: string[], kind: string) =>
+    db.documentReviewEvent.count({ where: { documentId: { in: ids }, kind } });
+
+  /** Directions: an overview with changes requested, three drafts and one approved; the critique in its own set. */
+  const directions = async () => {
+    const setId = await routedSet();
+    const overview = await doc(setId, "Overview");
+    await submit(overview);
+    await verdict(overview, r1, "request_changes");
+    const drafts = [await doc(setId, "A"), await doc(setId, "B"), await doc(setId, "C")];
+    const approved = await doc(setId, "Approved one");
+    await submit(approved);
+    await verdict(approved, r1, "approve");
+    const critique = await doc(await routedSet(), "Critique");
+    return { setId, overview, drafts, approved, critique };
+  };
+
+  it("replaced: the router closes its directions set; the open ones become replaced by the critique, approved stays", async () => {
+    const d = await directions();
+    expect(await stateOf(d.overview)).toBe("changes_requested");
+    const out = await closeStage(db, cipher, {
+      setId: d.setId,
+      outcome: "replaced",
+      byDocumentId: d.critique,
+      viewer: asRouter,
+    });
+    expect(out.state).toBe("replaced");
+    expect(out.closed.sort()).toEqual([d.overview, ...d.drafts].sort());
+    for (const id of out.closed) {
+      expect(await row(id)).toMatchObject({ reviewState: "replaced", replacedById: d.critique });
+      const events = await db.documentReviewEvent.findMany({ where: { documentId: id, kind: "replaced" } });
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ actorRunId: routerRun, actorPrincipalId: null, toState: "replaced" });
+      expect((await getReviewView(db, id, asOwner)).replacedBy).toEqual({ id: d.critique, title: "Critique" });
+    }
+    expect(await row(d.approved)).toMatchObject({ reviewState: "approved", replacedById: null });
+    expect(await eventsOf([d.approved], "replaced")).toBe(0);
+  });
+
+  it("declined: drafts and changes_requested become rejected (draft → rejected only here)", async () => {
+    const d = await directions();
+    const out = await closeStage(db, cipher, { setId: d.setId, outcome: "declined", viewer: asRouter });
+    expect(out.state).toBe("rejected");
+    expect(out.closed).toHaveLength(4);
+    for (const id of out.closed) {
+      expect(await row(id)).toMatchObject({ reviewState: "rejected", replacedById: null });
+      const view = await getReviewView(db, id, asOwner);
+      expect(view.state).toBe("rejected");
+      expect(view.declinedBy).toBeNull();
+    }
+    const fromDraft = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: d.drafts[0] } });
+    expect(fromDraft).toMatchObject({ kind: "rejected", fromState: "draft", toState: "rejected" });
+    expect(await stateOf(d.approved)).toBe("approved");
+  });
+
+  it("review_pending: in review with one reviewer's verdict on an older version refuses the whole call", async () => {
+    const setId = await routedSet();
+    const draft = await doc(setId);
+    const waiting = await doc(setId, "Waiting");
+    await submit(waiting, [r1, r2]);
+    await verdict(waiting, r1, "approve");
+    await publishVersion(db, cipher, {
+      documentId: waiting,
+      markdown: "# v2",
+      via: "agent",
+      runId: childRun,
+      expectedNumber: 1,
+    });
+    await verdict(waiting, r2, "approve", 2);
+    expect(await stateOf(waiting)).toBe("in_review");
+    await refusedWith(closeStage(db, cipher, { setId, outcome: "declined", viewer: asRouter }), "review_pending");
+    expect(await stateOf(draft)).toBe("draft");
+    expect(await eventsOf([draft, waiting], "rejected")).toBe(0);
+    // Nobody has spoken at all: pending too.
+    const fresh = await routedSet();
+    await submit(await doc(fresh));
+    await refusedWith(
+      closeStage(db, cipher, { setId: fresh, outcome: "declined", viewer: asRouter }),
+      "review_pending",
+    );
+  });
+
+  it("in review with every reviewer's verdict on the current version closes", async () => {
+    const setId = await routedSet();
+    const waiting = await doc(setId);
+    await submit(waiting, [r1, r2]);
+    await verdict(waiting, r1, "approve");
+    await verdict(waiting, r2, "approve");
+    // The rule would have made it approved; stored in review with every verdict given, as a close sees it then.
+    await db.document.update({ where: { id: waiting }, data: { reviewState: "in_review" } });
+    const out = await closeStage(db, cipher, { setId, outcome: "declined", viewer: asRouter });
+    expect(out.closed).toEqual([waiting]);
+    expect(await stateOf(waiting)).toBe("rejected");
+  });
+
+  it("not_router_set: another router's run, the router's child run or a missing set is refused alike", async () => {
+    const d = await directions();
+    for (const viewer of [asOtherRouter, asChild]) {
+      await refusedWith(closeStage(db, cipher, { setId: d.setId, outcome: "declined", viewer }), "not_router_set");
+    }
+    await refusedWith(
+      closeStage(db, cipher, { setId: `no-such-${s}`, outcome: "declined", viewer: asRouter }),
+      "not_router_set",
+    );
+    expect(await stateOf(d.drafts[0])).toBe("draft");
+  });
+
+  it("plan and status_page sets are refused", async () => {
+    const setId = await routedSet();
+    const planDoc = await doc(setId);
+    await db.planSet.create({
+      data: { agentId: writer, repository: "o/r", number: 1, store: "wardby", createdByRunId: childRun, setId },
+    });
+    await refusedWith(closeStage(db, cipher, { setId, outcome: "declined", viewer: asRouter }), "plan");
+    expect(await stateOf(planDoc)).toBe("draft");
+    const withStatus = await routedSet();
+    const draft = await doc(withStatus);
+    const status = await doc(withStatus, "Status");
+    await db.document.update({ where: { id: status }, data: { statusPage: true } });
+    await refusedWith(
+      closeStage(db, cipher, { setId: withStatus, outcome: "declined", viewer: asRouter }),
+      "status_page",
+    );
+    expect(await stateOf(draft)).toBe("draft");
+    // A status page never carries the work on either.
+    const d = await directions();
+    await refusedWith(
+      closeStage(db, cipher, { setId: d.setId, outcome: "replaced", byDocumentId: status, viewer: asRouter }),
+      "status_page",
+    );
+  });
+
+  it("person_document: an open document a person wrote refuses the whole call", async () => {
+    const setId = await routedSet();
+    const draft = await doc(setId);
+    // createDocument without an agent: a person's document.
+    const mine = (await createDocument(db, cipher, { ownerId: owner, title: "Mine", markdown: "# M", setId })).id;
+    expect((await row(mine)).agentId).toBeNull();
+    await refusedWith(closeStage(db, cipher, { setId, outcome: "declined", viewer: asRouter }), "person_document");
+    expect(await stateOf(draft)).toBe("draft");
+  });
+
+  it("by_invalid: replaced without by, declined with by, by in the same set, by in another router's loop", async () => {
+    const d = await directions();
+    const base = { setId: d.setId, viewer: asRouter };
+    await refusedWith(closeStage(db, cipher, { ...base, outcome: "replaced" }), "by_invalid");
+    await refusedWith(closeStage(db, cipher, { ...base, outcome: "declined", byDocumentId: d.critique }), "by_invalid");
+    await refusedWith(
+      closeStage(db, cipher, { ...base, outcome: "replaced", byDocumentId: d.drafts[0] }),
+      "by_invalid",
+    );
+    const foreign = await doc(await routedSet(true), "Other loop");
+    await refusedWith(closeStage(db, cipher, { ...base, outcome: "replaced", byDocumentId: foreign }), "by_invalid");
+    await refusedWith(
+      closeStage(db, cipher, { ...base, outcome: "replaced", byDocumentId: `no-such-${s}` }),
+      "by_invalid",
+    );
+    for (const id of d.drafts) expect(await stateOf(id)).toBe("draft");
+  });
+
+  it("label: a declared closed label is set on every closed document; an undeclared one changes nothing", async () => {
+    const d = await directions();
+    await failsWith(
+      closeStage(db, cipher, {
+        setId: d.setId,
+        outcome: "replaced",
+        byDocumentId: d.critique,
+        label: "Nope",
+        viewer: asRouter,
+      }),
+      "label_unknown",
+    );
+    await failsWith(
+      closeStage(db, cipher, {
+        setId: d.setId,
+        outcome: "replaced",
+        byDocumentId: d.critique,
+        label: "Not taken forward",
+        viewer: asRouter,
+      }),
+      "label_mismatch",
+    );
+    expect(await stateOf(d.drafts[0])).toBe("draft");
+    const out = await closeStage(db, cipher, {
+      setId: d.setId,
+      outcome: "replaced",
+      byDocumentId: d.critique,
+      label: "carried into critique",
+      viewer: asRouter,
+    });
+    for (const id of out.closed) expect((await row(id)).label).toBe("Carried into critique");
+    expect((await row(d.approved)).label).toBeNull();
+  });
+
+  it("note: stored redacted against the router's secret values", async () => {
+    const d = await directions();
+    await closeStage(db, cipher, {
+      setId: d.setId,
+      outcome: "declined",
+      note: `Pivoted away, key ${ROUTER_SECRET}`,
+      viewer: asRouter,
+    });
+    const events = await db.documentReviewEvent.findMany({ where: { documentId: { in: d.drafts }, kind: "rejected" } });
+    expect(events).toHaveLength(3);
+    for (const e of events) {
+      expect(e.note).toContain("Pivoted away");
+      expect(e.note).not.toContain(ROUTER_SECRET);
+    }
+  });
+
+  it("idempotent: a second close returns closed [] and writes no event", async () => {
+    const d = await directions();
+    const input = { setId: d.setId, outcome: "replaced" as const, byDocumentId: d.critique, viewer: asRouter };
+    await closeStage(db, cipher, input);
+    const before = await db.documentReviewEvent.count({ where: { document: { setId: d.setId } } });
+    actions = [];
+    setReviewActionHook(async (_db, action) => void actions.push(action));
+    expect(await closeStage(db, cipher, input)).toEqual({ closed: [], state: "replaced" });
+    expect(await db.documentReviewEvent.count({ where: { document: { setId: d.setId } } })).toBe(before);
+    expect(actions).toHaveLength(0);
+  });
+
+  it("routing: the router's own close defers routing; a person's close routes once, as a stage close", async () => {
+    actions = [];
+    setReviewActionHook(async (_db, action) => void actions.push(action));
+    const d = await directions();
+    actions = [];
+    await closeStage(db, cipher, { setId: d.setId, outcome: "replaced", byDocumentId: d.critique, viewer: asRouter });
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({ deferRouting: true, stageClosed: true, actorId: null });
+    expect(actions[0].eventIds).toHaveLength(4);
+    const e = await directions();
+    actions = [];
+    await closeStage(db, cipher, { setId: e.setId, outcome: "declined", viewer: asOwner });
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({ stageClosed: true, actorId: owner });
+    expect(actions[0].deferRouting).toBeUndefined();
+    expect(actions[0].eventIds).toHaveLength(4);
+  });
+
+  it("a person with write on every open document closes it; without write on one, or no access at all, is refused", async () => {
+    const setId = await routedSet();
+    const a = await doc(setId);
+    const b = await doc(setId);
+    const grant = (documentId: string, level: string) =>
+      db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: documentId,
+          granteeKind: "principal",
+          granteePrincipalId: partial,
+          granteeKey: `principal:${partial}`,
+          level,
+        },
+      });
+    await grant(a, "write");
+    await grant(b, "read");
+    const asPartial: Viewer = { kind: "principal", principalId: partial };
+    await failsWith(
+      closeStage(db, cipher, { setId, outcome: "declined", viewer: asPartial }),
+      "document_access_denied",
+    );
+    expect(await stateOf(a)).toBe("draft");
+    await failsWith(
+      closeStage(db, cipher, { setId, outcome: "declined", viewer: { kind: "principal", principalId: stranger } }),
+      "document_not_found",
+    );
+    await db.resourceGrant.updateMany({
+      where: { resourceId: b, granteePrincipalId: partial },
+      data: { level: "write" },
+    });
+    const out = await closeStage(db, cipher, { setId, outcome: "declined", viewer: asPartial });
+    expect(out.closed.sort()).toEqual([a, b].sort());
+    const event = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: a, kind: "rejected" } });
+    expect(event).toMatchObject({ actorPrincipalId: partial, actorRunId: null });
+  });
+
+  it("parked work is refused with work_parked and nothing changes", async () => {
+    const d = await directions();
+    await db.documentSet.update({ where: { id: d.setId }, data: { workState: "parked" } });
+    await failsWith(closeStage(db, cipher, { setId: d.setId, outcome: "declined", viewer: asRouter }), "work_parked");
+    expect(await stateOf(d.drafts[0])).toBe("draft");
+  });
+
+  it("reopen after a close brings a replaced document back to in review and clears the link", async () => {
+    const d = await directions();
+    await closeStage(db, cipher, { setId: d.setId, outcome: "replaced", byDocumentId: d.critique, viewer: asRouter });
+    const view = await reopenDocument(db, cipher, { documentId: d.drafts[0], viewer: asOwner });
+    expect(view.state).toBe("in_review");
+    expect(view.replacedBy).toBeNull();
+    expect((await row(d.drafts[0])).replacedById).toBeNull();
+    const e = await directions();
+    await closeStage(db, cipher, { setId: e.setId, outcome: "declined", viewer: asRouter });
+    const back = await reopenDocument(db, cipher, { documentId: e.drafts[0], viewer: asOwner });
+    expect(back.state).toBe("in_review");
+    expect((await row(e.drafts[0])).removedFromPlan).toBe(false);
+  });
+});

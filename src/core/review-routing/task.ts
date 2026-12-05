@@ -12,7 +12,7 @@ import {
 } from "../documents/review-state.js";
 
 export interface RouterTaskInput {
-  /** A ReviewEventKind, or "option_chosen". */
+  /** A ReviewEventKind, "option_chosen", or "stage_closed" (a person closed a stage, close-stage.ts). */
   action: string;
   subject: { kind: "document" | "set"; title: string };
   versions: number[];

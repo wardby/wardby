@@ -24,6 +24,11 @@ export interface ReviewAction {
    * (runReviewActionHook), so the router starts once and sees the whole plan.
    */
   deferRouting?: boolean;
+  /**
+   * A stage close (close-stage.ts): every open document of a set closed at once. The router hears it as "stage
+   * closed" on the set, never as a choice between options.
+   */
+  stageClosed?: boolean;
   /** Set by runReviewHooks: this action completed its plan set's approval (the plan hook claimed it). */
   planApprovalClaimed?: boolean;
 }

@@ -8,7 +8,8 @@
  *   4. else in_review.
  * Reopening an approved or rejected document starts a new version (a copy of the current one), so nothing given
  * before a reopen is on the current version and none of it counts. `rejected` is set only by an explicit action
- * on a document of a plan set (review.ts rejectDocument): it is locked like `approved` and leaves the plan.
+ * on a document of a set (review.ts rejectDocument, a choice, or a stage close declining it, close-stage.ts, the only
+ * way a draft becomes rejected): it is locked like `approved` and leaves the set.
  */
 export const REVIEW_STATES = [
   "draft",

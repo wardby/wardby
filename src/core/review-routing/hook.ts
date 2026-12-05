@@ -135,7 +135,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
   const firstEventId = events[0].id;
   const kinds = events.map((e) => e.kind);
   // chooseOption rejects other documents of the set; rejectDocument rejects only its own.
-  const chose = events.some((e) => e.kind === "rejected" && e.documentId !== doc.id);
+  // A stage close (close-stage.ts) declines several documents of a set at once, but chooses nothing.
+  const chose = !action.stageClosed && events.some((e) => e.kind === "rejected" && e.documentId !== doc.id);
   // An agent's close of a gate (agent_accepted) is approval-like (#721 §11).
   const approvalsOnly = !chose && kinds.every((k) => k === "approved" || k === "agent_accepted");
   const planSet = doc.planSet;
@@ -347,14 +348,14 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
         ? { agentName: closer?.agent.name ?? "an agent", level: closeEvidence.level, tier: closeEvidence.tier }
         : null;
     const task = routerTask({
-      action: chose ? "option_chosen" : events[events.length - 1].kind,
+      action: action.stageClosed ? "stage_closed" : chose ? "option_chosen" : events[events.length - 1].kind,
       // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their
       // own, named with their set.
       subject:
-        planSet || (set && (chose || doc.option || kinds.every(isWorkLevel)))
+        planSet || (set && (chose || action.stageClosed || doc.option || kinds.every(isWorkLevel)))
           ? { kind: "set", title: planSet ? `Plan ${planSet.number}` : (set?.name ?? doc.title) }
           : { kind: "document", title: doc.title },
-      ...(set && !planSet && !chose && !doc.option && !kinds.every(isWorkLevel) && set.name
+      ...(set && !planSet && !chose && !action.stageClosed && !doc.option && !kinds.every(isWorkLevel) && set.name
         ? { setName: set.name }
         : {}),
       versions: [...new Set(events.map((e) => e.versionNumber))],
