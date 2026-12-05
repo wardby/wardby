@@ -202,6 +202,60 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect((await asOwner("list_documents", { issue: ref(2) })).json.documents).toEqual([]);
   });
 
+  it("pin_document and unpin_document: write access, redacted note and excerpt lifted into the wrapped text", async () => {
+    const asOwner = await connect(owner);
+    const pinSet = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name: "Wm pin set" } }))
+      .id;
+    const mk = async (title: string, markdown: string) =>
+      (
+        await createDocument(db, cipher, {
+          ownerId: owner.id,
+          title,
+          markdown,
+          agentId: writer,
+          setId: pinSet,
+        })
+      ).id;
+    const decision = await mk("Wm decision", "# Decision\n");
+    const status = await mk("Wm status", "# Status\n\nExcerpt text here.");
+    await db.document.update({ where: { id: status }, data: { statusPage: true } });
+    expect((await asOwner("attach_issue", { setId: pinSet, issue: ref(7) })).isError).toBe(false);
+    // The structure keeps ids and enums; the note, title and excerpt are in the wrapped text.
+    const pinned = await asOwner("pin_document", { documentId: decision, note: `because ${SECRET}` });
+    expect(pinned.isError).toBe(false);
+    expect(pinned.text).not.toContain(SECRET);
+    expect(pinned.json).toMatchObject({ id: decision, pinned: true });
+    const view = await asOwner("get_project", { issue: ref(7) });
+    expect(view.text).not.toContain(SECRET);
+    expect(view.json.pinned).toEqual([
+      expect.objectContaining({ documentId: decision, reviewState: "draft", pagePath: `/d/${decision}` }),
+    ]);
+    expect(view.json.pinned[0].note).toBeUndefined();
+    expect(view.json.status[0].excerpt).toBeUndefined();
+    expectWrapped(view.json.titlesText);
+    expect(view.json.titlesText).toContain("because ");
+    expect(view.json.titlesText).toContain("Excerpt text here.");
+    // Write access to the document is needed; the read-only caller is refused, and the stranger sees nothing.
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: decision,
+        granteeKind: "principal",
+        granteePrincipalId: reader.id,
+        granteeKey: `principal:${reader.id}`,
+        level: "read",
+      },
+    });
+    const denied = await (await connect(reader))("pin_document", { documentId: decision });
+    expect(denied.isError).toBe(true);
+    expect(denied.text).toContain("document_access_denied");
+    // An issue the document is not on is pin_not_linked; unpinning twice succeeds both times.
+    expect((await asOwner("pin_document", { documentId: decision, issue: ref(1) })).text).toContain("pin_not_linked");
+    expect((await asOwner("unpin_document", { documentId: decision })).json).toMatchObject({ pinned: false });
+    expect((await asOwner("unpin_document", { documentId: decision })).json).toMatchObject({ pinned: false });
+    expect((await asOwner("get_project", { issue: ref(7) })).json.pinned).toEqual([]);
+  });
+
   it("list_documents filters by issue and rows carry set and issues", async () => {
     const asOwner = await connect(owner);
     const listed = await asOwner("list_documents", { issue: ref(1) });
@@ -217,16 +271,75 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect((await (await connect(stranger))("list_documents", { issue: ref(1) })).json.documents).toEqual([]);
   });
 
+  it("label_redacted_and_lifted: set_document_label stores it redacted; list_work filters on it and lifts the text", async () => {
+    const router = `wm-router-${s}`;
+    const doc = (
+      await createDocument(db, cipher, { ownerId: owner.id, title: "Wm labelled", markdown: "# L", agentId: writer })
+    ).id;
+    await db.agent.create({
+      data: {
+        id: router,
+        name: router,
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId: owner.id,
+        router: true,
+        description: "routes",
+        loopLabels: [{ name: `Draft ${SECRET}`, superState: "working" }],
+      },
+    });
+    try {
+      await db.document.update({ where: { id: doc }, data: { routerAgentId: router } });
+      const asOwner = await connect(owner);
+      const set = await asOwner("set_document_label", { documentId: doc, label: `draft ${SECRET}` });
+      expect(set.isError).toBe(false);
+      expect(set.text).not.toContain(SECRET);
+      expect(set.json).toMatchObject({ reviewState: "draft", superState: "working", outcome: null });
+      expect(set.json.reviewText).toContain("Label:");
+      expect(set.json).not.toHaveProperty("label");
+      const stored = (await db.document.findUniqueOrThrow({ where: { id: doc } })).label;
+      expect(stored).not.toBeNull();
+      expect(stored).not.toContain(SECRET);
+
+      const listed = await asOwner("list_work", { tab: "active", label: stored!.toUpperCase() });
+      expect(listed.text).not.toContain(SECRET);
+      const row = listed.json.rows.find((r: any) => r.documents.some((d: any) => d.id === doc));
+      expect(row).toBeDefined();
+      const found = row.documents.find((d: any) => d.id === doc);
+      // The label is text: not in the structure, only in titlesText; superState and outcome are enums and stay.
+      expect(found).not.toHaveProperty("label");
+      expect(found).toMatchObject({ superState: "working", outcome: null });
+      expect(listed.json.titlesText).toContain(`${doc}.label`);
+      expect(listed.json.titlesText).toContain(stored);
+      expectWrapped(listed.json.titlesText);
+      // Another label filters the row out; a refused label names its code.
+      expect((await asOwner("list_work", { tab: "active", label: "nothing" })).json.rows).toEqual([]);
+      const mismatch = await asOwner("set_document_label", { documentId: doc, label: "Nope" });
+      expect(mismatch.isError).toBe(true);
+      expect(mismatch.text).toContain("label_unknown");
+      expect((await asOwner("set_document_label", { documentId: doc, label: null })).isError).toBe(false);
+      expect((await (await connect(reader))("set_document_label", { documentId: doc, label: null })).isError).toBe(
+        true,
+      );
+    } finally {
+      await db.document.delete({ where: { id: doc } });
+      await db.agent.delete({ where: { id: router } });
+    }
+  });
+
   /** The web index's row-action fields (can*, archiveIds) never reach MCP: list_work and get_project are unchanged. */
   const expectNoRowActions = (rows: any[]) => {
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) {
       expect(r).not.toHaveProperty("canArchive");
       expect(r).not.toHaveProperty("archiveIds");
+      expect(r).not.toHaveProperty("waitingFor");
       for (const d of r.documents) {
         expect(d).not.toHaveProperty("canApprove");
         expect(d).not.toHaveProperty("canOpenReview");
         expect(d).not.toHaveProperty("canChoose");
+        expect(d).not.toHaveProperty("asksYou");
       }
     }
   };

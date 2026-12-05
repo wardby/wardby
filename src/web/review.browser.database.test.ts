@@ -57,13 +57,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         access: "comment",
       });
       const o = await open(d.ownerCookie, d.documentId);
-      expect(await banner(o)).toContain("Draft · v1");
+      expect(await banner(o)).toContain("Working · v1");
       await o.getByRole("tab", { name: "Review" }).click();
       await o.getByRole("button", { name: "Start review" }).click();
       await o.getByRole("checkbox", { name: "Ada Member" }).check();
       await o.getByRole("checkbox", { name: "Bo Member" }).check();
       await o.locator(".rv-form").getByRole("button", { name: "Submit for review" }).click();
-      await expect.poll(() => banner(o)).toContain("In review · v1 · 0 of 2 approved");
+      await expect.poll(() => banner(o)).toContain("Waiting · v1 · 0 of 2 approved");
       expect(await o.locator(".rv-reviewers li").allTextContents()).toEqual([
         expect.stringContaining("Waiting"),
         expect.stringContaining("Waiting"),
@@ -80,18 +80,18 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         verdict: "approve",
         versionNumber: 1,
       });
-      await expect.poll(() => banner(o)).toContain("Approved · v1 · 2 of 2 approved");
+      await expect.poll(() => banner(o)).toContain("Closed · Accepted · v1 · 2 of 2 approved");
       await expect.poll(() => editable(o)).toBe("false");
       expect(await o.locator(".toolbar").isVisible()).toBe(false);
       // Reopening starts v2, a copy of the approved v1, in review: the page moves to it, unlocked.
       // Reopen is a confirm step: the first click only opens it.
       await o.locator(".rv-panel").getByRole("button", { name: "Reopen for review" }).click();
       await o.getByRole("button", { name: "Reopen", exact: true }).click();
-      await expect.poll(() => banner(o)).toContain("In review · v2 · 0 of 2 approved");
+      await expect.poll(() => banner(o)).toContain("Waiting · v2 · 0 of 2 approved");
       await expect.poll(() => shownVersion(o)).toBe("v2");
       await expect.poll(() => editable(o)).toBe("true");
       // The reviewer's page moves too: v2 holds what they read, so it is not news to review.
-      await expect.poll(() => banner(a)).toContain("In review · v2");
+      await expect.poll(() => banner(a)).toContain("Waiting · v2");
       await expect.poll(() => shownVersion(a)).toBe("v2");
       expect(await banner(a)).not.toContain("was published while");
       // The owner's next edit saves over v2.
@@ -100,6 +100,62 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await o.keyboard.type(" again");
       await expect.poll(() => shownVersion(o), { timeout: 10_000 }).toBe("v3");
       expect(await o.locator(".save").textContent()).toBe("Saved");
+    }, 90_000);
+
+    it("Input changed on the document page is the work index's chip: its popover lists the input, and its footer's Dismiss flag clears it", async () => {
+      const d = await server.design({
+        title: "Dependent",
+        kind: "document",
+        markdown: "# D\n\nx\n",
+        access: "comment",
+      });
+      const input = await createDocument(server.db, TEST_CIPHER, {
+        ownerId: d.principalIds.owner,
+        title: "Upstream brief",
+        markdown: "# Upstream\n",
+      });
+      await publishVersion(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        markdown: `# D\n\n[brief](/d/${input.id})\n`,
+        via: "editor",
+        createdById: d.principalIds.owner,
+      });
+      await publishVersion(server.db, TEST_CIPHER, {
+        documentId: input.id,
+        markdown: "# Upstream\nv2\n",
+        via: "editor",
+        createdById: d.principalIds.owner,
+      });
+      const o = await open(d.ownerCookie, d.documentId);
+      await o.getByRole("tab", { name: "Review" }).click();
+      const chip = o.locator(".rv-flag-input button.ic-chip");
+      await chip.waitFor();
+      expect((await chip.textContent())?.trim()).toBe("Input changed · 1");
+      expect(await chip.getAttribute("aria-haspopup")).toBe("dialog");
+      // No Dismiss flag outside the popover; focus opens nothing.
+      expect(await o.locator(".rv-panel > .rv-flag-input > button", { hasText: "Dismiss flag" }).count()).toBe(0);
+      await chip.focus();
+      const pop = o.locator(".rv-flag-input .ic-popover");
+      expect(await pop.isVisible()).toBe(false);
+      await o.keyboard.press("Enter");
+      await expect.poll(() => pop.locator(".ic-line").first().textContent()).toContain("Upstream brief v1 → v2");
+      expect(await pop.locator(".ic-foot-note").textContent()).toBe(
+        "Hides it without a new version. It comes back if an input changes again.",
+      );
+      // Escape returns focus to the chip.
+      await o.keyboard.press("Tab");
+      await o.keyboard.press("Escape");
+      await expect.poll(() => pop.isVisible()).toBe(false);
+      expect(await o.evaluate<string>("document.activeElement ? document.activeElement.className : ''")).toContain(
+        "ic-chip",
+      );
+      await chip.click();
+      await pop.getByRole("button", { name: "Dismiss flag" }).click();
+      await expect.poll(() => o.locator(".rv-flag-input").count()).toBe(0);
+      expect(
+        (await server.db.document.findUniqueOrThrow({ where: { id: d.documentId } })).inputVersionsCleared,
+      ).toBeTruthy();
+      await o.context().close();
     }, 90_000);
 
     it("an approved document says why it is locked: Reopen for review opens the confirm step; a commenter is told to ask", async () => {
@@ -136,17 +192,17 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const lock = (p: Page) => p.locator(".lock-banner");
       const o = await open(d.ownerCookie, d.documentId);
       expect(await lock(o).textContent()).toBe(
-        `Approved (v1). It's locked, so it can't be edited or sent to ${writer.name}. Reopen for review to make changes.`,
+        `Closed · Accepted (v1). It's locked, so it can't be edited or sent to ${writer.name}. Reopen for review to make changes.`,
       );
       // The button opens the Review tab's confirm step; nothing is reopened yet.
       await lock(o).getByRole("button", { name: "Reopen for review" }).click();
       await expect.poll(() => o.getByRole("group", { name: "Reopen for review" }).isVisible()).toBe(true);
       expect(await o.locator("#tray-review").isVisible()).toBe(true);
-      expect(await banner(o)).toContain("Approved · v1");
-      // A commenter: the ask line, no button, no agent.
+      expect(await banner(o)).toContain("Closed · Accepted · v1");
+      // The reviewer who approved it, without write: their own Request changes unlocks it; no button, no agent.
       const c = await open(d.cookie, d.documentId);
       expect(await lock(c).textContent()).toBe(
-        "Approved (v1) and locked. To change it, ask someone who can edit it to reopen it.",
+        "Closed · Accepted (v1) and locked. Request changes on the Review tab to unlock it, or ask someone who can edit it to reopen it.",
       );
       expect(await lock(c).getByRole("button").count()).toBe(0);
       // Archived: the owner is offered Unarchive, which unarchives it; the banner follows live.
@@ -161,7 +217,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           `Archived (v1). It's locked, so it can't be edited or sent to ${writer.name}. Unarchive to make changes.`,
         );
       await lock(o).getByRole("button", { name: "Unarchive" }).click();
-      await expect.poll(() => lock(o).textContent()).toContain("Approved (v1). It's locked");
+      await expect.poll(() => lock(o).textContent()).toContain("Closed · Accepted (v1). It's locked");
       // Confirming the reopen: the banner goes, and the page is editable.
       await lock(o).getByRole("button", { name: "Reopen for review" }).click();
       await o.getByRole("button", { name: "Reopen", exact: true }).click();
@@ -188,13 +244,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         versionNumber: 1,
       });
       const a = await open(d.cookie, d.documentId);
-      expect(await banner(a)).toContain("Approved · v1");
+      expect(await banner(a)).toContain("Closed · Accepted · v1");
       await a.getByRole("tab", { name: "Review" }).click();
       const verdicts = a.locator(".rv-panel .rv-verdict");
       expect(await verdicts.getByRole("button").allTextContents()).toEqual(["Request changes on v1"]);
       expect(await verdicts.textContent()).toContain("You approved v1");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
-      await expect.poll(() => banner(a)).toContain("Changes requested · v1");
+      await expect.poll(() => banner(a)).toContain("Working · changes requested · v1");
       await expect.poll(() => verdicts.getByRole("button").allTextContents()).toEqual(["Approve v1"]);
       expect(await verdicts.textContent()).toContain("You requested changes on v1");
     }, 90_000);
@@ -332,12 +388,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await step.getByRole("button", { name: "Approve and reject 1" }).click();
         await expect
           .poll(() => p.locator(".rv-card").first().textContent())
-          .toContain("You chose concept-b. Rejected: concept-a.");
+          .toContain("You chose concept-b. Not chosen: concept-a.");
         expect(await p.locator(".rv-card").first().textContent()).not.toContain("plan");
         // The bar follows: concept-b approved, concept-a out of the set.
         await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("landing · 1 of 1 approved");
         expect(await bar.locator(".plan-out summary").textContent()).toBe("Out of the set (1)");
-        expect(await bar.locator(".plan-out .plan-state").textContent()).toBe("Rejected");
+        expect(await bar.locator(".plan-out .plan-state").textContent()).toBe("Closed · Declined");
         const rejected = await server.db.document.findUniqueOrThrow({ where: { id: d.documentId } });
         expect(rejected).toMatchObject({ reviewState: "rejected", removedFromPlan: true });
         const ev = await server.db.documentReviewEvent.findFirstOrThrow({
@@ -402,7 +458,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         const panel = p.locator(".rv-panel");
         await expect
           .poll(() => panel.locator(".rv-set-note").textContent())
-          .toBe("Not approved yet in this set: Cards (Draft) and List (Draft). Approving approves only this document.");
+          .toBe(
+            "Not closed yet in this set: Cards (Working) and List (Working). Approving approves only this document.",
+          );
         // The epic is no one's alternative: no Choose.
         expect(await panel.getByRole("button", { name: "Choose this option" }).count()).toBe(0);
         // Opening the input from the rail keeps the set's rail, read-only, with the input marked.
@@ -557,7 +615,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect
         .poll(() => banner(o))
         .toContain(
-          "Approved (forced by Olive Owner) · Ada Member had requested changes on v1 · Bo Member had not reviewed v1",
+          "Closed · Accepted (forced by Olive Owner) · Ada Member had requested changes on v1 · Bo Member had not reviewed v1",
         );
     }, 90_000);
 
@@ -577,7 +635,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await a.getByRole("tab", { name: "Review" }).click();
       const verdicts = a.locator(".rv-panel .rv-verdict");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
-      await expect.poll(() => banner(a)).toContain("Changes requested · v1");
+      await expect.poll(() => banner(a)).toContain("Working · changes requested · v1");
       await publishVersion(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         markdown: "# N\n\nsecond\n",
@@ -613,7 +671,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => a.locator(".vbar").textContent()).toContain("Viewing v3 (latest) — changes since v2");
       expect(await a.getByRole("textbox", { name: "Review note" }).first().inputValue()).toBe("Keep this note");
       await a.getByRole("button", { name: "Approve v3" }).first().click();
-      await expect.poll(() => banner(a)).toContain("Approved · v3");
+      await expect.poll(() => banner(a)).toContain("Closed · Accepted · v3");
       const row = await server.db.documentReviewer.findFirstOrThrow({ where: { documentId: d.documentId } });
       expect([row.verdict, row.versionNumber, row.note]).toEqual(["approved", 3, "Keep this note"]);
     }, 90_000);
@@ -820,10 +878,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await page.goto(`${server.origin}/d/${d.documentId}`);
       const h1 = page.frameLocator(CANVAS).locator("h1").first();
       await expect.poll(() => h1.textContent(), { timeout: 20_000 }).toMatch(/\S/);
-      expect(await banner(page)).toContain("Approved · v1");
+      expect(await banner(page)).toContain("Closed · Accepted · v1");
       // Opened approved: the lock banner says so from the start (no agent is linked by name here).
       expect(await page.locator(".lock-banner").textContent()).toBe(
-        "Approved (v1). It's locked, so it can't be edited. Reopen for review to make changes.",
+        "Closed · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes.",
       );
       expect(await page.locator(".reopen-banner").isVisible()).toBe(false);
       expect(await page.locator("[data-tab=style]").isVisible()).toBe(false);
@@ -1166,7 +1224,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       });
       await expect
         .poll(() => page.locator(".lock-banner").textContent())
-        .toBe("Approved (v1). It's locked, so it can't be edited. Reopen for review to make changes.");
+        .toBe("Closed · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes.");
       expect(await page.locator(".lock-banner button").allTextContents()).toEqual(["Reopen for review"]);
       expect(await page.locator(".reopen-banner").isVisible()).toBe(false);
       expect(await page.locator("[data-tab=style]").isVisible()).toBe(false);
@@ -1616,5 +1674,75 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await button.click();
       await expect.poll(async () => (await measure()).editor).toBe(normal.editor);
     });
+
+    it("finish_from_review_bar: the owner marks a draft finished, which closes it without review but leaves it editable; others are not offered it", async () => {
+      const d = await server.design({
+        title: "Notes",
+        kind: "document",
+        markdown: "# Notes\n\nx\n",
+        access: "comment",
+      });
+      const o = await open(d.ownerCookie, d.documentId);
+      await o.getByRole("tab", { name: "Review" }).click();
+      await o.locator(".rv-panel").getByRole("button", { name: "Mark finished" }).click();
+      // A confirm step first: it says what finishing does, and takes a note.
+      expect(await o.locator(".rv-form").textContent()).toContain("closes the document as finished without a review");
+      await o.getByRole("textbox", { name: "Finish note" }).fill("Done <b>for now</b>");
+      await o.locator(".rv-form").getByRole("button", { name: "Mark finished" }).click();
+      await expect.poll(() => banner(o)).toContain("Finished by author · v1");
+      // Visible text, then the detail a screen reader reads after it; the same detail is the hover tip.
+      expect(await o.locator(".review-chip").textContent()).toBe(
+        "Finished by author, Its author closed it. It didn't go through review.",
+      );
+      expect(await o.locator(".review-chip").getAttribute("data-tip")).toBe(
+        "Its author closed it. It didn't go through review.",
+      );
+      // Finished is not locked: the owner may still edit, and the note is shown as text.
+      expect(await o.locator(".lock-banner").isVisible()).toBe(false);
+      expect(await o.locator(".rv-card").textContent()).toContain("Note: “Done <b>for now</b>”");
+      expect(await o.locator(".rv-card b").count()).toBe(0);
+      const event = await server.db.documentReviewEvent.findFirst({
+        where: { documentId: d.documentId, kind: "finished" },
+      });
+      expect(event?.toState).toBe("finished");
+      expect(event?.note).toBe("Done <b>for now</b>");
+      // The owner may still send it for review as it is.
+      expect(await o.locator(".rv-card").getByRole("button", { name: "Submit for review" }).count()).toBe(1);
+      // A commenter, on another draft, is not offered it.
+      const e = await server.design({ title: "Other", kind: "document", markdown: "# O\n", access: "comment" });
+      const a = await open(e.cookie, e.documentId);
+      await a.getByRole("tab", { name: "Review" }).click();
+      expect(await a.getByRole("button", { name: "Mark finished" }).count()).toBe(0);
+    }, 90_000);
+
+    it("Mark replaced by… takes a link to a newer document by the same agent, and says Closed · Replaced by it", async () => {
+      const d = await server.design({ title: "Round 2", kind: "document", markdown: "# R2\n", access: "comment" });
+      const writer = await server.db.agent.create({
+        data: {
+          name: `Replacer ${d.documentId.slice(-8)}`,
+          systemPrompt: "t",
+          model: "t",
+          budgetUsd: 1,
+          ownerId: d.principalIds.owner,
+        },
+      });
+      const newer = await createDocument(server.db, TEST_CIPHER, {
+        ownerId: d.principalIds.owner,
+        title: "Round 3",
+        markdown: "# R3\n",
+        agentId: writer.id,
+      });
+      await server.db.document.update({ where: { id: d.documentId }, data: { agentId: writer.id } });
+      const o = await open(d.ownerCookie, d.documentId);
+      await o.getByRole("tab", { name: "Review" }).click();
+      await o.locator(".rv-panel").getByRole("button", { name: "Mark replaced by…" }).click();
+      const confirm = o.locator(".rv-form").getByRole("button", { name: "Mark replaced" });
+      expect(await confirm.isDisabled()).toBe(true);
+      await o.getByRole("textbox", { name: "Newer document" }).fill(`/d/${newer.id}`);
+      await confirm.click();
+      await expect.poll(() => banner(o)).toContain("Closed · Replaced by Round 3 · v1");
+      expect(await o.locator(`.rv-card a[href="/d/${newer.id}"]`).textContent()).toBe("Round 3");
+      expect((await server.db.document.findUnique({ where: { id: d.documentId } }))?.replacedById).toBe(newer.id);
+    }, 90_000);
   },
 );

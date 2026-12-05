@@ -102,6 +102,8 @@ describe.skipIf(!process.env.DATABASE_URL)("rejectDocument (database)", () => {
     expect(view.state).toBe("rejected");
     expect(view.events[0]).toMatchObject({ kind: "rejected", fromState: "approved", toState: "rejected" });
     expect(view.events[0].note).toBe("Option B was chosen");
+    expect(view.events[0].declinedBy).toBe("person");
+    expect(view.declinedBy).toBe("person");
     expect(view.can).toMatchObject({ reject: false, reopen: true });
     const row = await db.document.findUniqueOrThrow({ where: { id: documentIds["option-a/"] } });
     expect(row).toMatchObject({ reviewState: "rejected", removedFromPlan: true });
@@ -174,6 +176,7 @@ describe.skipIf(!process.env.DATABASE_URL)("rejectDocument (database)", () => {
     expect(view.state).toBe("in_review");
     expect(view.currentVersion).toBe(2);
     expect(view.events[0]).toMatchObject({ kind: "reopened", fromState: "rejected", toState: "in_review" });
+    expect(view.declinedBy).toBeNull();
     const row = await db.document.findUniqueOrThrow({ where: { id: documentIds["option-c/"] } });
     expect(row.removedFromPlan).toBe(false);
     // Back in the plan and waiting again: the builder's gate refuses.
@@ -292,7 +295,8 @@ describe.skipIf(!process.env.DATABASE_URL)("rejectDocument (database)", () => {
       for (const path of ["option-b/", "option-c/"]) {
         expect(await state(ids[path])).toEqual({ reviewState: "rejected", removedFromPlan: true });
         const v = await getReviewView(db, ids[path], asOwner);
-        expect(v.events[0]).toMatchObject({ kind: "rejected", note: "Chose option-a/" });
+        expect(v.events[0]).toMatchObject({ kind: "rejected", note: "Chose option-a/", declinedBy: "choice" });
+        expect(v.declinedBy).toBe("choice");
       }
       // The hook runs once, after everything is committed.
       expect(calls).toEqual([ids["option-a/"]]);
@@ -320,6 +324,9 @@ describe.skipIf(!process.env.DATABASE_URL)("rejectDocument (database)", () => {
         "Chose option-a/: simplest on a phone",
       );
       expect((await state(ids["option-b/"])).reviewState).toBe("in_review");
+      // Not declined: no marker on a document nobody rejected.
+      expect((await getReviewView(db, ids["option-b/"], asOwner)).declinedBy).toBeNull();
+      expect((await getReviewView(db, ids["option-a/"], asOwner)).declinedBy).toBeNull();
     });
 
     it("changes nothing when any part is refused: plan.md, another plan's document, a stale version", async () => {

@@ -24,6 +24,7 @@ import type {
 } from "../providers/review-host/types.js";
 import { linkedPullRequestAttribution, RESPONSE_PATH_SNAPSHOT_BUDGET } from "./attribution.js";
 import { checkContinuation, dispatchRun, type DispatchDb } from "./dispatch.js";
+import { assertIssueActive, isWorkParked } from "./work/issue-state.js";
 import {
   continuationHint,
   startReviews,
@@ -90,7 +91,9 @@ export type ReviewFixSkip =
   | "in_flight"
   | "root_in_flight"
   | "record_failed"
-  | "dispatch_declined";
+  | "dispatch_declined"
+  /** The pull request's issue is parked or stopped (dispatch.ts checks every attributed run). */
+  | "work_parked";
 
 export type ReviewFixResult =
   { kind: "dispatched"; runId: string; round: number; maxRounds: number } | { kind: "skipped"; reason: ReviewFixSkip };
@@ -263,6 +266,23 @@ export async function startReviewFixRound(req: ReviewFixRequest, deps: ReviewFix
   if (await rootFollowUpInFlight(deps.db, rootRunId)) return skipped("root_in_flight");
   let rootBusy = false;
 
+  // A pull request linked to a parked or stopped issue starts no round (#721). Checked before the round
+  // is recorded, so the park does not use one up; dispatchRun checks again in its own transaction.
+  const attribution = await linkedPullRequestAttribution(
+    deps.db,
+    deps.issueTrackers,
+    { codeProvider: req.provider, repository: req.repository, number: req.prNumber },
+    RESPONSE_PATH_SNAPSHOT_BUDGET,
+  );
+  if (attribution) {
+    try {
+      await assertIssueActive(deps.db, attribution.item);
+    } catch (err) {
+      if (isWorkParked(err)) return skipped("work_parked");
+      throw err;
+    }
+  }
+
   // Counted before the run starts, and deliberately not rolled back if the dispatch below is
   // declined: once the round is labeled it must never be retried under the same number (a
   // retry recounting it would let one review push past the cap by restarting the same round
@@ -278,38 +298,40 @@ export async function startReviewFixRound(req: ReviewFixRequest, deps: ReviewFix
     return skipped("record_failed");
   }
 
-  const dispatched = await dispatchRun({
-    db: deps.db,
-    executor: deps.executor,
-    secretCipher: deps.secretCipher,
-    selfDefects: { db: deps.db, issueTrackers: deps.issueTrackers },
-    agentId: link.agentId,
-    trigger: "host_event",
-    taskOverride: reviewFixTaskText({
-      repository: req.repository,
-      prNumber: req.prNumber,
-      headSha: req.headSha,
-      round,
-      maxRounds,
-      priorRunId: origin.markerRunId,
-      reviewBody: req.reviewBody,
-    }),
-    attribution: await linkedPullRequestAttribution(
-      deps.db,
-      deps.issueTrackers,
-      { codeProvider: req.provider, repository: req.repository, number: req.prNumber },
-      RESPONSE_PATH_SNAPSHOT_BUDGET,
-    ),
-    beforePersist: async (tx) => {
-      rootBusy = await rootFollowUpInFlight(tx, rootRunId);
-      return !rootBusy;
-    },
-    afterPersist: async (tx, run) => {
-      await tx.runHostStatus.create({
-        data: mentionStatusRow(req.provider, { repository: req.repository, number: req.prNumber }, run.id),
-      });
-    },
-  });
+  let dispatched: Awaited<ReturnType<typeof dispatchRun>>;
+  try {
+    dispatched = await dispatchRun({
+      db: deps.db,
+      executor: deps.executor,
+      secretCipher: deps.secretCipher,
+      selfDefects: { db: deps.db, issueTrackers: deps.issueTrackers },
+      agentId: link.agentId,
+      trigger: "host_event",
+      taskOverride: reviewFixTaskText({
+        repository: req.repository,
+        prNumber: req.prNumber,
+        headSha: req.headSha,
+        round,
+        maxRounds,
+        priorRunId: origin.markerRunId,
+        reviewBody: req.reviewBody,
+      }),
+      attribution,
+      beforePersist: async (tx) => {
+        rootBusy = await rootFollowUpInFlight(tx, rootRunId);
+        return !rootBusy;
+      },
+      afterPersist: async (tx, run) => {
+        await tx.runHostStatus.create({
+          data: mentionStatusRow(req.provider, { repository: req.repository, number: req.prNumber }, run.id),
+        });
+      },
+    });
+  } catch (err) {
+    // The round was recorded and never runs: it fails closed, as a declined dispatch does.
+    if (isWorkParked(err)) return skipped("work_parked");
+    throw err;
+  }
   // A follow-up that started between the check above and the dispatch: this round was recorded but
   // never ran, which fails closed as a declined dispatch does (see recordRound above).
   if (!dispatched) return skipped(rootBusy ? "root_in_flight" : "dispatch_declined");

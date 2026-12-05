@@ -200,6 +200,26 @@ describe("webhook ingress", () => {
     expect(runCreate).not.toHaveBeenCalled();
   });
 
+  it("refuses a wardbyIssue whose work is parked or stopped with 409 work_parked, creating no run (#721)", async () => {
+    for (const workState of ["parked", "stopped"]) {
+      const db = fakeDb([{ id: "a1", name: "greeter" }]) as any;
+      db.agentIssueProject = { findUnique: async () => ({ agentId: "a1" }) };
+      db.workItem = { findUnique: async () => ({ workState }), upsert: async () => ({ id: "wi1", parentKey: null }) };
+      db.runAttribution = { findUnique: async () => null, create: async () => ({}) };
+      db.runIssueStatus = { findUnique: async () => null };
+      const runCreate = vi.spyOn(db.run, "create");
+      const { id, secret } = await createWebhook("a1", "p1", db);
+      const result = await handleWebhookIngress(
+        id,
+        { headers: { "x-webhook-secret": secret }, body: { wardbyIssue: { provider: "jira", key: "PAY-241" } } },
+        db,
+        executor,
+      );
+      expect(result).toEqual({ status: 409, body: { error: "work_parked" } });
+      expect(runCreate).not.toHaveBeenCalled();
+    }
+  });
+
   it("ignores a forwarded payload's top-level issue object (e.g. a GitHub issues event): 202, unattributed", async () => {
     const db = fakeDb([{ id: "a1", name: "greeter" }]) as any;
     const created: unknown[] = [];

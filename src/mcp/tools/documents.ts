@@ -103,7 +103,24 @@ import {
   submitForReview,
   type ReviewView,
 } from "../../core/documents/review.js";
-import { REVIEW_STATES, type ReviewState } from "../../core/documents/review-state.js";
+import { FINISH_REFUSAL_TEXT, finishDocument, finishRefusalOf } from "../../core/documents/finish.js";
+import { clearInputChange } from "../../core/documents/input-changed.js";
+import { setDocumentLabel } from "../../core/documents/labels.js";
+import {
+  MAX_REPLACES,
+  REPLACE_REFUSAL_TEXT,
+  replaceDocuments,
+  replaceRefusalOf,
+} from "../../core/documents/replace.js";
+import { MAX_GATE_TIER, MIN_GATE_TIER, setGate, setGateTier, setStatusPage } from "../../core/documents/set-flags.js";
+import { completeSpotCheck } from "../../core/documents/spot-checks.js";
+import {
+  agentAcceptedDetail,
+  agentAcceptedText,
+  REVIEW_STATES,
+  stateText,
+  type ReviewState,
+} from "../../core/documents/review-state.js";
 import {
   MAX_FILE_PATH_CHARS,
   MAX_READ_PATHS,
@@ -141,13 +158,41 @@ const EXACT_STATUS: Record<string, number> = {
   document_review_forbidden: 403,
   document_reject_not_plan_document: 409,
   document_choice_not_alternative: 409,
+  document_finish_refused: 409,
+  document_replace_refused: 409,
+  label_unknown: 409,
+  label_mismatch: 409,
   issue_not_tracked: 400,
   work_not_found: 404,
+  work_parked: 409,
+  pin_limit: 409,
+  pin_not_linked: 409,
+  work_reason_required: 400,
+  resume_nothing_failed: 409,
+  resume_in_progress: 409,
+  resume_coding_unsupported: 409,
+  resume_continuation_refused: 409,
+  // Agent levels and gate tiers (#721 §11).
+  gate_level_insufficient: 403,
+  gate_self_accept: 403,
+  gate_self_call: 403,
+  gate_no_tier: 409,
+  gate_people_only: 403,
+  gate_stop_signal: 409,
+  gate_tier_below_floor: 409,
+  level_rules_invalid: 400,
+  spot_check_not_found: 404,
 };
 
 /** The HTTP status for a documents error code; undefined when it is not one. */
 export function documentErrorStatus(code: string): number | undefined {
-  if (!/^(document|share|comment|board|export|issue|work|dry_run)_[a-z_]+$/.test(code)) return undefined;
+  if (
+    !/^(document|share|comment|board|export|issue|work|dry_run|label|resume|gate|level|spot_check|pin)_[a-z_]+$/.test(
+      code,
+    )
+  ) {
+    return undefined;
+  }
   // The same statuses as the web routes (src/web/context.ts STATUS) for these codes.
   const exact = EXACT_STATUS[code];
   if (exact !== undefined) return exact;
@@ -192,8 +237,22 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
         `document_version_conflict: the current version is v${error.currentVersion}; read it with get_document and review that version`,
       );
     }
+    // A refused finish: its reason and the fixed words doc_finish gives too.
+    const refusal = finishRefusalOf(error);
+    if (refusal) throw new McpError(409, `document_finish_refused: ${refusal}: ${FINISH_REFUSAL_TEXT[refusal]}`);
+    const replaceRefusal = replaceRefusalOf(error);
+    if (replaceRefusal) {
+      throw new McpError(409, `document_replace_refused: ${replaceRefusal}: ${REPLACE_REFUSAL_TEXT[replaceRefusal]}`);
+    }
     const status = documentErrorStatus(error.message);
     if (status === undefined) throw error;
+    // A stop signal names the check that stopped it (a fixed word); a refused rule names its rule.
+    if (
+      (error.message === "gate_stop_signal" || error.message === "level_rules_invalid") &&
+      typeof error.cause === "string"
+    ) {
+      throw new McpError(status, `${error.message}: ${error.cause}`);
+    }
     throw new McpError(status, error.message);
   }
 }
@@ -217,14 +276,33 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
     lines.push(
       `Final approver ${owner ? `${view.finalApprover.principalId} ` : ""}${JSON.stringify(view.finalApprover.name)}`,
     );
-  if (view.forced) lines.push(`Approved (forced by ${view.forced.byName}) · ${view.forced.notes.join(" · ")}`);
+  // The label is text an agent or person chose: reviewText only, never the structure.
+  if (view.label) lines.push(`Label: ${JSON.stringify(view.label)}`);
+  if (view.forced)
+    lines.push(`${stateText("approved", null)} (forced by ${view.forced.byName}) · ${view.forced.notes.join(" · ")}`);
+  // An agent's close: its name is text (reviewText only); level and tier are numbers (also structured).
+  if (view.acceptedByAgent) {
+    const a = view.acceptedByAgent;
+    lines.push(`${agentAcceptedText(JSON.stringify(a.agentName))}. ${agentAcceptedDetail(a.level, a.tier)}.`);
+  }
   for (const e of view.events) {
     lines.push(
       `${e.createdAt.toISOString()} ${e.kind} v${e.versionNumber} by ${JSON.stringify(e.actorName)}${e.note ? ` — note: ${e.note}` : ""}`,
     );
+    if (e.evidence) {
+      const v = e.evidence;
+      lines.push(
+        `  gate kind ${JSON.stringify(v.gateKind)}: level ${v.level}, tier ${v.tier}; ${v.calls} calls, ${Math.round(v.agreement * 100)}% agreement, ${v.seriousMisses} serious misses in ${v.windowDays} days; rules v${v.rulesVersion}`,
+      );
+    }
   }
   return {
     reviewState: view.state,
+    superState: view.superState,
+    outcome: view.outcome,
+    // person | choice while declined; the id of the newer document while replaced (its title is text, not here).
+    declinedBy: view.declinedBy,
+    replacedBy: view.replacedBy ? view.replacedBy.id : null,
     currentVersion: view.currentVersion,
     progress: view.progress,
     reviewers: view.reviewers.map((r) => ({
@@ -237,6 +315,13 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
     })),
     ...(owner ? { finalApproverId: view.finalApprover?.principalId ?? null } : {}),
     forced: view.forced ? { versionNumber: view.forced.versionNumber } : null,
+    // Numbers only: the agent's name is in reviewText.
+    acceptedByAgent: view.acceptedByAgent
+      ? { level: view.acceptedByAgent.level, tier: view.acceptedByAgent.tier }
+      : null,
+    // Input changed and Run failed (#721): ids, versions and a status only.
+    inputChanged: view.flags.inputChanged,
+    runFailed: view.flags.runFailed,
     events: view.events.map((e) => ({
       kind: e.kind,
       fromState: e.fromState,
@@ -244,6 +329,20 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
       versionNumber: e.versionNumber,
       ...(owner ? { actorRef: e.actorRef } : {}),
       overridden: e.overridden,
+      // An agent's close: its evidence as numbers (the gate kind is a name, in reviewText).
+      ...(e.evidence
+        ? {
+            evidence: {
+              level: e.evidence.level,
+              tier: e.evidence.tier,
+              calls: e.evidence.calls,
+              agreement: e.evidence.agreement,
+              seriousMisses: e.evidence.seriousMisses,
+              windowDays: e.evidence.windowDays,
+              rulesVersion: e.evidence.rulesVersion,
+            },
+          }
+        : {}),
       createdAt: e.createdAt.toISOString(),
     })),
     reviewText: wrapUntrusted(UNTRUSTED_TOOL_OUTPUT_TAG, [...lines, ...extraLines].join("\n")),
@@ -566,6 +665,14 @@ const verdictArgs = z.object({
 });
 const forceArgs = z.object({ documentId: id, note: z.string().trim().min(1).max(MAX_REVIEW_NOTE_CHARS) });
 const rejectArgs = forceArgs;
+const clearInputChangeArgs = z.object({ documentId: id });
+const setLabelArgs = z.object({ documentId: id, label: z.string().min(1).max(60).nullable() });
+const finishArgs = z.object({ documentId: id, note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional() });
+const gateArgs = z.object({ setId: id, gate: z.boolean() });
+const gateTierArgs = z.object({ setId: id, tier: z.number().int().min(MIN_GATE_TIER).max(MAX_GATE_TIER).nullable() });
+const spotCheckArgs = z.object({ spotCheckId: id, agreed: z.boolean() });
+const statusPageArgs = z.object({ documentId: id, statusPage: z.boolean() });
+const replaceArgs = z.object({ documentIds: z.array(id).min(1).max(MAX_REPLACES), byDocumentId: id });
 const chooseArgs = z.object({
   documentId: id,
   versionNumber: z.number().int().min(1),
@@ -1451,7 +1558,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "submit_for_review",
     permission: "documents:write",
     description:
-      "Submits a document or design you own for review (draft → in_review), or, while it is in review, replaces the reviewer list (the state is recomputed). reviewers: principal ids and/or guest:<guestId> for a guest of one of this document's comment share links (get_document gives the owner reviewCandidates); at least one. finalApproverId (optional; null clears it) names one person who may force approve. Naming a person gives them comment access if they lack it. note (optional) is stored redacted on the submit event. Returns the review: reviewState, reviewers, events; names and notes are in reviewText, wrapped as untrusted tool output.",
+      "Submits a document or design you own for review (draft or finished → in_review; a finished one is reviewed as it is, on its current version, and from then on goes through review: it can't be marked finished again), or, while it is in review, replaces the reviewer list (the state is recomputed). reviewers: principal ids and/or guest:<guestId> for a guest of one of this document's comment share links (get_document gives the owner reviewCandidates); at least one. finalApproverId (optional; null clears it) names one person who may force approve. Naming a person gives them comment access if they lack it. note (optional) is stored redacted on the submit event. Returns the review: reviewState, reviewers, events; names and notes are in reviewText, wrapped as untrusted tool output.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1504,6 +1611,172 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         }),
       );
       return textResult(reviewPayload(view));
+    },
+  });
+
+  mcp.registerTool({
+    name: "finish_document",
+    permission: "documents:write",
+    description:
+      "Marks a draft you own as finished, without review: for working material the next stage reads, not work a person should decide. The review router is told, as after a submit. Refused with document_finish_refused and a reason: state (it is not a draft), author (you do not own it), plan (a plan's document; a report's, review none, can be finished) or status_page; an agent is also refused on gate and submitted, a person who owns the document is not. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. Returns the review: reviewState, events; names and notes are in reviewText, wrapped as untrusted tool output.",
+    inputSchema: {
+      type: "object",
+      properties: { documentId: { type: "string" }, note: { type: "string", maxLength: MAX_REVIEW_NOTE_CHARS } },
+      required: ["documentId"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = finishArgs.parse(args);
+      const view = await mapped(() =>
+        finishDocument(ctx.db, ctx.providers.secrets, {
+          documentId: input.documentId,
+          viewer: viewerOf(ctx),
+          ...(input.note !== undefined ? { note: input.note } : {}),
+        }),
+      );
+      return textResult(reviewPayload(view));
+    },
+  });
+
+  mcp.registerTool({
+    name: "clear_input_change",
+    permission: "documents:write",
+    description:
+      "Clears a document's Input changed flag without republishing it: the documents it links to were edited since it was published, and you have checked that it still holds. Needs write access to the document; only people clear it (the document's own agent clears it by publishing a new version; a person's save does not). The flag returns when an input is edited again.",
+    inputSchema: {
+      type: "object",
+      properties: { documentId: { type: "string" } },
+      required: ["documentId"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = clearInputChangeArgs.parse(args);
+      const viewer = viewerOf(ctx);
+      await mapped(() => clearInputChange(ctx.db, { documentId: input.documentId, viewer }));
+      return textResult(reviewPayload(await mapped(() => getReviewView(ctx.db, input.documentId, viewer))));
+    },
+  });
+
+  mcp.registerTool({
+    name: "set_document_label",
+    permission: "documents:write",
+    description:
+      "Sets (or, with label null, clears) a document's loop label: a short name its router declares, such as \"QA: Fail\" (update_agent loopLabels). Needs write access to the document. The label must be declared by the document's router (or be a default: Draft, Changes requested, In review, Approved, Declined, Not chosen, Finished, Replaced, when it declares none), matched ignoring case, and its super state and outcome must equal the document's current ones: otherwise label_unknown or label_mismatch (409). A label is cleared when the document moves to a state it no longer fits. Labels never change behaviour. Returns the review: reviewState, superState, outcome, events; the label is in reviewText, wrapped as untrusted tool output.",
+    inputSchema: {
+      type: "object",
+      properties: { documentId: { type: "string" }, label: { type: ["string", "null"], maxLength: 60 } },
+      required: ["documentId", "label"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = setLabelArgs.parse(args);
+      const viewer = viewerOf(ctx);
+      await mapped(() =>
+        setDocumentLabel(ctx.db, ctx.providers.secrets, { documentId: input.documentId, label: input.label, viewer }),
+      );
+      return textResult(reviewPayload(await mapped(() => getReviewView(ctx.db, input.documentId, viewer))));
+    },
+  });
+
+  mcp.registerTool({
+    name: "replace_document",
+    permission: "documents:write",
+    description: `Marks older documents as replaced by a newer one (for example QA round 2 by round 3): each becomes replaced, read-only, with the newer document linked, and the review router is told once. documentIds (at most ${MAX_REPLACES}) must each be in the same set as byDocumentId or written by the same agent, and you must be able to write them. Unlike an agent, you may replace a document that is in review. A plan's documents are never replaced. Refused with document_replace_refused and a reason: scope, state (archived or already replaced), plan, self or status_page; then nothing is replaced. reopen_document takes a replaced document back. Returns replaced: the ids that were replaced.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        documentIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MAX_REPLACES },
+        byDocumentId: { type: "string" },
+      },
+      required: ["documentIds", "byDocumentId"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = replaceArgs.parse(args);
+      const viewer = viewerOf(ctx);
+      const replaced = await mapped(() =>
+        replaceDocuments(ctx.db, ctx.providers.secrets, {
+          byDocumentId: input.byDocumentId,
+          replacedIds: input.documentIds,
+          viewer,
+        }),
+      );
+      return textResult({ byDocumentId: input.byDocumentId, replaced });
+    },
+  });
+
+  mcp.registerTool({
+    name: "set_gate",
+    permission: "documents:write",
+    description:
+      "Marks a set you own as a gate, or takes the mark off. A gate holds its loop until a person approves it: agents cannot finish its documents. Only the set's owner. A report set (a planner with planDocument review none) is never a gate: making one a gate is refused with document_review_state_invalid. Returns setId and gate.",
+    inputSchema: {
+      type: "object",
+      properties: { setId: { type: "string" }, gate: { type: "boolean" } },
+      required: ["setId", "gate"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = gateArgs.parse(args);
+      await mapped(() => setGate(ctx.db, { setId: input.setId, gate: input.gate, viewer: viewerOf(ctx) }));
+      return textResult({ setId: input.setId, gate: input.gate });
+    },
+  });
+
+  mcp.registerTool({
+    name: "set_gate_tier",
+    permission: "documents:write",
+    description:
+      "Sets how risky a gate set is (tier 1-5, higher is riskier), or clears it (null): an agent may close a gate only at a level at least its tier (doc_accept_gate), and a gate with no tier is closed by people only. Only the set's owner; you may set any tier, including below the gate kind's floor, though an agent still closes it only at a level at least the floor. The router may only raise a tier (doc_set_gate_tier). Returns setId and tier.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        setId: { type: "string" },
+        tier: { type: ["integer", "null"], minimum: MIN_GATE_TIER, maximum: MAX_GATE_TIER },
+      },
+      required: ["setId", "tier"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = gateTierArgs.parse(args);
+      await mapped(() => setGateTier(ctx.db, { setId: input.setId, tier: input.tier, viewer: viewerOf(ctx) }));
+      return textResult({ setId: input.setId, tier: input.tier });
+    },
+  });
+
+  mcp.registerTool({
+    name: "complete_spot_check",
+    permission: "documents:write",
+    description:
+      "Marks a spot check assigned to you (list_work shows them under Waiting for me as spot_check, with spotChecks ids): agreed true marks the agent's close OK. If you disagree, call with agreed false, then reopen the document with reopen_document: the reopen marks the spot check disagreed and counts against the agent's level. spot_check_not_found for a check that is not yours. Returns spotCheckId and what to do next.",
+    inputSchema: {
+      type: "object",
+      properties: { spotCheckId: { type: "string" }, agreed: { type: "boolean" } },
+      required: ["spotCheckId", "agreed"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = spotCheckArgs.parse(args);
+      await mapped(() =>
+        completeSpotCheck(ctx.db, { spotCheckId: input.spotCheckId, viewer: viewerOf(ctx), agreed: input.agreed }),
+      );
+      return textResult(
+        input.agreed
+          ? { spotCheckId: input.spotCheckId, done: true }
+          : { spotCheckId: input.spotCheckId, done: false, next: "reopen_document" },
+      );
+    },
+  });
+
+  mcp.registerTool({
+    name: "set_status_page",
+    permission: "documents:write",
+    description:
+      "Marks a document you own as a status page, or takes the mark off. A status page reports progress: it always shows as Working, is never counted on the strip, and is never submitted, finished or replaced. Refused with document_review_state_invalid when the document was ever submitted or finished, or is not a draft. Returns documentId and statusPage.",
+    inputSchema: {
+      type: "object",
+      properties: { documentId: { type: "string" }, statusPage: { type: "boolean" } },
+      required: ["documentId", "statusPage"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = statusPageArgs.parse(args);
+      await mapped(() =>
+        setStatusPage(ctx.db, { documentId: input.documentId, statusPage: input.statusPage, viewer: viewerOf(ctx) }),
+      );
+      return textResult({ documentId: input.documentId, statusPage: input.statusPage });
     },
   });
 

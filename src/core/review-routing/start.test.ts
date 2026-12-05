@@ -14,6 +14,9 @@ const input = {
   trigger: "manual" as const,
 };
 
+/** A persist transaction with no parked work: the job names no set and the router start has no issue. */
+const noWork = { reviewJob: { findUnique: async () => null } };
+
 function setup(dispatch: (o: never) => Promise<unknown>) {
   const update = vi.fn(async () => ({}));
   const db = { reviewJob: { update } } as unknown as PrismaClient;
@@ -81,11 +84,30 @@ describe("startRouterRun job outcomes", () => {
 
   it("records review_router_invalid when the agent stopped being a router", async () => {
     const { update, run } = setup(async (o: { beforePersist: (t: unknown, a: unknown) => Promise<boolean> }) => {
-      expect(await o.beforePersist({}, { router: false })).toBe(false);
+      expect(await o.beforePersist(noWork, { router: false })).toBe(false);
       return null;
     });
     expect(await run()).toEqual({ refused: "review_router_invalid" });
     expect(update).toHaveBeenCalledWith({ where: { id: "j" }, data: { outcome: "review_router_invalid" } });
+  });
+
+  it("records work_parked when the job's set is parked, and starts for the parked action itself", async () => {
+    const tx = (kind: string) => ({
+      reviewJob: { findUnique: async () => ({ reviewEventId: "e", setId: "s1", documentId: null }) },
+      documentSet: { findUnique: async () => ({ workState: "parked" }) },
+      documentReviewEvent: { findUnique: async () => ({ kind }) },
+    });
+    const refused = setup(async (o: { beforePersist: (t: unknown, a: unknown) => Promise<boolean> }) => {
+      expect(await o.beforePersist(tx("submitted"), { router: true })).toBe(false);
+      return null;
+    });
+    expect(await refused.run()).toEqual({ refused: "work_parked" });
+    expect(refused.update).toHaveBeenCalledWith({ where: { id: "j" }, data: { outcome: "work_parked" } });
+    const told = setup(async (o: { beforePersist: (t: unknown, a: unknown) => Promise<boolean> }) => {
+      expect(await o.beforePersist(tx("parked"), { router: true })).toBe(true);
+      return { run: { id: "run-3", status: "pending" } };
+    });
+    expect(await told.run()).toEqual({ runId: "run-3" });
   });
 
   it("a failed outcome write logs the job id and the error's name only, and still returns the result", async () => {

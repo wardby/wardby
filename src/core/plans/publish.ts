@@ -6,14 +6,19 @@
  * carry ids, paths, states and version numbers only.
  */
 import { Prisma, type PrismaClient } from "#prisma";
-import { readPlanDocument } from "../../coding/profile.js";
+import { isReportSetting, readPlanDocument } from "../../coding/profile.js";
 import { loadPlanFiles } from "../../coding/plan-files/store.js";
 import { contentHash, type VersionContent } from "../documents/content.js";
 import { loadContent } from "../documents/files.js";
 import { formatFor } from "../documents/formats/index.js";
 import { documentSecretValues } from "../documents/redact.js";
 import { redactExactSecretValues } from "../secret-spans.js";
-import { submitForReview } from "../documents/review.js";
+import { inReviewTx, submitForReview } from "../documents/review.js";
+import type { Viewer } from "../documents/access.js";
+import { notifyDocumentChange } from "../documents/events.js";
+import { recordFinished } from "../documents/finish.js";
+import { runReviewHooks } from "../documents/review-hooks.js";
+import { pinDocument } from "../work/pins.js";
 import { runReviewActionHook } from "../documents/review-hooks.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { atLeast, accessFor } from "../grants.js";
@@ -24,6 +29,7 @@ import { joinInputsOfDocument, linkPlanSet } from "../work/issue-links.js";
 import { planSetChanged } from "./approval.js";
 import { parsePlanLayout, type PlanLayoutDocument } from "./layout.js";
 import { liveAgentWhere } from "../live-agent.js";
+import { planNoun } from "./page-payload.js";
 
 export type SecretCipher = Parameters<typeof loadAgentSecretValues>[1];
 
@@ -40,6 +46,12 @@ export type PlanPublishError =
   | "plan_publish_busy";
 export type PlanDocumentChange =
   "created" | "updated" | "unchanged" | "removed" | "approved_unchanged" | "rejected_unchanged" | "archived_unchanged";
+
+/**
+ * Report mode's pin of its first document (plan.md) on the issue's project page: pinned, or why not (a fixed code:
+ * pin_limit, pin_not_linked, or pin_failed for anything else). A pin failure never fails the publish.
+ */
+export type ReportPin = { pinned: true } | { pinned: false; error: string };
 
 /** pagePath is always "/d/<id>"; url only when the server's public origin is known (R10c). */
 export interface PublishedPlanDocument {
@@ -60,15 +72,21 @@ export interface PublishedPlan {
   withheld: string[];
   /** Reviewer ids left out because they no longer have read access to the planner (R10b). Ids only. */
   skippedReviewers: string[];
+  /** Report mode (`review: "none"`): documents published finished, never reviewed; replies say "report". */
+  report?: true;
+  /** Report mode with `pin: true` on a run with an issue: what became of the pin. */
+  pin?: ReportPin;
 }
 export interface PlanPublishFailure {
   number: number;
   error: PlanPublishError;
+  report?: true;
 }
 export interface PlanPending {
   number: number;
   documents: [];
   pending: true;
+  report?: true;
 }
 export type PlanSummary = PublishedPlan | PlanPublishFailure | PlanPending;
 /** The clock the set's publish lease uses; a test seam (the default is the real one). */
@@ -179,6 +197,9 @@ async function markPublish(db: PrismaClient, runId: string, status: string | nul
   await db.codingRun.update({ where: { runId }, data: { planPublishStatus: status } });
 }
 
+/** `{ report: true }` for a report's result, else nothing: spread into every result shape. */
+const reportFlag = (report: boolean): { report?: true } => (report ? { report: true } : {});
+
 /** CodingRun.planFilesStatus (anything but "stored") as a publish error. */
 function publishErrorOf(status: string | null): PlanPublishError {
   if (status === "plan_files_unsupported") return "plan_files_unsupported";
@@ -216,7 +237,9 @@ async function readPlannerRun(db: PrismaClient, runId: string) {
     return null;
   }
   if (!setting) return null;
-  return { coding, setting, number: coding.planNumber, ownerId: coding.run.agent.ownerId };
+  // Report mode is read from the planner's setting now (plans/report.ts): nothing new is stored for it.
+  const report = isReportSetting(setting);
+  return { coding, setting, report, number: coding.planNumber, ownerId: coding.run.agent.ownerId };
 }
 
 /** The agent of the top run of the tree a run belongs to, or undefined without a parent. */
@@ -419,9 +442,10 @@ export async function publishPlanFromRun(
   const planner = await readPlannerRun(db, runId);
   if (!planner || planner.coding.run.status !== "succeeded") return null;
   const { coding, number } = planner;
-  if (coding.planFilesStatus !== "stored") return { number, error: publishErrorOf(coding.planFilesStatus) };
+  const flag = reportFlag(planner.report);
+  if (coding.planFilesStatus !== "stored") return { number, error: publishErrorOf(coding.planFilesStatus), ...flag };
   const layout = parsePlanLayout(await loadPlanFiles(db, runId, "output"));
-  if (!layout.ok) return { number, error: layout.error };
+  if (!layout.ok) return { number, error: layout.error, ...flag };
   const given = await givenDocuments(db, runId);
   const clock = deps.clock ?? realClock;
   let set: PlanSetRef | undefined;
@@ -430,7 +454,7 @@ export async function publishPlanFromRun(
     set = await findOrCreateSet(db, runId, planner);
     if (!(await acquireLease(db, clock, set.id, runId))) {
       await markPublish(db, runId, PLAN_PUBLISH_BUSY);
-      return { number, error: "plan_publish_busy" };
+      return { number, error: "plan_publish_busy", ...flag };
     }
     held = true;
     return await publishSet(db, deps, clock, runId, planner, set, layout.documents, layout.ignored, given);
@@ -443,7 +467,7 @@ export async function publishPlanFromRun(
         .findUnique({ where: { id: set.id }, select: { publishLeaseRunId: true } })
         .catch(() => null);
       if (holder?.publishLeaseRunId !== runId) await markPublish(db, runId, PLAN_PUBLISH_BUSY).catch(() => undefined);
-      return { number, error: "plan_publish_busy" };
+      return { number, error: "plan_publish_busy", ...flag };
     }
     // Best effort: the marker must not hide the publish's own error.
     await markPublish(db, runId, PLAN_PUBLISH_FAILED).catch(() => undefined);
@@ -487,7 +511,7 @@ async function publishSet(
   ignored: string[],
   given: Map<string, PlanLayoutDocument> | typeof GIVEN_UNREADABLE | null,
 ): Promise<PublishedPlan> {
-  const { coding, setting, number, ownerId } = planner;
+  const { coding, setting, number, ownerId, report } = planner;
   // Renewed before every step and before the marker: a lost lease stops the publish (PlanLeaseLost).
   const hold = () => renewLease(db, clock, set.id, runId);
   await markPublish(db, runId, null);
@@ -502,9 +526,28 @@ async function publishSet(
       currentVersion: { select: { id: true, number: true, contentHash: true, format: true, markdown: true } },
     },
   });
-  const review = await planReviewers(db, { id: agentId, ownerId }, set.accessAgentId ?? agentId, setting);
-  // Every submit's and revision's events: routed once, after the last (#646), so the router starts once for the set.
+  // Report mode asks nobody: no reviewers, nothing submitted.
+  const review = report
+    ? { reviewers: [], skippedReviewers: [] }
+    : await planReviewers(db, { id: agentId, ownerId }, set.accessAgentId ?? agentId, setting);
+  // Every submit's, finish's and revision's events: routed once, after the last (#646), so the router starts once for the set.
   const submitted: string[] = [];
+  // Report mode: the run finishes its own documents (finish.ts recordFinished), recorded as this run of the planner.
+  const finisher: Viewer = { kind: "agent", agentId, runId };
+  /** The review hooks of a finish this publish recorded, routed with the rest at the end (as a deferred submit). */
+  const afterFinish = async (documentId: string, eventId: string | null) => {
+    if (!eventId) return;
+    await notifyDocumentChange(db, documentId, "review");
+    await runReviewHooks(db, { documentId, eventIds: [eventId], actorId: ownerId, deferRouting: true });
+    submitted.push(eventId);
+  };
+  /** A draft becomes finished (report) or is submitted (plan): what a new or retried document needs. */
+  const close = async (documentId: string) => {
+    if (!report) return void (await submit(documentId));
+    const eventIds: string[] = [];
+    const eventId = await inReviewTx(db, (tx) => recordFinished(tx, { documentId, viewer: finisher }), eventIds);
+    await afterFinish(documentId, eventId);
+  };
   const submit = (documentId: string) =>
     submitForReview(db, deps.cipher, {
       documentId,
@@ -526,7 +569,7 @@ async function publishSet(
   const results: PublishedPlanDocument[] = [];
   let failure: Error | undefined;
   const asError = (err: unknown) => (err instanceof Error ? err : new Error(PLAN_PUBLISH_FAILED));
-  const report = async (id: string, doc: { kind: "document" | "design"; path: string }, change: PlanDocumentChange) =>
+  const describe = async (id: string, doc: { kind: "document" | "design"; path: string }, change: PlanDocumentChange) =>
     results.push(await describePlanDocument(db, deps.origin, id, doc, change));
 
   const publishOne = async (doc: PlanLayoutDocument): Promise<void> => {
@@ -545,24 +588,33 @@ async function publishSet(
           ? { repository: coding.repository, path: joinPlanPath(repositoryPath, doc.path), baseRef: coding.headRef }
           : {}),
       });
-      await db.$transaction([
-        db.document.update({
-          where: { id: created.id },
-          // The option label is shown to people and routers: redacted like a native writer's label.
-          data: {
-            planSetId: set.id,
-            planPath: doc.path,
-            setId: set.setId,
-            option: redactExactSecretValues(doc.path, secrets),
-          },
-        }),
-        // Version 1 records the run that wrote it, like every later version (R11, planSummaryForRun).
-        db.documentVersion.update({ where: { id: created.versionId }, data: { runId } }),
-      ]);
+      // The option label is shown to people and routers: redacted like a native writer's label.
+      const placement = {
+        planSetId: set.id,
+        planPath: doc.path,
+        setId: set.setId,
+        option: redactExactSecretValues(doc.path, secrets),
+      };
+      let finishedEventId: string | null = null;
+      if (report) {
+        // Report: placed in the set and finished in one transaction, so it never shows in the set as a draft.
+        finishedEventId = await inReviewTx(db, async (tx) => {
+          await tx.document.update({ where: { id: created.id }, data: placement });
+          await tx.documentVersion.update({ where: { id: created.versionId }, data: { runId } });
+          return recordFinished(tx, { documentId: created.id, viewer: finisher });
+        });
+      } else {
+        await db.$transaction([
+          db.document.update({ where: { id: created.id }, data: placement }),
+          // Version 1 records the run that wrote it, like every later version (R11, planSummaryForRun).
+          db.documentVersion.update({ where: { id: created.versionId }, data: { runId } }),
+        ]);
+      }
       // Now in the plan's shared set: what it links to may join the set's issue (work/issue-links.ts rule 3).
       await joinInputsOfDocument(db, created.id);
-      await submit(created.id);
-      await report(created.id, doc, "created");
+      if (report) await afterFinish(created.id, finishedEventId);
+      else await submit(created.id);
+      await describe(created.id, doc, "created");
       return;
     }
     // R11: one writer per version. A version this run already wrote (B8's revision publish, or an
@@ -575,40 +627,40 @@ async function publishSet(
     // whose edit was not applied is the caller's (B8) and gets no write here.
     const kept = given === GIVEN_UNREADABLE || (deps.threadsDocument?.skip && existing.id === deps.threadsDocument.id);
     if (kept && !own) {
-      await report(existing.id, doc, keptChange(existing.reviewState));
+      await describe(existing.id, doc, keptChange(existing.reviewState));
       return;
     }
     // A rejected document stays out of the plan, whatever the run wrote: a person reopens it to bring it back.
     if (existing.reviewState === "rejected") {
-      await report(existing.id, doc, "rejected_unchanged");
+      await describe(existing.id, doc, "rejected_unchanged");
       return;
     }
     // An archived document that had left the plan (rejected, or removed by an earlier run, then archived) stays out:
     // bringing it back would put an archived document in the plan, which then never counts as approved.
     if (existing.removedFromPlan && existing.reviewState === "archived") {
-      await report(existing.id, doc, "archived_unchanged");
+      await describe(existing.id, doc, "archived_unchanged");
       return;
     }
     if (existing.removedFromPlan) {
       await db.document.update({ where: { id: existing.id }, data: { removedFromPlan: false } });
     }
     if (own) {
-      if (existing.reviewState === "draft") await submit(existing.id);
+      if (existing.reviewState === "draft") await close(existing.id);
       await linkToRun(existing.id, doc.path);
-      await report(existing.id, doc, own.number === 1 ? "created" : "updated");
+      await describe(existing.id, doc, own.number === 1 ? "created" : "updated");
       return;
     }
     // R21: an archived document is never reported as approved.
     if (existing.reviewState === "approved") {
-      await report(existing.id, doc, "approved_unchanged");
+      await describe(existing.id, doc, "approved_unchanged");
       return;
     }
     if (existing.reviewState === "archived") {
-      await report(existing.id, doc, "archived_unchanged");
+      await describe(existing.id, doc, "archived_unchanged");
       return;
     }
     if (await sameContent(db, doc.kind, existing.currentVersion, content, secrets)) {
-      await report(existing.id, doc, "unchanged");
+      await describe(existing.id, doc, "unchanged");
       return;
     }
     // A revision (spec §5): only a file the run changed becomes a version, and only onto the version it
@@ -627,7 +679,7 @@ async function publishSet(
       const sentHash = prepared(contentOf(sent));
       const movedOn = prepared(await loadContent(db, existing.currentVersion)) !== sentHash;
       if (movedOn || prepared(content) === sentHash) {
-        await report(existing.id, doc, "unchanged");
+        await describe(existing.id, doc, "unchanged");
         return;
       }
     }
@@ -637,27 +689,29 @@ async function publishSet(
         ...(content.format === "markdown" ? { markdown: content.markdown } : { files: content.files }),
         via: "agent",
         runId,
-        summary: `Plan ${number}: updated by run ${runId}`,
+        summary: `${planNoun(report)} ${number}: updated by run ${runId}`,
         expectedNumber: existing.currentVersion?.number ?? 0,
         // A revision answering requested changes routes with the publish's submits, once at the end.
         deferRouting: { eventIds: submitted },
+        // Report: the new version stays finished (a draft becomes finished), in the publish's own transaction.
+        ...(report ? { finish: finisher } : {}),
       });
     } catch (err) {
       // A newer version (a person's edit) is never overwritten: reported as not updated.
       if (err instanceof Error && err.message === "document_version_conflict") {
-        await report(existing.id, doc, "unchanged");
+        await describe(existing.id, doc, "unchanged");
         return;
       }
       // Approved, rejected or archived since it was read.
       if (err instanceof Error && err.message === "document_locked") {
         const now = await db.document.findUnique({ where: { id: existing.id }, select: { reviewState: true } });
-        await report(existing.id, doc, keptChange(now?.reviewState ?? "approved"));
+        await describe(existing.id, doc, keptChange(now?.reviewState ?? "approved"));
         return;
       }
       throw err;
     }
     await linkToRun(existing.id, doc.path);
-    await report(existing.id, doc, "updated");
+    await describe(existing.id, doc, "updated");
   };
 
   // A step that throws does not abandon the rest of the set: the first error is thrown at the end.
@@ -682,13 +736,13 @@ async function publishSet(
         gone.reviewState === "archived" ||
         gone.id === deps.threadsDocument?.id
       ) {
-        await report(gone.id, { kind: asKind(gone.kind), path: gone.planPath! }, keptChange(gone.reviewState));
+        await describe(gone.id, { kind: asKind(gone.kind), path: gone.planPath! }, keptChange(gone.reviewState));
         continue;
       }
       if (!gone.removedFromPlan) {
         await db.document.update({ where: { id: gone.id }, data: { removedFromPlan: true } });
       }
-      await report(gone.id, { kind: asKind(gone.kind), path: gone.planPath! }, "removed");
+      await describe(gone.id, { kind: asKind(gone.kind), path: gone.planPath! }, "removed");
     } catch (err) {
       failure ??= asError(err);
     }
@@ -710,6 +764,11 @@ async function publishSet(
     }
   }
   if (failure) throw failure;
+  // Report mode with pin: plan.md on the issue's project page. Never fails the publish; the reply says how it went.
+  const pin =
+    report && setting.pin === true && coding.issueKey
+      ? await pinReport(db, deps.cipher, results, ownerId, runId)
+      : undefined;
   await hold();
   await markPublish(db, runId, PLAN_PUBLISHED);
   return {
@@ -719,7 +778,41 @@ async function publishSet(
     ignored,
     withheld: withheldPaths(coding.planFilesWithheld),
     skippedReviewers: review.skippedReviewers,
+    ...reportFlag(report),
+    ...(pin ? { pin } : {}),
   };
+}
+
+/** Pin codes a reply names; any other failure reads pin_failed (never an error's text). */
+const PIN_CODES = new Set(["pin_limit", "pin_not_linked", "document_review_forbidden", "document_not_found"]);
+
+/**
+ * Pins a report's first document (plan.md, else the first listed) to the issue its set is linked to, as the planner's
+ * owner (work/pins.ts pinDocument: the pin limit and the issue link are its rules), recording the run so the page
+ * names the agent as the pinner. Already pinned is pinned.
+ */
+async function pinReport(
+  db: PrismaClient,
+  cipher: SecretCipher,
+  results: readonly PublishedPlanDocument[],
+  ownerId: string,
+  runId: string,
+): Promise<ReportPin> {
+  const first = results.find((d) => d.path === "plan.md") ?? results.find((d) => d.change !== "removed");
+  if (!first) return { pinned: false, error: "pin_failed" };
+  try {
+    await pinDocument(db, cipher, {
+      documentId: first.id,
+      workItemId: null,
+      pinned: true,
+      viewer: { kind: "principal", principalId: ownerId },
+      byRunId: runId,
+    });
+    return { pinned: true };
+  } catch (err) {
+    const code = err instanceof Error && PIN_CODES.has(err.message) ? err.message : "pin_failed";
+    return { pinned: false, error: code };
+  }
 }
 
 /**
@@ -733,18 +826,19 @@ export async function planSummaryForRun(
 ): Promise<PlanSummary | null> {
   const planner = await readPlannerRun(db, runId);
   if (!planner) return null;
-  const { coding, setting, number, ownerId } = planner;
-  const pending: PlanPending = { number, documents: [], pending: true };
+  const { coding, setting, number, ownerId, report } = planner;
+  const flag = reportFlag(report);
+  const pending: PlanPending = { number, documents: [], pending: true, ...flag };
   if (!TERMINAL.has(coding.run.status)) return pending;
   if (coding.run.status !== "succeeded") return null;
   if (coding.planFilesStatus === null) return pending;
-  if (coding.planFilesStatus !== "stored") return { number, error: publishErrorOf(coding.planFilesStatus) };
+  if (coding.planFilesStatus !== "stored") return { number, error: publishErrorOf(coding.planFilesStatus), ...flag };
   const layout = parsePlanLayout(await loadPlanFiles(db, runId, "output"));
-  if (!layout.ok) return { number, error: layout.error };
+  if (!layout.ok) return { number, error: layout.error, ...flag };
   // This run's publish has not finished (or not started): pending, never an earlier run's states.
   if (coding.planPublishStatus === null) return pending;
-  if (coding.planPublishStatus === PLAN_PUBLISH_BUSY) return { number, error: "plan_publish_busy" };
-  if (coding.planPublishStatus !== PLAN_PUBLISHED) return { number, error: "plan_publish_failed" };
+  if (coding.planPublishStatus === PLAN_PUBLISH_BUSY) return { number, error: "plan_publish_busy", ...flag };
+  if (coding.planPublishStatus !== PLAN_PUBLISHED) return { number, error: "plan_publish_failed", ...flag };
   const agentId = coding.run.agentId;
   const set = await db.planSet.findUnique({
     where: { agentId_repository_number: { agentId, repository: coding.repository, number } },
@@ -799,7 +893,17 @@ export async function planSummaryForRun(
           : keptChange(row.reviewState);
     documents.push(describeRow(row, { kind: asKind(row.kind), path: row.planPath! }, change));
   }
-  const { skippedReviewers } = await planReviewers(db, { id: agentId, ownerId }, set.accessAgentId ?? agentId, setting);
+  const { skippedReviewers } = report
+    ? { skippedReviewers: [] }
+    : await planReviewers(db, { id: agentId, ownerId }, set.accessAgentId ?? agentId, setting);
+  // A report's pin, read back: plan.md pinned on any issue. Why a pin failed is only in the publish's own reply.
+  const pinTarget = documents.find((d) => d.path === "plan.md") ?? documents[0];
+  const pin: ReportPin | undefined =
+    report && setting.pin === true && coding.issueKey && pinTarget
+      ? (await db.documentPin.count({ where: { documentId: pinTarget.id } })) > 0
+        ? { pinned: true }
+        : { pinned: false, error: "pin_failed" }
+      : undefined;
   return {
     number,
     planSetId: set.id,
@@ -807,5 +911,7 @@ export async function planSummaryForRun(
     ignored: layout.ignored,
     withheld: withheldPaths(coding.planFilesWithheld),
     skippedReviewers,
+    ...flag,
+    ...(pin ? { pin } : {}),
   };
 }

@@ -1,0 +1,51 @@
+---
+id: finish-and-replace-documents
+title: Finish and replace documents (doc_finish, finish_document, replaces, replace_document)
+summary: Close working material without review with doc_finish or finish_document, and retire older documents with replaces on doc_create and doc_publish_version, or replace_document. Who may, and what is refused.
+audience: operator
+tags:
+  [
+    finish,
+    finished,
+    doc_finish,
+    finish_document,
+    replace,
+    replaced,
+    replaces,
+    replace_document,
+    document_finish_refused,
+    document_replace_refused,
+    Closed,
+  ]
+appliesTo: ">=0.12.0"
+---
+
+# Finish and replace documents
+
+Not every document needs a decision. Working material the next stage reads (research notes, an outline, a draft a builder works from) can be **finished**, and a document a newer one supersedes (QA round 2 by round 3) can be **replaced**. Both close the document without a verdict and tell the set's review router once.
+
+## Finish
+
+| Tool                          | Who                               | Does                                                                                          |
+| ----------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------- |
+| `finish_document` (MCP)       | The person who owns the document  | `documentId`, optional `note` (stored redacted). The document becomes **Finished by author**. |
+| `doc_finish` (native agent)   | The agent that wrote the document | The same, for an agent's own draft.                                                           |
+| **Mark finished** on the page | The owner                         | A confirm step with an optional note.                                                         |
+
+Only a **draft** can be finished. A finished document is not locked: a new version published by its author (a run of the document's own agent) or its owner makes it a draft (Working) again; a new version from anyone else with write access leaves it finished. A [report's](report-documents.md) own run publishes its new version finished, and the Review tab of a report's document says so. An agent cannot finish a document in a gate set or one ever submitted for review, a plan's documents are never finished (a [report's](report-documents.md) are: they are published finished, and the owner can finish one again after editing it), and a status page never is. Refusals carry a reason: [`document_finish_refused`](errors/document-finish-refused.md).
+
+A finished document can be **submitted for review** as it is: whoever may submit a draft (its owner with `submit_for_review` or **Submit for review** on its Review tab, or an agent with write through `doc_submit_for_review`) sends it from Finished to Waiting. Its current version is reviewed, with no new version, the event is the usual **submitted**, and the reviewers and the review router are told as for a draft. From then on it goes through review like any submitted document and can't be marked **Finished by author** again. A report's document can be sent for review this way too; its set is still never built from.
+
+## Replace
+
+- `replaces` on `doc_create` and on `doc_publish_version` (an array of document ids): the new or updated document replaces those, in the same call. At most 20.
+- `replace_document` (MCP, people): `documentIds` and `byDocumentId`. Unlike an agent, a person may replace a document that is in review.
+- **Mark replaced by…** on the Review tab: pick a newer document of the set or paste a link.
+
+Each replaced document becomes **Closed · Replaced**, read-only, and links to the newer one. The documents must be in the same set as the replacing one, or written by the same agent, and the caller must be able to write them. `reopen_document` takes a replaced document back. If any is refused, nothing is replaced: `replace_document` and **Mark replaced by…** return [`document_replace_refused`](errors/document-replace-refused.md). With `replaces` the document or version is stored first and the call does not fail: its result carries `replaceRefused` with the reason (`scope`, `state`, `plan`, `self` or `status_page`) and nothing is replaced.
+
+Both are refused with [`work_parked`](errors/work-parked.md) when an agent acts on parked work.
+
+Related: [Report documents](report-documents.md) · [Document states and outcomes](document-loop-states.md) · [Native agents and documents](native-agent-documents.md) · [Review and approve documents](document-review.md)
+
+See also [Document review states and transitions](document-states.md): the state diagram, and who can make each transition.

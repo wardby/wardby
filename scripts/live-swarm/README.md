@@ -7,20 +7,24 @@ database and Playwright browsers.
 
 ## Scripts
 
-| Script                | npm script                                  | What it does                                                          |
-| --------------------- | ------------------------------------------- | --------------------------------------------------------------------- |
-| `swarm-setup.ts`      | `swarm:live:setup`                          | Fresh coffee design, six people with write access and sessions.       |
-| `swarm.ts`            | `swarm:live`                                | The design swarm.                                                     |
-| `doc-swarm-setup.ts`  | `swarm:live:docs:setup`                     | Fresh Markdown document (a small plan), six people with write access. |
-| `doc-swarm.ts`        | `swarm:live:docs`                           | The document swarm.                                                   |
-| `switch-setup.ts`     | `swarm:live:switch:setup`                   | A plan set: two Markdown documents and two designs, six people.       |
-| `switch-swarm.ts`     | `swarm:live:switch`                         | The page-switch swarm (timings and stress).                           |
-| `marker-recheck.ts`   | `swarm:live:recheck -- <result.json>...`    | Strict re-check of every typed marker against the database.           |
-| `pair-box.ts`         | `npx tsx --conditions=wardby-source <file>` | Pairs double-click the same text box and type at once.                |
-| `dblclick-probe.ts`   | same                                        | One person double-clicks a text element right after arriving.         |
-| `undo-split-repro.ts` | same                                        | One person types and undoes while another is idle or typing.          |
-| `ctx.ts`, `subseq.ts` | same                                        | Helpers for lost markers (see "Reading the results").                 |
-| `config.ts`           | -                                           | Shared settings and helpers (target guard, exit code).                |
+| Script                  | npm script                                  | What it does                                                            |
+| ----------------------- | ------------------------------------------- | ----------------------------------------------------------------------- |
+| `swarm-setup.ts`        | `swarm:live:setup`                          | Fresh coffee design, six people with write access and sessions.         |
+| `swarm.ts`              | `swarm:live`                                | The design swarm.                                                       |
+| `doc-swarm-setup.ts`    | `swarm:live:docs:setup`                     | Fresh Markdown document (a small plan), six people with write access.   |
+| `doc-swarm.ts`          | `swarm:live:docs`                           | The document swarm.                                                     |
+| `switch-setup.ts`       | `swarm:live:switch:setup`                   | A plan set: two Markdown documents and two designs, six people.         |
+| `switch-swarm.ts`       | `swarm:live:switch`                         | The page-switch swarm (timings and stress).                             |
+| `review-swarm-setup.ts` | `swarm:live:review:setup`                   | A Markdown document in a routed set, its input, six people, a reviewer. |
+| `review-swarm.ts`       | `swarm:live:review`                         | Review actions (finish, submit, approve, reopen) during live editing.   |
+| `work-swarm-setup.ts`   | `swarm:live:work:setup`                     | An issue with four staged sets, waiting and failed work, six people.    |
+| `work-swarm.ts`         | `swarm:live:work`                           | The work pages (issue view and index) under racing actions.             |
+| `marker-recheck.ts`     | `swarm:live:recheck -- <result.json>...`    | Strict re-check of every typed marker against the database.             |
+| `pair-box.ts`           | `npx tsx --conditions=wardby-source <file>` | Pairs double-click the same text box and type at once.                  |
+| `dblclick-probe.ts`     | same                                        | One person double-clicks a text element right after arriving.           |
+| `undo-split-repro.ts`   | same                                        | One person types and undoes while another is idle or typing.            |
+| `ctx.ts`, `subseq.ts`   | same                                        | Helpers for lost markers (see "Reading the results").                   |
+| `config.ts`             | -                                           | Shared settings and helpers (target guard, exit code).                  |
 
 Run each setup again before each swarm run: every run needs a fresh document (or plan set).
 
@@ -55,7 +59,8 @@ Run each setup again before each swarm run: every run needs a fresh document (or
    ```
 
    Open the printed design (`<SWARM_BASE>/d/<id>`) to watch. Documents: `swarm:live:docs:setup` then
-   `swarm:live:docs`. Page switches: `swarm:live:switch:setup` then `swarm:live:switch`.
+   `swarm:live:docs`. Page switches: `swarm:live:switch:setup` then `swarm:live:switch`. Review actions:
+   `swarm:live:review:setup` then `swarm:live:review`. Work pages: `swarm:live:work:setup` then `swarm:live:work`.
 
 5. Drop the database when you are done.
 
@@ -63,27 +68,28 @@ Stop the server while running `npm test`: together they can use up Postgres conn
 
 ### Environment
 
-| Variable        | Default                      | Meaning                                                                           |
-| --------------- | ---------------------------- | --------------------------------------------------------------------------------- |
-| `DATABASE_URL`  | from your environment        | The swarm database (the scripts read and write it directly).                      |
-| `SWARM_BASE`    | `http://localhost:3430`      | The server under test, for every script.                                          |
-| `SWARM_OUT`     | `scripts/live-swarm/out`     | Where sessions and results go (created mode 700; the default folder is ignored).  |
-| `SWARM_OWNER`   | required by the setups       | Sign-in name that owns the documents (created if missing).                        |
-| `SWARM_SECONDS` | 180 (design, documents), 120 | Run length in seconds (switch swarm: counted after everyone has joined).          |
-| `SWARM_HOT`     | off                          | `1` = overlap mode, see below.                                                    |
-| `SWARM_BR`      | off                          | `1` (setups) = line breaks in text boxes, test data only.                         |
-| `SWARM_DELETES` | off                          | `1` (design swarm) = people also delete text.                                     |
-| `SWITCH_JOIN`   | `normal`                     | Switch swarm: `normal`, `slow` or `fail`, see below.                              |
-| `PAIR_ROUNDS`   | 40                           | `pair-box.ts` rounds.                                                             |
-| `TRIES`, `PRE`  | 12, 0                        | `dblclick-probe.ts` tries, and ms to wait before the double-click.                |
-| `ROUNDS`        | 6                            | `undo-split-repro.ts` rounds.                                                     |
-| `SWARM_I_KNOW`  | off                          | `1` = allow a database without `swarm` in its name, or a server off this machine. |
+| Variable        | Default                  | Meaning                                                                           |
+| --------------- | ------------------------ | --------------------------------------------------------------------------------- |
+| `DATABASE_URL`  | from your environment    | The swarm database (the scripts read and write it directly).                      |
+| `SWARM_BASE`    | `http://localhost:3430`  | The server under test, for every script.                                          |
+| `SWARM_OUT`     | `scripts/live-swarm/out` | Where sessions and results go (created mode 700; the default folder is ignored).  |
+| `SWARM_OWNER`   | required by the setups   | Sign-in name that owns the documents (created if missing).                        |
+| `SWARM_SECONDS` | 180; switch swarm 120    | Run length in seconds (switch swarm: counted after everyone has joined).          |
+| `SWARM_HOT`     | off                      | `1` = overlap mode, see below.                                                    |
+| `SWARM_BR`      | off                      | `1` (setups) = line breaks in text boxes, test data only.                         |
+| `SWARM_DELETES` | off                      | `1` (design swarm) = people also delete text.                                     |
+| `SWITCH_JOIN`   | `normal`                 | Switch swarm: `normal`, `slow` or `fail`, see below.                              |
+| `PAIR_ROUNDS`   | 40                       | `pair-box.ts` rounds.                                                             |
+| `TRIES`, `PRE`  | 12, 0                    | `dblclick-probe.ts` tries, and ms to wait before the double-click.                |
+| `ROUNDS`        | 6                        | `undo-split-repro.ts` rounds.                                                     |
+| `SWARM_I_KNOW`  | off                      | `1` = allow a database without `swarm` in its name, or a server off this machine. |
 
 The setups and swarms refuse to start unless the database name contains `swarm` and `SWARM_BASE` is on this machine,
 because they create people, grants, sessions and versions. `SWARM_I_KNOW=1` overrides this. The swarms (and
 `pair-box.ts`) exit with code 1 when they find lost or duplicated text or other problems, and 0 on a clean run.
 
-**The output folder holds browser session cookies** (`swarm.json`, `doc-swarm.json`, `switch.json`). Keep it private,
+**The output folder holds browser session cookies** (`swarm.json`, `doc-swarm.json`, `switch.json`,
+`review-swarm.json`, `work-swarm.json`). Keep it private,
 never commit or share it, and delete it when you are done. The session files are written mode 600.
 
 ## Design swarm
@@ -154,6 +160,53 @@ live join, before the editor draws).
   `typed` hold every navigation and marker.
 - A "blank frame" is a sample with `#app` empty (no text, no canvas iframe) at or after one frame (17 ms) before FP.
   A negative title-FP means the title was already in the DOM in the frame before the first paint.
+
+## Review actions
+
+`review-swarm-setup.ts` makes a Markdown document in a set with a review router (its model names no real model, so a
+run the router is told to start fails at once), an input document it links to, six people with write access
+(`rs-swarm1..6@example.test`), a reviewer (`rs-reviewer@example.test`) and a session for `SWARM_OWNER`
+(`<SWARM_OUT>/review-swarm.json`, with each actor's CSRF value: keep it private).
+
+`review-swarm.ts` has the six people type markers (`R3x12`) while the owner and the reviewer act through the web API
+the page uses (session cookie, Origin and CSRF value), spaced through the run: Mark finished, the owner's new version
+(the editor's save path), Submit for review, Request changes, Approve, Reopen for review, then an agent's new version of
+the input. Before the input step everyone stops typing until no version has been saved for 5 s (this
+keeps the input's new version from racing a save, so the timing of the chip is measured cleanly).
+
+Checks: every page follows each step (banner, and editable or read-only) with its latency; people's versions leave a
+finished document finished and the owner's makes it a draft; a verdict on an older version is retried; after Approve
+every page is read-only within 15 s, a marker typed on a read-only page (`L3x12`) shows nowhere, and no version is saved
+while approved; the approved version never changes; Reopen's version is a copy of it and every page is editable again
+within 15 s; the Input changed chip shows on every open page (if not, the pages are reloaded to see whether a loaded
+page shows it) and one person's Dismiss flag clears it everywhere; at the end each editor = the live copy = the last
+saved version, every marker typed is kept, and no page errors, reloads or 5xx. `beforeLock` counts the markers typed
+before the lock that are in the approved version and those saved only after the reopen. A page whose editor differs
+from the live copy is listed under `diverged` with the markers only it or only the live copy has. Results:
+`review-swarm-result.json`.
+
+## Work pages
+
+`work-swarm-setup.ts` makes an issue (a Jira-shaped work item; no tracker is called) with four sets linked to it under
+a router whose `loopStages` name the sets' stages, four documents each (two of each set waiting for one person's
+review), a failed run on one set (Run failed, Resume stage) and a document whose input has a newer version (Input
+changed). Six people (`ws-swarm1..6@example.test`) get write access to every document and execute on the agents
+(`<SWARM_OUT>/work-swarm.json`).
+
+`work-swarm.ts` puts four people on the issue view and one each on the index's Active and Waiting for me tabs. Each
+loops at random: Park… / Stop… (with a reason) or Unpark / Reopen; Pin / Unpin (issue view) up to and past the limit;
+expand or collapse a row; Approve (Waiting for me); open a row's ⋯ menu, or the Input changed popover, and hold it for
+2.5 s; focus a row's toggle from the keyboard and hold it for 2.5 s. Spaced through the run, two people press Resume
+stage at once, and one person approves a waiting document while another stops its set.
+
+Checks: the pins on the issue, sampled from the database every 200 ms, never pass the limit; no row ever shows Parked
+and Stopped at once; a double Resume never leaves two runs going at once (a run started here fails at once, so a
+second start after the first ended is counted, not failed: see `resumeRaces`); Approve against Stop leaves the
+document as the answer said; after 15 s quiet, one more pin change on a quiet page must reach the other issue pages
+within 10 s; then each set's state, flags and pins on every live page = a freshly loaded issue view = the database
+(index tabs: a stopped set is off them, flags match); focus never leaves a held control (when the held row leaves an index tab, focus moving to the next row or the tab counts as kept); no page errors, reloads or
+5xx. How often a live redraw happened during a hold, and how often it closed the open menu or popover, is recorded in
+`counts`, not failed. Results: `work-swarm-result.json`.
 
 ## Other checks
 

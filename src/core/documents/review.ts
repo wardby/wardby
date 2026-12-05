@@ -19,14 +19,19 @@
  * Errors are codes; nothing here logs.
  */
 import { optionGroup } from "./option-family.js";
+import { labelFits, labelsForDocument, labelStillFits } from "./labels.js";
+import { inputChanged, notifyDependents, visibleInputChanges, type VisibleInputChange } from "./input-changed.js";
+import { runFailed, type FailedRun } from "../work/run-failed.js";
+import { markSpotChecksDisagreedIn } from "./spot-checks.js";
 import { Prisma, type PrismaClient } from "#prisma";
 import { accessFor, atLeast, principalGranteeKey } from "../grants.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { preferIndexScans, withSerializableRetry } from "../serializable-retry.js";
-import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js";
+import { documentAccess, requireDocumentAccess, type DocumentAccess, type Viewer } from "./access.js";
 import { mentionCandidates, principalNames } from "./comments.js";
 import { resolveRouter } from "../review-routing/lineage.js";
 import { notifyDocumentChange } from "./events.js";
+import { planSetIsReport } from "../plans/report.js";
 import { runReviewHooks } from "./review-hooks.js";
 import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
@@ -42,12 +47,16 @@ import {
   isLocked,
   isReviewState,
   overriddenReviewerIds,
+  outcome,
   overrideSentence,
   reviewerCounts,
+  superState,
   type Mark,
+  type Outcome,
   type ReviewEventKind,
   type ReviewState,
   type RuleInput,
+  type SuperState,
   type Verdict,
 } from "./review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
@@ -81,13 +90,30 @@ export interface ReviewEventView {
   id: string;
   kind: ReviewEventKind;
   actorRef: string | null;
+  /** A person's or guest's name; a run's agent's name ("Agent" for a share-link visitor, or when the run is gone). */
   actorName: string;
   fromState: ReviewState;
   toState: ReviewState;
   versionNumber: number;
   note: string | null;
   overridden: string[];
+  /** On a `rejected` event: a person's Reject, or a choice of another option. Null on every other event. */
+  declinedBy: "person" | "choice" | null;
+  /** On an `agent_accepted` event: what the close was decided on (numbers and a gate kind). Null on every other. */
+  evidence: GateEvidence | null;
   createdAt: Date;
+}
+
+/** An agent's close of a gate (accept-gate.ts): its level, the gate's tier and the record behind the level. */
+export interface GateEvidence {
+  gateKind: string;
+  level: number;
+  tier: number;
+  calls: number;
+  agreement: number;
+  seriousMisses: number;
+  windowDays: number;
+  rulesVersion: number;
 }
 
 export interface ReviewCan {
@@ -101,6 +127,17 @@ export interface ReviewCan {
   choose: boolean;
   archive: boolean;
   unarchive: boolean;
+  /** Finish this document without review (finish.ts): finishRefusal finds nothing to refuse. */
+  finish: boolean;
+  /** Clear the Input changed flag (input-changed.ts): a person with write access, while it is flagged. */
+  clearInputChange: boolean;
+  /** Mark this document replaced by a newer one (replace.ts): a person with write access, on a document that can be. */
+  replace: boolean;
+  /**
+   * The set's gate toggle and tier (set-flags.ts): the person who owns the set. Never to make a report set a gate
+   * (setGate refuses it); only to remove a gate such a set somehow has.
+   */
+  gate: boolean;
 }
 
 export interface ReviewView {
@@ -117,6 +154,34 @@ export interface ReviewView {
   /** Null for a share-link guest (named or anonymous): the page shows them no Routing section. */
   routing: ReviewRoutingView | null;
   can: ReviewCan;
+  /** Who declined it now: from the latest `rejected` event on the current version, only while the state is rejected; else null. */
+  declinedBy: "person" | "choice" | null;
+  /** The newer document that replaced this one, while the state is replaced; else null. */
+  replacedBy: { id: string; title: string } | null;
+  /** The loop label set on it (labels.ts), stored redacted; null when none. */
+  label: string | null;
+  /** The labels its router declares that fit the document's state now: what a person with write access may pick. */
+  labelOptions: string[];
+  /** The state's super state and, once closed, its outcome (review-state.ts). */
+  superState: SuperState;
+  outcome: Outcome | null;
+  /** Input changed and Run failed (#721): ids, versions and a status only. Empty for a share-link visitor. */
+  flags: ReviewFlags;
+  /** While an agent's close decides the state (#721 §11): who closed it, at which level and tier; else null. */
+  acceptedByAgent: { agentName: string; level: number; tier: number } | null;
+  /**
+   * The document's set when it is in one and the viewer is a member: its id, gate and tier, and whether it is a report
+   * set (plans/report.ts: never a gate, and its run's new version keeps a finished document finished). Null outside
+   * a set.
+   */
+  set: { id: string; gate: boolean; gateKind: string | null; gateTier: number | null; report: boolean } | null;
+}
+
+/** The flags a document carries: the direct inputs edited since it was published, and its set's failed latest run. */
+export interface ReviewFlags {
+  /** The changed inputs; an input the viewer cannot read keeps its id (it is in the content) but not its versions. */
+  inputChanged: VisibleInputChange[];
+  runFailed: FailedRun | null;
 }
 
 export interface ReviewRoutingView {
@@ -139,17 +204,34 @@ const MAX_ROUTING_JOBS = 20;
 const MAX_ROUTING_CHILDREN_PER_JOB = 10;
 const MAX_TASK_LINE_CHARS = 200;
 
-const SUBMITTABLE = new Set<string>(["draft", "in_review", "changes_requested"]);
+/**
+ * Who may submit is the same for every state here (the owner, or an agent with write). A finished document is
+ * submitted as it is, its current version reviewed with no new version; once submitted it goes through review and can't be marked finished again
+ * (finishRefusal: an agent by `submitted`, a person by `state`, as no submitted document returns to draft).
+ */
+const SUBMITTABLE = new Set<string>(["draft", "finished", "in_review", "changes_requested"]);
+/** States a submit starts review from: recorded as `submitted`; from the others it changes the reviewers. */
+const FIRST_SUBMIT = new Set<string>(["draft", "finished"]);
 const REVIEWABLE = new Set<string>(["in_review", "changes_requested", "approved"]);
 const FORCEABLE = new Set<string>(["in_review", "changes_requested"]);
 const REJECTABLE = new Set<string>(["in_review", "changes_requested", "approved"]);
-/** Reopen takes these back to review (a rejected document also back into its plan). */
-const REOPENABLE = new Set<string>(["approved", "rejected"]);
+/** Reopen takes these back to review (a rejected document also back into its plan; a replaced one loses its link). */
+const REOPENABLE = new Set<string>(["approved", "rejected", "replaced"]);
+/** States a person's Mark replaced by… applies to (replace.ts REPLACEABLE, with in_review: only a person replaces one). */
+const PERSON_REPLACEABLE = new Set<string>([
+  "draft",
+  "changes_requested",
+  "in_review",
+  "finished",
+  "approved",
+  "rejected",
+]);
 const invalid = (): never => {
   throw new Error("document_review_state_invalid");
 };
 
-async function inReviewTx<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>, eventIds?: string[]): Promise<T> {
+/** One review action's Serializable transaction (exported for the other review actions, finish.ts). */
+export async function inReviewTx<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>, eventIds?: string[]): Promise<T> {
   return withSerializableRetry(
     () =>
       db.$transaction(
@@ -176,7 +258,7 @@ export type Placement = {
  * The set a document belongs to for choose and reject (documents/sets.ts): a plan document by its plan set,
  * else a native option by its document set; null outside a set.
  */
-function memberOf(doc: Placement): string | null {
+export function memberOf(doc: Placement): string | null {
   if (doc.planSetId !== null) return `plan:${doc.planSetId}`;
   return doc.setId !== null ? `set:${doc.setId}` : null;
 }
@@ -188,8 +270,44 @@ export function rejectablePlacement(doc: Placement) {
   return doc.setId !== null;
 }
 
+/** Why Finish is refused (finish.ts), as the `cause` of document_finish_refused. */
+export type FinishRefusal = "gate" | "submitted" | "state" | "author" | "plan" | "status_page";
+
+/**
+ * The Finish rule (#721): only the document's own agent, or the person who owns it, closes a draft as finished
+ * without review. Never a plan document (its approval starts the coding chain), unless its set is a report set
+ * (`review: "none"`, plans/report.ts), and never a status page. An agent is also
+ * refused once the document was ever submitted (a person was asked, so only people move it) and in a gate set.
+ */
+export function finishRefusal(input: {
+  viewer: Viewer;
+  access: DocumentAccess;
+  doc: {
+    agentId: string | null;
+    reviewState: string;
+    planSetId: string | null;
+    /** A plan document whose set is a report set (plans/report.ts): published finished, so Finish applies. */
+    planReport?: boolean;
+    statusPage: boolean;
+    set: { gate: boolean } | null;
+  };
+  /** Any `submitted` event on the document (read only for an agent). */
+  submitted: boolean;
+}): FinishRefusal | null {
+  const { viewer, doc } = input;
+  const agent = viewer.kind === "agent";
+  const author = agent ? doc.agentId !== null && viewer.agentId === doc.agentId : input.access === "owner";
+  if (!author) return "author";
+  if (doc.planSetId !== null && doc.planReport !== true) return "plan";
+  if (doc.statusPage) return "status_page";
+  if (agent && input.submitted) return "submitted";
+  if (agent && doc.set?.gate) return "gate";
+  if (doc.reviewState !== "draft") return "state";
+  return null;
+}
+
 /** Everything the state rule reads, inside the caller's transaction. */
-async function readReview(tx: Tx, documentId: string) {
+export async function readReview(tx: Tx, documentId: string) {
   const doc = await tx.document.findUnique({
     where: { id: documentId },
     select: {
@@ -205,17 +323,23 @@ async function readReview(tx: Tx, documentId: string) {
       setId: true,
       option: true,
       removedFromPlan: true,
+      // For Finish (finish.ts and the view's can.finish), in the same snapshot.
+      statusPage: true,
+      label: true,
+      set: { select: { id: true, gate: true, gateKind: true, gateTier: true, ownerId: true } },
     },
   });
   if (!doc) throw new Error("document_not_found");
+  // A plan document of a report set may be finished (finishRefusal): read in the same snapshot.
+  const planReport = doc.planSetId !== null && (await planSetIsReport(tx, doc.planSetId));
   const last = await tx.documentVersion.aggregate({ where: { documentId }, _max: { number: true } });
   const reviewers = await tx.documentReviewer.findMany({
     where: { documentId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  const latest = async (kind?: ReviewEventKind): Promise<Mark | null> => {
+  const latest = async (kinds?: ReviewEventKind[]): Promise<Mark | null> => {
     const e = await tx.documentReviewEvent.findFirst({
-      where: { documentId, ...(kind ? { kind } : {}) },
+      where: { documentId, ...(kinds ? { kind: { in: kinds } } : {}) },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { versionNumber: true, createdAt: true },
     });
@@ -229,9 +353,10 @@ async function readReview(tx: Tx, documentId: string) {
       versionNumber: r.versionNumber,
       verdictAt: r.verdictAt,
     })),
-    force: await latest("force_approved"),
+    // An agent's close of a gate (agent_accepted) decides the state as a force does: no verdict changes it.
+    force: await latest(["force_approved", "agent_accepted"]),
   };
-  return { doc, reviewers, rule, lastEventAt: (await latest())?.at ?? null };
+  return { doc: { ...doc, planReport }, reviewers, rule, lastEventAt: (await latest())?.at ?? null };
 }
 
 /**
@@ -239,13 +364,19 @@ async function readReview(tx: Tx, documentId: string) {
  * after the document's newest review event (the columns keep milliseconds), so ordering by timestamp
  * matches the order the transactions saw each other in.
  */
-async function actionTime(tx: Tx, lastEventAt: Date | null): Promise<Date> {
+export async function actionTime(tx: Tx, lastEventAt: Date | null): Promise<Date> {
   const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
   return lastEventAt && now.getTime() <= lastEventAt.getTime() ? new Date(lastEventAt.getTime() + 1) : now;
 }
 
+/** Whether the document holds a label that no longer fits `to` (labels.ts): the caller clears it in its state write. */
+async function labelUnfit(tx: Tx, documentId: string, to: ReviewState): Promise<boolean> {
+  const held = await tx.document.findUnique({ where: { id: documentId }, select: { label: true } });
+  return held?.label != null && !(await labelStillFits(tx, documentId, held.label, to));
+}
+
 /** Writes the new state (when it changed) and one event stamped `at`. */
-async function record(
+export async function record(
   tx: Tx,
   input: {
     documentId: string;
@@ -258,11 +389,18 @@ async function record(
     at: Date;
     note?: string | null;
     overridden?: string[];
+    declinedBy?: "person" | "choice";
+    /** agent_accepted only (accept-gate.ts). */
+    evidence?: GateEvidence;
     extra?: Prisma.DocumentUpdateInput;
   },
 ): Promise<string> {
   if (input.from !== input.to || input.extra) {
-    await tx.document.update({ where: { id: input.documentId }, data: { reviewState: input.to, ...input.extra } });
+    const clearLabel = input.from !== input.to && (await labelUnfit(tx, input.documentId, input.to));
+    await tx.document.update({
+      where: { id: input.documentId },
+      data: { reviewState: input.to, ...input.extra, ...(clearLabel ? { label: null } : {}) },
+    });
   }
   const event = await tx.documentReviewEvent.create({
     select: { id: true },
@@ -278,13 +416,15 @@ async function record(
       note: input.note ?? null,
       createdAt: input.at,
       ...(input.overridden ? { overridden: input.overridden } : {}),
+      ...(input.declinedBy ? { declinedBy: input.declinedBy } : {}),
+      ...(input.evidence ? { evidence: { ...input.evidence } } : {}),
     },
   });
   return event.id;
 }
 
 /** A note as it will be stored: length-checked, then redacted against the document agent's secret values. */
-async function storedNote(
+export async function storedNote(
   db: PrismaClient,
   cipher: Cipher,
   agentId: string | null,
@@ -384,6 +524,8 @@ export async function submitForReview(
         });
         if (!agent?.ownerId || agent.ownerId !== doc.ownerId) throw new Error("document_review_forbidden");
       }
+      // A status page reports progress: nobody is asked to decide it.
+      if (doc.statusPage) invalid();
       if (!SUBMITTABLE.has(doc.reviewState)) invalid();
       const known = await tx.principal.findMany({
         where: { id: { in: [...principalIds, ...(approver ? [approver] : [])] } },
@@ -418,12 +560,12 @@ export async function submitForReview(
       // revision is recorded when its version is published (recomputeAfterPublish), so it routes once.
       const added = principalIds.length + guestIds.length - keep.length;
       const approverChanged = approver !== undefined && approver !== doc.finalApproverId;
-      if (doc.reviewState !== "draft" && drop.length === 0 && added === 0 && !approverChanged && !note) return;
+      if (!FIRST_SUBMIT.has(doc.reviewState) && drop.length === 0 && added === 0 && !approverChanged && !note) return;
       const next = await readReview(tx, doc.id);
       const id = await record(tx, {
         documentId: doc.id,
         viewer: input.viewer,
-        kind: doc.reviewState === "draft" ? "submitted" : "reviewers_changed",
+        kind: FIRST_SUBMIT.has(doc.reviewState) ? "submitted" : "reviewers_changed",
         from: doc.reviewState,
         to: computeReviewState(next.rule),
         versionNumber: rule.currentVersion,
@@ -493,27 +635,44 @@ async function applyVerdict(
 }
 
 /**
- * Rejects one document of a set inside the caller's transaction (rejectDocument, chooseOption): live access and the
- * reject rights (owner, or a named member reviewer or the final approver with comment access), its placement in
- * a set (`memberOf`, when given, must match: the chosen document's set) and its state are checked here.
+ * Rejects one document of a set inside the caller's transaction (rejectDocument, chooseOption, acceptGate): live
+ * access and the reject rights (owner, or a named member reviewer or the final approver with comment access), its
+ * placement in a set (`memberOf`, when given, must match: the chosen document's set) and its state are checked here.
+ * An agent rejects only by choice, as part of closing a gate it may close (`gateClose`, accept-gate.ts, which checked
+ * its rights); it needs read access to the document.
  */
-async function applyReject(
+export async function applyReject(
   tx: Tx,
-  input: { documentId: string; viewer: Viewer & { kind: "principal" }; note: string | null; memberOf?: string },
+  input: {
+    documentId: string;
+    viewer: (Viewer & { kind: "principal" }) | (Viewer & { kind: "agent" });
+    note: string | null;
+    declinedBy: "person" | "choice";
+    memberOf?: string;
+    gateClose?: true;
+  },
 ): Promise<string> {
   const { viewer } = input;
-  const principalId = viewer.principalId;
   const accessNow = await documentAccess(tx, input.documentId, viewer);
   if (accessNow === "none") throw new Error("document_not_found");
   const { doc, reviewers, rule, lastEventAt } = await readReview(tx, input.documentId);
-  const named = reviewers.some((r) => r.principalId === principalId);
-  const isApprover = doc.finalApproverId === principalId;
-  const allowed = accessNow === "owner" || ((named || isApprover) && atLeast("document", accessNow, "comment"));
-  if (!allowed) throw new Error("document_review_forbidden");
+  if (viewer.kind === "agent") {
+    if (!input.gateClose || input.declinedBy !== "choice" || input.memberOf === undefined) {
+      throw new Error("document_access_denied");
+    }
+  } else {
+    const principalId = viewer.principalId;
+    const named = reviewers.some((r) => r.principalId === principalId);
+    const isApprover = doc.finalApproverId === principalId;
+    const allowed = accessNow === "owner" || ((named || isApprover) && atLeast("document", accessNow, "comment"));
+    if (!allowed) throw new Error("document_review_forbidden");
+  }
   if (!rejectablePlacement(doc) || (input.memberOf !== undefined && memberOf(doc) !== input.memberOf)) {
     throw new Error("document_reject_not_plan_document");
   }
   if (!REJECTABLE.has(doc.reviewState)) invalid();
+  // An agent's gate close declines only options still under review: a person's decision on a sibling stands.
+  if (viewer.kind === "agent" && doc.reviewState !== "in_review") invalid();
   return record(tx, {
     documentId: doc.id,
     viewer,
@@ -523,6 +682,7 @@ async function applyReject(
     versionNumber: rule.currentVersion,
     at: await actionTime(tx, lastEventAt),
     note: input.note,
+    declinedBy: input.declinedBy,
     extra: { removedFromPlan: true },
   });
 }
@@ -658,7 +818,7 @@ export async function rejectDocument(
   await inReviewTx(
     db,
     async (tx) => {
-      eventIds.push(await applyReject(tx, { documentId: input.documentId, viewer, note }));
+      eventIds.push(await applyReject(tx, { documentId: input.documentId, viewer, note, declinedBy: "person" }));
     },
     eventIds,
   );
@@ -669,6 +829,23 @@ export async function rejectDocument(
 
 /** The most documents one choice may reject. */
 export const MAX_CHOOSE_REJECTS = 50;
+
+/**
+ * In a native set a choice is within one group of alternatives (option-family.ts): the chosen document and every
+ * rejected one carry option labels of the same group, so nothing else in the set (an epic beside them) is rejected.
+ * (A document outside the set is refused by applyReject's set check.)
+ */
+export function assertAlternatives(
+  chosen: { setId: string | null; planSetId: string | null; option: string | null },
+  rows: { setId: string | null; option: string | null }[],
+): void {
+  if (chosen.setId === null || chosen.planSetId !== null) return;
+  const group = chosen.option === null ? null : optionGroup(chosen.option);
+  const sameSet = rows.filter((r) => r.setId === chosen.setId);
+  if (group === null || sameSet.some((r) => r.option === null || optionGroup(r.option) !== group)) {
+    throw new Error("document_choice_not_alternative");
+  }
+}
 
 /** The note a choice stores on each document it rejects. */
 export const choiceNote = (chosenPath: string, note: string | null) =>
@@ -705,16 +882,7 @@ export async function chooseOption(
   const chosenRow = rows.find((r) => r.id === input.documentId);
   if (!chosenRow) throw new Error("document_not_found");
   if (rows.length !== rejectIds.length + 1) throw new Error("document_not_found");
-  // In a native set a choice is within one group of alternatives (option-family.ts): the chosen document and every
-  // rejected one carry option labels of the same group, so nothing else in the set (an epic beside them) is rejected.
-  // (A document outside the set is refused below, as before.)
-  if (chosenRow.setId !== null && chosenRow.planSetId === null) {
-    const group = chosenRow.option === null ? null : optionGroup(chosenRow.option);
-    const sameSet = rows.filter((r) => r.setId === chosenRow.setId);
-    if (group === null || sameSet.some((r) => r.option === null || optionGroup(r.option) !== group)) {
-      throw new Error("document_choice_not_alternative");
-    }
-  }
+  assertAlternatives(chosenRow, rows);
   const userNote = input.note === undefined || input.note.trim() === "" ? null : input.note.trim();
   const text = choiceNote(chosenRow.option ?? chosenRow.planPath ?? "", userNote);
   // Each rejected document's note is redacted against its own agent's secret values, before the transaction.
@@ -738,7 +906,15 @@ export async function chooseOption(
         if (approved !== null) eventIds.push(approved);
       }
       for (const id of rejectIds) {
-        eventIds.push(await applyReject(tx, { documentId: id, viewer, note: notes.get(id) ?? null, memberOf: set }));
+        eventIds.push(
+          await applyReject(tx, {
+            documentId: id,
+            viewer,
+            note: notes.get(id) ?? null,
+            declinedBy: "choice",
+            memberOf: set,
+          }),
+        );
       }
     },
     eventIds,
@@ -780,7 +956,7 @@ export async function reopenDocument(
         kind: true,
         agentId: true,
         reviewState: true,
-        currentVersion: { select: { id: true, number: true, format: true, markdown: true } },
+        currentVersion: { select: { id: true, number: true, format: true, markdown: true, inputVersions: true } },
       },
     });
     if (!row?.currentVersion) throw new Error("document_not_found");
@@ -802,7 +978,18 @@ export async function reopenDocument(
           createdById: principalId,
           summary: reopenedSummary(approved.number),
           expectedNumber: approved.number,
+          // The copy is the same content: it keeps the inputs it was written against (an edit since still flags).
+          ...(approved.inputVersions &&
+          typeof approved.inputVersions === "object" &&
+          !Array.isArray(approved.inputVersions)
+            ? { inputVersions: approved.inputVersions as Record<string, number> }
+            : {}),
         });
+        const at = await actionTime(tx, lastEventAt);
+        // A person reopening a document an agent closed disagrees with the close: its open spot check is done, and
+        // the reopen is a serious miss against that agent (agent-levels.ts).
+        if (doc.reviewState === "approved")
+          await markSpotChecksDisagreedIn(tx, { documentId: doc.id, byId: principalId, at });
         const eventId = await record(tx, {
           documentId: doc.id,
           viewer: input.viewer,
@@ -810,9 +997,11 @@ export async function reopenDocument(
           from: doc.reviewState,
           to: "in_review",
           versionNumber: written.number,
-          at: await actionTime(tx, lastEventAt),
+          at,
           // A rejected document goes back into its plan (rejectDocument took it out).
           ...(doc.reviewState === "rejected" ? { extra: { removedFromPlan: false } } : {}),
+          // A replaced document is no longer replaced by anything.
+          ...(doc.reviewState === "replaced" ? { extra: { replacedBy: { disconnect: true } } } : {}),
         });
         eventIds.length = 0;
         eventIds.push(eventId);
@@ -828,6 +1017,8 @@ export async function reopenDocument(
   // As a publish does (open pages load the new version), and as a review action does.
   await notifyDocumentChange(db, input.documentId, "version");
   await notifyDocumentChange(db, input.documentId, "review");
+  // The copy is a new version number: the documents built on this one may now be flagged Input changed.
+  await notifyDependents(db, input.documentId);
   await runReviewHooks(db, {
     documentId: input.documentId,
     eventIds,
@@ -882,7 +1073,10 @@ export async function setArchived(
   return getReviewView(db, input.documentId, input.viewer, input.cipher);
 }
 
-/** In publishVersion's transaction, before the version is written: refuses an approved or archived document. */
+/**
+ * In publishVersion's transaction, before the version is written: refuses a locked document (isLocked: approved,
+ * rejected, replaced, archived). A finished one is not locked: its new version takes it back to draft.
+ */
 export async function assertNotLocked(tx: Tx, documentId: string): Promise<void> {
   const row = await tx.document.findUnique({ where: { id: documentId }, select: { reviewState: true } });
   if (!row) throw new Error("document_not_found");
@@ -894,24 +1088,62 @@ export async function assertNotLocked(tx: Tx, documentId: string): Promise<void>
  * recomputed (older verdicts stop counting). A publish onto a document with changes requested answers them: it is
  * the review action "revised" (#646), recorded once per round of requested changes. An agent's publish onto a
  * document still in review is the review action "updated", so a fix round routes the next step; a person's edit
- * in review (the editor checkpoints often) records nothing. The event id is returned for the caller's review
- * hooks; any other publish records no event.
+ * in review (the editor checkpoints often) records nothing. A publish onto a finished document takes it back to
+ * draft ("reworked"). The event id is returned for the caller's review hooks; any other publish records no event.
  */
+/** Whether a publish is by the document's author (a run of its own agent) or its owner (a person with owner access). */
+async function authorOrOwner(
+  tx: Tx,
+  doc: { id: string; ownerId: string; agentId: string | null },
+  author: { principalId?: string; runId?: string },
+): Promise<boolean> {
+  if (author.runId) {
+    const run = await tx.run.findUnique({ where: { id: author.runId }, select: { agentId: true } });
+    return doc.agentId !== null && run?.agentId === doc.agentId;
+  }
+  if (!author.principalId) return false;
+  if (author.principalId === doc.ownerId) return true;
+  return (await documentAccess(tx, doc.id, { kind: "principal", principalId: author.principalId })) === "owner";
+}
+
 export async function recomputeAfterPublish(
   tx: Tx,
   documentId: string,
   author: { principalId?: string; runId?: string; agentId?: string | null } = {},
 ): Promise<string | null> {
   const { doc, rule, lastEventAt } = await readReview(tx, documentId);
-  if (doc.reviewState !== "in_review" && doc.reviewState !== "changes_requested") return null;
-  const to = computeReviewState(rule);
   const viewer: Viewer | null = author.runId
     ? { kind: "agent", agentId: author.agentId ?? doc.agentId ?? "", runId: author.runId }
     : author.principalId
       ? { kind: "principal", principalId: author.principalId }
       : null;
+  // A new version of finished working material reopens it as a draft (#721): "reworked", which the router ignores
+  // (whoever asked for the rework already knows) and which does not enter review. Only its author (a run of the
+  // document's own agent) or its owner reopens it so; anyone else's publish leaves it finished.
+  if (doc.reviewState === "finished") {
+    if (!(await authorOrOwner(tx, { id: documentId, ownerId: doc.ownerId, agentId: doc.agentId }, author))) {
+      return null;
+    }
+    return record(tx, {
+      documentId,
+      viewer,
+      kind: "reworked",
+      from: doc.reviewState,
+      to: "draft",
+      versionNumber: rule.currentVersion,
+      at: await actionTime(tx, lastEventAt),
+    });
+  }
+  if (doc.reviewState !== "in_review" && doc.reviewState !== "changes_requested") return null;
+  const to = computeReviewState(rule);
   if (doc.reviewState === "in_review") {
-    if (to !== doc.reviewState) await tx.document.update({ where: { id: documentId }, data: { reviewState: to } });
+    if (to !== doc.reviewState) {
+      const clearLabel = await labelUnfit(tx, documentId, to);
+      await tx.document.update({
+        where: { id: documentId },
+        data: { reviewState: to, ...(clearLabel ? { label: null } : {}) },
+      });
+    }
     if (!author.runId) return null;
     return record(tx, {
       documentId,
@@ -1074,6 +1306,106 @@ async function routingView(
   };
 }
 
+/** The stored marker of a `rejected` event; null for any other event (or one recorded before the marker). */
+function eventDeclinedBy(e: { kind: string; declinedBy: string | null } | null): "person" | "choice" | null {
+  return e?.kind === "rejected" && (e.declinedBy === "person" || e.declinedBy === "choice") ? e.declinedBy : null;
+}
+
+/** The stored evidence of an `agent_accepted` event (numbers and a gate kind); null for any other event. */
+function eventEvidence(e: { kind: string; evidence: Prisma.JsonValue | null }): GateEvidence | null {
+  if (
+    e.kind !== "agent_accepted" ||
+    typeof e.evidence !== "object" ||
+    e.evidence === null ||
+    Array.isArray(e.evidence)
+  ) {
+    return null;
+  }
+  const v = e.evidence as Record<string, unknown>;
+  const num = (k: string) => {
+    const n = v[k];
+    return typeof n === "number" ? n : 0;
+  };
+  return {
+    gateKind: typeof v.gateKind === "string" ? v.gateKind : "",
+    level: num("level"),
+    tier: num("tier"),
+    calls: num("calls"),
+    agreement: num("agreement"),
+    seriousMisses: num("seriousMisses"),
+    windowDays: num("windowDays"),
+    rulesVersion: num("rulesVersion"),
+  };
+}
+
+/** While an agent's close decides an approved document: the agent's name (its run's agent), level and tier. */
+async function acceptedByAgentOf(
+  db: PrismaClient,
+  state: ReviewState,
+  rule: RuleInput,
+  events: { kind: string; versionNumber: number; actorRunId: string | null; evidence: Prisma.JsonValue | null }[],
+  /** A share-link visitor is outside the instance: no agent names (as the routing block). */
+  visitor: boolean,
+): Promise<ReviewView["acceptedByAgent"]> {
+  if (state !== "approved") return null;
+  const last = events.find((e) => e.kind === "force_approved" || e.kind === "agent_accepted");
+  if (!last || last.kind !== "agent_accepted" || last.versionNumber !== rule.currentVersion) return null;
+  const evidence = eventEvidence(last);
+  if (!evidence) return null;
+  const run =
+    last.actorRunId && !visitor
+      ? await db.run.findUnique({ where: { id: last.actorRunId }, select: { agent: { select: { name: true } } } })
+      : null;
+  return { agentName: run?.agent.name ?? "an agent", level: evidence.level, tier: evidence.tier };
+}
+
+/**
+ * acceptedByAgentOf for many documents at once (work rows, pins): for each approved document whose latest decision
+ * (force or agent close) is an agent's close on its current version, who closed it, at which level and tier.
+ */
+export async function acceptedByAgentMany(
+  db: Pick<PrismaClient, "documentReviewEvent" | "run">,
+  docs: readonly { id: string; state: string; version: number }[],
+): Promise<Map<string, NonNullable<ReviewView["acceptedByAgent"]>>> {
+  const out = new Map<string, NonNullable<ReviewView["acceptedByAgent"]>>();
+  const approved = docs.filter((d) => d.state === "approved");
+  if (approved.length === 0) return out;
+  const latest = await db.documentReviewEvent.findMany({
+    where: { documentId: { in: approved.map((d) => d.id) }, kind: { in: ["force_approved", "agent_accepted"] } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    distinct: ["documentId"],
+    select: { documentId: true, kind: true, versionNumber: true, actorRunId: true, evidence: true },
+  });
+  const version = new Map(approved.map((d) => [d.id, d.version]));
+  const closes = latest.filter((e) => e.kind === "agent_accepted" && e.versionNumber === version.get(e.documentId));
+  const runIds = [...new Set(closes.flatMap((e) => (e.actorRunId ? [e.actorRunId] : [])))];
+  const runs = runIds.length
+    ? await db.run.findMany({ where: { id: { in: runIds } }, select: { id: true, agent: { select: { name: true } } } })
+    : [];
+  const nameOf = new Map(runs.map((r) => [r.id, r.agent.name]));
+  for (const e of closes) {
+    const evidence = eventEvidence(e);
+    if (!evidence) continue;
+    out.set(e.documentId, {
+      agentName: (e.actorRunId ? nameOf.get(e.actorRunId) : undefined) ?? "an agent",
+      level: evidence.level,
+      tier: evidence.tier,
+    });
+  }
+  return out;
+}
+
+/** The document that replaced this one, when the viewer can read it (its title is redacted when written); else null. */
+async function replacedByOf(db: PrismaClient, documentId: string, viewer: Viewer) {
+  const row = await db.document.findUnique({
+    where: { id: documentId },
+    select: { replacedBy: { select: { id: true, title: true } } },
+  });
+  const by = row?.replacedBy;
+  if (!by || (await documentAccess(db, by.id, viewer)) === "none") return null;
+  return { id: by.id, title: by.title };
+}
+
 /**
  * `cipher` reads the secret values a routed agent's task line is redacted against; without it the routing block
  * shows no task text.
@@ -1161,6 +1493,16 @@ export async function getReviewView(
   const owner = access === "owner";
   const listed = reviewerViews.some((r) => r.me);
   const rejectablePlanDocument = rejectablePlacement(doc);
+  // An agent's Finish needs to know whether the document was ever submitted: the events read are all of them unless
+  // the list was cut at MAX_REVIEW_EVENTS.
+  const submitted =
+    viewer.kind === "agent" &&
+    (events.some((e) => e.kind === "submitted") ||
+      (events.length >= MAX_REVIEW_EVENTS &&
+        (await db.documentReviewEvent.count({ where: { documentId, kind: "submitted" } })) > 0));
+  const canFinish =
+    finishRefusal({ viewer, access, doc, submitted }) === null &&
+    (viewer.kind !== "agent" || atLeast("document", access, "write"));
   const canReview =
     listed &&
     REVIEWABLE.has(state) &&
@@ -1173,6 +1515,32 @@ export async function getReviewView(
     (owner ||
       (((listed && viewer.kind === "principal") || doc.finalApproverId === principalId) &&
         atLeast("document", access, "comment")));
+  // The flags (#721): a share-link visitor sees none; the set's failed run is the set-level one its documents share.
+  const visitor = viewer.kind === "guest" || (viewer.kind === "principal" && viewer.shareLinkId !== undefined);
+  const inputsChanged = visitor
+    ? []
+    : await visibleInputChanges(db, (await inputChanged(db, [documentId])).get(documentId) ?? [], viewer);
+  const setIdOf = visitor
+    ? null
+    : ((await db.document.findUnique({
+        where: { id: documentId },
+        select: { setId: true, planSet: { select: { setId: true } } },
+      })) ?? null);
+  const flagSetId = setIdOf ? (setIdOf.setId ?? setIdOf.planSet?.setId ?? null) : null;
+  const failedRun = flagSetId ? ((await runFailed(db, [flagSetId])).get(flagSetId) ?? null) : null;
+  // A run's event names the run's agent, as an agent's close does (acceptedByAgentOf); a share-link visitor is outside
+  // the instance and sees "Agent", as does an event whose run is gone. Names only.
+  const runIds = visitor ? [] : [...new Set(events.flatMap((e) => (e.actorRunId ? [e.actorRunId] : [])))];
+  const runAgent = new Map(
+    runIds.length
+      ? (
+          await db.run.findMany({
+            where: { id: { in: runIds } },
+            select: { id: true, agent: { select: { name: true } } },
+          })
+        ).map((r) => [r.id, r.agent.name] as const)
+      : [],
+  );
   return {
     documentId,
     state,
@@ -1191,14 +1559,40 @@ export async function getReviewView(
       id: e.id,
       kind: e.kind as ReviewEventKind,
       actorRef: e.actorPrincipalId ?? (e.actorGuestId ? `guest:${e.actorGuestId}` : null),
-      actorName: e.actorRunId ? "Agent" : nameOf(e.actorPrincipalId, e.actorGuestId),
+      actorName: e.actorRunId ? (runAgent.get(e.actorRunId) ?? "Agent") : nameOf(e.actorPrincipalId, e.actorGuestId),
       fromState: e.fromState as ReviewState,
       toState: e.toState as ReviewState,
       versionNumber: e.versionNumber,
       note: e.note,
       overridden: (e.overridden as string[] | null) ?? [],
+      declinedBy: eventDeclinedBy(e),
+      evidence: eventEvidence(e),
       createdAt: e.createdAt,
     })),
+    declinedBy:
+      state === "rejected"
+        ? eventDeclinedBy(events.find((e) => e.kind === "rejected" && e.versionNumber === rule.currentVersion) ?? null)
+        : null,
+    replacedBy: state === "replaced" ? await replacedByOf(db, documentId, viewer) : null,
+    acceptedByAgent: await acceptedByAgentOf(db, state, rule, events, visitor),
+    set:
+      visitor || !doc.set
+        ? null
+        : {
+            id: doc.set.id,
+            gate: doc.set.gate,
+            gateKind: doc.set.gateKind,
+            gateTier: doc.set.gateTier,
+            report: doc.planReport,
+          },
+    label: doc.label,
+    labelOptions:
+      viewer.kind === "principal" && !visitor && atLeast("document", access, "write")
+        ? await labelOptionsOf(db, documentId, state)
+        : [],
+    superState: superState(state),
+    outcome: outcome(state),
+    flags: { inputChanged: inputsChanged, runFailed: failedRun },
     routing: await routingView(db, documentId, viewer, owner, cipher),
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
@@ -1212,8 +1606,32 @@ export async function getReviewView(
       choose: canReject && (state === "approved" || canReview),
       archive: owner && state !== "archived",
       unarchive: owner && state === "archived",
+      finish: canFinish,
+      clearInputChange: inputsChanged.length > 0 && viewer.kind === "principal" && atLeast("document", access, "write"),
+      replace:
+        viewer.kind === "principal" &&
+        !visitor &&
+        atLeast("document", access, "write") &&
+        doc.planSetId === null &&
+        !doc.statusPage &&
+        PERSON_REPLACEABLE.has(state),
+      gate:
+        viewer.kind === "principal" &&
+        !visitor &&
+        doc.set !== null &&
+        doc.set.ownerId !== null &&
+        (viewer.actsFor ?? [viewer.principalId]).includes(doc.set.ownerId) &&
+        // A report set is never made a gate (setGate: document_review_state_invalid).
+        (!doc.planReport || doc.set.gate),
     },
   };
+}
+
+/** The labels the document's router declares that fit `state`; none without a router (nothing declares them). */
+async function labelOptionsOf(db: PrismaClient, documentId: string, state: ReviewState): Promise<string[]> {
+  const found = await labelsForDocument(db, documentId);
+  if (found.routerAgentId === null) return [];
+  return found.labels.filter((l) => labelFits(l, state)).map((l) => l.name);
 }
 
 /**

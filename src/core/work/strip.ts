@@ -1,11 +1,13 @@
 /**
- * The project progress strip (spec section 2a), pure. Stages are a project's own sets in the order they link
- * (Inputs, then creation time); once the work splits into child tickets a final Children stage follows.
+ * The project progress strip (spec section 2a), pure. Stages are a project's own sets: those with a stage label its
+ * router still declares first, in the order of its loopStages (#721), when the viewer can read them; then the rest in the order they link (Inputs,
+ * then creation time). Once the work splits into child tickets a final Children stage follows.
  */
 import { coarseLabel, type CoarseChild, type SetState } from "./state.js";
 import type { WorkingMark } from "./working.js";
 
-export type StageMark = "done" | "progress" | "partial" | "todo";
+/** A stage's mark; "parked" and "stopped" are a set a person holds (#721), whatever its documents' progress. */
+export type StageMark = "done" | "progress" | "partial" | "todo" | "parked" | "stopped";
 
 export interface StripStage {
   /** Null when the viewer cannot read the set: the stage keeps its mark but not its name. */
@@ -31,8 +33,15 @@ export interface StripInputStage {
   name: string;
   readable: boolean;
   state: SetState;
+  /** Parked or stopped by a person: the stage's mark says so. Null (or absent) when active. */
+  workState?: "parked" | "stopped" | null;
   createdAt: Date;
   inputs: string[];
+  /**
+   * Its stage label's place in its router's current loopStages; null (or absent) for none or one no longer declared.
+   * Used only when the set is readable: an unreadable set orders as unstaged.
+   */
+  stageOrder?: number | null;
   /** Supplied by the caller (this function builds no URLs); ignored for an unreadable stage. */
   href: string | null;
 }
@@ -40,9 +49,20 @@ export interface StripInputStage {
 /** The `here` value for the Children stage, which has no set. */
 export const CHILDREN_STAGE_KEY = "children";
 
-/** Dependencies first (a set follows the sets it links), ties by creation time; a cycle falls back to creation order. */
+/**
+ * Sets with a declared stage the viewer can read first, by its place in loopStages (ties by creation time); then the
+ * rest, dependencies first (a set follows the sets it links), ties by creation time; a cycle falls back to creation
+ * order. A set the viewer cannot read orders as unstaged: its place never tells them it has a stage, or which.
+ */
 function orderStages(stages: StripInputStage[]): StripInputStage[] {
   const byTime = [...stages].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const isStaged = (s: StripInputStage) => s.readable && s.stageOrder != null;
+  const staged = byTime.filter(isStaged).sort((a, b) => (a.stageOrder as number) - (b.stageOrder as number));
+  if (staged.length === 0) return byLinks(byTime);
+  return [...staged, ...byLinks(byTime.filter((s) => !isStaged(s)))];
+}
+
+function byLinks(byTime: StripInputStage[]): StripInputStage[] {
   const ids = new Set(byTime.map((s) => s.setId));
   const placed = new Set<string>();
   const out: StripInputStage[] = [];
@@ -58,7 +78,8 @@ function orderStages(stages: StripInputStage[]): StripInputStage[] {
   return out;
 }
 
-function stageMark(state: SetState): StageMark {
+function stageMark(state: SetState, workState: "parked" | "stopped" | null | undefined): StageMark {
+  if (workState) return workState;
   if (state.done) return "done";
   if (state.progress.approved > 0) return "partial";
   if (state.tone === "review" || state.tone === "changes" || state.tone === "choose") return "progress";
@@ -81,7 +102,7 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
 } {
   const stages: StripStage[] = orderStages(input.stages).map((s) => ({
     label: s.readable ? s.name : null,
-    mark: stageMark(s.state),
+    mark: stageMark(s.state, s.workState),
     sub: s.readable ? s.state.summary : "",
     here: false,
     href: s.readable ? s.href : null,
@@ -101,7 +122,9 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
     });
   }
 
-  const hereIdx = stages.findIndex((s) => s.mark !== "done");
+  // Stopped work has ended (#721): like done, it is never "here", and a project whose every set is done or stopped is
+  // finished. Parked work only pauses.
+  const hereIdx = stages.findIndex((s) => s.mark !== "done" && s.mark !== "stopped");
   let here: string | null = null;
   if (hereIdx >= 0) {
     stages[hereIdx].here = true;
@@ -115,12 +138,15 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
   };
 }
 
+/** The strip's mark on the stage the work is at now (never "you": the viewer may only be watching). */
+export const CURRENT_STAGE_TEXT = "Current";
+
 /** D11's coarse states in order: a child ticket's own strip when it has no set of its own. */
 const COARSE_ORDER: readonly CoarseChild[] = ["story", "plan", "building", "pr_open", "merged"];
 
 /**
  * A child ticket's strip from its coarse state alone (story, plan, building, PR open, merged): the states before it
- * done, it in progress and You are here (merged: every stage done), the rest not started. `working` marks the stage
+ * done, it in progress and Current (merged: every stage done), the rest not started. `working` marks the stage
  * the ticket is at.
  */
 export function coarseStrip(coarse: CoarseChild, working: WorkingMark | null): StripStage[] {

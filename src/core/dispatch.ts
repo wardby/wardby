@@ -40,6 +40,7 @@ import {
   unstartableServiceSentence,
 } from "../coding/services/wording.js";
 import { attributeRun, type AttributionIntent } from "./attribution.js";
+import { assertIssueActive } from "./work/issue-state.js";
 import { chooseHeadRef, isRepeatOf, namedHeadRefBase } from "./coding-branch.js";
 import {
   effectiveBudgetForRun,
@@ -117,6 +118,9 @@ export type DispatchDb = Pick<
 
 export type DispatchTx = Pick<
   Prisma.TransactionClient,
+  | "document"
+  | "documentSet"
+  | "documentReviewEvent"
   | "agent"
   | "agentRepository"
   | "run"
@@ -686,6 +690,26 @@ async function resolveCodingBranch(
     gitHistory: { depth: rootHistory.gitHistoryDepth, full: rootHistory.gitHistoryFull },
     mergeOrder: await effectiveMergeOrder(reader, root.runId),
   };
+}
+
+/**
+ * Whether a dispatch with `continuesCodingRunId: runId` would continue its branch: the same checks, in the same
+ * order, as that dispatch's own (continuationRoot), so a caller deciding between a continuation and a fresh start
+ * (Resume stage) never disagrees with dispatch. `ok: false` carries the refusal dispatch would throw.
+ */
+export async function checkContinuable(
+  reader: Pick<DispatchTx, "codingRun" | "codingRunRepository">,
+  runId: string,
+  repository: string,
+  ownerId: string | null,
+): Promise<{ ok: true } | { ok: false; reason: ContinuationRefusal }> {
+  try {
+    await continuationRoot(reader, runId, repository, ownerId);
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof ContinuationRefusedError) return { ok: false, reason: err.reason };
+    throw err;
+  }
 }
 
 /**
@@ -1392,6 +1416,12 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
         });
         if (!agent) throw new Error(`Unknown agent "${options.agentId}".`);
         if (options.beforePersist && !(await options.beforePersist(tx, agent))) return null;
+        // A new run attributed to a parked or stopped issue starts nothing (#721): one check for every run source
+        // tied to an issue, read in this transaction. A routed start is review-routing's (it tells the router of
+        // the park itself).
+        if (options.attribution && options.attribution.source !== "routed") {
+          await assertIssueActive(tx, options.attribution.item);
+        }
 
         if (options.taskOverride !== undefined && agent.kind !== "native") {
           throw new Error("taskOverride can only be supplied for a native agent.");

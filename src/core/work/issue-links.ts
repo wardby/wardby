@@ -60,6 +60,43 @@ async function lockTarget(tx: Tx, target: WorkTarget): Promise<{ single: boolean
 const whereTarget = (target: WorkTarget) =>
   "setId" in target ? { setId: target.setId } : { documentId: target.documentId };
 
+/**
+ * A set linked to a parked or stopped issue starts in that state (#721 design §6), marked as the issue's
+ * (`parkedByIssueId`) so reopening the issue reopens it; a set a person already parked on its own is left alone.
+ * The set gets no reason of its own (see below). Writes no review event: the work was never active here, so there is nothing to tell a router.
+ */
+async function parkLikeIssue(tx: Tx, setId: string, workItemId: string): Promise<void> {
+  const item = await tx.workItem.findUnique({
+    where: { id: workItemId },
+    select: { workState: true, workStateById: true, workStateAt: true },
+  });
+  if (!item?.workState) return;
+  await tx.documentSet.updateMany({
+    where: { id: setId, OR: [{ workState: null }, { parkedByIssueId: { not: null } }] },
+    data: {
+      workState: item.workState,
+      workStateById: item.workStateById,
+      workStateAt: item.workStateAt,
+      // The issue's reason was redacted against the agents of the sets linked when it was written, not this set's:
+      // no cipher is reachable here, so the set keeps none rather than a reason a secret of its agent could be in.
+      workStateReason: null,
+      parkedByIssueId: workItemId,
+    },
+  });
+}
+
+/**
+ * New work on a parked or stopped issue: the copies of the issue's reason on the sets it parked were redacted only
+ * against the agents linked at park time, not the new work's, so they are cleared (no cipher is reachable here). The
+ * issue's own reason stays: every read of it redacts again against everything linked now (projects.ts).
+ */
+async function clearIssueReasonCopies(tx: Tx, workItemId: string): Promise<void> {
+  await tx.documentSet.updateMany({
+    where: { parkedByIssueId: workItemId, workStateReason: { not: null } },
+    data: { workStateReason: null },
+  });
+}
+
 /** Every new live link asks for the issue's documents block to be rewritten (Task 13 fills the writer in). */
 async function onWorkLinked(db: PrismaClient, workItemId: string): Promise<void> {
   await requestBlockWrite(db, workItemId);
@@ -120,6 +157,8 @@ export async function linkWork(
           },
         });
       }
+      if ("setId" in target) await parkLikeIssue(tx, target.setId, workItemId);
+      await clearIssueReasonCopies(tx, workItemId);
       return "linked";
     });
   } catch (err) {

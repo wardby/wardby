@@ -5,10 +5,32 @@
  *
  * Every server string is set as text (dom.ts h()). A tracker URL is linked only when it parses as http: or https:.
  */
+import { indexStageTitle, indexStageTooltip, issueViewTitle, setNameTooltip } from "../../core/work/stage-title.js";
 import { relativeTime } from "./comments.js";
+import { timeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
+import { detailBadge } from "./detail-badge.js";
 import { icon } from "./icons.js";
-import { raceNote, verdictLabels } from "./review-model.js";
+import { inputChangedFlag } from "./input-changed-popover.js";
+import { kindIcon, kindTitle } from "./kind-icon.js";
+import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
+import { WORK_STATE_OPEN_TEXT, workStateControlText, type WorkStateScope } from "../../core/work/work-state-wording.js";
+import {
+  byAgentText,
+  doneCountText,
+  moreInSetText,
+  NEEDS_YOU_TEXT,
+  waitingOnText,
+  yourTaskText,
+} from "../../core/work/state.js";
+import {
+  hasReviewWork,
+  stateBadge,
+  stateBadgeDetail,
+  SUPER_STATE_LABELS,
+  WORK_STATE_LABELS,
+} from "../../core/documents/review-state.js";
+import { raceNote, runFailedText, verdictLabels } from "./review-model.js";
 import {
   ApiError,
   issueRefOf,
@@ -78,10 +100,14 @@ function byKey(key: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(key)}"]`);
 }
 
-/** Focuses the element with this key, else (for a row control that is gone) the row's toggle. */
+/**
+ * Focuses the element with this key, else (for a row control that is gone) the row's toggle; an item of a row's "⋯"
+ * menu that is gone (the menu closed on a redraw) falls back to the menu's button first.
+ */
 export function focusByKey(key: string): boolean {
   const row = /^(row:[^:]+):/.exec(key);
-  const el = byKey(key) ?? (row ? byKey(`${row[1]}:toggle`) : null);
+  const menu = /^(row:[^:]+:more)-/.exec(key);
+  const el = byKey(key) ?? (menu ? byKey(menu[1]) : null) ?? (row ? byKey(`${row[1]}:toggle`) : null);
   if (!el) return false;
   el.focus();
   return true;
@@ -89,12 +115,17 @@ export function focusByKey(key: string): boolean {
 
 /**
  * Runs a redraw of `root` and puts focus back where it was: on the same element when it survived, else on the
- * redrawn element with the same focus key, else on `root` itself when focus was inside it.
+ * redrawn element with the same focus key. When the focused row itself left the list (on an index tab a set that is
+ * stopped or approved moves to another tab), focus goes to the same control of the row now in its place (or the
+ * last row), else that row's toggle, else the selected tab, else `root` when it can take focus, so a keyboard user is
+ * never dropped to the top of the page.
  */
 export function keepFocus(root: HTMLElement, redraw: () => void): void {
   const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const inside = !!active && root.contains(active);
   const key = inside ? active.dataset.focusKey : undefined;
+  const rowsBefore = inside ? [...root.querySelectorAll<HTMLElement>(".w-row")] : [];
+  const rowIndex = active ? rowsBefore.findIndex((r) => r.contains(active)) : -1;
   redraw();
   if (!inside || !active) return;
   if (root.contains(active)) {
@@ -103,6 +134,23 @@ export function keepFocus(root: HTMLElement, redraw: () => void): void {
     return;
   }
   if (key && focusByKey(key)) return;
+  const control = key ? /^row:[^:]+:(.+)$/.exec(key)?.[1] : undefined;
+  const rows = [...root.querySelectorAll<HTMLElement>(".w-row")];
+  const near = rowIndex >= 0 && rows.length > 0 ? rows[Math.min(rowIndex, rows.length - 1)] : undefined;
+  // Only a control that can take focus: an item in the near row's closed ⋯ menu is hidden, and focusing it would
+  // drop focus to the page body.
+  const inRow = (suffix: string) => {
+    const el = near?.querySelector<HTMLElement>(`[data-focus-key$="${CSS.escape(`:${suffix}`)}"]`) ?? null;
+    return el && !el.closest("[hidden]") ? el : null;
+  };
+  const target =
+    (control ? inRow(control) : null) ??
+    inRow("toggle") ??
+    document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+  if (target) {
+    target.focus();
+    return;
+  }
   if (root.tabIndex >= 0) root.focus();
 }
 
@@ -114,7 +162,8 @@ class WorkInputError extends Error {
 
 /**
  * A modal dialog built into the page: a heading, a body, and a form whose submit runs `onSubmit`. A rejected
- * `onSubmit` shows its fixed message in the dialog's alert line and keeps it open. On close, focus goes back to the
+ * `onSubmit` shows its fixed message in the dialog's alert line and keeps it open. An `onSubmit` that resolves with a
+ * text shows it in place of the form, with Close; otherwise the dialog closes. On close, focus goes back to the
  * opener, or to the control with the opener's focus key when a refresh redrew it.
  */
 function openDialog(opts: {
@@ -122,7 +171,7 @@ function openDialog(opts: {
   body: (HTMLElement | string)[];
   submitLabel: string;
   danger?: boolean;
-  onSubmit: () => Promise<void>;
+  onSubmit: () => Promise<string | void>;
 }): HTMLDialogElement {
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const openerKey = opener?.dataset.focusKey;
@@ -159,10 +208,26 @@ function openDialog(opts: {
     e.preventDefault();
     submit.disabled = true;
     alert.textContent = "";
-    opts.onSubmit().then(close, (err: unknown) => {
-      submit.disabled = false;
-      alert.textContent = err instanceof WorkInputError ? err.message : workErrorMessage(err);
-    });
+    opts.onSubmit().then(
+      (result) => {
+        if (typeof result !== "string") return close();
+        // The outcome, then Close: the form's work is done.
+        const done = h("button", { type: "button", class: "primary", onClick: close }, "Close");
+        form.replaceWith(
+          h(
+            "div",
+            { class: "dlg-form" },
+            h("p", { class: "dlg-result", role: "status" }, result),
+            h("div", { class: "dlg-actions" }, done),
+          ),
+        );
+        done.focus();
+      },
+      (err: unknown) => {
+        submit.disabled = false;
+        alert.textContent = err instanceof WorkInputError ? err.message : workErrorMessage(err);
+      },
+    );
   });
   document.body.append(dialog);
   dialog.showModal();
@@ -225,16 +290,245 @@ export function detachDialog(api: WorkApi, row: WorkRowView, done: () => void): 
   });
 }
 
+/**
+ * What a stop did to the work's runs (#721): "2 runs stopped; 1 you can't stop is still running." The runs the person
+ * could not stop (stop_run's rule) or whose stop failed are still running.
+ */
+export function stopRunsText(runsStopped: number, runsNotStopped: number): string {
+  const runs = (n: number) => `${n} ${n === 1 ? "run" : "runs"}`;
+  const stopped = runsStopped === 0 ? "No runs stopped" : `${runs(runsStopped)} stopped`;
+  if (runsNotStopped === 0) return runsStopped === 0 ? "No runs were going for this work." : `${stopped}.`;
+  return `${stopped}; ${runsNotStopped} you can't stop ${runsNotStopped === 1 ? "is" : "are"} still running.`;
+}
+
+/**
+ * Park or Stop the work: a reason is required (at most 500 characters). Unpark and Reopen (openWorkButton) need none.
+ * `target` is a set, or an issue and every set linked to it. Never a browser prompt().
+ */
+export function workStateDialog(
+  api: WorkApi,
+  target: { setId: string } | { workItemId: string },
+  state: "parked" | "stopped",
+  name: string,
+  done: () => void,
+): void {
+  const word = state === "parked" ? "Park" : "Stop";
+  const inputId = `reason-${Math.random().toString(36).slice(2, 8)}`;
+  const reason: HTMLTextAreaElement = h("textarea", {
+    attrs: { id: inputId, rows: "3", maxlength: String(MAX_REASON) },
+    aria: { describedby: `${inputId}-hint` },
+  });
+  openDialog({
+    title: `${word} the work`,
+    body: [
+      h("p", { class: "dlg-what" }, name),
+      h(
+        "p",
+        {},
+        state === "parked"
+          ? "Parked work asks no one and starts no new runs; runs already going finish. It stays in your active lists until a person unparks it."
+          : "Stopped work asks no one and starts no new runs, and the runs still going for it are stopped. It moves to Done until a person reopens it.",
+      ),
+      h("label", { attrs: { for: inputId } }, "Why (required)"),
+      reason,
+      h("p", { class: "muted dlg-hint", attrs: { id: `${inputId}-hint` } }, `At most ${MAX_REASON} characters.`),
+    ],
+    submitLabel: word,
+    danger: true,
+    onSubmit: async () => {
+      if (!reasonOk(reason.value))
+        throw new WorkInputError(workErrorMessage(new ApiError("work_reason_required", 400)));
+      const result = await api.workState(target, state, reason.value.trim());
+      done();
+      // A stop says what it did to the work's runs.
+      if (state === "stopped") return stopRunsText(result.runsStopped ?? 0, result.runsNotStopped ?? 0);
+    },
+  });
+}
+
 // ---- rows ---------------------------------------------------------------------
 
-const DOC_STATE: Record<WorkRowView["documents"][number]["state"], string> = {
-  draft: "Draft",
-  in_review: "In review",
-  changes_requested: "Changes requested",
-  approved: "Approved",
-  rejected: "Rejected",
-  archived: "Archived",
-};
+/**
+ * The document's badge in a row's list: core's state wording (an agent's close names the agent), then its loop label
+ * ("Finished by author — QA: Fail").
+ */
+export function docBadgeText(
+  d: Pick<WorkRowView["documents"][number], "state" | "label" | "statusPage" | "acceptedByAgent">,
+): string {
+  if (d.statusPage) return "Status";
+  const text = stateBadge(d.state, { acceptedByAgent: d.acceptedByAgent ?? null });
+  return d.label ? `${text} — ${d.label}` : text;
+}
+
+/**
+ * The row's meta line leads with who the work waits on, people first (core's waitingOnText). The row's own agent is
+ * named once, at the end (byAgentText), so the line leaves out "With <that agent>".
+ */
+export function waitingLine(row: Pick<WorkRowView, "waitingOn" | "waitingFor" | "agentName">): string | null {
+  const text = row.waitingFor ? waitingOnText(row.waitingFor, { author: row.agentName }) : row.waitingOn;
+  return text || null;
+}
+
+/** A wait in working days as words: "today", "1 day", "9 days" (null: nothing waits). */
+export function waitingDays(days: number | null): string | null {
+  if (days === null) return null;
+  return days <= 0 ? "today" : `${days} ${days === 1 ? "day" : "days"}`;
+}
+
+/**
+ * The document's badge as an element: docBadgeText, with an agent's level and tier (core's stateBadgeDetail) read
+ * after it and shown on hover (detailBadge).
+ */
+export function docBadge(
+  d: Pick<WorkRowView["documents"][number], "state" | "label" | "statusPage" | "acceptedByAgent">,
+  className: string,
+): HTMLSpanElement {
+  const detail = d.statusPage ? null : stateBadgeDetail(d.state, d.acceptedByAgent);
+  return detailBadge(className, docBadgeText(d), detail);
+}
+
+/**
+ * The row's age slot: how long its oldest Waiting document has waited, in working days (null: none waits). A row
+ * whose own state is Waiting (or Choosing) reads "Waiting · 3 days"; any other row (Working, say, with one document
+ * in review) names the documents it is counting, "1 waiting · 3 days", so the slot never contradicts the row's state.
+ */
+export function waitingAgeText(
+  days: number | null,
+  row: { waiting: boolean; waitingDocs: number } = { waiting: true, waitingDocs: 1 },
+): string | null {
+  const age = waitingDays(days);
+  if (age === null) return null;
+  return row.waiting ? `${SUPER_STATE_LABELS.waiting} · ${age}` : `${row.waitingDocs} waiting · ${age}`;
+}
+
+/** The age slot of a row (waitingAgeText): none for parked or stopped work, which waits on no one. */
+export function rowAgeText(row: Pick<WorkRowView, "workState" | "waitingDays" | "state" | "documents">): string | null {
+  if (row.workState) return null;
+  return waitingAgeText(row.waitingDays, {
+    waiting: row.state.tone === "review" || row.state.tone === "choose",
+    waitingDocs: Math.max(1, row.documents.filter((d) => d.waitingDays !== null).length),
+  });
+}
+
+/** The class of a row's `li`: an overdue row (past its router's threshold) and a parked or stopped one are marked. */
+export function rowClass(row: Pick<WorkRowView, "overdue" | "workState">): string {
+  return ["w-row", row.overdue ? "overdue" : "", row.workState ? `work-${row.workState}` : ""]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
+ * "2 of 3 done": the strip's progress (Closed documents, core doneCountText), never "approved". Null when nothing is
+ * counted or nothing is done yet (no zero count beside the state).
+ */
+export function doneText(state: Pick<WorkRowView["state"], "progress">): string | null {
+  return state.progress.total > 0 && state.progress.approved > 0
+    ? doneCountText(state.progress.approved, state.progress.total)
+    : null;
+}
+
+/**
+ * Parked or stopped: "Parked", or "Parked with PROJ-1" when the issue parked the set (it keeps no reason of its own),
+ * and the reason: the set's own, else the issue's. Null for active work.
+ */
+export function workStateText(
+  row: Pick<WorkRowView, "workState" | "workStateReason" | "parkedWith">,
+): { head: string; reason: string | null } | null {
+  if (!row.workState) return null;
+  const word = WORK_STATE_LABELS[row.workState];
+  if (row.parkedWith) return { head: `${word} with ${row.parkedWith.key}`, reason: row.parkedWith.reason };
+  return { head: word, reason: row.workStateReason };
+}
+
+/**
+ * A small icon button (Pin): the icon alone, the action as its accessible name and its tooltip.
+ * `pressed` makes it a toggle (aria-pressed).
+ */
+export function iconButton(opts: {
+  icon: SVGSVGElement;
+  label: string;
+  focusKey: string;
+  pressed?: boolean;
+  className?: string;
+  onClick: () => void;
+}): HTMLButtonElement {
+  return h(
+    "button",
+    {
+      type: "button",
+      class: `icon-only w-icon-btn${opts.className ? ` ${opts.className}` : ""}`,
+      title: opts.label,
+      aria: { label: opts.label, ...(opts.pressed !== undefined ? { pressed: String(opts.pressed) } : {}) },
+      data: { focusKey: opts.focusKey },
+      onClick: opts.onClick,
+    },
+    opts.icon,
+  );
+}
+
+/**
+ * Park… and Stop… (the set row's, and the issue's on its page): the icon followed by its label, each opening its
+ * reason dialog. The label is the accessible name; what the control does (core work-state-wording.ts, one source for
+ * rows and the issue) is its tooltip and its accessible description.
+ */
+export function parkStopButtons(
+  focusKey: (control: "park" | "stop") => string,
+  open: (state: "parked" | "stopped") => void,
+  scope: WorkStateScope = "set",
+): HTMLButtonElement[] {
+  const button = (state: "parked" | "stopped", control: "park" | "stop") => {
+    const { label, help } = workStateControlText(scope, state);
+    return h(
+      "button",
+      {
+        type: "button",
+        class: `w-icon-btn w-labeled-btn w-${control}`,
+        title: help,
+        aria: { label, description: help },
+        data: { focusKey: focusKey(control) },
+        onClick: () => open(state),
+      },
+      icon(control),
+      h("span", { class: "w-btn-label" }, label),
+    );
+  };
+  return [button("parked", "park"), button("stopped", "stop")];
+}
+
+/**
+ * The control that clears a park or a stop (the "open" work-state action), on a set row and on an issue's page:
+ * Unpark (secondary, a play icon, with what it does as its tooltip and accessible description) for parked work,
+ * Reopen (primary) for stopped work. Its words come from core work-state-wording.ts.
+ */
+export function openWorkButton(state: "parked" | "stopped", focusKey: string, onClick: () => void): HTMLButtonElement {
+  const { label, help } = WORK_STATE_OPEN_TEXT[state];
+  return h(
+    "button",
+    {
+      type: "button",
+      class: state === "parked" ? "pill neutral" : "pill primary",
+      ...(help ? { title: help, aria: { description: help } } : {}),
+      data: { focusKey },
+      onClick,
+    },
+    icon(state === "parked" ? "play" : "reopen"),
+    label,
+  );
+}
+
+/** A meta line: its texts, then the last change as a `<time>` (relativeTime, the exact time on hover), " · " between. */
+function metaLine(parts: (string | null)[], updatedAt: string, now: number): (string | HTMLElement)[] {
+  const out: (string | HTMLElement)[] = [];
+  for (const part of parts) if (part) out.push(part, " · ");
+  out.push(timeEl(updatedAt, relativeTime(updatedAt, now)));
+  return out;
+}
+
+/** The longest reason Park and Stop take (the server's MAX_WORK_STATE_REASON_CHARS). */
+export const MAX_REASON = 500;
+
+/** Whether a reason can be sent: not empty, at most MAX_REASON characters. */
+export const reasonOk = (reason: string): boolean => reason.trim() !== "" && reason.trim().length <= MAX_REASON;
 
 /** The views' refreshes, numbered in the order they start (WorkIndex and WorkProject loads). */
 let refreshClock = 0;
@@ -293,6 +587,25 @@ export interface RowContext {
   quiet?: boolean;
   /** The project view: each row is the target of its stage's `#stage-<id>` link. */
   anchors?: boolean;
+  /**
+   * The issue view (#721): a set with a stage label is titled by it, the set name beside it as muted secondary text
+   * and in the title's tooltip. Elsewhere the set name stays the title and the stage is a chip after it.
+   */
+  stageTitles?: boolean;
+  /** Waiting for me: the row leads with the viewer's task and their own documents (asksYou). */
+  mine?: boolean;
+  /** The issue view: each document gets Pin or Unpin on this issue. */
+  pin?: { workItemId: string; pinned: ReadonlySet<string> };
+  /** The issue view: a title without the name prefix the page shows once (shared-prefix.ts). Absent: titles as stored. */
+  displayTitle?: (title: string) => string;
+}
+
+/**
+ * Archive is held back while the work still needs someone: a document is Waiting (a status page never waits), or the
+ * latest run failed.
+ */
+export function archiveHeld(row: Pick<WorkRowView, "documents" | "runFailed">): boolean {
+  return row.runFailed !== null || row.documents.some((d) => !d.statusPage && d.superState === "waiting");
 }
 
 /** The Archive confirm's question for `n` documents. */
@@ -328,13 +641,48 @@ function issueTag(issue: IssueView, nav: WorkNav): HTMLElement {
   );
 }
 
+/**
+ * A stage-titled row's title on the work index: the stage in the title's weight, then " · " and the set name (less a
+ * trailing repeat of the stage) muted. The tooltip gives the stage and the full set name; a screen reader hears the
+ * full set name after the visible text, and the search still matches it (the row's title is unchanged).
+ */
+function indexTitle(t: { stage: string; setName: string | null }, fullName: string): HTMLElement[] {
+  return [
+    h("span", { class: "w-title", title: indexStageTooltip(t.stage, fullName) }, t.stage),
+    ...(t.setName ? [h("span", { class: "w-set-name muted" }, `· ${t.setName}`)] : []),
+    h("span", { class: "sr-only" }, `, Set: ${fullName}`),
+  ];
+}
+
 /** One set (or a document outside a set): title, issue, state, working, agent, waiting on, last change. */
 export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   const docsId = `docs-${row.id}`;
+  const titled = ctx.stageTitles ? issueViewTitle(row) : { title: row.title, setName: null };
+  // The work index tabs: a set with a stage leads with it, then its name without a trailing repeat of the stage.
+  const indexed = ctx.stageTitles ? null : indexStageTitle(row);
+  /**
+   * The set name shown beside a stage label, less the page's shared prefix; none when it only repeats the label
+   * ("Design" beside "design"), compared ignoring case and separators. The full name is in the title's tooltip.
+   */
+  const shownName = ctx.displayTitle ?? ((t: string) => t);
+  const sameWords = (a: string, b: string) =>
+    a
+      .toLowerCase()
+      .split(/[\s\-_.:/]+/)
+      .filter(Boolean)
+      .join(" ") ===
+    b
+      .toLowerCase()
+      .split(/[\s\-_.:/]+/)
+      .filter(Boolean)
+      .join(" ");
+  const secondaryName =
+    titled.setName && !sameWords(shownName(titled.setName), titled.title) ? shownName(titled.setName) : null;
   const key = (control: string) => ({ focusKey: `row:${row.id}:${control}` });
   const open = ctx.expanded.has(row.id);
   const confirming = ctx.confirming ?? new Set<string>();
   const statuses = ctx.status ?? new Map<string, RowStatus>();
+  const shown = ctx.displayTitle ?? ((t: string) => t);
   const status = h("span", { class: "w-error", role: "status" });
   const showStatus = (next: ({ text: string } | { race: { documentId: string; read: number } }) | null) => {
     // Kept by the refreshes in flight now and the one this action asks for next (startRefresh's next number).
@@ -392,7 +740,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       );
       out.push(btn);
     }
-    if (d.canOpenReview)
+    // Only where there is review work: a Closed or Archived document's title link is enough.
+    if (d.canOpenReview && hasReviewWork(d.state))
       out.push(
         h(
           "a",
@@ -408,49 +757,324 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     return out.length ? h("span", { class: "w-doc-actions" }, ...out) : null;
   };
 
-  const docs = h(
-    "ul",
-    { class: "w-docs", hidden: !open, attrs: { id: docsId } },
-    ...row.documents.map((d) =>
+  /**
+   * Pin or Unpin on the issue (the issue view only, from the page's pins list): an icon toggle, an outline pin
+   * ("Pin") or a filled one ("Unpin", pressed). The server decides who may.
+   */
+  const pinControl = (d: WorkRowView["documents"][number]) => {
+    const pin = ctx.pin;
+    if (!pin || d.statusPage) return null;
+    const pinned = pin.pinned.has(d.id);
+    const label = pinned ? "Unpin" : "Pin";
+    const glyph = icon("pin");
+    if (pinned) glyph.setAttribute("fill", "currentColor");
+    const btn = iconButton({
+      icon: glyph,
+      label,
+      pressed: pinned,
+      className: "w-pin",
+      focusKey: key(`pin-${d.id}`).focusKey,
+      onClick: () => {
+        btn.disabled = true;
+        showStatus(null);
+        ctx.api.pin(d.id, pin.workItemId, !pinned).then(
+          () => ctx.nav.refresh(),
+          (err: unknown) => {
+            btn.disabled = false;
+            showStatus({ text: workErrorMessage(err) });
+          },
+        );
+      },
+    });
+    return btn;
+  };
+
+  /**
+   * A document's Dismiss flag, from its Input changed popover (a person with write access: the server decides). On
+   * success focus goes to `focusKeyAfter` (the document's title link, or the row's toggle) before the redraw, which
+   * keeps it there; a refusal is said in the row's status line.
+   */
+  const dismissFlag = (documentId: string, focusKeyAfter: string) => () => {
+    showStatus(null);
+    return ctx.api.clearInputChange(documentId).then(
+      () => {
+        document.querySelector<HTMLElement>(`[data-focus-key="${focusKeyAfter}"]`)?.focus({ preventScroll: true });
+        ctx.nav.refresh();
+      },
+      (err: unknown) => {
+        showStatus({ text: workErrorMessage(err) });
+        throw err;
+      },
+    );
+  };
+
+  /** Input changed on one document: the chip, with Dismiss flag in its popover's footer. */
+  const docInputChanged = (d: WorkRowView["documents"][number]) =>
+    h(
+      "span",
+      { class: "w-flag w-flag-input" },
+      inputChangedFlag({
+        target: { documentId: d.id },
+        load: (target) => ctx.api.inputChanges(target),
+        now: () => ctx.nav.now(),
+        focusKey: `row:${row.id}:inputs-${d.id}`,
+        count: d.inputChangeCount,
+        dismiss: dismissFlag(d.id, `row:${row.id}:doc-${d.id}`),
+      }),
+    );
+
+  // Waiting for me leads with the viewer's own documents: they come first and always show; the rest of the set
+  // folds under "N more in this set" (the row's toggle opens them too).
+  const own = row.documents.filter((d) => d.asksYou);
+  const lead = !!ctx.mine && own.length > 0;
+  const others = lead ? row.documents.filter((d) => !d.asksYou) : [];
+  const ordered = lead ? [...own, ...others] : row.documents;
+  const folded: HTMLElement[] = [];
+  const docItem = (d: WorkRowView["documents"][number]) => {
+    const li = h(
+      "li",
+      { class: d.asksYou ? "needs-you" : lead ? "w-doc-other" : "" },
       h(
-        "li",
-        {},
-        h("a", { attrs: { href: d.pagePath }, data: { focusKey: `row:${row.id}:doc-${d.id}` } }, d.title),
-        h("span", { class: `w-doc-state st-${d.state}` }, DOC_STATE[d.state]),
-        h("span", { class: "badge" }, `v${d.version}`),
-        docActions(d),
+        "a",
+        {
+          attrs: {
+            href: d.pagePath,
+            title: kindTitle(d.kind, d.title),
+            ...(shown(d.title) !== d.title ? { "aria-label": d.title } : {}),
+          },
+          data: { focusKey: `row:${row.id}:doc-${d.id}` },
+        },
+        kindIcon(d.kind),
+        shown(d.title),
       ),
-    ),
+      d.asksYou ? h("span", { class: "w-needs-you" }, NEEDS_YOU_TEXT) : null,
+      h(
+        "span",
+        { class: "w-doc-badges" },
+        docBadge(d, `w-doc-state st-${d.state}${d.statusPage ? " status-page" : ""}`),
+        h("span", { class: "badge" }, `v${d.version}`),
+      ),
+      d.inputChanged ? docInputChanged(d) : null,
+      docActions(d),
+      pinControl(d),
+    );
+    if (lead && !d.asksYou) folded.push(li);
+    return li;
+  };
+  const items = ordered.map(docItem);
+  const rejected =
     row.rejectedCount > 0
       ? h(
           "li",
           { class: "muted w-rejected" },
           row.rejectedCount === 1 ? "1 rejected alternative" : `${row.rejectedCount} rejected alternatives`,
         )
-      : null,
+      : null;
+  if (lead && rejected) folded.push(rejected);
+  const moreButton: HTMLButtonElement | null =
+    lead && others.length > 0
+      ? h(
+          "button",
+          {
+            type: "button",
+            class: "link w-more-docs",
+            aria: { expanded: String(open), controls: docsId },
+            data: key("more-docs"),
+            onClick: () => setOpen(!ctx.expanded.has(row.id)),
+          },
+          moreInSetText(others.length),
+        )
+      : null;
+  const docs = h(
+    "ul",
+    { class: "w-docs", hidden: !open && !lead, attrs: { id: docsId } },
+    ...items,
+    rejected,
+    moreButton ? h("li", { class: "w-more-docs-item" }, moreButton) : null,
   );
+  for (const li of folded) li.hidden = !open;
+  /** Opens or closes the row's documents (on Waiting for me, the ones folded under the viewer's own). */
+  const setOpen = (now: boolean) => {
+    if (now) ctx.expanded.add(row.id);
+    else ctx.expanded.delete(row.id);
+    toggle.setAttribute("aria-expanded", String(now));
+    moreButton?.setAttribute("aria-expanded", String(now));
+    if (moreButton) moreButton.hidden = now;
+    if (lead) for (const li of folded) li.hidden = !now;
+    else docs.hidden = !now;
+  };
+  if (moreButton) moreButton.hidden = open;
+  /**
+   * The issue view's title: a stage label is shown as it is (it is already short); the set name beside it, and a plain
+   * title, lose the page's shared prefix (displayTitle), with the full set name in the tooltip.
+   */
+  const issueTitle = (): HTMLElement[] => [
+    h(
+      "span",
+      { class: "w-title", ...(titled.setName ? { title: setNameTooltip(titled.setName) } : {}) },
+      titled.setName ? titled.title : shown(titled.title),
+    ),
+    ...(secondaryName ? [h("span", { class: "w-set-name muted" }, secondaryName)] : []),
+  ];
   const toggle = h(
     "button",
     {
       type: "button",
       class: "w-toggle",
       aria: { expanded: String(open), controls: docsId },
+      // Without a stage label, a title shortened by the shared prefix keeps the full name as its accessible name
+      // (the visible text is part of it). With a stage label the visible label and set name are the name.
+      ...(!titled.setName && shown(row.title) !== row.title
+        ? { attrs: { title: row.title, "aria-label": row.title } }
+        : {}),
       data: key("toggle"),
-      onClick: () => {
-        const now = !ctx.expanded.has(row.id);
-        if (now) ctx.expanded.add(row.id);
-        else ctx.expanded.delete(row.id);
-        toggle.setAttribute("aria-expanded", String(now));
-        docs.hidden = !now;
-      },
+      onClick: () => setOpen(!ctx.expanded.has(row.id)),
     },
-    h("span", { class: "w-title" }, row.title),
+    row.kind === "document" ? kindIcon(row.documents[0]?.kind) : null,
+    ...(indexed ? indexTitle(indexed, row.title) : issueTitle()),
   );
-  const meta = [
-    row.agentName,
-    row.waitingOn ? `waiting on ${row.waitingOn}` : null,
-    relativeTime(row.updatedAt, ctx.nav.now()),
-  ].filter((x): x is string => !!x);
+  /** On Waiting for me, the row's summary is the viewer's task: "Your review · Checkout UI build notes · 9 days". */
+  const task =
+    ctx.mine && row.ask
+      ? (() => {
+          const days = own.reduce<number | null>(
+            (a, d) => (d.waitingDays === null ? a : Math.max(a ?? 0, d.waitingDays)),
+            null,
+          );
+          const ageText = waitingDays(days ?? row.waitingDays);
+          const ageCls = `w-age${row.overdue ? " overdue" : ""}`;
+          return h(
+            "span",
+            { class: "w-task" },
+            yourTaskText(
+              row.ask,
+              own.map((d) => d.title),
+            ),
+            ageText ? " · " : null,
+            ageText
+              ? row.waitingSince
+                ? timeEl(row.waitingSince, ageText, { class: ageCls, titlePrefix: "Waiting since" })
+                : h("span", { class: ageCls }, ageText)
+              : null,
+          );
+        })()
+      : null;
+  const meta = metaLine(
+    [waitingLine(row), doneText(row.state), row.agentName ? byAgentText(row.agentName) : null],
+    row.updatedAt,
+    ctx.nav.now(),
+  );
+  // The task carries the age on Waiting for me.
+  const age = task ? null : rowAgeText(row);
+  const parked = workStateText(row);
+  /** The marks under the head: Parked or Stopped with its reason, Input changed, Run failed, spot checks. */
+  const marks = h("div", { class: "w-marks" });
+  if (parked)
+    append(
+      marks,
+      h(
+        "p",
+        { class: `w-flag w-flag-${row.workState}`, data: { workState: row.workState ?? "" } },
+        icon(row.workState === "stopped" ? "stop" : "park"),
+        h("b", {}, parked.head),
+        parked.reason ? h("span", { class: "w-reason" }, ` — ${parked.reason}`) : null,
+      ),
+    );
+  if (row.inputChanged)
+    append(
+      marks,
+      h(
+        "p",
+        { class: "w-flag w-flag-input" },
+        inputChangedFlag({
+          target: row.kind === "set" ? { setId: row.id } : { documentId: row.id },
+          load: (target) => ctx.api.inputChanges(target),
+          now: () => ctx.nav.now(),
+          focusKey: `row:${row.id}:inputs`,
+          count: row.inputChangeCount,
+          // A lone document's flag is its own: Dismiss flag is in its footer too. A set's says where to dismiss.
+          ...(row.kind === "set" ? {} : { dismiss: dismissFlag(row.id, key("toggle").focusKey) }),
+        }),
+      ),
+    );
+  if (row.runFailed) {
+    const text = runFailedText(row.runFailed) ?? "Run failed";
+    const resume: HTMLButtonElement | null = row.canResume
+      ? h(
+          "button",
+          {
+            type: "button",
+            class: "pill primary",
+            data: key("resume"),
+            onClick: () => {
+              resume!.disabled = true;
+              showStatus(null);
+              ctx.api.resume(row.id).then(
+                () => ctx.nav.refresh(),
+                (err: unknown) => {
+                  resume!.disabled = false;
+                  showStatus({ text: workErrorMessage(err) });
+                },
+              );
+            },
+          },
+          icon("play"),
+          "Resume stage",
+        )
+      : null;
+    append(marks, h("p", { class: "w-flag w-flag-failed" }, icon("flag"), h("span", {}, text), resume));
+  }
+  for (const c of row.spotChecks) {
+    const doc = row.documents.find((d) => d.id === c.documentId);
+    const agree: HTMLButtonElement = h(
+      "button",
+      {
+        type: "button",
+        class: "pill primary",
+        data: key(`spot-ok-${c.id}`),
+        onClick: () => spot(c.id, () => ctx.api.spotCheckOk(c.id), [agree, reopen]),
+      },
+      icon("approve"),
+      "Agree",
+    );
+    const reopen: HTMLButtonElement = h(
+      "button",
+      {
+        type: "button",
+        class: "pill neutral",
+        data: key(`spot-reopen-${c.id}`),
+        onClick: () => spot(c.id, () => ctx.api.reopen(c.documentId), [agree, reopen]),
+      },
+      icon("reopen"),
+      "Reopen",
+    );
+    append(
+      marks,
+      h(
+        "p",
+        { class: "w-flag w-spot" },
+        icon("flag"),
+        h("span", {}, "Spot check: an agent accepted "),
+        doc ? h("a", { attrs: { href: doc.pagePath } }, doc.title) : "a document",
+        h("span", {}, ". Agree, or reopen it."),
+        agree,
+        reopen,
+      ),
+    );
+  }
+  marks.hidden = marks.childElementCount === 0;
+  /** A spot check's answer: both buttons stop while it is sent; a refusal shows in the row's status line. */
+  const spot = (_id: string, run: () => Promise<unknown>, buttons: HTMLButtonElement[]) => {
+    for (const b of buttons) b.disabled = true;
+    showStatus(null);
+    run().then(
+      () => ctx.nav.refresh(),
+      (err: unknown) => {
+        for (const b of buttons) b.disabled = false;
+        showStatus({ text: workErrorMessage(err) });
+      },
+    );
+  };
   const actions = h("div", { class: "w-actions" });
   // The documents Archive takes: every member not archived yet, a rejected option included (the server lists them).
   const toArchive = row.archiveIds;
@@ -487,53 +1111,54 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           "Choose…",
         ),
       );
-    if (archivable)
-      append(
-        actions,
-        h(
-          "button",
-          {
-            type: "button",
-            class: "pill neutral",
-            data: key("archive"),
-            onClick: () => {
-              confirming.add(row.id);
-              drawActions();
-              actions.querySelector<HTMLElement>('[data-focus-key$=":archive-cancel"]')?.focus();
-            },
-          },
-          icon("archive"),
-          "Archive",
-        ),
-      );
+    if (row.kind === "set" && !ctx.quiet) {
+      if (row.workState)
+        append(
+          actions,
+          openWorkButton(row.workState, key("work-reopen").focusKey, () => {
+            showStatus(null);
+            ctx.api.workState({ setId: row.id }, "open").then(
+              () => ctx.nav.refresh(),
+              (err: unknown) => showStatus({ text: workErrorMessage(err) }),
+            );
+          }),
+        );
+      else if (!row.state.done && !row.state.archived)
+        append(
+          actions,
+          ...parkStopButtons(
+            (control) => key(control).focusKey,
+            (state) => workStateDialog(ctx.api, { setId: row.id }, state, row.title, () => ctx.nav.refresh()),
+          ),
+        );
+    }
+    // The rare and destructive actions, in the "⋯" menu at the far right: Attach to issue… or Detach, then Archive.
+    const more: OverflowItem[] = [];
     if (!row.issue)
-      append(
-        actions,
-        h(
-          "button",
-          {
-            type: "button",
-            class: "link",
-            data: key("attach"),
-            onClick: () => attachDialog(ctx.api, row, () => ctx.nav.refresh()),
-          },
-          "Attach to issue…",
-        ),
-      );
+      more.push({
+        label: "Attach to issue…",
+        key: "attach",
+        onChoose: () => attachDialog(ctx.api, row, () => ctx.nav.refresh()),
+      });
     else if (row.issue.workItemId)
-      append(
-        actions,
-        h(
-          "button",
-          {
-            type: "button",
-            class: "link",
-            data: key("detach"),
-            onClick: () => detachDialog(ctx.api, row, () => ctx.nav.refresh()),
-          },
-          "Detach",
-        ),
-      );
+      more.push({
+        label: "Detach",
+        key: "detach",
+        danger: true,
+        onChoose: () => detachDialog(ctx.api, row, () => ctx.nav.refresh()),
+      });
+    if (archivable && !archiveHeld(row))
+      more.push({
+        label: "Archive",
+        key: "archive",
+        onChoose: () => {
+          confirming.add(row.id);
+          drawActions();
+          actions.querySelector<HTMLElement>('[data-focus-key$=":archive-cancel"]')?.focus();
+        },
+      });
+    const menu = overflowMenu({ label: "More actions", focusKey: key("more").focusKey, items: more });
+    if (menu) append(actions, menu);
   };
 
   /** "Archive 2 documents? …" with Archive and Cancel, in the row; Escape is Cancel. Never a browser dialog. */
@@ -541,7 +1166,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     const cancel = () => {
       confirming.delete(row.id);
       drawActions();
-      actions.querySelector<HTMLElement>('[data-focus-key$=":archive"]')?.focus();
+      actions.querySelector<HTMLElement>('[data-focus-key$=":more"]')?.focus();
     };
     const yes: HTMLButtonElement = h(
       "button",
@@ -592,16 +1217,40 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   drawStatus();
   return h(
     "li",
-    { class: "w-row", ...(ctx.anchors ? { attrs: { id: `stage-${row.id}` } } : {}) },
+    { class: rowClass(row), ...(ctx.anchors ? { attrs: { id: `stage-${row.id}` } } : {}) },
     h(
       "div",
       { class: "w-head" },
       toggle,
       row.issue ? issueTag(row.issue, ctx.nav) : null,
+      task,
       h("span", { class: `w-state tone-${row.state.tone}` }, row.state.summary),
+      row.gate
+        ? h(
+            "span",
+            { class: "w-gate", title: row.gateTier === null ? "A gate: people only" : `A gate, tier ${row.gateTier}` },
+            icon("gate"),
+            row.gateTier === null ? "Gate" : `Gate · tier ${row.gateTier}`,
+          )
+        : null,
       row.working ? workingMarker(row.working, ctx.nav.now()) : null,
     ),
-    h("div", { class: "w-line" }, h("span", { class: "w-meta muted" }, meta.join(" · ")), actions, status),
+    h(
+      "div",
+      { class: "w-line" },
+      h("span", { class: "w-meta muted" }, ...meta),
+      age
+        ? row.waitingSince
+          ? timeEl(row.waitingSince, age, {
+              class: `w-age${row.overdue ? " overdue" : ""}`,
+              titlePrefix: "Waiting since",
+            })
+          : h("span", { class: `w-age${row.overdue ? " overdue" : ""}` }, age)
+        : null,
+      actions,
+      status,
+    ),
+    marks,
     docs,
   );
 }
@@ -612,9 +1261,7 @@ export function renderRows(rows: readonly WorkRowView[], ctx: RowContext): HTMLU
 
 /** A Projects row: name (opens the project view), issue key and tracker, the strip, what it waits on, last change. */
 export function renderProjectRow(p: ProjectRowView, nav: WorkNav): HTMLLIElement {
-  const meta = [p.waitingOn ? `waiting on ${p.waitingOn}` : null, relativeTime(p.updatedAt, nav.now())].filter(
-    (x): x is string => !!x,
-  );
+  const meta = metaLine([p.waitingOn || null], p.updatedAt, nav.now());
   return h(
     "li",
     { class: "p-row" },
@@ -641,6 +1288,6 @@ export function renderProjectRow(p: ProjectRowView, nav: WorkNav): HTMLLIElement
         : null,
     ),
     renderStrip(p.strip.stages, nav.now(), (href, e) => navClick(nav, href)(e)),
-    h("div", { class: "w-meta muted" }, meta.join(" · ")),
+    h("div", { class: "w-meta muted" }, ...meta),
   );
 }

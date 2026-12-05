@@ -5,11 +5,14 @@
  *
  * The shapes mirror src/core/work (rows.ts, projects.ts, strip.ts, visits.ts) as JSON: dates are ISO strings.
  */
-import type { CoarseChild, DocState, SetState } from "../../core/work/state.js";
+import type { Outcome, SuperState } from "../../core/documents/review-state.js";
+import type { CoarseChild, DocState, SetState, WaitingOn } from "../../core/work/state.js";
 import type { StageMark } from "../../core/work/strip.js";
+import type { InputChangesView } from "../../core/work/input-changes-view.js";
 import { ApiError, errorMessage, type Viewer } from "./api.js";
 
 export { ApiError };
+export type { InputChangeGroup, InputChangeLine, InputChangesView } from "../../core/work/input-changes-view.js";
 
 export type Tab = "waiting" | "active" | "projects" | "approved";
 
@@ -39,6 +42,8 @@ export interface WorkRowView {
   repository: string | null;
   state: SetState;
   waitingOn: string;
+  /** What waitingOn was written from: the row writes it without its own agent, which it names at the end. */
+  waitingFor?: WaitingOn | null;
   updatedAt: string;
   approvedAt: string | null;
   documents: {
@@ -48,6 +53,18 @@ export interface WorkRowView {
     state: DocState;
     option: string | null;
     version: number;
+    /** The loop label set on it (stored redacted): text. */
+    label: string | null;
+    superState: SuperState;
+    outcome: Outcome | null;
+    /** A status page: never counted, never waiting; badged "Status" in the project's Work list. */
+    statusPage: boolean;
+    /** Whole working days this Waiting document has waited; null otherwise. */
+    waitingDays: number | null;
+    waitingSince: string | null;
+    inputChanged: boolean;
+    /** How many of its inputs changed (what the Input changed popover lists); 0 for none. */
+    inputChangeCount: number;
     pagePath: string;
     /** Approve v<version> here: the viewer is an asked reviewer who may give a verdict and has not approved it. */
     canApprove: boolean;
@@ -55,6 +72,10 @@ export interface WorkRowView {
     canOpenReview: boolean;
     /** An option of an open choice the viewer may make (Choose…). */
     canChoose: boolean;
+    /** It asks the viewer: their review, their choice, their spot check (the Waiting for me rule). */
+    asksYou?: boolean;
+    /** While an agent's close decides it: who closed it, at which level and tier (shown as core's wording). */
+    acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
   }[];
   rejectedCount: number;
   /** Archive: the viewer owns every member not archived yet (a rejected option included). */
@@ -62,15 +83,39 @@ export interface WorkRowView {
   /** The documents Archive archives: every member not archived yet, rejected ones included. */
   archiveIds: string[];
   working: WorkingView | null;
-  ask: "review" | "choose" | null;
+  ask: "review" | "choose" | "spot_check" | null;
   askedAt: string | null;
+  /** The viewer's open spot checks on the row's documents. */
+  spotChecks: { id: string; documentId: string }[];
+  /** Parked or stopped by a person; the reason is their text (stored redacted). */
+  workState: "parked" | "stopped" | null;
+  workStateReason: string | null;
+  /** Parked through its issue: the issue and the reason as redacted for this set (null for a set linked later). */
+  parkedWith: { workItemId: string; provider: string; key: string; reason: string | null } | null;
+  gate: boolean;
+  gateTier: number | null;
+  /** The set's stage label (#721), one its router declared; null for none and for a lone document. */
+  stage: string | null;
+  /** The oldest Waiting document's age in working days, the router's threshold and whether it is past it. */
+  waitingDays: number | null;
+  /** When the oldest Waiting document's wait started (ISO); null when waitingDays is. */
+  waitingSince: string | null;
+  waitingThresholdDays: number | null;
+  overdue: boolean;
+  inputChanged: boolean;
+  /** The changed inputs of the row's live documents, summed. */
+  inputChangeCount: number;
+  runFailed: { runId: string; agentId: string; status: string } | null;
+  canResume: boolean;
 }
 
-export type WorkCounts = Record<Exclude<Tab, "projects">, number> & { projects: number | null };
+export type WorkCounts = Record<Exclude<Tab, "projects">, number> & { projects: number | null; stopped?: number };
 
 export interface WorkListView {
   rows: WorkRowView[];
   quiet?: WorkRowView[];
+  /** Done tab, first page: stopped work, for the Stopped fold. */
+  stopped?: WorkRowView[];
   next: string | null;
   /** `projects` is null: only the Projects list (projects()) computes that count, as `openCount`. */
   counts: WorkCounts;
@@ -80,13 +125,16 @@ export interface WorkListView {
 export interface WorkFilters {
   agents: { id: string; name: string }[];
   repositories: string[];
+  /** The loop labels set on any readable document. */
+  labels: string[];
 }
 
-/** The index's narrowing: search, agent (an id) and repository, as in the address. */
+/** The index's narrowing: search, agent (an id), repository and loop label, as in the address. */
 export interface WorkQuery {
   q: string;
   agent: string;
   repo: string;
+  label: string;
 }
 
 export interface StageView {
@@ -133,8 +181,39 @@ export interface BlockView {
   canShow: boolean;
 }
 
+/** A pinned document (core/work/pins.ts PinnedDoc): text as written. */
+export interface PinnedView {
+  documentId: string;
+  title: string;
+  kind: "document" | "design";
+  state: DocState;
+  /** While an agent's close decides it: who closed it, at which level and tier (shown as core's wording). */
+  acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
+  label: string | null;
+  pinnedBy: string;
+  note: string | null;
+  pagePath: string;
+}
+
+/** A status page with the excerpt of its current version (core/work/pins.ts StatusDoc): document text. */
+export interface StatusView {
+  documentId: string;
+  title: string;
+  kind: "document" | "design";
+  excerpt: string;
+  truncated: boolean;
+  by: string;
+  version: number;
+  updatedAt: string;
+  pagePath: string;
+}
+
 export interface ProjectDetailView extends ProjectRowView {
   block: BlockView | null;
+  pinned: PinnedView[];
+  status: StatusView[];
+  /** The issue's own Parked or Stopped mark (null for a project with no issue). */
+  park: { workItemId: string; state: "parked" | "stopped" | null; reason: string | null } | null;
   sets: WorkRowView[];
   children: (ChildView & { strip: StageView[] })[];
 }
@@ -220,6 +299,7 @@ export class WorkApi {
     if (opts.q) p.set("q", opts.q);
     if (opts.agent) p.set("agent", opts.agent);
     if (opts.repo) p.set("repo", opts.repo);
+    if (opts.label) p.set("label", opts.label);
     if (opts.cursor) p.set("cursor", opts.cursor);
     return this.request("GET", `${API}?${p.toString()}`);
   }
@@ -281,6 +361,46 @@ export class WorkApi {
     });
   }
 
+  /** Park or Stop (with a reason) or Reopen ("open") a set, or an issue and the sets linked to it. */
+  workState(
+    target: { setId: string } | { workItemId: string },
+    state: "parked" | "stopped" | "open",
+    reason?: string,
+  ): Promise<{ ok: true; runsStopped?: number; runsNotStopped?: number }> {
+    return this.request("POST", `${API}/work-state`, { ...target, state, ...(reason !== undefined ? { reason } : {}) });
+  }
+
+  /** Resume stage: starts the set's failed stage again. */
+  resume(setId: string): Promise<{ runId: string }> {
+    return this.request("POST", `${API}/resume`, { setId });
+  }
+
+  /** Spot check: OK (the document stays closed). Reopen it from the document's own action instead. */
+  spotCheckOk(spotCheckId: string): Promise<{ ok: true }> {
+    return this.request("POST", `${API}/spot-check`, { spotCheckId, agreed: true });
+  }
+
+  /** The Input changed popover's lines for a document or a set: asked for when the popover opens. */
+  inputChanges(target: { documentId: string } | { setId: string }): Promise<InputChangesView> {
+    const p = new URLSearchParams("documentId" in target ? { documentId: target.documentId } : { setId: target.setId });
+    return this.request("GET", `${API}/input-changes?${p.toString()}`);
+  }
+
+  /** Clears a document's Input changed flag (the document API's review action). */
+  clearInputChange(documentId: string): Promise<unknown> {
+    return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, { action: "clear_input" });
+  }
+
+  /** Reopens a closed document for review (the document API's review action): a spot check's "disagree". */
+  reopen(documentId: string): Promise<unknown> {
+    return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, { action: "reopen" });
+  }
+
+  /** Pins or unpins a document on an issue. */
+  pin(documentId: string, workItemId: string, pinned: boolean): Promise<unknown> {
+    return this.request("POST", `${API}/pin`, { documentId, workItemId, pinned });
+  }
+
   logout(): Promise<unknown> {
     return this.request("POST", this.boot.logoutUrl, {});
   }
@@ -290,9 +410,26 @@ export class WorkApi {
 const WORK_MESSAGES: Record<string, string> = {
   issue_not_tracked: "That issue isn't in a project or repository Wardby tracks.",
   invalid_request: "That isn't an issue key. Use a Jira key such as PROJ-123, or owner/repo#12 for GitHub.",
-  document_access_denied: "You need edit access to this work's documents to change its issue.",
+  document_access_denied: "You need edit access to this work's documents to do that.",
   work_not_found: "That work isn't there any more, or you can't see it.",
   not_found: "That work isn't there any more, or you can't see it.",
+  work_reason_required: "Say why: a reason is required.",
+  work_reason_too_long: "That reason is too long (500 characters at most).",
+  resume_nothing_failed: "Nothing failed here any more.",
+  resume_in_progress: "This stage was already started again.",
+  resume_coding_unsupported:
+    "This coding run stopped before Wardby recorded what it was started with, so it can't be resumed. Start the agent again from its own page.",
+  resume_continuation_refused:
+    "This coding run's branch can't be continued by this agent any more, so nothing was started. Start the agent again from its own page.",
+  resume_not_available: "Resuming isn't available on this server.",
+  run_refused: "The run was refused (for example, the agent's budget is used up).",
+  run_failed: "The run started and failed straight away. Look at the agent's run, then try again.",
+  review_route_limit: "Stopped: this decision already started the most agents its router allows.",
+  review_router_invalid: "The router for this work is no longer a router, so nothing was started.",
+  spot_check_not_found: "That spot check is no longer there.",
+  pin_limit: "An issue can have at most 10 pinned documents.",
+  pin_not_linked: "That document isn't linked to this issue.",
+  document_review_forbidden: "Only a person with the right access can do that.",
 };
 
 export function workErrorMessage(err: unknown): string {

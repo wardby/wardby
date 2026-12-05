@@ -81,6 +81,32 @@ const SHAPES = {
     ["path", "m15 14 5-5-5-5"],
     ["path", "M20 9H9.5a5.5 5.5 0 0 0 0 11H13"],
   ],
+  /** Mark finished: a check in a circle (done without review). */
+  finish: [
+    ["circle", 12, 12, 9],
+    ["path", "M8 12.5 11 15.5 16.5 9"],
+  ],
+  /** Mark replaced by…: two arrows trading places. */
+  replace: [["path", "M4 8h13M13.5 4.5 17 8l-3.5 3.5M20 16H7M10.5 12.5 7 16l3.5 3.5"]],
+  /** Parked: pause. */
+  park: [["path", "M9 5v14M15 5v14"]],
+  /** Stopped: a square. */
+  stop: [["rect", 6, 6, 12, 12, 1.5]],
+  /** A gate: a closed padlock. */
+  gate: [
+    ["rect", 5, 11, 14, 9, 2],
+    ["path", "M8 11V8a4 4 0 0 1 8 0v3"],
+  ],
+  /** A flag raised: input changed, run failed. */
+  flag: [["path", "M6 21V4M6 5h11l-2.5 4L17 13H6"]],
+  /** More actions: an overflow menu ("⋯"). */
+  more: [
+    ["circle", 5, 12, 1],
+    ["circle", 12, 12, 1],
+    ["circle", 19, 12, 1],
+  ],
+  /** Pinned: a pin. */
+  pin: [["path", "M12 17v5M8 3h8l-1 6 3 4H6l3-4-1-6z"]],
   /** A document (Markdown): a page with a folded corner (core/documents/kind-icons.ts, shared with the tab icon). */
   page: [
     ["path", DOCUMENT_SHAPE.outline],

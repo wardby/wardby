@@ -20,8 +20,11 @@ import { principalNames } from "../documents/comments.js";
 import type { ReviewAction, ReviewActionHook } from "../documents/review-hooks.js";
 import { choiceNote } from "../documents/review.js";
 import { optionGroup } from "../documents/option-family.js";
+import { isReviewState, isWorkLevel, superState } from "../documents/review-state.js";
 import { setInputIds } from "../documents/set-inputs.js";
 import { claimSetApproval } from "../documents/sets.js";
+import { liveAgentWhere } from "../live-agent.js";
+import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "../work/waiting-age.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { resolveRouter } from "./lineage.js";
 import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
@@ -100,6 +103,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       note: true,
       documentId: true,
       actorGuestId: true,
+      actorRunId: true,
+      evidence: true,
       createdAt: true,
     },
   });
@@ -131,7 +136,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
   const kinds = events.map((e) => e.kind);
   // chooseOption rejects other documents of the set; rejectDocument rejects only its own.
   const chose = events.some((e) => e.kind === "rejected" && e.documentId !== doc.id);
-  const approvalsOnly = !chose && kinds.every((k) => k === "approved");
+  // An agent's close of a gate (agent_accepted) is approval-like (#721 §11).
+  const approvalsOnly = !chose && kinds.every((k) => k === "approved" || k === "agent_accepted");
   const planSet = doc.planSet;
   // A plan set's shared set carries its router; a native option set is its own home.
   const set = planSet ? planSet.set : doc.set;
@@ -147,6 +153,9 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     // Every action keeps the native set's approval current (a reopen ends it); each approval routes on its own.
     await claimSetApproval(db, { kind: "documents", setId: set.id }, action.actorId);
   }
+  // A finished document's new version (reworked) is never routed: whoever asked for the rework already knows. (The
+  // native set's approval above is still kept current: the document left Closed.)
+  if (kinds.every((k) => k === "reworked")) return;
   // A plan, or a native set's group of alternatives, enters review once per round (spec §3.1): a submit after another
   // member's in the same round routes nothing. A native set's other documents route every submit.
   if (kinds.every(entersReview)) {
@@ -156,6 +165,19 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
         ? await groupMembers(db, set.id, doc.option)
         : null;
     if (round && (await setAlreadySubmitted(db, doc.id, round, events[0]))) return;
+  }
+  // A group of alternatives is finished as one (#721): only the finish after which no member is Working or Waiting
+  // routes, so the router hears once, with the whole group. A rework and a finish that complete it again route again.
+  // A finished document that is not an option routes every time.
+  if (!planSet && set && doc.option && kinds.every((k) => k === "finished")) {
+    const members = await groupMembers(db, set.id, doc.option);
+    const states = await db.document.findMany({ where: { id: { in: members } }, select: { reviewState: true } });
+    const open = states.some((r) => {
+      if (!isReviewState(r.reviewState)) return false;
+      const sup = superState(r.reviewState);
+      return sup === "working" || sup === "waiting";
+    });
+    if (open) return;
   }
 
   // Archiving a set's documents routes once for the set (archiving an old set's five documents is one decision):
@@ -235,18 +257,52 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     // The granted documents, in grant order, each with its label when it is a set's member.
     const rows = await db.document.findMany({
       where: { id: { in: [...documentIds, ...inputIds] } },
-      select: { id: true, option: true, planPath: true, planSetId: true, setId: true, title: true, reviewState: true },
+      select: {
+        id: true,
+        option: true,
+        planPath: true,
+        planSetId: true,
+        setId: true,
+        title: true,
+        reviewState: true,
+        label: true,
+        statusPage: true,
+      },
     });
     const byId = new Map(rows.map((r) => [r.id, r]));
     // Each with its label when it is a set's member, and its title and review state, so the router sees what is
     // still open (a design beside an approved epic, say).
+    // How long each Waiting document has waited, in the router's time zone, and whether that is past its threshold.
+    const waiting = rows.filter(
+      (r) => !r.statusPage && isReviewState(r.reviewState) && superState(r.reviewState) === "waiting",
+    );
+    const starts = await waitingStarts(
+      db,
+      waiting.map((r) => r.id),
+    );
+    const ageAgents = await db.agent.findMany({
+      where: liveAgentWhere({
+        id: { in: [routerAgentId, set?.agentId ?? doc.agentId].filter((a): a is string => !!a) },
+      }),
+      select: { id: true, timezone: true, waitingThresholdDays: true },
+    });
+    const agentById = new Map(ageAgents.map((a) => [a.id, a]));
+    const routerAgent = agentById.get(routerAgentId);
+    const writerAgent = agentById.get(set?.agentId ?? doc.agentId ?? "");
+    const zone = ageTimeZone(routerAgent, writerAgent);
+    const now = new Date();
     const documents = documentIds.map((id) => {
       const row = byId.get(id);
       const member = row && (row.planSetId !== null || row.setId !== null);
+      const since = starts.get(id);
+      const days = since ? workingDaysBetween(since, now, zone) : undefined;
       return {
         id,
         label: member ? label(row.option ?? row.planPath) : null,
-        ...(row ? { title: label(row.title) ?? row.title, state: row.reviewState } : {}),
+        ...(row ? { title: label(row.title) ?? row.title, state: row.reviewState, loopLabel: row.label } : {}),
+        ...(days === undefined
+          ? {}
+          : { waitingDays: days, overdue: isOverdue(days, routerAgent?.waitingThresholdDays ?? null) }),
       };
     });
     const inputs = inputIds.map((id) => {
@@ -269,26 +325,46 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     // Only stored (redacted) notes: a choice's note is stored on the chosen document's approval and on each rejected
     // document as "Chose <option>: <note>" (the approval first; it is absent when the option was already approved).
     const chosenNote =
-      events.find((e) => e.kind === "approved" && e.documentId === doc.id && e.note)?.note ??
+      events.find((e) => (e.kind === "approved" || e.kind === "agent_accepted") && e.documentId === doc.id && e.note)
+        ?.note ??
       rejectedEvents.find((e) => e.note)?.note ??
       null;
     const note = chose ? choiceWords(chosenNote, chosenOption ?? "") : (events.find((e) => e.note)?.note ?? null);
+    // An agent's close names the agent (its run's agent), its level and the gate's tier (numbers from the evidence).
+    const closeEvent = events.find((e) => e.kind === "agent_accepted");
+    const closeEvidence =
+      closeEvent &&
+      typeof closeEvent.evidence === "object" &&
+      closeEvent.evidence &&
+      !Array.isArray(closeEvent.evidence)
+        ? (closeEvent.evidence as Record<string, unknown>)
+        : null;
+    const closer = closeEvent?.actorRunId
+      ? await db.run.findUnique({ where: { id: closeEvent.actorRunId }, select: { agent: { select: { name: true } } } })
+      : null;
+    const agentAccepted =
+      closeEvidence && typeof closeEvidence.level === "number" && typeof closeEvidence.tier === "number"
+        ? { agentName: closer?.agent.name ?? "an agent", level: closeEvidence.level, tier: closeEvidence.tier }
+        : null;
     const task = routerTask({
       action: chose ? "option_chosen" : events[events.length - 1].kind,
       // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their
       // own, named with their set.
       subject:
-        planSet || (set && (chose || doc.option))
+        planSet || (set && (chose || doc.option || kinds.every(isWorkLevel)))
           ? { kind: "set", title: planSet ? `Plan ${planSet.number}` : (set?.name ?? doc.title) }
           : { kind: "document", title: doc.title },
-      ...(set && !planSet && !chose && !doc.option && set.name ? { setName: set.name } : {}),
+      ...(set && !planSet && !chose && !doc.option && !kinds.every(isWorkLevel) && set.name
+        ? { setName: set.name }
+        : {}),
       versions: [...new Set(events.map((e) => e.versionNumber))],
       documents,
       ...(inputs.length ? { inputs } : {}),
       ...(chosenOption ? { chosen: { option: chosenOption, rejected } } : {}),
-      byName,
+      byName: byName ?? agentAccepted?.agentName ?? null,
       note,
       builderStarted,
+      ...(agentAccepted ? { agentAccepted } : {}),
     });
     // One router decision at a time per piece of work (queue.ts): while its router run is running, this action
     // waits, and the next router run takes every action that waited.

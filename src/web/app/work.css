@@ -97,7 +97,7 @@
   color: inherit;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 0.35rem 0.6rem;
 }
 .work-tabs {
@@ -273,10 +273,11 @@ a.w-issue:hover {
 }
 .w-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
 }
-.w-actions button:not(.link):not(.pill) {
+.w-actions button:not(.link):not(.pill):not(.w-icon-btn) {
   font-size: 0.8rem;
   padding: 0.15rem 0.5rem;
 }
@@ -312,6 +313,13 @@ a.w-issue:hover {
 }
 .w-docs a {
   overflow-wrap: anywhere;
+}
+/* The state badge and the version badge stay together on one line; the actions wrap below. */
+.w-doc-badges {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  white-space: nowrap;
 }
 .w-doc-state {
   font-size: 0.78rem;
@@ -425,6 +433,10 @@ a.stage-name:hover {
 .mark-partial {
   color: var(--warn);
 }
+.mark-parked,
+.mark-stopped {
+  color: var(--muted);
+}
 .mark-todo {
   color: var(--muted);
 }
@@ -441,6 +453,28 @@ a.stage-name:hover {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.5rem;
+}
+/* The title row: the title on the left, the issue's Park/Stop (or Reopen) on the right; wraps on narrow screens. */
+.p-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem 1rem;
+}
+.p-head .p-title {
+  margin-block: 0.4em;
+}
+/* The title and, under it, the tracker line: the actions sit right of both, or wrap below both on a phone. */
+.p-head-main {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+.p-head-main .p-tracker {
+  margin: -0.2rem 0 0.4rem;
+}
+.p-head-actions {
+  margin-left: auto;
 }
 .p-title .w-issue-key {
   font-size: 0.85rem;
@@ -560,7 +594,7 @@ a.c-link:hover .c-title {
   color: inherit;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 0.35rem 0.6rem;
 }
 .dlg-hint {
@@ -638,14 +672,12 @@ a.c-link:hover .c-title {
   max-width: 100%;
 }
 .work-filter select {
-  font: inherit;
-  color: inherit;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.2rem 0.4rem;
   min-width: 0;
   max-width: 100%;
+}
+/* The phone's Filters button: not on wider screens, where the filters are always shown. */
+.work-filters-toggle {
+  display: none;
 }
 .w-issue-tag {
   display: inline-flex;
@@ -673,4 +705,409 @@ a.c-link:hover .c-title {
 .p-block-show {
   font-size: 0.8rem;
   padding: 0.15rem 0.5rem;
+}
+
+/* ---- review states (#721): waiting age, gates, marks, flags, status pages and pins ---- */
+.w-row.overdue {
+  border-color: var(--warn);
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+.w-age {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.w-age.overdue {
+  color: var(--warn);
+  font-weight: 600;
+}
+.w-row.work-parked,
+.w-row.work-stopped {
+  opacity: 0.85;
+  border-style: dashed;
+}
+.w-set-name {
+  margin-left: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: normal;
+}
+.w-gate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.w-marks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.3rem 0 0 1rem;
+}
+.w-marks[hidden] {
+  display: none;
+}
+.w-flag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin: 0;
+  font-size: 0.82rem;
+}
+.w-flag .icon {
+  flex: none;
+}
+.w-flag-input .icon,
+.w-flag-failed .icon,
+.w-spot .icon {
+  color: var(--warn);
+}
+.w-flag-parked,
+.w-flag-stopped {
+  color: var(--muted);
+}
+.w-reason {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.w-doc-state.status-page {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 0.45rem;
+}
+.p-work {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.8rem;
+  margin: 0.4rem 0;
+}
+.p-status .status-doc {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.8rem;
+  margin-bottom: 0.5rem;
+}
+.p-status h3 {
+  margin: 0 0 0.3rem;
+  font-size: 1rem;
+}
+.status-excerpt {
+  margin: 0 0 0.3rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.status-meta {
+  margin: 0;
+  font-size: 0.82rem;
+}
+.pins {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.pin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+}
+.pin-note {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+/* Small icon buttons (Pin, and Park… / Stop… with their label). Pin is a toggle: outline when not pinned, filled
+   (pressed) when pinned. */
+button.w-icon-btn {
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+button.w-icon-btn:hover:not(:disabled) {
+  border-color: var(--border);
+  color: var(--accent);
+}
+button.w-pin[aria-pressed="true"] {
+  color: var(--accent);
+}
+/* The pin toggle sits at the right end of its line, on document rows and Pinned entries alike. */
+.w-docs li > button.w-pin,
+.pin-row > button.w-pin {
+  margin-left: auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+button.w-icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* Park… and Stop…: the icon then its label, compact and quiet beside Detach; the label never splits mid-word. */
+button.w-labeled-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+button.w-labeled-btn .icon {
+  flex: none;
+}
+
+/* The page or design icon left of a document title (kind-icon.ts). */
+.w-docs .plan-kind,
+.w-toggle .plan-kind,
+.recent-item .plan-kind,
+.status-doc .plan-kind,
+.pin-row .plan-kind {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-right: 0.35rem;
+}
+
+/* The "⋯" menu for a row's rare and destructive actions (overflow-menu.ts): at the far right of the row's line. */
+.w-overflow {
+  position: relative;
+  display: inline-flex;
+  margin-left: auto;
+}
+button.w-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.w-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 11rem;
+  display: flex;
+  flex-direction: column;
+  padding: 0.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+}
+.w-menu[hidden] {
+  display: none;
+}
+button.w-menu-item {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 0.35rem 0.6rem;
+  font: inherit;
+  font-size: 0.85rem;
+  min-height: 28px;
+  white-space: nowrap;
+}
+button.w-menu-item:hover,
+button.w-menu-item:focus-visible {
+  background: var(--bg);
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+button.w-menu-item.danger {
+  color: var(--bad);
+}
+
+/* Waiting for me: the row leads with the viewer's task; their own documents come first, with a left accent and a
+   "Needs you" tag, and the rest of the set is muted and folded under "N more in this set". */
+.w-task {
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.w-task .w-age {
+  font-weight: 400;
+}
+.w-docs li.needs-you {
+  border-left: 3px solid var(--accent);
+  margin-left: -0.8rem;
+  padding-left: calc(0.8rem - 3px);
+}
+.w-needs-you {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  white-space: nowrap;
+}
+.w-docs li.w-doc-other > a {
+  color: var(--muted);
+}
+button.w-more-docs {
+  font-size: 0.8rem;
+}
+
+/* The project page's "Needs you" bar: what asks the viewer here, above Status; each item goes to its set's row. */
+.p-needs {
+  margin: 0.6rem 0 1rem;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--accent);
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+.p-needs h2 {
+  margin: 0 0 0.3rem;
+  font-size: 0.95rem;
+}
+.p-needs ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.p-needs a {
+  overflow-wrap: anywhere;
+}
+
+/* Contrast: the state colours used for small text here (overdue ages, "changes requested", done marks) meet WCAG AA
+   (4.5:1) on both themes; the muted meta text already does (var(--muted) is 5.4:1 light, 6.4:1 dark). */
+.work-page {
+  --warn: #975a00;
+}
+@media (prefers-color-scheme: dark) {
+  .work-page {
+    --ok: #4cc38a;
+    --warn: #f0a33a;
+  }
+}
+/* Targets: text buttons in rows (N more in this set) are at least 24px tall, like the icon buttons. */
+.w-row button.link {
+  min-height: 24px;
+}
+
+/* A phone: the strip scrolls sideways in its own box instead of wrapping, and a row's actions take their own line,
+   with the ⋯ menu at its right end. */
+@media (max-width: 600px) {
+  .strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding-bottom: 0.2rem;
+    -webkit-overflow-scrolling: touch;
+  }
+  .strip .stage {
+    flex: none;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .strip .stage-name {
+    overflow-wrap: normal;
+  }
+  .w-line .w-actions {
+    flex-basis: 100%;
+  }
+}
+
+/* A phone, continued (#721). */
+@media (max-width: 600px) {
+  /* The top bar is one line: the breadcrumb title gives way with an ellipsis, and Sign out stays. */
+  .work-page .topbar {
+    flex-wrap: nowrap;
+  }
+  .work-page .crumbs {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .work-page .crumbs .title {
+    min-width: 0;
+  }
+  .work-page .topbar button {
+    flex: none;
+    white-space: nowrap;
+  }
+  .p-head-main {
+    flex-basis: 100%;
+  }
+  .p-head-actions {
+    margin-left: 0;
+  }
+
+  /* A strip that can scroll further fades at that edge. */
+  .strip.can-scroll-end {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+  }
+  .strip.can-scroll-start {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 1.5rem);
+    mask-image: linear-gradient(to right, transparent, #000 1.5rem);
+  }
+  .strip.can-scroll-start.can-scroll-end {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent);
+  }
+
+  /* A Pinned entry: the title across the top; its state and who pinned it stack beneath, with the pin toggle at
+     the right of both, so the toggle always lines up with its own entry. A note runs full width below. */
+  .pin-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 0.6rem;
+    row-gap: 0.1rem;
+    align-items: center;
+  }
+  .pin-row > a,
+  .pin-row > .pin-note {
+    grid-column: 1 / -1;
+  }
+  .pin-row > :not(a):not(.pin-note):not(button) {
+    grid-column: 1;
+  }
+  .pin-row > button.w-pin {
+    grid-column: 2;
+    grid-row: 2 / span 2;
+    margin-left: 0;
+  }
+  .pin-row > .pin-note {
+    grid-row: 4;
+  }
+  .pin-row + .pin-row {
+    margin-top: 0.45rem;
+  }
+  .pin-row > .muted {
+    font-size: 0.85rem;
+  }
+
+  /* A row whose only action is the ⋯ menu keeps it on the meta line instead of a line of its own. */
+  .w-line .w-actions:has(> .w-overflow:only-child) {
+    flex-basis: auto;
+    margin-left: auto;
+  }
+
+  /* The filters fold behind a button; the search box stays. */
+  .work-filters-toggle {
+    display: inline-flex;
+    align-items: center;
+    margin: 0 0 0.6rem;
+  }
+  .work-filters-toggle[hidden] {
+    display: none;
+  }
+  .work-filters.folded {
+    display: none;
+  }
 }

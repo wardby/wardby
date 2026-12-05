@@ -4,7 +4,15 @@
  * `src/core/documents/option-family.ts`) so this module stays import-light.
  */
 
-export type DocState = "draft" | "in_review" | "changes_requested" | "approved" | "rejected" | "archived";
+import {
+  CHANGES_REQUESTED_TEXT,
+  superState,
+  WORK_STATE_LABELS,
+  type ReviewState,
+  type SuperState,
+} from "../documents/review-state.js";
+
+export type DocState = ReviewState;
 
 export interface WorkDoc {
   id: string;
@@ -15,17 +23,24 @@ export interface WorkDoc {
   version: number;
   updatedAt: Date;
   readable: boolean;
+  /** A status page is left out of the set's counts and never waits (set-flags.ts). */
+  statusPage: boolean;
 }
 
 export interface SetState {
-  /** "In review 1 of 2", "Choosing A · B", "Approved · chose B", "Draft", "Changes requested". */
+  /** "Waiting 1 of 2", "Choosing A · B", "Done · chose B", "Done", "Working", "Working · changes requested". */
   summary: string;
   tone: "draft" | "review" | "changes" | "approved" | "choose";
-  /** Every counted document approved (rejected alternatives do not count). */
+  /** At least one counted document, and none Working or Waiting. */
   done: boolean;
-  /** Every document archived. */
+  /** Every counted document archived. */
   archived: boolean;
+  /** `approved` is the Closed count (the name stays for API compatibility). */
   progress: { approved: number; total: number };
+  /** Counted units that are Closed. */
+  closed: number;
+  /** Counted units (a plain document, or an option group as one) by super state; archived counts archived documents. */
+  superCounts: Record<SuperState, number>;
 }
 
 /** The option suffix after its group (wireframes-b with group "wireframes-" is "B"); a label without the group is shown whole. */
@@ -34,25 +49,31 @@ function optionSuffix(option: string, group: string): string {
   return (lower.startsWith(group) ? option.slice(group.length) : option).toUpperCase();
 }
 
+const isOpen = (state: DocState): boolean => {
+  const sup = superState(state);
+  return sup === "working" || sup === "waiting";
+};
+
 /**
- * One option group's decision. A group is decided when one member is approved and no other member is open again
- * (in review or changes requested): `winner` is that member. Otherwise `winner` is null and `candidates` are the
- * members still in the running: every non-rejected member, or, when an approved member has a reopened alternative,
- * the approved member and the reopened ones. The work index (setState) and the loader's open choices share this rule.
+ * One option group's decision. A winner is an `approved` member, and the group is decided when no other member is
+ * Working or Waiting. Otherwise `winner` is null and `candidates` are the members still in the running: the Working and
+ * Waiting members, plus the approved one when it has a reopened alternative. Finished, replaced and rejected members are
+ * never candidates. No winner and no candidates: the group has closed without a choice. The work index (setState) and the
+ * loader's open choices share this rule.
  */
 export function optionDecision<T extends { state: DocState }>(members: T[]): { winner: T | null; candidates: T[] } {
   const live = members.filter((d) => d.state !== "archived");
   const winner = live.find((d) => d.state === "approved") ?? null;
-  const reopened = live.filter((d) => d.state === "in_review" || d.state === "changes_requested");
-  if (winner && reopened.length === 0) return { winner, candidates: [winner] };
-  if (winner) return { winner: null, candidates: live.filter((d) => d === winner || reopened.includes(d)) };
-  return { winner: null, candidates: live.filter((d) => d.state !== "rejected") };
+  const open = live.filter((d) => isOpen(d.state));
+  if (winner && open.length === 0) return { winner, candidates: [winner] };
+  if (winner) return { winner: null, candidates: live.filter((d) => d === winner || open.includes(d)) };
+  return { winner: null, candidates: open };
 }
 
 export function setState(docs: WorkDoc[], optionGroup: (option: string) => string): SetState {
-  const readable = docs.filter((d) => d.readable);
-  const live = readable.filter((d) => d.state !== "archived");
-  const archived = readable.length > 0 && live.length === 0;
+  const counted = docs.filter((d) => d.readable && !d.statusPage);
+  const live = counted.filter((d) => d.state !== "archived");
+  const archived = counted.length > 0 && live.length === 0;
 
   const groups = new Map<string, WorkDoc[]>();
   const plain: WorkDoc[] = [];
@@ -66,58 +87,149 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
   }
 
   // A plain document counts once; an option group counts once (one choice), whatever its alternatives do.
-  let approved = 0;
+  const superCounts: Record<SuperState, number> = {
+    working: 0,
+    waiting: 0,
+    closed: 0,
+    archived: counted.length - live.length,
+  };
   let total = 0;
-  let inReview = false;
+  let accepted = 0;
   let changes = false;
   const choosing: string[] = [];
   const chose: string[] = [];
 
-  let deadEnd = false;
   for (const d of plain) {
-    // A rejected plain (non-option) document still counts, so it keeps the set from being done.
     total += 1;
-    if (d.state === "approved") approved += 1;
-    if (d.state === "in_review") inReview = true;
+    superCounts[superState(d.state)] += 1;
+    if (d.state === "approved") accepted += 1;
     if (d.state === "changes_requested") changes = true;
   }
   for (const [group, members] of groups) {
     const { winner, candidates } = optionDecision(members);
-    if (candidates.length === 0) {
-      // Every alternative rejected: a dead end that does not count toward progress.
-      deadEnd = true;
-      continue;
-    }
     total += 1;
     if (winner) {
-      approved += 1;
+      superCounts.closed += 1;
+      accepted += 1;
       chose.push(optionSuffix(winner.option as string, group));
       continue;
     }
+    if (candidates.length === 0) {
+      // Closed with no choice: every member finished, replaced or declined.
+      superCounts.closed += 1;
+      continue;
+    }
     // Undecided (no winner yet, or a winner with an alternative reopened): a choice among the candidates.
+    const waiting = candidates.some((d) => d.state === "in_review");
+    superCounts[waiting ? "waiting" : "working"] += 1;
     if (candidates.some((d) => d.state === "changes_requested")) changes = true;
-    if (candidates.length >= 2 && candidates.some((d) => d.state === "in_review")) {
+    if (candidates.length >= 2 && waiting) {
       choosing.push(...candidates.map((d) => optionSuffix(d.option as string, group)));
-    } else if (candidates.some((d) => d.state === "in_review")) {
-      inReview = true;
     }
   }
 
-  const progress = { approved, total };
-  const done = total > 0 && approved === total;
-  const base = { done, archived, progress };
+  const closed = superCounts.closed;
+  const progress = { approved: closed, total };
+  const done = total > 0 && superCounts.working === 0 && superCounts.waiting === 0;
+  const base = { done, archived, progress, closed, superCounts };
 
-  if (total === 0 && deadEnd) return { ...base, summary: "Rejected", tone: "changes" };
-  if (changes) return { ...base, summary: "Changes requested", tone: "changes" };
+  if (changes) return { ...base, summary: CHANGES_REQUESTED_TEXT, tone: "changes" };
   if (choosing.length > 0) return { ...base, summary: `Choosing ${choosing.join(" · ")}`, tone: "choose" };
   if (done) {
-    const summary = chose.length > 0 ? `Approved · chose ${chose.join(" · ")}` : "Approved";
+    let summary = "Done";
+    if (chose.length > 0) summary = `Done · chose ${chose.join(" · ")}`;
+    else if (accepted === 0) summary = live.every((d) => d.state === "finished") ? "Finished" : "Closed";
     return { ...base, summary, tone: "approved" };
   }
-  if (inReview) return { ...base, summary: `In review ${approved} of ${total}`, tone: "review" };
-  if (approved > 0) return { ...base, summary: `Approved ${approved} of ${total}`, tone: "approved" };
-  return { ...base, summary: "Draft", tone: "draft" };
+  // With nothing closed yet, "Waiting 0 of 1" would say a zero: it reads how many wait instead ("Waiting 1").
+  if (superCounts.waiting > 0)
+    return {
+      ...base,
+      summary: closed === 0 ? `Waiting ${superCounts.waiting}` : `Waiting ${closed} of ${total}`,
+      tone: "review",
+    };
+  if (closed > 0) return { ...base, summary: `Closed ${closed} of ${total}`, tone: "approved" };
+  return { ...base, summary: "Working", tone: "draft" };
 }
+
+/**
+ * A parked or stopped set's state as people see it: "Parked" or "Stopped" in place of its documents' summary (its
+ * counts and tone stay). Active work (null) comes back as it is.
+ */
+export function withWorkState(state: SetState, workState: "parked" | "stopped" | null): SetState {
+  return workState ? { ...state, summary: WORK_STATE_LABELS[workState] } : state;
+}
+
+/** What a row waits on, before its people's names are joined. */
+export type WaitingOn =
+  | { on: "review" | "choice"; who: string[] }
+  | { on: "author"; who: string; changesRequested: boolean; requestedBy?: string[] }
+  | { on: "children"; detail: string };
+
+/** The viewer, as the loader names them among the people a row waits on. */
+export const YOU = "you";
+
+/** The one phrase for work that waits on the viewer, on every surface ("Waiting for me" stays the tab's name). */
+export const WAITING_FOR_YOU_TEXT = "Waiting for you";
+
+/**
+ * The "waiting on" line, one wording for every surface (the row's meta line, the project page, list_work). It names
+ * people first: "Waiting on Dana, Sam" (reviewers), "Waiting for you" (with anyone else after it), and while the author
+ * works on it, "With checkout-writer · changes requested by Sam". `author` is the row's own agent, which the row names
+ * once at the end (byAgentText): when the work is with that same agent the line leaves the "With …" out, so a
+ * send-back reads "Changes requested by Sam" and plain work by the author reads nothing at all.
+ */
+export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {}): string {
+  switch (w.on) {
+    case "review":
+    case "choice": {
+      const tail = w.on === "choice" ? " to choose" : "";
+      if (w.who.includes(YOU)) {
+        const others = w.who.filter((n) => n !== YOU);
+        return `${WAITING_FOR_YOU_TEXT}${others.length ? ` and ${others.join(", ")}` : ""}${tail}`;
+      }
+      if (w.who.length === 0) return w.on === "choice" ? "Waiting on a choice" : "Waiting on reviewers";
+      return `Waiting on ${w.who.join(", ")}${tail}`;
+    }
+    case "author": {
+      const by = w.requestedBy?.length ? ` by ${w.requestedBy.join(", ")}` : "";
+      const changes = w.changesRequested ? `changes requested${by}` : "";
+      if (opts.author && opts.author === w.who) return changes ? sentence(changes) : "";
+      return `With ${w.who}${changes ? ` · ${changes}` : ""}`;
+    }
+    case "children":
+      return `Waiting on children · ${w.detail}`;
+  }
+}
+
+const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The row's own agent, named once and quietly at the end of its meta line: "by checkout-writer". */
+export const byAgentText = (name: string): string => `by ${name}`;
+
+/** What a row asks of the viewer, as the Waiting for me tab leads with it. */
+export const YOUR_TASK_LABELS: Record<"review" | "choose" | "spot_check", string> = {
+  review: "Your review",
+  choose: "Your choice",
+  spot_check: "Your spot check",
+};
+
+/** The tag on a document that asks the viewer. */
+export const NEEDS_YOU_TEXT = "Needs you";
+
+/**
+ * The viewer's task on a row: "Your review · Checkout UI build notes", "… and 1 more" when several of its documents
+ * ask them. The caller adds the age ("· 9 days") as a time element.
+ */
+export function yourTaskText(ask: keyof typeof YOUR_TASK_LABELS, titles: readonly string[]): string {
+  const label = YOUR_TASK_LABELS[ask];
+  if (titles.length === 0) return label;
+  const more = titles.length > 1 ? ` and ${titles.length - 1} more` : "";
+  return `${label} · ${titles[0]}${more}`;
+}
+
+/** The fold under a row's own documents on Waiting for me: "3 more in this set". */
+export const moreInSetText = (n: number): string => `${n} more in this set`;
 
 export type CoarseChild = "story" | "plan" | "building" | "pr_open" | "merged";
 
@@ -149,3 +261,32 @@ export function coarseLabel(c: CoarseChild): string {
       return "merged";
   }
 }
+
+/** One thing on a project that needs the viewer, for the project page's "Needs you" bar. */
+export type NeedsYouItem =
+  | { kind: "approve" | "review" | "choose" | "spot_check"; title: string; stage: string; age: string | null }
+  | { kind: "resume"; stage: string };
+
+const NEEDS_YOU_VERBS: Record<"approve" | "review" | "choose" | "spot_check", string> = {
+  approve: "Approve",
+  review: "Review",
+  choose: "Choose",
+  spot_check: "Spot-check",
+};
+
+/**
+ * The bar's wording for one item: "Approve Checkout UI build notes (Build · 9 days)", "Run failed in Build → Resume
+ * stage".
+ */
+export function needsYouItemText(item: NeedsYouItem): string {
+  if (item.kind === "resume") return `Run failed in ${item.stage} → Resume stage`;
+  const where = item.age ? `${item.stage} · ${item.age}` : item.stage;
+  return `${NEEDS_YOU_VERBS[item.kind]} ${item.title} (${where})`;
+}
+
+/** The most items the bar lists; the rest are counted ("and 2 more"). */
+export const NEEDS_YOU_MAX = 5;
+export const needsYouMoreText = (n: number): string => `and ${n} more`;
+
+/** A set's progress, the documents Closed out of those counted: "2 of 3 done". */
+export const doneCountText = (done: number, total: number): string => `${done} of ${total} done`;

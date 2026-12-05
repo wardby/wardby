@@ -11,6 +11,8 @@ const st = (kind: "done" | "review" | "partial" | "draft" | "choose"): SetState 
         done: true,
         archived: false,
         progress: { approved: 2, total: 2 },
+        closed: 2,
+        superCounts: { working: 0, waiting: 0, closed: 2, archived: 0 },
       };
     case "review":
       return {
@@ -19,6 +21,8 @@ const st = (kind: "done" | "review" | "partial" | "draft" | "choose"): SetState 
         done: false,
         archived: false,
         progress: { approved: 0, total: 2 },
+        closed: 0,
+        superCounts: { working: 0, waiting: 0, closed: 0, archived: 0 },
       };
     case "partial":
       return {
@@ -27,6 +31,8 @@ const st = (kind: "done" | "review" | "partial" | "draft" | "choose"): SetState 
         done: false,
         archived: false,
         progress: { approved: 1, total: 2 },
+        closed: 1,
+        superCounts: { working: 0, waiting: 0, closed: 1, archived: 0 },
       };
     case "choose":
       return {
@@ -35,9 +41,19 @@ const st = (kind: "done" | "review" | "partial" | "draft" | "choose"): SetState 
         done: false,
         archived: false,
         progress: { approved: 0, total: 1 },
+        closed: 0,
+        superCounts: { working: 0, waiting: 0, closed: 0, archived: 0 },
       };
     default:
-      return { summary: "Draft", tone: "draft", done: false, archived: false, progress: { approved: 0, total: 2 } };
+      return {
+        summary: "Draft",
+        tone: "draft",
+        done: false,
+        archived: false,
+        progress: { approved: 0, total: 2 },
+        closed: 0,
+        superCounts: { working: 0, waiting: 0, closed: 0, archived: 0 },
+      };
   }
 };
 const stage = (
@@ -65,6 +81,35 @@ const child = (key: string, coarse: StripChild["coarse"]): StripChild => ({
 });
 
 describe("buildStrip", () => {
+  it("stage labels (#721): staged sets first by their place in loopStages, then the rest in today's order", () => {
+    const r = buildStrip({
+      stages: [
+        { ...stage("q", "QA", st("draft"), 1), stageOrder: 3 },
+        stage("x", "notes", st("draft"), 2),
+        { ...stage("d", "Design", st("draft"), 3), stageOrder: 2 },
+        // A stage the router no longer declares orders as none.
+        { ...stage("o", "Old", st("draft"), 4, ["x"]), stageOrder: null },
+        { ...stage("e", "Epic", st("done"), 5), stageOrder: 0 },
+      ],
+      children: [],
+    });
+    expect(r.stages.map((s) => s.label)).toEqual(["Epic", "Design", "QA", "notes", "Old"]);
+    expect(r.here).toBe("d");
+  });
+  it("stage labels (#721): a set the viewer cannot read orders as unstaged, so its place tells nothing of its stage", () => {
+    const r = buildStrip({
+      stages: [
+        { ...stage("q", "QA", st("draft"), 1), stageOrder: 2 },
+        // Declared between Epic and QA, but unreadable: it falls in with the unstaged sets, by creation time.
+        { ...stage("h", "Hidden", st("draft"), 2, [], false), stageOrder: 1 },
+        stage("x", "notes", st("draft"), 3),
+        { ...stage("e", "Epic", st("done"), 4), stageOrder: 0 },
+      ],
+      children: [],
+    });
+    expect(r.stages.map((s) => s.setId)).toEqual(["e", "q", "h", "x"]);
+    expect(r.stages.map((s) => s.label)).toEqual(["Epic", "QA", null, "notes"]);
+  });
   it("linear concepts, epic, stories", () => {
     const r = buildStrip({
       stages: [
@@ -82,6 +127,31 @@ describe("buildStrip", () => {
     expect(r.here).toBe("e");
     expect(r.stages.map((s) => s.here)).toEqual([false, true, false]);
     expect(r.done).toBe(false);
+  });
+  it("a parked or stopped set's stage is marked parked or stopped, whatever its progress, and can be here", () => {
+    const r = buildStrip({
+      stages: [
+        { ...stage("a", "QA", st("draft"), 1), workState: "parked" as const },
+        { ...stage("b", "Ship", st("partial"), 2, ["a"]), workState: "stopped" as const },
+      ],
+      children: [],
+    });
+    expect(r.stages.map((s) => s.mark)).toEqual(["parked", "stopped"]);
+    expect(r.here).toBe("a");
+    expect(r.done).toBe(false);
+  });
+  it("a stopped stage is never here, and a project whose every set is done or stopped is finished", () => {
+    const r = buildStrip({
+      stages: [
+        stage("a", "QA", st("done"), 1),
+        { ...stage("b", "Ship", st("draft"), 2, ["a"]), workState: "stopped" as const },
+      ],
+      children: [],
+    });
+    expect(r.stages.map((s) => s.mark)).toEqual(["done", "stopped"]);
+    expect(r.stages.some((s) => s.here)).toBe(false);
+    expect(r.here).toBeNull();
+    expect(r.done).toBe(true);
   });
   it("Inputs order beats creation order", () => {
     const r = buildStrip({
@@ -105,6 +175,8 @@ describe("buildStrip", () => {
       done: false,
       archived: false,
       progress: { approved: 1, total: 2 },
+      closed: 1,
+      superCounts: { working: 0, waiting: 0, closed: 1, archived: 0 },
     };
     expect(buildStrip({ stages: [stage("a", "A", mixed, 1)], children: [] }).stages[0].mark).toBe("partial");
   });
@@ -122,6 +194,8 @@ describe("buildStrip", () => {
       done: true,
       archived: false,
       progress: { approved: 1, total: 1 },
+      closed: 1,
+      superCounts: { working: 0, waiting: 0, closed: 1, archived: 0 },
     };
     const r = buildStrip({ stages: [stage("a", "Layouts", chosen, 1)], children: [] });
     expect(r.stages[0].mark).toBe("done");

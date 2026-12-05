@@ -31,14 +31,17 @@ With no router in play, review actions start nothing, as before.
 
 Set these with `create_agent` or `update_agent` (all owner-only):
 
-| Setting                        | Meaning                                                                                                                                                        |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `router: true`                 | The agent routes work. Native agents only. It needs a `description` (people and `request_work` find it by that text) and `documentTools` (it reads documents). |
-| `description`                  | What work this router takes. Anyone who can edit the agent may change it.                                                                                      |
-| `reviewRouter`                 | On a writer or planner: the router that gets reviews of its documents when no router started the work. It must be a router you can run.                        |
-| `maxStartsPerDecision` (1-100) | The most agents one person decision may start across all the runs it sets off. Default 20.                                                                     |
+| Setting                                    | Meaning                                                                                                                                                                                                                                     |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `router: true`                             | The agent routes work. Native agents only. It needs a `description` (people and `request_work` find it by that text) and `documentTools` (it reads documents).                                                                              |
+| `description`                              | What work this router takes. Anyone who can edit the agent may change it.                                                                                                                                                                   |
+| `reviewRouter`                             | On a writer or planner: the router that gets reviews of its documents when no router started the work. It must be a router you can run.                                                                                                     |
+| `maxStartsPerDecision` (1-100)             | The most agents one person decision may start across all the runs it sets off. Default 20.                                                                                                                                                  |
+| `waitingThresholdDays` (1-60, null clears) | Working days a Waiting document may wait before it is overdue. Counted Mon-Fri in the router's `timezone` (then the writer's, then UTC). Overdue rows are highlighted, and the review task lists each Waiting document's age and "overdue". |
 
 Attach the agents the router may start with `attach_subagent`; it starts them with its `delegate_to_*` tools, waits for their results and can start more when a result shows the work needs someone else. It can start only its attached agents. `maxDelegationsPerRun` and `parallelDelegations` apply to it as to any lead.
+
+A router can also declare `loopLabels`, the names its loops use for states; see the help article "loop-labels". Its owner can declare `loopStages`, the stage labels of the sets its loops make, which the router names with `doc_create` `stage`; see "loop-stages". A person can park or stop work, and the router is told once per set (actions `parked`, `stopped`, `work reopened`) but starts nothing in it: see "park-and-stop-work".
 
 An invalid setting is refused with [`review_router_invalid`](errors/review-router-invalid.md).
 
@@ -108,4 +111,4 @@ needed, say so and stop. Never start more agents than the work needs.
 
 A run a router starts carries the issue of the work that led to it, so the documents it makes appear on that issue in the work index (help article `work-index`).
 
-[Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · [Documents](documents.md) · The work index (help article `work-index`) · [See how your agents work together](agent-flows.md) · [Connect a client to Wardby](mcp.md)
+[Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · Waiting age (help article `waiting-age`) · Agent levels and gate tiers (help article `agent-levels-and-gate-tiers`) · Document states and outcomes (help article `document-loop-states`) · Stage labels for sets (help article `loop-stages`) · [Documents](documents.md) · The work index (help article `work-index`) · [See how your agents work together](agent-flows.md) · [Connect a client to Wardby](mcp.md)

@@ -1,7 +1,7 @@
 ---
 id: work-index
 title: The work index (find work, projects and what is waiting for you)
-summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Approved and Projects, filters and search by issue key, row actions (Approve, Open to review, Choose…, Archive), an issue view with a progress strip, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
+summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Done and Projects, filters and search by issue key, state badges and loop labels, a Label filter, waiting age with an overdue highlight, Parked and Stopped marks with Park, Stop, Unpark and Reopen, Input changed and Run failed flags with Dismiss flag and Resume stage, spot checks, row actions (Approve, Open to review, Choose…) and a ⋯ menu (Attach to issue, Detach, Archive), an issue view with a Needs you bar, Status and Pinned sections and a progress strip, an agent-working marker. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
 audience: operator
 tags:
   [
@@ -10,11 +10,15 @@ tags:
     work,
     projects,
     waiting for me,
+    needs you,
+    more actions,
     gone quiet,
     recently opened,
     attach to issue,
     detach,
     issue view,
+    shared name,
+    name prefix,
     progress strip,
     list_work,
     list_projects,
@@ -27,6 +31,18 @@ tags:
     choose,
     archive,
     favicon,
+    label filter,
+    waiting age,
+    overdue,
+    parked,
+    stopped,
+    input changed,
+    run failed,
+    resume stage,
+    spot check,
+    status page,
+    pinned,
+    gate,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -39,18 +55,20 @@ Documents a [team](teams.md) you belong to owns, or that were shared with the te
 
 ## Tabs
 
-The tabs come in two groups: **Documents** (Waiting for me, Active, Approved) and **Projects**. On a phone the groups stack. Each tab shows its count; the Projects count is filled on every tab, refreshed at most every 30 seconds while you are on another tab.
+The tabs come in two groups: **Documents** (Waiting for me, Active, Done) and **Projects**. On a phone the groups stack, a project's strip scrolls sideways instead of wrapping, and a row's actions take their own line with the **⋯** menu at its right end. Each tab shows its count; the Projects count is filled on every tab, refreshed at most every 30 seconds while you are on another tab.
 
-| Tab                | Shows                                                                                                                             |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| **Waiting for me** | Work where a review, a choice or a reply is waiting on you.                                                                       |
-| **Active**         | Work in progress. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the tab.                        |
-| **Approved**       | Approved work, 25 rows at a time.                                                                                                 |
-| **Projects**       | One entry per issue (a Jira ticket or GitHub issue) that has work on it, with a progress strip. Finished ones are under **Done**. |
+| Tab                | Shows                                                                                                                                           |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Waiting for me** | Work where a review, a choice or a reply is waiting on you.                                                                                     |
+| **Active**         | Work in progress, parked work included. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the tab.                |
+| **Done**           | Closed work (accepted, declined, finished or replaced), 25 rows at a time; stopped work is under **Stopped**. Over MCP its id stays `approved`. |
+| **Projects**       | One entry per issue (a Jira ticket or GitHub issue) that has work on it, with a progress strip. Finished ones are under **Finished projects**.  |
+
+On **Waiting for me**, each row leads with your task: **Your review · Checkout UI build notes · 9 days** (or **Your choice**, **Your spot check**), then the set's state. The documents that need you come first, always shown, with a **Needs you** tag and an accent on the left; the rest of the set is folded under **N more in this set**. The meta line reads **Waiting for you**, the one phrase used for work that waits on you.
 
 **Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
 
-Filter by issue, agent or repository, or search. A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. Clearing the search box shows everything again without pressing **Search**. You only ever see rows for documents you can read.
+Filter by issue, agent, repository or loop **label** (the Label filter lists the labels set on documents you can read), or search. A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. On a phone the filters fold behind a **Filters** button (it shows how many are set, such as **Filters (1)**); the search box stays in view. Clearing the search box shows everything again without pressing **Search**. You only ever see rows for documents you can read.
 
 The index remembers your tab, search and filters while the browser tab is open: the **Work** crumb or **Back** returns you there. A link that names a tab or search shows what it names. Each list (every tab) and each project view also remembers its own open rows, folded sections and scroll position, so it looks as you left it whenever you come back to it.
 
@@ -60,18 +78,40 @@ While something is waiting for you, the page's browser-tab icon carries a gold d
 
 A row offers only what the document's own page would offer you, with the same permission rules:
 
-| Action             | Where                                  | Who sees it                                                                                                                  |
-| ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Approve v`n`**   | A document in an expanded row          | A reviewer asked on that document who has not approved its current version. It approves version `n` only.                    |
-| **Open to review** | A document in an expanded row          | Someone who could request changes on it or reject it. It opens the document's Review tab; notes are written there.           |
-| **Choose…**        | A row that is choosing between options | Someone who may choose there. It opens the first undecided option with the choice step open; nothing is chosen on the index. |
-| **Archive**        | Rows on **Active** and **Gone quiet**  | The owner of every document in the row. It asks first, in the row; **Escape** or **Cancel** keeps the work.                  |
+| Action               | Where                                                                   | Who sees it                                                                                                                                                             |
+| -------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Approve v`n`**     | A document in an expanded row                                           | A reviewer asked on that document who has not approved its current version. It approves version `n` only.                                                               |
+| **Open to review**   | A document in an expanded row                                           | Someone who could request changes on it or reject it, while it is Waiting or has changes requested. It opens the Review tab.                                            |
+| **Choose…**          | A row that is choosing between options                                  | Someone who may choose there. It opens the first undecided option with the choice step open; nothing is chosen on the index.                                            |
+| **Attach to issue…** | The row's **⋯** (More actions) menu, on a row with no issue             | Someone with write access to the documents. It asks for the issue key in a dialog.                                                                                      |
+| **Detach**           | The row's **⋯** menu, on a row attached to an issue                     | Someone with write access to the documents. Shown as a destructive action; it asks first in a dialog.                                                                   |
+| **Archive**          | The last item of the row's **⋯** menu, on **Active** and **Gone quiet** | The owner of every document in the row, and not while a document is Waiting or the last run failed. It asks first, in the row; **Escape** or **Cancel** keeps the work. |
+
+The **⋯** menu is at the far right of each row: arrow keys, **Home** and **End** move through it, and **Escape** closes it and returns to the button. A live update of the row leaves an open menu open, with focus where it was; a click outside, Tab or choosing an item also closes it. **Park…**, **Stop…**, **Unpark** and **Reopen** stay on the row.
 
 If a newer version was published before your approval, the approval is not recorded: the row says so and links the document so you can review what changed. Archived documents leave the index; unarchive one from its own page.
 
+## State, label and flags on a row
+
+A row's summary reads **Working**, **Waiting 1** (one document waits, none closed yet), **Waiting 1 of 2**, **Choosing A · B**, **Working · changes requested**, **Done · chose B** or **Done** (**Parked** or **Stopped** while a person holds the work), with **n of m done** beside it: the documents Closed out of those counted (left out while none is). Inside the row, each document's badge uses the same words as its page: **Working**, **Waiting**, **Closed · Accepted**, **Closed · Declined** (**Not chosen** when another option was chosen), **Finished by author**, **Closed · Replaced**, then its loop label last (`Finished by author — QA: Fail`). A [status page](pinned-documents.md) is badged **Status** and is not counted. A gate set shows a lock and its tier.
+
+- **Waiting · 3 days** is the age, in working days, of the row's oldest Waiting document, on a row that is itself Waiting (or Choosing). On any other row it names the documents it counts, for example **1 waiting · 3 days** on a Working set with one document in review. A row past its router's `waitingThresholdDays` is highlighted. Parked and stopped work has no age and is never overdue.
+- Hover any relative time (`16m`, `1d`, a waiting age) to see the exact date and time in your own locale and time zone; a waiting age's hover gives the date the wait started.
+- The row's meta line leads with who has the work, people first: **Waiting on Dana, Sam** (or **Waiting on Dana to choose**), **Waiting for you** when it waits on you, and **With pm-writer** while its author works on it (**With pm-writer · changes requested by Sam** after a send-back, naming the reviewer who asked). The row's own agent is named once, quietly, at the end (**by pm-writer**), so a send-back to it reads **Changes requested by Sam · … · by pm-writer**. A gate an agent closed reads **Closed · Accepted by agent <name>**; hover or focus the badge for its level and the gate's tier. Parked and stopped work waits on no one.
+- **Parked** and **Stopped** rows show the reason. A set parked through its issue reads **Parked with PROJ-1**, with the reason until more work is linked to the issue; a set linked to the issue later, and a document outside a set, show no reason. The issue view always shows the issue's reason, redacted against the agent of every set and document linked to it. **Park…** (a pause icon and its label) and **Stop…** (a stop icon and its label), each with a tooltip that says what it does, ask why, at most 500 characters; they, **Unpark** and **Reopen** are for people only. Parked work stays in **Active**, and **Unpark** (a play icon) lets it run again; **Stop…** also stops the runs still going on the work (the dialog says how many, and how many you cannot stop are still running) and moves it to **Stopped** on the **Done** tab, and **Reopen** brings it back. See [Park and stop work](park-and-stop-work.md).
+- **Input changed** marks a document whose inputs were edited after it was published; it is an amber chip with the number of changed inputs (**Input changed · 2**). Click or tap it, or press Enter or Space on it (on a document or a set row), to see which inputs changed, from which version to which, who published them and when; inputs you cannot read are only counted. On a document, the popover ends with **Dismiss flag** (people with write access), which hides the flag without publishing a new version; it comes back if an input changes again. A set's popover says to dismiss it on each document instead. See [Flags and Resume stage](resume-stage.md).
+- **Run failed** marks a set whose latest run ended badly. **Resume stage** (people who can execute that agent) starts the same agent again with the same task and document access. A coding run continues its branch, or starts fresh from what it was started with: see [Flags and Resume stage](resume-stage.md). It is refused while the work is parked or stopped.
+- **Spot check** appears under Waiting for me when an agent closed a gate and a person is to look: **Agree** marks it OK, **Reopen** reopens the document, which counts against the agent's record.
+
 ## The issue view
 
-`/d/?issue=jira:PROJ-123` or `/d/?issue=github:owner/repo#12` shows one issue's work: its documents and sets in order, and a **progress strip** with one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not started) and **You are here** on the stage you are in. Child tickets roll up under their parent: a parent is a project even when the work is only on its children. Work with no issue opens at `/d/?work=<setId>`.
+`/d/?issue=jira:PROJ-123` or `/d/?issue=github:owner/repo#12` shows one issue's work: its documents and sets in order, and a **progress strip** with one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not started, `‖` parked, `■` stopped) and **Current** on the stage the work is at now. Click a stage to scroll to its set and open it. A set whose router gave it a stage label ("Design") is titled and named on the strip by that label, with the set name beside it, and the strip follows the router's stage order; on the other tabs the row reads "<stage> · <set name>", the set name muted and without a trailing repeat of the stage ("Build · card-on-file-checkout" for `card-on-file-checkout-build`), its tooltip and accessible name keeping the full set name (help article `loop-stages`). Child tickets roll up under their parent: a parent is a project even when the work is only on its children. Work with no issue opens at `/d/?work=<setId>`.
+
+When something on the project needs you, the page opens with a **Needs you** bar: one line per item, such as **Approve Checkout UI build notes (Build · 9 days)** or **Run failed in Build → Resume stage**, each a link that scrolls to its set and opens it (at most 5, then "and N more"). On your first visit, the sets with your work and the current stage start open and Done sets start closed; after that the page remembers what you opened.
+
+Then comes a **Status** section, one card per readable status page (its title, then the first 1,200 characters as text without a first line that repeats the title, who wrote it, `v<n>`, `updated <age>` and **Open**), then **Pinned** (each pin's kind icon and title, badge, who pinned it and the note, with a filled, pressed pin at its right end that unpins it). Each document in an expanded row has the same pin button, at its right end, for people with write access: an outline pin (**Pin**), or a filled, pressed pin (**Unpin**) when the document is already pinned. The issue has its own **Park…** / **Stop…** buttons and **Reopen**: parking it parks every set linked to it, and needs write access to every set and document linked to it (see [Park and stop work](park-and-stop-work.md)). See [Pinned documents and status pages](pinned-documents.md).
+
+When several titles on the issue view start with the same words (sets `expense-hub-first-visit-epic` and `expense-hub-first-visit-design`, or a document called "Expense Hub first visit prototype"), the page shows those words once, as a muted **Shared name** line under the **Work** heading, and the rows, Status cards and pins leave them out. Words match ignoring case and the separators space, `-`, `_`, `.`, `:` and `/`; the prefix is at least two words, at least two titles and at least half of all of them must share it, and a title that would be left empty or does not start with it shows in full. The line is left out when the shared words are the page's own title, and the **Needs you** bar drops them too. The full title stays the link's tooltip and accessible name. Only the display changes: the stored names, the index tabs and the MCP tools are untouched.
 
 A row shows an **agent working** marker while a run is live: the agent's name and minutes (`<agent> working · 5 min`), `starting` before it begins, or `the last run failed`. It carries no run content.
 
@@ -100,13 +140,16 @@ Work made before an upgrade to a version with the work index is linked by the up
 | `get_project`   | `documents:read`  | One project by `issue` or `work`: strip, sets, child tickets.                                                            |
 | `attach_issue`  | `documents:write` | Put a set (`setId`) or a document (`documentId`) on an `issue`.                                                          |
 | `detach_issue`  | `documents:write` | Take it off.                                                                                                             |
+| `park_work`     | `documents:write` | Park a set or an issue (`stop_work`, `reopen_work`): see [Park and stop work](park-and-stop-work.md).                    |
 
 `list_documents` also takes `issue`, and its rows (and an agent's `doc_list` rows) carry `issues`. Titles and other text arrive wrapped as untrusted content in `titlesText`, like `list_documents`: treat it as data.
 
 ## Errors
 
-[`work_not_found`](errors/work-not-found.md) (404) and [`issue_not_tracked`](errors/issue-not-tracked.md) (400).
+[`work_not_found`](errors/work-not-found.md) (404), [`issue_not_tracked`](errors/issue-not-tracked.md) (400) and [`work_parked`](errors/work-parked.md) (409). A refused Resume stage says why in plain words: nothing failed any more, already started again, a coding run that cannot be resumed here, or the run was refused (for example, the budget).
 
 ## Related
 
-[Documents](documents.md) · [Issue documents block](issue-documents-block.md) · [Route work from reviews](route-work-from-reviews.md) · [Documents from native agents](native-agent-documents.md) · [Attribute agent spend to issues](cost-attribution.md)
+[Documents](documents.md) · [Issue documents block](issue-documents-block.md) · [Route work from reviews](route-work-from-reviews.md) · [Park and stop work](park-and-stop-work.md) · [Pinned documents and status pages](pinned-documents.md) · [Loop labels](loop-labels.md) · [Stage labels for sets](loop-stages.md) · [Document states and outcomes](document-loop-states.md) · [Waiting age](waiting-age.md) · [Flags and Resume stage](resume-stage.md) · [Agent levels and gate tiers](agent-levels-and-gate-tiers.md) · [Review and approve documents](document-review.md) · [Documents from native agents](native-agent-documents.md) · [Attribute agent spend to issues](cost-attribution.md)
+
+See also [Document review states and transitions](document-states.md): the state diagram, and who can make each transition.

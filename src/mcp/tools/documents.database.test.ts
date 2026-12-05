@@ -13,6 +13,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import { Prisma, type Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
+import { principalGranteeKey } from "../../core/grants.js";
 import { requestRenderedExport, runExport, type ExportDeps } from "../../core/documents/exports.js";
 import { parseManifest } from "../../core/documents/boards/format.js";
 import { setLiveManifest } from "../../core/documents/boards/live/design-doc.js";
@@ -2321,6 +2322,72 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(state.json).toMatchObject({ changed: true, reason: "state", reviewState: "approved" });
     }, 60_000);
 
+    it("set_gate and set_status_page: the owner marks them, others are refused", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const id = (await callOwner("create_document", { title: "Page", markdown: "x" })).json.documentId as string;
+      const set = await db.documentSet.create({ data: { agentId: nativeAgentId, ownerId: owner.id, name: `g-${s}` } });
+      expect((await callOwner("set_gate", { setId: set.id, gate: true })).json).toEqual({ setId: set.id, gate: true });
+      expect((await db.documentSet.findUniqueOrThrow({ where: { id: set.id } })).gate).toBe(true);
+      expect((await callOther("set_gate", { setId: set.id, gate: false })).text).toContain("document_review_forbidden");
+      expect((await callOwner("set_gate", { setId: set.id, gate: false })).json.gate).toBe(false);
+      expect((await callOwner("set_status_page", { documentId: id, statusPage: true })).json).toEqual({
+        documentId: id,
+        statusPage: true,
+      });
+      expect((await db.document.findUniqueOrThrow({ where: { id } })).statusPage).toBe(true);
+      expect((await callOther("set_status_page", { documentId: id, statusPage: false })).isError).toBe(true);
+      expect((await callOwner("submit_for_review", { documentId: id, reviewers: [other.id] })).text).toContain(
+        "document_review_state_invalid",
+      );
+      await db.documentSet.delete({ where: { id: set.id } });
+    });
+
+    it("set_gate_tier and complete_spot_check (#721 §11): the owner and the assignee only", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const set = await db.documentSet.create({
+        data: { agentId: nativeAgentId, ownerId: owner.id, name: `t-${s}`, gate: true, gateKind: "design" },
+      });
+      expect((await callOwner("set_gate_tier", { setId: set.id, tier: 3 })).json).toEqual({ setId: set.id, tier: 3 });
+      expect((await db.documentSet.findUniqueOrThrow({ where: { id: set.id } })).gateTier).toBe(3);
+      expect((await callOther("set_gate_tier", { setId: set.id, tier: 1 })).text).toContain(
+        "document_review_forbidden",
+      );
+      expect((await callOwner("set_gate_tier", { setId: set.id, tier: 6 })).isError).toBe(true);
+      expect((await callOwner("set_gate_tier", { setId: set.id, tier: null })).json.tier).toBeNull();
+      // A spot check assigned to the owner.
+      const id = (await callOwner("create_document", { title: "Checked", markdown: "x" })).json.documentId as string;
+      const doc = await db.document.findUniqueOrThrow({ where: { id } });
+      const event = await db.documentReviewEvent.create({
+        data: { documentId: id, kind: "agent_accepted", fromState: "in_review", toState: "approved", versionNumber: 1 },
+      });
+      const check = await db.spotCheck.create({
+        data: {
+          eventId: event.id,
+          documentId: doc.id,
+          routerAgentId: nativeAgentId,
+          agentId: nativeAgentId,
+          tier: 1,
+          assigneeId: owner.id,
+        },
+      });
+      expect((await callOther("complete_spot_check", { spotCheckId: check.id, agreed: true })).text).toContain(
+        "spot_check_not_found",
+      );
+      expect((await callOwner("complete_spot_check", { spotCheckId: check.id, agreed: false })).json).toEqual({
+        spotCheckId: check.id,
+        done: false,
+        next: "reopen_document",
+      });
+      expect((await callOwner("complete_spot_check", { spotCheckId: check.id, agreed: true })).json).toEqual({
+        spotCheckId: check.id,
+        done: true,
+      });
+      expect((await db.spotCheck.findUniqueOrThrow({ where: { id: check.id } })).agreed).toBe(true);
+      await db.documentSet.delete({ where: { id: set.id } });
+    });
+
     it("enforces who may act, with the documented statuses", async () => {
       const callOwner = await connect(owner);
       const callOther = await connect(other);
@@ -2427,6 +2494,72 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
         await db.agent.delete({ where: { id: planner.id } });
       }
     }, 60_000);
+
+    it("replace_document replaces older documents of the same agent or set, in review too; reopen takes one back", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const make = async (title: string) =>
+        (await callOwner("create_document", { title, markdown: `# ${title}` })).json.documentId as string;
+      const older = await make("Replace old");
+      const waiting = await make("Replace waiting");
+      await callOwner("submit_for_review", { documentId: waiting, reviewers: [other.id] });
+      const newer = await make("Replace new");
+      // Documents with no agent and no set share neither: refused with its reason, nothing replaced.
+      const scoped = await callOwner("replace_document", { documentIds: [older, waiting], byDocumentId: newer });
+      expect(scoped.isError).toBe(true);
+      expect(scoped.text).toContain("document_replace_refused: scope");
+      const agent = await db.agent.create({
+        data: { name: `rep-${older}`.slice(0, 40), systemPrompt: "p", model: "m", budgetUsd: 1, ownerId: owner.id },
+      });
+      for (const id of [older, waiting, newer])
+        await db.document.update({ where: { id }, data: { agentId: agent.id } });
+      const done = await callOwner("replace_document", { documentIds: [older, waiting], byDocumentId: newer });
+      expect(done.isError).toBe(false);
+      expect(done.json.replaced.sort()).toEqual([older, waiting].sort());
+      expect(await db.documentReviewEvent.count({ where: { documentId: older, kind: "replaced" } })).toBe(1);
+      expect((await db.document.findUniqueOrThrow({ where: { id: waiting } })).reviewState).toBe("replaced");
+      expect((await callOther("replace_document", { documentIds: [newer], byDocumentId: older })).isError).toBe(true);
+      const reopened = await callOwner("reopen_document", { documentId: older });
+      expect(reopened.json.reviewState).toBe("in_review");
+      expect((await db.document.findUniqueOrThrow({ where: { id: older } })).replacedById).toBeNull();
+      const readOnly = await connect(owner, ["documents:read"]);
+      expect((await readOnly("replace_document", { documentIds: [older], byDocumentId: newer })).isError).toBe(true);
+    });
+
+    it("finish_document closes the owner's draft; another person and a submitted document are refused with the reason", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const make = async (title: string) =>
+        (await callOwner("create_document", { title, markdown: `# ${title}` })).json.documentId as string;
+      const id = await make("Fin notes");
+      // Another person who can write it is still not its owner.
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: id,
+          granteeKind: "principal",
+          granteePrincipalId: other.id,
+          granteeKey: principalGranteeKey(other.id),
+          level: "write",
+        },
+      });
+      const notOwner = await callOther("finish_document", { documentId: id });
+      expect(notOwner.isError).toBe(true);
+      expect(notOwner.text).toContain("document_finish_refused: author:");
+      const done = await callOwner("finish_document", { documentId: id, note: "used downstream" });
+      expect(done.isError).toBe(false);
+      expect(done.json.reviewState).toBe("finished");
+      expect(done.json.events[0]).toMatchObject({ kind: "finished", fromState: "draft", toState: "finished" });
+      expect(done.json.reviewText).toContain("used downstream");
+      const sub = await make("Fin submitted");
+      await callOwner("submit_for_review", { documentId: sub, reviewers: [other.id] });
+      const refused = await callOwner("finish_document", { documentId: sub });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("document_finish_refused");
+      expect(refused.text).toContain("state");
+      const readOnly = await connect(owner, ["documents:read"]);
+      expect((await readOnly("finish_document", { documentId: sub })).isError).toBe(true);
+    });
 
     it("reject_document takes a plan option out of its plan; plan.md and loose documents are refused", async () => {
       const callOwner = await connect(owner);

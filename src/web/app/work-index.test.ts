@@ -13,7 +13,15 @@ const list = (title: string, waiting: number): WorkListView => ({
       agentId: null,
       agentName: null,
       repository: null,
-      state: { summary: "Draft", tone: "draft", done: false, archived: false, progress: { approved: 0, total: 1 } },
+      state: {
+        summary: "Draft",
+        tone: "draft",
+        done: false,
+        archived: false,
+        progress: { approved: 0, total: 1 },
+        closed: 0,
+        superCounts: { working: 1, waiting: 0, closed: 0, archived: 0 },
+      },
       waitingOn: "",
       updatedAt: "2026-11-29T11:00:00Z",
       approvedAt: null,
@@ -24,12 +32,27 @@ const list = (title: string, waiting: number): WorkListView => ({
       working: null,
       ask: null,
       askedAt: null,
+      spotChecks: [],
+      workState: null,
+      workStateReason: null,
+      parkedWith: null,
+      gate: false,
+      gateTier: null,
+      stage: null,
+      waitingDays: null,
+      waitingSince: null,
+      waitingThresholdDays: null,
+      overdue: false,
+      inputChanged: false,
+      inputChangeCount: 0,
+      runFailed: null,
+      canResume: false,
     },
   ],
   quiet: [],
   next: null,
   counts: { waiting, active: 1, projects: null, approved: 0 },
-  filters: { agents: [], repositories: [] },
+  filters: { agents: [], repositories: [], labels: [] },
 });
 
 /** A list() whose answers the test releases one by one, in any order. */
@@ -188,7 +211,7 @@ describe("the search box", () => {
     const go = vi.fn();
     const index = new WorkIndex(api, { go, refresh: () => undefined, now: () => Date.now() });
     document.body.append(index.el);
-    await index.show("active", { q: "wire", agent: "a1", repo: "" });
+    await index.show("active", { q: "wire", agent: "a1", repo: "", label: "" });
     const input = index.el.querySelector<HTMLInputElement>('input[type="search"]')!;
     expect(input.value).toBe("wire");
     input.value = "wires";

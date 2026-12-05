@@ -18,6 +18,7 @@ import {
   type IssueTrackerRegistry,
 } from "../../providers/issue-tracker/types.js";
 import { ReviewHostError, type CodeReviewHost } from "../../providers/review-host/types.js";
+import { stateBadge } from "../documents/review-state.js";
 import { documentSecretValues } from "../documents/redact.js";
 import type { Cipher } from "../documents/review.js";
 import { startInterval, type IntervalHandle } from "../interval.js";
@@ -262,7 +263,12 @@ function originOf(canonicalUri: string): string | null {
  * The block as the deciding agent's owner sees the issue's project (spec §3): that owner principal alone, never
  * widened to the Teams a person owner is in (the block is published on the tracker).
  */
-async function buildModel(db: PrismaClient, ownerId: string, item: WorkItemRef, origin: string): Promise<BlockModel> {
+export async function buildModel(
+  db: PrismaClient,
+  ownerId: string,
+  item: WorkItemRef,
+  origin: string,
+): Promise<BlockModel> {
   const parent = item.parentKey
     ? await db.workItem.findUnique({
         where: { provider_key: { provider: item.provider, key: item.parentKey } },
@@ -272,6 +278,21 @@ async function buildModel(db: PrismaClient, ownerId: string, item: WorkItemRef, 
   const project = await getProject(db, ownerId, { issue: { provider: item.provider, key: item.key } });
   const model: BlockModel = {
     strip: project ? stripLine(project.strip.stages) : "",
+    // Status pages first, as links only (no text of theirs is written here), then the pins in pin order; both as the
+    // deciding agent's owner reads them.
+    status: (project?.status ?? []).map((d) => ({
+      title: d.title,
+      url: `${origin}${d.pagePath}`,
+      updatedAt: d.updatedAt,
+    })),
+    pinned: (project?.pinned ?? []).map((d) => ({
+      title: d.title,
+      url: `${origin}${d.pagePath}`,
+      // Core's wording: an agent's close reads as the agent's, never a plain "Accepted".
+      state: stateBadge(d.state, { acceptedByAgent: d.acceptedByAgent }),
+      label: d.label,
+      note: d.note,
+    })),
     // The item's own work: a child ticket's sets are on its own line (D11), not repeated here.
     sets: project
       ? project.sets

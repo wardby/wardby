@@ -69,16 +69,26 @@ directory.
 | `force_approve_document`                                     | `documents:write` | Owner or final approver approves the current version over missing verdicts (`note` required)                                                                                                  |
 | `reject_document`                                            | `documents:write` | Reject a document in a set (not a plan's `plan.md`): it leaves the set; owner, final approver, reviewers (`note`)                                                                             |
 | `choose_plan_option`                                         | `documents:write` | Approve one option of a plan and reject the listed others, in one transaction (`versionNumber`, `reject`)                                                                                     |
+| `set_document_label`                                         | `documents:write` | Set, or with `label: null` clear, a document's loop label (needs `write`); see Loop labels                                                                                                    |
+| `finish_document`                                            | `documents:write` | Mark a draft you own as Finished without review (`note`); see Finishing and replacing                                                                                                         |
+| `replace_document`                                           | `documents:write` | Mark older documents replaced by a newer one (`documentIds`, `byDocumentId`)                                                                                                                  |
+| `clear_input_change`                                         | `documents:write` | Clear a document's Input changed flag without a new version (needs `write`)                                                                                                                   |
+| `set_gate`, `set_gate_tier`                                  | `documents:write` | The set's owner marks a set a gate, or sets its tier 1 to 5 (`null` clears); see Gates and status pages                                                                                       |
+| `set_status_page`                                            | `documents:write` | The owner marks a draft a status page, or takes the mark off                                                                                                                                  |
+| `complete_spot_check`                                        | `documents:write` | Mark a spot check assigned to you OK (`agreed: true`); see Agent levels and gate tiers                                                                                                        |
+| `resume_stage`                                               | `runs:trigger`    | Start again the stage of a set whose latest run failed (`setId`); see Flags and Resume stage                                                                                                  |
 | `reopen_document`                                            | `documents:write` | Reopen an approved or rejected document for review as a new version, a copy of the current one (`write`)                                                                                      |
 | `archive_document`                                           | `documents:write` | Archive or unarchive a document you own                                                                                                                                                       |
 | `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                                                                                                   |
 | `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run and the exposed tools you can call (`tools`), or starts a router (`router`) with your request                                      |
 | `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                                                                                                   |
-| `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `q`); see Work index                                                                                                         |
+| `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `label`, `q`); see Work index                                                                                                |
 | `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                                                                                             |
-| `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets                                                                                                                                   |
+| `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets, `status` pages with an excerpt, `pinned` documents                                                                               |
+| `pin_document`, `unpin_document`                             | `documents:write` | Pin a document to its issue's Wardby page (`documentId`, `issue`, `note`), or take it off; see Pinned documents                                                                               |
 | `attach_issue`                                               | `documents:write` | Put a set or document on a tracked issue                                                                                                                                                      |
 | `detach_issue`                                               | `documents:write` | Take a set or document off its issue                                                                                                                                                          |
+| `park_work`, `stop_work`, `reopen_work`                      | `documents:write` | Park or stop a set (`setId`) or an issue (`issue`) with a `reason`, or reopen it; see Park and stop work                                                                                      |
 
 Text people wrote (titles, Markdown, comment bodies, names) comes back wrapped
 as untrusted content: agents must treat it as data, never as instructions.
@@ -109,7 +119,7 @@ only the document id, never its title or any text a person wrote. **Open to revi
 opens the document page only when Wardby's page address is `https`; on a plain `http`
 address (a local server) the host refuses the link, so the address is shown as text.
 
-The work list card has the tabs Waiting for me, Active and Approved, a search box and
+The work list card has the tabs Waiting for me, Active and Done, a search box and
 one row per item; selecting a document opens its card. Searching an issue key shows
 the matched issue with a **Show this issue** button that asks Claude for the project.
 See the help article `documents-in-claude`.
@@ -202,15 +212,25 @@ Documents a team the person belongs to owns or was granted are listed like
 their own, with the same ownership (Archive) as on their pages. A deleted
 agent is not named on rows or offered as a filter; its documents stay.
 
-The tabs are grouped as **Documents** (Waiting for me, Active, Approved) and
-**Projects**; on a phone the groups stack.
+The tabs are grouped as **Documents** (Waiting for me, Active, Done) and
+**Projects**; on a phone the groups stack, the strip scrolls sideways instead of
+wrapping, and a row's actions take their own line with the **⋯** menu at its
+right end. A set waiting with nothing closed yet reads `Waiting 1` (no zero
+count).
 
-| Tab            | Shows                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                    |
-| Active         | Work in progress. Work untouched for 14 days is listed under **Gone quiet**.                     |
-| Approved       | Approved work, 25 rows a page.                                                                   |
-| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Done**. |
+| Tab            | Shows                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------- |
+| Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                                 |
+| Active         | Work in progress, parked work included. Work untouched for 14 days is listed under **Gone quiet**.            |
+| Done           | Closed work, 25 rows a page; stopped work under **Stopped**. Its id in `list_work` stays `approved`.          |
+| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Finished projects**. |
+
+On Waiting for me, each row leads with the viewer's task (**Your review ·
+<document> · <age>**, **Your choice**, **Your spot check**) before the set's
+state. The documents that ask the viewer come first, always shown, tagged
+**Needs you** with a left accent; the rest of the set folds under **N more in
+this set**. Work that waits on the viewer reads **Waiting for you** everywhere
+(the tab keeps its name, Waiting for me).
 
 **Recently opened by you** shows the last 5 documents a person opened. It is
 private to that person; Wardby keeps their latest 200 and records an open at
@@ -221,7 +241,8 @@ issue view.
 **Issue view.** `/d/?issue=jira:KEY` or `/d/?issue=github:owner/repo#N` shows
 an issue's work, and `/d/?work=<setId>` a set that has no issue. A strip shows
 one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not
-started) with **You are here** on the stage the viewer is in. A parent issue
+started, `‖` parked, `■` stopped) with **Current** on the stage the work is at
+now; a stage scrolls to its set and opens it. A parent issue
 is a project even when the work is only on its child tickets, which roll up
 under it. While a run on a set is pending or running, its rows show the
 agent's name and minutes (`<agent> working · <n> min`), `starting`, or `the
@@ -235,11 +256,19 @@ person, under the same rules. In an expanded row, **Approve v`n`** appears on a
 document for a reviewer asked on it who has not approved its current version
 (a version published meanwhile makes the approval fail, and the row says so),
 and **Open to review** opens its Review tab for someone who could request
-changes or reject there. **Choose…** on a row that is choosing between options
-opens the first undecided option with its choice step open, for someone who may
-choose. **Archive** on Active and Gone quiet rows, for the owner of all of the
-row's documents, asks in the row before archiving them; they are unarchived from
-each document's page.
+changes or reject there, only while the document is Waiting or has changes
+requested (a Closed or Archived document's title link is enough). **Choose…** on
+a row that is choosing between options opens the first undecided option with its
+choice step open, for someone who may choose. The rare and destructive actions
+sit in the row's **⋯** (More actions) menu at its far right: **Attach to
+issue…**, **Detach** (styled as destructive, and confirmed in a dialog) and,
+last, **Archive**. Archive is offered on Active and Gone quiet rows to the owner
+of all of the row's documents, but not while a document is Waiting or the last
+run failed; it asks in the row before archiving them, and they are unarchived
+from each document's page. The menu takes the arrow keys, Home and End, and
+Escape closes it and returns focus to its button. A live update that redraws
+the row keeps an open menu open, with focus on the same item; a click outside,
+Tab or choosing an item closes it.
 
 The index remembers its tab, search and filters for the browser tab (session
 storage), so the **Work** crumb and **Back** return to them; an address that
@@ -259,7 +288,7 @@ while something waits for the viewer.
 3. the Inputs chain: a set made by the same router, or in the same review-job
    chain, as a set that has an issue (walk depth 10, at most 50 sets);
 4. routed runs, which carry the issue of the work that led to them;
-5. by hand: **Attach to issue** / **Detach**, or `attach_issue` /
+5. by hand: **Attach to issue…** / **Detach** (in a row's **⋯** menu), or `attach_issue` /
    `detach_issue`, with write access to the documents. The issue's Jira
    project or GitHub repository must be linked to an agent the person can
    read (owned by them or a Team they belong to, or shared with them);
@@ -283,6 +312,146 @@ an `issue` filter and its rows carry `set` and `issues`; a native agent's
 `doc_list` rows carry `issues`. Free text arrives wrapped in `titlesText`, as
 with `list_documents`. Errors: `work_not_found` (404) and `issue_not_tracked`
 (400).
+
+### Pinned documents and status pages
+
+A project that has an issue shows **Pinned** documents at the top of its page
+and at the top of the Wardby documents block written into the tracker. A pin is
+display only: it changes no state, records no review event and is never routed.
+
+- `pin_document` and `unpin_document` (people with `write` access to the
+  document), and the agent tool `doc_pin` (a run of the document's router, or
+  one it started; any other agent gets `document_review_forbidden`). `issue`
+  defaults to the issue the document's set, or the document, is linked to; the
+  document must be linked to that issue or to one of its child tickets
+  (`pin_not_linked`, 409). At most 10 pins per issue (`pin_limit`, 409); new
+  pins go last and the order cannot be edited. Pinning a pinned document, and
+  unpinning one that is not pinned, succeed. Work with no issue cannot be pinned.
+- A pin shows the title, state, label, who pinned it and an optional `note` (500
+  characters, stored redacted). A pinned document the viewer cannot read is left
+  out. An archived document stays pinned and shows as Archived.
+- `get_project` returns `pinned` (ids, state and path in the structure; title,
+  label, who and note in `titlesText`) and `status`.
+- A **status page** (`statusPage`) that is readable shows in the project's
+  Status section, above Pinned: a 1,200-character excerpt of its current
+  version, the writer's or router's name, the version, the update time and a
+  link. Projects with no issue show the status pages of their sets the same way.
+  The excerpt is document content: it is given in `titlesText`, wrapped as
+  untrusted tool output, and only to people who can read the document.
+- The tracker block lists status pages first as a title, a link and the update
+  time only (never their text), then the pins in pin order. A pin's note is
+  written there as text, redacted by the deciding agent's secret values.
+
+An agent's `doc_pin` into parked work is refused with `work_parked`. See the
+help article `pinned-documents`.
+
+### Review states on the work index and project page
+
+Rows and the project page show the review states in the fixed words **Working**,
+**Waiting**, **Closed** (with **Accepted**, **Declined** or **Not chosen**,
+**Finished** or **Replaced**) and **Archived**, then the loop label (`Closed ·
+Finished — QA: Fail`). A set's strip reads `n of m done` (left out while none is), counting Closed
+documents. The index has a **Label** filter (`label` in the address and in
+`/web/api/work`). A Waiting row shows `Waiting · 3 days`, highlighted once it is
+past the router's `waitingThresholdDays`; any other row names the documents
+the age counts (`1 waiting · 3 days`), and parked or stopped work has none and is never overdue.
+Rows carry `waitingSince` (when that oldest wait started) with `waitingDays`.
+Every relative time on the work and document pages shows the exact date and
+time, in the viewer's locale and time zone, on hover. A
+parked or stopped set reads **Parked** or **Stopped** on its row and its
+strip stage. A row's `waitingOn` line (rows, the project page and
+`list_work`) names people first: `Waiting on <reviewers>` (or `Waiting on
+<people> to choose`), `Waiting for you` when it waits on the viewer, and
+`With <author>` while its author works on it (`With <author> · changes requested
+by <reviewers>` after a send-back, naming the reviewers whose current verdict
+asked for changes); it is empty for parked or stopped work. On a row the line
+leads the meta line and leaves out the row's own agent, which is named once at
+the end (`by <agent>`): a send-back to it reads `Changes requested by Sam ·
+… · by checkout-writer`. Names follow the same readability rules as before. Rows carry the Input changed flag
+(a chip with the number of changed inputs, `inputChangeCount` in `list_work`;
+its popover's footer has **Dismiss flag**, which hides it without a new
+version; it comes back if an input changes again), Run failed (with **Resume stage** for people who can execute
+the agent), spot
+checks (**Agree** or **Reopen**), the gate lock and tier, and the Parked or
+Stopped mark with its reason (**Parked with PROJ-1** for a set parked through
+its issue). The project page opens with a **Needs you** bar when something on
+it asks the viewer: one link per item (`Approve <title> (<stage> · <age>)`,
+`Review …`, `Choose …`, `Spot-check …`, `Run failed in <stage> → Resume
+stage`), each scrolling to its set and opening it, at most 5 and then "and N
+more"; it is hidden when empty. On a first visit the sets with the viewer's
+work and the current stage start open, and Done sets start closed. Then
+**Status** (each readable status page's excerpt as text, without a first line
+that repeats its title, its writer, version, age and Open), then **Pinned**
+(each entry with the rows' pin toggle, filled and pressed, at its right end:
+**Unpin**; focus then moves to the next entry's toggle, or to the Pinned heading
+when none are left), then the strip and the Work list, where a status page is
+badged **Status** and every document has a pin toggle button at its right end
+(**Pin**, or a filled **Unpin** when pinned); Park… and Stop… show their icon and label, with a
+tooltip that says what each does. All of these call the
+same core functions as the MCP tools, through `/web/api/work/work-state`,
+`/resume`, `/spot-check` and `/pin` (same-origin, CSRF-checked, members only)
+and the document API's review actions `finish`, `replace`, `clear_input`,
+`label`, `gate` and `gate_tier`. Strings written by agents or people (labels,
+reasons, notes, excerpts) are shown as text.
+
+On the issue view and `/d/?work=` page, the words that most titles start with
+(sets and documents, Status cards and pins) are shown once, as a muted
+`Shared name: <words>` line under the **Work** heading, and left off those
+titles. Matching splits titles on spaces and `- _ . : /` and ignores case; the
+prefix must be at least two words, shared by at least two titles and at least
+half of all of them, and a title that would be left empty, or that does not
+start with it, shows in full. The line is left out when the shared words are the
+page's own title, and the **Needs you** bar drops them too. The full title
+remains each link's tooltip and accessible name. This is display only: stored
+names, the work index tabs and MCP output are unchanged.
+
+### Park and stop work
+
+A person can park or stop a set, or an issue and every set linked to it
+(`park_work`, `stop_work`; `reopen_work` undoes either: the web app's
+**Unpark** for parked work and **Reopen** for stopped work), with a required
+reason of at most 500 characters, stored redacted and redacted again on every
+read against the set's current agents (its own, its documents' and its plan
+documents'). Only people do this; you need
+write access to the set, and for an issue write access to every set and
+document linked to it (a reopen also counts the sets the issue parked that were
+detached since). Lacking it on any of them refuses the whole action with
+`document_access_denied` and changes nothing. Parked and stopped work is left out of Waiting for me
+and has no waiting age; `list_work` rows carry `workState` and the reason in
+`titlesText`. The router is told once per set (`parked`, `stopped`,
+`work_reopened`), and new work is refused with `work_parked` (409) wherever it
+enters: a router start for a review action, including one that waited in the
+queue; any new run attributed to a parked issue (a tracker issue event,
+`trigger_agent` with that `issue`, a webhook whose `wardbyIssue` names it, which
+answers `409 work_parked`, and a pull request review, `@mention` run or review-fix
+round on a pull request linked to it, which the check, reply or skipped round
+says, and a plan ticket build, which posts "did not start (`work_parked`)");
+`resume_stage`; and a native agent's
+`doc_create`, `doc_publish_version`, `doc_finish`, `doc_set_label`,
+`doc_submit_for_review`, `doc_reply_to_thread`, `doc_resolve_thread`,
+`doc_pin`, `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` on
+the set's documents. `request_work` always starts new work. Park stops no run
+already going; Stop does: it stops the work's runs still pending or running
+(runs attributed to the issue, the set's router runs for review actions, and
+runs given access to a document of the set), through the same core stop as
+`stop_run` and only those the person could stop with `stop_run`. Each records
+the fixed reason "Stopped with its work", never the person's reason. A run that
+cannot be stopped never undoes the stop. `stop_work` and
+`/web/api/work/work-state` return `runsStopped` and `runsNotStopped`, and the
+web dialog shows them. Parked work stays in Active; stopped work leaves Waiting
+for me and Active for **Stopped** on the Done tab (`list_work` with tab
+`approved` returns it as `stopped`, and `counts.stopped`), and a project whose
+every set is done or stopped is finished. Reopening brings stopped work back;
+stopped runs are not started again. The issue
+view shows the issue's reason redacted against the agent of every set and
+document linked to it when you look. A set parked through its issue shows the
+issue and the reason until more work is linked to the issue; a set linked
+later, and a document outside a set, show no reason.
+Parking an issue skips a set a person parked on its own; a set linked later to a
+parked issue starts parked; unparking or reopening an issue clears only the sets
+it parked.
+Errors: `work_parked` (409), `work_reason_required` and `work_reason_too_long`
+(400). See the help article `park-and-stop-work`.
 
 Spend: a ticket an agent creates does not move that run's own spend to the
 ticket in `cost_report`; the runs below it inherit the ticket and count. See
@@ -387,6 +556,22 @@ then Style and Settings for a design's editors. A share-link guest sees only
 stream also carries the review and version events of the other documents of its
 set that the viewer can read.
 
+**Reports.** A planner in report mode (`planDocument.review: "none"`) publishes
+the same kind of set as a report: no reviewers, nothing submitted, every
+document **Finished by author**, and a new version from a later run leaves it
+finished. A report is never approved, so it never waits in anyone's Waiting
+list, is never built from (`plan_not_approved`), and its set is never a gate
+(`set_gate` refuses it with `document_review_state_invalid`, and the Review
+tab offers no gate toggle).
+The rail and the run's reply say "Report N", the rail counts finished
+documents ("Report N · X of Y finished"), and the work index, the project page
+(its row and stage strip) and the breadcrumb name the set "Report #N" where a
+plan's reads "Plan #N". With `pin: true` the report's
+`plan.md` is pinned to the issue's project page, shown as pinned by the
+agent; a pin that fails (the pin
+limit, say) leaves the report published and the reply names the code. See
+[report mode](coding-agent-setup.md#plan-documents).
+
 **Revisions.** Sending threads to the agent starts the plan's own planner with
 the current version of every document still in the plan (not removed); only a
 document it changed, and nobody edited meanwhile, gets a new version, and the
@@ -443,7 +628,8 @@ An open document page listens on `GET /d/api/<documentId>/events`, a
 Server-Sent Events stream (`text/event-stream`). When anyone comments,
 replies, edits or deletes a comment, resolves, reopens or sends a thread, when
 an agent replies, when the review state or reviewers change (`review`), when a version is published (from the editor, MCP or an
-agent), or when a share link is revoked, every page showing that document
+agent), when one of its inputs gets a new version (`review`, for the Input changed flag), or when a share link is
+revoked, every page showing that document
 refetches what changed through the page API. Events name only the document and
 the kind of change, never its content, so access checks stay on the page API.
 
@@ -701,9 +887,34 @@ with `{"baseNumber": <n>}` (CSRF and `Origin` as for every change).
 
 ## Review states
 
+### States and outcomes
+
+Every page, row and tool result names where a document stands with one of four
+states, and for a closed document an outcome:
+
+| State        | Outcome      | When                                                                                         |
+| ------------ | ------------ | -------------------------------------------------------------------------------------------- |
+| **Working**  |              | A draft, a document with changes requested, or a status page.                                |
+| **Waiting**  |              | Submitted: verdicts on the current version are awaited.                                      |
+| **Closed**   | **Accepted** | Approved: all reviewers approved, a person force approved, or an agent closed a tiered gate. |
+| **Closed**   | **Declined** | Rejected by a person; **Not chosen** when another option was chosen.                         |
+| **Closed**   | **Finished** | Marked finished without review (see Finishing and replacing).                                |
+| **Closed**   | **Replaced** | A newer document replaced it.                                                                |
+| **Archived** |              | Set aside by the owner.                                                                      |
+
+The stored `reviewState` keeps its values (`draft`, `in_review`,
+`changes_requested`, `approved`, `rejected`, `finished`, `replaced`,
+`archived`); `superState` (`working`, `waiting`, `closed`, `archived`),
+`outcome` (`accepted`, `declined`, `finished`, `replaced`, `null`) and
+`declinedBy` (`person` or `choice`) come with it on `get_document`,
+`list_documents`, `list_work`, the review tools and the viewer API. A loop
+label (see Loop labels) sits after the state and changes nothing. The list
+below describes the review mechanics behind Working, Waiting and Closed ·
+Accepted or Declined.
+
 A whole document or design has a review state, separate from its comment
 threads: **draft** (the default), **in review**, **changes requested**,
-**approved**, **rejected** (plan documents only) and **archived**. The owner submits it for review (`submit_for_review`,
+**approved**, **rejected** (plan documents only), **finished**, **replaced** and **archived**. The owner submits it for review (`submit_for_review`,
 or **Start review** on the page's Review tab) and names the reviewers: members
 with access to the document, or guests of this document's live comment share
 links who gave a name. Naming a member gives them comment access if they lack
@@ -801,6 +1012,208 @@ nothing and records no event.
   Markdown page is editable again in place, and a design page that was opened
   read-only must be reloaded to edit. An agent edit that finishes after the lock
   is not applied; each thread gets a reply naming the branch with the edit.
+
+On the page, the Review tab also offers **Mark finished** (a draft the viewer
+owns, outside a gate, a plan and a status page; the document closes as
+**Finished**, stays editable and returns to **Working** on a new version by its
+author or owner), **Mark
+replaced by…** (a newer document of the same set or by the same agent, picked or
+pasted as a link), the Input changed chip with **Dismiss flag** in its popover, a label picker (the labels the
+document's router declares for its state), and for the person who owns the set a
+gate toggle and tier. A gate an agent closed shows as **Closed · Accepted by
+agent <name> (level n, tier t)** with its evidence in History. Errors:
+`document_finish_refused`, `document_replace_refused`, `label_unknown` and
+`label_mismatch` (409).
+
+### Review states and transitions
+
+A document or design is always in one review state (`reviewState`). The
+diagram shows how it moves; the tables give each state's badge and, for every
+transition, who can make it. The help article `document-states` carries the
+same content.
+
+```mermaid
+stateDiagram-v2
+    [*] --> draft
+    draft --> in_review: submit
+    finished --> in_review: submit (as it is)
+    draft --> finished: finish
+    finished --> draft: author or owner publishes
+    in_review --> changes_requested: request changes
+    approved --> changes_requested: request changes
+    changes_requested --> in_review: new version
+    in_review --> approved: all approve, force approve, agent closes gate
+    changes_requested --> approved: all approve, force approve
+    in_review --> rejected: decline
+    changes_requested --> rejected: decline
+    approved --> rejected: decline
+    approved --> in_review: reopen
+    rejected --> in_review: reopen
+    replaced --> in_review: reopen
+    draft --> replaced: replace
+    changes_requested --> replaced: replace
+    in_review --> replaced: replace (person)
+    finished --> replaced: replace
+    approved --> replaced: replace
+    rejected --> replaced: replace
+    archived --> [*]
+    note right of archived
+        Archive: from any state, owner only.
+        Unarchive: back to the state it had, else draft.
+    end note
+```
+
+Each stored state and the badge people see:
+
+| State (`reviewState`) | Badge                                                                             |
+| --------------------- | --------------------------------------------------------------------------------- |
+| `draft`               | Working                                                                           |
+| `in_review`           | Waiting                                                                           |
+| `changes_requested`   | Working · changes requested                                                       |
+| `approved`            | Closed · Accepted (Closed · Accepted by agent _name_ when an agent closed a gate) |
+| `rejected`            | Closed · Declined (Not chosen when another option was chosen)                     |
+| `finished`            | Finished by author                                                                |
+| `replaced`            | Closed · Replaced by _the newer document_                                         |
+| `archived`            | Archived                                                                          |
+
+A loop label is shown after the badge ("Finished by author — QA: Fail").
+
+| From                                                              | Action                                   | To                            | Who                                                                                          | Notes                                                                                                                                                                                                   |
+| ----------------------------------------------------------------- | ---------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| draft                                                             | Submit (`submit_for_review`)             | in_review                     | The owner, or an agent with write (`doc_submit_for_review`) on a document its own owner owns | Needs 1 to 50 reviewers. Never a status page. Recorded as **submitted**.                                                                                                                                |
+| finished                                                          | Submit                                   | in_review                     | As for a draft                                                                               | Its current version is reviewed, with no new version. Recorded as **submitted**. From then on it goes through review and can't be finished again.                                                       |
+| in_review, changes_requested                                      | Submit again                             | recomputed                    | As for a draft                                                                               | Changes the reviewer list or final approver; the same list with no note changes nothing.                                                                                                                |
+| draft                                                             | Finish (`finish_document`, `doc_finish`) | finished                      | The document's own agent, or the person who owns it                                          | Never a plan's document (a report's may be), never a status page. An agent is also refused in a gate set and once the document was ever submitted. A report publish places its documents here directly. |
+| finished                                                          | A new version                            | draft                         | Its author (a run of the document's own agent) or its owner                                  | Recorded as **reworked**. A new version from anyone else with write leaves it finished; a report's own run republishes it finished.                                                                     |
+| in_review, approved                                               | Request changes                          | changes_requested             | A named reviewer with comment access                                                         | On the current version. Not on a document a force approval or an agent's gate close decided.                                                                                                            |
+| changes_requested                                                 | A new version                            | in_review                     | Anyone who can write it                                                                      | Verdicts on older versions stop counting. The first such version is recorded as **revised**.                                                                                                            |
+| in_review, changes_requested                                      | Approve                                  | approved                      | Named reviewers                                                                              | Every reviewer's verdict on the current version is approve.                                                                                                                                             |
+| in_review, changes_requested                                      | Force approve                            | approved                      | The owner, or the final approver with comment access                                         | Needs a note. Final: reviewers' verdicts no longer change it.                                                                                                                                           |
+| in_review                                                         | Agent closes a gate                      | approved                      | An agent at or above the gate's tier                                                         | Gate sets only. Shown as Closed · Accepted by agent _name_.                                                                                                                                             |
+| in_review, changes_requested, approved                            | Decline (Reject)                         | rejected                      | The owner, or a named member reviewer or the final approver with comment access              | Only a document of a set, never a plan's `plan.md`. Choosing another option declines its alternatives (Not chosen).                                                                                     |
+| approved, rejected, replaced                                      | Reopen                                   | in_review                     | A person with write access                                                                   | Starts a new version, a copy of the current one. A rejected document goes back into its plan; a replaced one loses its link to the newer document.                                                      |
+| draft, changes_requested, finished, approved, rejected            | Replace (`replaces`)                     | replaced                      | An agent with write on it, through its own newer document's `replaces`                       | The newer document is in the same set or by the same agent. Never a plan's document or a status page.                                                                                                   |
+| draft, changes_requested, in_review, finished, approved, rejected | Mark replaced by…                        | replaced                      | A person with write access                                                                   | As for an agent; only a person replaces a document in review.                                                                                                                                           |
+| any but archived                                                  | Archive                                  | archived                      | The owner                                                                                    | Remembers the state it had.                                                                                                                                                                             |
+| archived                                                          | Unarchive                                | the state it had (else draft) | The owner                                                                                    |                                                                                                                                                                                                         |
+
+A status page always stays a draft (Working): it is never submitted, finished or replaced.
+
+### Finishing and replacing
+
+Not every document needs a decision. A draft that is working material the next
+stage reads (research notes, an outline) is **finished** without review: the
+person who owns it uses `finish_document` (or **Mark finished**), the
+document's own agent uses `doc_finish`. It becomes **Finished by author**, is
+not locked, the review router is told once, and a new version published by its
+author (a run of the document's own agent) or its owner makes it a draft
+(Working) again; a new version from anyone else with write access leaves it
+finished. Only a draft can be finished; an agent is also
+refused for a document in a gate set or one ever submitted for review, and a
+plan's documents and status pages are never finished. A report's documents
+(a plan set in report mode, see [Plan sets](#plan-sets)) are the exception:
+they are published finished, and the owner can finish one again after an edit.
+Refusals are
+`document_finish_refused` (409) with a reason: `gate`, `submitted`, `state`,
+`author`, `plan` or `status_page`.
+
+A finished document can be submitted for review as it is (Finished to
+Waiting): by whoever may submit a draft, the owner (`submit_for_review`, or
+**Submit for review** on the Review tab) or an agent with write
+(`doc_submit_for_review`). Its current version is reviewed with no new version,
+the event is **submitted**, and reviewers and the review router are told as for
+a draft. Once submitted it goes through review and can't be marked Finished by author again. A report's document may be
+sent for review this way; its set is still never built from.
+
+A newer document **replaces** older ones (QA round 2 by round 3): `replaces`
+(an array of ids, at most 20) on `doc_create` and on `doc_publish_version`,
+`replace_document` (`documentIds`, `byDocumentId`; a person may also replace
+one that is in review), or **Mark replaced by…**. Each becomes **Closed ·
+Replaced**, read-only, linking to the newer one, and the router is told once.
+They must be in the same set as the newer document, or written by the same
+agent, and writable by the caller. With `replace_document` a refusal replaces
+nothing and is `document_replace_refused` (409) with a reason (`scope`,
+`state`, `plan`, `self` or `status_page`); with `replaces` the document or
+version is already stored, so the result carries `replaceRefused` instead.
+`reopen_document` takes a replaced document back. An agent's finish or replace
+on parked work is refused with `work_parked`.
+
+### Gates and status pages
+
+A **gate** is a set that holds its loop until a person approves it: agents
+cannot finish its documents. `doc_create` `gate: true` (needs `set`) marks it,
+only from a run of the set's router or one it started (otherwise
+`document_review_forbidden`, and nothing is stored); `set_gate` (the set's
+owner) turns it on or off, and only a person turns a gate off. A router's owner
+can let agents close gates of low risk: see Agent levels and gate tiers.
+
+A **status page** reports progress. `doc_create` `statusPage: true` (only from
+a run of a review router, or one it started) or `set_status_page` (the
+document's owner, on a draft never submitted or finished; otherwise
+`document_review_state_invalid`) marks it. It always shows as Working, is never
+counted on a set's strip, and is never submitted, finished or replaced. On a
+project page status pages show inline, as excerpts, in a Status section above
+the pinned documents; in the tracker's Wardby documents block they are links
+with the update time only, then the pins. See Pinned documents and status pages.
+
+### Flags, Resume stage and waiting age
+
+**Input changed** marks a document whose inputs (the documents it links to)
+were edited after it was published. The author's next publish clears it (a
+new version written by a run of the document's own agent records the inputs'
+current versions; for a document with no agent, its owner's own save, in the
+editor, the live copy or over MCP, is the author's); anyone else's save, the
+live copy's saves credited to someone else, another agent's publish and a
+restore of an earlier version leave it on. A person with `write` access clears it without a new
+version with **Dismiss flag** or `clear_input_change` (agents cannot). When an
+input gets a new version, open pages of the documents built on it and the work
+index refresh the flag without a reload. On the work index, the issue view and a
+signed-in member's document page the flag (on a document row or a set row) is
+an amber chip, **Input changed · N** (N the changed inputs; `list_work` rows
+and documents carry it as `inputChangeCount`). A click, Enter or Space opens a
+popover (never hover or focus; Escape or a click outside closes it), **Inputs
+changed since this was written**: one line per changed input the viewer can read, with its title
+linked to it, `vN → vM`, who published vM (a person's display name or the
+agent's name) and when, the exact time on hover; inputs the viewer cannot read
+are only counted ("1 input you can't read"), with no title, version or author.
+A set row groups the lines under each flagged document's title; at most 8
+lines, then "and N more". The lines are read when the popover first opens
+(`GET /web/api/work/input-changes?documentId=` or `?setId=`; members only,
+`work_not_found` when the viewer cannot read the document or any of the set's
+documents), never with the list. A document's popover ends with **Dismiss
+flag** and the line "Hides it without a new version. It comes back if an input
+changes again."; a set's says "Dismiss it on each document below." instead.
+**Run failed** marks a set whose latest run failed, was lost,
+ran out of budget, was cancelled or was refused. **Resume stage** (the button,
+or `resume_stage` with a `setId`) starts the same agent again with the failed
+run's task and exactly its document access, started by the person: they need
+read access to the set's documents and `execute` on the agent.
+
+A failed coding run is started again from what it was started with, the same
+way on every job launcher and for both Codex and Claude Code. When the run, or
+the run it continued, opened a pull request or pushed a branch, the new run
+continues that branch, as `trigger_agent`'s `continuePriorRun` does. Otherwise
+it starts fresh with the run's request, repositories, base branch and branch
+name, plan number and ticket, and workflow arguments; the plan instructions
+are added again once, from the plan as it is now. Either way the new run keeps
+the failed run's issue, so it is refused with `work_parked` while that issue is
+parked or stopped.
+
+Refused with `resume_nothing_failed` (nothing failed any more),
+`resume_in_progress` (already started again), `resume_coding_unsupported` (the
+coding run stopped before Wardby recorded what it was started with: start that
+agent from its own page), `resume_continuation_refused` (the coding run's
+branch cannot be continued by this agent, for example its owner changed),
+`work_parked`, `run_refused` (including a coding start whose repositories or
+plan were refused) or `run_failed` (the new run failed straight away), all 409
+except `run_failed` (502); the web button on a server with no run starter
+answers `resume_not_available` (501).
+
+A Waiting document's **age** is the whole working days (Mon-Fri, in the
+router's `timezone`, then the writer's, then UTC) since it entered review.
+`waitingThresholdDays` (1 to 60) on the router marks a Waiting document
+**overdue** when its age is greater; the router's review task lists the age and
+"overdue". It changes nothing else.
 
 Open pages update live (the `review` event). The top bar shows the state and
 approval count beside the title (it opens the Review tab), and a **Review** tab with reviewers, verdicts, history
@@ -1040,7 +1453,8 @@ A native agent whose owner sets `documentTools` gets built-in `doc_*` tools in
 its runs: `doc_list`, `doc_get`, `doc_search`, `doc_list_threads` and
 `doc_get_thread`, and at
 `access: "write"` also `doc_create`, `doc_publish_version`,
-`doc_reply_to_thread`, `doc_resolve_thread` and `doc_submit_for_review`. They run
+`doc_reply_to_thread`, `doc_resolve_thread`, `doc_submit_for_review`,
+`doc_set_label` (see Loop labels), `doc_pin` (see Pinned documents), `doc_finish` (see Finishing and replacing) and `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` (see Agent levels and gate tiers). They run
 in the control plane, never in the sandbox, and act as the agent, not as its
 owner.
 
@@ -1127,14 +1541,116 @@ next piece of work, each with its own task, using its `delegate_to_*` tools
 start nothing. The short guide is the help article
 [Route work from reviews](../help/route-work-from-reviews.md).
 
-| Setting or tool                             | Who                           | Meaning                                                                                                                                                                                         |
-| ------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `router` on `create_agent` / `update_agent` | Agent owner                   | The agent routes work. Native agents only; needs a `description` and `documentTools`. Refused with `review_router_invalid`.                                                                     |
-| `description`                               | Anyone who can edit the agent | What work the router takes; `request_work` ranks routers by it.                                                                                                                                 |
-| `reviewRouter`                              | Agent owner                   | On a writer or planner: the router that gets reviews of its documents when no router started the work. A router the owner can run.                                                              |
-| `maxStartsPerDecision` (1 to 100)           | Agent owner                   | The most agents one person decision may start (default 20).                                                                                                                                     |
-| `link_document` `routerAgentId`             | Document owner                | Change or clear (`null`) the router of a document not in a set; a router the caller can run.                                                                                                    |
-| `request_work`                              | Anyone with `runs:trigger`    | Without `router`, ranks up to 5 routers you can run by their descriptions, plus up to 5 exposed tools you can call (`tools`), and starts nothing; with `router`, starts it with your `request`. |
+| Setting or tool                                           | Who                           | Meaning                                                                                                                                                                                                              |
+| --------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `router` on `create_agent` / `update_agent`               | Agent owner                   | The agent routes work. Native agents only; needs a `description` and `documentTools`. Refused with `review_router_invalid`.                                                                                          |
+| `description`                                             | Anyone who can edit the agent | What work the router takes; `request_work` ranks routers by it.                                                                                                                                                      |
+| `reviewRouter`                                            | Agent owner                   | On a writer or planner: the router that gets reviews of its documents when no router started the work. A router the owner can run.                                                                                   |
+| `maxStartsPerDecision` (1 to 100)                         | Agent owner                   | The most agents one person decision may start (default 20).                                                                                                                                                          |
+| `waitingThresholdDays` (1 to 60, null clears)             | Agent owner                   | Working days a Waiting document may wait before it is overdue (Mon-Fri, in the router's `timezone`, then the writer's, then UTC). Overdue rows are highlighted; the router's task shows each Waiting document's age. |
+| `loopLabels` (null or `[]` clears)                        | Agent owner                   | The labels this router's loops use; see Loop labels. Refused with `loop_labels_invalid`.                                                                                                                             |
+| `levelRules`, `gateKinds`, `spotCheckRates` (null clears) | Agent owner only              | The router's agent levels, gate kinds and spot check rates; every change is versioned. See Agent levels and gate tiers. Refused with `level_rules_invalid`.                                                          |
+| `loopStages` (null or `[]` clears)                        | Agent owner only              | The stage labels of the sets this router's loops make, in order; versioned with the loop rules. See Stage labels. Refused with `loop_stages_invalid`.                                                                |
+| `link_document` `routerAgentId`                           | Document owner                | Change or clear (`null`) the router of a document not in a set; a router the caller can run.                                                                                                                         |
+| `request_work`                                            | Anyone with `runs:trigger`    | Without `router`, ranks up to 5 routers you can run by their descriptions, plus up to 5 exposed tools you can call (`tools`), and starts nothing; with `router`, starts it with your `request`.                      |
+
+### Loop labels
+
+A label is a short name for where a document stands in a loop, such as "QA:
+Fail". Each label is tied to one super state (Working, Waiting or Closed) and,
+for Closed, one outcome (Accepted, Declined, Finished or Replaced), so a label
+only names a state a document can be in. Labels are for people and routers to
+read and to filter on; **they never change behaviour**.
+
+A router declares its labels with `loopLabels` on `create_agent` /
+`update_agent`: a list of `{ name, superState, outcome }`.
+
+- At most 100 labels. A name is 1 to 60 characters after trimming, and names
+  are unique ignoring case.
+- `superState` is `working`, `waiting` or `closed` (`archived` is not allowed).
+- `outcome` (`accepted`, `declined`, `finished`, `replaced`) is required when
+  `superState` is `closed`, and not allowed otherwise.
+- A router that declares none uses the defaults: Draft and Changes requested
+  (Working); In review (Waiting); Approved (Accepted); Declined and Not chosen
+  (Declined); Finished; Replaced.
+
+A document's label is the one its router declares, found as for review routing
+(its set's router, else the document's own). `set_document_label` (people with
+`write` access) and the agent tool `doc_set_label` (the document's own agent, or
+a run of its router) set it, matching the name ignoring case and storing the
+declared spelling, redacted against the document agent's secret values. Both
+refuse with `label_unknown` (not declared by that router) or `label_mismatch`
+(the label's super state and outcome differ from the document's current ones).
+`label: null` clears it and needs the same access. When a document's state
+changes, its label is cleared unless the router still declares it and it still
+fits the new state. A router needs `documentTools` with `write` access to call
+`doc_set_label`.
+
+The label is shown after the state ("Finished by author — QA: Fail"), the
+router's review task lists it next to each document's state, and `list_work`
+filters on it with `label`. In MCP output a label is text a person or agent
+wrote: `list_work` gives it in `titlesText`, and the review result gives it in
+`reviewText`, wrapped as untrusted tool output.
+
+### Stage labels
+
+A loop's set names usually carry the feature (`expense-hub-first-visit-design`)
+because the router tells features apart by set name. A **stage label** is a
+short display name for a set, such as "Design", that the issue view shows
+instead. The set name never changes and stays the key routing matches on. Stage
+labels are separate from loop labels, which name where a document stands.
+
+The router's owner declares them with `loopStages` on `update_agent`: an
+ordered list of 1 to 20 labels, each 1 to 40 printable characters after
+trimming, unique ignoring case (otherwise `loop_stages_invalid`). Every change
+is versioned with the router's other loop rules, and `get_agent` returns them.
+
+A run of the set's router, or a run it started, names a set's stage with
+`doc_create` `stage` (needs `set`, otherwise `document_review_state_invalid`;
+another run is `document_review_forbidden`). The stage must match one of the
+router's `loopStages` ignoring case, and the set stores the declared spelling,
+redacted against the secret values of the calling agent and the router;
+otherwise `stage_unknown`. Nothing is stored on a refusal. Once a set has a
+stage it keeps it: the same stage again is a no-op, a different one is
+`document_review_forbidden`.
+
+On the issue view a set with a stage is titled by it, with the set name as
+muted secondary text and in the title's tooltip; its progress strip stage is
+named by it. Sets whose stage the router still declares come first on the strip,
+in `loopStages` order; the rest follow in the usual order. A set you cannot
+read orders with the rest, so its place never shows its stage. A stage removed from
+`loopStages` later still shows its stored text. The Projects tab's strip uses
+the stage label too. The work index tabs title a staged set
+"<stage> · <set name>": the stage first, then the set name muted, without a
+trailing repeat of the stage (only the stage when nothing else is left); the
+tooltip and accessible name keep the full set name, and search matches it. `list_work` and `get_project` rows carry
+`stage` (text or `null`; in MCP output it is in `titlesText`).
+
+For example, a router for a "card-on-file checkout" feature declares
+`"loopStages": ["Discovery", "Design", "Plan", "Build", "QA"]` with
+`update_agent`, and its runs create the sets `card-on-file-checkout-discovery`
+through `card-on-file-checkout-qa` with `doc_create` `set` and `stage` (for
+example `"set": "card-on-file-checkout-design", "stage": "Design"`). The issue
+view titles the rows "Discovery", "Design" and so on, and its strip lists them
+in that order with any set without a stage after them; the work index titles
+`card-on-file-checkout-build` "Build · card-on-file-checkout"; `list_work`
+and `get_project` rows carry `"stage": "Build"`. The issue view hides the set
+name beside a stage when it only repeats it (ignoring case and the separators
+space, `-`, `_`, `.`, `:` and `/`), after first taking off the page's shared
+name (the leading words most titles share, said once under its Work heading):
+`card-on-file-checkout-design` beside "Design" then shows nothing extra. The
+full set name stays in the title's tooltip.
+
+Choosing stages: keep them few, one per hand-off in the loop; name the stage,
+not the feature ("Design", not "Checkout design"), and keep the feature in the
+set name, which routing matches on; list them in the order the work moves,
+which is the strip order. A stage names which step a _set_ is, a loop label
+where a _document_ stands: the set `card-on-file-checkout-qa` has the stage
+**QA**, and its report document can carry the label **QA: Fail** ("Finished by
+author — QA: Fail"). Changing the list later leaves each set's stored stage
+text as it is: a stage still listed takes its new place, a removed one keeps its
+text but orders with the sets that have no stage, and new sets can no longer be
+given it (`stage_unknown`).
 
 **Which router.** The router whose work produced the document, found up the run
 tree when the document is created (router, then lead, then writer, at any
@@ -1269,6 +1785,69 @@ named or anonymous, sees no Routing section: router and agent names stay inside
 your instance. An action whose
 router run already started agents keeps showing them when a later start is
 refused (the router gets the refusal as its tool result).
+
+## Agent levels and gate tiers
+
+By default a person decides every gate. The owner of a router can hand
+low-risk gates to an agent that has earned it. Nothing is on until the owner
+writes rules, and an agent can never change them.
+
+**Levels** measure judgment, per agent, per router's loop and per gate kind.
+Wardby computes a level from stored facts each time: the agent's recorded calls
+(`doc_recommend_gate`: `accept`, `decline` or `changes` on a Waiting gate
+document while a person still decides, one per document version) on versions a
+person has since decided, how many agree with the decision, and its serious
+misses (an accept on a document a person declined or reopened, or a person's
+reopen of a document the agent closed). Calls on documents of a set the agent
+wrote in (`gate_self_call`), force approved or agent-closed versions, plan
+documents, and calls made after a person's first decision are left out. A level
+is never stored as truth, never read from agent memory, and nothing an agent
+writes raises it.
+
+**Rules**, owner only (the router's owner or an operator), set with
+`create_agent` or `update_agent`, each cleared by `null` and every change saved
+as a new version with its author:
+
+| Field            | Shape                                                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `levelRules`     | Up to 5 rules `{ level (1-5, strictly increasing), minCalls, minAgreement (0-1), maxSeriousMisses, windowDays (1-365) }`. |
+| `gateKinds`      | Up to 50 kinds `{ [kind]: { floor (1-5), peopleOnly, closeRequires } }`. A kind not declared is closed by people only.    |
+| `spotCheckRates` | `{ "<tier 1-5>": 0-1 }`: the share of agent closes at that tier sent to the owner as a spot check.                        |
+
+`closeRequires` lists the checks an agent's close needs from `no_self_accept`,
+`no_input_changed`, `no_run_failed`, `no_changes_requested` and
+`no_open_threads`; none listed means all five. A bad rule is
+`level_rules_invalid` (400) and only a router has rules.
+
+**Tiers.** A gate set has a `gateKind` and a `gateTier` (1 to 5, higher is
+riskier), given on `doc_create` with `gate`. `set_gate_tier` (the set's owner)
+sets any tier or clears it (`null`: people only). The router's
+`doc_set_gate_tier` only raises a tier, never below the kind's `floor`
+(`gate_tier_below_floor`, 409). **Closing:** `doc_accept_gate` (`documentId`,
+`note`, optional `reject` of sibling options) on a Waiting gate document
+succeeds only when the gate has a tier (`gate_no_tier`, 409) of a declared,
+not people-only kind (`gate_people_only`, 403), the work is not parked
+(`work_parked`), the kind's checks hold (`gate_self_accept`, 403;
+`gate_stop_signal`, 409, naming `no_input_changed`, `no_run_failed`,
+`no_changes_requested` or `no_open_threads`) and the agent's level is at least
+the tier or the floor when higher (`gate_level_insufficient`, 403). It closes
+as **Closed · Accepted by agent <name>** with its evidence in History; the
+agent's level and the gate's tier are the badge's tooltip and accessible
+description (in MCP and router text, a sentence of their own: "Agent level n,
+gate tier t.").
+
+**Spot checks.** A close selected by its tier's rate (fixed per close) appears
+under the owner's Waiting for me. `complete_spot_check` with `agreed: true`
+(or **Agree**) marks it OK; to disagree, reopen the document, which marks it
+disagreed and counts against the agent (`spot_check_not_found`, 404, for one
+that is not yours).
+
+**Memory.** A router with memory on gets `wardby/level/<agent name>/<gate kind>`
+entries (numbers only). Memory keys beginning with `wardby/` are reserved:
+agents and `set_agent_memory` and `delete_agent_memory` cannot write or delete
+them (`memory_key_reserved`, 400).
+
+See the help article `agent-levels-and-gate-tiers`.
 
 ## Sending threads to a coding agent
 
@@ -1553,7 +2132,7 @@ Each error code has an article under `help/errors/`: `document_not_found`,
 `document_agent_unavailable`, `document_repo_link_invalid`,
 `document_send_failed`, `document_send_not_available`,
 `document_too_large_for_agent`, `document_format_mismatch`,
-`document_reject_not_plan_document`, `board_format_invalid`, `board_too_large`, `comment_anchor_invalid`, `comment_too_long`,
+`document_reject_not_plan_document`, `document_finish_refused`, `document_replace_refused`, `label_unknown`, `label_mismatch`, `loop_labels_invalid`, `stage_unknown`, `loop_stages_invalid`, `work_parked`, `work_reason_required`, `work_reason_too_long`, `pin_limit`, `pin_not_linked`, `resume_nothing_failed`, `resume_in_progress`, `resume_coding_unsupported`, `resume_continuation_refused`, `resume_not_available`, `run_refused`, `run_failed`, `gate_level_insufficient`, `gate_self_accept`, `gate_self_call`, `gate_no_tier`, `gate_people_only`, `gate_tier_below_floor`, `gate_stop_signal`, `level_rules_invalid`, `spot_check_not_found`, `memory_key_reserved`, `board_format_invalid`, `board_too_large`, `comment_anchor_invalid`, `comment_too_long`,
 `comment_thread_closed`, `comment_thread_already_sent`,
 `comment_send_rate_limited`, `comment_not_found`, `comment_edit_forbidden`,
 `guest_name_invalid`, `guest_email_invalid`, `share_link_invalid`,

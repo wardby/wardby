@@ -244,6 +244,14 @@ export const PlanDocumentSchema = z
     finalApproverId: z.string().min(1).max(200).optional(),
     onApproved: z.enum(["notify", "build"]).default("notify"),
     builderAgentId: z.string().min(1).max(200).optional(),
+    /**
+     * "required" (the default): every document is submitted for review. "none": report mode, for knowledge an agent
+     * produces (a search, an audit, a map): documents are published Finished by author, never reviewed, never built
+     * from. Its save-time rules are in plans/settings.ts (reviewers, a final approver and a build hand-off refused).
+     */
+    review: z.enum(["required", "none"]).default("required"),
+    /** Report mode only: pin the report's first document (plan.md) to its issue's project page. */
+    pin: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -260,10 +268,19 @@ export const PlanDocumentSchema = z
 export type PlanDocumentInput = z.infer<typeof PlanDocumentSchema>;
 export type PlanDocument = PlanDocumentInput & { reviewers: string[] };
 
-/** A stored planDocument for a reader (dispatch, publish, approval): reviewers default to the owner (R20). */
+/** Whether a planDocument setting is report mode (`review: "none"`): its documents are published finished. */
+export function isReportSetting(setting: Pick<PlanDocumentInput, "review"> | null | undefined): boolean {
+  return setting?.review === "none";
+}
+
+/**
+ * A stored planDocument for a reader (dispatch, publish, approval): reviewers default to the owner (R20). A report
+ * (`review: "none"`) has no reviewers.
+ */
 export function readPlanDocument(stored: unknown, ownerId: string | null): PlanDocument | null {
   if (stored === null || stored === undefined) return null;
   const parsed = PlanDocumentSchema.parse(stored);
+  if (isReportSetting(parsed)) return { ...parsed, reviewers: [] };
   return { ...parsed, reviewers: parsed.reviewers ?? (ownerId ? [ownerId] : []) };
 }
 

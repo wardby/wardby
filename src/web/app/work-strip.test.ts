@@ -45,7 +45,20 @@ describe("renderStrip", () => {
     ]);
   });
 
-  it("puts the You are here pill on the here stage only, with what it waits on", () => {
+  it("says a parked or stopped stage as parked or stopped, never not started", () => {
+    const el = renderStrip([
+      stage({ label: "QA", mark: "parked", sub: "Parked", here: true }),
+      stage({ label: "Ship", mark: "stopped", sub: "Stopped" }),
+    ]);
+    expect(el.getAttribute("aria-label")).toBe("QA parked, Ship stopped");
+    expect([...el.querySelectorAll(".stage-sub")].map((s) => s.textContent)).toEqual(["Parked", "Stopped"]);
+    expect([...el.querySelectorAll(".stage-mark")].map((m) => m.className)).toEqual([
+      "stage-mark mark-parked",
+      "stage-mark mark-stopped",
+    ]);
+  });
+
+  it("puts the Current pill on the here stage only, with what it waits on", () => {
     const el = renderStrip([
       stage({ label: "Concepts", mark: "done" }),
       stage({ label: "Stories", mark: "progress", sub: "In review 0 of 2", here: true }),
@@ -53,7 +66,7 @@ describe("renderStrip", () => {
     ]);
     const pills = [...el.querySelectorAll(".here-pill")];
     expect(pills).toHaveLength(1);
-    expect(pills[0].textContent).toBe("You are here");
+    expect(pills[0].textContent).toBe("Current");
     const here = pills[0].closest("li");
     expect(here?.textContent).toContain("Stories");
     expect(here?.textContent).toContain("In review 0 of 2");

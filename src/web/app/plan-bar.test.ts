@@ -36,13 +36,26 @@ describe("renderPlanBar", () => {
         doc("old.md", "in_review", true),
       ],
     });
-    expect(host.querySelector(".plan-count")?.textContent).toBe("Plan 7 · 2 of 2 approved");
+    expect(host.querySelector(".plan-count")?.textContent).toBe("Plan #7 · 2 of 2 approved");
     const states = [...host.querySelectorAll(".plan-state")].map((s) => s.textContent);
-    expect(states).toEqual(["Approved", "Approved", "Rejected", "Removed"]);
+    expect(states).toEqual(["Closed · Accepted", "Closed · Accepted", "Closed · Declined", "Removed"]);
     expect([...host.querySelectorAll(".plan-chips s .plan-title")].map((t) => t.textContent)).toEqual([
       "option-a/",
       "old.md",
     ]);
+  });
+
+  it("a report says Report N and counts finished documents, not approvals", () => {
+    const host = document.createElement("nav");
+    renderPlanBar(host, {
+      number: 4,
+      report: true,
+      approved: 0,
+      counted: 2,
+      documents: [doc("plan.md", "finished"), doc("map.md", "draft"), doc("old.md", "finished", true)],
+    });
+    expect(host.querySelector(".plan-count")?.textContent).toBe("Report #4 · 1 of 2 finished");
+    expect(host.querySelector(".plan-out summary")?.textContent).toBe("Out of the report (1)");
   });
 
   it("carries the open side-panel tab in its links, set before or after rendering", () => {
@@ -182,7 +195,7 @@ describe("Pick an option", () => {
     button(host, /^Approve and reject/)!.click();
     await vi.waitFor(() => expect(host.querySelector(".plan-result")).not.toBeNull());
     expect(host.querySelector(".plan-result span")!.textContent).toBe(
-      "You chose option-a/. Rejected: option-b/ and option-c/. Still waiting: screens/.",
+      "You chose option-a/. Not chosen: option-b/ and option-c/. Still waiting: screens/.",
     );
     expect(host.querySelector(".plan-pick")).toBeNull();
     button(host, "Dismiss")!.click();
@@ -291,7 +304,7 @@ describe("the plan rail's outline", () => {
     expect(host.querySelector("a.plan-chip")!.getAttribute("href")).toBe("/d/plan.md?tab=history");
     const review = host.querySelector("a.plan-review")!;
     expect(review.getAttribute("href")).toBe("/d/plan.md?tab=review");
-    expect(review.querySelector(".plan-state")!.textContent).toBe("In review");
+    expect(review.querySelector(".plan-state")!.textContent).toBe("Waiting");
   });
 });
 
@@ -422,7 +435,10 @@ describe("a native set's bar", () => {
       "Feature brief",
       "Design tokens",
     ]);
-    expect([...inputs.querySelectorAll(".plan-state")].map((t) => t.textContent)).toEqual(["Approved", "Draft"]);
+    expect([...inputs.querySelectorAll(".plan-state")].map((t) => t.textContent)).toEqual([
+      "Closed · Accepted",
+      "Working",
+    ]);
     expect(inputs.querySelector("a.plan-chip")?.getAttribute("href")).toBe("/d/brief");
     expect(inputs.querySelector("button")).toBeNull();
     // Opened with the set: the input's page keeps this rail.
@@ -489,7 +505,7 @@ describe("a native set's bar", () => {
     button(host, /^Approve and reject/)!.click();
     await vi.waitFor(() => expect(host.querySelector(".plan-result")).not.toBeNull());
     expect(chooser).toHaveBeenCalledWith("b", { action: "choose", versionNumber: 2, reject: ["a"] });
-    expect(host.querySelector(".plan-result span")!.textContent).toBe("You chose concept-b. Rejected: concept-a.");
+    expect(host.querySelector(".plan-result span")!.textContent).toBe("You chose concept-b. Not chosen: concept-a.");
   });
 
   it("lists a work set's own documents beside its groups of alternatives", () => {

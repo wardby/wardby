@@ -10,6 +10,7 @@ import type { VersionWarning } from "../../core/documents/warnings.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../../core/plans/page-payload.js";
 import type { TextAnchor } from "./anchors.js";
 import type { VersionItem } from "./version-rows.js";
+import type { InputChangesView } from "../../core/work/input-changes-view.js";
 
 export type { ElementAnchor, TextAnchor };
 /** A thread's anchor: words in a document's text, or an element on a design board. */
@@ -96,8 +97,10 @@ export interface DocumentPayload {
   working?: { agentName: string; startedAt: string; status: "starting" | "working" | "failed" } | null;
 }
 
-/** A document's review state (the page shows it in the banner and the Review tab). */
-export type ReviewState = "draft" | "in_review" | "changes_requested" | "approved" | "rejected" | "archived";
+import type { ReviewState } from "../../core/documents/review-state.js";
+
+/** A document's review state (the page shows it in the banner and the Review tab); the server's definition. */
+export type { ReviewState };
 
 export interface ReviewerPayload {
   id: string;
@@ -121,11 +124,45 @@ export interface ReviewEventPayload {
   toState: ReviewState;
   versionNumber: number;
   note: string | null;
+  /** On a `rejected` event: a person's Reject, or a choice of another option. */
+  declinedBy?: "person" | "choice" | null;
+  /** On an `agent_accepted` event: what the close was decided on. */
+  evidence?: GateEvidencePayload | null;
   createdAt: string;
+}
+
+/** An agent's close of a gate (core/documents/review.ts GateEvidence). */
+export interface GateEvidencePayload {
+  gateKind: string;
+  level: number;
+  tier: number;
+  calls: number;
+  agreement: number;
+  seriousMisses: number;
+  windowDays: number;
+  rulesVersion: number;
 }
 
 export interface ReviewPayload {
   state: ReviewState;
+  /** Who declined it (while rejected): "Declined" for a person, "Not chosen" for a choice. Older servers leave it out. */
+  declinedBy?: "person" | "choice" | null;
+  /** The newer document that replaced this one (while replaced). */
+  replacedBy?: { id: string; title: string } | null;
+  /** While an agent's close decides the state: who, at which level and tier. */
+  acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
+  /** The loop label set on it (text). */
+  label?: string | null;
+  /** The labels its router declares that fit its state now (for people with write access). */
+  labelOptions?: string[];
+  /** Input changed (the inputs edited since it was published) and Run failed (the set's latest run). */
+  flags?: {
+    /** An input the viewer cannot read has no versions here (null). */
+    inputChanged: { inputId: string; recorded: number | null; current: number | null }[];
+    runFailed: { runId: string; agentId: string; status: string } | null;
+  };
+  /** The document's set: its gate and tier, and whether it is a report set (never a gate). Null outside a set. */
+  set?: { id: string; gate: boolean; gateKind: string | null; gateTier: number | null; report?: boolean } | null;
   currentVersion: number;
   progress: { approved: number; total: number };
   reviewers: ReviewerPayload[];
@@ -154,6 +191,11 @@ export interface ReviewPayload {
     choose?: boolean;
     archive: boolean;
     unarchive: boolean;
+    /** Older servers leave these out: no such control. */
+    finish?: boolean;
+    clearInputChange?: boolean;
+    replace?: boolean;
+    gate?: boolean;
   };
 }
 
@@ -165,7 +207,13 @@ export type ReviewAction =
   | { action: "reject"; note: string }
   | { action: "choose"; versionNumber: number; reject: string[]; note?: string }
   | { action: "reopen" }
-  | { action: "archive"; archived: boolean };
+  | { action: "archive"; archived: boolean }
+  | { action: "finish"; note?: string }
+  | { action: "replace"; byDocumentId: string }
+  | { action: "clear_input" }
+  | { action: "label"; label: string | null }
+  | { action: "gate"; gate: boolean }
+  | { action: "gate_tier"; tier: number | null };
 
 /** The current version: a document's Markdown, or a design's board files, by `format`. */
 export type PayloadVersion = { number: number; createdAt: string; warnings?: VersionWarning[] } & (
@@ -284,6 +332,15 @@ export class Api {
   load(): Promise<DocumentPayload> {
     const set = new URLSearchParams(location.search).get("set");
     return this.request("GET", this.doc(set ? `?set=${encodeURIComponent(set)}` : ""));
+  }
+
+  /**
+   * The Input changed popover's lines for this document (the work index's redacted route, GET
+   * /web/api/work/input-changes): a signed-in member's own access, never a share link's.
+   */
+  inputChanges(): Promise<InputChangesView> {
+    const p = new URLSearchParams({ documentId: this.boot.documentId });
+    return this.request("GET", `/web/api/work/input-changes?${p.toString()}`);
   }
 
   mentions(): Promise<{ candidates: MentionEntry[] }> {
@@ -464,6 +521,14 @@ const MESSAGES: Record<string, string> = {
   document_choice_not_alternative:
     "A choice is between alternatives of one group: only those documents can be rejected by it.",
   document_review_state_invalid: "That can't be done in the document's current review state. Reload to see it.",
+  document_finish_refused:
+    "This can't be finished: only a draft you own, outside a gate or a plan, and not a status page, is finished without review.",
+  document_replace_refused:
+    "That can't replace this document: it must be in the same set or by the same agent, not a plan's or a status page, and a different document.",
+  label_unknown: "That label isn't one this loop declares.",
+  label_mismatch: "That label doesn't fit the document's current state.",
+  work_parked: "This work is parked or stopped. Unpark or reopen it first.",
+  document_not_found: "That document isn't there, or you can't see it.",
   network_error: "Can't reach the server. Check your connection.",
 };
 

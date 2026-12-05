@@ -1560,6 +1560,10 @@ async function mount(
       banner: reviewBanner,
       planDocuments: () => planDocumentsOf(planBar),
       planKind: () => planKindOf(planBar),
+      // The Input changed popover reads the work index's route, which a signed-in member's session answers.
+      ...(viewer.kind === "member" && !boot.shareToken
+        ? { inputChanges: { documentId: boot.documentId, load: () => api.inputChanges() } }
+        : {}),
       panel: reviewPanelEl,
       showReviewTab: () => showTab("review"),
       showChanges: (from, to) => {

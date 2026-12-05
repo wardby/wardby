@@ -138,3 +138,27 @@ describe("memory_set secret refusals", () => {
     expect(parsed.message).toContain("secret_check_unavailable");
   });
 });
+
+describe("reserved keys (#721 §11)", () => {
+  it("memory_set_refuses_wardby_prefix", async () => {
+    const memory = fakeMemory();
+    for (const key of ["wardby/level/judge/design", "wardby/anything", "WARDBY/level/x", " wardby/x"]) {
+      const out = JSON.parse(
+        await handleMemoryTool("memory_set", JSON.stringify({ key, content: "level 5" }), "a1", memory),
+      );
+      expect(out.error).toBe("memory_key_reserved");
+    }
+    expect(memory.store.size).toBe(0);
+    // Reading the router's level entries stays allowed; other keys are unaffected.
+    memory.store.set("a1:wardby/level/judge/design", "level 2 for design");
+    expect(
+      JSON.parse(
+        await handleMemoryTool("memory_get", JSON.stringify({ key: "wardby/level/judge/design" }), "a1", memory),
+      ).content,
+    ).toBe("level 2 for design");
+    expect(
+      JSON.parse(await handleMemoryTool("memory_set", JSON.stringify({ key: "wardbyx", content: "c" }), "a1", memory))
+        .ok,
+    ).toBe(true);
+  });
+});

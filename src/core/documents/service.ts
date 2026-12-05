@@ -11,6 +11,7 @@ import { preferIndexScans, withSerializableRetry } from "../serializable-retry.j
 import type { VersionContent } from "./content.js";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
+import { inputVersionsFor, notifyDependents } from "./input-changed.js";
 import { DOCUMENT_WRITE_ATTEMPTS } from "./limits.js";
 import { loadContent, storeVersionFiles } from "./files.js";
 import { formatFor, type DocumentKind } from "./formats/index.js";
@@ -20,6 +21,7 @@ import { getVersionState } from "./live/store.js";
 import { isLocked } from "./review-state.js";
 import { assertNotLocked, recomputeAfterPublish } from "./review.js";
 import { runReviewHooks } from "./review-hooks.js";
+import { recordFinished } from "./finish.js";
 import { stageVersion, versionColumns, writeVersion, type PublishVia } from "./version-write.js";
 import type { VersionWarning } from "./warnings.js";
 
@@ -63,6 +65,13 @@ export async function createDocument(
     /** The native option set it joins (sets.ts ensureNamedSet), and its option label there. */
     setId?: string;
     option?: string;
+    /** A status page (set-flags.ts: the caller has checked who may). */
+    statusPage?: boolean;
+    /**
+     * Runs inside the transaction that creates the document, after it is written: a write that must commit with the
+     * document or not at all (doc_create's set stage). A throw rolls the whole create back.
+     */
+    inTransaction?: (tx: Prisma.TransactionClient) => Promise<void>;
   },
 ): Promise<{ id: string; versionId: string; warnings: VersionWarning[] }> {
   const fmt = formatFor(input.kind ?? "document");
@@ -85,6 +94,7 @@ export async function createDocument(
         path: input.path ?? null,
         baseRef: input.baseRef ?? null,
         setId: input.setId ?? null,
+        statusPage: input.statusPage === true,
         // Model-written, shown with the set: redacted like the title.
         option: input.option === undefined ? null : redactExactSecretValues(input.option, secrets),
       },
@@ -97,12 +107,15 @@ export async function createDocument(
         via: input.via ?? "editor",
         createdById: input.createdById ?? input.ownerId,
         runId: input.runId ?? null,
+        // What its direct inputs were when it was written (input-changed.ts).
+        inputVersions: await inputVersionsFor(tx, prepared.content, doc.id),
       },
     });
     if (prepared.content.format === "boards-v1") {
       await storeVersionFiles(tx, doc.id, version.id, prepared.content.files);
     }
     await tx.document.update({ where: { id: doc.id }, data: { currentVersionId: version.id } });
+    await input.inTransaction?.(tx);
     return { id: doc.id, versionId: version.id, warnings: prepared.warnings };
   });
   // A lone document a run made takes the run's issue (work/issue-links.ts rule 1); a set's document goes with its set.
@@ -111,6 +124,24 @@ export async function createDocument(
   // A document created into a set with an issue: what it links to may join that issue (rule 3).
   if (input.setId) await joinInputsOfDocument(db, created.id);
   return created;
+}
+
+/**
+ * Whether a publish is the document's author's, the one that ends Input changed (input-changed.ts): a run of the
+ * document's own agent; for a document with no agent, its owner's own save (the editor, the live copy's checkpoint
+ * credited to them, or MCP), never a run's publish. A restore is never the author's: it brings back text written
+ * against older inputs.
+ */
+async function isAuthorWrite(
+  tx: Pick<PrismaClient, "run">,
+  doc: { agentId: string | null; ownerId: string },
+  input: { runId?: string; createdById?: string; allowRestoredSummary?: boolean },
+): Promise<boolean> {
+  if (input.allowRestoredSummary) return false;
+  if (doc.agentId === null) return !input.runId && input.createdById !== undefined && input.createdById === doc.ownerId;
+  if (!input.runId) return false;
+  const run = await tx.run.findUnique({ where: { id: input.runId }, select: { agentId: true } });
+  return run?.agentId === doc.agentId;
 }
 
 /** Refused with document_locked while the document is approved or archived (every route publishes here). */
@@ -137,6 +168,12 @@ export async function publishVersion(
     strictBase?: boolean;
     /** Plan publish: a revision's review hooks skip routing and its event id is added here (as submitForReview). */
     deferRouting?: { eventIds: string[] };
+    /**
+     * Report publish (plans/publish.ts, `review: "none"`): in the same transaction the new version is finished by
+     * this viewer (finish.ts recordFinished) instead of the usual recompute, so a finished document stays finished and
+     * a draft becomes finished. A document in any other state is recomputed as usual.
+     */
+    finish?: Viewer;
   },
 ): Promise<{
   versionId: string;
@@ -149,7 +186,7 @@ export async function publishVersion(
   }
   const doc = await db.document.findUnique({
     where: { id: input.documentId },
-    select: { agentId: true, kind: true, reviewState: true, currentVersionId: true },
+    select: { agentId: true, ownerId: true, kind: true, reviewState: true, currentVersionId: true },
   });
   if (!doc) throw new Error("document_not_found");
   // Early refusal (the transaction below decides): a locked design must not store orphan file text.
@@ -201,12 +238,19 @@ export async function publishVersion(
             runId: input.runId,
             summary,
             expectedNumber,
+            // Only the author's write ends Input changed (input-changed.ts).
+            byAuthor: await isAuthorWrite(tx, doc, input),
           });
-          const revisedEventId = await recomputeAfterPublish(tx, input.documentId, {
-            principalId: input.createdById,
-            runId: input.runId,
-            agentId: doc.agentId,
-          });
+          const finishedEventId = input.finish
+            ? await recordFinished(tx, { documentId: input.documentId, viewer: input.finish })
+            : null;
+          const revisedEventId =
+            finishedEventId ??
+            (await recomputeAfterPublish(tx, input.documentId, {
+              principalId: input.createdById,
+              runId: input.runId,
+              agentId: doc.agentId,
+            }));
           return { ...written, warnings: prepared.warnings, revisedEventId };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -215,6 +259,8 @@ export async function publishVersion(
   );
   // After the commit: the editor, MCP and the agent loop all publish here.
   await notifyDocumentChange(db, input.documentId, "version");
+  // The documents built on this one may now be flagged Input changed: their open pages and work rows refetch.
+  await notifyDependents(db, input.documentId);
   // A new version of a set's document may link new Inputs to the set's issue (work/issue-links.ts rule 3).
   await joinInputsOfDocument(db, input.documentId);
   const { revisedEventId, ...result } = published;

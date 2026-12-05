@@ -1,7 +1,7 @@
 import type { PrismaClient } from "#prisma";
 import { codingOverrideAllowed } from "../coding-override.js";
 import { atLeast, accessFor } from "../grants.js";
-import type { PlanDocument, PlanDocumentInput } from "../../coding/profile.js";
+import { isReportSetting, type PlanDocument, type PlanDocumentInput } from "../../coding/profile.js";
 import { liveAgentWhere } from "../live-agent.js";
 
 export type PlanSettingsDb = Pick<PrismaClient, "principal" | "agent" | "resourceGrant">;
@@ -27,6 +27,47 @@ export async function checkReviewersCanReadAgent(
   return true;
 }
 
+/** Why a planDocument setting is refused with plan_settings_invalid (the error's `cause`; shown with the code). */
+export const PLAN_SETTINGS_INVALID_TEXT = {
+  report_reviewers: 'review "none" (report mode) takes no reviewers: a report is read, not approved.',
+  report_final_approver: 'review "none" (report mode) takes no finalApproverId: a report is read, not approved.',
+  report_build: 'review "none" (report mode) cannot hand off to a builder: a report is never built from.',
+  pin_needs_report: 'pin applies only to review "none" (report mode).',
+} as const;
+export type PlanSettingsInvalidCause = keyof typeof PLAN_SETTINGS_INVALID_TEXT;
+
+const settingsInvalid = (cause: PlanSettingsInvalidCause): never => {
+  throw new Error("plan_settings_invalid", { cause });
+};
+
+/** The text an MCP refusal shows for a planDocument check error: the code, and for plan_settings_invalid its cause. */
+export function planSettingsErrorText(err: unknown): string {
+  if (!(err instanceof Error)) return "plan_settings_invalid";
+  if (
+    err.message === "plan_settings_invalid" &&
+    typeof err.cause === "string" &&
+    err.cause in PLAN_SETTINGS_INVALID_TEXT
+  ) {
+    return `plan_settings_invalid: ${PLAN_SETTINGS_INVALID_TEXT[err.cause as PlanSettingsInvalidCause]}`;
+  }
+  return err.message;
+}
+
+/**
+ * Report mode (`review: "none"`): no reviewers, final approver or build hand-off; `pin` only in report mode. Refused
+ * with plan_settings_invalid and a cause. Returns the setting as stored: no reviewers are filled in for a report.
+ */
+function checkReportSetting(setting: PlanDocumentInput): PlanDocumentInput | null {
+  if (!isReportSetting(setting)) {
+    if (setting.pin !== undefined) settingsInvalid("pin_needs_report");
+    return null;
+  }
+  if (setting.reviewers !== undefined) settingsInvalid("report_reviewers");
+  if (setting.finalApproverId !== undefined) settingsInvalid("report_final_approver");
+  if (setting.onApproved === "build" || setting.builderAgentId !== undefined) settingsInvalid("report_build");
+  return setting;
+}
+
 /**
  * Save-time check of an agent's planDocument setting: every reviewer (and the
  * final approver) exists and can read the agent; a build hand-off names a
@@ -37,7 +78,9 @@ export async function checkPlanDocumentSetting(
   db: PlanSettingsDb,
   agent: { id: string; ownerId: string | null },
   setting: PlanDocumentInput,
-): Promise<PlanDocument> {
+): Promise<PlanDocumentInput> {
+  const report = checkReportSetting(setting);
+  if (report) return report;
   if (!agent.ownerId) throw new Error("plan_reviewer_invalid");
   const reviewers = [...new Set(setting.reviewers ?? [agent.ownerId])];
   const named = [...new Set([...reviewers, ...(setting.finalApproverId ? [setting.finalApproverId] : [])])];
@@ -62,5 +105,6 @@ export async function checkPlanDocumentSetting(
     const back = await accessFor(db, "agent", { id: agent.id, ownerId: agent.ownerId }, builder.ownerId);
     if (!atLeast("agent", back, "execute")) throw new Error("plan_builder_invalid");
   }
-  return { ...setting, reviewers };
+  const checked: PlanDocument = { ...setting, reviewers };
+  return checked;
 }

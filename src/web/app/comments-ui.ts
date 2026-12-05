@@ -25,6 +25,7 @@ import {
   type MentionCandidate,
 } from "./comments.js";
 import { append, clear, h, placeAt, renderBody, trapFocus } from "./dom.js";
+import { timeEl } from "./time.js";
 import type { AnchorSurface, DraftStart } from "./surface.js";
 
 const RANK: Record<string, number> = { none: 0, read: 1, comment: 2, write: 3, owner: 4 };
@@ -481,7 +482,7 @@ export class CommentsUI {
                 "div",
                 { class: "who" },
                 who,
-                h("span", { class: "t", title: c.createdAt }, relativeTime(c.createdAt)),
+                timeEl(c.createdAt, relativeTime(c.createdAt), { class: "t" }),
                 c.editedAt ? h("span", { class: "t" }, "(edited)") : null,
               ),
               h("div", { class: "body" }, renderBody(c.body, this.names)),
@@ -1135,7 +1136,7 @@ export class CommentsUI {
           "div",
           { class: "m" },
           h("span", {}, `${live.length} message${live.length === 1 ? "" : "s"}`),
-          last ? h("span", {}, `· ${relativeTime(last.createdAt)}`) : null,
+          last ? h("span", {}, "· ", timeEl(last.createdAt, relativeTime(last.createdAt))) : null,
           t.sentAt
             ? h(
                 "span",

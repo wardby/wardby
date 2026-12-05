@@ -72,7 +72,16 @@ const SetArgs = z.object({ key: z.string(), content: z.string() }).strict();
 const ListArgs = z.object({}).strict();
 const SearchArgs = z.object({ query: z.string(), limit: z.number().int().positive().optional() }).strict();
 
+/**
+ * Keys under `wardby/` are Wardby's own (#721 §11: a router's `wardby/level/<agent>/<gate kind>` entries): an agent
+ * reads them but never writes them, and no tool deletes them. Checked ignoring case and surrounding spaces.
+ */
+export const RESERVED_MEMORY_PREFIX = "wardby/";
+export const isReservedMemoryKey = (key: string): boolean =>
+  key.trim().toLowerCase().startsWith(RESERVED_MEMORY_PREFIX);
+
 const MEMORY_ERROR_MESSAGES: Record<string, string> = {
+  memory_key_reserved: `keys starting with "${RESERVED_MEMORY_PREFIX}" are written by Wardby only`,
   memory_key_limit: `key must be 1-${MEMORY_KEY_MAX_BYTES} bytes`,
   memory_content_limit: `content must be at most ${MEMORY_CONTENT_MAX_BYTES} bytes`,
   memory_limit_exceeded: `this agent already has ${MEMORY_MAX_KEYS_PER_AGENT} memory keys; overwrite an existing key or free one up first`,
@@ -112,6 +121,7 @@ export async function handleMemoryTool(
       }
       case "memory_set": {
         const { key, content } = SetArgs.parse(parsed);
+        if (isReservedMemoryKey(key)) throw new Error("memory_key_reserved");
         await memory.set(agentId, key, content);
         return JSON.stringify({ ok: true });
       }

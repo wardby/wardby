@@ -55,6 +55,7 @@ import {
 import { KNOWLEDGE_CONFIG_MAX_BYTES, KNOWLEDGE_CONFIG_PATH, resolveKnowledgeLocation } from "../knowledge/location.js";
 import { driftScope, type DriftScope } from "../knowledge/relevance.js";
 import { spanHash } from "../knowledge/span-hash.js";
+import { ISSUE_PARKED_TEXT, isWorkParked } from "./work/issue-state.js";
 import { LIVE_AGENT } from "./live-agent.js";
 
 export type { HostEvent };
@@ -619,7 +620,12 @@ export function unknownPriorRunBody(priorRunId: string): string {
 
 /** Why a mention from someone allowed to use wardby started nothing; posted so they are not left guessing. */
 export type MentionDeclineReason =
-  "no_responder" | "no_reviewer" | "agent_not_authorized" | "pull_request_not_reviewable" | "follow_up_running";
+  | "no_responder"
+  | "no_reviewer"
+  | "agent_not_authorized"
+  | "pull_request_not_reviewable"
+  | "follow_up_running"
+  | "work_parked";
 
 /**
  * Never names the App's handle: this comment is posted by the App, and a
@@ -646,6 +652,8 @@ export function mentionDeclinedBody(reason: MentionDeclineReason): string {
       return "ℹ️ I didn't start a review: this pull request is closed or comes from a fork, and wardby reviews only open pull requests from branches of this repository.";
     case "follow_up_running":
       return "ℹ️ A follow-up for this change is already running. Mention me again after it finishes; I will pick up the whole change, including its other pull requests.";
+    case "work_parked":
+      return `ℹ️ I didn't start a run: ${ISSUE_PARKED_TEXT}`;
   }
 }
 
@@ -777,15 +785,21 @@ export async function startReviews(
       runIds.push(dispatched.run.id);
       log.info({ repository, prNumber, agentId: target.agentId, runId: dispatched.run.id }, "review run dispatched");
     } catch (err) {
-      log.warn({ err, repository, prNumber, agentId: target.agentId }, "review run could not be dispatched");
+      // The pull request's issue is parked or stopped (dispatch.ts checks every attributed run): said as such.
+      const parked = isWorkParked(err);
+      if (parked) {
+        log.info({ repository, prNumber, agentId: target.agentId, code: "work_parked" }, "review run refused");
+      } else {
+        log.warn({ err, repository, prNumber, agentId: target.agentId }, "review run could not be dispatched");
+      }
       if (checkId) {
         await host
           .completeCheck(repository, {
             checkId,
             // Not neutral: branch protection counts a neutral required check as passing.
             conclusion: "failure",
-            title: "Review could not be started",
-            summary: "wardby could not start this review. Use Re-run to try again.",
+            title: parked ? "Review not started: the work is parked" : "Review could not be started",
+            summary: parked ? ISSUE_PARKED_TEXT : "wardby could not start this review. Use Re-run to try again.",
           })
           .catch((e: unknown) => log.warn({ err: e, repository, prNumber }, "could not complete the unstarted check"));
       }
@@ -2052,6 +2066,8 @@ export async function routeHostEvent(event: HostEvent, deps: RouteHostEventDeps)
         // A buildFromPlan builder refused before anything was written (spec §7): say why on the
         // issue, as a decline does, instead of failing the delivery. Always posted: the author asked
         // this agent for a build, and the reply names only the plan's paths and the refusal code.
+        // A run on a parked or stopped issue (dispatch.ts checks every attributed run) is declined, said as such.
+        if (isWorkParked(err)) return decline("work_parked");
         if (!(err instanceof PlanRefusedError)) throw err;
         log.info(
           { repository: event.repository, number: event.number, code: err.code },

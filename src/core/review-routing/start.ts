@@ -8,6 +8,7 @@
 import type { PrismaClient } from "#prisma";
 import { dispatchRun, type DispatchTx } from "../dispatch.js";
 import { logger } from "../logger.js";
+import { routedStartRefused } from "../work/work-state.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -37,7 +38,7 @@ export async function startRouterRun(
   },
 ): Promise<{ runId: string } | { refused: string }> {
   const dispatch = deps.dispatch ?? dispatchRun;
-  const guard = { notRouter: false };
+  const guard = { notRouter: false, parked: false };
   // The outcome is a record, never a reason to fail the start.
   const record = async (outcome: string, routerRunId?: string): Promise<void> => {
     try {
@@ -75,6 +76,9 @@ export async function startRouterRun(
       // Read in the run's own transaction: turning `router` off stops a start that has not committed yet.
       beforePersist: async (tx, agent) => {
         if (input.recheck) await input.recheck(tx, agent);
+        // Parked or stopped work starts nothing (#721), read in the run's own transaction: a park that commits first wins.
+        guard.parked = await routedStartRefused(tx, { jobId: input.jobId, workItemId: input.workItemId ?? null });
+        if (guard.parked) return false;
         guard.notRouter = !agent.router;
         return !guard.notRouter;
       },
@@ -93,7 +97,7 @@ export async function startRouterRun(
     throw err;
   }
   if (!dispatched) {
-    const refused = guard.notRouter ? "review_router_invalid" : "run_refused";
+    const refused = guard.parked ? "work_parked" : guard.notRouter ? "review_router_invalid" : "run_refused";
     await record(refused);
     return { refused };
   }

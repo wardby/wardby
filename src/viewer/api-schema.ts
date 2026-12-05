@@ -318,6 +318,12 @@ export const DocumentListSchema = z.object({
       latestVersion: z.number().int(),
       /** The document review state (help: document-review). */
       reviewState: z.enum(REVIEW_STATES),
+      /** Working | waiting | closed | archived, from the review state (#721). */
+      superState: z.enum(["working", "waiting", "closed", "archived"]),
+      /** Accepted | declined | finished | replaced once closed; else null. */
+      outcome: z.enum(["accepted", "declined", "finished", "replaced"]).nullable(),
+      /** Who declined it: "person", or "choice" (another option was chosen); null unless it is declined. */
+      declinedBy: z.enum(["person", "choice"]).nullable(),
       /** The page that opens it: "/d/<id>", relative to the server's origin. */
       pagePath: z.string(),
     }),

@@ -32,6 +32,7 @@ import { mentionDeclinedBody, mentionTaskText, siblingContinuationHints } from "
 import { isIssueMentionTask } from "./host-status.js";
 import { setPlanChainHook, type PlanChainHook } from "./plans/approval.js";
 import { PlanRefusedError } from "./plans/refusal.js";
+import { ISSUE_PARKED_TEXT } from "./work/issue-state.js";
 import { planRefusedReply } from "./plans/wording.js";
 
 // vi.mock factories are hoisted above every declaration, so shared state goes through vi.hoisted.
@@ -545,6 +546,19 @@ describe("routeHostEvent", () => {
     );
   });
 
+  it("completes the started check as a parked failure when the pull request's issue is parked (#721)", async () => {
+    vi.mocked(dispatchRun).mockRejectedValueOnce(new Error("work_parked", { cause: "parked" }));
+    const d = deps([{ agentId: "a1", triggers: ["pull_request"], checkName: "wardby review" }]);
+    const result = await routeHostEvent(pr, d);
+    expect(result.runIds).toEqual([]);
+    expect(d.hosts.github.completeCheck).toHaveBeenCalledWith(REPO, {
+      checkId: "11",
+      conclusion: "failure",
+      title: "Review not started: the work is parked",
+      summary: ISSUE_PARKED_TEXT,
+    });
+  });
+
   it("never starts a run for a write link without triggers, as a coding agent's extra repository is", async () => {
     vi.mocked(dispatchRun).mockClear();
     const d = deps([{ agentId: "coder", triggers: [], checkName: null }]);
@@ -950,6 +964,16 @@ describe("routeHostEvent mention task text", () => {
       body: expect.stringContaining("`plan_not_approved`"),
     });
     expect(vi.mocked(quiet.hosts.github.comment).mock.calls[0][1].body).not.toContain("secret values");
+  });
+
+  it("declines a mention on a pull request whose issue is parked or stopped, said as such (#721)", async () => {
+    vi.mocked(dispatchRun).mockRejectedValueOnce(new Error("work_parked", { cause: "stopped" }));
+    const d = deps([{ agentId: "a3", triggers: ["mention"], checkName: null }]);
+    const result = await routeHostEvent({ ...base, number: 12, isPullRequest: false }, d);
+    expect(result.runIds).toEqual([]);
+    for (const f of result.followUps) await f();
+    expect(d.hosts.github.comment).toHaveBeenCalledWith(REPO, { number: 12, body: mentionDeclinedBody("work_parked") });
+    expect(mentionDeclinedBody("work_parked")).toBe(`ℹ️ I didn't start a run: ${ISSUE_PARKED_TEXT}`);
   });
 
   it("still fails the delivery for an error that is not a plan refusal", async () => {

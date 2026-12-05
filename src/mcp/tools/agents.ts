@@ -22,7 +22,7 @@ import {
   CodingProfileSchema,
   MAX_GIT_HISTORY_DEPTH,
   type CodingProfile,
-  type PlanDocument,
+  type PlanDocumentInput,
 } from "../../coding/profile.js";
 import {
   DEFAULT_CLAUDE_MAX_OUTPUT_TOKENS,
@@ -102,9 +102,13 @@ import {
   tunnelHostsWithinCeiling,
   type TunnelAgentHostLevel,
 } from "../../coding/tunnel-hosts.js";
-import { checkPlanDocumentSetting } from "../../core/plans/settings.js";
+import { checkPlanDocumentSetting, planSettingsErrorText } from "../../core/plans/settings.js";
 import { checkDocumentToolsSetting, DocumentToolsSchema } from "../../core/documents/tools-setting.js";
+import { parseLoopLabels } from "../../core/documents/labels.js";
 import { checkRouterSettings } from "../../core/review-routing/settings.js";
+import { saveLoopRulesIn } from "../../core/review-routing/loop-rules.js";
+import { refreshLevelMemoryForRouter } from "../../core/documents/agent-levels.js";
+import { viewerOf } from "./document-context.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 
@@ -384,6 +388,15 @@ const agentFields = {
   router: z.boolean(),
   reviewRouter: z.string().min(1).max(128),
   maxStartsPerDecision: z.number().int().min(1).max(100),
+  waitingThresholdDays: z.number().int().min(1).max(60),
+  // Checked by parseLoopLabels (labels.ts), so a bad label is loop_labels_invalid with its rule.
+  loopLabels: z.array(z.unknown()),
+  // Checked by loop-rules.ts, so a bad rule is level_rules_invalid with its rule (#721 §11).
+  levelRules: z.array(z.unknown()),
+  gateKinds: z.record(z.string(), z.unknown()),
+  spotCheckRates: z.record(z.string(), z.unknown()),
+  // Checked by loop-rules.ts parseLoopStages, so a bad stage list is loop_stages_invalid with its rule.
+  loopStages: z.array(z.unknown()),
   schedule: z.string().trim().min(1).max(256),
   timezone: z.string().trim().min(1).max(128),
   scheduleEnabled: z.boolean(),
@@ -435,6 +448,8 @@ const CreateAgentSchema = z
     router: agentFields.router.optional(),
     reviewRouter: agentFields.reviewRouter.optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
+    waitingThresholdDays: agentFields.waitingThresholdDays.optional(),
+    loopLabels: agentFields.loopLabels.optional(),
     schedule: agentFields.schedule.optional(),
     timezone: agentFields.timezone.optional(),
     scheduleEnabled: agentFields.scheduleEnabled.optional(),
@@ -507,6 +522,12 @@ const UpdateAgentSchema = z
     router: agentFields.router.optional(),
     reviewRouter: agentFields.reviewRouter.nullable().optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
+    waitingThresholdDays: agentFields.waitingThresholdDays.nullable().optional(),
+    loopLabels: agentFields.loopLabels.nullable().optional(),
+    levelRules: agentFields.levelRules.nullable().optional(),
+    gateKinds: agentFields.gateKinds.nullable().optional(),
+    spotCheckRates: agentFields.spotCheckRates.nullable().optional(),
+    loopStages: agentFields.loopStages.nullable().optional(),
     schedule: agentFields.schedule.nullable().optional(),
     timezone: agentFields.timezone.optional(),
     scheduleEnabled: agentFields.scheduleEnabled.optional(),
@@ -707,7 +728,7 @@ export const profileJsonSchema = {
     planDocument: {
       type: ["object", "null"],
       description:
-        "Publish this coding agent's plan as Wardby documents for review (see help article plan-documents). store wardby (default) keeps the plan out of the repository; store repository writes it to path, a folder with one {n}. reviewers: 1-50 principal ids with access to this agent (default: the owner). finalApproverId, onApproved (notify or build; build needs builderAgentId, a coding agent with buildFromPlan). null turns it off.",
+        "Publish this coding agent's plan as Wardby documents for review (see help article plan-documents). store wardby (default) keeps the plan out of the repository; store repository writes it to path, a folder with one {n}. reviewers: 1-50 principal ids with access to this agent (default: the owner). finalApproverId, onApproved (notify or build; build needs builderAgentId, a coding agent with buildFromPlan). review: required (default) or none: report mode (help article report-documents), where documents are published Finished by author with no review and never built from; it refuses reviewers, finalApproverId and a build hand-off. pin: true (report mode only) pins plan.md to its issue's project page. null turns it off.",
     },
     buildFromPlan: {
       type: "boolean",
@@ -793,22 +814,87 @@ async function checkDocumentTools(
   }
 }
 
+/** Declared labels as stored: parsed (names trimmed), as JSON. */
+const storedLabels = (raw: unknown[]) => parseLoopLabels(raw) as unknown as Prisma.InputJsonValue;
+
+/** saveLoopRulesIn with its errors mapped to fixed text: an invalid rule names it, a refusal is a 403. */
+async function saveLoopRulesMapped(...args: Parameters<typeof saveLoopRulesIn>) {
+  try {
+    return await saveLoopRulesIn(...args);
+  } catch (err) {
+    if (err instanceof Error && err.message === "level_rules_invalid") {
+      const rule: Record<string, string> = {
+        shape:
+          "levelRules must be a list of rule objects, gateKinds and spotCheckRates objects, with only the documented fields",
+        too_many: "at most 5 level rules and 50 gate kinds",
+        level: "each rule's level must be a whole number from 1 to 5",
+        min_calls: "minCalls must be a whole number of 0 or more",
+        min_agreement: "minAgreement must be from 0 to 1",
+        max_serious_misses: "maxSeriousMisses must be a whole number of 0 or more",
+        window_days: "windowDays must be a whole number of days from 1 to 365",
+        order: "rule levels must be strictly increasing",
+        kind: "a gate kind's name is 1-64 letters, digits, '.', '_' or '-', starting with a letter or digit",
+        floor: "floor must be a whole number from 1 to 5",
+        people_only: "peopleOnly must be true or false",
+        close_requires:
+          "closeRequires lists each of no_self_accept, no_input_changed, no_run_failed, no_changes_requested, no_open_threads at most once",
+        tier: 'spotCheckRates keys are tiers "1" to "5"',
+        rate: "each spot check rate must be from 0 to 1",
+        not_router: "only a router has loop rules",
+      };
+      throw new McpError(400, `level_rules_invalid: ${rule[String(err.cause)] ?? "check the rules"}.`);
+    }
+    if (err instanceof Error && err.message === "loop_stages_invalid") {
+      const rule: Record<string, string> = {
+        shape: "loopStages must be a list of stage labels (text)",
+        too_many: "loopStages may have at most 20 labels",
+        name: "each stage label must be 1 to 40 printable characters",
+        duplicate: "stage labels must be unique, ignoring case",
+      };
+      throw new McpError(400, `loop_stages_invalid: ${rule[String(err.cause)] ?? "check the stages"}.`);
+    }
+    if (err instanceof Error && err.message === "document_review_forbidden") {
+      throw new McpError(403, "Only the router's owner can change its loop rules.");
+    }
+    throw err;
+  }
+}
+
 /** checkRouterSettings with its error mapped to a fixed-text 400. */
 async function checkRouter(
   db: Parameters<typeof checkRouterSettings>[0],
   input: Parameters<typeof checkRouterSettings>[1],
 ) {
   // Nothing to judge for an agent that is no router and names none.
-  if (!input.router && input.reviewRouterId === null) return;
+  if (
+    !input.router &&
+    input.reviewRouterId === null &&
+    (input.waitingThresholdDays ?? null) === null &&
+    (input.loopLabels ?? null) === null
+  )
+    return;
   try {
     await checkRouterSettings(db, input);
   } catch (err) {
+    if (err instanceof Error && err.message === "loop_labels_invalid") {
+      const rule: Record<string, string> = {
+        shape: "loopLabels must be a list of { name, superState, outcome } objects",
+        too_many: "loopLabels may have at most 100 labels",
+        name: "each label name must be 1 to 60 characters",
+        duplicate: "label names must be unique, ignoring case",
+        super_state: "superState must be working, waiting or closed",
+        outcome:
+          "outcome is required when superState is closed (accepted, declined, finished or replaced), and not allowed otherwise",
+      };
+      throw new McpError(400, `loop_labels_invalid: ${rule[String(err.cause)] ?? "check the labels"}.`);
+    }
     if (!(err instanceof Error) || err.message !== "review_router_invalid") throw err;
     const text: Record<string, string> = {
       description: "a router needs a description of the work it takes",
       documents: "a router needs documentTools to read documents",
       kind: "only native agents can be routers",
       review_router: "reviewRouter must name a router agent you can run",
+      waiting_threshold: "waitingThresholdDays must be a whole number of days from 1 to 60",
     };
     throw new McpError(400, `review_router_invalid: ${text[String(err.cause)] ?? "check the setting"}.`);
   }
@@ -1043,6 +1129,19 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           description:
             "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
         },
+        waitingThresholdDays: {
+          type: ["integer"],
+          minimum: 1,
+          maximum: 60,
+          description:
+            "On a router: working days a Waiting document may wait before it counts as overdue (highlighted in Waiting for me and the issue view, and flagged to the router). Counted Mon-Fri in the router's timezone. Null clears it.",
+        },
+        loopLabels: {
+          type: "array",
+          items: { type: "object" },
+          description:
+            "On a router: the labels its loops use, each { name (1-60 characters), superState (working, waiting or closed), outcome (accepted, declined, finished or replaced; required when closed, not allowed otherwise) }. At most 100, names unique ignoring case. A label ties a document's name to its state; labels never change behaviour. Empty or omitted: the defaults (Draft, Changes requested, In review, Approved, Declined, Not chosen, Finished, Replaced). Refused with loop_labels_invalid.",
+        },
         schedule: { type: "string" },
         timezone: { type: "string" },
         scheduleEnabled: { type: "boolean" },
@@ -1109,6 +1208,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         nativeExecutionMode,
         documentTools,
         reviewRouter,
+        loopLabels: _loopLabels,
         ...agentFieldsData
       } = args;
       const documentToolsChecked = documentTools
@@ -1127,9 +1227,13 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         documentTools: documentToolsChecked ?? null,
         router: args.router ?? false,
         reviewRouterId: reviewRouter ?? null,
+        waitingThresholdDays: args.waitingThresholdDays ?? null,
+        loopLabels: args.loopLabels ?? null,
       });
       const agentData = {
         ...agentFieldsData,
+        // Stored as parsed (names trimmed); an empty list means the defaults, so it is not stored.
+        ...(args.loopLabels && args.loopLabels.length ? { loopLabels: storedLabels(args.loopLabels) } : {}),
         ...(reviewRouter ? { reviewRouterId: reviewRouter } : {}),
         ...(documentToolsChecked ? { documentTools: documentToolsChecked } : {}),
         ...(nativeExecutionMode ? { nativeExecutionMode: toStoredMode(nativeExecutionMode) } : {}),
@@ -1147,7 +1251,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             adminOverride: repositoryAdminOverride === true,
           })
         : null;
-      let planChecked: PlanDocument | null = null;
+      let planChecked: PlanDocumentInput | null = null;
       if (codingProfile?.planDocument) {
         try {
           planChecked = await checkPlanDocumentSetting(
@@ -1156,7 +1260,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             codingProfile.planDocument,
           );
         } catch (err) {
-          throw new McpError(400, err instanceof Error ? err.message : "plan_settings_invalid");
+          throw new McpError(400, planSettingsErrorText(err));
         }
       }
       // Per-agent tunnel hosts: within the operator's ceiling, and * only with an admin's approval.
@@ -1263,6 +1367,41 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           maximum: 100,
           description:
             "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
+        },
+        waitingThresholdDays: {
+          type: ["integer", "null"],
+          minimum: 1,
+          maximum: 60,
+          description:
+            "On a router: working days a Waiting document may wait before it counts as overdue (highlighted in Waiting for me and the issue view, and flagged to the router). Counted Mon-Fri in the router's timezone. Null clears it.",
+        },
+        loopLabels: {
+          type: ["array", "null"],
+          items: { type: "object" },
+          description:
+            "On a router: the labels its loops use, each { name (1-60 characters), superState (working, waiting or closed), outcome (accepted, declined, finished or replaced; required when closed, not allowed otherwise) }. At most 100, names unique ignoring case. A label ties a document's name to its state; labels never change behaviour. Null or empty clears them: the defaults (Draft, Changes requested, In review, Approved, Declined, Not chosen, Finished, Replaced). Refused with loop_labels_invalid.",
+        },
+        levelRules: {
+          type: ["array", "null"],
+          items: { type: "object" },
+          description:
+            "On a router, owner only: up to 5 rules for agent levels in its loops, each { level (1-5, strictly increasing), minCalls, minAgreement (0-1), maxSeriousMisses, windowDays (1-365) }. An agent's level per gate kind is the highest rule its record meets: calls (its doc_recommend_gate calls on versions a person decided), agreement with those decisions, and serious misses. Null or empty clears them (no agent has a level). Every change is versioned with who made it. Refused with level_rules_invalid.",
+        },
+        gateKinds: {
+          type: ["object", "null"],
+          description:
+            "On a router, owner only: its kinds of gate, { [kind]: { floor (1-5, the lowest tier the router may give it), peopleOnly (agents never close it), closeRequires (the checks an agent's close needs, from no_self_accept, no_input_changed, no_run_failed, no_changes_requested, no_open_threads; all five when omitted) } }. A kind not declared here is closed by people only. Null clears them. Versioned with levelRules.",
+        },
+        spotCheckRates: {
+          type: ["object", "null"],
+          description:
+            'On a router, owner only: { "<tier 1-5>": 0-1 }, the share of agent acceptances at that tier sent to you for a spot check (Waiting for me). Null clears them. Versioned with levelRules.',
+        },
+        loopStages: {
+          type: ["array", "null"],
+          items: { type: "string" },
+          description:
+            'On a router, owner only: the stage labels of the sets its loops make, in order, e.g. ["Epic", "Brief", "Design", "QA"]. 1-20 labels, each 1-40 printable characters, unique ignoring case. A run of the router names one with doc_create stage; the issue view shows it instead of the set name and orders the progress strip by this list. The set name stays the key routing matches on. Null or empty clears them. Versioned with levelRules. Refused with loop_stages_invalid.',
         },
         schedule: { type: ["string", "null"] },
         timezone: { type: "string" },
@@ -1428,11 +1567,17 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         args.router !== undefined ||
         args.reviewRouter !== undefined ||
         args.maxStartsPerDecision !== undefined ||
+        args.waitingThresholdDays !== undefined ||
+        args.loopLabels !== undefined ||
+        args.levelRules !== undefined ||
+        args.gateKinds !== undefined ||
+        args.spotCheckRates !== undefined ||
+        args.loopStages !== undefined ||
         args.allowTaskOverride !== undefined;
       const refuseOwnerOnly = () => {
         throw new McpError(
           403,
-          `Agent "${args.id}": only its owner can change its coding profile, kind, budget group, run steps level, document tools, router settings or allowTaskOverride.`,
+          `Agent "${args.id}": only its owner can change its coding profile, kind, budget group, run steps level, document tools, router settings, loop rules or allowTaskOverride.`,
         );
       };
       if (!adminEdit && !isOwner && ownerOnlyChange(before.kind)) refuseOwnerOnly();
@@ -1565,7 +1710,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
                   args.codingProfile.planDocument,
                 );
               } catch (err) {
-                throw new McpError(400, err instanceof Error ? err.message : "plan_settings_invalid");
+                throw new McpError(400, planSettingsErrorText(err));
               }
             }
             if (typeof args.codingProfile?.workspaceDiskMb === "number" || nextKind !== existing.kind) {
@@ -1626,6 +1771,11 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             promptSummary,
             documentTools: documentToolsArg,
             reviewRouter: reviewRouterArg,
+            loopLabels: _loopLabels,
+            levelRules: levelRulesArg,
+            gateKinds: gateKindsArg,
+            spotCheckRates: spotCheckRatesArg,
+            loopStages: loopStagesArg,
             ...fieldUpdates
           } = args;
           // The setting is judged against the kind the agent has after this update; a coding agent
@@ -1664,9 +1814,20 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
                   : storedDocumentTools,
             router: args.router ?? existing.router ?? false,
             reviewRouterId: reviewRouterArg !== undefined ? reviewRouterArg : (existing.reviewRouterId ?? null),
+            waitingThresholdDays:
+              args.waitingThresholdDays !== undefined ? args.waitingThresholdDays : existing.waitingThresholdDays,
+            loopLabels: args.loopLabels !== undefined ? args.loopLabels : existing.loopLabels,
           });
           const updates = {
             ...fieldUpdates,
+            ...(args.loopLabels !== undefined
+              ? {
+                  loopLabels:
+                    args.loopLabels === null || args.loopLabels.length === 0
+                      ? Prisma.DbNull
+                      : storedLabels(args.loopLabels),
+                }
+              : {}),
             ...(reviewRouterArg !== undefined ? { reviewRouterId: reviewRouterArg } : {}),
             ...documentToolsData,
             ...(modeArg ? { nativeExecutionMode: toStoredMode(modeArg) } : {}),
@@ -1699,6 +1860,24 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             },
             include: { codingProfile: true },
           });
+          // Loop rules (#721 §11): parsed, saved and versioned with their author in this transaction, after the
+          // update (a router made in this same update may take them). Owner only, checked again there.
+          if (
+            levelRulesArg !== undefined ||
+            gateKindsArg !== undefined ||
+            spotCheckRatesArg !== undefined ||
+            loopStagesArg !== undefined
+          ) {
+            await saveLoopRulesMapped(tx, {
+              routerAgentId: id,
+              viewer: viewerOf(ctx),
+              via: "update",
+              ...(levelRulesArg !== undefined ? { levelRules: levelRulesArg } : {}),
+              ...(gateKindsArg !== undefined ? { gateKinds: gateKindsArg } : {}),
+              ...(spotCheckRatesArg !== undefined ? { spotCheckRates: spotCheckRatesArg } : {}),
+              ...(loopStagesArg !== undefined ? { loopStages: loopStagesArg } : {}),
+            });
+          }
           if (updates.systemPrompt !== undefined) {
             await recordPromptVersion(tx, {
               agentId: id,
@@ -1712,6 +1891,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
+      // New loop rules change every level in the loop: the router's level memory is refreshed once they are saved.
+      if (args.levelRules !== undefined || args.gateKinds !== undefined || args.spotCheckRates !== undefined) {
+        await refreshLevelMemoryForRouter(ctx.db, agent.id);
+      }
       // Warm rounds: a change to what a retained round's fingerprint covers ends its retained sandboxes
       // now (a later round would start fresh anyway).
       if (warmFingerprintChanged(before, agent)) await removeRetainedRounds(ctx, agent.id);

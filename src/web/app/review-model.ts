@@ -8,17 +8,18 @@ export {
   type ChooseCandidate,
   type SetKind,
 } from "../../core/documents/choose-candidates.js";
-import type { ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
+import {
+  isLocked,
+  isReviewState,
+  NOT_CHOSEN_TEXT,
+  stateBadge,
+  stateText,
+  superState,
+} from "../../core/documents/review-state.js";
+import type { GateEvidencePayload, ReviewEventPayload, ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
 
-export const STATE_LABEL: Record<ReviewState, string> = {
-  draft: "Draft",
-  in_review: "In review",
-  changes_requested: "Changes requested",
-  approved: "Approved",
-  rejected: "Rejected",
-  archived: "Archived",
-};
-export const isLockedState = (s: ReviewState) => s === "approved" || s === "rejected" || s === "archived";
+// One definition of the states, their wording and which are locked: the server's (core/documents/review-state.ts).
+export const isLockedState = (s: ReviewState) => isLocked(s);
 
 export const EVENT_LABEL: Record<string, string> = {
   submitted: "submitted for review",
@@ -32,27 +33,167 @@ export const EVENT_LABEL: Record<string, string> = {
   reopened: "reopened for review",
   archived: "archived",
   unarchived: "unarchived",
+  finished: "finished",
+  replaced: "replaced",
+  reworked: "published a new version of a finished document",
+  parked: "parked the work",
+  stopped: "stopped the work",
+  work_reopened: "reopened the work",
+  agent_accepted: "accepted it as an agent",
+  input_change_cleared: "cleared the Input changed flag on",
 };
 
-export function bannerText(r: ReviewPayload): string {
-  if (r.state === "approved" && r.forced)
-    return `Approved (forced by ${r.forced.byName}) · ${r.forced.notes.join(" · ")}`;
-  const head = `${STATE_LABEL[r.state]} · v${r.currentVersion}`;
-  if (r.state === "draft" || r.state === "archived" || r.state === "rejected" || r.progress.total === 0) return head;
+/** What the viewer sees of a state: the fixed wording of core (Working / Waiting / Finished by author …), the label last. */
+type Badged = Pick<ReviewPayload, "state"> &
+  Partial<Pick<ReviewPayload, "declinedBy" | "replacedBy" | "acceptedByAgent" | "label">>;
+
+/**
+ * The state badge ("Finished by author — QA: Fail"): core's stateText, then the loop's label. A send-back reads
+ * "Working · changes requested" (the author's turn); a replaced document names its replacement; an agent's close names
+ * the agent, its level and tier, and never reads as a person's approval.
+ */
+export function badgeText(r: Badged): string {
+  const text =
+    r.state === "replaced" && r.replacedBy
+      ? `${stateText(r.state, null)} by ${r.replacedBy.title}`
+      : stateBadge(r.state, { declinedBy: r.declinedBy ?? null, acceptedByAgent: r.acceptedByAgent ?? null });
+  return r.label ? `${text} — ${r.label}` : text;
+}
+
+/** A stored state in the words people see, for lists that only know the state (plan bar, choose step). */
+export const docStateText = (state: string): string => (isReviewState(state) ? stateBadge(state) : state);
+
+/** States that no longer wait on reviewers: the banner shows no "n of m approved" for them. */
+const NO_PROGRESS = new Set<ReviewState>(["draft", "archived", "rejected", "finished", "replaced"]);
+
+/** What follows the badge in the banner: the version and, while reviewers matter, how many approved. */
+export function bannerTail(r: ReviewPayload): string {
+  const head = `v${r.currentVersion}`;
+  if (NO_PROGRESS.has(r.state) || r.progress.total === 0) return head;
   return `${head} · ${r.progress.approved} of ${r.progress.total} approved`;
 }
 
+export function bannerText(r: ReviewPayload): string {
+  if (r.state === "approved" && r.forced) {
+    const label = r.label ? ` — ${r.label}` : "";
+    return `${stateText("approved", null)} (forced by ${r.forced.byName})${label} · ${r.forced.notes.join(" · ")}`;
+  }
+  return `${badgeText(r)} · ${bannerTail(r)}`;
+}
+
+/** What a gate close was decided on, in one line. */
+export function evidenceText(e: GateEvidencePayload): string {
+  return `${e.gateKind}: level ${e.level} for tier ${e.tier}; ${e.calls} calls, ${Math.round(e.agreement * 100)}% agreement, ${e.seriousMisses} serious misses in ${e.windowDays} days; rules v${e.rulesVersion}`;
+}
+
+/** One History line's wording after the actor's name: a choice's decline reads "did not choose"; an agent's close is its own. */
+export function eventText(e: ReviewEventPayload): string {
+  if (e.kind === "rejected" && e.declinedBy === "choice") return "declined it by choosing another option";
+  // The event's own evidence, never the document's current closer.
+  if (e.kind === "agent_accepted" && e.evidence)
+    return `accepted it as an agent (level ${e.evidence.level}, tier ${e.evidence.tier})`;
+  return EVENT_LABEL[e.kind] ?? e.kind;
+}
+
+/** The viewer's actions that are new with review states, from the server's `can` and the state (null: not shown). */
+export interface StateControls {
+  /** Mark finished: a draft its person owns, outside a gate, a plan and a status page (the server decides: `can.finish`). */
+  finish: boolean;
+  /** Mark replaced by…: a person with write access on a document that can be replaced. */
+  replace: boolean;
+  /** Clear the Input changed flag. */
+  clearInput: boolean;
+  /** The set's gate toggle (the person who owns the set) and, on a gate set, its tier. */
+  gate: boolean;
+  gateTier: boolean;
+}
+
+export function stateControls(r: ReviewPayload): StateControls {
+  const gateSet = r.set?.gate === true;
+  return {
+    finish: r.can.finish === true && r.state === "draft",
+    replace: r.can.replace === true,
+    clearInput: r.can.clearInputChange === true && (r.flags?.inputChanged.length ?? 0) > 0,
+    // A report set is never made a gate: only a gate it somehow has may be removed (the server's can.gate agrees).
+    gate: r.can.gate === true && !!r.set && (r.set.report !== true || r.set.gate),
+    gateTier: r.can.gate === true && gateSet,
+  };
+}
+
+/**
+ * What a new version does to a finished document (review.ts recomputeAfterPublish), said on its Review tab and in
+ * Mark finished. A report's own run keeps it finished (plans/publish.ts re-finishes it); its author's or owner's
+ * edit puts any finished document back to Working; anyone else's leaves it finished.
+ */
+export function finishedRepublishText(report: boolean): string {
+  return report
+    ? "A new run of the report keeps it finished; its owner's own edit puts it back to Working."
+    : "A new version from its author or owner puts it back to Working.";
+}
+
+/**
+ * The document id a person typed for "Mark replaced by…": a bare id, a /d/<id> path or a full page address (query and
+ * fragment ignored). Null when it is none of those.
+ */
+export function documentIdOf(input: string): string | null {
+  const t = input.trim();
+  if (t === "") return null;
+  const path = /^https?:\/\//i.test(t) ? safePath(t) : t;
+  if (path === null) return null;
+  const m = /^(?:\/d\/)?([A-Za-z0-9_-]{1,64})\/?(?:[?#].*)?$/.exec(path);
+  return m ? m[1] : null;
+}
+
+function safePath(url: string): string | null {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return null;
+  }
+}
+
+/** The Input changed flag in words. */
+export function inputChangedText(r: Pick<ReviewPayload, "flags">): string | null {
+  const n = r.flags?.inputChanged.length ?? 0;
+  if (n === 0) return null;
+  return n === 1
+    ? "Input changed: a document this one links to was edited since this version was published."
+    : `Input changed: ${n} documents this one links to were edited since this version was published.`;
+}
+
+/** What Input changed means for this document, beside its chip ("Input changed · N" says the rest). */
+export function inputChangedDetail(r: Pick<ReviewPayload, "flags">): string | null {
+  const n = r.flags?.inputChanged.length ?? 0;
+  if (n === 0) return null;
+  return n === 1
+    ? "A document this one links to was edited since this version was published."
+    : `${n} documents this one links to were edited since this version was published.`;
+}
+
+/** How a failed run ended, in words. */
+export const RUN_FAILED_WORDS: Record<string, string> = {
+  failed: "failed",
+  lost: "was lost",
+  budget_exhausted: "ran out of budget",
+  cancelled: "was stopped",
+  refused: "was refused",
+};
+
+/** The Run failed flag in words, from the failed run's status. */
+export function runFailedText(flag: { status: string } | null | undefined): string | null {
+  if (!flag) return null;
+  return `Run failed: the latest run for this set ${RUN_FAILED_WORDS[flag.status] ?? "ended badly"}.`;
+}
+
 /** Shown on a rejected plan document to anyone who can't reopen it. */
-export const REJECTED_NOTE =
-  "Rejected: it is not part of the plan and is not given to a builder. Someone who can edit it can reopen it.";
+export const REJECTED_NOTE = `${stateText("rejected", "person")}: it is not part of the plan and is not given to a builder. Someone who can edit it can reopen it.`;
 
 /** The Reject form's explanation (review-ui.ts). */
 export const REJECT_EXPLAIN =
   "This takes the document out of the plan: it stops counting toward the plan's approval and is not given to a builder. It stays here, read-only, as the record. Reopen brings it back.";
 
 /** REJECTED_NOTE and REJECT_EXPLAIN for an option set: no plan, no builder. */
-export const OPTION_REJECTED_NOTE =
-  "Rejected: it is no longer one of the set's options. Someone who can edit it can reopen it.";
+export const OPTION_REJECTED_NOTE = `${stateText("rejected", "person")}: it is no longer one of the set's options. Someone who can edit it can reopen it.`;
 export const OPTION_REJECT_EXPLAIN =
   "This takes the option out of its set: it stops counting toward the set's approval. It stays here, read-only, as the record. Reopen brings it back.";
 
@@ -147,7 +288,7 @@ export function choiceResult(input: {
   waitingPaths: string[];
   kind?: SetKind;
 }): string {
-  const head = `You chose ${input.chosenPath}. Rejected: ${listOf(input.rejectedPaths)}.`;
+  const head = `You chose ${input.chosenPath}. ${NOT_CHOSEN_TEXT}: ${listOf(input.rejectedPaths)}.`;
   const waiting = [...(input.chosenApproved ? [] : [`${input.chosenPath} (more approvals)`]), ...input.waitingPaths];
   if (waiting.length) return `${head} Still waiting: ${listOf(waiting)}.`;
   return input.kind === "options" ? head : `${head} The plan is ready to build.`;
@@ -169,38 +310,59 @@ export function approveAloneNote(
     (d) =>
       !d.current &&
       !d.removed &&
-      d.reviewState !== "approved" &&
-      d.reviewState !== "rejected" &&
+      !(isReviewState(d.reviewState) && superState(d.reviewState) === "closed") &&
       !(group !== null && d.option !== undefined && optionGroup(d.option) === group),
   );
   if (open.length === 0) return null;
-  const named = open.map((d) => `${d.title} (${STATE_LABEL[d.reviewState as ReviewState] ?? d.reviewState})`);
-  return `Not approved yet in this set: ${listOf(named)}. Approving approves only this document.`;
+  const named = open.map((d) => `${d.title} (${docStateText(d.reviewState)})`);
+  return `Not closed yet in this set: ${listOf(named)}. Approving approves only this document.`;
 }
 
-/** Shown on an approved document to anyone who can't reopen it (a guest, or a member without write access). */
+/** Shown on a closed (accepted) document to anyone who can't reopen it (a guest, or a member without write access). */
 const ASK_TO_REOPEN_TAIL = "To change it, ask someone who can edit it to reopen it.";
-export const ASK_TO_REOPEN = `Approved and locked. ${ASK_TO_REOPEN_TAIL}`;
+export const askToReopen = (head: string): string => `${head} and locked. ${ASK_TO_REOPEN_TAIL}`;
+export const ASK_TO_REOPEN = askToReopen(stateText("approved", null));
+/** A named reviewer's own Request changes unlocks an accepted document (not a force approval or an agent's close). */
+const UNLOCK_TAIL = "or ask someone who can edit it to reopen it.";
+export const ASK_TO_UNLOCK_BELOW = `${stateText("approved", null)} and locked. Request changes below to unlock it, ${UNLOCK_TAIL}`;
+export const reviewerMayUnlock = (r: ReviewPayload): boolean =>
+  r.state === "approved" && r.can.review && !r.can.reopen && r.forced === null && !r.acceptedByAgent;
+
+/** The Review tab's card once the viewer has given a verdict on the current version. */
+export const REVIEWED_CHANGES = "A new version comes back to you for review. You can still approve this one.";
+export const reviewedApproved = (others: string[]): string =>
+  others.length ? `Waiting for ${others.join(", ")}.` : "Nothing else waits on you.";
 
 /**
- * The banner at the top of a locked page (approved, rejected or archived): why it can't be edited and what to do.
+ * The banner at the top of a locked page (closed or archived): why it can't be edited and what to do. The state is
+ * said in the words of stateBadge; an agent's close reads "Closed · Accepted by agent …", never as an approval.
  * `canAct` is whether the viewer may undo the lock (Reopen for review; Unarchive for an archived one): then the
  * banner's button reads `action.label`, followed by `action.after`. `agentName` (the linked agent the page may name,
- * or null) is said only to that viewer, who could send it otherwise. Comments stay open, so nothing here says
- * otherwise. Null while the document is open.
+ * or null) is said only to that viewer, who could send it otherwise. Null while the document is open.
  */
 export function lockBannerText(i: {
   state: ReviewState;
   version: number;
   canAct: boolean;
   agentName: string | null;
+  declinedBy?: "person" | "choice" | null;
+  acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
+  /** The viewer is a named reviewer whose Request changes would unlock it (reviewerMayUnlock). */
+  reviewerMayUnlock?: boolean;
 }): { text: string; action: { kind: "reopen" | "unarchive"; label: string; after: string } | null } | null {
   if (!isLockedState(i.state)) return null;
-  const head = `${STATE_LABEL[i.state]} (v${i.version})`;
+  const word = stateBadge(i.state, { declinedBy: i.declinedBy ?? null, acceptedByAgent: i.acceptedByAgent ?? null });
+  const head = `${word} (v${i.version})`;
   const archived = i.state === "archived";
   if (!i.canAct)
     return {
-      text: `${head} and locked. ${archived ? "To change it, ask its owner to unarchive it." : ASK_TO_REOPEN_TAIL}`,
+      text: `${head} and locked. ${
+        archived
+          ? "To change it, ask its owner to unarchive it."
+          : i.reviewerMayUnlock
+            ? `Request changes on the Review tab to unlock it, ${UNLOCK_TAIL}`
+            : ASK_TO_REOPEN_TAIL
+      }`,
       action: null,
     };
   return {
@@ -228,6 +390,12 @@ export const PICKER = {
   copied: "Copied",
   refresh: "Refresh list",
 } as const;
+
+/**
+ * Whether a submit from this state starts review (the picker submits) rather than changing the reviewers: a draft,
+ * or a finished document sent for review as it is (review.ts SUBMITTABLE).
+ */
+export const startsReview = (state: ReviewState): boolean => state === "draft" || state === "finished";
 
 /** Whether a candidate's name matches the picker's search (case-insensitive, anywhere in the name). */
 export function matchesQuery(name: string, query: string): boolean {

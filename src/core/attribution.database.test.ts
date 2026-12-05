@@ -34,7 +34,7 @@ describe.skipIf(!process.env.DATABASE_URL)("attribution (database)", () => {
     return agentId;
   }
 
-  async function codingAgent(name: string): Promise<string> {
+  async function codingAgent(name: string, planDocument?: object): Promise<string> {
     const agentId = id(name);
     await db.agent.create({
       data: {
@@ -46,7 +46,13 @@ describe.skipIf(!process.env.DATABASE_URL)("attribution (database)", () => {
         kind: "coding",
         ownerId: owner,
         codingProfile: {
-          create: { provider: "codex", repository: "openai/example", defaultTask: "Fix it.", protectedPaths: [] },
+          create: {
+            provider: "codex",
+            repository: "openai/example",
+            defaultTask: "Fix it.",
+            protectedPaths: [],
+            ...(planDocument ? { planDocument } : {}),
+          },
         },
       },
     });
@@ -95,6 +101,42 @@ describe.skipIf(!process.env.DATABASE_URL)("attribution (database)", () => {
   afterAll(async () => {
     await cleanup();
     await db.$disconnect();
+  });
+
+  it("refuses a new run attributed to a parked or stopped issue before any run exists; a routed start is not refused (#721)", async () => {
+    const agentId = await nativeAgent("parked");
+    for (const [n, state] of [
+      [401, "parked"],
+      [402, "stopped"],
+    ] as const) {
+      const key = issueKey(n);
+      await db.workItem.create({ data: { provider: "jira", key, scopeKey: project, workState: state } });
+      await expect(dispatchRun({ db, executor, agentId, trigger: "manual", attribution: intent(key) })).rejects.toThrow(
+        "work_parked",
+      );
+      await expect(
+        dispatchRun({
+          db,
+          executor,
+          agentId,
+          trigger: "manual",
+          attribution: { source: "explicit", item: { provider: "jira", key, scopeKey: project, snapshot: null } },
+        }),
+      ).rejects.toThrow("work_parked");
+    }
+    expect(await db.run.count({ where: { agentId } })).toBe(0);
+    const routed = await dispatch(agentId, { attribution: { ...intent(issueKey(401)), source: "routed" } });
+    expect(await db.run.findUnique({ where: { id: routed } })).not.toBeNull();
+  });
+
+  it("refuses a report-mode (review none) planner run on a parked issue through the same check (#722)", async () => {
+    const agentId = await codingAgent("report-parked", { store: "wardby", review: "none" });
+    const key = issueKey(403);
+    await db.workItem.create({ data: { provider: "jira", key, scopeKey: project, workState: "parked" } });
+    await expect(dispatchRun({ db, executor, agentId, trigger: "manual", attribution: intent(key) })).rejects.toThrow(
+      "work_parked",
+    );
+    expect(await db.run.count({ where: { agentId } })).toBe(0);
   });
 
   it("writes the item, its parent, and a frozen parentKeyAtRun", async () => {

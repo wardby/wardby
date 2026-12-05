@@ -13,7 +13,6 @@ import {
   verdictLabels,
   EVENT_LABEL,
   isLockedState,
-  STATE_LABEL,
   alternativeSets,
   approveAloneNote,
   choiceResult,
@@ -23,7 +22,20 @@ import {
   optionSetWords,
   planAlternatives,
   ASK_TO_REOPEN,
+  ASK_TO_UNLOCK_BELOW,
+  REVIEWED_CHANGES,
+  reviewedApproved,
+  reviewerMayUnlock,
   lockBannerText,
+  badgeText,
+  documentIdOf,
+  evidenceText,
+  eventText,
+  inputChangedText,
+  runFailedText,
+  stateControls,
+  finishedRepublishText,
+  startsReview,
 } from "./review-model.js";
 
 const rv = (over: Partial<ReviewerPayload>): ReviewerPayload => ({
@@ -71,12 +83,14 @@ describe("review model", () => {
   });
 
   it("words the banner: state, version, progress; forced; draft and archived", () => {
-    expect(bannerText(review({}))).toBe("In review · v4 · 1 of 2 approved");
-    expect(bannerText(review({ state: "changes_requested" }))).toBe("Changes requested · v4 · 1 of 2 approved");
-    expect(bannerText(review({ state: "draft", progress: { approved: 0, total: 0 } }))).toBe("Draft · v4");
+    expect(bannerText(review({}))).toBe("Waiting · v4 · 1 of 2 approved");
+    expect(bannerText(review({ state: "changes_requested" }))).toBe(
+      "Working · changes requested · v4 · 1 of 2 approved",
+    );
+    expect(bannerText(review({ state: "draft", progress: { approved: 0, total: 0 } }))).toBe("Working · v4");
     expect(bannerText(review({ state: "archived" }))).toBe("Archived · v4");
-    // Rejected: the state and version only; the reviewers' progress no longer means anything.
-    expect(bannerText(review({ state: "rejected" }))).toBe("Rejected · v4");
+    // Declined: the state and version only; the reviewers' progress no longer means anything.
+    expect(bannerText(review({ state: "rejected" }))).toBe("Closed · Declined · v4");
     expect(
       bannerText(
         review({
@@ -84,17 +98,20 @@ describe("review model", () => {
           forced: { byName: "Chris", versionNumber: 4, notes: ["Sam had not reviewed v4"] },
         }),
       ),
-    ).toBe("Approved (forced by Chris) · Sam had not reviewed v4");
+    ).toBe("Closed · Accepted (forced by Chris) · Sam had not reviewed v4");
     expect(bannerText(review({ state: "approved", progress: { approved: 2, total: 2 } }))).toBe(
-      "Approved · v4 · 2 of 2 approved",
+      "Closed · Accepted · v4 · 2 of 2 approved",
     );
   });
 
   it("names the rejected state and event, and counts it as locked", () => {
-    expect(STATE_LABEL.rejected).toBe("Rejected");
+    expect(badgeText(review({ state: "rejected" }))).toBe("Closed · Declined");
     expect(EVENT_LABEL.rejected).toBe("rejected");
     expect(isLockedState("rejected")).toBe(true);
     expect(isLockedState("in_review")).toBe(false);
+    expect(isLockedState("replaced")).toBe(true);
+    expect(isLockedState("finished")).toBe(false);
+    expect(badgeText(review({ state: "replaced" }))).toBe("Closed · Replaced");
   });
 
   it("words each reviewer's chip", () => {
@@ -374,7 +391,7 @@ describe("native sets", () => {
       d("a", "concept-a", false, "rejected"),
     ];
     expect(approveAloneNote(docs, "options")).toBe(
-      "Not approved yet in this set: Title Wireframes (Draft). Approving approves only this document.",
+      "Not closed yet in this set: Title Wireframes (Working). Approving approves only this document.",
     );
     expect(approveAloneNote(docs, "plan")).toBeNull();
     const choosing = [d("a", "concept-a", true), d("b", "concept-b")];
@@ -383,11 +400,11 @@ describe("native sets", () => {
 
   it("say what the choice did without a plan to build", () => {
     const base = { chosenPath: "concept-b", chosenApproved: true, rejectedPaths: ["concept-a"], waitingPaths: [] };
-    expect(choiceResult({ ...base, kind: "options" })).toBe("You chose concept-b. Rejected: concept-a.");
+    expect(choiceResult({ ...base, kind: "options" })).toBe("You chose concept-b. Not chosen: concept-a.");
     expect(choiceResult({ ...base, kind: "options", waitingPaths: ["concept-c"] })).toBe(
-      "You chose concept-b. Rejected: concept-a. Still waiting: concept-c.",
+      "You chose concept-b. Not chosen: concept-a. Still waiting: concept-c.",
     );
-    expect(choiceResult(base)).toBe("You chose concept-b. Rejected: concept-a. The plan is ready to build.");
+    expect(choiceResult(base)).toBe("You chose concept-b. Not chosen: concept-a. The plan is ready to build.");
   });
 });
 
@@ -402,10 +419,10 @@ describe("lockBannerText", () => {
 
   it("an approved document: why it is locked, and Reopen for review to whoever may reopen it", () => {
     expect(say(lockBannerText({ state: "approved", version: 5, canAct: true, agentName: "Doc writer" }))).toBe(
-      "Approved (v5). It's locked, so it can't be edited or sent to Doc writer. [Reopen for review] to make changes.",
+      "Closed · Accepted (v5). It's locked, so it can't be edited or sent to Doc writer. [Reopen for review] to make changes.",
     );
     expect(lockBannerText({ state: "approved", version: 5, canAct: true, agentName: null })?.text).toBe(
-      "Approved (v5). It's locked, so it can't be edited.",
+      "Closed · Accepted (v5). It's locked, so it can't be edited.",
     );
     expect(lockBannerText({ state: "approved", version: 5, canAct: true, agentName: null })?.action?.kind).toBe(
       "reopen",
@@ -415,18 +432,58 @@ describe("lockBannerText", () => {
   it("anyone else is told to ask, with no button and no agent", () => {
     const b = lockBannerText({ state: "approved", version: 5, canAct: false, agentName: "Doc writer" });
     expect(b).toEqual({
-      text: "Approved (v5) and locked. To change it, ask someone who can edit it to reopen it.",
+      text: "Closed · Accepted (v5) and locked. To change it, ask someone who can edit it to reopen it.",
       action: null,
     });
-    expect(ASK_TO_REOPEN).toBe("Approved and locked. To change it, ask someone who can edit it to reopen it.");
+    expect(ASK_TO_REOPEN).toBe("Closed · Accepted and locked. To change it, ask someone who can edit it to reopen it.");
+  });
+
+  it("a named reviewer who could unlock it is told their Request changes does", () => {
+    const b = lockBannerText({
+      state: "approved",
+      version: 5,
+      canAct: false,
+      agentName: null,
+      reviewerMayUnlock: true,
+    });
+    expect(b?.text).toBe(
+      "Closed · Accepted (v5) and locked. Request changes on the Review tab to unlock it, or ask someone who can edit it to reopen it.",
+    );
+    expect(ASK_TO_UNLOCK_BELOW).toBe(
+      "Closed · Accepted and locked. Request changes below to unlock it, or ask someone who can edit it to reopen it.",
+    );
+    // Archived is the owner's to undo, whoever reviewed it.
+    expect(
+      lockBannerText({ state: "archived", version: 5, canAct: false, agentName: null, reviewerMayUnlock: true })?.text,
+    ).toBe("Archived (v5) and locked. To change it, ask its owner to unarchive it.");
+  });
+
+  it("reviewerMayUnlock: a named reviewer on a person-approved document only", () => {
+    const base = {
+      state: "approved",
+      forced: null,
+      acceptedByAgent: null,
+      can: { review: true, reopen: false },
+    } as unknown as Parameters<typeof reviewerMayUnlock>[0];
+    expect(reviewerMayUnlock(base)).toBe(true);
+    expect(reviewerMayUnlock({ ...base, can: { ...base.can, reopen: true } })).toBe(false);
+    expect(reviewerMayUnlock({ ...base, can: { ...base.can, review: false } })).toBe(false);
+    expect(reviewerMayUnlock({ ...base, forced: {} } as typeof base)).toBe(false);
+    expect(reviewerMayUnlock({ ...base, state: "in_review" })).toBe(false);
+  });
+
+  it("the Your review card says where a given verdict stands", () => {
+    expect(REVIEWED_CHANGES).toBe("A new version comes back to you for review. You can still approve this one.");
+    expect(reviewedApproved(["Sam", "Lee"])).toBe("Waiting for Sam, Lee.");
+    expect(reviewedApproved([])).toBe("Nothing else waits on you.");
   });
 
   it("a rejected document has the same shape", () => {
     expect(say(lockBannerText({ state: "rejected", version: 3, canAct: true, agentName: null }))).toBe(
-      "Rejected (v3). It's locked, so it can't be edited. [Reopen for review] to make changes.",
+      "Closed · Declined (v3). It's locked, so it can't be edited. [Reopen for review] to make changes.",
     );
     expect(say(lockBannerText({ state: "rejected", version: 3, canAct: false, agentName: null }))).toBe(
-      "Rejected (v3) and locked. To change it, ask someone who can edit it to reopen it.",
+      "Closed · Declined (v3) and locked. To change it, ask someone who can edit it to reopen it.",
     );
   });
 
@@ -439,5 +496,186 @@ describe("lockBannerText", () => {
     expect(say(lockBannerText({ state: "archived", version: 4, canAct: false, agentName: null }))).toBe(
       "Archived (v4) and locked. To change it, ask its owner to unarchive it.",
     );
+  });
+});
+
+describe("review states wording", () => {
+  it("badge_text_for_each_state", () => {
+    const badge = (over: Partial<ReviewPayload>) => badgeText(review(over));
+    expect(badge({ state: "draft" })).toBe("Working");
+    expect(badge({ state: "changes_requested" })).toBe("Working · changes requested");
+    expect(badge({ state: "in_review" })).toBe("Waiting");
+    expect(badge({ state: "approved" })).toBe("Closed · Accepted");
+    expect(badge({ state: "rejected", declinedBy: "person" })).toBe("Closed · Declined");
+    expect(badge({ state: "rejected", declinedBy: "choice" })).toBe("Closed · Not chosen");
+    expect(badge({ state: "finished" })).toBe("Finished by author");
+    expect(badge({ state: "replaced" })).toBe("Closed · Replaced");
+    expect(badge({ state: "replaced", replacedBy: { id: "d2", title: "Round 3" } })).toBe(
+      "Closed · Replaced by Round 3",
+    );
+    expect(badge({ state: "archived" })).toBe("Archived");
+    // The label comes last, after the state.
+    expect(badge({ state: "finished", label: "QA: Fail" })).toBe("Finished by author — QA: Fail");
+    expect(badge({ state: "in_review", label: "Design review" })).toBe("Waiting — Design review");
+  });
+
+  it("shows an agent's close as the agent's, never as a person's approval", () => {
+    const accepted = { agentName: "gate-keeper", level: 2, tier: 1 };
+    expect(badgeText(review({ state: "approved", acceptedByAgent: accepted }))).toBe(
+      "Closed · Accepted by agent gate-keeper",
+    );
+    expect(EVENT_LABEL.agent_accepted).toBe("accepted it as an agent");
+    expect(
+      evidenceText({
+        gateKind: "gate-3-design",
+        level: 2,
+        tier: 1,
+        calls: 24,
+        agreement: 0.96,
+        seriousMisses: 0,
+        windowDays: 30,
+        rulesVersion: 3,
+      }),
+    ).toBe("gate-3-design: level 2 for tier 1; 24 calls, 96% agreement, 0 serious misses in 30 days; rules v3");
+  });
+
+  it("labels the Input changed clear and a choice's decline", () => {
+    expect(EVENT_LABEL.input_change_cleared).toBe("cleared the Input changed flag on");
+    const ev = (kind: string, declinedBy: "person" | "choice" | null) => ({
+      id: "e",
+      kind,
+      actorName: "Sam",
+      fromState: "in_review" as const,
+      toState: "rejected" as const,
+      versionNumber: 1,
+      note: null,
+      declinedBy,
+      createdAt: "2026-11-14T00:00:00Z",
+    });
+    expect(eventText(ev("rejected", "choice"))).toBe("declined it by choosing another option");
+    expect(eventText(ev("rejected", "person"))).toBe("rejected");
+    expect(eventText(ev("unknown_kind", null))).toBe("unknown_kind");
+  });
+
+  it("mark_finished_shown_only_for_owner_on_draft", () => {
+    const can = (over: object) => ({ ...review({}).can, ...over });
+    // The server's can.finish is true for the owner (or the document's own agent) on an open, ungated draft.
+    expect(stateControls(review({ state: "draft", can: can({ finish: true }) })).finish).toBe(true);
+    // Not the owner: the server says no.
+    expect(stateControls(review({ state: "draft", can: can({ finish: false }) })).finish).toBe(false);
+    // An older server leaves it out.
+    expect(stateControls(review({ state: "draft" })).finish).toBe(false);
+    // Never once it is in review, finished, or closed some other way, whatever the flag says.
+    for (const state of [
+      "in_review",
+      "changes_requested",
+      "approved",
+      "rejected",
+      "finished",
+      "replaced",
+      "archived",
+    ] as const)
+      expect(stateControls(review({ state, can: can({ finish: true }) })).finish).toBe(false);
+  });
+
+  it("offers replace, clear and the gate controls from the server's can", () => {
+    const can = (over: object) => ({ ...review({}).can, ...over });
+    const flags = { inputChanged: [{ inputId: "d1", recorded: 1, current: 2 }], runFailed: null };
+    const set = { id: "s1", gate: true, gateKind: "gate-3", gateTier: 2 };
+    const c = stateControls(review({ can: can({ replace: true, clearInputChange: true, gate: true }), flags, set }));
+    expect(c).toMatchObject({ replace: true, clearInput: true, gate: true, gateTier: true });
+    // The tier control is for gate sets only; the toggle needs a set.
+    expect(stateControls(review({ can: can({ gate: true }), set: { ...set, gate: false } }))).toMatchObject({
+      gate: true,
+      gateTier: false,
+    });
+    expect(stateControls(review({ can: can({ gate: true }), set: null }))).toMatchObject({ gate: false });
+    // A report set is never made a gate: no toggle, unless a gate it somehow has is to be removed.
+    expect(stateControls(review({ can: can({ gate: true }), set: { ...set, gate: false, report: true } })).gate).toBe(
+      false,
+    );
+    expect(stateControls(review({ can: can({ gate: true }), set: { ...set, report: true } })).gate).toBe(true);
+    // Nothing flagged: nothing to clear.
+    expect(stateControls(review({ can: can({ clearInputChange: true }) })).clearInput).toBe(false);
+  });
+
+  it("a submit starts review from a draft or a finished document, else it changes the reviewers", () => {
+    expect(startsReview("draft")).toBe(true);
+    expect(startsReview("finished")).toBe(true);
+    expect(startsReview("in_review")).toBe(false);
+    expect(startsReview("changes_requested")).toBe(false);
+  });
+
+  it("says what a new version does to a finished document: a report's run keeps it finished", () => {
+    expect(finishedRepublishText(true)).toBe(
+      "A new run of the report keeps it finished; its owner's own edit puts it back to Working.",
+    );
+    expect(finishedRepublishText(false)).toBe("A new version from its author or owner puts it back to Working.");
+  });
+
+  it("words the flags", () => {
+    const one = { inputId: "d1", recorded: 1, current: 2 };
+    expect(inputChangedText(review({}))).toBeNull();
+    expect(inputChangedText(review({ flags: { inputChanged: [one], runFailed: null } }))).toMatch(
+      /^Input changed: a document/,
+    );
+    expect(inputChangedText(review({ flags: { inputChanged: [one, one], runFailed: null } }))).toMatch(
+      /^Input changed: 2 documents/,
+    );
+    expect(runFailedText(null)).toBeNull();
+    expect(runFailedText({ status: "budget_exhausted" })).toBe(
+      "Run failed: the latest run for this set ran out of budget.",
+    );
+    expect(runFailedText({ status: "cancelled" })).toBe("Run failed: the latest run for this set was stopped.");
+  });
+
+  it("reads a document id from an id, a path or an address", () => {
+    expect(documentIdOf("abc123")).toBe("abc123");
+    expect(documentIdOf(" /d/abc123 ")).toBe("abc123");
+    expect(documentIdOf("https://wardby.example.com/d/abc123?tab=review#x")).toBe("abc123");
+    expect(documentIdOf("")).toBeNull();
+    expect(documentIdOf("two words")).toBeNull();
+    expect(documentIdOf("https://example.com/other/abc")).toBeNull();
+  });
+});
+
+describe("agent-closed gates never read as approvals", () => {
+  const accepted = { agentName: "gate-keeper", level: 2, tier: 1 };
+  it("the lock banner and the closed text name the agent's close", () => {
+    const b = lockBannerText({
+      state: "approved",
+      version: 3,
+      canAct: true,
+      agentName: null,
+      acceptedByAgent: accepted,
+    });
+    expect(b?.text).toBe("Closed · Accepted by agent gate-keeper (v3). It's locked, so it can't be edited.");
+    expect(
+      lockBannerText({ state: "approved", version: 3, canAct: false, agentName: null, acceptedByAgent: accepted })
+        ?.text,
+    ).not.toMatch(/Approved/);
+  });
+  it("the history line uses the event's own evidence", () => {
+    const ev = {
+      id: "e",
+      kind: "agent_accepted",
+      actorName: "Agent",
+      fromState: "in_review" as const,
+      toState: "approved" as const,
+      versionNumber: 1,
+      note: null,
+      createdAt: "2026-11-14T00:00:00Z",
+      evidence: {
+        gateKind: "g",
+        level: 3,
+        tier: 2,
+        calls: 1,
+        agreement: 1,
+        seriousMisses: 0,
+        windowDays: 30,
+        rulesVersion: 1,
+      },
+    };
+    expect(eventText(ev)).toBe("accepted it as an agent (level 3, tier 2)");
   });
 });

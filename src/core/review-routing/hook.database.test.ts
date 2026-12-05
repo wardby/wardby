@@ -21,6 +21,8 @@ import {
   submitForReview,
 } from "../documents/review.js";
 import { documentSecretValues } from "../documents/redact.js";
+import { finishDocument } from "../documents/finish.js";
+import { replaceDocuments } from "../documents/replace.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { createPlanReviewHook, setPlanReviewHook } from "../plans/approval.js";
 import { createPlanSetFixture } from "../plans/build.test-support.js";
@@ -179,7 +181,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls[1].task).toContain("By: Ann Lead.");
     expect(calls[1].documentIds).toEqual([id]);
     // Each granted document with its title and review state.
-    expect(calls[1].task.split("\n")[1]).toBe(`Documents: ${id} (Checkout spec, approved).`);
+    expect(calls[1].task.split("\n")[1]).toBe(`Documents: ${id} (Checkout spec, closed · accepted).`);
     expect(calls[1].triggeredById).toBe(ann.id);
     const approvedEvent = (await eventsOf(id)).find((e) => e.kind === "approved")!;
     const job = await db.reviewJob.findUniqueOrThrow({ where: { reviewEventId: approvedEvent.id } });
@@ -224,12 +226,12 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await settle();
     expect(calls).toHaveLength(1);
     expect(calls[0].task).toContain(`Review action: approved on Concepts ${s} (version 1).`);
-    expect(calls[0].task).toContain(`${b} (concept-b, Spec, in review)`);
+    expect(calls[0].task).toContain(`${b} (concept-b, Spec, waiting, 0 working days)`);
     await approve(b);
     await settle();
     expect(calls).toHaveLength(2);
     expect(calls[1].documentIds.sort()).toEqual([a, b].sort());
-    expect(calls[1].task).toContain(`${a} (concept-a, Spec, approved)`);
+    expect(calls[1].task).toContain(`${a} (concept-a, Spec, closed · accepted)`);
     // The set's own approval is still kept when every document is approved.
     const set = await db.documentSet.findUniqueOrThrow({ where: { id: setId } });
     expect(set.approvedAt).not.toBeNull();
@@ -258,13 +260,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls[0].task).toContain(`In the set: Loyalty ${s}.`);
     // The router reads the whole set, and sees what is still open.
     expect(calls[0].documentIds.sort()).toEqual([epic, stories, wa, wb].sort());
-    expect(calls[0].task).toContain(`${wa} (wireframes-a, Cards, draft)`);
+    expect(calls[0].task).toContain(`${wa} (wireframes-a, Cards, working)`);
     calls = [];
     await approve(epic);
     await settle();
     expect(calls).toHaveLength(1);
     expect(calls[0].task).toContain("Review action: approved on Epic (version 1).");
-    expect(calls[0].task).toContain(`${stories} (Stories, in review)`);
+    expect(calls[0].task).toContain(`${stories} (Stories, waiting, 0 working days)`);
     // Choosing a wireframe rejects only its alternative, never the epic or the stories.
     calls = [];
     await expect(
@@ -295,7 +297,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       await submit(concept);
       await settle();
       expect(calls).toHaveLength(1);
-      expect(calls[0].task).toContain(`Inputs (what the work was based on): ${brief} (Feature brief, draft).`);
+      expect(calls[0].task).toContain(`Inputs (what the work was based on): ${brief} (Feature brief, working).`);
       expect(calls[0].task).not.toContain(hidden);
       expect(calls[0].documentIds).toContain(brief);
       expect(calls[0].documentIds).not.toContain(hidden);
@@ -328,7 +330,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await submit(page);
     await settle();
     expect(calls).toHaveLength(1);
-    expect(calls[0].task).toContain(`Inputs (what the work was based on): ${brief} (Brief, draft).`);
+    expect(calls[0].task).toContain(`Inputs (what the work was based on): ${brief} (Brief, working).`);
     expect(calls[0].task.split("\n").find((l) => l.startsWith("Inputs"))).not.toContain(a);
   });
 
@@ -682,6 +684,139 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       `Reject ${s}`,
     );
     expect(seen).toHaveLength(8);
+  });
+
+  it("finished_routes_once_with_task_action_finished", async () => {
+    install();
+    const id = await doc({ title: "Research notes" });
+    await routed(id);
+    await finishDocument(db, cipher, {
+      documentId: id,
+      viewer: { kind: "agent", agentId: writer, runId: `rr-fin-${s}` },
+      note: `read it, key ${SECRET}`,
+    });
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].task).toContain("Review action: finished on Research notes (version 1).");
+    expect(calls[0].task).toContain(`Documents: ${id} (Research notes, closed · finished).`);
+    // The finish note reaches the router as stored: redacted.
+    expect(calls[0].task).not.toContain(SECRET);
+    expect(calls[0].task).toContain("read it, key [REDACTED]");
+    // The same action's hooks again: the event already has its job, so nothing starts.
+    const finished = (await eventsOf(id)).find((e) => e.kind === "finished")!;
+    await runReviewHooks(db, { documentId: id, eventIds: [finished.id], actorId: null });
+    await settle();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("reworked_not_routed", async () => {
+    install();
+    const id = await doc({ title: "Rework" });
+    await routed(id);
+    await finishDocument(db, cipher, { documentId: id, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(1);
+    await publishVersion(db, cipher, {
+      documentId: id,
+      markdown: "# Spec\n\nv2",
+      via: "editor",
+      createdById: owner.id,
+    });
+    await settle();
+    expect((await eventsOf(id)).map((e) => e.kind)).toEqual(["finished", "reworked"]);
+    expect(calls).toHaveLength(1);
+    const reworked = (await eventsOf(id)).find((e) => e.kind === "reworked")!;
+    expect(await db.reviewJob.count({ where: { reviewEventId: reworked.id } })).toBe(0);
+  });
+
+  it("a group of finished alternatives routes from the finish that completes it, with the whole group", async () => {
+    install();
+    const setId = await nativeSet(`Sketches ${s}`);
+    const a = await doc({ setId, option: "sketch-a" });
+    const b = await doc({ setId, option: "sketch-b" });
+    await finishDocument(db, cipher, { documentId: a, viewer: as(owner) });
+    await settle();
+    // b is still Working: a's finish does not route.
+    expect(calls).toHaveLength(0);
+    await finishDocument(db, cipher, { documentId: b, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(1);
+    const bFinished = (await eventsOf(b)).find((e) => e.kind === "finished")!;
+    expect((await db.reviewJob.findUniqueOrThrow({ where: { id: calls[0].jobId } })).reviewEventId).toBe(bFinished.id);
+    expect(calls[0].task).toContain(`Review action: finished on Sketches ${s} (version 1).`);
+    expect(calls[0].task).toContain(`${a} (sketch-a, Spec, closed · finished)`);
+    expect(calls[0].task).toContain(`${b} (sketch-b, Spec, closed · finished)`);
+    expect(calls[0].documentIds.sort()).toEqual([a, b].sort());
+    // Rework a (not routed), then finish it again: the group is complete again, so it routes again.
+    await publishVersion(db, cipher, { documentId: a, markdown: "# Spec\n\nv2", via: "editor", createdById: owner.id });
+    await settle();
+    expect(calls).toHaveLength(1);
+    await finishDocument(db, cipher, { documentId: a, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].task).toContain(`Review action: finished on Sketches ${s} (version 2).`);
+  });
+
+  it("replaced documents route once, as one action, for the newer document's set", async () => {
+    install();
+    const setId = await nativeSet(`Rounds ${s}`);
+    const r1 = await doc({ setId, option: null, title: "Round 1" });
+    const r2 = await doc({ setId, option: null, title: "Round 2" });
+    const r3 = await doc({ setId, option: null, title: "Round 3" });
+    await replaceDocuments(db, cipher, { byDocumentId: r3, replacedIds: [r1, r2], viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].task).toContain("Review action: replaced on Round 3");
+    expect(calls[0].documentIds.sort()).toEqual([r1, r2, r3].sort());
+    // Reopening a replaced document routes as any reopen does.
+    await reopenDocument(db, cipher, { documentId: r1, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].task).toContain("Review action: reopened on Round 1");
+  });
+
+  it("a finished alternative routes nothing while another of its group is waiting", async () => {
+    install();
+    const setId = await nativeSet(`Drafts ${s}`);
+    const a = await doc({ setId, option: "draft-a" });
+    const b = await doc({ setId, option: "draft-b" });
+    await submit(b);
+    await settle();
+    calls = [];
+    await finishDocument(db, cipher, { documentId: a, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(0);
+  });
+
+  it("a finished document of a set that is not an option routes every time", async () => {
+    install();
+    const setId = await nativeSet(`Work ${s}`);
+    const a = await doc({ setId, option: null, title: "Notes" });
+    await doc({ setId, option: null, title: "Other" });
+    await finishDocument(db, cipher, { documentId: a, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(1);
+    await publishVersion(db, cipher, { documentId: a, markdown: "# Spec\n\nv2", via: "editor", createdById: owner.id });
+    await finishDocument(db, cipher, { documentId: a, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(2);
+  });
+
+  it("a rework keeps the native set's approval current: a document leaving Closed ends a claimed approval", async () => {
+    install();
+    const setId = await nativeSet(`Approved ${s}`);
+    const a = await doc({ setId, option: null });
+    await submit(a);
+    await approve(a);
+    await settle();
+    expect((await db.documentSet.findUniqueOrThrow({ where: { id: setId } })).approvedAt).not.toBeNull();
+    // Stand-in for a set whose approval is claimed with a finished member (Task 7 owns the claim rule): mark a
+    // finished, then publish onto it.
+    await db.document.update({ where: { id: a }, data: { reviewState: "finished" } });
+    await publishVersion(db, cipher, { documentId: a, markdown: "# Spec\n\nv2", via: "editor", createdById: owner.id });
+    await settle();
+    expect((await db.document.findUniqueOrThrow({ where: { id: a } })).reviewState).toBe("draft");
+    expect((await db.documentSet.findUniqueOrThrow({ where: { id: setId } })).approvedAt).toBeNull();
   });
 
   it("the note in the task is the stored one, redacted against the document agent's secret values", async () => {

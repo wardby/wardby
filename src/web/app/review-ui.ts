@@ -10,13 +10,38 @@
 import { ApiError, errorMessage, type Api, type ReviewAction, type ReviewPayload, type ReviewState } from "./api.js";
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
+import { detailBadge } from "./detail-badge.js";
+import { timeEl } from "./time.js";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon, type IconName } from "./icons.js";
+import { stateBadgeDetail } from "../../core/documents/review-state.js";
+import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL } from "../../core/work/work-state-wording.js";
+import type { InputChangesView } from "../../core/work/input-changes-view.js";
+import { inputChangedFlag } from "./input-changed-popover.js";
+
+/** The state chip: core's badge wording, with an agent's level and tier read after it and shown on hover. */
+function badgeChip(r: ReviewPayload): HTMLSpanElement {
+  const detail = stateBadgeDetail(r.state, r.acceptedByAgent);
+  return detailBadge(`chip review-chip state-${r.state}`, badgeText(r), detail);
+}
 import {
+  badgeText,
+  bannerTail,
   bannerText,
-  EVENT_LABEL,
+  documentIdOf,
+  evidenceText,
+  eventText,
+  inputChangedDetail,
+  inputChangedText,
+  runFailedText,
+  stateControls,
   ASK_TO_REOPEN,
+  ASK_TO_UNLOCK_BELOW,
+  REVIEWED_CHANGES,
+  reviewedApproved,
+  reviewerMayUnlock,
+  askToReopen,
   REJECT_EXPLAIN,
   REJECTED_NOTE,
   OPTION_REJECT_EXPLAIN,
@@ -24,6 +49,8 @@ import {
   alternativeSets,
   approveAloneNote,
   chooseCandidates,
+  finishedRepublishText,
+  startsReview,
   choiceResult,
   type ChooseCandidate,
   type SetKind,
@@ -38,7 +65,6 @@ import {
   pendingLines,
   raceNote,
   reviewerChip,
-  STATE_LABEL,
   verdictControls,
 } from "./review-model.js";
 
@@ -81,9 +107,14 @@ export interface ReviewHost {
   lockBanner?: HTMLElement;
   /** The linked agent's name the page may show (DocumentPayload.document.agentName), or null. */
   agentName?(): string | null;
+  /**
+   * The Input changed popover's lines (a signed-in member, not on a share link): the flag is then the work index's
+   * chip and popover, with Dismiss flag in its footer. Absent: the flag is a line of text.
+   */
+  inputChanges?: { documentId: string; load(): Promise<InputChangesView> };
 }
 
-type Form = "none" | "submit" | "force" | "reject" | "choose" | "reopen" | "archive";
+type Form = "none" | "submit" | "force" | "reject" | "choose" | "reopen" | "archive" | "finish" | "replace";
 
 export class ReviewPanel {
   private review: ReviewPayload;
@@ -93,6 +124,9 @@ export class ReviewPanel {
   private forceNote = "";
   /** The reject note as typed: kept across re-renders (a failed reject keeps it). */
   private rejectNote = "";
+  /** The Mark finished note and the Mark replaced by… target as typed: kept across re-renders. */
+  private finishNote = "";
+  private replaceBy = "";
   /** The documents ticked in the "Choose this option" checklist (ids), and its optional note. */
   private chooseState: ChooseStepState = { ticks: new Set(), note: "" };
   /** What the last choice made here did, shown in the next-step card until the next action. */
@@ -110,6 +144,8 @@ export class ReviewPanel {
   private busy = false;
   private error = "";
   private wasLocked: boolean;
+  /** The Input changed chip, kept across renders (an open popover stays open) while its flagged inputs and Dismiss do. */
+  private inputFlag: { key: string; el: HTMLElement } | null = null;
 
   constructor(
     private readonly host: ReviewHost,
@@ -174,6 +210,9 @@ export class ReviewPanel {
       version: r.currentVersion,
       canAct: r.state === "archived" ? r.can.unarchive : r.can.reopen,
       agentName: this.host.agentName?.() ?? null,
+      declinedBy: r.declinedBy ?? null,
+      acceptedByAgent: r.acceptedByAgent ?? null,
+      reviewerMayUnlock: reviewerMayUnlock(r),
     });
     clear(el);
     el.hidden = b === null;
@@ -250,15 +289,18 @@ export class ReviewPanel {
   private renderPanel(): void {
     const r = this.review;
     const { panel } = this.host;
+    // Focus inside the Input changed popover survives the redraw (the chip is kept; see flagNotes).
+    const active = panel.ownerDocument.activeElement;
+    const keep = active instanceof HTMLElement && this.inputFlag?.el.contains(active) ? active : null;
     clear(panel);
     panel.classList.add("rv-panel");
     panel.append(
       h(
         "div",
         { class: "rv-state" },
-        h("span", { class: `chip review-chip state-${r.state}` }, STATE_LABEL[r.state]),
+        badgeChip(r),
         " ",
-        bannerText(r),
+        r.state === "approved" && r.forced ? bannerText(r) : bannerTail(r),
       ),
     );
     if (this.error) panel.append(h("div", { class: "err tp-err", role: "alert" }, this.error));
@@ -274,10 +316,16 @@ export class ReviewPanel {
       if (this.form === "choose") panel.append(this.chooseForm());
       if (this.form === "reopen") panel.append(this.reopenForm());
       if (this.form === "archive") panel.append(this.archiveForm());
+      if (this.form === "finish") panel.append(this.finishForm());
+      if (this.form === "replace") panel.append(this.replaceForm());
       return;
     }
     panel.classList.remove("rv-focused");
-    panel.append(this.nextStep(), ...this.sections());
+    panel.append(this.nextStep(), ...this.flagNotes(), ...this.sections());
+    if (keep?.isConnected) keep.focus({ preventScroll: true });
+    // The chip was redrawn (its inputs changed): focus that was in the old one goes to the new chip.
+    else if (keep && this.inputFlag && !keep.isConnected && this.inputFlag.el.isConnected)
+      this.inputFlag.el.querySelector<HTMLElement>("button.ic-chip")?.focus({ preventScroll: true });
     const list = h("ul", { class: "rv-reviewers", aria: { label: "Reviewers" } });
     for (const x of r.reviewers) {
       list.append(
@@ -302,8 +350,9 @@ export class ReviewPanel {
             h(
               "li",
               {},
-              h("span", { class: "rv-when", title: e.createdAt }, relativeTime(e.createdAt)),
-              ` ${e.actorName} ${EVENT_LABEL[e.kind] ?? e.kind} v${e.versionNumber}`,
+              timeEl(e.createdAt, relativeTime(e.createdAt), { class: "rv-when" }),
+              ` ${e.actorName} ${eventText(e)} v${e.versionNumber}`,
+              e.evidence ? h("div", { class: "rv-note rv-evidence" }, evidenceText(e.evidence)) : null,
               e.note ? h("div", { class: "rv-note" }, e.note) : null,
             ),
           ),
@@ -331,7 +380,7 @@ export class ReviewPanel {
           h(
             "li",
             {},
-            h("span", { class: "rv-when", title: j.at }, relativeTime(j.at)),
+            timeEl(j.at, relativeTime(j.at), { class: "rv-when" }),
             j.outcome === null || j.outcome === "starting"
               ? " Routing…"
               : j.outcome in ROUTING_WAIT
@@ -422,6 +471,14 @@ export class ReviewPanel {
     return b;
   }
 
+  /** Dismiss flag: ends Input changed without a new version; what it does is its tooltip and description. */
+  private dismissFlagButton(): HTMLButtonElement {
+    const b = this.button(DISMISS_FLAG_LABEL, () => void this.act({ action: "clear_input" }), "neutral");
+    b.title = DISMISS_FLAG_HELP;
+    b.setAttribute("aria-description", DISMISS_FLAG_HELP);
+    return b;
+  }
+
   /**
    * The next-step card: the one boxed thing in the panel, its edge coloured by state, saying what (if anything) the
    * viewer should do now, with that action as the panel's only primary button.
@@ -445,21 +502,69 @@ export class ReviewPanel {
             )
           : card("draft", "Not in review yet", text("The owner hasn't asked for reviews yet."));
       case "approved": {
+        if (r.acceptedByAgent) {
+          const ev = r.events.find((e) => e.kind === "agent_accepted")?.evidence;
+          return card(
+            "done",
+            "Accepted by an agent",
+            text(badgeText(r)),
+            ev ? h("p", { class: "muted rv-evidence" }, evidenceText(ev)) : null,
+            text(can.reopen ? "A person can reopen it." : askToReopen(badgeText(r))),
+          );
+        }
         const by = r.events.find((e) => e.kind === "approved" || e.kind === "force_approved");
         const when = by ? relativeTime(by.createdAt) : "";
         // "12m" reads as "12m ago"; "just now" as is; an older date as "on 2026-11-20".
-        const ago = /^\d+[mhd]$/.test(when) ? `${when} ago` : when === "just now" ? when : `on ${when}`;
-        const who = by ? ` by ${by.actorName}, ${ago}` : "";
-        const lines = [text(r.forced ? bannerText(r) : `Approved v${r.currentVersion}${who}.`)];
-        lines.push(text(can.reopen ? "Nothing to do here." : ASK_TO_REOPEN));
-        return card("done", "Approved", ...lines);
+        const relative = /^\d+[mhd]$/.test(when);
+        const ago = relative ? `${when} ago` : when;
+        const on = relative || when === "just now" ? "" : "on ";
+        const lines = [
+          r.forced
+            ? text(bannerText(r))
+            : by
+              ? h("p", {}, `Accepted v${r.currentVersion} by ${by.actorName}, ${on}`, timeEl(by.createdAt, ago), ".")
+              : text(`Accepted v${r.currentVersion}.`),
+        ];
+        lines.push(
+          text(can.reopen ? "Nothing to do here." : reviewerMayUnlock(r) ? ASK_TO_UNLOCK_BELOW : ASK_TO_REOPEN),
+        );
+        return card("done", "Accepted", ...lines);
+      }
+      case "finished": {
+        const by = r.events.find((e) => e.kind === "finished");
+        return card(
+          "done",
+          "Finished",
+          text(`Finished v${r.currentVersion}${by ? ` by ${by.actorName}` : ""}, without review. Nothing waits on it.`),
+          by?.note ? text(`Note: “${by.note}”`) : null,
+          text(finishedRepublishText(r.set?.report === true)),
+          // Whoever may submit a draft may send it for review as it is: its current version, no new one.
+          can.submit ? text("Want it reviewed? Submit it: reviewers get this version as it is.") : null,
+          can.submit ? this.button(PICKER.submit, () => void this.openSubmit(), "primary", "send") : null,
+        );
+      }
+      case "replaced": {
+        const next = r.replacedBy;
+        return card(
+          "out",
+          "Replaced",
+          h(
+            "p",
+            {},
+            "Closed · Replaced by ",
+            next ? h("a", { attrs: { href: `/d/${encodeURIComponent(next.id)}` } }, next.title) : "a newer document",
+            ".",
+          ),
+          text(can.reopen ? "Reopen it for review to bring it back." : "It is read-only."),
+        );
       }
       case "rejected": {
         const ev = r.events.find((e) => e.kind === "rejected");
+        const chosen = r.declinedBy === "choice";
         return card(
           "out",
-          this.options() ? "Out of the set" : "Out of the plan",
-          text(ev?.note ? `Rejected: “${ev.note}”` : "Rejected."),
+          chosen ? "Not chosen" : this.options() ? "Out of the set" : "Out of the plan",
+          text(chosen ? (ev?.note ?? "Another option was chosen.") : ev?.note ? `Declined: “${ev.note}”` : "Declined."),
           can.reopen ? null : text(this.options() ? OPTION_REJECTED_NOTE : REJECTED_NOTE),
         );
       }
@@ -479,6 +584,19 @@ export class ReviewPanel {
         );
       default: {
         if (can.review) {
+          // Already gave a verdict on this version: say where it stands, not "give your review" again.
+          const mine = myCurrentVerdict(r);
+          if (mine !== "none" && !choosable) {
+            const others = r.reviewers
+              .filter((x) => !x.me && !(x.verdict === "approved" && x.current))
+              .map((x) => x.name);
+            return card(
+              "wait",
+              "Your review",
+              text(mine === "changes_requested" ? REVIEWED_CHANGES : reviewedApproved(others)),
+              this.verdictBox(false),
+            );
+          }
           const prompt = !choosable
             ? "Give your review."
             : this.options()
@@ -514,13 +632,244 @@ export class ReviewPanel {
     if (can.reject) plan.push(this.button("Reject", () => this.open("reject"), "neutral", "reject"));
     section(this.options() ? "Options" : "Plan", plan);
     const manage: HTMLElement[] = [];
-    if (can.submit && r.state !== "draft")
+    if (can.submit && !startsReview(r.state))
       manage.push(this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"));
+    const more = stateControls(r);
+    if (more.finish) manage.push(this.button("Mark finished", () => this.open("finish"), "neutral", "finish"));
+    if (more.replace) manage.push(this.button("Mark replaced by…", () => this.open("replace"), "neutral", "replace"));
     if (can.force) manage.push(this.button("Force approve", () => this.open("force"), "neutral", "force"));
     if (can.reopen) manage.push(this.button("Reopen for review", () => this.open("reopen"), "neutral", "reopen"));
     if (can.archive) manage.push(this.button("Archive", () => this.open("archive"), "neutral", "archive"));
     section("Manage", manage);
+    const loop = this.loopControls();
+    if (loop.length) out.push(h("div", { class: "rv-section" }, h("h4", {}, "Loop"), ...loop));
     return out;
+  }
+
+  /**
+   * Input changed as the work index shows it (a signed-in member): the chip "Input changed · N" and its popover, with
+   * Dismiss flag in the footer when the viewer may clear it. Kept while the flagged inputs (each with its recorded and
+   * current version) and Dismiss stay the same; otherwise drawn again, so its popover loads the current lines (an
+   * input published again keeps the count but changes its line), and opened again if it was open.
+   */
+  private inputChangedChip(): HTMLElement | null {
+    const source = this.host.inputChanges;
+    if (!source) return null;
+    const r = this.review;
+    const count = r.flags?.inputChanged.length ?? 0;
+    const clearable = stateControls(r).clearInput;
+    const key = JSON.stringify([r.flags?.inputChanged ?? [], clearable]);
+    if (this.inputFlag?.key === key) return this.inputFlag.el;
+    const wasOpen = this.inputFlag?.el.querySelector("button.ic-chip")?.getAttribute("aria-expanded") === "true";
+    const el = inputChangedFlag({
+      target: { documentId: source.documentId },
+      load: () => source.load(),
+      now: () => Date.now(),
+      count,
+      ...(clearable ? { dismiss: () => this.dismissInputFlag() } : {}),
+    });
+    this.inputFlag = { key, el };
+    if (wasOpen) el.querySelector<HTMLButtonElement>("button.ic-chip")?.click();
+    return el;
+  }
+
+  /** Dismiss flag from the popover: on success focus goes to the panel's first heading; a refusal rejects. */
+  private async dismissInputFlag(): Promise<void> {
+    const code = await this.act({ action: "clear_input" });
+    if (code !== null) throw new Error(code);
+    const heading = this.host.panel.querySelector<HTMLElement>("h3");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  }
+
+  /** The flags the document carries (Input changed with Dismiss flag, Run failed), above the actions. */
+  private flagNotes(): HTMLElement[] {
+    const r = this.review;
+    const out: HTMLElement[] = [];
+    const input = inputChangedText(r);
+    const chip = input ? this.inputChangedChip() : null;
+    if (chip) out.push(h("div", { class: "rv-flag rv-flag-input" }, chip, h("span", {}, inputChangedDetail(r))));
+    else if (input) {
+      out.push(
+        h(
+          "div",
+          { class: "rv-flag rv-flag-input", role: "status" },
+          icon("flag"),
+          h("span", {}, input),
+          stateControls(r).clearInput ? this.dismissFlagButton() : null,
+        ),
+      );
+    }
+    const failed = runFailedText(r.flags?.runFailed);
+    if (failed)
+      out.push(h("div", { class: "rv-flag rv-flag-failed", role: "status" }, icon("flag"), h("span", {}, failed)));
+    return out;
+  }
+
+  /** The loop's own marks a person may set: the label (as its router declares them) and the set's gate and tier. */
+  private loopControls(): HTMLElement[] {
+    const r = this.review;
+    const out: HTMLElement[] = [];
+    const options = r.labelOptions ?? [];
+    if (options.length > 0) {
+      const select = h(
+        "select",
+        {
+          aria: { label: "Label" },
+          disabled: this.busy,
+          onChange: () => void this.act({ action: "label", label: select.value === "" ? null : select.value }),
+        },
+        h("option", { attrs: { value: "" } }, "No label"),
+        ...[...new Set([...(r.label ? [r.label] : []), ...options])].map((l) =>
+          h("option", { attrs: { value: l } }, l),
+        ),
+      );
+      select.value = r.label ?? "";
+      out.push(h("label", { class: "rv-pick" }, "Label ", select));
+    }
+    const c = stateControls(r);
+    if (c.gate && r.set) {
+      const on = r.set.gate;
+      out.push(
+        h(
+          "div",
+          { class: "rv-actions" },
+          this.button(
+            on ? "Remove the gate" : "Make this set a gate",
+            () => void this.act({ action: "gate", gate: !on }),
+            "neutral",
+            "gate",
+          ),
+        ),
+        h(
+          "p",
+          { class: "rv-gate-note muted" },
+          on
+            ? "A gate is closed by a person, or by an agent at or above its tier; no agent can finish it."
+            : "A gate is closed by a person, or by an agent at or above its tier.",
+        ),
+      );
+    }
+    if (c.gateTier && r.set) {
+      const tier = h(
+        "select",
+        {
+          aria: { label: "Gate tier" },
+          disabled: this.busy,
+          onChange: () => void this.act({ action: "gate_tier", tier: tier.value === "" ? null : Number(tier.value) }),
+        },
+        h("option", { attrs: { value: "" } }, "People only"),
+        ...[1, 2, 3, 4, 5].map((n) => h("option", { attrs: { value: String(n) } }, `Tier ${n}`)),
+      );
+      tier.value = r.set.gateTier === null ? "" : String(r.set.gateTier);
+      out.push(h("label", { class: "rv-pick" }, "Gate tier ", tier));
+    }
+    return out;
+  }
+
+  private finishForm(): HTMLElement {
+    const form = h("div", { class: "rv-form", role: "group", aria: { label: "Mark finished" } });
+    const note = h("textarea", {
+      attrs: { placeholder: "Note (optional)", rows: "3" },
+      aria: { label: "Finish note" },
+      onInput: () => (this.finishNote = note.value),
+    });
+    note.value = this.finishNote;
+    form.append(
+      h("h3", {}, "Mark finished"),
+      h(
+        "p",
+        {},
+        `This closes the document as finished without a review: nothing waits on it, and the loop is told. ${finishedRepublishText(this.review.set?.report === true)}`,
+      ),
+      note,
+      h(
+        "div",
+        { class: "rv-actions" },
+        this.button(
+          "Mark finished",
+          () => void this.act({ action: "finish", ...(this.finishNote.trim() ? { note: this.finishNote } : {}) }),
+          "primary",
+          "finish",
+        ),
+        this.button("Cancel", () => {
+          this.form = "none";
+          this.render();
+        }),
+      ),
+    );
+    return form;
+  }
+
+  /** "Mark replaced by…": the newer document, picked from the set's or typed as a link or id. */
+  private replaceForm(): HTMLElement {
+    const form = h("div", { class: "rv-form", role: "group", aria: { label: "Mark replaced by" } });
+    const siblings = (this.host.planDocuments?.() ?? []).filter((d) => !d.current && !d.removed);
+    const confirm = h(
+      "button",
+      {
+        type: "button",
+        class: "primary",
+        disabled: this.busy || documentIdOf(this.replaceBy) === null,
+        onClick: () => {
+          const id = documentIdOf(this.replaceBy);
+          if (id) void this.act({ action: "replace", byDocumentId: id });
+        },
+      },
+      icon("replace"),
+      "Mark replaced",
+    );
+    const sync = () => (confirm.disabled = this.busy || documentIdOf(this.replaceBy) === null);
+    const field = h("input", {
+      type: "text",
+      class: "rv-link",
+      attrs: { placeholder: "A document link or id", autocomplete: "off", spellcheck: "false" },
+      aria: { label: "Newer document" },
+      onInput: () => {
+        this.replaceBy = field.value;
+        sync();
+      },
+    });
+    field.value = this.replaceBy;
+    form.append(
+      h("h3", {}, "Mark replaced by…"),
+      h(
+        "p",
+        {},
+        "This closes the document as replaced by a newer one in the same set, or by the same agent. It stays here, read-only, as the record. Reopen brings it back.",
+      ),
+    );
+    if (siblings.length > 0) {
+      const pick = h(
+        "select",
+        {
+          aria: { label: "Newer document in this set" },
+          onChange: () => {
+            this.replaceBy = pick.value;
+            field.value = pick.value;
+            sync();
+          },
+        },
+        h("option", { attrs: { value: "" } }, "Pick from this set"),
+        ...siblings.map((d) => h("option", { attrs: { value: d.id } }, d.title)),
+      );
+      form.append(h("label", { class: "rv-pick" }, "In this set ", pick));
+    }
+    form.append(
+      h("label", { class: "rv-pick" }, "Or a link ", field),
+      h(
+        "div",
+        { class: "rv-actions" },
+        confirm,
+        this.button("Cancel", () => {
+          this.form = "none";
+          this.render();
+        }),
+      ),
+    );
+    return form;
   }
 
   /** A confirm step: a heading, what confirming does, and Confirm / Cancel. */
@@ -736,8 +1085,8 @@ export class ReviewPanel {
             onClick: () =>
               void this.act({ action: "submit", reviewers: [...this.picked], finalApproverId: this.approver || null }),
           },
-          icon(this.review.state === "draft" ? "send" : "reviewers"),
-          this.review.state === "draft" ? PICKER.submit : PICKER.save,
+          icon(startsReview(this.review.state) ? "send" : "reviewers"),
+          startsReview(this.review.state) ? PICKER.submit : PICKER.save,
         ),
         h("button", { type: "button", class: "neutral", onClick: () => this.closeForm() }, "Cancel"),
       ),
@@ -932,6 +1281,8 @@ export class ReviewPanel {
       this.newLink = null;
       this.forceNote = "";
       this.rejectNote = "";
+      this.finishNote = "";
+      this.replaceBy = "";
       this.chooseState = { ticks: new Set(), note: "" };
       this.busy = false;
       this.apply(out.review);

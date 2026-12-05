@@ -9,15 +9,16 @@
  */
 import type { PrismaClient } from "#prisma";
 import { showOnIssueAccess } from "./block-access.js";
-import { optionGroup } from "../documents/option-family.js";
-import { isReviewState } from "../documents/review-state.js";
+import { memberOption, optionGroup } from "../documents/option-family.js";
+import { isReviewState, outcome, superState } from "../documents/review-state.js";
 import { inputsOfSets, rootPaths, walkChains, workHref, type ChainResult, type SetInfo } from "./chains.js";
 import {
   canArchiveAll,
   issueHref,
   loadWork,
   pageByTime,
-  setLabel,
+  SET_LABEL_PLAN_SELECT,
+  setLabelOf,
   workViewer,
   type LoadedIssue,
   type LoadedRow,
@@ -25,8 +26,24 @@ import {
   type WorkViewer,
   type WorkWho,
 } from "./loader.js";
-import { coarseChild, setState, type SetState } from "./state.js";
+import { pinsFor, statusDocsFor, type PinnedDoc, type StatusDoc } from "./pins.js";
+import { issueAgentIds, redactReasons } from "./park-reason.js";
+import type { Cipher } from "../documents/review.js";
+import { coarseChild, setState, waitingOnText, withWorkState, type SetState, type WaitingOn } from "./state.js";
 import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
+import { isOverdue } from "./waiting-age.js";
+import { issueViewTitle, stageIndex } from "./stage-title.js";
+import { liveAgentWhere } from "../live-agent.js";
+import { parseLoopStages } from "../review-routing/loop-rules.js";
+
+/** A stored loopStages value as declared; one that no longer parses reads as none. */
+function lenientStages(raw: unknown): string[] {
+  try {
+    return parseLoopStages(raw);
+  } catch {
+    return [];
+  }
+}
 import { workingOnItems, workingOnSets } from "./working.js";
 
 export interface ProjectRow {
@@ -58,7 +75,18 @@ export interface BlockView {
   canShow: boolean;
 }
 
-export type ProjectView = ProjectDetail & { block: BlockView | null };
+/**
+ * One project's page (#721 §4, §12): `status` the readable status pages with an excerpt of each, newest first (an
+ * issue-less project's too), and `pinned` the issue's pins in pin order (never on a project with no issue). The
+ * excerpt is document content: shown only to people who can read the document.
+ */
+export type ProjectView = ProjectDetail & {
+  block: BlockView | null;
+  pinned: PinnedDoc[];
+  status: StatusDoc[];
+  /** The issue's own Parked or Stopped mark and its reason (people's text, as written); null for a project with no issue. */
+  park: { workItemId: string; state: "parked" | "stopped" | null; reason: string | null } | null;
+};
 
 export type ProjectDetail = ProjectRow & { sets: WorkRow[]; children: (StripChild & { strip: StripStage[] })[] };
 
@@ -250,7 +278,10 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
             id: true,
             name: true,
             createdAt: true,
-            planSet: { select: { number: true } },
+            workState: true,
+            stage: true,
+            routerAgentId: true,
+            planSet: { select: SET_LABEL_PLAN_SELECT },
             documents: {
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               select: {
@@ -258,7 +289,9 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
                 title: true,
                 kind: true,
                 reviewState: true,
+                statusPage: true,
                 option: true,
+                planPath: true,
                 updatedAt: true,
                 currentVersion: { select: { number: true } },
               },
@@ -269,7 +302,31 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
     inputsOfSets(db, [...stageIds], m.inputs),
     workingOnSets(db, [...stageIds]),
   ]);
-  const stageInfo = new Map<string, { name: string; state: SetState; createdAt: Date; readable: boolean }>();
+  // Each stage router's current loopStages (#721): a set with a stage it still declares takes that place on the strip.
+  const stageRouters = [...new Set(stageSets.flatMap((s) => (s.stage && s.routerAgentId ? [s.routerAgentId] : [])))];
+  const loopStagesOf = new Map(
+    stageRouters.length
+      ? (
+          await db.agent.findMany({
+            where: liveAgentWhere({ id: { in: stageRouters } }),
+            select: { id: true, loopStages: true },
+          })
+        ).map((a) => [a.id, lenientStages(a.loopStages)] as const)
+      : [],
+  );
+  const stageInfo = new Map<
+    string,
+    {
+      name: string;
+      state: SetState;
+      createdAt: Date;
+      readable: boolean;
+      workState: "parked" | "stopped" | null;
+      stageOrder: number | null;
+      /** The set's own name (or a plan's number), for a project named after its first set. */
+      setName: string;
+    }
+  >();
   for (const s of stageSets) {
     const row = rowBySet.get(s.id);
     // The mark comes from every document of the set, so every viewer sees the same strip; only the name, the link
@@ -280,19 +337,27 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
         title: d.title,
         kind: d.kind === "design" ? "design" : "document",
         state: toDocState(d.reviewState),
-        option: d.option,
+        option: memberOption(d),
         version: d.currentVersion?.number ?? 0,
         updatedAt: d.updatedAt,
         readable: true,
+        statusPage: d.statusPage,
       })),
       optionGroup,
     );
-    const state = row ? { ...whole, summary: row.row.state.summary } : whole;
+    const workState = s.workState === "parked" || s.workState === "stopped" ? s.workState : null;
+    const state = row ? { ...whole, summary: row.row.state.summary } : withWorkState(whole, workState);
+    const setName = row?.row.title ?? setLabelOf(s, "");
     stageInfo.set(s.id, {
-      name: row?.row.title ?? setLabel({ name: s.name, planNumber: s.planSet?.number ?? null }, ""),
+      // The stage label replaces the set name on the strip (stage-title.ts); only a readable stage shows either.
+      name: issueViewTitle({ title: setName, stage: s.stage }).title,
+      setName,
+      // Only a readable stage orders by its label (strip.ts orderStages): an unreadable one orders as unstaged.
+      stageOrder: row ? stageIndex(s.stage, (s.routerAgentId && loopStagesOf.get(s.routerAgentId)) || []) : null,
       state,
       createdAt: s.createdAt,
       readable: !!row,
+      workState,
     });
   }
 
@@ -356,7 +421,9 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
           name: info.name,
           readable: info.readable,
           state: info.state,
+          workState: info.workState,
           createdAt: info.createdAt,
+          stageOrder: info.stageOrder,
           inputs: ins.get(id) ?? [],
           href: `${projectHref}#stage-${id}`,
         },
@@ -419,10 +486,13 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
       ? ""
       : hereStage.setId
         ? (rowBySet.get(hereStage.setId)?.row.waitingOn ?? "")
-        : `children · ${hereStage.sub}`;
+        : waitingOnText({ on: "children", detail: hereStage.sub });
     const name = issue
       ? (issue.title ?? issue.key)
-      : (strip.stages.find((s) => s.label !== null)?.label ?? e.rows[0].row.title);
+      : // Work with no issue is named after its first set: its name, never its stage label.
+        (strip.stages.flatMap((s) =>
+          s.label !== null && s.setId ? [stageInfo.get(s.setId)?.setName ?? s.label] : [],
+        )[0] ?? e.rows[0].row.title);
     const rows = [...e.rows].sort((a, b) => a.firstDocCreatedAt.getTime() - b.firstDocCreatedAt.getTime());
     out.push({
       id: issue ? issue.workItemId : (e.key as { firstSetId: string }).firstSetId,
@@ -441,8 +511,6 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
   return out;
 }
 
-const IN_REVIEW_STATES = new Set(["in_review", "changes_requested"]);
-
 /** One readable document linked to an issue, as its own row (a lone-document row of that issue's view). */
 function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: LoadedIssue, viewer: WorkViewer): WorkRow {
   // The row actions the set's row computed for this document (none for a rejected one, which that row leaves out).
@@ -454,23 +522,37 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         title: d.title,
         kind: d.kind,
         state: d.state,
-        option: d.option,
+        option: memberOption(d),
         version: d.version,
         updatedAt: d.updatedAt,
         readable: true,
+        statusPage: d.statusPage,
       },
     ],
     optionGroup,
   );
   // What this one document waits on: its set's line when the set waits on review too; otherwise its writer.
-  const waitingOn =
-    state.done || state.archived
-      ? ""
+  const own = r.row.waitingFor;
+  const waitingFor: WaitingOn | null =
+    state.done || state.archived || r.row.workState
+      ? null
       : state.tone === "review" || state.tone === "choose"
-        ? r.row.state.tone === state.tone
-          ? r.row.waitingOn
-          : `${state.tone === "choose" ? "choice" : "review"} · reviewers`
-        : `${state.tone === "changes" ? "changes" : "draft"} · ${r.row.agentName ?? "its owner"}`;
+        ? r.row.state.tone === state.tone && own
+          ? own
+          : { on: state.tone === "choose" ? "choice" : "review", who: [] }
+        : {
+            on: "author",
+            who: r.row.agentName ?? "its owner",
+            changesRequested: state.tone === "changes",
+            // Who asked for changes: the set's names, when this is the set's only document sent back.
+            requestedBy:
+              state.tone === "changes" &&
+              own?.on === "author" &&
+              r.row.documents.filter((x) => x.state === "changes_requested").length === 1
+                ? (own.requestedBy ?? [])
+                : [],
+          };
+  const waitingOn = waitingFor ? waitingOnText(waitingFor) : "";
   return {
     id: d.id,
     kind: "document",
@@ -491,6 +573,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     repository: d.repository ?? r.row.repository,
     state,
     waitingOn,
+    waitingFor,
     updatedAt: d.updatedAt,
     approvedAt: state.done ? d.updatedAt : null,
     documents: [
@@ -500,19 +583,49 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         kind: d.kind,
         state: d.state,
         option: d.option,
+        label: d.label,
+        superState: superState(d.state),
+        outcome: outcome(d.state),
         version: d.version,
         pagePath: `/d/${d.id}`,
         canApprove: listed?.canApprove ?? false,
         canOpenReview: listed?.canOpenReview ?? false,
         canChoose: listed?.canChoose ?? false,
+        asksYou: listed?.asksYou ?? false,
+        waitingDays: listed?.waitingDays ?? null,
+        waitingSince: listed?.waitingSince ?? null,
+        inputChanged: listed?.inputChanged ?? false,
+        inputChangeCount: listed?.inputChangeCount ?? 0,
+        statusPage: d.statusPage,
+        acceptedByAgent: listed?.acceptedByAgent ?? null,
       },
     ],
     rejectedCount: 0,
     canArchive: canArchiveAll([d], viewer.actsFor),
     archiveIds: d.state === "archived" ? [] : [d.id],
     working: null,
-    ask: IN_REVIEW_STATES.has(d.state) ? r.row.ask : null,
-    askedAt: IN_REVIEW_STATES.has(d.state) ? r.row.askedAt : null,
+    ...(() => {
+      // A review or choice the row asks of a Waiting document; else this document's own spot checks (#721 §11).
+      const spotChecks = r.row.spotChecks.filter((c) => c.documentId === d.id);
+      const reviewAsk = d.state === "in_review" && r.row.ask !== "spot_check" ? r.row.ask : null;
+      const ask = reviewAsk ?? (spotChecks.length ? ("spot_check" as const) : null);
+      return { ask, askedAt: ask ? r.row.askedAt : null, spotChecks };
+    })(),
+    workState: r.row.workState,
+    workStateReason: r.row.workStateReason,
+    parkedWith: r.row.parkedWith,
+    gate: false,
+    gateTier: null,
+    stage: null,
+    waitingDays: listed?.waitingDays ?? null,
+    waitingSince: listed?.waitingSince ?? null,
+    waitingThresholdDays: r.row.waitingThresholdDays,
+    overdue: isOverdue(listed?.waitingDays ?? null, r.row.waitingThresholdDays),
+    inputChanged: listed?.inputChanged ?? false,
+    inputChangeCount: listed?.inputChangeCount ?? 0,
+    // A document row is no set: there is no stage to resume on it.
+    runFailed: null,
+    canResume: false,
   };
 }
 
@@ -614,9 +727,11 @@ export async function getProject(
   db: PrismaClient,
   who: WorkWho,
   ref: { issue: { provider: string; key: string } } | { work: string },
+  /** Redacts the park reasons on read, the issue's and each set's; without one every reason is left out. */
+  cipher?: Cipher,
 ): Promise<ProjectView | null> {
   const viewer = workViewer(who);
-  const { rows } = await loadWork(db, viewer);
+  const { rows } = await loadWork(db, viewer, cipher);
   if ("issue" in ref) {
     const item = await db.workItem.findUnique({
       where: { provider_key: { provider: ref.issue.provider, key: ref.issue.key } },
@@ -626,14 +741,63 @@ export async function getProject(
     const focus = { workItemId: item.id, ...item };
     const found = await assemble(db, await membership(db, rows, focus), rows);
     const project = found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus, viewer));
-    return project ? { ...project, block: await blockView(db, item.id, viewer) } : null;
+    return project ? { ...project, ...(await pageExtras(db, project, item.id, viewer, cipher)) } : null;
   }
   const projects = await allProjects(db, rows);
   const chain =
     projects.find((p) => (!p.issue && p.id === ref.work) || p.strip.stages.some((s) => s.setId === ref.work)) ??
     projects.find((p) => p.sets.some((r) => r.id === ref.work)) ??
     null;
-  return chain ? { ...chain, block: null } : null;
+  return chain ? { ...chain, ...(await pageExtras(db, chain, null, viewer, cipher)) } : null;
+}
+
+/** The block, the pins and the status pages of a project's page: computed for the one project only. */
+async function pageExtras(
+  db: PrismaClient,
+  project: ProjectDetail,
+  workItemId: string | null,
+  viewer: WorkViewer,
+  cipher: Cipher | undefined,
+): Promise<Pick<ProjectView, "block" | "pinned" | "status" | "park">> {
+  const setIds = [
+    ...new Set([
+      ...project.strip.stages.flatMap((s) => (s.setId ? [s.setId] : [])),
+      ...project.sets.flatMap((r) => (r.kind === "set" ? [r.id] : [])),
+    ]),
+  ];
+  const [block, pinned, status, item] = await Promise.all([
+    workItemId ? blockView(db, workItemId, viewer) : null,
+    workItemId ? pinsFor(db, { workItemId, viewer }) : [],
+    statusDocsFor(db, { workItemId, setIds, viewer }),
+    workItemId
+      ? db.workItem.findUnique({ where: { id: workItemId }, select: { workState: true, workStateReason: true } })
+      : null,
+  ]);
+  const state = item?.workState === "parked" || item?.workState === "stopped" ? item.workState : null;
+  const park: ProjectView["park"] = workItemId
+    ? {
+        workItemId,
+        state,
+        reason: state ? await parkReason(db, cipher, workItemId, item?.workStateReason ?? null) : null,
+      }
+    : null;
+  return { block, pinned, status, park };
+}
+
+/**
+ * The issue's park reason as a viewer reads it: redacted again, on every read, against the agent of every set and
+ * document live-linked to the issue now (it was redacted only against those linked when it was written). No cipher,
+ * no reason.
+ */
+async function parkReason(
+  db: PrismaClient,
+  cipher: Cipher | undefined,
+  workItemId: string,
+  stored: string | null,
+): Promise<string | null> {
+  if (stored === null || !cipher) return null;
+  const [reason] = await redactReasons(db, cipher, [{ text: stored, agentIds: await issueAgentIds(db, workItemId) }]);
+  return reason;
 }
 
 async function blockView(db: PrismaClient, workItemId: string, viewer: WorkViewer): Promise<BlockView | null> {

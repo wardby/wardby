@@ -1,6 +1,6 @@
 /**
  * The work index (spec §2): Recently opened by you, search and the agent and repository filters (all in the
- * address), the tabs (Waiting for me, Active, Projects, Approved), Gone quiet and Done, Approved paged as you scroll.
+ * address), the tabs (Waiting for me, Active, Done, Projects), Gone quiet and the Finished projects fold, the Done tab paged as you scroll.
  * Rows and dialogs are work-rows.ts.
  *
  * The tab buttons, the filters and the fold toggles are built once and updated in place, and every redraw keeps
@@ -8,6 +8,7 @@
  * response that arrives after a newer load started (another tab, another query, a later refresh) is dropped.
  */
 import { append, clear, h } from "./dom.js";
+import { kindIcon, kindTitle } from "./kind-icon.js";
 import {
   workErrorMessage,
   type ProjectRowView,
@@ -32,11 +33,11 @@ import {
   type WorkNav,
 } from "./work-rows.js";
 
-/** The tabs in order, each in its group: Documents (Waiting for me, Active, Approved), then Projects. */
+/** The tabs in order, each in its group: Documents (Waiting for me, Active, Done), then Projects. */
 export const TABS: readonly { id: Tab; label: string; group: "documents" | "projects" }[] = [
   { id: "waiting", label: "Waiting for me", group: "documents" },
   { id: "active", label: "Active", group: "documents" },
-  { id: "approved", label: "Approved", group: "documents" },
+  { id: "approved", label: "Done", group: "documents" },
   { id: "projects", label: "Projects", group: "projects" },
 ];
 
@@ -62,8 +63,9 @@ const EMPTY: Record<Tab, string> = {
 };
 
 const monthOf = (iso: string) => new Date(iso).toLocaleString("en", { month: "long", year: "numeric" });
-const sameQuery = (a: WorkQuery, b: WorkQuery) => a.q === b.q && a.agent === b.agent && a.repo === b.repo;
-const narrowed = (q: WorkQuery) => !!(q.q || q.agent || q.repo);
+const sameQuery = (a: WorkQuery, b: WorkQuery) =>
+  a.q === b.q && a.agent === b.agent && a.repo === b.repo && a.label === b.label;
+const narrowed = (q: WorkQuery) => !!(q.q || q.agent || q.repo || q.label);
 
 type MoreKind = "approved" | "projects" | "done";
 
@@ -93,7 +95,7 @@ export function throttle(fn: () => void, ms: number): () => void {
 /** A list request's outcome, applied only while its load is current. */
 type ListResult = { list: WorkListView } | { redirect: string } | { error: string };
 
-/** A fold (Gone quiet, Done): its toggle stays in place; only its body is redrawn. */
+/** A fold (Gone quiet, Finished projects): its toggle stays in place; only its body is redrawn. */
 interface Fold {
   el: HTMLElement;
   toggle: HTMLButtonElement;
@@ -109,7 +111,7 @@ export class WorkIndex {
   private tab: Tab = "active";
   private query: WorkQuery = NO_QUERY;
   private counts: WorkCounts | null = null;
-  private filters: WorkFilters = { agents: [], repositories: [] };
+  private filters: WorkFilters = { agents: [], repositories: [], labels: [] };
   private recent: RecentView[] = [];
   private list: WorkListView | null = null;
   private listTab: Tab | null = null;
@@ -132,7 +134,13 @@ export class WorkIndex {
   private readonly searchInput: HTMLInputElement;
   private readonly agentSelect: HTMLSelectElement;
   private readonly repoSelect: HTMLSelectElement;
+  private readonly labelSelect: HTMLSelectElement;
+  /** The label filter's field: shown only while some document carries a label (or one is chosen). */
+  private readonly labelField: HTMLElement;
   private readonly filterBar: HTMLElement;
+  /** The phone's "Filters" button, and whether it has the filters open. */
+  private readonly filterToggle: HTMLButtonElement;
+  private filtersOpen = false;
   private readonly tablist: HTMLElement;
   private readonly tabButtons = new Map<Tab, { button: HTMLButtonElement; count: HTMLElement }>();
   private readonly panel: HTMLElement;
@@ -140,6 +148,9 @@ export class WorkIndex {
   private readonly content = h("div", { class: "panel-content" });
   private readonly quiet: Fold;
   private readonly doneFold: Fold;
+  /** The Done tab's Stopped fold: work a person stopped, out of Waiting for me and Active (#721). */
+  private readonly stoppedFold: Fold;
+  private stopped: WorkRowView[] = [];
 
   constructor(
     private readonly api: WorkApi,
@@ -189,9 +200,33 @@ export class WorkIndex {
     const repo = select("Repository", "filter-repo", (v) =>
       this.nav.go(indexHref(this.tab, { ...this.query, repo: v })),
     );
+    const label = select("Label", "filter-label", (v) => this.nav.go(indexHref(this.tab, { ...this.query, label: v })));
     this.agentSelect = agent.el;
     this.repoSelect = repo.el;
-    this.filterBar = h("div", { class: "work-filters" }, agent.field, repo.field);
+    this.labelSelect = label.el;
+    this.labelField = label.field;
+    this.filterBar = h(
+      "div",
+      { class: "work-filters", attrs: { id: "work-filters" } },
+      agent.field,
+      repo.field,
+      label.field,
+    );
+    // A phone folds the filters behind this button (work.css hides it, and shows the filters, on wider screens).
+    this.filterToggle = h(
+      "button",
+      {
+        type: "button",
+        class: "work-filters-toggle",
+        aria: { expanded: "false", controls: "work-filters" },
+        data: { focusKey: "filters-toggle" },
+        onClick: () => {
+          this.filtersOpen = !this.filtersOpen;
+          this.drawFilterToggle();
+        },
+      },
+      "Filters",
+    );
 
     // One tablist, shown as two groups. The group wrappers are presentational (the tabs stay the tablist's own),
     // and the captions are hidden from assistive tech, which hears each one as its tabs' description instead.
@@ -232,10 +267,16 @@ export class WorkIndex {
     }
 
     this.quiet = this.fold("quiet", "Gone quiet", "Open work with no change for 14 days or more.", () => this.redraw());
-    this.doneFold = this.fold("done-group", "Done", "", () => {
+    this.doneFold = this.fold("done-group", "Finished projects", "", () => {
       if (this.doneFold.open && !this.done) void this.loadDone();
       this.redraw();
     });
+    this.stoppedFold = this.fold(
+      "stopped-group",
+      "Stopped",
+      "Work a person stopped before it finished. Reopen brings it back to your active lists.",
+      () => this.redraw(),
+    );
     this.panel = h(
       "div",
       { class: "work-panel", role: "tabpanel", attrs: { id: "work-panel", tabindex: "0" } },
@@ -243,8 +284,9 @@ export class WorkIndex {
       this.content,
       this.quiet.el,
       this.doneFold.el,
+      this.stoppedFold.el,
     );
-    append(this.el, this.recentHost, search, this.filterBar, this.tablist, this.panel);
+    append(this.el, this.recentHost, search, this.filterToggle, this.filterBar, this.tablist, this.panel);
   }
 
   private fold(cls: string, label: string, note: string, onToggle: () => void): Fold {
@@ -418,7 +460,10 @@ export class WorkIndex {
 
   /** The visible tab's open rows and folds; the page adds the scroll. */
   pageState(): Omit<PageState, "scrollY"> {
-    return { expanded: [...this.expanded], folds: { quiet: this.quiet.open, done: this.doneFold.open } };
+    return {
+      expanded: [...this.expanded],
+      folds: { quiet: this.quiet.open, done: this.doneFold.open, stopped: this.stoppedFold.open },
+    };
   }
 
   /**
@@ -431,13 +476,14 @@ export class WorkIndex {
     for (const id of page?.expanded ?? []) this.expanded.add(id);
     this.quiet.open = page?.folds.quiet ?? false;
     this.doneFold.open = page?.folds.done ?? false;
+    this.stoppedFold.open = page?.folds.stopped ?? false;
     this.pruneExpanded = page !== null;
   }
 
   /** The ids of the rows the visible tab shows now (null while it has none loaded, or on Projects). */
   private shownRowIds(): string[] | null {
     if (!this.hasData(this.tab)) return null;
-    if (this.tab === "approved") return this.approved?.rows.map((r) => r.id) ?? null;
+    if (this.tab === "approved") return [...(this.approved?.rows ?? []), ...this.stopped].map((r) => r.id);
     if (this.tab === "projects") return null;
     return [...(this.list?.rows ?? []), ...(this.list?.quiet ?? [])].map((r) => r.id);
   }
@@ -469,6 +515,7 @@ export class WorkIndex {
       const rows: WorkRowView[] = [];
       let next: string | null = null;
       let failed = false;
+      let stopped: WorkRowView[] = [];
       do {
         const res = await this.fetchList("approved", next ?? undefined);
         if (!current()) return false;
@@ -477,12 +524,15 @@ export class WorkIndex {
           failed = true;
           break;
         }
+        // The first page brings the Stopped fold's rows.
+        if (next === null) stopped = r.stopped ?? [];
         rows.push(...r.rows);
         next = r.next;
       } while (next && rows.length < want);
       if (!failed) {
         this.approved = { rows, next };
-        settleStatuses(this.rowStatus, rows, started);
+        this.stopped = stopped;
+        settleStatuses(this.rowStatus, [...rows, ...stopped], started);
       }
     } else {
       const counts = this.api.list("active", {}).catch(() => null);
@@ -551,8 +601,11 @@ export class WorkIndex {
     if (gen === this.gen) this.redraw();
   }
 
-  /** Rows' context: Gone quiet rows (`quiet`) have Open and Archive; Active rows (`archive`) have Archive. */
-  private rowContext(opts: { quiet?: boolean; archive?: boolean } = {}): RowContext {
+  /**
+   * Rows' context: Gone quiet rows (`quiet`) have Open and Archive; Active rows (`archive`) have Archive; Waiting for
+   * me rows (`mine`) lead with the viewer's task.
+   */
+  private rowContext(opts: { quiet?: boolean; archive?: boolean; mine?: boolean } = {}): RowContext {
     return {
       api: this.api,
       nav: this.nav,
@@ -595,9 +648,10 @@ export class WorkIndex {
                 "a",
                 {
                   class: "recent-item",
-                  attrs: { href: `/d/${encodeURIComponent(r.documentId)}` },
+                  attrs: { href: `/d/${encodeURIComponent(r.documentId)}`, title: kindTitle(r.kind, r.title) },
                   data: { focusKey: `recent:${r.documentId}` },
                 },
+                kindIcon(r.kind),
                 h("span", { class: "recent-title" }, r.title),
                 r.issueKey ? h("span", { class: "badge" }, r.issueKey) : null,
               ),
@@ -611,6 +665,8 @@ export class WorkIndex {
   /** The options (from the viewer's readable rows) and the address's choice; a choice no longer offered is kept. */
   private drawFilters(): void {
     this.filterBar.hidden = this.tab === "projects";
+    this.filterToggle.hidden = this.tab === "projects";
+    this.drawFilterToggle();
     const fill = (el: HTMLSelectElement, all: string, options: { value: string; label: string }[], chosen: string) => {
       const want = [{ value: "", label: all }, ...options];
       if (chosen && !options.some((o) => o.value === chosen)) want.push({ value: chosen, label: chosen });
@@ -635,6 +691,21 @@ export class WorkIndex {
       this.filters.repositories.map((r) => ({ value: r, label: r })),
       this.query.repo,
     );
+    this.labelField.hidden = this.filters.labels.length === 0 && !this.query.label;
+    fill(
+      this.labelSelect,
+      "All labels",
+      this.filters.labels.map((l) => ({ value: l, label: l })),
+      this.query.label,
+    );
+  }
+
+  /** "Filters" or "Filters (2)" (how many are set), and the filters shown or folded (a phone only). */
+  private drawFilterToggle(): void {
+    const set = [this.query.agent, this.query.repo, this.query.label].filter(Boolean).length;
+    this.filterToggle.textContent = set > 0 ? `Filters (${set})` : "Filters";
+    this.filterToggle.setAttribute("aria-expanded", String(this.filtersOpen));
+    this.filterBar.classList.toggle("folded", !this.filtersOpen);
   }
 
   private drawTabs(): void {
@@ -707,6 +778,10 @@ export class WorkIndex {
     this.drawFold(this.quiet, quietRows.length > 0, quietRows.length, (body) =>
       append(body, renderRows(quietRows, this.rowContext({ quiet: true }))),
     );
+    const stoppedRows = tab === "approved" && loaded ? this.stopped : [];
+    this.drawFold(this.stoppedFold, stoppedRows.length > 0, stoppedRows.length, (body) =>
+      append(body, renderRows(stoppedRows, this.rowContext())),
+    );
     this.drawFold(this.doneFold, tab === "projects" && loaded, null, (body) => {
       if (!this.done) append(body, h("p", { class: "muted loading" }, "Loading…"));
       else if (this.done.rows.length === 0) append(body, h("p", { class: "muted empty" }, "No finished projects yet."));
@@ -725,7 +800,7 @@ export class WorkIndex {
       append(
         this.content,
         list.rows.length
-          ? renderRows(list.rows, this.rowContext({ archive: tab === "active" }))
+          ? renderRows(list.rows, this.rowContext({ archive: tab === "active", mine: tab === "waiting" }))
           : h("p", { class: "empty muted" }, EMPTY[tab]),
       );
       return;
@@ -763,6 +838,7 @@ export class WorkIndex {
     if (this.query.agent)
       parts.push(`agent ${this.filters.agents.find((a) => a.id === this.query.agent)?.name ?? this.query.agent}`);
     if (this.query.repo) parts.push(`repository ${this.query.repo}`);
+    if (this.query.label) parts.push(`label ${this.query.label}`);
     return parts.join(" · ");
   }
 }

@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { PrismaClient } from "#prisma";
 import type { loadAgentSecretValues } from "../core/secret-guard.js";
 import type { Viewer } from "../core/documents/access.js";
+import type { RunStopper } from "../core/work/stop-runs.js";
 import { BoardFormatError } from "../core/documents/boards/errors.js";
 import type { ExportDeps } from "../core/documents/exports.js";
 import { resolveShareToken, validateSessionLink } from "../core/documents/share-links.js";
@@ -49,6 +50,19 @@ export interface WebDeps {
   /** Where the browser bundle and manifest.json live; default dist/web-assets. */
   assetsRoot?: string;
   sendThreads?: SendThreads;
+  /**
+   * Starts a failed stage again (src/core/work/resume-stage.ts, wired in src/mcp/index.ts); absent = 501. Only a
+   * person's session reaches it: resumeStage refuses anyone else and re-checks every access itself.
+   */
+  resumeStage?: (input: {
+    setId: string;
+    viewer: Extract<Viewer, { kind: "principal" }>;
+  }) => Promise<{ runId: string } | { refused: string }>;
+  /**
+   * Stops runs (the executor stop_run uses), for a stop of work (core/work/stop-runs.ts); absent = a stop ends no run
+   * and counts each still going.
+   */
+  runStopper?: RunStopper;
   /** PNG/PDF export jobs (the renderer may be null: those jobs then fail export_renderer_unavailable). */
   exports?: ExportDeps;
   /** Live document events (GET /d/api/<id>/events); absent = that path answers 404. */
@@ -197,6 +211,8 @@ const STATUS = {
   document_not_agent_linked: 400,
   document_repo_link_invalid: 400,
   document_choice_not_alternative: 409,
+  document_finish_refused: 409,
+  document_replace_refused: 409,
   guest_name_invalid: 400,
   guest_email_invalid: 400,
   web_login_failed: 400,
@@ -215,6 +231,15 @@ const STATUS = {
   comment_not_found: 404,
   share_link_invalid: 404,
   work_not_found: 404,
+  work_parked: 409,
+  pin_limit: 409,
+  pin_not_linked: 409,
+  work_reason_required: 400,
+  resume_nothing_failed: 409,
+  resume_in_progress: 409,
+  resume_coding_unsupported: 409,
+  resume_continuation_refused: 409,
+  work_reason_too_long: 400,
   document_version_conflict: 409,
   document_base_unavailable: 409,
   document_version_is_latest: 409,
@@ -228,6 +253,14 @@ const STATUS = {
   document_too_large_for_agent: 413,
   expected_json_object: 415,
   document_send_not_available: 501,
+  resume_not_available: 501,
+  label_unknown: 409,
+  label_mismatch: 409,
+  spot_check_not_found: 404,
+  run_refused: 409,
+  run_failed: 502,
+  review_route_limit: 409,
+  review_router_invalid: 409,
   web_login_not_configured: 503,
   web_rate_limited: 429,
   comment_send_rate_limited: 429,

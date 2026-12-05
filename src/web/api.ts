@@ -10,6 +10,7 @@
  * /frames only rewrites links in stored boards (frames.ts). Names only: no email of
  * any viewer, member or guest is ever part of a response. Review names and notes are stored redacted (review.ts).
  */
+import { planSetIsReport } from "../core/plans/report.js";
 import type { ServerResponse } from "node:http";
 import { atLeast } from "../core/grants.js";
 import { documentAccess, refuseAgentViewer, requireDocumentAccess, type Viewer } from "../core/documents/access.js";
@@ -49,6 +50,11 @@ import {
   type ReviewView,
 } from "../core/documents/review.js";
 import { isLocked } from "../core/documents/review-state.js";
+import { finishDocument } from "../core/documents/finish.js";
+import { replaceDocuments } from "../core/documents/replace.js";
+import { clearInputChange } from "../core/documents/input-changed.js";
+import { MAX_LABEL_CHARS, setDocumentLabel } from "../core/documents/labels.js";
+import { setGate, setGateTier } from "../core/documents/set-flags.js";
 import type { VersionWarning } from "../core/documents/warnings.js";
 import { getVersion, listVersions, MAX_VERSIONS_PAGE, restoreVersion } from "../core/documents/versions.js";
 import { resolvePlanLinks } from "../core/plans/links.js";
@@ -217,6 +223,8 @@ async function planPayload(
   const planSet: PlanSetPayload = {
     setId: planSetId,
     number: set.number,
+    // Report mode (plans/report.ts): the bar says "Report N" and counts finished documents.
+    ...((await planSetIsReport(deps.db, planSetId)) ? { report: true } : {}),
     ...setBar(set.documents, documentId, viewer),
     ...(await barInputs(deps, set.documents, viewer)),
   };
@@ -377,8 +385,17 @@ export function reviewJson(view: ReviewView) {
       toState: e.toState,
       versionNumber: e.versionNumber,
       note: e.note,
+      declinedBy: e.declinedBy,
+      evidence: e.evidence,
       createdAt: e.createdAt.toISOString(),
     })),
+    declinedBy: view.declinedBy,
+    replacedBy: view.replacedBy,
+    acceptedByAgent: view.acceptedByAgent,
+    label: view.label,
+    labelOptions: view.labelOptions,
+    flags: view.flags,
+    set: view.set,
     routing: view.routing
       ? {
           router: view.routing.router,
@@ -470,6 +487,53 @@ export async function postReview(
     case "reopen":
       view = await reopenDocument(deps.db, deps.cipher, { documentId, viewer });
       break;
+    case "finish": {
+      if (body.note !== undefined && typeof body.note !== "string") return invalid();
+      view = await finishDocument(deps.db, deps.cipher, {
+        documentId,
+        viewer,
+        ...(typeof body.note === "string" && body.note.trim() ? { note: body.note } : {}),
+      });
+      break;
+    }
+    case "replace": {
+      // This document is the one replaced; `byDocumentId` is the newer document that replaces it.
+      const by = body.byDocumentId;
+      if (typeof by !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(by)) return invalid();
+      await replaceDocuments(deps.db, deps.cipher, { byDocumentId: by, replacedIds: [documentId], viewer });
+      view = await getReviewView(deps.db, documentId, viewer, deps.cipher);
+      break;
+    }
+    case "clear_input": {
+      await clearInputChange(deps.db, { documentId, viewer });
+      view = await getReviewView(deps.db, documentId, viewer, deps.cipher);
+      break;
+    }
+    case "label": {
+      if (body.label !== null && (typeof body.label !== "string" || body.label.length > MAX_LABEL_CHARS)) {
+        return invalid();
+      }
+      await setDocumentLabel(deps.db, deps.cipher, { documentId, label: body.label, viewer });
+      view = await getReviewView(deps.db, documentId, viewer, deps.cipher);
+      break;
+    }
+    case "gate":
+    case "gate_tier": {
+      const set = await deps.db.document.findUnique({ where: { id: documentId }, select: { setId: true } });
+      // Reads first: no access at all is not found, and a document outside a set has no gate.
+      await getReviewView(deps.db, documentId, viewer, deps.cipher);
+      if (!set?.setId) return invalid();
+      if (body.action === "gate") {
+        if (typeof body.gate !== "boolean") return invalid();
+        await setGate(deps.db, { setId: set.setId, gate: body.gate, viewer });
+      } else {
+        const tier = body.tier;
+        if (tier !== null && (typeof tier !== "number" || !Number.isInteger(tier))) return invalid();
+        await setGateTier(deps.db, { setId: set.setId, tier, viewer });
+      }
+      view = await getReviewView(deps.db, documentId, viewer, deps.cipher);
+      break;
+    }
     case "archive":
       if (typeof body.archived !== "boolean") return invalid();
       view = await setArchived(deps.db, { documentId, viewer, archived: body.archived, cipher: deps.cipher });

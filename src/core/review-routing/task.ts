@@ -2,6 +2,15 @@
  * The router's task (#646, spec §3.6): fixed text Wardby writes from its own fields. Titles, option labels and
  * the note are stored (redacted) values; no version content is included — the router reads that through doc_get.
  */
+import {
+  agentAcceptedDetail,
+  agentAcceptedText,
+  CHANGES_REQUESTED_TEXT,
+  isReviewState,
+  outcome,
+  superState,
+} from "../documents/review-state.js";
+
 export interface RouterTaskInput {
   /** A ReviewEventKind, or "option_chosen". */
   action: string;
@@ -11,7 +20,18 @@ export interface RouterTaskInput {
    * The documents the router run may read (its grants), by id for doc_get: a set member's (redacted) option
    * label, null outside a set. doc_list does not list them.
    */
-  documents: { id: string; label: string | null; title?: string; state?: string }[];
+  documents: {
+    id: string;
+    label: string | null;
+    title?: string;
+    state?: string;
+    /** The loop label set on it (stored redacted), shown after the state. */
+    loopLabel?: string | null;
+    /** Whole working days a Waiting document has waited (waiting-age.ts); absent when it is not Waiting. */
+    waitingDays?: number;
+    /** Past the router's waitingThresholdDays. */
+    overdue?: boolean;
+  }[];
   /**
    * What the work was based on (set-inputs.ts): documents outside it that its documents link to, which the router
    * may also read. Absent when there are none.
@@ -23,6 +43,8 @@ export interface RouterTaskInput {
   byName: string | null;
   note: string | null;
   builderStarted: boolean;
+  /** An agent closed a gate (agent_accepted, #721 §11): the agent, its level and the gate's tier. */
+  agentAccepted?: { agentName: string; level: number; tier: number };
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -47,6 +69,18 @@ export function combinedRouterTask(tasks: string[]): string {
   ].join("\n\n");
 }
 
+/**
+ * A stored state as the task names it, as stateText does: "closed · finished", "waiting", "working", and a send-back
+ * as CHANGES_REQUESTED_TEXT ("working · changes requested"), so a draft and a send-back never read the same.
+ */
+export function taskStateText(state: string): string {
+  if (!isReviewState(state)) return state.replace(/_/g, " ");
+  if (state === "changes_requested") return CHANGES_REQUESTED_TEXT.toLowerCase();
+  const out = outcome(state);
+  const sup = superState(state);
+  return out ? `${sup} · ${out}` : sup === "archived" ? "archived" : sup;
+}
+
 export function routerTask(input: RouterTaskInput): string {
   const label = input.action.replace(/_/g, " ");
   const versions =
@@ -55,13 +89,24 @@ export function routerTask(input: RouterTaskInput): string {
   const lines = [`Review action: ${label} on ${oneLine(input.subject.title)} (${versions}).`];
   if (input.setName) lines.push(`In the set: ${oneLine(input.setName)}.`);
   const named = input.documents.map((d) => {
-    const about = [d.label, d.title, d.state?.replace(/_/g, " ")].filter((x): x is string => !!x).map(oneLine);
+    // Every state is given as super state and outcome (as stateText), so a loop label reads against it.
+    const state = d.state ? taskStateText(d.state) : undefined;
+    // The age says "waiting" only when the state does not already: "waiting, 3 working days".
+    const days =
+      d.waitingDays === undefined ? undefined : `${d.waitingDays} working day${d.waitingDays === 1 ? "" : "s"}`;
+    const waiting = days && !state?.startsWith("waiting") ? `waiting ${days}` : days;
+    const stateAndLabel = d.loopLabel ? (state ? `${state} — ${d.loopLabel}` : d.loopLabel) : state;
+    const about = [d.label, d.title, stateAndLabel, waiting, d.overdue ? "overdue" : undefined]
+      .filter((x): x is string => !!x)
+      .map(oneLine);
     return about.length ? `${d.id} (${about.join(", ")})` : d.id;
   });
   lines.push(`Documents: ${named.join(", ")}.`);
   if (input.inputs?.length) {
     const inputs = input.inputs.map((d) => {
-      const about = [d.title, d.state?.replace(/_/g, " ")].filter((x): x is string => !!x).map(oneLine);
+      const about = [d.title, d.state ? taskStateText(d.state) : undefined]
+        .filter((x): x is string => !!x)
+        .map(oneLine);
       return about.length ? `${d.id} (${about.join(", ")})` : d.id;
     });
     lines.push(`Inputs (what the work was based on): ${inputs.join(", ")}.`);
@@ -69,6 +114,10 @@ export function routerTask(input: RouterTaskInput): string {
   if (input.chosen) {
     const rejected = input.chosen.rejected.length ? `; ${input.chosen.rejected.join(", ")} were rejected` : "";
     lines.push(`Option "${input.chosen.option}" was chosen${rejected}.`);
+  }
+  if (input.agentAccepted) {
+    const a = input.agentAccepted;
+    lines.push(`${agentAcceptedText(oneLine(a.agentName))}. ${agentAcceptedDetail(a.level, a.tier)}.`);
   }
   lines.push(`By: ${who}.`);
   // One line: a multi-line note cannot imitate the task's own lines.

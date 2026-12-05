@@ -13,6 +13,7 @@ import {
   type WorkWho,
 } from "./loader.js";
 import type { WorkingMark } from "./working.js";
+import type { Cipher } from "../documents/review.js";
 
 export type { WorkRow } from "./loader.js";
 
@@ -21,6 +22,8 @@ export type WorkTab = "waiting" | "active" | "projects" | "approved";
 export interface WorkList {
   rows: WorkRow[];
   quiet?: WorkRow[];
+  /** Done tab only: stopped work (#721), newest change first; it is in no other list. */
+  stopped?: WorkRow[];
   next: string | null;
   /** Rows per tab. `projects` is null here: it is computed only with the Projects list (projects.ts listProjects). */
   counts: WorkCounts;
@@ -28,29 +31,39 @@ export interface WorkList {
   filters: WorkFilters;
 }
 
-export type WorkCounts = Record<Exclude<WorkTab, "projects">, number> & { projects: number | null };
+export type WorkCounts = Record<Exclude<WorkTab, "projects">, number> & {
+  projects: number | null;
+  /** Stopped work, shown under the Done tab's Stopped fold. */
+  stopped: number;
+};
 
 export interface WorkFilters {
   agents: { id: string; name: string }[];
   repositories: string[];
+  /** The loop labels set on any readable document (labels.ts), sorted; the label filter's options. */
+  labels: string[];
 }
 
 /**
  * Every agent and repository the filters match on (rows.ts listWork: a row's `agentIds` and `repositories`, all of
  * its readable members), from these rows only, sorted by name.
  */
-export function filtersOf(rows: readonly Pick<LoadedRow, "agents" | "repositories">[]): WorkFilters {
+export function filtersOf(rows: readonly Pick<LoadedRow, "agents" | "repositories" | "docs">[]): WorkFilters {
   const agents = new Map<string, string>();
   const repositories = new Set<string>();
+  const labels = new Map<string, string>();
   for (const r of rows) {
     for (const a of r.agents) agents.set(a.id, a.name);
     for (const repo of r.repositories) repositories.add(repo);
+    for (const d of r.docs)
+      if (d.label !== null && !labels.has(d.label.toLowerCase())) labels.set(d.label.toLowerCase(), d.label);
   }
   return {
     agents: [...agents]
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
     repositories: [...repositories].sort((a, b) => a.localeCompare(b)),
+    labels: [...labels.values()].sort((a, b) => a.localeCompare(b)),
   };
 }
 
@@ -86,9 +99,13 @@ export async function listWork(
     issue?: { provider: string; key: string };
     agentId?: string;
     repository?: string;
+    /** A loop label name (labels.ts), matched ignoring case against the label set on any readable document of a row. */
+    label?: string;
     q?: string;
     cursor?: string;
     limit?: number;
+    /** Redacts each row's park reason on read (park-reason.ts); without one every reason is null. */
+    cipher?: Cipher;
   },
   now: Date = new Date(),
 ): Promise<WorkList | { redirect: string }> {
@@ -96,7 +113,7 @@ export async function listWork(
     const redirect = issueRedirectFor(opts.q);
     if (redirect) return { redirect };
   }
-  const loaded = await loadWork(db, who);
+  const loaded = await loadWork(db, who, opts.cipher);
   const q = opts.q?.trim().toLowerCase() ?? "";
   const matches = (l: LoadedRow) => {
     if (opts.issue) {
@@ -105,6 +122,10 @@ export async function listWork(
     }
     if (opts.agentId !== undefined && !l.agentIds.includes(opts.agentId)) return false;
     if (opts.repository !== undefined && !l.repositories.includes(opts.repository)) return false;
+    if (opts.label !== undefined) {
+      const wanted = opts.label.trim().toLowerCase();
+      if (!l.docs.some((d) => d.label !== null && d.label.toLowerCase() === wanted)) return false;
+    }
     if (q) {
       // Titles, set names, and the keys and titles of the row's set-level and document-level issues (spec §2).
       const issues = [...(l.issue ? [l.issue] : []), ...[...l.docIssues.values()].flat()];
@@ -119,7 +140,11 @@ export async function listWork(
   };
   const rows = loaded.rows.filter(matches).map((l) => l.row);
 
-  const open = rows.filter((r) => !r.state.done && !r.state.archived);
+  // Stopped work has ended (#721): it leaves Waiting for me and Active for the Done tab's Stopped fold. Parked work
+  // only pauses, and stays where it is.
+  const isStopped = (r: WorkRow) => r.workState === "stopped";
+  const open = rows.filter((r) => !r.state.done && !r.state.archived && !isStopped(r));
+  const stopped = rows.filter((r) => isStopped(r) && !r.state.archived && !r.state.done);
   const fresh = (r: WorkRow) => now.getTime() - r.updatedAt.getTime() < QUIET_MS;
   const byNewest = (a: WorkRow, b: WorkRow) =>
     b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id);
@@ -128,7 +153,7 @@ export async function listWork(
     .sort((a, b) => Number(isLive(b.working)) - Number(isLive(a.working)) || byNewest(a, b));
   const quiet = open.filter((r) => !fresh(r)).sort(byNewest);
   const waiting = rows
-    .filter((r) => r.ask !== null && !r.state.archived)
+    .filter((r) => r.ask !== null && !r.state.archived && !isStopped(r))
     .sort((a, b) => (a.askedAt as Date).getTime() - (b.askedAt as Date).getTime() || a.id.localeCompare(b.id));
   const approved = rows.filter((r) => r.state.done);
 
@@ -138,6 +163,7 @@ export async function listWork(
     active: active.length,
     projects: null,
     approved: approved.length,
+    stopped: stopped.length,
   };
   const filters = filtersOf(loaded.rows);
   if (opts.tab === "waiting") return { rows: waiting, next: null, counts, filters };
@@ -149,5 +175,6 @@ export async function listWork(
     opts.cursor,
     opts.limit ?? APPROVED_PAGE,
   );
-  return { rows: page, next, counts, filters };
+  // The Stopped fold comes whole with the first page: stopped work is rare, and it is never paged with the done rows.
+  return { rows: page, next, counts, filters, ...(opts.cursor ? {} : { stopped: stopped.sort(byNewest) }) };
 }

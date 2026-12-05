@@ -398,7 +398,7 @@ describe("ReviewPanel: Reject", () => {
 
   it("tells someone who can't reopen a rejected document what it means", () => {
     const { panel } = mount({ ...payload(1), state: "rejected", can: can({}) });
-    expect(panel.textContent).toContain("Rejected: it is not part of the plan");
+    expect(panel.textContent).toContain("Closed · Declined: it is not part of the plan");
   });
 });
 
@@ -511,9 +511,9 @@ describe("ReviewPanel: Choose this option", () => {
     // plan.md, the chosen one and the already rejected option are not offered; screens/ starts unticked and
     // says it stays in the plan.
     expect(rows).toEqual([
-      [true, "option-b-cards/ · In review"],
-      [true, "option-c-lanes/ · Approved"],
-      [false, "screens/ · In reviewstays in the plan"],
+      [true, "option-b-cards/ · Waiting"],
+      [true, "option-c-lanes/ · Closed · Accepted"],
+      [false, "screens/ · Waitingstays in the plan"],
     ]);
     const summary = () => panel.querySelector(".ch-summary")!.textContent;
     expect(summary()).toBe(
@@ -636,7 +636,7 @@ describe("ReviewPanel: Choose this option in a native set", () => {
     button(panel, /^Approve and reject/)!.click();
     await vi.waitFor(() => expect(reviewCall).toHaveBeenCalled());
     expect(reviewCall.mock.calls[0][0]).toEqual({ action: "choose", versionNumber: 1, reject: ["b", "c"] });
-    await vi.waitFor(() => expect(panel.textContent).toContain("You chose go. Rejected: no-go and maybe."));
+    await vi.waitFor(() => expect(panel.textContent).toContain("You chose go. Not chosen: no-go and maybe."));
     expect(panel.textContent).not.toContain("ready to build");
   });
 
@@ -708,5 +708,268 @@ describe("ReviewPanel: the Routing section", () => {
     new ReviewPanel(guest.host, { ...payload(2), routing: null }, 2);
     expect(headings(guest.panel)).not.toContain("Routing");
     expect(guest.panel.textContent).not.toContain("No router");
+  });
+});
+
+describe("ReviewPanel: review states", () => {
+  const mountPanel = (over: Partial<ReviewPayload>, review = vi.fn(), extra: Partial<ReviewHost> = {}) => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    const base = payload(2);
+    const host: ReviewHost = {
+      api: { review } as unknown as Api,
+      banner,
+      panel,
+      showReviewTab: vi.fn(),
+      showChanges: vi.fn(),
+      loadLatest: vi.fn(() => Promise.resolve()),
+      onLock: vi.fn(),
+      onState: vi.fn(),
+      ...extra,
+    };
+    const p = new ReviewPanel(host, { ...base, can: { ...base.can, review: false }, ...over }, 2);
+    return { banner, panel, p };
+  };
+  const button = (panel: HTMLElement, text: string) =>
+    [...panel.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+
+  it("shows the badge with its label in the banner, and Mark finished on a draft the server lets finish", async () => {
+    const finished = { ...payload(2), state: "finished" as const, label: "QA: Fail", reviewers: [] };
+    const review = vi.fn().mockResolvedValue({ review: finished });
+    const { banner, panel } = mountPanel(
+      { state: "draft", reviewers: [], can: { ...payload(2).can, review: false, submit: true, finish: true } },
+      review,
+    );
+    expect(banner.textContent).toContain("Working");
+    button(panel, "Mark finished")!.click();
+    // A confirm step, then the action.
+    expect(panel.textContent).toContain("closes the document as finished");
+    button(panel, "Mark finished")!.click();
+    await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "finish" }));
+    await vi.waitFor(() => expect(banner.textContent).toContain("Finished by author — QA: Fail"));
+  });
+
+  it("offers Submit for review on a finished document to whoever may submit, and nothing to anyone else", () => {
+    const { panel } = mountPanel({
+      state: "finished",
+      reviewers: [],
+      can: { ...payload(2).can, review: false, submit: true },
+    });
+    expect(button(panel, "Submit for review")).toBeDefined();
+    expect(button(panel, "Edit reviewers")).toBeUndefined();
+    const other = mountPanel({
+      state: "finished",
+      reviewers: [],
+      can: { ...payload(2).can, review: false, submit: false },
+    });
+    expect(button(other.panel, "Submit for review")).toBeUndefined();
+  });
+
+  it("offers no Mark finished without can.finish", () => {
+    const { panel } = mountPanel({ state: "draft", reviewers: [] });
+    expect(button(panel, "Mark finished")).toBeUndefined();
+  });
+
+  it("names the replacement and shows an agent's acceptance with its evidence, as text", () => {
+    const { banner, panel } = mountPanel({
+      state: "replaced",
+      reviewers: [],
+      replacedBy: { id: "d9", title: "<b>Round 3</b>" },
+    });
+    expect(banner.textContent).toContain("Closed · Replaced by <b>Round 3</b>");
+    expect(panel.querySelector("a[href='/d/d9']")?.textContent).toBe("<b>Round 3</b>");
+    expect(panel.querySelector("b")).toBeNull();
+    const accepted = mountPanel({
+      state: "approved",
+      acceptedByAgent: { agentName: "gate-keeper", level: 2, tier: 1 },
+      events: [
+        {
+          id: "e1",
+          kind: "agent_accepted",
+          actorName: "Agent",
+          fromState: "in_review",
+          toState: "approved",
+          versionNumber: 2,
+          note: null,
+          createdAt: "2026-11-14T00:00:00Z",
+          evidence: {
+            gateKind: "gate-3",
+            level: 2,
+            tier: 1,
+            calls: 24,
+            agreement: 0.96,
+            seriousMisses: 0,
+            windowDays: 30,
+            rulesVersion: 3,
+          },
+        },
+      ],
+    });
+    expect(accepted.banner.textContent).toContain("Closed · Accepted by agent gate-keeper");
+    // Level and tier follow the chip's visible text for screen readers and show on hover; no title (it would replace
+    // the visible text as the accessible name).
+    const chip = accepted.panel.querySelector(".review-chip")!;
+    expect(chip.querySelector(".sr-only")?.textContent).toBe(", Agent level 2, gate tier 1");
+    expect(chip.getAttribute("data-tip")).toBe("Agent level 2, gate tier 1");
+    expect(chip.hasAttribute("title")).toBe(false);
+    expect(accepted.panel.textContent).toContain("96% agreement");
+    expect(accepted.panel.textContent).not.toMatch(/approved by/i);
+  });
+
+  it("Input changed shows with Dismiss flag, which posts clear_input", async () => {
+    const review = vi.fn().mockResolvedValue({ review: { ...payload(2), state: "draft", reviewers: [] } });
+    const { panel } = mountPanel(
+      {
+        state: "draft",
+        reviewers: [],
+        flags: { inputChanged: [{ inputId: "d1", recorded: 1, current: 2 }], runFailed: null },
+        can: { ...payload(2).can, review: false, clearInputChange: true },
+      },
+      review,
+    );
+    expect(panel.querySelector(".rv-flag-input")?.textContent).toContain("Input changed");
+    const dismiss = button(panel, "Dismiss flag")!;
+    expect(dismiss.title).toBe("Hides it without a new version. It comes back if an input changes again.");
+    dismiss.click();
+    await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "clear_input" }));
+  });
+
+  it("for a signed-in member, Input changed is the chip, with Dismiss flag in its popover footer", async () => {
+    const review = vi.fn().mockResolvedValue({ review: { ...payload(2), state: "draft", reviewers: [] } });
+    const load = vi.fn().mockResolvedValue({ groups: [] });
+    const { panel } = mountPanel(
+      {
+        state: "draft",
+        reviewers: [],
+        flags: { inputChanged: [{ inputId: "d1", recorded: 1, current: 2 }], runFailed: null },
+        can: { ...payload(2).can, review: false, clearInputChange: true },
+      },
+      review,
+      { inputChanges: { documentId: "doc1", load } },
+    );
+    const chip = panel.querySelector<HTMLButtonElement>(".rv-flag-input button.ic-chip")!;
+    expect(chip.textContent).toBe("Input changed · 1");
+    // No Dismiss flag outside the popover.
+    expect(
+      [...panel.querySelectorAll("button")].filter(
+        (b) => b.textContent === "Dismiss flag" && !b.closest(".ic-popover"),
+      ),
+    ).toHaveLength(0);
+    chip.click();
+    expect(load).toHaveBeenCalledTimes(1);
+    panel.querySelector<HTMLButtonElement>(".ic-foot button")!.click();
+    await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "clear_input" }));
+  });
+
+  it("a live update that changes an input's version keeps the count but reloads the open popover's lines", async () => {
+    const view = (to: number) => ({
+      groups: [
+        {
+          documentId: "doc1",
+          kind: "document",
+          title: "Spec",
+          pagePath: "/d/doc1",
+          unreadable: 0,
+          lines: [
+            { documentId: "d1", kind: "document", title: "Reqs", pagePath: "/d/d1", from: 1, to, by: null, at: "" },
+          ],
+        },
+      ],
+    });
+    const load = vi.fn().mockResolvedValueOnce(view(2)).mockResolvedValueOnce(view(3));
+    const flagged = (current: number): Partial<ReviewPayload> => ({
+      state: "draft",
+      reviewers: [],
+      flags: { inputChanged: [{ inputId: "d1", recorded: 1, current }], runFailed: null },
+    });
+    const { panel, p } = mountPanel(flagged(2), vi.fn(), { inputChanges: { documentId: "doc1", load } });
+    const chip = () => panel.querySelector<HTMLButtonElement>(".rv-flag-input button.ic-chip")!;
+    chip().click();
+    await vi.waitFor(() => expect(panel.querySelector(".ic-popover")?.textContent).toContain("v1 → v2"));
+
+    // The same flagged inputs: the chip (and its open popover) is kept, nothing is asked for again.
+    const first = chip();
+    p.apply({ ...payload(2), can: { ...payload(2).can, review: false }, ...flagged(2) });
+    expect(chip()).toBe(first);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    // The input is published again: still one, but the popover shows the current line, open as it was.
+    p.apply({ ...payload(2), can: { ...payload(2).can, review: false }, ...flagged(3) });
+    expect(chip().textContent).toBe("Input changed · 1");
+    expect(chip().getAttribute("aria-expanded")).toBe("true");
+    await vi.waitFor(() => expect(panel.querySelector(".ic-popover")?.textContent).toContain("v1 → v3"));
+    expect(panel.querySelector(".ic-popover")?.textContent).not.toContain("v1 → v2");
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers a label picker, the gate toggle and the tier from the server's say-so", async () => {
+    const review = vi.fn().mockResolvedValue({ review: payload(2) });
+    const { panel } = mountPanel(
+      {
+        state: "draft",
+        reviewers: [],
+        labelOptions: ["Design draft"],
+        set: { id: "s1", gate: true, gateKind: "g", gateTier: 2 },
+        can: { ...payload(2).can, review: false, gate: true },
+      },
+      review,
+    );
+    expect(button(panel, "Remove the gate")).toBeDefined();
+    expect(panel.querySelector("select[aria-label='Gate tier']")).not.toBeNull();
+    const select = panel.querySelector<HTMLSelectElement>("select[aria-label='Label']")!;
+    select.value = "Design draft";
+    select.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "label", label: "Design draft" }));
+  });
+});
+
+describe("ReviewPanel: after the viewer's verdict", () => {
+  const mount = (verdict: "approved" | "changes_requested" | "none", others = 0) => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    const p = payload(1);
+    p.state = verdict === "changes_requested" ? "changes_requested" : "in_review";
+    p.reviewers = [
+      { ...p.reviewers[0], verdict, versionNumber: verdict === "none" ? null : 1 },
+      ...Array.from({ length: others }, (_, i) => ({ ...p.reviewers[0], id: `o${i}`, name: `Other ${i}`, me: false })),
+    ];
+    const host = {
+      api: {} as Api,
+      banner,
+      panel,
+      showReviewTab: vi.fn(),
+      showChanges: vi.fn(),
+      loadLatest: vi.fn(),
+      onLock: vi.fn(),
+      onState: vi.fn(),
+    } as unknown as ReviewHost;
+    new ReviewPanel(host, p, 1);
+    return panel;
+  };
+
+  it("before a verdict: Your next step, Give your review", () => {
+    const panel = mount("none");
+    expect(panel.textContent).toContain("Your next step");
+    expect(panel.textContent).toContain("Give your review.");
+  });
+
+  it("after requesting changes: Your review, and it may still approve", () => {
+    const panel = mount("changes_requested");
+    expect(panel.textContent).toContain("Your review");
+    expect(panel.textContent).not.toContain("Your next step");
+    expect(panel.textContent).toContain("A new version comes back to you for review. You can still approve this one.");
+    expect(panel.textContent).toContain("You requested changes on v1");
+    expect(approve(panel)).toBeTruthy();
+  });
+
+  it("after approving while others review: who it waits for", () => {
+    const panel = mount("approved", 1);
+    expect(panel.textContent).toContain("Your review");
+    expect(panel.textContent).toContain("Waiting for Other 0.");
+    expect(panel.textContent).toContain("You approved v1");
   });
 });

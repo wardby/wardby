@@ -9,21 +9,23 @@
  * lists what they link to outside the set (set-inputs.ts), uncounted. An input opens with `?set=<id>`, and its page
  * shows this rail read-only (`asInput`), the input marked under Inputs.
  */
-import type { PlanSetPayload } from "../../core/plans/page-payload.js";
+import { planNoun, type PlanSetPayload } from "../../core/plans/page-payload.js";
 import { append, clear, h } from "./dom.js";
 import {
   alternativeSets,
   choiceResult,
   chooseCandidates,
   optionSetWords,
-  STATE_LABEL,
+  docStateText,
   type SetKind,
 } from "./review-model.js";
-import { errorMessage, type ReviewAction, type ReviewState } from "./api.js";
+import { errorMessage, type ReviewAction } from "./api.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon } from "./icons.js";
+import { detailBadge } from "./detail-badge.js";
+import { isReviewState, stateBadgeDetail } from "../../core/documents/review-state.js";
 
-const stateLabel = (s: string) => STATE_LABEL[s as ReviewState] ?? s;
+const stateLabel = docStateText;
 
 /** The plan each bar last rendered, for the Review tab's "Choose this option" checklist. */
 const shown = new WeakMap<HTMLElement, PlanSetPayload | undefined>();
@@ -234,7 +236,11 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
       // An option set's chip names the option by its label (the title when it has none, api.ts).
       h("span", { class: "plan-title" }, kind === "options" ? d.path : d.title),
     );
-    const stateText = d.removed ? (d.reviewState === "rejected" ? "Rejected" : "Removed") : stateLabel(d.reviewState);
+    const stateText = d.removed
+      ? d.reviewState === "rejected"
+        ? stateLabel("rejected")
+        : "Removed"
+      : stateLabel(d.reviewState);
     const state = h(
       d.pagePath ? "a" : "span",
       {
@@ -242,7 +248,11 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
         attrs: d.pagePath ? { href: withTab(d.pagePath, "review") } : {},
         title: d.pagePath ? `Review of ${d.path}` : "",
       },
-      h("span", { class: "plan-state" }, stateText),
+      detailBadge(
+        "plan-state",
+        stateText,
+        !d.removed && isReviewState(d.reviewState) ? stateBadgeDetail(d.reviewState, null) : null,
+      ),
       d.pagePath ? h("span", { class: "plan-more", aria: { hidden: "true" } }, "›") : null,
     );
     const body = h("div", { class: `plan-row state-${d.reviewState}${d.current ? " current" : ""}` }, link, state);
@@ -271,10 +281,12 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
           title ? h("div", { class: "plan-group-head" }, h("h3", {}, title), extra ?? null) : null,
           h("ul", { class: "plan-chips" }, ...docs.map(row)),
         );
-  const name = kind === "options" ? plan.name || "Set" : `Plan ${plan.number}`;
-  host.append(
-    h("div", { class: "plan-count" }, plan.partial ? name : `${name} · ${plan.approved} of ${plan.counted} approved`),
-  );
+  const name = kind === "options" ? plan.name || "Set" : `${planNoun(plan.report)} #${plan.number}`;
+  // A report is read, not approved: its count is of finished documents.
+  const count = plan.report
+    ? `${live.filter((d) => d.reviewState === "finished").length} of ${plan.counted} finished`
+    : `${plan.approved} of ${plan.counted} approved`;
+  host.append(h("div", { class: "plan-count" }, plan.partial ? name : `${name} · ${count}`));
   const pickSlots = new Map(sets.map((s) => [s.family, h("span", { class: "plan-pick-slot" })]));
   append(
     host,
@@ -299,7 +311,11 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
     const fold = h(
       "details",
       { class: "plan-group plan-out" },
-      h("summary", {}, `Out of the ${kind === "options" ? "set" : "plan"} (${out.length})`),
+      h(
+        "summary",
+        {},
+        `Out of the ${kind === "options" ? "set" : planNoun(plan.report).toLowerCase()} (${out.length})`,
+      ),
       h("ul", { class: "plan-chips" }, ...out.map(row)),
     );
     // Open while the current page is one of them, so "you are here" is never folded away.

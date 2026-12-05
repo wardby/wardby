@@ -1,0 +1,383 @@
+/**
+ * Work-level Parked and Stopped (#721, design §6). A person parks or stops a set, or an issue (and with it every set
+ * linked to it), with a reason; only a person reopens it. New work is refused wherever it enters (`work_parked`):
+ * routed router starts (review-routing/start.ts), `doc_*` writes into the set (document-tools.ts) and, later, Resume
+ * stage. Park pauses: the work stays in the active lists. Stop ends it: the runs still going for it are stopped too
+ * (stop-runs.ts, through the core stop stop_run uses), and it leaves Waiting for me and Active for Done (rows.ts). The
+ * reason is stored redacted against the set's agent's secret values; it is never written on a stopped run.
+ *
+ * Each affected set records one event (`parked`, `stopped` or `work_reopened`) on every live document, in one
+ * transaction, and the review hooks run once per set with that set's event ids, so the router hears once.
+ * Errors are codes. Nothing here logs.
+ */
+import type { Prisma, PrismaClient } from "#prisma";
+import { requireWorkWrite, type WorkTarget } from "./issue-links.js";
+import { agentsOfSets, issueAgentIds } from "./park-reason.js";
+import { workViewerOf, type WorkWho } from "./loader.js";
+import { documentAccess, requireDocumentAccess, type Viewer } from "../documents/access.js";
+import { notifyDocumentChange } from "../documents/events.js";
+import { redactForDocumentAgent } from "../documents/redact.js";
+import { actionTime, inReviewTx, readReview, record, storedNote, type Cipher } from "../documents/review.js";
+import { isReviewState } from "../documents/review-state.js";
+import { runReviewHooks } from "../documents/review-hooks.js";
+import { stopRunsOfWork, type RunStopper, type StopRunsResult } from "./stop-runs.js";
+
+/** What a person parks or stops: a set, or an issue (a WorkItem) and every set linked to it. */
+export type WorkStateTarget = { setId: string } | { workItemId: string };
+export type WorkState = "parked" | "stopped";
+
+/** The longest reason, in characters. */
+export const MAX_WORK_STATE_REASON_CHARS = 500;
+
+type StateDb = Pick<Prisma.TransactionClient, "documentSet" | "workItem" | "document">;
+
+const asState = (v: string | null | undefined): WorkState | null => (v === "parked" || v === "stopped" ? v : null);
+
+/** The state of a set or an issue: the set's own, else the issue's; null when active. */
+export async function workStateOf(
+  db: StateDb,
+  input: { setId?: string | null; workItemId?: string | null },
+): Promise<WorkState | null> {
+  if (input.setId) {
+    const set = await db.documentSet.findUnique({ where: { id: input.setId }, select: { workState: true } });
+    const state = asState(set?.workState);
+    if (state) return state;
+  }
+  if (input.workItemId) {
+    const item = await db.workItem.findUnique({ where: { id: input.workItemId }, select: { workState: true } });
+    return asState(item?.workState);
+  }
+  return null;
+}
+
+/** Refuses with work_parked (cause: the state) when the set or issue is parked or stopped. */
+export async function assertWorkActive(
+  db: StateDb,
+  input: { setId?: string | null; workItemId?: string | null },
+): Promise<void> {
+  const state = await workStateOf(db, input);
+  if (state) throw new Error("work_parked", { cause: state });
+}
+
+/** The set a document belongs to: its own, or its plan's shared set; null outside a set. */
+export async function setIdOfDocument(db: StateDb, documentId: string): Promise<string | null> {
+  const doc = await db.document.findUnique({
+    where: { id: documentId },
+    select: { setId: true, planSet: { select: { setId: true } } },
+  });
+  return doc?.setId ?? doc?.planSet?.setId ?? null;
+}
+
+/**
+ * The one parked check for agent writes into work (#721): refuses with work_parked when any set written into, or the
+ * set of any document written, is parked or stopped. A document in a set is governed by the set's own state (a
+ * person's reopen of the set stands whatever its issue); a document outside a set is parked with the issues it is
+ * linked to (its own live links).
+ *
+ * With a viewer, `documentId` (the document written) needs read access first, so a refusal never confirms a document
+ * the viewer cannot see, and `replaces` (documents the write would replace) count only when readable. Without one,
+ * the caller has already checked access to every id it passes.
+ */
+export async function assertWorkWritable(
+  db: PrismaClient | Prisma.TransactionClient,
+  target: { setId?: string | null; documentId?: string; replaces?: readonly string[] },
+  viewer?: Viewer,
+): Promise<void> {
+  const setIds = new Set<string>();
+  if (target.setId) setIds.add(target.setId);
+  const written: string[] = [];
+  if (target.documentId) {
+    if (viewer) await requireDocumentAccess(db, target.documentId, viewer, "read");
+    written.push(target.documentId);
+  }
+  for (const id of target.replaces ?? []) {
+    if (!viewer || (await documentAccess(db, id, viewer)) !== "none") written.push(id);
+  }
+  for (const id of written) {
+    const setId = await setIdOfDocument(db, id);
+    if (setId) {
+      setIds.add(setId);
+      continue;
+    }
+    const links = await db.workIssueLink.findMany({
+      where: { documentId: id, detachedAt: null },
+      select: { workItemId: true },
+    });
+    for (const link of links) await assertWorkActive(db, { workItemId: link.workItemId });
+  }
+  for (const setId of setIds) await assertWorkActive(db, { setId });
+}
+
+/**
+ * Whether a routed start for this review job is refused: its work is parked or stopped, except for the job of the
+ * `parked` or `stopped` action itself (the router is told that work stopped; the router's own run is then held to
+ * the same rule when it writes into the set).
+ */
+export async function routedStartRefused(
+  db: Pick<Prisma.TransactionClient, "documentSet" | "workItem" | "document" | "reviewJob" | "documentReviewEvent">,
+  input: { jobId: string; workItemId?: string | null },
+): Promise<boolean> {
+  const job = await db.reviewJob.findUnique({
+    where: { id: input.jobId },
+    select: { reviewEventId: true, setId: true, documentId: true },
+  });
+  const setId = job?.setId ?? (job?.documentId ? await setIdOfDocument(db, job.documentId) : null);
+  if (!(await workStateOf(db, { setId, workItemId: input.workItemId ?? null }))) return false;
+  const event = job
+    ? await db.documentReviewEvent.findUnique({ where: { id: job.reviewEventId }, select: { kind: true } })
+    : null;
+  return event?.kind !== "parked" && event?.kind !== "stopped";
+}
+
+const ACCESS_REFUSALS = new Set(["document_not_found", "document_access_denied"]);
+
+/** One set's change, in one transaction; the documents it recorded events on, or null when nothing changed. */
+async function applyToSet(
+  db: PrismaClient,
+  cipher: Cipher,
+  input: {
+    setId: string;
+    state: WorkState | null;
+    reason: string | null;
+    viewer: Extract<Viewer, { kind: "principal" }>;
+    /** The issue whose change this is; null for a person's own change to the set. */
+    byIssueId: string | null;
+  },
+): Promise<{ documentIds: string[]; eventIds: string[] } | null> {
+  const eventIds: string[] = [];
+  const documentIds: string[] = [];
+  // Each event's note is redacted against that document's own agent too (storedNote, as every review note is).
+  const notes = new Map<string | null, Promise<string | null>>();
+  const noteFor = (agentId: string | null) => {
+    let note = notes.get(agentId);
+    if (!note) notes.set(agentId, (note = storedNote(db, cipher, agentId, input.reason ?? undefined)));
+    return note;
+  };
+  const changed = await inReviewTx(
+    db,
+    async (tx) => {
+      documentIds.length = 0;
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "DocumentSet" WHERE "id" = ${input.setId} FOR UPDATE`;
+      if (rows.length === 0) throw new Error("document_not_found");
+      const set = await tx.documentSet.findUnique({
+        where: { id: input.setId },
+        select: { workState: true, parkedByIssueId: true },
+      });
+      const held = asState(set?.workState);
+      // An issue never takes over a set a person parked on its own; reopening what is not parked changes nothing.
+      if (input.byIssueId && held && set?.parkedByIssueId === null) return false;
+      if (input.byIssueId && input.state === null && set?.parkedByIssueId !== input.byIssueId) return false;
+      if (!held && input.state === null) return false;
+      const at = new Date();
+      // Already in this state, through the same owner: nothing happens again (no events, no routing); only a changed
+      // reason or owner is kept.
+      if (input.state && held === input.state) {
+        const same = set?.parkedByIssueId === input.byIssueId;
+        const current = await tx.documentSet.findUniqueOrThrow({
+          where: { id: input.setId },
+          select: { workStateReason: true },
+        });
+        if (!same || current.workStateReason !== input.reason) {
+          await tx.documentSet.update({
+            where: { id: input.setId },
+            data: {
+              workStateById: input.viewer.principalId,
+              workStateAt: at,
+              workStateReason: input.reason,
+              parkedByIssueId: input.byIssueId,
+            },
+          });
+        }
+        return false;
+      }
+      await tx.documentSet.update({
+        where: { id: input.setId },
+        data: input.state
+          ? {
+              workState: input.state,
+              workStateById: input.viewer.principalId,
+              workStateAt: at,
+              workStateReason: input.reason,
+              parkedByIssueId: input.byIssueId,
+            }
+          : {
+              workState: null,
+              workStateById: null,
+              workStateAt: null,
+              workStateReason: null,
+              parkedByIssueId: null,
+            },
+      });
+      const docs = await tx.document.findMany({
+        where: {
+          reviewState: { not: "archived" },
+          removedFromPlan: false,
+          OR: [{ setId: input.setId }, { planSet: { is: { setId: input.setId } } }],
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, agentId: true },
+      });
+      for (const d of docs) {
+        const { doc, rule, lastEventAt } = await readReview(tx, d.id);
+        if (!isReviewState(doc.reviewState)) continue;
+        // The state does not change, so record() leaves the document row (and its label) alone.
+        eventIds.push(
+          await record(tx, {
+            documentId: d.id,
+            viewer: input.viewer,
+            kind: input.state ?? "work_reopened",
+            from: doc.reviewState,
+            to: doc.reviewState,
+            versionNumber: rule.currentVersion,
+            at: await actionTime(tx, lastEventAt),
+            note: input.state ? await noteFor(d.agentId) : null,
+          }),
+        );
+        documentIds.push(d.id);
+      }
+      return true;
+    },
+    eventIds,
+  );
+  return changed ? { documentIds, eventIds } : null;
+}
+
+/**
+ * A person parks, stops or reopens (`state: null`) a set, or an issue and the sets linked to it. People only: an
+ * agent or a share-link visitor is document_review_forbidden, and the person needs write on the set (for an issue,
+ * on everything linked to it: requireIssueWrite). `reason` is required to park or stop (work_reason_required), at most 500
+ * characters (work_reason_too_long), and stored redacted.
+ *
+ * An issue changes every live-linked set that no person parked on its own, and marks them with the issue
+ * (`parkedByIssueId`); reopening the issue reopens only those. A person reopening a set clears it, whoever parked it.
+ */
+export async function setWorkState(
+  db: PrismaClient,
+  cipher: Cipher,
+  input: { target: WorkStateTarget; state: WorkState | null; reason?: string; viewer: Viewer },
+  deps: { runStopper?: RunStopper } = {},
+): Promise<StopRunsResult> {
+  const { viewer, state, target } = input;
+  if (viewer.kind !== "principal" || viewer.shareLinkId) throw new Error("document_review_forbidden");
+  const who = workViewerOf(viewer.principalId, viewer.actsFor);
+
+  let setIds: string[];
+  let issueId: string | null = null;
+  if ("setId" in target) {
+    await requireWorkWrite(db, { setId: target.setId }, who);
+    setIds = [target.setId];
+  } else {
+    issueId = target.workItemId;
+    setIds = await requireIssueWrite(db, issueId, who, state === null);
+  }
+
+  let raw: string | null = null;
+  if (state) {
+    raw = input.reason?.trim() ?? "";
+    if (raw === "") throw new Error("work_reason_required");
+    if (raw.length > MAX_WORK_STATE_REASON_CHARS) throw new Error("work_reason_too_long");
+  }
+
+  // A reason is redacted against the secret values of the set's agent and of its documents' agents.
+  const agentsOf = async (ids: string[]): Promise<string[]> => [
+    ...new Set([...(await agentsOfSets(db, ids)).values()].flat()),
+  ];
+  const redact = async (agentIds: string[]): Promise<string | null> => {
+    if (raw === null) return null;
+    let out = raw;
+    for (const agentId of agentIds) out = await redactForDocumentAgent(db, cipher, agentId, out);
+    return out;
+  };
+
+  // An issue's reason, and each linked set's copy of it, are redacted against everything live-linked to the issue,
+  // lone documents too: the project page shows them together. Every read of the issue's reason redacts again
+  // (projects.ts), and a later link clears the sets' copies (issue-links.ts).
+  const issueAgents = issueId ? await issueAgentIds(db, issueId) : [];
+  if (issueId) {
+    // The issue first, then its links read again: a set linked meanwhile is parked by its link (issue-links.ts).
+    const reason = await redact(issueAgents);
+    await db.workItem.update({
+      where: { id: issueId },
+      data: state
+        ? { workState: state, workStateById: viewer.principalId, workStateAt: new Date(), workStateReason: reason }
+        : { workState: null, workStateById: null, workStateAt: null, workStateReason: null },
+    });
+    // A set linked between the check and this write was never checked: it changes only when the person can write it.
+    for (const setId of await issueSetIds(db, issueId, state === null)) {
+      if (setIds.includes(setId) || !(await canWrite(db, { setId }, who))) continue;
+      setIds.push(setId);
+    }
+  }
+  for (const setId of setIds) {
+    const reason = await redact([...new Set([...issueAgents, ...(await agentsOf([setId]))])]);
+    const applied = await applyToSet(db, cipher, { setId, state, reason, viewer, byIssueId: issueId });
+    if (!applied || applied.documentIds.length === 0) continue;
+    for (const documentId of applied.documentIds) await notifyDocumentChange(db, documentId, "review");
+    await runReviewHooks(db, {
+      documentId: applied.documentIds[0],
+      eventIds: applied.eventIds,
+      actorId: viewer.principalId,
+    });
+  }
+  // A stop ends the work's runs still going, after the stop committed: those the person could stop with stop_run.
+  // Never throws, so a failed cancel never undoes the stop. Cancelled runs are not restarted by a reopen.
+  if (state !== "stopped") return { runsStopped: 0, runsNotStopped: 0 };
+  return stopRunsOfWork(db, deps.runStopper, {
+    setIds,
+    workItemId: issueId,
+    who: { principalId: viewer.principalId, actsFor: viewer.actsFor, operator: viewer.operator },
+  });
+}
+
+/** Whether `who` has write on the set or document: requireWorkWrite's rule, with its access refusals as false. */
+async function canWrite(db: PrismaClient, target: WorkTarget, who: WorkWho): Promise<boolean> {
+  try {
+    await requireWorkWrite(db, target, who);
+    return true;
+  } catch (err) {
+    if (err instanceof Error && ACCESS_REFUSALS.has(err.message)) return false;
+    throw err;
+  }
+}
+
+/**
+ * The one check for an issue's park, stop or reopen (#721), whatever surface asks: the issue's state refuses runs
+ * attributed to it and agent writes into everything linked to it, so the person needs write on every set and every
+ * document live-linked to the issue, and on every set the issue's mark is on that a reopen reaches. Write on none of
+ * them (or nothing linked) is work_not_found, as an issue Wardby never recorded; write on some but not all is
+ * document_access_denied, and nothing changes. Returns the sets the change applies to.
+ */
+async function requireIssueWrite(
+  db: PrismaClient,
+  issueId: string,
+  who: WorkWho,
+  reopening: boolean,
+): Promise<string[]> {
+  const setIds = await issueSetIds(db, issueId, reopening);
+  const docs = await db.workIssueLink.findMany({
+    where: { workItemId: issueId, detachedAt: null, documentId: { not: null } },
+    select: { documentId: true },
+  });
+  const targets: WorkTarget[] = [
+    ...setIds.map((setId) => ({ setId })),
+    ...docs.map((d) => ({ documentId: d.documentId as string })),
+  ];
+  let writable = 0;
+  for (const t of targets) if (await canWrite(db, t, who)) writable++;
+  if (writable === 0) throw new Error("work_not_found");
+  if (writable < targets.length) throw new Error("document_access_denied");
+  return setIds;
+}
+
+/** The sets live-linked to the issue; a reopen also reaches a set the issue parked and that was detached since. */
+async function issueSetIds(db: PrismaClient, issueId: string, reopening: boolean): Promise<string[]> {
+  const links = await db.workIssueLink.findMany({
+    where: { workItemId: issueId, detachedAt: null, setId: { not: null } },
+    select: { setId: true },
+  });
+  const marked = reopening
+    ? await db.documentSet.findMany({ where: { parkedByIssueId: issueId }, select: { id: true } })
+    : [];
+  return [...new Set([...links.map((l) => l.setId as string), ...marked.map((m) => m.id)])];
+}

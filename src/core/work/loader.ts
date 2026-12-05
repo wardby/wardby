@@ -5,16 +5,34 @@
  * it. Queries are batched per call; nothing here logs.
  */
 import type { PrismaClient } from "#prisma";
-import { actsForOwner, atLeast, type Acting } from "../grants.js";
+import { actsForOwner, atLeast, grantedAccessMap, type Acting } from "../grants.js";
 import { documentAccess, type DocumentAccess } from "../documents/access.js";
 import { principalNames } from "../documents/comments.js";
+import { inputChanged } from "../documents/input-changed.js";
 import { listDocumentsFor } from "../documents/list.js";
-import { optionGroup } from "../documents/option-family.js";
-import { rejectablePlacement } from "../documents/review.js";
-import { isReviewState } from "../documents/review-state.js";
+import { memberOption, optionGroup } from "../documents/option-family.js";
+import { acceptedByAgentMany, rejectablePlacement, type ReviewView } from "../documents/review.js";
+import { isReviewState, outcome, superState, type Outcome, type SuperState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
-import { optionDecision, setState, type DocState, type SetState, type WorkDoc } from "./state.js";
+import { runFailed, type FailedRun } from "./run-failed.js";
+import {
+  optionDecision,
+  setState,
+  waitingOnText,
+  YOU,
+  type WaitingOn,
+  withWorkState,
+  type DocState,
+  type SetState,
+  type WorkDoc,
+} from "./state.js";
+import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
+import { openSpotChecks } from "../documents/spot-checks.js";
+import { planNoun } from "../plans/page-payload.js";
+import { PLANNER_REPORT_SELECT, plannerIsReport } from "../plans/report.js";
+import type { Cipher } from "../documents/review.js";
+import { agentsOfSets, redactReasons } from "./park-reason.js";
 
 /**
  * Who reads the index, as the document page has them (web/context.ts resolveContext's viewer; MCP `ctx.actsFor`):
@@ -73,8 +91,15 @@ export interface WorkRow {
   agentName: string | null;
   /** The repository the work is for, where known (a plan set's, else the first readable document's). */
   repository: string | null;
+  /** The set's state; "Parked" or "Stopped" as its summary while a person holds it (withWorkState). */
   state: SetState;
+  /** The whole "waiting on" line (waitingOnText); empty when done, archived, parked or stopped. */
   waitingOn: string;
+  /**
+   * What waitingOn was written from (null when it is empty), so a row can leave out its own agent, which it names
+   * once at the end (waitingOnText's `author`). Names are the ones waitingOn already shows.
+   */
+  waitingFor: WaitingOn | null;
   updatedAt: Date;
   approvedAt: Date | null;
   documents: {
@@ -83,6 +108,10 @@ export interface WorkRow {
     kind: "document" | "design";
     state: DocState;
     option: string | null;
+    /** The loop label set on it (labels.ts), stored redacted; null when none. */
+    label: string | null;
+    superState: SuperState;
+    outcome: Outcome | null;
     version: number;
     pagePath: string;
     /**
@@ -93,6 +122,20 @@ export interface WorkRow {
     canApprove: boolean;
     canOpenReview: boolean;
     canChoose: boolean;
+    /** It asks the viewer (the Waiting for me rule): their review, their choice among its options, their spot check. */
+    asksYou: boolean;
+    /** Whole working days this Waiting document has waited (a status page never has an age); null otherwise. */
+    waitingDays: number | null;
+    /** When that wait started (it last entered review); null when waitingDays is. */
+    waitingSince: Date | null;
+    /** Input changed (#721): a document it links to was edited since it was published (input-changed.ts). */
+    inputChanged: boolean;
+    /** How many of its inputs changed (the Input changed popover's lines and unreadable count together); 0 for none. */
+    inputChangeCount: number;
+    /** A status page (#721 §4): never counted, never waiting; the project page badges it "Status". */
+    statusPage: boolean;
+    /** While an agent's close decides it (#721 §11): who closed it, at which level and tier; else null. */
+    acceptedByAgent: ReviewView["acceptedByAgent"];
   }[];
   rejectedCount: number;
   /**
@@ -102,8 +145,45 @@ export interface WorkRow {
   canArchive: boolean;
   archiveIds: string[];
   working: WorkingMark | null;
-  ask: "review" | "choose" | null;
+  /** spot_check (#721 §11): an agent's close of one of its documents waits for the viewer's spot check. */
+  ask: "review" | "choose" | "spot_check" | null;
   askedAt: Date | null;
+  /** The viewer's open spot checks on the row's documents (ids only), oldest first; empty when parked or none. */
+  spotChecks: { id: string; documentId: string }[];
+  /** Parked or stopped by a person (#721): nothing in it counts as Waiting, so it asks no one. Null when active. */
+  workState: "parked" | "stopped" | null;
+  /** The person's reason, as written (stored redacted): text, so MCP lifts it out of the structure. */
+  workStateReason: string | null;
+  /**
+   * Parked or stopped through its issue: the issue, and the reason as the set stored it (redacted against the set's
+   * own agents when the issue was parked; null for a set linked to the issue later, or for a document outside a set,
+   * whose agents the issue's reason was never redacted against). Null when parked on its own, or active.
+   */
+  parkedWith: { workItemId: string; provider: string; key: string; reason: string | null } | null;
+  /** A gate set (#721 §4) and its tier (1-5; null = people only). Both false/null for a lone document. */
+  gate: boolean;
+  gateTier: number | null;
+  /**
+   * The set's stage label (#721): one its router declared in loopStages, stored in that spelling and redacted as the
+   * set name is; text, so MCP lifts it out of the structure. Null for a set without one and for a lone document.
+   */
+  stage: string | null;
+  /** Whole working days the oldest Waiting document (a status page never counts) has waited; null when none. */
+  waitingDays: number | null;
+  /** When the oldest Waiting document's wait started (the age slot's hover); null when waitingDays is. */
+  waitingSince: Date | null;
+  /** The row's router's waitingThresholdDays (1-60); null when it has no router or no threshold. */
+  waitingThresholdDays: number | null;
+  /** waitingDays is past waitingThresholdDays (exactly at it is not yet). */
+  overdue: boolean;
+  /** Input changed on any live document of the row (#721). */
+  inputChanged: boolean;
+  /** The changed inputs of the row's live documents, summed (each document's inputChangeCount); 0 for none. */
+  inputChangeCount: number;
+  /** Run failed (#721): the set's latest run ended badly (ids and a status only); null for none, and for a lone document. */
+  runFailed: FailedRun | null;
+  /** The viewer may Resume stage (resume-stage.ts): the set's run failed, its work is active and they may execute the agent. */
+  canResume: boolean;
 }
 
 /** How many readable documents the index reads at most (listDocumentsFor's limit); the result says when it was hit. */
@@ -116,6 +196,8 @@ export interface LoadedDoc {
   kind: "document" | "design";
   state: DocState;
   option: string | null;
+  label: string | null;
+  statusPage: boolean;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -159,14 +241,38 @@ export interface LoadedRow {
 
 const toState = (s: string): DocState => (isReviewState(s) ? s : "draft");
 
-/** A set's label: its name, a plan's number, else its first document's title. */
-export function setLabel(set: { name: string | null; planNumber: number | null }, firstTitle: string): string {
+/**
+ * A set's label: its name, a plan's number ("Plan #7", or "Report #7" for a report set: planNoun, the one word every
+ * surface uses), else its first document's title. A plan set's stored name is empty; the noun is read from its
+ * planner's setting now (plans/report.ts), as the rail and the run's reply read it.
+ */
+export function setLabel(
+  set: { name: string | null; planNumber: number | null; report?: boolean },
+  firstTitle: string,
+): string {
   if (set.name) return set.name;
-  if (set.planNumber !== null) return `Plan #${set.planNumber}`;
+  if (set.planNumber !== null) return `${planNoun(set.report)} #${set.planNumber}`;
   return firstTitle;
 }
 
-const IN_REVIEW = new Set<DocState>(["in_review", "changes_requested"]);
+/** What setLabelOf reads of a set's plan set (a prisma select): its number and whether its planner reports. */
+export const SET_LABEL_PLAN_SELECT = { number: true, agent: { select: PLANNER_REPORT_SELECT } } as const;
+
+/** setLabel for a set read with `planSet: { select: SET_LABEL_PLAN_SELECT }` (or a superset). */
+export function setLabelOf(
+  set: {
+    name: string | null;
+    planSet: { number: number; agent: Parameters<typeof plannerIsReport>[0] } | null;
+  },
+  firstTitle: string,
+): string {
+  const plan = set.planSet;
+  return setLabel(
+    { name: set.name, planNumber: plan?.number ?? null, report: plan ? plannerIsReport(plan.agent) : false },
+    firstTitle,
+  );
+}
+
 // review.ts reviewView: the states can.review and can.reject (and so can.choose) allow.
 const REVIEWABLE = new Set<DocState>(["in_review", "changes_requested", "approved"]);
 const REJECTABLE = new Set<DocState>(["in_review", "changes_requested", "approved"]);
@@ -216,7 +322,12 @@ export function canArchiveAll(docs: readonly Pick<LoadedDoc, "ownerId" | "state"
  * Every row the viewer can read (what any principal they act for owns or was granted, as the document page reads it),
  * with its state, issue, working mark and what it asks of the person. A soft-deleted agent is no row's agent.
  */
-export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: LoadedRow[]; truncated: boolean }> {
+export async function loadWork(
+  db: PrismaClient,
+  who: WorkWho,
+  /** Redacts each set's park reason on read (park-reason.ts); without one every reason is null. */
+  cipher?: Cipher,
+): Promise<{ rows: LoadedRow[]; truncated: boolean }> {
   const viewer = workViewer(who);
   const { principalId } = viewer;
   const listed = await listDocumentsFor(db, viewer.actsFor, { limit: WORK_DOCUMENT_LIMIT });
@@ -231,7 +342,9 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       title: true,
       kind: true,
       reviewState: true,
+      statusPage: true,
       option: true,
+      label: true,
       setId: true,
       planSetId: true,
       planPath: true,
@@ -240,6 +353,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       updatedAt: true,
       ownerId: true,
       agentId: true,
+      routerAgentId: true,
       repository: true,
       finalApproverId: true,
       currentVersion: { select: { number: true } },
@@ -248,7 +362,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   const setIds = [...new Set(docs.map((d) => d.setId).filter((s): s is string => s !== null))];
   const docIds = docs.map((d) => d.id);
 
-  const [sets, links, working, reviewers, events] = await Promise.all([
+  const [sets, links, working, reviewers, events, spotChecks] = await Promise.all([
     setIds.length
       ? db.documentSet.findMany({
           where: { id: { in: setIds } },
@@ -259,7 +373,13 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
             createdAt: true,
             updatedAt: true,
             agentId: true,
-            planSet: { select: { number: true, repository: true } },
+            workState: true,
+            workStateReason: true,
+            parkedByIssueId: true,
+            gate: true,
+            gateTier: true,
+            stage: true,
+            planSet: { select: { ...SET_LABEL_PLAN_SELECT, repository: true } },
           },
         })
       : [],
@@ -272,7 +392,17 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       select: {
         setId: true,
         documentId: true,
-        workItem: { select: { id: true, provider: true, key: true, title: true, parentKey: true, url: true } },
+        workItem: {
+          select: {
+            id: true,
+            provider: true,
+            key: true,
+            title: true,
+            parentKey: true,
+            url: true,
+            workState: true,
+          },
+        },
       },
     }),
     workingOnSets(db, setIds),
@@ -292,9 +422,93 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       where: { documentId: { in: docIds }, kind: { in: ["submitted", "revised", "approved", "force_approved"] } },
       _max: { createdAt: true },
     }),
+    // The viewer's open spot checks (#721 §11), in one query.
+    openSpotChecks(db, viewer.actsFor, docIds),
   ]);
+  const spotChecksOf = new Map<string, { id: string; documentId: string; createdAt: Date }[]>();
+  for (const c of spotChecks) spotChecksOf.set(c.documentId, [...(spotChecksOf.get(c.documentId) ?? []), c]);
 
   const setById = new Map(sets.map((s) => [s.id, s]));
+  // Each parked or stopped set's reason, redacted again against the agents the set has now (a document from another
+  // agent may have joined it since the park): one batch for every set, each agent's secret values loaded once.
+  const reasoned = sets.filter((s) => s.workState && s.workStateReason !== null);
+  const agentsBySet = await agentsOfSets(
+    db,
+    reasoned.map((s) => s.id),
+  );
+  const redacted = await redactReasons(
+    db,
+    cipher,
+    reasoned.map((s) => ({ text: s.workStateReason, agentIds: agentsBySet.get(s.id) ?? [s.agentId] })),
+  );
+  const reasonOf = new Map(reasoned.map((s, i) => [s.id, redacted[i]]));
+  const setReason = (setId: string | undefined): string | null => (setId ? (reasonOf.get(setId) ?? null) : null);
+  // Sets parked through their issue: the issue's key (read from the issue); the reason is the set's own copy.
+  const parkingIssueIds = [
+    ...new Set(sets.flatMap((s) => (s.workState && s.parkedByIssueId ? [s.parkedByIssueId] : []))),
+  ];
+  // Only an issue still linked to the set: a detached one no longer holds it (a person reopens it).
+  const stillLinked = new Set(
+    parkingIssueIds.length
+      ? (
+          await db.workIssueLink.findMany({
+            where: { workItemId: { in: parkingIssueIds }, setId: { in: setIds }, detachedAt: null },
+            select: { workItemId: true, setId: true },
+          })
+        ).map((l) => `${l.setId}:${l.workItemId}`)
+      : [],
+  );
+  const parkingIssues = new Map(
+    (parkingIssueIds.length
+      ? await db.workItem.findMany({
+          where: { id: { in: parkingIssueIds } },
+          select: { id: true, provider: true, key: true },
+        })
+      : []
+    ).map((i) => [i.id, i]),
+  );
+  // The flags (#721), each in one batch: documents whose inputs changed, sets whose latest run failed, and which of
+  // those runs' agents the viewer may execute (Resume stage), asked once per agent.
+  const changedBy = await inputChanged(db, docIds);
+  const failedBy = await runFailed(db, setIds);
+  const failedAgents = [...new Set([...failedBy.values()].flatMap((f) => (f ? [f.agentId] : [])))];
+  const executable = new Set<string>();
+  if (failedAgents.length) {
+    const agents = await db.agent.findMany({
+      where: liveAgentWhere({ id: { in: failedAgents } }),
+      select: { id: true, ownerId: true },
+    });
+    const granted = await grantedAccessMap(db, "agent", viewer.actsFor);
+    for (const a of agents) {
+      if (actsForOwner(viewer.actsFor, a.ownerId) || atLeast("agent", granted.get(a.id) ?? "none", "execute")) {
+        executable.add(a.id);
+      }
+    }
+  }
+  // Waiting age (waiting-age.ts): when each Waiting document last moved into review, and the agents whose time zone
+  // and threshold count: the row's router (the set's, else a lone document's), then its writer.
+  const waitingIds = docs
+    .filter((d) => !d.statusPage && superState(toState(d.reviewState)) === "waiting")
+    .map((d) => d.id);
+  const waitingStart = await waitingStarts(db, waitingIds);
+  const ageAgentIds = [
+    ...new Set(
+      [
+        ...sets.flatMap((s) => [s.routerAgentId, s.agentId]),
+        ...docs.flatMap((d) => [d.routerAgentId, d.agentId]),
+      ].filter((a): a is string => a !== null),
+    ),
+  ];
+  const ageAgents = new Map(
+    (ageAgentIds.length
+      ? await db.agent.findMany({
+          where: liveAgentWhere({ id: { in: ageAgentIds } }),
+          select: { id: true, timezone: true, waitingThresholdDays: true },
+        })
+      : []
+    ).map((a) => [a.id, a]),
+  );
+  const now = new Date();
   // Agent names only for live agents (as the document page's agentName): a soft-deleted one is no row's agent.
   const agentNames = await liveAgentNames(db, [...sets.map((s) => s.agentId), ...docs.map((d) => d.agentId)]);
   const liveAgent = (id: string | null) =>
@@ -309,11 +523,17 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   });
   const setIssue = new Map<string, LoadedIssue>();
   const docIssues = new Map<string, LoadedIssue[]>();
+  // A document outside any set is parked with the issue it is linked to (#721): stopped outranks parked.
+  const docParkedBy = new Map<string, (typeof links)[number]["workItem"] & { workState: "parked" | "stopped" }>();
   for (const l of links) {
     if (l.setId) {
       if (!setIssue.has(l.setId)) setIssue.set(l.setId, toIssue(l.workItem));
     } else if (l.documentId) {
       docIssues.set(l.documentId, [...(docIssues.get(l.documentId) ?? []), toIssue(l.workItem)]);
+      const ws = l.workItem.workState;
+      if ((ws === "parked" || ws === "stopped") && docParkedBy.get(l.documentId)?.workState !== "stopped") {
+        docParkedBy.set(l.documentId, { ...l.workItem, workState: ws });
+      }
     }
   }
   const lastEvent = new Map<string, Date>();
@@ -328,12 +548,15 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   const reviewersOf = new Map<string, typeof reviewers>();
   for (const r of reviewers) reviewersOf.set(r.documentId, [...(reviewersOf.get(r.documentId) ?? []), r]);
 
+  const routerOfDoc = new Map(docs.map((d) => [d.id, d.routerAgentId]));
   const loadedDocs: (LoadedDoc & { setId: string | null })[] = docs.map((d) => ({
     id: d.id,
     title: d.title,
     kind: d.kind === "design" ? "design" : "document",
     state: toState(d.reviewState),
     option: d.option,
+    label: d.label,
+    statusPage: d.statusPage,
     version: d.currentVersion?.number ?? 0,
     createdAt: d.createdAt,
     updatedAt: d.updatedAt,
@@ -347,6 +570,8 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     setId: d.setId,
   }));
 
+  const acceptedBy = await acceptedByAgentMany(db, loadedDocs);
+
   // Group: a set's readable documents are one row; a document outside a set is its own row.
   const groups = new Map<string, typeof loadedDocs>();
   for (const d of loadedDocs) {
@@ -359,8 +584,9 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   for (const [k, members] of groups) {
     const byGroup = new Map<string, typeof loadedDocs>();
     for (const d of members) {
-      if (d.option === null || d.state === "archived") continue;
-      const g = optionGroup(d.option);
+      const option = memberOption(d);
+      if (option === null || d.state === "archived") continue;
+      const g = optionGroup(option);
       byGroup.set(g, [...(byGroup.get(g) ?? []), d]);
     }
     const open: (typeof loadedDocs)[] = [];
@@ -397,7 +623,8 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   const approvedListed = actionable.filter((d) => d.state === "approved" && isListed(d.id)).map((d) => d.id);
   if (approvedListed.length) {
     const forces = await db.documentReviewEvent.findMany({
-      where: { documentId: { in: approvedListed }, kind: "force_approved" },
+      // An agent's close of a gate decides the state as a force does (review-state.ts forceCounts).
+      where: { documentId: { in: approvedListed }, kind: { in: ["force_approved", "agent_accepted"] } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       distinct: ["documentId"],
       select: { documentId: true, versionNumber: true },
@@ -439,10 +666,15 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     for (const r of reviewersOf.get(d.id) ?? []) if (r.principalId) nameIds.add(r.principalId);
   }
   const names = await principalNames(db, [...nameIds]);
-  const nameOf = (id: string) => (id === principalId ? "you" : (names.get(id) ?? "Former member"));
+  const nameOf = (id: string) => (id === principalId ? YOU : (names.get(id) ?? "Former member"));
   const pendingOn = (d: LoadedDoc) =>
     (reviewersOf.get(d.id) ?? [])
       .filter((r) => r.verdict === "none" || r.versionNumber !== d.version)
+      .map((r) => r.principalId as string);
+  /** The reviewers whose current verdict (on the current version) asks for changes. */
+  const requestedChangesOn = (d: LoadedDoc) =>
+    (reviewersOf.get(d.id) ?? [])
+      .filter((r) => r.principalId && r.verdict === "changes_requested" && r.versionNumber === d.version)
       .map((r) => r.principalId as string);
   const askedAtOf = (d: LoadedDoc): Date => {
     const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
@@ -451,53 +683,97 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     return ev && ev > at ? ev : at;
   };
 
+  const parkedWith = (
+    set: { id: string; parkedByIssueId: string | null; workStateReason: string | null } | undefined,
+  ): WorkRow["parkedWith"] => {
+    const issue =
+      set?.parkedByIssueId && stillLinked.has(`${set.id}:${set.parkedByIssueId}`)
+        ? parkingIssues.get(set.parkedByIssueId)
+        : undefined;
+    return issue
+      ? { workItemId: issue.id, provider: issue.provider, key: issue.key, reason: setReason(set?.id) }
+      : null;
+  };
+
   const out: LoadedRow[] = [];
   for (const [k, members] of groups) {
     const setId = k.startsWith("set:") ? k.slice(4) : null;
     const set = setId ? setById.get(setId) : undefined;
     const first = members[0];
-    const workDocs: WorkDoc[] = members.map((d) => ({ ...d, readable: true }));
+    const workDocs: WorkDoc[] = members.map((d) => ({ ...d, option: memberOption(d), readable: true }));
     const state = setState(workDocs, optionGroup);
     const issue = setId ? (setIssue.get(setId) ?? null) : (docIssues.get(first.id)?.[0] ?? null);
 
+    // Parked or stopped work asks no one and waits on no one (#721): it is left out of Waiting, with its ages. A
+    // document outside any set takes the state of the issue it is linked to.
+    const parkingIssue = setId ? undefined : docParkedBy.get(first.id);
+    const workState =
+      set?.workState === "parked" || set?.workState === "stopped" ? set.workState : (parkingIssue?.workState ?? null);
     // What the viewer is asked.
     let ask: WorkRow["ask"] = null;
     let askedAt: Date | null = null;
     const earliest = (at: Date) => {
       if (!askedAt || at < askedAt) askedAt = at;
     };
-    for (const group of openGroups.get(k) ?? []) {
+    /** The documents that ask the viewer (asksYou): their choice, their review, their spot check. */
+    const asking = new Set<string>();
+    for (const group of workState ? [] : (openGroups.get(k) ?? [])) {
       const choosable = group.filter((d) => canFor(d).choose);
       if (choosable.length === 0) continue;
       ask = "choose";
-      for (const d of choosable) earliest(askedAtOf(d));
+      for (const d of choosable) {
+        asking.add(d.id);
+        earliest(askedAtOf(d));
+      }
     }
     for (const d of members) {
-      if (!IN_REVIEW.has(d.state)) continue;
+      if (workState || d.statusPage || superState(d.state) !== "waiting") continue;
       const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
       if (!mine || (mine.verdict !== "none" && mine.versionNumber === d.version)) continue;
       ask ??= "review";
+      asking.add(d.id);
       earliest(askedAtOf(d));
     }
+    // A spot check asks without reopening anything; parked work asks no one.
+    const rowSpotChecks = workState ? [] : members.flatMap((d) => spotChecksOf.get(d.id) ?? []);
+    if (rowSpotChecks.length) {
+      ask ??= "spot_check";
+      for (const c of rowSpotChecks) {
+        asking.add(c.documentId);
+        earliest(c.createdAt);
+      }
+    }
 
-    // Who it waits on.
-    let waitingOn = "";
-    if (!state.done && !state.archived) {
+    // Who it waits on: no one while it is parked or stopped. People first: the reviewers, or the author and the
+    // reviewers whose current verdict asked for changes (they are the send-back; their names are the reviewers' own).
+    let waitingFor: WaitingOn | null = null;
+    if (!state.done && !state.archived && !workState) {
       const who = new Set<string>();
       if (state.tone === "choose") {
         for (const group of openGroups.get(k) ?? []) {
           for (const d of group) for (const p of pendingOn(d)) who.add(p);
         }
-        waitingOn = `choice · ${[...who].map(nameOf).join(", ") || "reviewers"}`;
+        waitingFor = { on: "choice", who: [...who].map(nameOf) };
       } else if (state.tone === "review") {
-        for (const d of members) if (d.state === "in_review") for (const p of pendingOn(d)) who.add(p);
-        waitingOn = `review · ${[...who].map(nameOf).join(", ") || "reviewers"}`;
+        for (const d of members)
+          if (!d.statusPage && superState(d.state) === "waiting") for (const p of pendingOn(d)) who.add(p);
+        waitingFor = { on: "review", who: [...who].map(nameOf) };
       } else {
         const writer =
           (set ? liveAgent(set.agentId)?.name : undefined) ?? liveAgent(first.agentId)?.name ?? nameOf(first.ownerId);
-        waitingOn = `${state.tone === "changes" ? "changes" : "draft"} · ${writer}`;
+        const requestedBy = new Set<string>();
+        if (state.tone === "changes")
+          for (const d of members)
+            if (d.state === "changes_requested") for (const p of requestedChangesOn(d)) requestedBy.add(p);
+        waitingFor = {
+          on: "author",
+          who: writer,
+          changesRequested: state.tone === "changes",
+          requestedBy: [...requestedBy].map(nameOf),
+        };
       }
     }
+    const waitingOn = waitingFor ? waitingOnText(waitingFor) : "";
 
     let updatedAt = members.reduce((a, d) => (d.updatedAt > a ? d.updatedAt : a), first.updatedAt);
     if (set && set.updatedAt > updatedAt) updatedAt = set.updatedAt;
@@ -510,12 +786,31 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       approvedAt ??= updatedAt;
     }
 
+    // The oldest Waiting document's age, in the router's time zone (the writer's, then UTC), against its threshold.
+    const routerAgent = ageAgents.get((set ? set.routerAgentId : routerOfDoc.get(first.id)) ?? "");
+    const writerAgent = ageAgents.get((set ? set.agentId : first.agentId) ?? "");
+    const zone = ageTimeZone(routerAgent, writerAgent);
+    const daysOf = new Map<string, number>();
+    for (const d of members) {
+      const since = waitingStart.get(d.id);
+      if (workState || d.statusPage || superState(d.state) !== "waiting" || !since) continue;
+      daysOf.set(d.id, workingDaysBetween(since, now, zone));
+    }
+    const waitingDays = daysOf.size ? Math.max(...daysOf.values()) : null;
+    const sinceOf = (id: string) => (daysOf.has(id) ? (waitingStart.get(id) ?? null) : null);
+    const waitingSince = [...daysOf.keys()].reduce<Date | null>((a, id) => {
+      const at = sinceOf(id);
+      return at && (!a || at < a) ? at : a;
+    }, null);
+    const waitingThresholdDays = routerAgent?.waitingThresholdDays ?? null;
+
+    const failed = setId ? (failedBy.get(setId) ?? null) : null;
     const visible = members.filter((d) => d.state !== "rejected");
     const rowAgent = set ? liveAgent(set.agentId) : liveAgent(first.agentId);
     const row: WorkRow = {
       id: setId ?? first.id,
       kind: setId ? "set" : "document",
-      title: set ? setLabel({ name: set.name, planNumber: set.planSet?.number ?? null }, first.title) : first.title,
+      title: set ? setLabelOf(set, first.title) : first.title,
       issue: issue
         ? {
             workItemId: issue.workItemId,
@@ -528,8 +823,9 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       agentId: rowAgent?.id ?? null,
       agentName: rowAgent?.name ?? null,
       repository: set?.planSet?.repository ?? members.find((d) => d.repository)?.repository ?? null,
-      state,
+      state: withWorkState(state, workState),
       waitingOn,
+      waitingFor,
       updatedAt,
       approvedAt,
       documents: [...visible]
@@ -540,9 +836,19 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           kind: d.kind,
           state: d.state,
           option: d.option,
+          label: d.label,
+          superState: superState(d.state),
+          outcome: outcome(d.state),
           version: d.version,
           pagePath: `/d/${d.id}`,
           ...actionsOf(d),
+          asksYou: asking.has(d.id),
+          waitingDays: daysOf.get(d.id) ?? null,
+          waitingSince: sinceOf(d.id),
+          inputChanged: changedBy.has(d.id),
+          inputChangeCount: changedBy.get(d.id)?.length ?? 0,
+          statusPage: d.statusPage,
+          acceptedByAgent: acceptedBy.get(d.id) ?? null,
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),
@@ -550,6 +856,32 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       working: setId ? (working.get(setId) ?? null) : null,
       ask,
       askedAt,
+      spotChecks: rowSpotChecks.map((c) => ({ id: c.id, documentId: c.documentId })),
+      workState,
+      workStateReason: workState ? setReason(set?.id) : null,
+      parkedWith: parkingIssue
+        ? {
+            workItemId: parkingIssue.id,
+            provider: parkingIssue.provider,
+            key: parkingIssue.key,
+            // Never the issue's reason: it was redacted against the linked sets' agents, not this document's.
+            reason: null,
+          }
+        : parkedWith(workState ? set : undefined),
+      gate: set?.gate ?? false,
+      gateTier: set?.gateTier ?? null,
+      stage: set?.stage ?? null,
+      waitingDays,
+      waitingSince,
+      waitingThresholdDays,
+      overdue: isOverdue(waitingDays, waitingThresholdDays),
+      inputChanged: members.some((d) => d.state !== "archived" && changedBy.has(d.id)),
+      inputChangeCount: members.reduce(
+        (n, d) => n + (d.state !== "archived" ? (changedBy.get(d.id)?.length ?? 0) : 0),
+        0,
+      ),
+      runFailed: failed,
+      canResume: failed !== null && !workState && executable.has(failed.agentId),
     };
     out.push({
       row,

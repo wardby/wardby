@@ -15,7 +15,7 @@ import {
   type SavedView,
 } from "./work-view-state.js";
 
-const saved: SavedView = { tab: "active", query: { q: "wire", agent: "a1", repo: "" } };
+const saved: SavedView = { tab: "active", query: { q: "wire", agent: "a1", repo: "", label: "" } };
 
 /** A Storage stand-in over a Map; `throws` makes every call throw (blocked site data, a private window). */
 function storage(throws = false): Storage {

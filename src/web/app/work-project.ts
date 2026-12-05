@@ -1,15 +1,33 @@
 /**
  * The project view (spec §2 Issue view, §2a): `/d/?issue=jira:PROJ-123` or `/d/?work=<setId>`. The issue key and
- * title, the project's progress strip with You are here, every set in work order (each the target of its stage's
- * `#stage-<id>` link), then one row per child ticket with its coarse state and its own strip, opening that child's
+ * title, a "Needs you" bar of what asks the viewer here, the project's progress strip with Current, every set in work
+ * order (each the target of its stage's `#stage-<id>` link, which scrolls to it and opens it; Done sets start closed,
+ * the viewer's own and the current stage's open), then one row per child ticket with its coarse state and its own strip, opening that child's
  * view. A child the viewer cannot read keeps its key and state but no title and no link. The issue's tracker page is
  * linked ("Open in Jira ↗") only when its URL is http(s).
  *
  * Loads carry a generation (a response for an older load is dropped), and redraws keep focus (work-rows.ts).
  */
+import { markdownToPlainText } from "../../core/documents/plain-text.js";
+import { issueViewTitle } from "../../core/work/stage-title.js";
+import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
-import { ApiError, workErrorMessage, type BlockView, type ProjectDetailView, type WorkApi } from "./work-api.js";
+import { timeEl } from "./time.js";
+import { SHARED_NAME_LABEL, samePrefixWords, sharedPrefix, stripPrefix } from "./shared-prefix.js";
+import { icon } from "./icons.js";
+import { kindIcon, kindTitle } from "./kind-icon.js";
 import {
+  ApiError,
+  workErrorMessage,
+  type BlockView,
+  type PinnedView,
+  type ProjectDetailView,
+  type StatusView,
+  type WorkApi,
+} from "./work-api.js";
+import {
+  docBadge,
+  iconButton,
   keepFocus,
   navClick,
   renderRows,
@@ -17,9 +35,21 @@ import {
   startRefresh,
   trackerLink,
   trackerName,
+  openWorkButton,
+  parkStopButtons,
+  workStateDialog,
+  workStateText,
+  waitingDays,
   type RowStatus,
   type WorkNav,
 } from "./work-rows.js";
+import {
+  NEEDS_YOU_MAX,
+  NEEDS_YOU_TEXT,
+  needsYouItemText,
+  needsYouMoreText,
+  type NeedsYouItem,
+} from "../../core/work/state.js";
 import { childState, renderStrip, workingMarker } from "./work-strip.js";
 import { keepExisting, pageKey, type PageState } from "./work-view-state.js";
 
@@ -31,6 +61,10 @@ export class WorkProject {
   private project: ProjectDetailView | null | undefined = undefined;
   private error: string | null = null;
   private showError: string | null = null;
+  /** An unpin in flight: the entry it removes, and the focus key to move to once it is gone. */
+  private afterUnpin: { gone: string; next: string } | null = null;
+  /** The viewer unpinned the last pin here: Pinned keeps its heading (focus went there). */
+  private emptiedPins = false;
   private showing = false;
   private gen = 0;
   private readonly expanded = new Set<string>();
@@ -49,6 +83,13 @@ export class WorkProject {
 
   /** Drop remembered open rows no longer among the sets, once the view has loaded after an arrival. */
   private pruneExpanded = false;
+  /** A title as shown on this page: without the shared name prefix (set on every draw). */
+  private shown: (title: string) => string = (t) => t;
+
+  /** The full title as the link's accessible name, when the shown text is shorter. */
+  private fullName(title: string): { "aria-label": string } | Record<string, never> {
+    return this.shown(title) === title ? {} : { "aria-label": title };
+  }
 
   /** The page key of the view shown (`issue:<ref>` or `work:<setId>`), or null before one is. */
   get pageKey(): string | null {
@@ -74,10 +115,15 @@ export class WorkProject {
     for (const id of page?.expanded ?? []) this.expanded.add(id);
     this.pruneExpanded = page !== null;
     if (!same) {
+      this.emptiedPins = false;
+      this.afterUnpin = null;
       this.project = undefined;
       this.draw();
       await this.load();
     }
+    // A first arrival (nothing remembered) opens the sets with the viewer's work and the current stage; Done sets stay
+    // closed.
+    if (page === null && this.project) for (const id of defaultOpen(this.project)) this.expanded.add(id);
     if (this.pruneExpanded && this.project) {
       this.pruneExpanded = false;
       const keep = keepExisting(
@@ -118,7 +164,14 @@ export class WorkProject {
   }
 
   private draw(): void {
+    const unpin = this.afterUnpin;
+    const gone = !!unpin && !!this.project && !this.project.pinned.some((x) => x.documentId === unpin.gone);
+    if (gone && unpin.next === "pinned-heading") this.emptiedPins = true;
     keepFocus(this.el, () => this.drawNow());
+    if (gone && unpin) {
+      this.afterUnpin = null;
+      this.el.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(unpin.next)}"]`)?.focus();
+    }
   }
 
   private drawNow(): void {
@@ -143,40 +196,66 @@ export class WorkProject {
     }
     this.onName(p.issue ? `${p.issue.key} ${p.name}` : p.name, p.name);
     const now = this.nav.now();
+    // One shared name prefix over every title the page shows, said once under the Work heading.
+    const prefix = sharedPrefix(shownTitles(p));
+    this.shown = (t) => stripPrefix(t, prefix);
     const ctx = {
+      displayTitle: this.shown,
       api: this.api,
       nav: this.nav,
       expanded: this.expanded,
       confirming: this.confirming,
       status: this.rowStatus,
       anchors: true,
+      stageTitles: true,
+      ...(p.issue && p.park
+        ? { pin: { workItemId: p.park.workItemId, pinned: new Set(p.pinned.map((x) => x.documentId)) } }
+        : {}),
     };
+    const issueWork = this.issueWork(p);
     append(
       this.el,
       h(
-        "h1",
-        { class: "p-title" },
-        p.issue ? h("span", { class: "w-issue-key" }, p.issue.key) : null,
-        h("span", {}, p.name),
+        "div",
+        { class: "p-head" },
+        h(
+          "div",
+          { class: "p-head-main" },
+          h(
+            "h1",
+            { class: "p-title" },
+            p.issue ? h("span", { class: "w-issue-key" }, p.issue.key) : null,
+            h("span", {}, p.name),
+          ),
+          p.issue
+            ? h(
+                "p",
+                { class: "p-tracker muted" },
+                trackerName(p.issue.provider),
+                trackerLink(p.issue) ? " · " : null,
+                trackerLink(p.issue),
+              )
+            : null,
+        ),
+        issueWork?.actions ?? null,
       ),
-      p.issue
-        ? h(
-            "p",
-            { class: "p-tracker muted" },
-            trackerName(p.issue.provider),
-            trackerLink(p.issue) ? " · " : null,
-            trackerLink(p.issue),
-          )
-        : null,
       p.issue && p.block ? this.blockLine(p.block) : null,
+      issueWork?.flag ?? null,
+      this.needsYouBar(p),
+      this.statusSection(p.status, now),
+      this.pinnedSection(p),
       h(
         "div",
         { class: "p-strip" },
         renderStrip(p.strip.stages, now, (href, e) => this.stageClick(href, e)),
-        p.waitingOn ? h("p", { class: "muted p-waiting" }, `Waiting on ${p.waitingOn}`) : null,
+        p.waitingOn ? h("p", { class: "muted p-waiting" }, sentenceCase(p.waitingOn)) : null,
         p.strip.done ? h("p", { class: "p-done" }, "Done") : null,
       ),
       h("h2", {}, "Work"),
+      // Not when the shared words are the page's own title: the heading already says them.
+      prefix && !samePrefixWords(prefix, p.name)
+        ? h("p", { class: "muted p-shared" }, `${SHARED_NAME_LABEL} ${prefix.display}`)
+        : null,
       p.sets.length ? renderRows(p.sets, ctx) : h("p", { class: "muted empty" }, "No work you can open here yet."),
     );
     if (p.children.length > 0)
@@ -217,6 +296,173 @@ export class WorkProject {
           }),
         ),
       );
+  }
+
+  /**
+   * The issue's own Parked or Stopped mark, with its reason (`flag`, under the title), and Park, Stop, Unpark or
+   * Reopen for the issue's sets (`actions`, at the right of the title row so they take no height of their own).
+   */
+  private issueWork(p: ProjectDetailView): { flag: HTMLElement | null; actions: HTMLElement } | null {
+    const park = p.park;
+    if (!park || !p.issue) return null;
+    const state = workStateText({ workState: park.state, workStateReason: park.reason, parkedWith: null });
+    const actions: HTMLElement[] = [];
+    if (park.state)
+      actions.push(
+        openWorkButton(
+          park.state,
+          "issue-reopen",
+          () => void this.workAction(() => this.api.workState({ workItemId: park.workItemId }, "open")),
+        ),
+      );
+    else
+      actions.push(
+        ...parkStopButtons(
+          (control) => `issue-${control}`,
+          (state) =>
+            workStateDialog(this.api, { workItemId: park.workItemId }, state, p.issue?.key ?? p.name, () =>
+              this.nav.refresh(),
+            ),
+          "issue",
+        ),
+      );
+    return {
+      flag: state
+        ? h(
+            "div",
+            { class: "p-work" },
+            h(
+              "p",
+              { class: `w-flag w-flag-${park.state}`, data: { workState: park.state ?? "" } },
+              icon(park.state === "stopped" ? "stop" : "park"),
+              h("b", {}, state.head),
+              state.reason ? h("span", { class: "w-reason" }, ` — ${state.reason}`) : null,
+            ),
+          )
+        : null,
+      actions: h("div", { class: "w-actions p-head-actions" }, ...actions),
+    };
+  }
+
+  /** An action on the project: a refusal shows in the page's error line, success refetches. */
+  private async workAction(run: () => Promise<unknown>): Promise<void> {
+    this.showError = null;
+    try {
+      await run();
+      this.nav.refresh();
+    } catch (err) {
+      this.showError = workErrorMessage(err);
+      this.draw();
+    }
+  }
+
+  /**
+   * Status (#721 §4): each status page's excerpt as text (the document page's plain text: nothing in it is markup),
+   * then its writer, version, age and Open. Nothing is shown when the project has none.
+   */
+  private statusSection(status: StatusView[], now: number): HTMLElement | null {
+    if (status.length === 0) return null;
+    return h(
+      "section",
+      { class: "p-status", aria: { labelledby: "p-status-h" } },
+      h("h2", { attrs: { id: "p-status-h" } }, "Status"),
+      ...status.map((s) =>
+        h(
+          "article",
+          { class: "status-doc", data: { documentId: s.documentId } },
+          h(
+            "h3",
+            {},
+            h(
+              "a",
+              { attrs: { href: s.pagePath, title: kindTitle(s.kind, s.title), ...this.fullName(s.title) } },
+              kindIcon(s.kind),
+              this.shown(s.title),
+            ),
+          ),
+          h(
+            "p",
+            { class: "status-excerpt" },
+            `${withoutTitleLine(markdownToPlainText(s.excerpt), s.title)}${s.truncated ? "…" : ""}`,
+          ),
+          h(
+            "p",
+            { class: "status-meta muted" },
+            `${s.by} · v${s.version} · updated `,
+            timeEl(s.updatedAt, relativeTime(s.updatedAt, now)),
+            " · ",
+            h("a", { class: "status-open", attrs: { href: s.pagePath } }, "Open"),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /**
+   * Pinned: the loop's and people's pins in pin order, each with the same pin toggle the document rows use (filled and
+   * pressed: Unpin), at the entry's right end. Nothing is shown without pins, unless the viewer just unpinned the last
+   * one here: then the heading stays, to keep their place.
+   */
+  private pinnedSection(p: ProjectDetailView): HTMLElement | null {
+    if (!p.park || (p.pinned.length === 0 && !this.emptiedPins)) return null;
+    const workItemId = p.park.workItemId;
+    return h(
+      "section",
+      { class: "p-pinned", aria: { labelledby: "p-pinned-h" } },
+      h("h2", { attrs: { id: "p-pinned-h", tabindex: "-1" }, data: { focusKey: "pinned-heading" } }, "Pinned"),
+      p.pinned.length === 0
+        ? h("p", { class: "muted empty" }, "Nothing is pinned.")
+        : h(
+            "ul",
+            { class: "pins" },
+            ...p.pinned.map((x: PinnedView, i) =>
+              h(
+                "li",
+                { class: "pin-row", data: { documentId: x.documentId } },
+                h(
+                  "a",
+                  { attrs: { href: x.pagePath, title: kindTitle(x.kind, x.title), ...this.fullName(x.title) } },
+                  kindIcon(x.kind),
+                  this.shown(x.title),
+                ),
+                docBadge(
+                  { state: x.state, label: x.label, statusPage: false, acceptedByAgent: x.acceptedByAgent ?? null },
+                  "w-doc-state",
+                ),
+                h("span", { class: "muted" }, `pinned by ${x.pinnedBy}`),
+                x.note ? h("span", { class: "pin-note" }, x.note) : null,
+                this.unpinToggle(x.documentId, workItemId, p.pinned[i + 1]?.documentId ?? null),
+              ),
+            ),
+          ),
+    );
+  }
+
+  /**
+   * The pinned entry's toggle: work-rows.ts iconButton, filled and pressed (Unpin). Unpinning removes the entry, so
+   * focus moves to the next entry's toggle, or to the Pinned heading when it was the last.
+   */
+  private unpinToggle(documentId: string, workItemId: string, nextId: string | null): HTMLButtonElement {
+    const glyph = icon("pin");
+    glyph.setAttribute("fill", "currentColor");
+    const btn = iconButton({
+      icon: glyph,
+      label: "Unpin",
+      pressed: true,
+      className: "w-pin",
+      focusKey: `unpin:${documentId}`,
+      onClick: () => {
+        btn.disabled = true;
+        this.afterUnpin = { gone: documentId, next: nextId ? `unpin:${nextId}` : "pinned-heading" };
+        void this.workAction(() => this.api.pin(documentId, workItemId, false)).then(() => {
+          if (this.showError) {
+            this.afterUnpin = null;
+            btn.disabled = false;
+          }
+        });
+      },
+    });
+    return btn;
   }
 
   /** The block's status line, with Show on issue when a person turned it off and this viewer may turn it on. */
@@ -262,31 +508,130 @@ export class WorkProject {
     }
   }
 
-  /** A stage link on this project's own strip scrolls to its set row; others navigate. */
+  /** A stage link on this project's own strip (or a Needs you item) scrolls to its set row and opens it; others navigate. */
   private stageClick(href: string, e: MouseEvent): void {
     const hash = href.indexOf("#");
     const base = hash >= 0 ? href.slice(0, hash) : href;
-    if (hash >= 0 && base === `${location.pathname}${location.search}`) {
-      const target = document.getElementById(href.slice(hash + 1));
-      if (target) {
+    if (hash >= 0 && (base === "" || base === `${location.pathname}${location.search}`)) {
+      const id = href.slice(hash + 1);
+      if (this.openStage(id)) {
         e.preventDefault();
-        history.replaceState(null, "", href);
-        target.scrollIntoView({ block: "start" });
+        history.replaceState(null, "", `${location.pathname}${location.search}#${id}`);
         return;
       }
     }
     navClick(this.nav, href)(e);
   }
 
-  /** After a navigation: scroll to `#stage-<id>` when the address names one. */
-  /** Scrolls a `#stage-<id>` link's stage to the top; true when there was one to scroll to. */
-  scrollToHash(): boolean {
-    if (!location.hash) return false;
-    const id = decodeURIComponent(location.hash.slice(1));
-    if (!/^stage-[A-Za-z0-9_-]+$/.test(id)) return false;
-    const el = document.getElementById(id);
-    if (!el) return false;
-    el.scrollIntoView({ block: "start" });
+  /** Opens the set a `stage-<id>` anchor names and scrolls it to the top; false when it is not on the page. */
+  private openStage(anchor: string): boolean {
+    if (!/^stage-[A-Za-z0-9_-]+$/.test(anchor)) return false;
+    const setId = anchor.slice("stage-".length);
+    if (!document.getElementById(anchor)) return false;
+    if (this.project?.sets.some((r) => r.id === setId) && !this.expanded.has(setId)) {
+      this.expanded.add(setId);
+      this.draw();
+    }
+    document.getElementById(anchor)?.scrollIntoView({ block: "start" });
     return true;
   }
+
+  /** After a navigation: scroll to `#stage-<id>` when the address names one, opening that set. */
+  scrollToHash(): boolean {
+    if (!location.hash) return false;
+    return this.openStage(decodeURIComponent(location.hash.slice(1)));
+  }
+
+  /**
+   * Needs you (#721): what asks the viewer on this project, each a link to its set's row (Approve …, Review …, Choose …,
+   * Spot-check …, Run failed in … → Resume stage). Hidden when nothing does; at most NEEDS_YOU_MAX, then "and N more".
+   */
+  private needsYouBar(p: ProjectDetailView): HTMLElement | null {
+    const items = needsYouItems(p);
+    if (items.length === 0) return null;
+    const shown = items.slice(0, NEEDS_YOU_MAX);
+    return h(
+      "section",
+      { class: "p-needs", aria: { labelledby: "p-needs-h" } },
+      h("h2", { attrs: { id: "p-needs-h" } }, NEEDS_YOU_TEXT),
+      h(
+        "ul",
+        {},
+        ...shown.map(({ setId, item }, i) => {
+          const href = `#stage-${setId}`;
+          return h(
+            "li",
+            {},
+            h(
+              "a",
+              {
+                attrs: { href },
+                data: { focusKey: `needs:${i}` },
+                onClick: (e: MouseEvent) => this.stageClick(href, e),
+              },
+              // The document's title less the page's shared prefix, as on its row.
+              needsYouItemText(item.kind === "resume" ? item : { ...item, title: this.shown(item.title) }),
+            ),
+          );
+        }),
+        items.length > shown.length
+          ? h("li", { class: "muted p-needs-more" }, needsYouMoreText(items.length - shown.length))
+          : null,
+      ),
+    );
+  }
+}
+
+/** What on the project asks the viewer, in work order: their documents, then a failed run they may resume. */
+export function needsYouItems(p: Pick<ProjectDetailView, "sets">): { setId: string; item: NeedsYouItem }[] {
+  const out: { setId: string; item: NeedsYouItem }[] = [];
+  for (const row of p.sets) {
+    const stage = issueViewTitle(row).title;
+    for (const d of row.documents) {
+      if (!d.asksYou) continue;
+      const kind = d.canApprove
+        ? "approve"
+        : row.ask === "choose" && d.canChoose
+          ? "choose"
+          : row.spotChecks.some((c) => c.documentId === d.id)
+            ? "spot_check"
+            : "review";
+      out.push({ setId: row.id, item: { kind, title: d.title, stage, age: waitingDays(d.waitingDays) } });
+    }
+    if (row.runFailed && row.canResume) out.push({ setId: row.id, item: { kind: "resume", stage } });
+  }
+  return out;
+}
+
+/** The sets a first visit opens: those with the viewer's work, and the current stage's. Done sets start closed. */
+export function defaultOpen(p: Pick<ProjectDetailView, "sets" | "strip">): string[] {
+  const open = new Set(needsYouItems(p).map((x) => x.setId));
+  const here = p.strip.stages.find((s) => s.here)?.setId;
+  if (here) open.add(here);
+  return p.sets.filter((r) => open.has(r.id)).map((r) => r.id);
+}
+
+/** A status excerpt without its first line when that line is the page's title (the card's heading says it already). */
+export function withoutTitleLine(text: string, title: string): string {
+  const lines = text.split("\n");
+  const first = lines.findIndex((l) => l.trim() !== "");
+  if (first < 0 || lines[first].trim() !== title.trim()) return text;
+  return lines
+    .slice(first + 1)
+    .join("\n")
+    .replace(/^\s*\n/, "");
+}
+
+/** The waiting-on line (core's waitingOnText) as a line of its own: its first letter capitalized. */
+function sentenceCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Every title the page shows: its status pages, pins, sets and the documents in the sets. */
+function shownTitles(p: ProjectDetailView): string[] {
+  return [
+    ...p.status.map((s) => s.title),
+    ...p.pinned.map((x) => x.title),
+    ...p.sets.flatMap((r) => [r.title, ...r.documents.map((d) => d.title)]),
+  ];
 }

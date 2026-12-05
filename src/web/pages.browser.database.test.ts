@@ -1234,7 +1234,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const bar = page.getByRole("navigation", { name: "Plan" });
       await expect
         .poll(() => bar.locator(".plan-count").textContent(), { timeout: 20_000 })
-        .toBe("Plan 12 · 0 of 2 approved");
+        .toBe("Plan #12 · 0 of 2 approved");
       // Each row: its name (the document) and its state (the document's Review tab).
       expect(await bar.locator("a.plan-chip").count()).toBe(2);
       expect(await bar.locator("a.plan-review").count()).toBe(2);
@@ -1257,9 +1257,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await forceApprove(server.db, TEST_CIPHER, { documentId: api, viewer, note: "ok" });
       await expect
         .poll(() => bar.locator(".plan-count").textContent(), { timeout: 20_000 })
-        .toBe("Plan 12 · 1 of 2 approved");
+        .toBe("Plan #12 · 1 of 2 approved");
       expect(await bar.locator(`a.plan-review[href="/d/${api}?tab=review"] .plan-state`).textContent()).toBe(
-        "Approved",
+        "Closed · Accepted",
       );
       expect(seen.violations).toEqual([]);
       expect(seen.errors).toEqual([]);
@@ -1270,7 +1270,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const shared = await visitor.newPage();
       await shared.goto(`${server.origin}${plan.sharePath!}`);
       const sharedBar = shared.getByRole("navigation", { name: "Plan" });
-      await expect.poll(() => sharedBar.locator(".plan-count").textContent(), { timeout: 20_000 }).toBe("Plan 12");
+      await expect.poll(() => sharedBar.locator(".plan-count").textContent(), { timeout: 20_000 }).toBe("Plan #12");
       // No count, no link to any member route (not even the current chip), no unresolved-links warning.
       expect(await sharedBar.locator("a").count()).toBe(0);
       expect(await sharedBar.locator('[aria-current="page"]').getAttribute("href")).toBeNull();

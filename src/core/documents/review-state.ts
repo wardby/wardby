@@ -10,10 +10,19 @@
  * before a reopen is on the current version and none of it counts. `rejected` is set only by an explicit action
  * on a document of a plan set (review.ts rejectDocument): it is locked like `approved` and leaves the plan.
  */
-export const REVIEW_STATES = ["draft", "in_review", "changes_requested", "approved", "rejected", "archived"] as const;
+export const REVIEW_STATES = [
+  "draft",
+  "in_review",
+  "changes_requested",
+  "approved",
+  "rejected",
+  "archived",
+  "finished",
+  "replaced",
+] as const;
 export type ReviewState = (typeof REVIEW_STATES)[number];
 export type ComputedState = "in_review" | "changes_requested" | "approved";
-export type LockedState = "approved" | "rejected" | "archived";
+export type LockedState = "approved" | "rejected" | "replaced" | "archived";
 export type Verdict = "none" | "approved" | "changes_requested";
 
 export const REVIEW_EVENT_KINDS = [
@@ -24,27 +33,158 @@ export const REVIEW_EVENT_KINDS = [
   "approved",
   "changes_requested",
   "force_approved",
+  /** An agent closed a gate through the level it earned (#721 §11): approved, with evidence. */
+  "agent_accepted",
   "rejected",
   "reopened",
   "archived",
   "unarchived",
+  "finished",
+  "replaced",
+  "reworked",
+  "parked",
+  "stopped",
+  "work_reopened",
+  "input_change_cleared",
 ] as const;
 export type ReviewEventKind = (typeof REVIEW_EVENT_KINDS)[number];
 
-export const STATE_LABELS: Record<ReviewState, string> = {
-  draft: "Draft",
-  in_review: "In review",
-  changes_requested: "Changes requested",
-  approved: "Approved",
-  rejected: "Rejected",
+/**
+ * A person parked, stopped or reopened the whole work (work/work-state.ts): one event on each of the set's documents,
+ * routed once for the set, as the set, and never combined with other queued actions.
+ */
+export const isWorkLevel = (kind: string): boolean =>
+  kind === "parked" || kind === "stopped" || kind === "work_reopened";
+
+/** The fixed state model: every stored state maps to one super state and, once closed, one outcome. */
+export type SuperState = "working" | "waiting" | "closed" | "archived";
+export type Outcome = "accepted" | "declined" | "finished" | "replaced";
+
+export function superState(state: ReviewState): SuperState {
+  switch (state) {
+    case "draft":
+    case "changes_requested":
+      return "working";
+    case "in_review":
+      return "waiting";
+    case "approved":
+    case "rejected":
+    case "finished":
+    case "replaced":
+      return "closed";
+    case "archived":
+      return "archived";
+  }
+}
+
+export function outcome(state: ReviewState): Outcome | null {
+  switch (state) {
+    case "approved":
+      return "accepted";
+    case "rejected":
+      return "declined";
+    case "finished":
+      return "finished";
+    case "replaced":
+      return "replaced";
+    default:
+      return null;
+  }
+}
+
+export const SUPER_STATE_LABELS: Record<SuperState, string> = {
+  working: "Working",
+  waiting: "Waiting",
+  closed: "Closed",
   archived: "Archived",
 };
 
+export const OUTCOME_LABELS: Record<Outcome, string> = {
+  accepted: "Accepted",
+  declined: "Declined",
+  finished: "Finished",
+  replaced: "Replaced",
+};
+
+/** Work a person parked or stopped (#721): its state's wording wherever the work's state is shown. */
+export const WORK_STATE_LABELS: Record<"parked" | "stopped", string> = {
+  parked: "Parked",
+  stopped: "Stopped",
+};
+
+/**
+ * A finished document's badge: Finished is its author's close, never a review's outcome, so it never reads
+ * "Closed · Finished". FINISHED_DETAIL is the badge's detail (tooltip and screen-reader text).
+ */
+export const FINISHED_TEXT = "Finished by author";
+export const FINISHED_DETAIL = "Its author closed it. It didn't go through review.";
+
+/** The outcome's wording for a decline made by a choice. */
+export const NOT_CHOSEN_TEXT = "Not chosen";
+
+/** Wording for people and tools; a decline made by a choice reads NOT_CHOSEN_TEXT. */
+export function stateText(state: ReviewState, declinedBy: "person" | "choice" | null): string {
+  const sup = SUPER_STATE_LABELS[superState(state)];
+  const out = outcome(state);
+  if (out === null) return sup;
+  if (out === "finished") return FINISHED_TEXT;
+  const word = out === "declined" && declinedBy === "choice" ? NOT_CHOSEN_TEXT : OUTCOME_LABELS[out];
+  return `${sup} · ${word}`;
+}
+
+/** Why a send-back reads as work: the author's turn ("Working · changes requested"). */
+export const CHANGES_REQUESTED_TEXT = `${SUPER_STATE_LABELS.working} · changes requested`;
+
+/**
+ * An agent's close of a gate: never a person's approval. The name is text the caller keeps as text. Its level and
+ * tier are the detail (agentAcceptedDetail): a tooltip and accessible description on the page, a sentence of its own
+ * in text.
+ */
+export const agentAcceptedText = (name: string): string => `Accepted by agent ${name}`;
+
+/** The level the agent closed the gate at, and the gate's tier: "Agent level 2, gate tier 1". */
+export const agentAcceptedDetail = (level: number, tier: number): string => `Agent level ${level}, gate tier ${tier}`;
+
+/** The state's wording for people, one source for every surface: a send-back and an agent's close included. */
+export function stateBadge(
+  state: ReviewState,
+  opts: {
+    declinedBy?: "person" | "choice" | null;
+    acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
+  } = {},
+): string {
+  if (state === "changes_requested") return CHANGES_REQUESTED_TEXT;
+  if (state === "approved" && opts.acceptedByAgent) {
+    return `${SUPER_STATE_LABELS.closed} · ${agentAcceptedText(opts.acceptedByAgent.agentName)}`;
+  }
+  return stateText(state, opts.declinedBy ?? null);
+}
+
+/**
+ * The badge's detail, for its tooltip and accessible description: an agent's level and tier, or what Finished means;
+ * null otherwise.
+ */
+export function stateBadgeDetail(
+  state: ReviewState,
+  acceptedByAgent: { level: number; tier: number } | null | undefined,
+): string | null {
+  if (state === "finished") return FINISHED_DETAIL;
+  return state === "approved" && acceptedByAgent
+    ? agentAcceptedDetail(acceptedByAgent.level, acceptedByAgent.tier)
+    : null;
+}
+
+/**
+ * Whether a document has review work open on it: Waiting, or Working because changes were requested. Only then do
+ * the row offers "Open to review"; a Closed or Archived document's title link is enough.
+ */
+export const hasReviewWork = (state: ReviewState): boolean => state === "in_review" || state === "changes_requested";
+
 export const isReviewState = (v: string): v is ReviewState => (REVIEW_STATES as readonly string[]).includes(v);
 
-/** Approved, rejected and archived documents take no new version by any route. */
+/** Approved, rejected, replaced and archived documents take no new version by any route; finished does. */
 export const isLocked = (state: string): state is LockedState =>
-  state === "approved" || state === "rejected" || state === "archived";
+  state === "approved" || state === "rejected" || state === "replaced" || state === "archived";
 
 export interface Mark {
   versionNumber: number;

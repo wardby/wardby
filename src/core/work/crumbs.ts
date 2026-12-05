@@ -7,7 +7,7 @@
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "../documents/access.js";
 import { rootPaths, walkChains, workHref } from "./chains.js";
-import { issueHref, setLabel, type LoadedIssue } from "./loader.js";
+import { issueHref, SET_LABEL_PLAN_SELECT, setLabelOf, type LoadedIssue } from "./loader.js";
 
 export interface Crumb {
   label: string;
@@ -34,7 +34,7 @@ async function readableSet(db: PrismaClient, setId: string, viewer: Viewer) {
     select: {
       id: true,
       name: true,
-      planSet: { select: { number: true } },
+      planSet: { select: SET_LABEL_PLAN_SELECT },
       documents: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, title: true } },
       workIssueLinks: {
         where: { detachedAt: null },
@@ -56,7 +56,7 @@ async function readableSet(db: PrismaClient, setId: string, viewer: Viewer) {
   const w = set.workIssueLinks[0]?.workItem;
   return {
     id: set.id,
-    label: setLabel({ name: set.name, planNumber: set.planSet?.number ?? null }, firstTitle),
+    label: setLabelOf(set, firstTitle),
     issue: w ? toIssue(w) : null,
   };
 }

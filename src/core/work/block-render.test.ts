@@ -424,3 +424,41 @@ describe("replaceAdfTail", () => {
     expect(replaceAdfTail(second.doc, next, INDEX, true)).toEqual({ unchanged: true });
   });
 });
+
+describe("status pages and pins in the block (#721)", () => {
+  const extras = model({
+    status: [{ title: "Loop status", url: "https://wardby.example.com/d/st", updatedAt: "2026-12-04T10:30:15.000Z" }],
+    pinned: [
+      {
+        title: "Decision",
+        url: "https://wardby.example.com/d/dc",
+        state: "Closed · Accepted",
+        label: "Approved",
+        note: "see **this** @ops tok-9137",
+      },
+    ],
+  });
+
+  it("lists status pages first as links with their update time, then pins, then the sets", () => {
+    const md = blockMarkdown(extras, "github");
+    expect(md).toContain(
+      "**Status**\n\n- [Loop status](https://wardby.example.com/d/st) — updated 2026-12-04 10:30 UTC",
+    );
+    expect(md).toContain(
+      "**Pinned**\n\n- [Decision](https://wardby.example.com/d/dc) — Closed · Accepted · Approved: ",
+    );
+    expect(md.indexOf("**Status**")).toBeLessThan(md.indexOf("**Pinned**"));
+    expect(md.indexOf("**Pinned**")).toBeLessThan(md.indexOf("Checkout concepts"));
+    // The note is text: no mention notifies anyone.
+    expect(md).not.toMatch(/@(?!\u200B)/);
+    const adf = JSON.stringify(blockAdf(extras));
+    expect(adf.indexOf("Loop status")).toBeLessThan(adf.indexOf("Decision"));
+    expect(adf.indexOf("Decision")).toBeLessThan(adf.indexOf("Checkout concepts"));
+  });
+
+  it("redacts a note and writes nothing when there are none", () => {
+    const redact = (t: string) => redactExactSecretValues(t, ["tok-9137"]);
+    expect(blockMarkdown(extras, "github", { redact })).not.toContain("tok-9137");
+    expect(blockMarkdown(model(), "github")).toBe(blockMarkdown(model({ status: [], pinned: [] }), "github"));
+  });
+});

@@ -33,6 +33,10 @@ Set `issueDocumentsBlock: true` on the link, which needs `access: "write"`:
 
 The agent whose run started the issue's work, or made its ticket, and whose link has the flag, decides: the block shows what that agent's owner can read.
 
+## Status pages and pins
+
+Status pages come first, each as a title, a link and its update time, and never their text. [Pinned documents](pinned-documents.md) follow, in pin order, with their state, label and note. The sets and child tickets come after them.
+
 ## Who sees it
 
 **Everyone who can read the issue** sees the titles and states, including people with no Wardby access. Never content. Turn it on only where that is acceptable, and keep sensitive titles out of the documents of linked issues.

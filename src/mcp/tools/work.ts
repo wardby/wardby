@@ -17,7 +17,16 @@ import { attachIssue, detachIssue, requireWorkWrite, type WorkTarget } from "../
 import { issueRef, parseIssueRef } from "../../core/work/issue-refs.js";
 import { workViewerOf, type WorkViewer } from "../../core/work/loader.js";
 import { getProject, listProjects } from "../../core/work/projects.js";
+import { MAX_PIN_NOTE_CHARS, pinDocument } from "../../core/work/pins.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
+import {
+  MAX_WORK_STATE_REASON_CHARS,
+  setWorkState,
+  type WorkState,
+  type WorkStateTarget,
+} from "../../core/work/work-state.js";
+import { resumeStage } from "../../core/work/resume-stage.js";
+import { viewerOf as documentViewerOf } from "./document-context.js";
 import { mapped } from "./documents.js";
 import { textResult } from "./text-result.js";
 import { DOCUMENT_CARD_URI } from "../apps/document-card.js";
@@ -39,6 +48,8 @@ const SAFE_KEYS = new Set([
   "ref",
   "workItemId",
   "agentId",
+  // A failed run flagged on a set (runFailed): ids and a status only, never the run's error text.
+  "runId",
   "setId",
   "documentId",
   "tone",
@@ -51,6 +62,13 @@ const SAFE_KEYS = new Set([
   "next",
   "parentKey",
   "reviewState",
+  // Fixed enums (review-state.ts); a document's `label` is text, so it is not here and is lifted.
+  "superState",
+  "outcome",
+  // parked | stopped; the reason is text a person wrote (workStateReason), so it is lifted.
+  "workState",
+  // person | choice: who declined a document (a fixed enum).
+  "declinedBy",
   "access",
   "here",
 ]);
@@ -59,7 +77,8 @@ const SAFE_KEYS = new Set([
 function ownerOf(value: Record<string, unknown>, parent: string, key: string): string {
   const named = (k: string) => (typeof value[k] === "string" ? value[k] : null);
   const issue = named("provider") && named("key") ? `${named("provider")}:${named("key")}` : null;
-  return named("id") ?? named("setId") ?? named("workItemId") ?? issue ?? `${parent}.${key}`;
+  // A pin or a status page is known by its document.
+  return named("id") ?? named("setId") ?? named("workItemId") ?? issue ?? named("documentId") ?? `${parent}.${key}`;
 }
 
 /**
@@ -125,12 +144,24 @@ const listWorkArgs = z.object({
   issue: z.string().min(1).max(200).optional(),
   agentId: id.optional(),
   repository: z.string().min(1).max(200).optional(),
+  label: z.string().min(1).max(60).optional(),
   q: z.string().min(1).max(200).optional(),
   cursor: z.string().min(1).max(200).optional(),
 });
 const listProjectsArgs = z.object({ done: z.boolean().optional(), cursor: z.string().min(1).max(200).optional() });
 const getProjectArgs = z.object({ issue: z.string().min(1).max(200).optional(), work: id.optional() });
 const attachArgs = z.object({ setId: id.optional(), documentId: id.optional(), issue: z.string().min(1).max(200) });
+
+const pinArgs = z.object({ documentId: id, issue: z.string().min(1).max(200).optional() });
+const resumeArgs = z.object({ setId: id });
+const workStateArgs = z.object({
+  setId: id.optional(),
+  issue: z.string().min(1).max(200).optional(),
+  reason: z
+    .string()
+    .max(MAX_WORK_STATE_REASON_CHARS * 4)
+    .optional(),
+});
 
 const targetOf = (a: { setId?: string; documentId?: string }): WorkTarget => {
   if (a.setId && !a.documentId) return { setId: a.setId };
@@ -148,14 +179,15 @@ const UNTRUSTED_NOTE =
 
 /**
  * A row as list_work and get_project give it: the web index's row-action fields (canApprove, canOpenReview,
- * canChoose, canArchive, archiveIds) are the page's buttons, not part of the tools' rows, so they are left out.
+ * canChoose, asksYou, canArchive, archiveIds) are the page's buttons and marks, and waitingFor is what the page's
+ * waitingOn was written from: none of them are part of the tools' rows, so they are left out.
  */
-export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds"> {
-  const { canArchive: _a, archiveIds: _ids, documents, ...rest } = row;
+export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds" | "waitingFor"> {
+  const { canArchive: _a, archiveIds: _ids, waitingFor: _w, documents, ...rest } = row;
   return {
     ...rest,
     documents: documents.map(
-      ({ canApprove: _ap, canOpenReview: _or, canChoose: _ch, ...d }) => d,
+      ({ canApprove: _ap, canOpenReview: _or, canChoose: _ch, asksYou: _ay, ...d }) => d,
     ) as WorkRow["documents"],
   };
 }
@@ -171,9 +203,9 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     _meta: { ui: { resourceUri: DOCUMENT_CARD_URI } },
     description:
       "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
-      "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (paged). " +
-      "Filters: issue (a ref), agentId, repository, q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
-      `Returns rows, quiet, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
+      "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (the Done tab: closed work, paged; its first page also lists stopped work). " +
+      "Filters: issue (a ref), agentId, repository, label (a loop label set on one of its documents), q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
+      `Returns rows, quiet, stopped, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -181,6 +213,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
         issue: ISSUE_PROP,
         agentId: { type: "string" },
         repository: { type: "string" },
+        label: { type: "string", maxLength: 60, description: "A loop label name, matched ignoring case." },
         q: { type: "string" },
         cursor: { type: "string" },
       },
@@ -196,8 +229,10 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
           ...(issue ? { issue } : {}),
           ...(input.agentId ? { agentId: input.agentId } : {}),
           ...(input.repository ? { repository: input.repository } : {}),
+          ...(input.label ? { label: input.label } : {}),
           ...(input.q ? { q: input.q } : {}),
           ...(input.cursor ? { cursor: input.cursor } : {}),
+          cipher: ctx.providers.secrets,
         }),
       );
       // The web page redirects to the issue's view; MCP has no page, so it names the issue to ask for.
@@ -217,6 +252,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
           ...result,
           rows: result.rows.map(mcpRow),
           ...(result.quiet ? { quiet: result.quiet.map(mcpRow) } : {}),
+          ...(result.stopped ? { stopped: result.stopped.map(mcpRow) } : {}),
         }),
       );
       return ctx.clientSupportsApps
@@ -245,16 +281,23 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "get_project",
     permission: "documents:read",
-    description: `One project: its stage strip, its sets (rows as in list_work) and its child tickets. Give issue (a ref) or work (a set id, for issue-less work), not both. work_not_found when you can read none of it. ${UNTRUSTED_NOTE}`,
+    description: `One project: its stage strip, its sets (rows as in list_work) and its child tickets, and the page's Status section and Pinned documents. status lists the readable status pages, newest update first (documentId, version, pagePath), with title, by, updatedAt and an excerpt (the first 1,200 characters of the current version; truncated says it was cut) lifted into titlesText; pinned lists the issue's pins in pin order (documentId, state, pagePath) with title, label, pinnedBy and note lifted. A project with no issue has no pins. Give issue (a ref) or work (a set id, for issue-less work), not both. work_not_found when you can read none of it. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { issue: ISSUE_PROP, work: { type: "string" } } },
     handler: async (args: unknown, ctx) => {
       const input = getProjectArgs.parse(args ?? {});
       if (!!input.issue === !!input.work)
         throw new McpError(400, "invalid_request: give exactly one of issue and work");
       const ref = input.issue ? { issue: refOf(input.issue) } : { work: input.work! };
-      const found = await mapped(() => getProject(ctx.db, viewerOf(ctx), ref));
+      const found = await mapped(() => getProject(ctx.db, viewerOf(ctx), ref, ctx.providers.secrets));
       if (!found) throw new McpError(404, "work_not_found");
-      return textResult(present({ ...found, sets: found.sets.map(mcpRow) }));
+      return textResult(
+        present({
+          ...found,
+          sets: found.sets.map(mcpRow),
+          // `state` is the pin's review state: given as reviewState, the fixed enum the structure keeps.
+          pinned: found.pinned.map(({ state, ...pin }) => ({ ...pin, reviewState: state })),
+        }),
+      );
     },
   });
 
@@ -305,4 +348,168 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       return textResult({ detached: true, issue: issueRef({ provider, key }) });
     },
   });
+
+  const pinTool = (name: "pin_document" | "unpin_document", pinned: boolean, description: string) =>
+    mcp.registerTool({
+      name,
+      permission: "documents:write",
+      description,
+      inputSchema: {
+        type: "object",
+        properties: {
+          documentId: { type: "string" },
+          issue: {
+            ...ISSUE_PROP,
+            description: "The issue to pin on (default: the one the document's set is linked to).",
+          },
+          ...(pinned
+            ? { note: { type: "string", maxLength: MAX_PIN_NOTE_CHARS, description: "Why it is pinned (optional)." } }
+            : {}),
+        },
+        required: ["documentId"],
+      },
+      handler: async (args: unknown, ctx) => {
+        const input = pinArgs.extend({ note: z.string().max(MAX_PIN_NOTE_CHARS).optional() }).parse(args);
+        let workItemId: string | null = null;
+        if (input.issue !== undefined) {
+          const { provider, key } = refOf(input.issue);
+          const item = await ctx.db.workItem.findUnique({
+            where: { provider_key: { provider, key } },
+            select: { id: true },
+          });
+          // An issue Wardby has not recorded has nothing linked to it: the same refusal as an unlinked one.
+          if (!item) throw new McpError(409, "pin_not_linked");
+          workItemId = item.id;
+        }
+        const out = await mapped(() =>
+          pinDocument(ctx.db, ctx.providers.secrets, {
+            documentId: input.documentId,
+            workItemId,
+            pinned,
+            ...(pinned && input.note !== undefined ? { note: input.note } : {}),
+            viewer: documentViewerOf(ctx),
+          }),
+        );
+        return textResult({ id: input.documentId, pinned: out.pinned, workItemId: out.workItemId });
+      },
+    });
+
+  const workStateTool = (
+    name: "park_work" | "stop_work" | "reopen_work",
+    state: WorkState | null,
+    description: string,
+  ) =>
+    mcp.registerTool({
+      name,
+      permission: "documents:write",
+      description,
+      inputSchema: {
+        type: "object",
+        properties: {
+          setId: { type: "string", description: "A set (use this or issue, not both)." },
+          issue: { ...ISSUE_PROP, description: "An issue ref; every set linked to it changes too." },
+          ...(state
+            ? {
+                reason: {
+                  type: "string",
+                  maxLength: MAX_WORK_STATE_REASON_CHARS,
+                  description: "Why (required, at most 500 characters).",
+                },
+              }
+            : {}),
+        },
+      },
+      handler: async (args: unknown, ctx) => {
+        const input = workStateArgs.parse(args ?? {});
+        if (!!input.setId === !!input.issue)
+          throw new McpError(400, "invalid_request: give exactly one of setId and issue");
+        let target: WorkStateTarget;
+        if (input.setId) target = { setId: input.setId };
+        else {
+          const { provider, key } = refOf(input.issue!);
+          // Access is checked on the sets before anything is said about the issue (setWorkState): an unrecorded
+          // issue and one with no readable work look the same.
+          const item = await ctx.db.workItem.findUnique({
+            where: { provider_key: { provider, key } },
+            select: { id: true },
+          });
+          if (!item) throw new McpError(404, "work_not_found");
+          target = { workItemId: item.id };
+        }
+        const runs = await mapped(() =>
+          setWorkState(
+            ctx.db,
+            ctx.providers.secrets,
+            {
+              target,
+              state,
+              ...(state && input.reason !== undefined ? { reason: input.reason } : {}),
+              viewer: documentViewerOf(ctx),
+            },
+            { runStopper: ctx.providers.executor },
+          ),
+        );
+        return textResult({
+          ...("setId" in target ? { setId: target.setId } : { issue: input.issue }),
+          workState: state,
+          // A stop ends the work's runs still going: those you could stop with stop_run, and a count of the rest.
+          ...(state === "stopped" ? runs : {}),
+        });
+      },
+    });
+  mcp.registerTool({
+    name: "resume_stage",
+    permission: "runs:trigger",
+    description:
+      "Starts again the stage of a set (setId) whose latest run failed, was lost, ran out of budget, was cancelled or was refused (the set's runFailed flag in list_work): the same agent, with the failed run's task and exactly the document access it had, started by you. Needs read access to the set's documents and execute access on that agent; only people resume. A coding run continues its branch when it (or the run it continued) opened a pull request or pushed a branch, else starts fresh with the same request, repositories, base branch and plan; refused with resume_coding_unsupported when the run stopped before its coding run was created, and resume_continuation_refused when its branch cannot be continued. A routed run counts against its decision's start limit (review_route_limit). Refused with resume_nothing_failed when nothing failed, and work_parked while the work or the run's issue is parked or stopped. Returns the new run's id.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: { setId: { type: "string" } },
+      required: ["setId"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = resumeArgs.parse(args ?? {});
+      const result = await mapped(() =>
+        resumeStage(
+          ctx.db,
+          {
+            db: ctx.db,
+            executor: ctx.providers.executor,
+            cipher: ctx.providers.secrets,
+            selfDefects: { db: ctx.db, issueTrackers: ctx.providers.issueTrackers },
+          },
+          { setId: input.setId, viewer: documentViewerOf(ctx) },
+        ),
+      );
+      if ("refused" in result) throw new McpError(409, result.refused);
+      return textResult({ setId: input.setId, runId: result.runId });
+    },
+  });
+
+  pinTool(
+    "pin_document",
+    true,
+    "Pins a document at the top of its issue's Wardby page and its Wardby documents block in the tracker (a loop's status page, the chosen proposal, the product decision). Display only: it changes no state and starts nothing. Needs write access to the document. issue (a ref) defaults to the issue the document's set or the document is linked to; the document must be linked to that issue or one of its child tickets (pin_not_linked, 409). At most 10 pins per issue (pin_limit, 409); new pins go last. note (optional, 500 characters) is stored redacted. Pinning a pinned document succeeds. Returns the issue's workItemId.",
+  );
+  pinTool(
+    "unpin_document",
+    false,
+    "Takes a document off its issue's pins (issue as for pin_document). Needs write access to the document. Unpinning a document that is not pinned succeeds.",
+  );
+  workStateTool(
+    "park_work",
+    "parked",
+    "Parks a set (setId) or an issue (issue, with every set linked to it): nothing new starts in it and agents may not write into it until a person unparks it (reopen_work); runs already going are left to finish, and the work stays in Active. Only people park work. Needs write access to the set; for an issue, to every set and document linked to it (document_access_denied when you lack it on any, and nothing changes). reason is required (500 characters at most, stored redacted). The review router is told once per set. reopen_work unparks it.",
+  );
+  workStateTool(
+    "stop_work",
+    "stopped",
+    "Stops a set (setId) or an issue (issue, with every set linked to it) unless a person reopens it. Like park_work, nothing new starts in it and agents may not write into it; unlike park_work, the runs still going for the work are stopped too (runs attributed to the issue, the sets' review-router runs, and runs with access to the sets' documents), and the work leaves Waiting for me and Active for Done (its Stopped fold). Only runs you could stop with stop_run (execute on the run's agent) are stopped; each is recorded as \"Stopped with its work\", never with your reason. Returns runsStopped and runsNotStopped (still running: you can't stop them, or the stop failed). A failed run stop never undoes the stop of the work, and reopen_work restarts no cancelled run. Needs write access, as park_work. reason is required.",
+  );
+  workStateTool(
+    "reopen_work",
+    null,
+    "Unparks parked work or reopens stopped work (the app's Unpark and Reopen): a set (setId; this also clears a park that came from its issue), or an issue (issue; this clears only the sets that issue parked, not sets a person parked on their own). Needs write access, as park_work. The review router is told once per set.",
+  );
 }

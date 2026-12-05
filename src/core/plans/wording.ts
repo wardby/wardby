@@ -1,6 +1,7 @@
 import { PLAN_FOLDER_PATH } from "../../coding/protocol.js";
 import { defuseMentions } from "../reply-parts.js";
-import type { PlanSummary, PublishedPlan } from "./publish.js";
+import { planNoun } from "./page-payload.js";
+import type { PlanSummary, PublishedPlan, ReportPin } from "./publish.js";
 import type { PlanRefusedError } from "./refusal.js";
 
 /** The layout a planner (or a revision) writes, shared by both notes. */
@@ -13,11 +14,23 @@ export const PLAN_LAYOUT_RULES = [
 ].join("\n");
 
 export function plannerTaskNote(input: { store: "wardby" | "repository"; folder: string; number: number }): string {
-  const where =
-    input.store === "wardby"
-      ? `Write plan ${input.number} as files under \`${input.folder}/\` (outside the repository). Change nothing in the repository: no file, no commit.`
-      : `Write plan ${input.number} as files under the repository folder \`${input.folder}\`. Change nothing else.`;
-  return `${where}\n${PLAN_LAYOUT_RULES}`;
+  return `${plannerTaskLine(input)}\n${PLAN_LAYOUT_RULES}`;
+}
+
+/** The planner note's first line: where the plan is written. */
+function plannerTaskLine(input: { store: "wardby" | "repository"; folder: string; number: number }): string {
+  return input.store === "wardby"
+    ? `Write plan ${input.number} as files under \`${input.folder}/\` (outside the repository). Change nothing in the repository: no file, no commit.`
+    : `Write plan ${input.number} as files under the repository folder \`${input.folder}\`. Change nothing else.`;
+}
+
+/** The first line of a builder's approved-plan section (plans/build.ts). */
+export function buildPlanHeader(number: number, ticket: number | undefined): string {
+  const scope =
+    ticket !== undefined
+      ? `Build exactly ticket ${ticket} from this approved plan.`
+      : "Build exactly what the request asks (for example ticket 2) from this approved plan.";
+  return `Approved plan ${number}. ${scope} Do not widen the scope.`;
 }
 
 /** A revision run (B8): the set's current files are already in the plan folder. */
@@ -30,6 +43,33 @@ export function withPlanSections(request: string, sections: readonly string[]): 
   return [request, ...sections].join("\n\n");
 }
 
+/**
+ * The request a stored coding request was built from (withPlanSections), for a run started again from it (Resume
+ * stage): everything from the first plan section dispatch added is cut, so the new dispatch adds its own sections
+ * once. A section is found by its first line, which the run's stored plan fields fix exactly: the planner note for
+ * its number and folder, and the builder's approved-plan header for its number and ticket. The first match wins, so
+ * a request that itself quotes such a line loses the text after it rather than ever carrying a section twice. A
+ * request with no section (no plan number, a revision run, a build with no plan set) comes back as it is.
+ */
+export function withoutPlanSections(
+  request: string,
+  plan: { number: number | null; ticket: number | null; repositoryPath: string | null },
+): string {
+  if (plan.number === null) return request;
+  const store = plan.repositoryPath !== null ? ("repository" as const) : ("wardby" as const);
+  const folder = plan.repositoryPath ?? PLAN_FOLDER_PATH;
+  const firstLines = [
+    plannerTaskLine({ store, folder, number: plan.number }),
+    buildPlanHeader(plan.number, plan.ticket ?? undefined),
+  ];
+  let cut = request.length;
+  for (const line of firstLines) {
+    const at = request.indexOf(`\n\n${line}\n`);
+    if (at !== -1 && at < cut) cut = at;
+  }
+  return request.slice(0, cut);
+}
+
 const STATE_WORDS: Record<string, string> = {
   draft: "draft",
   in_review: "in review",
@@ -37,14 +77,28 @@ const STATE_WORDS: Record<string, string> = {
   approved: "approved",
   rejected: "rejected",
   archived: "archived",
+  finished: "finished",
 };
 
-/** A published plan's reply: file names, states and links only, never a document's text or a reviewer's name. */
+/** A report's pin line (plans/publish.ts pinReport): pinned, or why not by code. */
+function pinLine(pin: ReportPin): string {
+  return pin.pinned
+    ? "Pinned to the issue's project page."
+    : `Not pinned to the issue's project page (${pin.error}); the report is published.`;
+}
+
+/**
+ * A published plan's reply: file names, states and links only, never a document's text or a reviewer's name. A
+ * report (`review: "none"`) says "Report" (page-payload.ts planNoun) and how its pin went.
+ */
 export function planReplyLines(plan: PublishedPlan): string[] {
-  const lines = [`Plan ${plan.number}:`];
+  const noun = planNoun(plan.report);
+  const lines = [`${noun} ${plan.number}:`];
   for (const doc of plan.documents) {
     const state =
-      doc.change === "removed" ? "removed from the plan" : (STATE_WORDS[doc.reviewState] ?? doc.reviewState);
+      doc.change === "removed"
+        ? `removed from the ${noun.toLowerCase()}`
+        : (STATE_WORDS[doc.reviewState] ?? doc.reviewState);
     const note =
       doc.change === "approved_unchanged"
         ? "; not changed, reopen it first"
@@ -59,6 +113,7 @@ export function planReplyLines(plan: PublishedPlan): string[] {
     lines.push(`Not published, because it held a token-shaped value: ${plan.withheld.join(", ")}`);
   }
   if (plan.ignored.length > 0) lines.push(`Ignored: ${plan.ignored.join(", ")}`);
+  if (plan.pin) lines.push(pinLine(plan.pin));
   if (plan.skippedReviewers.length > 0) {
     lines.push(
       `Not asked to review (no longer has access to the agent): ${plan.skippedReviewers.length} ${plan.skippedReviewers.length === 1 ? "person" : "people"}`,
@@ -69,8 +124,8 @@ export function planReplyLines(plan: PublishedPlan): string[] {
 
 /** planReplyLines for a published plan; one line for a failure or a publish still running. */
 export function planSummaryLines(plan: PlanSummary): string[] {
-  if ("error" in plan) return [`Plan ${plan.number}: not published (${plan.error}).`];
-  if ("pending" in plan) return [`Plan ${plan.number}: being published.`];
+  if ("error" in plan) return [`${planNoun(plan.report)} ${plan.number}: not published (${plan.error}).`];
+  if ("pending" in plan) return [`${planNoun(plan.report)} ${plan.number}: being published.`];
   return planReplyLines(plan);
 }
 
