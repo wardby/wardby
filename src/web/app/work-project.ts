@@ -13,6 +13,7 @@ import { issueViewTitle } from "../../core/work/stage-title.js";
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
 import { timeEl } from "./time.js";
+import { SHARED_NAME_LABEL, sharedPrefix, stripPrefix } from "./shared-prefix.js";
 import { icon } from "./icons.js";
 import { kindIcon, kindTitle } from "./kind-icon.js";
 import {
@@ -82,6 +83,13 @@ export class WorkProject {
 
   /** Drop remembered open rows no longer among the sets, once the view has loaded after an arrival. */
   private pruneExpanded = false;
+  /** A title as shown on this page: without the shared name prefix (set on every draw). */
+  private shown: (title: string) => string = (t) => t;
+
+  /** The full title as the link's accessible name, when the shown text is shorter. */
+  private fullName(title: string): { "aria-label": string } | Record<string, never> {
+    return this.shown(title) === title ? {} : { "aria-label": title };
+  }
 
   /** The page key of the view shown (`issue:<ref>` or `work:<setId>`), or null before one is. */
   get pageKey(): string | null {
@@ -188,7 +196,11 @@ export class WorkProject {
     }
     this.onName(p.issue ? `${p.issue.key} ${p.name}` : p.name, p.name);
     const now = this.nav.now();
+    // One shared name prefix over every title the page shows, said once under the Work heading.
+    const prefix = sharedPrefix(shownTitles(p));
+    this.shown = (t) => stripPrefix(t, prefix);
     const ctx = {
+      displayTitle: this.shown,
       api: this.api,
       nav: this.nav,
       expanded: this.expanded,
@@ -240,6 +252,7 @@ export class WorkProject {
         p.strip.done ? h("p", { class: "p-done" }, "Done") : null,
       ),
       h("h2", {}, "Work"),
+      prefix ? h("p", { class: "muted p-shared" }, `${SHARED_NAME_LABEL} ${prefix.display}`) : null,
       p.sets.length ? renderRows(p.sets, ctx) : h("p", { class: "muted empty" }, "No work you can open here yet."),
     );
     if (p.children.length > 0)
@@ -357,7 +370,12 @@ export class WorkProject {
           h(
             "h3",
             {},
-            h("a", { attrs: { href: s.pagePath, title: kindTitle(s.kind, s.title) } }, kindIcon(s.kind), s.title),
+            h(
+              "a",
+              { attrs: { href: s.pagePath, title: kindTitle(s.kind, s.title), ...this.fullName(s.title) } },
+              kindIcon(s.kind),
+              this.shown(s.title),
+            ),
           ),
           h(
             "p",
@@ -398,7 +416,12 @@ export class WorkProject {
               h(
                 "li",
                 { class: "pin-row", data: { documentId: x.documentId } },
-                h("a", { attrs: { href: x.pagePath, title: kindTitle(x.kind, x.title) } }, kindIcon(x.kind), x.title),
+                h(
+                  "a",
+                  { attrs: { href: x.pagePath, title: kindTitle(x.kind, x.title), ...this.fullName(x.title) } },
+                  kindIcon(x.kind),
+                  this.shown(x.title),
+                ),
                 docBadge(
                   { state: x.state, label: x.label, statusPage: false, acceptedByAgent: x.acceptedByAgent ?? null },
                   "w-doc-state",
@@ -598,4 +621,13 @@ export function withoutTitleLine(text: string, title: string): string {
 /** The waiting-on line (core's waitingOnText) as a line of its own: its first letter capitalized. */
 function sentenceCase(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Every title the page shows: its status pages, pins, sets and the documents in the sets. */
+function shownTitles(p: ProjectDetailView): string[] {
+  return [
+    ...p.status.map((s) => s.title),
+    ...p.pinned.map((x) => x.title),
+    ...p.sets.flatMap((r) => [r.title, ...r.documents.map((d) => d.title)]),
+  ];
 }

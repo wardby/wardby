@@ -574,6 +574,8 @@ export interface RowContext {
   mine?: boolean;
   /** The issue view: each document gets Pin or Unpin on this issue. */
   pin?: { workItemId: string; pinned: ReadonlySet<string> };
+  /** The issue view: a title without the name prefix the page shows once (shared-prefix.ts). Absent: titles as stored. */
+  displayTitle?: (title: string) => string;
 }
 
 /**
@@ -625,6 +627,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   const open = ctx.expanded.has(row.id);
   const confirming = ctx.confirming ?? new Set<string>();
   const statuses = ctx.status ?? new Map<string, RowStatus>();
+  const shown = ctx.displayTitle ?? ((t: string) => t);
   const status = h("span", { class: "w-error", role: "status" });
   const showStatus = (next: ({ text: string } | { race: { documentId: string; read: number } }) | null) => {
     // Kept by the refreshes in flight now and the one this action asks for next (startRefresh's next number).
@@ -779,11 +782,15 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       h(
         "a",
         {
-          attrs: { href: d.pagePath, title: kindTitle(d.kind, d.title) },
+          attrs: {
+            href: d.pagePath,
+            title: kindTitle(d.kind, d.title),
+            ...(shown(d.title) !== d.title ? { "aria-label": d.title } : {}),
+          },
           data: { focusKey: `row:${row.id}:doc-${d.id}` },
         },
         kindIcon(d.kind),
-        d.title,
+        shown(d.title),
       ),
       d.asksYou ? h("span", { class: "w-needs-you" }, NEEDS_YOU_TEXT) : null,
       h(
@@ -848,12 +855,23 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       type: "button",
       class: "w-toggle",
       aria: { expanded: String(open), controls: docsId },
+      // Without a stage label, a title shortened by the shared prefix keeps the full name as its accessible name
+      // (the visible text is part of it). With a stage label the visible label and set name are the name.
+      ...(!titled.setName && shown(row.title) !== row.title
+        ? { attrs: { title: row.title, "aria-label": row.title } }
+        : {}),
       data: key("toggle"),
       onClick: () => setOpen(!ctx.expanded.has(row.id)),
     },
     row.kind === "document" ? kindIcon(row.documents[0]?.kind) : null,
-    h("span", { class: "w-title", ...(titled.setName ? { title: setNameTooltip(titled.setName) } : {}) }, titled.title),
-    titled.setName ? h("span", { class: "w-set-name muted" }, titled.setName) : null,
+    // A stage label is shown as it is (it is already short); the set name beside it, and a plain title, lose the
+    // page's shared prefix (displayTitle), with the full set name in the tooltip.
+    h(
+      "span",
+      { class: "w-title", ...(titled.setName ? { title: setNameTooltip(titled.setName) } : {}) },
+      titled.setName ? titled.title : shown(titled.title),
+    ),
+    titled.setName ? h("span", { class: "w-set-name muted" }, shown(titled.setName)) : null,
   );
   const chip = ctx.stageTitles ? null : stageChipText(row);
   /** On Waiting for me, the row's summary is the viewer's task: "Your review · Checkout UI build notes · 9 days". */

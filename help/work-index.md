@@ -17,6 +17,8 @@ tags:
     attach to issue,
     detach,
     issue view,
+    shared name,
+    name prefix,
     progress strip,
     list_work,
     list_projects,
@@ -108,6 +110,8 @@ A row's summary reads **Working**, **Waiting 1** (one document waits, none close
 When something on the project needs you, the page opens with a **Needs you** bar: one line per item, such as **Approve Checkout UI build notes (Build · 9 days)** or **Run failed in Build → Resume stage**, each a link that scrolls to its set and opens it (at most 5, then "and N more"). On your first visit, the sets with your work and the current stage start open and Done sets start closed; after that the page remembers what you opened.
 
 Then comes a **Status** section, one card per readable status page (its title, then the first 1,200 characters as text without a first line that repeats the title, who wrote it, `v<n>`, `updated <age>` and **Open**), then **Pinned** (each pin's kind icon and title, badge, who pinned it and the note, with a filled, pressed pin at its right end that unpins it). Each document in an expanded row has the same pin button, at its right end, for people with write access: an outline pin (**Pin**), or a filled, pressed pin (**Unpin**) when the document is already pinned. The issue has its own **Park…** / **Stop…** buttons and **Reopen**: parking it parks every set linked to it. See [Pinned documents and status pages](pinned-documents.md).
+
+When several titles on the issue view start with the same words (sets `expense-hub-first-visit-epic` and `expense-hub-first-visit-design`, or a document called "Expense Hub first visit prototype"), the page shows those words once, as a muted **Shared name** line under the **Work** heading, and the rows, Status cards and pins leave them out. Words match ignoring case and the separators space, `-`, `_`, `.`, `:` and `/`; at least two titles, and at least half of all of them, must share the prefix, and a title that would be left empty or does not start with it shows in full. The full title stays the link's tooltip and accessible name. Only the display changes: the stored names, the index tabs and the MCP tools are untouched.
 
 A row shows an **agent working** marker while a run is live: the agent's name and minutes (`<agent> working · 5 min`), `starting` before it begins, or `the last run failed`. It carries no run content.
 

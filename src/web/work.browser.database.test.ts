@@ -536,6 +536,24 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 60_000);
 
+  it("the issue view shows the shared name prefix once and keeps each full name as the link's accessible name", async () => {
+    const me = await person("Pre Fix");
+    const a = await agent(me.principalId);
+    const epic = await issue(71, "Widget epic");
+    for (const name of ["acme-widget-brief", "acme-widget-design", "acme-widget-qa"]) {
+      const s = await set(me.principalId, a.id, name);
+      await doc(me.principalId, `Notes for ${name.slice(-3)}`, { agentId: a.id, setId: s });
+      await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+    }
+    const p = await open(me.cookie, `/d/?issue=jira:${projectKey}-71`);
+    await p.locator(".p-shared").waitFor();
+    expect(await p.locator(".p-shared").textContent()).toBe("Shared name: acme widget");
+    expect(await p.locator(".w-title").allTextContents()).toEqual(["brief", "design", "qa"]);
+    for (const name of ["acme-widget-brief", "acme-widget-design", "acme-widget-qa"])
+      expect(await p.getByRole("button", { name, exact: true }).count()).toBe(1);
+    await p.context().close();
+  }, 60_000);
+
   it("a child ticket linked only through a document opens a view of that document; the tracker link is http(s) only", async () => {
     const me = await person("Doc Child");
     const a = await agent(me.principalId);
