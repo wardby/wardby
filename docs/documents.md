@@ -565,7 +565,8 @@ The rail and the run's reply say "Report N", the rail counts finished
 documents ("Report N · X of Y finished"), and the work index, the project page
 (its row and stage strip) and the breadcrumb name the set "Report #N" where a
 plan's reads "Plan #N". With `pin: true` the report's
-`plan.md` is pinned to the issue's project page; a pin that fails (the pin
+`plan.md` is pinned to the issue's project page, shown as pinned by the
+agent; a pin that fails (the pin
 limit, say) leaves the report published and the reply names the code. See
 [report mode](coding-agent-setup.md#plan-documents).
 

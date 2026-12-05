@@ -766,7 +766,9 @@ async function publishSet(
   if (failure) throw failure;
   // Report mode with pin: plan.md on the issue's project page. Never fails the publish; the reply says how it went.
   const pin =
-    report && setting.pin === true && coding.issueKey ? await pinReport(db, deps.cipher, results, ownerId) : undefined;
+    report && setting.pin === true && coding.issueKey
+      ? await pinReport(db, deps.cipher, results, ownerId, runId)
+      : undefined;
   await hold();
   await markPublish(db, runId, PLAN_PUBLISHED);
   return {
@@ -786,13 +788,15 @@ const PIN_CODES = new Set(["pin_limit", "pin_not_linked", "document_review_forbi
 
 /**
  * Pins a report's first document (plan.md, else the first listed) to the issue its set is linked to, as the planner's
- * owner (work/pins.ts pinDocument: the pin limit and the issue link are its rules). Already pinned is pinned.
+ * owner (work/pins.ts pinDocument: the pin limit and the issue link are its rules), recording the run so the page
+ * names the agent as the pinner. Already pinned is pinned.
  */
 async function pinReport(
   db: PrismaClient,
   cipher: SecretCipher,
   results: readonly PublishedPlanDocument[],
   ownerId: string,
+  runId: string,
 ): Promise<ReportPin> {
   const first = results.find((d) => d.path === "plan.md") ?? results.find((d) => d.change !== "removed");
   if (!first) return { pinned: false, error: "pin_failed" };
@@ -802,6 +806,7 @@ async function pinReport(
       workItemId: null,
       pinned: true,
       viewer: { kind: "principal", principalId: ownerId },
+      byRunId: runId,
     });
     return { pinned: true };
   } catch (err) {

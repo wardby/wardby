@@ -34,7 +34,7 @@ A loop can pin the documents that matter most, such as its status page, the chos
 
 ## What shows
 
-Each pin shows the title, the state, the label, who pinned it (the router's name or a person) and the note. The note is stored redacted against secret values; MCP gives it in `titlesText`, wrapped as untrusted tool output. A pinned document the viewer cannot read is left out. An archived document stays pinned and shows as Archived.
+Each pin shows the title, the state, the label, who pinned it (the router's or agent's name, or a person; a report's `pin: true` pin names the reporting agent) and the note. The note is stored redacted against secret values; MCP gives it in `titlesText`, wrapped as untrusted tool output. A pinned document the viewer cannot read is left out. An archived document stays pinned and shows as Archived.
 
 ## Status pages
 

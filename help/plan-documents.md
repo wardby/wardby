@@ -108,7 +108,8 @@ and the run's reply. The differences:
   (an edit by its owner makes it a draft, as for any finished document). A
   normal plan's documents are still never finished.
 - **Pin.** With `pin: true`, a run that answers an issue pins the report's
-  `plan.md` to the issue's project page. The usual pin limit applies; when the
+  `plan.md` to the issue's project page, shown as pinned by the agent. The usual
+  pin limit applies; when the
   pin fails, the report is still published and the reply says why
   (`pin_limit`, `pin_not_linked` or `pin_failed`). Without an issue there is
   nothing to pin.

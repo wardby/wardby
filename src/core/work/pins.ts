@@ -106,12 +106,21 @@ async function authorize(db: PrismaClient, documentId: string, viewer: Viewer): 
 
 /**
  * Pins (`pinned: true`) or unpins a document. `workItemId` null: the issue the document's set (or the document) is
- * linked to. Returns the issue and whether the document is pinned now.
+ * linked to. Returns the issue and whether the document is pinned now. `byRunId` (server code only, never a tool
+ * argument): a pin a run's own publish makes as the agent's owner (report mode's `pin: true`) records that run too,
+ * so the page names the agent as the pinner; the owner's access is what authorizes it.
  */
 export async function pinDocument(
   db: PrismaClient,
   cipher: Cipher,
-  input: { documentId: string; workItemId: string | null; pinned: boolean; note?: string; viewer: Viewer },
+  input: {
+    documentId: string;
+    workItemId: string | null;
+    pinned: boolean;
+    note?: string;
+    viewer: Viewer;
+    byRunId?: string;
+  },
 ): Promise<{ pinned: boolean; workItemId: string | null }> {
   const { documentId, viewer } = input;
   await authorize(db, documentId, viewer);
@@ -170,6 +179,7 @@ export async function pinDocument(
         note,
         ...(viewer.kind === "principal" ? { pinnedByPrincipalId: viewer.principalId } : {}),
         ...(viewer.kind === "agent" ? { pinnedByRunId: viewer.runId } : {}),
+        ...(viewer.kind === "principal" && input.byRunId ? { pinnedByRunId: input.byRunId } : {}),
       },
     });
   });

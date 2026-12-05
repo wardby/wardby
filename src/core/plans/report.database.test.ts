@@ -215,7 +215,10 @@ describe.skipIf(!process.env.DATABASE_URL)("report mode (database)", { timeout: 
     expect(plan.pin).toEqual({ pinned: true });
     const planMd = plan.documents.find((d) => d.path === "plan.md")!.id;
     const pins = await db.documentPin.findMany({ where: { workItem: { key: `${repo}#${number}` } } });
-    expect(pins.map((p) => [p.documentId, p.pinnedByPrincipalId])).toEqual([[planMd, owner.id]]);
+    // Authorized as the owner, recorded with the run: the project page names the agent as the pinner.
+    expect(pins.map((p) => [p.documentId, p.pinnedByPrincipalId, p.pinnedByRunId])).toEqual([
+      [planMd, owner.id, runId],
+    ]);
     expect(planReplyLines(plan)).toContain("Pinned to the issue's project page.");
     expect(((await planSummaryForRun(db, runId, null)) as PublishedPlan).pin).toEqual({ pinned: true });
     // A rerun keeps the one pin.
@@ -383,6 +386,11 @@ describe.skipIf(!process.env.DATABASE_URL)("report mode (database)", { timeout: 
     expect(row.state.progress).toEqual({ approved: 2, total: 2 });
     expect(row.state.tone).toBe("approved");
     expect(view!.strip.stages[0].mark).toBe("done");
+    // The run's pin names its agent, not the owner it was made as.
+    const agentName = (await db.agent.findUniqueOrThrow({ where: { id: agentId } })).name;
+    expect(view!.pinned.map((p) => [p.title, p.pinnedBy, p.state])).toEqual([
+      ["Card-on-file checkout: code audit", agentName, "finished"],
+    ]);
     // One noun on every surface (planNoun): the row, the strip and the breadcrumb say Report, as the rail does.
     expect(row.title).toBe(`Report #${number}`);
     expect(view!.strip.stages[0].label).toBe(`Report #${number}`);
