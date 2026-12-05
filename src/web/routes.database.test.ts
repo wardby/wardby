@@ -298,11 +298,22 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(boot).not.toHaveProperty("initial");
     });
 
-    it("answers 404 to a signed-in principal without access", async () => {
+    it("answers 404 to a signed-in principal without access, the same page as for a missing document", async () => {
       const { jar } = await session(outsider.id);
       const res = await call(`/d/${docId}`, { jar });
       expect(res.status).toBe(404);
-      expect(await res.text()).toContain("document_not_found");
+      const html = await res.text();
+      expect(html).toContain("You can't open this document");
+      expect(html).toContain(
+        "It may not exist, or you may not have access to it. Ask whoever shared the link with you.",
+      );
+      expect(html).toContain('<a href="/d/">Back to Work</a>');
+      expect(html).toContain("<small>Error code: <code>document_not_found</code></small>");
+      expect(html).not.toContain(OWNER_EMAIL);
+      const missing = await call(`/d/cmissingmissingmissing00`, { jar });
+      expect(missing.status).toBe(404);
+      // Byte for byte the same: the page never tells a missing document from one you can't read.
+      expect(await missing.text()).toBe(html);
     });
 
     it("answers 503 web_assets_missing when the asset manifest is absent", async () => {

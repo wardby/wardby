@@ -529,7 +529,11 @@ documents only.
 Levels, lowest first: `read` (see), `comment` (add threads and replies), `write`
 (publish versions, resolve any thread, send to an agent, make share links). The
 owner also manages grants and every share link. Granting to `everyone` is capped at `comment`.
-A caller without access is told `document_not_found`, so ids do not leak.
+A caller without access is told `document_not_found`, so ids do not leak. In
+the browser, a document link that can't be opened shows **You can't open this
+document** (it may not exist or you may not have access; ask whoever shared the
+link), a link back to Work, and the code at the bottom: the same page, and the
+same 404, for a missing document and one the person cannot read.
 
 The scopes `documents:read` and `documents:write` are advertised with the
 other Wardby scopes; no Wardby role is needed. Define both at your identity

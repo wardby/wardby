@@ -133,6 +133,28 @@ function sendAppPage(
     .end(html);
 }
 
+/** What a document page says when it can't be opened: the same for a missing document and one you can't read. */
+export const DOCUMENT_UNAVAILABLE_TITLE = "You can't open this document";
+export const DOCUMENT_UNAVAILABLE_TEXT =
+  "It may not exist, or you may not have access to it. Ask whoever shared the link with you.";
+
+/**
+ * A document page that can't be opened (document_not_found): a plain page with a way back to Work and the code small
+ * at the bottom. It never says which of "missing" or "no access" it is, so it never confirms a document exists.
+ */
+export function sendDocumentUnavailablePage(res: ServerResponse, status: number, code: string): void {
+  const nonce = newNonce();
+  const html =
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+    // Fixed text, no markup characters: written as is.
+    `<title>Wardby</title></head><body><main><h1>${DOCUMENT_UNAVAILABLE_TITLE}</h1>` +
+    `<p>${DOCUMENT_UNAVAILABLE_TEXT}</p>` +
+    `<p><a href="/d/">Back to Work</a></p>` +
+    `<footer><p><small>Error code: <code>${escapeHtml(code)}</code></small></p></footer></main></body></html>`;
+  res.writeHead(status, { ...pageHeaders(nonce), "content-type": "text/html; charset=utf-8" }).end(html);
+}
+
 /** A plain error page carrying only a fixed error code (never a message). */
 export function sendErrorPage(res: ServerResponse, status: number, code: string, extraHeaders = {}): void {
   const nonce = newNonce();

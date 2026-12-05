@@ -78,7 +78,13 @@ import {
   type WebDeps,
 } from "./context.js";
 import { clearLoginStateCookie } from "./oidc-login.js";
-import { sendDocumentPage, sendErrorPage, type PageBootstrap, type PageViewer } from "./page.js";
+import {
+  sendDocumentPage,
+  sendDocumentUnavailablePage,
+  sendErrorPage,
+  type PageBootstrap,
+  type PageViewer,
+} from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
 import { isSafeReturnTo, loginUrl } from "./return-to.js";
 import { assertCsrf, assertSameOrigin } from "./security.js";
@@ -179,7 +185,7 @@ export async function handleWebRequest(
     return true;
   }
   if (method === "GET" && (m = DOC_PAGE.exec(path))) {
-    await guardPage(res, () => documentPage(req, res, m![1], deps, contextSet(url)));
+    await guardPage(res, () => documentPage(req, res, m![1], deps, contextSet(url)), undefined, "document");
     return true;
   }
   if (method === "GET" && (m = SHARE_PAGE.exec(path))) {
@@ -227,7 +233,12 @@ async function guardJson(res: ServerResponse, run: () => Promise<void>): Promise
   }
 }
 
-async function guardPage(res: ServerResponse, run: () => Promise<void>, fallback?: "web_login_failed"): Promise<void> {
+async function guardPage(
+  res: ServerResponse,
+  run: () => Promise<void>,
+  fallback?: "web_login_failed",
+  page?: "document",
+): Promise<void> {
   try {
     await run();
   } catch (err) {
@@ -236,7 +247,9 @@ async function guardPage(res: ServerResponse, run: () => Promise<void>, fallback
       return;
     }
     const { code, status } = errorCode(err, fallback);
-    sendErrorPage(res, status, code);
+    // A document page that can't be opened reads the same whether the document is missing or not yours to read.
+    if (page === "document" && code === "document_not_found") sendDocumentUnavailablePage(res, status, code);
+    else sendErrorPage(res, status, code);
   }
 }
 
