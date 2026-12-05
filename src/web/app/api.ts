@@ -10,6 +10,7 @@ import type { VersionWarning } from "../../core/documents/warnings.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../../core/plans/page-payload.js";
 import type { TextAnchor } from "./anchors.js";
 import type { VersionItem } from "./version-rows.js";
+import type { InputChangesView } from "../../core/work/input-changes-view.js";
 
 export type { ElementAnchor, TextAnchor };
 /** A thread's anchor: words in a document's text, or an element on a design board. */
@@ -331,6 +332,15 @@ export class Api {
   load(): Promise<DocumentPayload> {
     const set = new URLSearchParams(location.search).get("set");
     return this.request("GET", this.doc(set ? `?set=${encodeURIComponent(set)}` : ""));
+  }
+
+  /**
+   * The Input changed popover's lines for this document (the work index's redacted route, GET
+   * /web/api/work/input-changes): a signed-in member's own access, never a share link's.
+   */
+  inputChanges(): Promise<InputChangesView> {
+    const p = new URLSearchParams({ documentId: this.boot.documentId });
+    return this.request("GET", `/web/api/work/input-changes?${p.toString()}`);
   }
 
   mentions(): Promise<{ candidates: MentionEntry[] }> {

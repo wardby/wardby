@@ -43,10 +43,19 @@ export const WORK_STATE_OPEN_TEXT: Record<WorkStateControl, { label: string; hel
   stopped: { label: "Reopen", help: null },
 };
 
+/** The Input changed flag's chip, on work rows and the document page: "Input changed · 2" (no count: the name alone). */
+export const INPUT_CHANGED_LABEL = "Input changed";
+export function inputChangedChipText(count: number | null): string {
+  return count && count > 0 ? `${INPUT_CHANGED_LABEL} · ${count}` : INPUT_CHANGED_LABEL;
+}
+
 /**
- * The control that ends a document's Input changed flag without a new version (clear_input_change), on work rows and
- * the document page alike: its label, and its tooltip and accessible description.
+ * The control that ends a document's Input changed flag without a new version (clear_input_change), in the footer of
+ * the flag's popover on work rows and the document page alike: its label, and the line shown under it (also its
+ * accessible description).
  */
 export const DISMISS_FLAG_LABEL = "Dismiss flag";
-export const DISMISS_FLAG_HELP =
-  "Hide this flag without publishing a new version. It comes back if an input changes again.";
+export const DISMISS_FLAG_HELP = "Hides it without a new version. It comes back if an input changes again.";
+
+/** A set's Input changed popover has no Dismiss of its own: its footer says where to dismiss. */
+export const SET_DISMISS_FLAG_NOTE = "Dismiss it on each document below.";

@@ -98,7 +98,7 @@ Besides the verdicts, the Review tab offers (only where the server allows it):
 
 - **Mark finished** (the owner, on a draft outside a gate, a plan and a status page): a confirm step with an optional note, then the document is **Closed · Finished**. Nothing waits on it and it is not locked; publishing a new version puts it back to **Working**.
 - **Mark replaced by…**: pick a newer document of the same set, or paste a document link or id; the document becomes **Closed · Replaced by** that document, with a link. Reopen brings it back.
-- **Input changed** with **Clear**, and **Run failed**, are shown above the actions.
+- **Input changed** (the chip, with **Dismiss flag** in its popover's footer: see the help article `resume-stage`) and **Run failed** are shown above the actions.
 - **Label** (a picker of the labels the document's router declares that fit its state) and, for the person who owns the set, **Make this set a gate** / **Remove the gate** and the gate's **tier** (1 to 5, or people only).
 
 The banner and badge read **Working**, **Waiting**, **Closed · Accepted**, **Closed · Declined** (or **Not chosen**), **Closed · Finished**, **Closed · Replaced by …** or **Archived**, then the label (`Closed · Finished — QA: Fail`). A gate an agent closed reads **Closed · Accepted by agent <name>** (its level and the gate's tier are the badge's tooltip), never as a person's approval, and the History lists the evidence it was decided on.

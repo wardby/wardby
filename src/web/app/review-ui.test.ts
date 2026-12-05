@@ -712,7 +712,7 @@ describe("ReviewPanel: the Routing section", () => {
 });
 
 describe("ReviewPanel: review states", () => {
-  const mountPanel = (over: Partial<ReviewPayload>, review = vi.fn()) => {
+  const mountPanel = (over: Partial<ReviewPayload>, review = vi.fn(), extra: Partial<ReviewHost> = {}) => {
     document.body.replaceChildren();
     const banner = document.createElement("div");
     const panel = document.createElement("div");
@@ -727,6 +727,7 @@ describe("ReviewPanel: review states", () => {
       loadLatest: vi.fn(() => Promise.resolve()),
       onLock: vi.fn(),
       onState: vi.fn(),
+      ...extra,
     };
     const p = new ReviewPanel(host, { ...base, can: { ...base.can, review: false }, ...over }, 2);
     return { banner, panel, p };
@@ -814,10 +815,35 @@ describe("ReviewPanel: review states", () => {
     );
     expect(panel.querySelector(".rv-flag-input")?.textContent).toContain("Input changed");
     const dismiss = button(panel, "Dismiss flag")!;
-    expect(dismiss.title).toBe(
-      "Hide this flag without publishing a new version. It comes back if an input changes again.",
-    );
+    expect(dismiss.title).toBe("Hides it without a new version. It comes back if an input changes again.");
     dismiss.click();
+    await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "clear_input" }));
+  });
+
+  it("for a signed-in member, Input changed is the chip, with Dismiss flag in its popover footer", async () => {
+    const review = vi.fn().mockResolvedValue({ review: { ...payload(2), state: "draft", reviewers: [] } });
+    const load = vi.fn().mockResolvedValue({ groups: [] });
+    const { panel } = mountPanel(
+      {
+        state: "draft",
+        reviewers: [],
+        flags: { inputChanged: [{ inputId: "d1", recorded: 1, current: 2 }], runFailed: null },
+        can: { ...payload(2).can, review: false, clearInputChange: true },
+      },
+      review,
+      { inputChanges: { documentId: "doc1", load } },
+    );
+    const chip = panel.querySelector<HTMLButtonElement>(".rv-flag-input button.ic-chip")!;
+    expect(chip.textContent).toBe("Input changed · 1");
+    // No Dismiss flag outside the popover.
+    expect(
+      [...panel.querySelectorAll("button")].filter(
+        (b) => b.textContent === "Dismiss flag" && !b.closest(".ic-popover"),
+      ),
+    ).toHaveLength(0);
+    chip.click();
+    expect(load).toHaveBeenCalledTimes(1);
+    panel.querySelector<HTMLButtonElement>(".ic-foot button")!.click();
     await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "clear_input" }));
   });
 

@@ -4,7 +4,13 @@
  * updates and the working marker, Recently opened, and phone width. Skipped without DATABASE_URL or a Playwright
  * Chromium.
  */
-import { WORK_STATE_CONTROL_HELP, WORK_STATE_OPEN_TEXT } from "../core/work/work-state-wording.js";
+import {
+  DISMISS_FLAG_HELP,
+  DISMISS_FLAG_LABEL,
+  SET_DISMISS_FLAG_NOTE,
+  WORK_STATE_CONTROL_HELP,
+  WORK_STATE_OPEN_TEXT,
+} from "../core/work/work-state-wording.js";
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { chromium, type Browser, type Page } from "playwright";
@@ -1244,7 +1250,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("input_changed_popover: hovering or focusing Input changed opens a popover listing the input with v1 → v2", async () => {
+  it("input_changed_popover: the Input changed chip opens on click (never focus), lists the input with v1 → v2, and its footer's Dismiss flag clears it", async () => {
     const me = await person("Ivy Inputs");
     const a = await agent(me.principalId);
     const s = await set(me.principalId, a.id, "Popover set");
@@ -1265,10 +1271,18 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const p = await open(me.cookie, "/d/?tab=active");
     const flag = p.locator(".w-marks .ic-flag");
     await flag.waitFor();
+    // An amber chip with the count, a button that says it opens a dialog.
+    expect((await flag.textContent())?.trim()).toBe("Input changed · 1");
+    expect(await flag.getAttribute("aria-haspopup")).toBe("dialog");
     expect(await flag.getAttribute("aria-expanded")).toBe("false");
-    // Hover opens it, and it lists the input.
-    await flag.hover();
     const pop = p.locator(".w-marks .ic-popover");
+    // Hover and focus open nothing.
+    await flag.hover();
+    await flag.focus();
+    expect(await pop.isVisible()).toBe(false);
+    expect(await flag.getAttribute("aria-expanded")).toBe("false");
+    // A click opens it, and it lists the input.
+    await flag.click();
     await expect.poll(() => pop.isVisible()).toBe(true);
     expect(await flag.getAttribute("aria-expanded")).toBe("true");
     expect(await pop.locator("h3").textContent()).toBe("Inputs changed since this was written");
@@ -1277,23 +1291,60 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await pop.locator(".ic-line a").first().textContent()).toBe("Brief input");
     expect(await pop.locator(".ic-line a").first().getAttribute("href")).toBe(`/d/${input}`);
     expect(await pop.locator(".ic-line time").first().getAttribute("title")).toBeTruthy();
-    // Escape closes it.
-    await flag.focus();
+    // A set's footer says where to dismiss; it has no button.
+    expect(await pop.locator(".ic-foot").textContent()).toBe(SET_DISMISS_FLAG_NOTE);
+    expect(await pop.locator(".ic-foot button").count()).toBe(0);
+    // Escape closes it and returns focus to the chip.
+    await p.locator(".w-marks .ic-group > a").first().focus();
     await p.keyboard.press("Escape");
     await expect.poll(() => pop.isVisible()).toBe(false);
-    await p.mouse.move(0, 0);
-    // Focus from the keyboard opens it too.
-    await p.keyboard.press("Shift+Tab");
-    await p.keyboard.press("Tab");
+    expect(await focusKey(p)).toBe(`row:${s}:inputs`);
+    // Enter opens it again; a click outside closes it.
+    await p.keyboard.press("Enter");
     await expect.poll(() => pop.isVisible()).toBe(true);
-    // The document's own flag, in the expanded row, lists the same input without a group title.
+    await p.mouse.click(5, 5);
+    await expect.poll(() => pop.isVisible()).toBe(false);
+    // The document's own flag, in the expanded row: no standalone Dismiss link, the same input, and a footer
+    // Dismiss flag reached by Tab after the list's links.
     await p.getByRole("button", { name: "Popover set" }).click();
+    expect(await p.locator(".w-docs").getByRole("button", { name: DISMISS_FLAG_LABEL }).count()).toBe(0);
     const docFlag = p.locator(".w-docs .ic-flag");
-    await docFlag.hover();
+    expect((await docFlag.textContent())?.trim()).toBe("Input changed · 1");
+    await docFlag.focus();
+    await p.keyboard.press("Space");
     const docPop = p.locator(".w-docs .ic-popover");
     await expect.poll(() => docPop.locator(".ic-line").first().textContent()).toContain("Brief input v1 → v2");
     expect(await docPop.locator(".ic-group").count()).toBe(0);
-    expect(dependent.id).toBeTruthy();
+    expect(await docPop.locator(".ic-foot-note").textContent()).toBe(DISMISS_FLAG_HELP);
+    // On a phone the chip stays on the document's line and the popover fits the viewport.
+    await p.setViewportSize({ width: 375, height: 812 });
+    const lineBox = (await p.locator(`[data-focus-key="row:${s}:doc-${dependent.id}"]`).boundingBox())!;
+    const chipBox = (await docFlag.boundingBox())!;
+    expect(chipBox.y).toBeLessThan(lineBox.y + lineBox.height + 40);
+    const popBox = (await docPop.boundingBox())!;
+    expect(popBox.x).toBeGreaterThanOrEqual(0);
+    expect(popBox.x + popBox.width).toBeLessThanOrEqual(375);
+    expect(await p.evaluate<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(375);
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await docFlag.focus();
+    await p.keyboard.press("Space");
+    await p.keyboard.press("Space");
+    await expect.poll(() => docPop.isVisible()).toBe(true);
+    await p.keyboard.press("Tab");
+    expect(await p.evaluate<string>("document.activeElement ? document.activeElement.textContent : null")).toBe(
+      "Brief input",
+    );
+    await p.keyboard.press("Tab");
+    expect(await p.evaluate<string>("document.activeElement ? document.activeElement.textContent : null")).toBe(
+      DISMISS_FLAG_LABEL,
+    );
+    await p.keyboard.press("Enter");
+    // Cleared: the flag is gone, and focus is on the document's title link.
+    await expect.poll(() => p.locator(".ic-flag").count()).toBe(0);
+    expect(await focusKey(p)).toBe(`row:${s}:doc-${dependent.id}`);
+    expect(
+      (await server.db.document.findUniqueOrThrow({ where: { id: dependent.id } })).inputVersionsCleared,
+    ).toBeTruthy();
     await p.context().close();
   }, 90_000);
 

@@ -149,6 +149,15 @@ export function inputChangedText(r: Pick<ReviewPayload, "flags">): string | null
     : `Input changed: ${n} documents this one links to were edited since this version was published.`;
 }
 
+/** What Input changed means for this document, beside its chip ("Input changed · N" says the rest). */
+export function inputChangedDetail(r: Pick<ReviewPayload, "flags">): string | null {
+  const n = r.flags?.inputChanged.length ?? 0;
+  if (n === 0) return null;
+  return n === 1
+    ? "A document this one links to was edited since this version was published."
+    : `${n} documents this one links to were edited since this version was published.`;
+}
+
 /** How a failed run ended, in words. */
 export const RUN_FAILED_WORDS: Record<string, string> = {
   failed: "failed",

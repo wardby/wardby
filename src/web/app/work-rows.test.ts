@@ -65,6 +65,7 @@ const row = (over: Partial<WorkRowView> = {}): WorkRowView => ({
   waitingThresholdDays: null,
   overdue: false,
   inputChanged: false,
+  inputChangeCount: 0,
   runFailed: null,
   canResume: false,
   ...over,
@@ -149,6 +150,7 @@ const docView = (id: string, over: Partial<DocView> = {}): DocView => ({
   waitingDays: null,
   waitingSince: null,
   inputChanged: false,
+  inputChangeCount: 0,
   pagePath: `/d/${id}`,
   canApprove: false,
   canOpenReview: false,
@@ -629,6 +631,7 @@ describe("review states on a row", () => {
       waitingDays,
       waitingSince: waitingDays === null ? null : "2026-11-16T09:00:00Z",
       inputChanged: false,
+      inputChangeCount: 0,
       statusPage: false,
       acceptedByAgent: null,
     });
@@ -868,20 +871,30 @@ describe("review states on a row", () => {
     expect(m2.host.querySelector(".w-error")?.textContent).toMatch(/can't be resumed/);
   });
 
-  it("Input changed shows with a Dismiss flag that posts the document's clear", async () => {
+  it("Input changed is a chip with its count; Dismiss flag is in the document's popover footer, not on the row", async () => {
     const clearInputChange = vi.fn().mockResolvedValue({});
     const m = mount(
-      row({ inputChanged: true, documents: [docView("a", { inputChanged: true })] }),
+      row({
+        inputChanged: true,
+        inputChangeCount: 2,
+        documents: [docView("a", { inputChanged: true, inputChangeCount: 2 })],
+      }),
       {},
       { clearInputChange },
     );
-    expect(m.host.querySelector(".w-marks")?.textContent).toContain("Input changed");
-    const dismiss = m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:clear-a"]')!;
-    expect(dismiss.textContent).toBe("Dismiss flag");
-    expect(dismiss.title).toBe(
-      "Hide this flag without publishing a new version. It comes back if an input changes again.",
+    const rowChip = m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:inputs"]')!;
+    expect(rowChip.textContent).toBe("Input changed · 2");
+    // No standalone Dismiss flag on the row.
+    expect([...m.host.querySelectorAll("li > button, .w-flag-input > button")].map((b) => b.textContent)).not.toContain(
+      "Dismiss flag",
     );
-    expect(dismiss.getAttribute("aria-description")).toBe(dismiss.title);
+    // The set's footer says where to dismiss.
+    expect(rowChip.parentElement?.querySelector(".ic-foot")?.textContent).toBe("Dismiss it on each document below.");
+    const docChip = m.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:inputs-a"]')!;
+    expect(docChip.textContent).toBe("Input changed · 2");
+    docChip.click();
+    const dismiss = docChip.parentElement!.querySelector<HTMLButtonElement>(".ic-foot button")!;
+    expect(dismiss.textContent).toBe("Dismiss flag");
     dismiss.click();
     await flush();
     expect(clearInputChange).toHaveBeenCalledWith("a");

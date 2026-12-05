@@ -10,16 +10,10 @@ import { timeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
 import { detailBadge } from "./detail-badge.js";
 import { icon } from "./icons.js";
-import { inputChangedMark } from "./input-changed-popover.js";
+import { inputChangedFlag } from "./input-changed-popover.js";
 import { kindIcon, kindTitle } from "./kind-icon.js";
 import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
-import {
-  DISMISS_FLAG_HELP,
-  DISMISS_FLAG_LABEL,
-  WORK_STATE_OPEN_TEXT,
-  workStateControlText,
-  type WorkStateScope,
-} from "../../core/work/work-state-wording.js";
+import { WORK_STATE_OPEN_TEXT, workStateControlText, type WorkStateScope } from "../../core/work/work-state-wording.js";
 import {
   byAgentText,
   doneCountText,
@@ -730,43 +724,39 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     return btn;
   };
 
-  /** Input changed on one document, with Dismiss flag (a person with write access: the server decides). */
-  const inputChangedFlag = (d: WorkRowView["documents"][number]) => {
-    const btn: HTMLButtonElement = h(
-      "button",
-      {
-        type: "button",
-        class: "link",
-        title: DISMISS_FLAG_HELP,
-        aria: { description: DISMISS_FLAG_HELP },
-        data: key(`clear-${d.id}`),
-        onClick: () => {
-          btn.disabled = true;
-          showStatus(null);
-          ctx.api.clearInputChange(d.id).then(
-            () => ctx.nav.refresh(),
-            (err: unknown) => {
-              btn.disabled = false;
-              showStatus({ text: workErrorMessage(err) });
-            },
-          );
-        },
+  /**
+   * A document's Dismiss flag, from its Input changed popover (a person with write access: the server decides). On
+   * success focus goes to `focusKeyAfter` (the document's title link, or the row's toggle) before the redraw, which
+   * keeps it there; a refusal is said in the row's status line.
+   */
+  const dismissFlag = (documentId: string, focusKeyAfter: string) => () => {
+    showStatus(null);
+    return ctx.api.clearInputChange(documentId).then(
+      () => {
+        document.querySelector<HTMLElement>(`[data-focus-key="${focusKeyAfter}"]`)?.focus({ preventScroll: true });
+        ctx.nav.refresh();
       },
-      DISMISS_FLAG_LABEL,
+      (err: unknown) => {
+        showStatus({ text: workErrorMessage(err) });
+        throw err;
+      },
     );
-    return h(
+  };
+
+  /** Input changed on one document: the chip, with Dismiss flag in its popover's footer. */
+  const docInputChanged = (d: WorkRowView["documents"][number]) =>
+    h(
       "span",
       { class: "w-flag w-flag-input" },
-      ...inputChangedMark({
+      inputChangedFlag({
         target: { documentId: d.id },
         load: (target) => ctx.api.inputChanges(target),
         now: () => ctx.nav.now(),
         focusKey: `row:${row.id}:inputs-${d.id}`,
+        count: d.inputChangeCount,
+        dismiss: dismissFlag(d.id, `row:${row.id}:doc-${d.id}`),
       }),
-      " ",
-      btn,
     );
-  };
 
   // Waiting for me leads with the viewer's own documents: they come first and always show; the rest of the set
   // folds under "N more in this set" (the row's toggle opens them too).
@@ -795,7 +785,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         docBadge(d, `w-doc-state st-${d.state}${d.statusPage ? " status-page" : ""}`),
         h("span", { class: "badge" }, `v${d.version}`),
       ),
-      d.inputChanged ? inputChangedFlag(d) : null,
+      d.inputChanged ? docInputChanged(d) : null,
       docActions(d),
       pinControl(d),
     );
@@ -910,11 +900,14 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       h(
         "p",
         { class: "w-flag w-flag-input" },
-        ...inputChangedMark({
+        inputChangedFlag({
           target: row.kind === "set" ? { setId: row.id } : { documentId: row.id },
           load: (target) => ctx.api.inputChanges(target),
           now: () => ctx.nav.now(),
           focusKey: `row:${row.id}:inputs`,
+          count: row.inputChangeCount,
+          // A lone document's flag is its own: Dismiss flag is in its footer too. A set's says where to dismiss.
+          ...(row.kind === "set" ? {} : { dismiss: dismissFlag(row.id, key("toggle").focusKey) }),
         }),
       ),
     );

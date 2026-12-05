@@ -1891,3 +1891,134 @@ button.bubble .icon {
   white-space: nowrap;
   pointer-events: none;
 }
+
+/* The Input changed flag (input-changed-popover.ts), on work rows and the document page: an amber outlined chip that
+   opens a popover below it, inside the viewport on a phone. */
+.ic-wrap {
+  position: relative;
+  display: inline-block;
+}
+button.ic-chip,
+.rv-panel button.ic-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: auto;
+  min-height: 24px;
+  padding: 0.05rem 0.55rem;
+  border: 1px solid var(--warn);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--warn);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+button.ic-chip:hover,
+.rv-panel button.ic-chip:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+button.ic-chip[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+button.ic-chip:focus-visible {
+  outline: 2px solid var(--warn);
+  outline-offset: 2px;
+}
+button.ic-chip .icon {
+  color: var(--warn);
+}
+.ic-popover {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  z-index: 20;
+  width: max-content;
+  max-width: min(26rem, calc(100vw - 2rem));
+  padding: 0.6rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: normal;
+  text-align: left;
+  white-space: normal;
+}
+.ic-popover[hidden] {
+  display: none;
+}
+.ic-heading {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+}
+.ic-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.ic-group > .ic-lines {
+  margin: 0.2rem 0 0.3rem 0.75rem;
+}
+.ic-line,
+.ic-group > a {
+  overflow-wrap: anywhere;
+}
+.ic-step {
+  font-variant-numeric: tabular-nums;
+}
+.ic-more {
+  margin: 0.4rem 0 0;
+}
+/* The footer: Dismiss flag and the line that explains it (a document), or where to dismiss (a set). */
+.ic-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  margin-top: 0.6rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+.ic-foot-note {
+  flex: 1 1 12rem;
+  margin: 0;
+  font-size: 0.78rem;
+}
+/* On the document page the flag's box is the popover's: it spans the flag, inside the review panel. */
+.rv-flag {
+  position: relative;
+}
+.rv-flag .ic-wrap {
+  position: static;
+}
+.rv-flag .ic-popover {
+  left: 0;
+  right: 0;
+  width: auto;
+  max-width: none;
+}
+@media (max-width: 600px) {
+  /* The flag's line (a row's mark, or a document's line in a set) is the popover's box: it spans the row. */
+  .w-flag-input,
+  .w-docs li {
+    position: relative;
+  }
+  .w-docs li .w-flag-input,
+  .ic-wrap {
+    position: static;
+  }
+  .ic-popover {
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+  }
+}

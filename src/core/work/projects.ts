@@ -549,6 +549,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         waitingDays: listed?.waitingDays ?? null,
         waitingSince: listed?.waitingSince ?? null,
         inputChanged: listed?.inputChanged ?? false,
+        inputChangeCount: listed?.inputChangeCount ?? 0,
         statusPage: d.statusPage,
         acceptedByAgent: listed?.acceptedByAgent ?? null,
       },
@@ -574,6 +575,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     waitingThresholdDays: r.row.waitingThresholdDays,
     overdue: isOverdue(listed?.waitingDays ?? null, r.row.waitingThresholdDays),
     inputChanged: listed?.inputChanged ?? false,
+    inputChangeCount: listed?.inputChangeCount ?? 0,
     // A document row is no set: there is no stage to resume on it.
     runFailed: null,
     canResume: false,

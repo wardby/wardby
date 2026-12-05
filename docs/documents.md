@@ -366,8 +366,9 @@ asked for changes); it is empty for parked or stopped work. On a row the line
 leads the meta line and leaves out the row's own agent, which is named once at
 the end (`by <agent>`): a send-back to it reads `Changes requested by Sam ·
 … · by checkout-writer`. Names follow the same readability rules as before. Rows carry the Input changed flag
-(with **Dismiss flag**, which hides it without a new version; it comes back if
-an input changes again), Run failed (with **Resume stage** for people who can execute
+(a chip with the number of changed inputs, `inputChangeCount` in `list_work`;
+its popover's footer has **Dismiss flag**, which hides it without a new
+version; it comes back if an input changes again), Run failed (with **Resume stage** for people who can execute
 the agent), spot
 checks (**Agree** or **Reopen**), the gate lock and tier, and the Parked or
 Stopped mark with its reason (**Parked with PROJ-1** for a set parked through
@@ -995,7 +996,7 @@ owns, outside a gate, a plan and a status page; the document closes as
 **Finished**, stays editable and returns to **Working** on a new version by its
 author or owner), **Mark
 replaced by…** (a newer document of the same set or by the same agent, picked or
-pasted as a link), **Dismiss flag** for Input changed, a label picker (the labels the
+pasted as a link), the Input changed chip with **Dismiss flag** in its popover, a label picker (the labels the
 document's router declares for its state), and for the person who owns the set a
 gate toggle and tier. A gate an agent closed shows as **Closed · Accepted by
 agent <name> (level n, tier t)** with its evidence in History. Errors:
@@ -1055,10 +1056,13 @@ with the update time only, then the pins. See Pinned documents and status pages.
 
 **Input changed** marks a document whose inputs (the documents it links to)
 were edited after it was published. A new version clears it; a person with
-`write` access clears it without one with **Clear** or `clear_input_change`
-(agents cannot). On the work index and the issue view the flag (on a document
-row or a set row) is a button that opens a popover, **Inputs changed since this
-was written**: one line per changed input the viewer can read, with its title
+`write` access clears it without one with **Dismiss flag** or
+`clear_input_change` (agents cannot). On the work index, the issue view and a
+signed-in member's document page the flag (on a document row or a set row) is
+an amber chip, **Input changed · N** (N the changed inputs; `list_work` rows
+and documents carry it as `inputChangeCount`). A click, Enter or Space opens a
+popover (never hover or focus; Escape or a click outside closes it), **Inputs
+changed since this was written**: one line per changed input the viewer can read, with its title
 linked to it, `vN → vM`, who published vM (a person's display name or the
 agent's name) and when, the exact time on hover; inputs the viewer cannot read
 are only counted ("1 input you can't read"), with no title, version or author.
@@ -1066,7 +1070,10 @@ A set row groups the lines under each flagged document's title; at most 8
 lines, then "and N more". The lines are read when the popover first opens
 (`GET /web/api/work/input-changes?documentId=` or `?setId=`; members only,
 `work_not_found` when the viewer cannot read the document or any of the set's
-documents), never with the list. **Run failed** marks a set whose latest run failed, was lost,
+documents), never with the list. A document's popover ends with **Dismiss
+flag** and the line "Hides it without a new version. It comes back if an input
+changes again."; a set's says "Dismiss it on each document below." instead.
+**Run failed** marks a set whose latest run failed, was lost,
 ran out of budget, was cancelled or was refused. **Resume stage** (the button,
 or `resume_stage` with a `setId`) starts the same agent again with the failed
 run's task and exactly its document access, started by the person: they need

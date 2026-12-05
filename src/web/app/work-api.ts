@@ -63,6 +63,8 @@ export interface WorkRowView {
     waitingDays: number | null;
     waitingSince: string | null;
     inputChanged: boolean;
+    /** How many of its inputs changed (what the Input changed popover lists); 0 for none. */
+    inputChangeCount: number;
     pagePath: string;
     /** Approve v<version> here: the viewer is an asked reviewer who may give a verdict and has not approved it. */
     canApprove: boolean;
@@ -99,6 +101,8 @@ export interface WorkRowView {
   waitingThresholdDays: number | null;
   overdue: boolean;
   inputChanged: boolean;
+  /** The changed inputs of the row's live documents, summed. */
+  inputChangeCount: number;
   runFailed: { runId: string; agentId: string; status: string } | null;
   canResume: boolean;
 }

@@ -8,6 +8,12 @@ import {
   unreadableText,
   versionStepText,
 } from "./input-changed-popover.js";
+import {
+  DISMISS_FLAG_HELP,
+  DISMISS_FLAG_LABEL,
+  inputChangedChipText,
+  SET_DISMISS_FLAG_NOTE,
+} from "../../core/work/work-state-wording.js";
 import type { InputChangeLine, InputChangesView } from "./work-api.js";
 
 const line = (n: number, over: Partial<InputChangeLine> = {}): InputChangeLine => ({
@@ -97,7 +103,12 @@ describe("Input changed popover", () => {
     const button = flag.querySelector("button")!;
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(load).not.toHaveBeenCalled();
+    // Hover and focus open nothing; a click does.
     flag.dispatchEvent(new MouseEvent("mouseenter"));
+    button.focus();
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(load).not.toHaveBeenCalled();
+    button.click();
     expect(button.getAttribute("aria-expanded")).toBe("true");
     await vi.waitFor(() => expect(flag.querySelector(".ic-line")).not.toBeNull());
     expect(load).toHaveBeenCalledTimes(1);
@@ -118,5 +129,72 @@ describe("Input changed popover", () => {
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(button);
     flag.remove();
+  });
+
+  it("is a chip with the count; a document's footer has Dismiss flag and its line, a set's says where to dismiss", async () => {
+    const view: InputChangesView = { groups: [group("d1", [line(1)], 0)] };
+    const dismiss = vi.fn(() => Promise.resolve());
+    const doc = inputChangedFlag({
+      target: { documentId: "d1" },
+      load: async () => view,
+      now: () => 0,
+      count: 2,
+      dismiss,
+    });
+    document.body.append(doc);
+    const chip = doc.querySelector<HTMLButtonElement>("button.ic-chip")!;
+    expect(chip.textContent).toBe(inputChangedChipText(2));
+    expect(chip.textContent).toBe("Input changed · 2");
+    expect(chip.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(chip.querySelector("svg.icon")).not.toBeNull();
+    chip.click();
+    const btn = doc.querySelector<HTMLButtonElement>(".ic-foot button")!;
+    expect(btn.textContent).toBe(DISMISS_FLAG_LABEL);
+    const help = doc.querySelector(".ic-foot-note")!;
+    expect(help.textContent).toBe(DISMISS_FLAG_HELP);
+    expect(btn.getAttribute("aria-describedby")).toBe(help.id);
+    btn.click();
+    await vi.waitFor(() => expect(chip.getAttribute("aria-expanded")).toBe("false"));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    doc.remove();
+
+    // A refused dismiss keeps it open, with the button offered again.
+    const refused = inputChangedFlag({
+      target: { documentId: "d1" },
+      load: async () => view,
+      now: () => 0,
+      dismiss: () => Promise.reject(new Error("document_review_forbidden")),
+    });
+    document.body.append(refused);
+    expect(refused.querySelector("button.ic-chip")?.textContent).toBe("Input changed");
+    refused.querySelector<HTMLButtonElement>("button.ic-chip")!.click();
+    const again = refused.querySelector<HTMLButtonElement>(".ic-foot button")!;
+    again.click();
+    await vi.waitFor(() => expect(again.disabled).toBe(false));
+    expect(refused.querySelector(".ic-popover")?.hasAttribute("hidden")).toBe(false);
+    // A press outside closes it.
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    expect(refused.querySelector(".ic-popover")?.hasAttribute("hidden")).toBe(true);
+    refused.remove();
+
+    const set = inputChangedFlag({ target: { setId: "s1" }, load: async () => view, now: () => 0, count: 1 });
+    expect(set.querySelector(".ic-foot button")).toBeNull();
+    expect(set.querySelector(".ic-foot")?.textContent).toBe(SET_DISMISS_FLAG_NOTE);
+  });
+
+  it("a redraw of an open flag (same focus key) draws it open again", () => {
+    const view: InputChangesView = { groups: [] };
+    const make = () =>
+      inputChangedFlag({ target: { setId: "s1" }, load: async () => view, now: () => 0, focusKey: "row:s1:inputs" });
+    const first = make();
+    document.body.append(first);
+    first.querySelector<HTMLButtonElement>("button.ic-chip")!.click();
+    first.remove();
+    const again = make();
+    document.body.append(again);
+    expect(again.querySelector("button.ic-chip")?.getAttribute("aria-expanded")).toBe("true");
+    again.querySelector<HTMLButtonElement>("button.ic-chip")!.click();
+    expect(make().querySelector("button.ic-chip")?.getAttribute("aria-expanded")).toBe("false");
+    again.remove();
   });
 });

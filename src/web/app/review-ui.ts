@@ -17,6 +17,8 @@ import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon, type IconName } from "./icons.js";
 import { stateBadgeDetail } from "../../core/documents/review-state.js";
 import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL } from "../../core/work/work-state-wording.js";
+import type { InputChangesView } from "../../core/work/input-changes-view.js";
+import { inputChangedFlag } from "./input-changed-popover.js";
 
 /** The state chip: core's badge wording, with an agent's level and tier read after it and shown on hover. */
 function badgeChip(r: ReviewPayload): HTMLSpanElement {
@@ -30,6 +32,7 @@ import {
   documentIdOf,
   evidenceText,
   eventText,
+  inputChangedDetail,
   inputChangedText,
   runFailedText,
   stateControls,
@@ -98,6 +101,11 @@ export interface ReviewHost {
   lockBanner?: HTMLElement;
   /** The linked agent's name the page may show (DocumentPayload.document.agentName), or null. */
   agentName?(): string | null;
+  /**
+   * The Input changed popover's lines (a signed-in member, not on a share link): the flag is then the work index's
+   * chip and popover, with Dismiss flag in its footer. Absent: the flag is a line of text.
+   */
+  inputChanges?: { documentId: string; load(): Promise<InputChangesView> };
 }
 
 type Form = "none" | "submit" | "force" | "reject" | "choose" | "reopen" | "archive" | "finish" | "replace";
@@ -130,6 +138,8 @@ export class ReviewPanel {
   private busy = false;
   private error = "";
   private wasLocked: boolean;
+  /** The Input changed chip, kept across renders (an open popover stays open) while its count and Dismiss do. */
+  private inputFlag: { key: string; el: HTMLElement } | null = null;
 
   constructor(
     private readonly host: ReviewHost,
@@ -272,6 +282,9 @@ export class ReviewPanel {
   private renderPanel(): void {
     const r = this.review;
     const { panel } = this.host;
+    // Focus inside the Input changed popover survives the redraw (the chip is kept; see flagNotes).
+    const active = panel.ownerDocument.activeElement;
+    const keep = active instanceof HTMLElement && this.inputFlag?.el.contains(active) ? active : null;
     clear(panel);
     panel.classList.add("rv-panel");
     panel.append(
@@ -302,6 +315,7 @@ export class ReviewPanel {
     }
     panel.classList.remove("rv-focused");
     panel.append(this.nextStep(), ...this.flagNotes(), ...this.sections());
+    if (keep?.isConnected) keep.focus({ preventScroll: true });
     const list = h("ul", { class: "rv-reviewers", aria: { label: "Reviewers" } });
     for (const x of r.reviewers) {
       list.append(
@@ -604,12 +618,48 @@ export class ReviewPanel {
     return out;
   }
 
-  /** The flags the document carries (Input changed with Clear, Run failed), above the actions. */
+  /**
+   * Input changed as the work index shows it (a signed-in member): the chip "Input changed · N" and its popover, with
+   * Dismiss flag in the footer when the viewer may clear it. Kept while the count and Dismiss stay the same.
+   */
+  private inputChangedChip(): HTMLElement | null {
+    const source = this.host.inputChanges;
+    if (!source) return null;
+    const r = this.review;
+    const count = r.flags?.inputChanged.length ?? 0;
+    const clearable = stateControls(r).clearInput;
+    const key = `${count}:${clearable}`;
+    if (this.inputFlag?.key === key) return this.inputFlag.el;
+    const el = inputChangedFlag({
+      target: { documentId: source.documentId },
+      load: () => source.load(),
+      now: () => Date.now(),
+      count,
+      ...(clearable ? { dismiss: () => this.dismissInputFlag() } : {}),
+    });
+    this.inputFlag = { key, el };
+    return el;
+  }
+
+  /** Dismiss flag from the popover: on success focus goes to the panel's first heading; a refusal rejects. */
+  private async dismissInputFlag(): Promise<void> {
+    const code = await this.act({ action: "clear_input" });
+    if (code !== null) throw new Error(code);
+    const heading = this.host.panel.querySelector<HTMLElement>("h3");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  }
+
+  /** The flags the document carries (Input changed with Dismiss flag, Run failed), above the actions. */
   private flagNotes(): HTMLElement[] {
     const r = this.review;
     const out: HTMLElement[] = [];
     const input = inputChangedText(r);
-    if (input) {
+    const chip = input ? this.inputChangedChip() : null;
+    if (chip) out.push(h("div", { class: "rv-flag rv-flag-input" }, chip, h("span", {}, inputChangedDetail(r))));
+    else if (input) {
       out.push(
         h(
           "div",

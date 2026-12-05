@@ -64,6 +64,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work row flags (database)", { timeou
     let row = await rowOf(set.id);
     expect(row).toMatchObject({
       inputChanged: false,
+      inputChangeCount: 0,
       runFailed: { runId: failed.id, agentId: writer, status: "failed" },
       canResume: true,
     });
@@ -76,6 +77,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work row flags (database)", { timeou
     row = await rowOf(set.id);
     expect(row.inputChanged).toBe(true);
     expect(row.documents.find((d) => d.id === dependent)?.inputChanged).toBe(true);
+    // The count the chip shows: one changed input, on the document and summed on the row.
+    expect(row.documents.find((d) => d.id === dependent)?.inputChangeCount).toBe(1);
+    expect(row.inputChangeCount).toBe(1);
     // MCP presents the ids and the status, never a run's error text.
     const lines = new Map<string, string>();
     const structured = JSON.stringify(liftText(JSON.parse(JSON.stringify(row)), lines));

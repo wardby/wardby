@@ -43,6 +43,7 @@ const list = (title: string, waiting: number): WorkListView => ({
       waitingThresholdDays: null,
       overdue: false,
       inputChanged: false,
+      inputChangeCount: 0,
       runFailed: null,
       canResume: false,
     },

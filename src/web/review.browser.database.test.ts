@@ -102,6 +102,62 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await o.locator(".save").textContent()).toBe("Saved");
     }, 90_000);
 
+    it("Input changed on the document page is the work index's chip: its popover lists the input, and its footer's Dismiss flag clears it", async () => {
+      const d = await server.design({
+        title: "Dependent",
+        kind: "document",
+        markdown: "# D\n\nx\n",
+        access: "comment",
+      });
+      const input = await createDocument(server.db, TEST_CIPHER, {
+        ownerId: d.principalIds.owner,
+        title: "Upstream brief",
+        markdown: "# Upstream\n",
+      });
+      await publishVersion(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        markdown: `# D\n\n[brief](/d/${input.id})\n`,
+        via: "editor",
+        createdById: d.principalIds.owner,
+      });
+      await publishVersion(server.db, TEST_CIPHER, {
+        documentId: input.id,
+        markdown: "# Upstream\nv2\n",
+        via: "editor",
+        createdById: d.principalIds.owner,
+      });
+      const o = await open(d.ownerCookie, d.documentId);
+      await o.getByRole("tab", { name: "Review" }).click();
+      const chip = o.locator(".rv-flag-input button.ic-chip");
+      await chip.waitFor();
+      expect((await chip.textContent())?.trim()).toBe("Input changed · 1");
+      expect(await chip.getAttribute("aria-haspopup")).toBe("dialog");
+      // No Dismiss flag outside the popover; focus opens nothing.
+      expect(await o.locator(".rv-panel > .rv-flag-input > button", { hasText: "Dismiss flag" }).count()).toBe(0);
+      await chip.focus();
+      const pop = o.locator(".rv-flag-input .ic-popover");
+      expect(await pop.isVisible()).toBe(false);
+      await o.keyboard.press("Enter");
+      await expect.poll(() => pop.locator(".ic-line").first().textContent()).toContain("Upstream brief v1 → v2");
+      expect(await pop.locator(".ic-foot-note").textContent()).toBe(
+        "Hides it without a new version. It comes back if an input changes again.",
+      );
+      // Escape returns focus to the chip.
+      await o.keyboard.press("Tab");
+      await o.keyboard.press("Escape");
+      await expect.poll(() => pop.isVisible()).toBe(false);
+      expect(await o.evaluate<string>("document.activeElement ? document.activeElement.className : ''")).toContain(
+        "ic-chip",
+      );
+      await chip.click();
+      await pop.getByRole("button", { name: "Dismiss flag" }).click();
+      await expect.poll(() => o.locator(".rv-flag-input").count()).toBe(0);
+      expect(
+        (await server.db.document.findUniqueOrThrow({ where: { id: d.documentId } })).inputVersionsCleared,
+      ).toBeTruthy();
+      await o.context().close();
+    }, 90_000);
+
     it("an approved document says why it is locked: Reopen for review opens the confirm step; a commenter is told to ask", async () => {
       const d = await server.design({ title: "Locked", kind: "document", markdown: "# L\n\nx\n", access: "comment" });
       const writer = await server.db.agent.create({

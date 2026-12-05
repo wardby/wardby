@@ -128,6 +128,8 @@ export interface WorkRow {
     waitingSince: Date | null;
     /** Input changed (#721): a document it links to was edited since it was published (input-changed.ts). */
     inputChanged: boolean;
+    /** How many of its inputs changed (the Input changed popover's lines and unreadable count together); 0 for none. */
+    inputChangeCount: number;
     /** A status page (#721 §4): never counted, never waiting; the project page badges it "Status". */
     statusPage: boolean;
     /** While an agent's close decides it (#721 §11): who closed it, at which level and tier; else null. */
@@ -169,6 +171,8 @@ export interface WorkRow {
   overdue: boolean;
   /** Input changed on any live document of the row (#721). */
   inputChanged: boolean;
+  /** The changed inputs of the row's live documents, summed (each document's inputChangeCount); 0 for none. */
+  inputChangeCount: number;
   /** Run failed (#721): the set's latest run ended badly (ids and a status only); null for none, and for a lone document. */
   runFailed: FailedRun | null;
   /** The viewer may Resume stage (resume-stage.ts): the set's run failed, its work is active and they may execute the agent. */
@@ -808,6 +812,7 @@ export async function loadWork(
           waitingDays: daysOf.get(d.id) ?? null,
           waitingSince: sinceOf(d.id),
           inputChanged: changedBy.has(d.id),
+          inputChangeCount: changedBy.get(d.id)?.length ?? 0,
           statusPage: d.statusPage,
           acceptedByAgent: acceptedBy.get(d.id) ?? null,
         })),
@@ -836,6 +841,10 @@ export async function loadWork(
       waitingThresholdDays,
       overdue: isOverdue(waitingDays, waitingThresholdDays),
       inputChanged: members.some((d) => d.state !== "archived" && changedBy.has(d.id)),
+      inputChangeCount: members.reduce(
+        (n, d) => n + (d.state !== "archived" ? (changedBy.get(d.id)?.length ?? 0) : 0),
+        0,
+      ),
       runFailed: failed,
       canResume: failed !== null && !workState && executable.has(failed.agentId),
     };
