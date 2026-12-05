@@ -137,8 +137,12 @@ export function keepFocus(root: HTMLElement, redraw: () => void): void {
   const control = key ? /^row:[^:]+:(.+)$/.exec(key)?.[1] : undefined;
   const rows = [...root.querySelectorAll<HTMLElement>(".w-row")];
   const near = rowIndex >= 0 && rows.length > 0 ? rows[Math.min(rowIndex, rows.length - 1)] : undefined;
-  const inRow = (suffix: string) =>
-    near?.querySelector<HTMLElement>(`[data-focus-key$="${CSS.escape(`:${suffix}`)}"]`) ?? null;
+  // Only a control that can take focus: an item in the near row's closed ⋯ menu is hidden, and focusing it would
+  // drop focus to the page body.
+  const inRow = (suffix: string) => {
+    const el = near?.querySelector<HTMLElement>(`[data-focus-key$="${CSS.escape(`:${suffix}`)}"]`) ?? null;
+    return el && !el.closest("[hidden]") ? el : null;
+  };
   const target =
     (control ? inRow(control) : null) ??
     inRow("toggle") ??

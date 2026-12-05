@@ -146,6 +146,24 @@ describe("keepFocus", () => {
     expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s2:toggle");
   });
 
+  it("moves focus to the next row's toggle, not its hidden menu item, when a row with an open menu leaves", () => {
+    document.body.replaceChildren();
+    const root = document.createElement("div");
+    document.body.append(root);
+    const ctx = { api: {} as never, nav, expanded: new Set<string>() };
+    root.replaceChildren(
+      renderRow(row({ id: "s1", issue: null }), ctx),
+      renderRow(row({ id: "s2", issue: null }), ctx),
+    );
+    // The menu module remembers an open menu across redraws, so an earlier test's s1 menu may already be drawn open.
+    const more = root.querySelector<HTMLElement>('[data-focus-key="row:s1:more"]')!;
+    if (more.getAttribute("aria-expanded") !== "true") more.click();
+    root.querySelector<HTMLElement>('[data-focus-key="row:s1:more-attach"]')!.focus();
+    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:more-attach");
+    keepFocus(root, () => root.replaceChildren(renderRow(row({ id: "s2", issue: null }), ctx)));
+    expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s2:toggle");
+  });
+
   it("moves focus to the selected tab when the list is left empty", () => {
     document.body.replaceChildren();
     const tab = document.createElement("button");
