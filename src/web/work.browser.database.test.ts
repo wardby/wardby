@@ -1798,7 +1798,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const rail = d.getByRole("navigation", { name: "Plan" });
       await expect
         .poll(() => rail.locator(".plan-count").textContent(), { timeout: 20_000 })
-        .toBe(`Report ${number} · 2 of 2 finished`);
+        .toBe(`Report #${number} · 2 of 2 finished`);
       await expect.poll(() => d.locator("header .crumbs").textContent()).toContain(`Report #${number}`);
       expect(await d.locator("header .crumbs").textContent()).not.toContain("Plan #");
       await d.getByRole("tab", { name: "Review" }).click();
