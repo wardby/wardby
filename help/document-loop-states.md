@@ -61,3 +61,5 @@ In a gate set a person decides each document. A router's owner may let agents cl
 - Archiving does not change the outcome; it is a separate state.
 
 Related: [Review and approve documents](document-review.md) · [The work index](work-index.md) · [Route work from reviews](route-work-from-reviews.md) · [Documents](documents.md)
+
+See also [Document review states and transitions](document-states.md): the state diagram, and who can make each transition.

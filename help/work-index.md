@@ -151,3 +151,5 @@ Work made before an upgrade to a version with the work index is linked by the up
 ## Related
 
 [Documents](documents.md) · [Issue documents block](issue-documents-block.md) · [Route work from reviews](route-work-from-reviews.md) · [Park and stop work](park-and-stop-work.md) · [Pinned documents and status pages](pinned-documents.md) · [Loop labels](loop-labels.md) · [Stage labels for sets](loop-stages.md) · [Document states and outcomes](document-loop-states.md) · [Waiting age](waiting-age.md) · [Flags and Resume stage](resume-stage.md) · [Agent levels and gate tiers](agent-levels-and-gate-tiers.md) · [Review and approve documents](document-review.md) · [Documents from native agents](native-agent-documents.md) · [Attribute agent spend to issues](cost-attribution.md)
+
+See also [Document review states and transitions](document-states.md): the state diagram, and who can make each transition.

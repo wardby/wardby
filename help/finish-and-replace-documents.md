@@ -47,3 +47,5 @@ Each replaced document becomes **Closed · Replaced**, read-only, and links to t
 Both are refused with [`work_parked`](errors/work-parked.md) when an agent acts on parked work.
 
 Related: [Report documents](report-documents.md) · [Document states and outcomes](document-loop-states.md) · [Native agents and documents](native-agent-documents.md) · [Review and approve documents](document-review.md)
+
+See also [Document review states and transitions](document-states.md): the state diagram, and who can make each transition.

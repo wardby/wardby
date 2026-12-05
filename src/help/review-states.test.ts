@@ -17,6 +17,10 @@ const top3 = (query: string) =>
 describe("review states help", () => {
   const cases: [string, string][] = [
     ["doc_finish", "finish-and-replace-documents"],
+    ["state diagram", "document-states"],
+    ["reopen archived", "document-states"],
+    ["document states", "document-states"],
+    ["unarchive", "document-states"],
     ["finish_document", "finish-and-replace-documents"],
     ["replace_document", "finish-and-replace-documents"],
     ["document_finish_refused", "errors/document-finish-refused"],
