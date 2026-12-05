@@ -9,6 +9,7 @@ import { relativeTime } from "./comments.js";
 import { timeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
 import { icon } from "./icons.js";
+import { inputChangedMark } from "./input-changed-popover.js";
 import { workStateControlText, type WorkStateScope } from "../../core/work/work-state-wording.js";
 import { stateBadge, SUPER_STATE_LABELS, WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import { raceNote, runFailedText, verdictLabels } from "./review-model.js";
@@ -660,7 +661,18 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       },
       "Clear",
     );
-    return h("span", { class: "w-flag w-flag-input" }, icon("flag"), "Input changed ", btn);
+    return h(
+      "span",
+      { class: "w-flag w-flag-input" },
+      ...inputChangedMark({
+        target: { documentId: d.id },
+        load: (target) => ctx.api.inputChanges(target),
+        now: () => ctx.nav.now(),
+        focusKey: `row:${row.id}:inputs-${d.id}`,
+      }),
+      " ",
+      btn,
+    );
   };
 
   const docs = h(
@@ -719,7 +731,20 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         parked.reason ? h("span", { class: "w-reason" }, ` — ${parked.reason}`) : null,
       ),
     );
-  if (row.inputChanged) append(marks, h("p", { class: "w-flag w-flag-input" }, icon("flag"), "Input changed"));
+  if (row.inputChanged)
+    append(
+      marks,
+      h(
+        "p",
+        { class: "w-flag w-flag-input" },
+        ...inputChangedMark({
+          target: row.kind === "set" ? { setId: row.id } : { documentId: row.id },
+          load: (target) => ctx.api.inputChanges(target),
+          now: () => ctx.nav.now(),
+          focusKey: `row:${row.id}:inputs`,
+        }),
+      ),
+    );
   if (row.runFailed) {
     const text = runFailedText(row.runFailed) ?? "Run failed";
     const resume: HTMLButtonElement | null = row.canResume

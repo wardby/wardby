@@ -1024,7 +1024,17 @@ with the update time only, then the pins. See Pinned documents and status pages.
 **Input changed** marks a document whose inputs (the documents it links to)
 were edited after it was published. A new version clears it; a person with
 `write` access clears it without one with **Clear** or `clear_input_change`
-(agents cannot). **Run failed** marks a set whose latest run failed, was lost,
+(agents cannot). On the work index and the issue view the flag (on a document
+row or a set row) is a button that opens a popover, **Inputs changed since this
+was written**: one line per changed input the viewer can read, with its title
+linked to it, `vN → vM`, who published vM (a person's display name or the
+agent's name) and when, the exact time on hover; inputs the viewer cannot read
+are only counted ("1 input you can't read"), with no title, version or author.
+A set row groups the lines under each flagged document's title; at most 8
+lines, then "and N more". The lines are read when the popover first opens
+(`GET /web/api/work/input-changes?documentId=` or `?setId=`; members only,
+`work_not_found` when the viewer cannot read the document or any of the set's
+documents), never with the list. **Run failed** marks a set whose latest run failed, was lost,
 ran out of budget, was cancelled or was refused. **Resume stage** (the button,
 or `resume_stage` with a `setId`) starts the same agent again with the failed
 run's task and exactly its document access, started by the person: they need

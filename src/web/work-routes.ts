@@ -26,6 +26,7 @@ import { pinDocument } from "../core/work/pins.js";
 import { setWorkState } from "../core/work/work-state.js";
 import { countOpenProjects, getProject, listProjects } from "../core/work/projects.js";
 import { listWork } from "../core/work/rows.js";
+import { inputChangesFor } from "../core/work/input-changes.js";
 import { recentFor } from "../core/work/visits.js";
 import { workViewerOf, type WorkViewer } from "../core/work/loader.js";
 import { logger } from "../core/logger.js";
@@ -94,6 +95,7 @@ export function matchWorkRoute(
     if (sub === "/projects") return read((m) => projectList(deps, m, q));
     if (sub === "/counts") return read((m) => counts(deps, m, q));
     if (sub === "/project") return read((m) => project(deps, m, q));
+    if (sub === "/input-changes") return read((m) => inputChanges(deps, m, q));
     if (sub === "/events") return { page: false, run: () => openWorkStream(req, res, deps) };
   }
   if (method === "POST") {
@@ -192,6 +194,18 @@ function projectRef(q: URLSearchParams): { issue: { provider: string; key: strin
     return { work };
   }
   return null;
+}
+
+/**
+ * The Input changed popover (`?documentId=` or `?setId=`, exactly one): asked for when a person opens it, never with
+ * a list. Titles, version numbers, names and times of the inputs this member can read; the rest only counted.
+ */
+function inputChanges(deps: WebDeps, m: Member, q: URLSearchParams) {
+  const documentId = optional(q, "documentId", 64);
+  const setId = optional(q, "setId", 64);
+  const id = documentId ?? setId;
+  if (!id || (documentId && setId) || !ID.test(id)) throw new Error("invalid_request");
+  return inputChangesFor(deps.db, viewerOf(m), documentId ? { documentId } : { setId: setId! });
 }
 
 async function project(deps: WebDeps, m: Member, q: URLSearchParams) {

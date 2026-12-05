@@ -734,6 +734,69 @@ a.c-link:hover .c-title {
 .w-flag-stopped {
   color: var(--muted);
 }
+/* The Input changed flag's popover (input-changed-popover.ts): below the flag, inside the viewport on a phone. */
+.ic-wrap {
+  position: relative;
+  display: inline-block;
+}
+.ic-popover {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  z-index: 20;
+  width: max-content;
+  max-width: min(26rem, calc(100vw - 2rem));
+  padding: 0.6rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+  color: var(--text);
+  font-size: 0.82rem;
+}
+.ic-popover[hidden] {
+  display: none;
+}
+.ic-heading {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+}
+.ic-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.ic-group > .ic-lines {
+  margin: 0.2rem 0 0.3rem 0.75rem;
+}
+.ic-line,
+.ic-group > a {
+  overflow-wrap: anywhere;
+}
+.ic-step {
+  font-variant-numeric: tabular-nums;
+}
+.ic-more {
+  margin: 0.4rem 0 0;
+}
+@media (max-width: 480px) {
+  /* The flag's line is the popover's box: it spans the row. */
+  .w-flag-input {
+    position: relative;
+  }
+  .ic-wrap {
+    position: static;
+  }
+  .ic-popover {
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+  }
+}
 .w-reason {
   overflow-wrap: anywhere;
   white-space: pre-wrap;

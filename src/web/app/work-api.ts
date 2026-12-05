@@ -8,9 +8,11 @@
 import type { Outcome, SuperState } from "../../core/documents/review-state.js";
 import type { CoarseChild, DocState, SetState } from "../../core/work/state.js";
 import type { StageMark } from "../../core/work/strip.js";
+import type { InputChangesView } from "../../core/work/input-changes-view.js";
 import { ApiError, errorMessage, type Viewer } from "./api.js";
 
 export { ApiError };
+export type { InputChangeGroup, InputChangeLine, InputChangesView } from "../../core/work/input-changes-view.js";
 
 export type Tab = "waiting" | "active" | "projects" | "approved";
 
@@ -364,6 +366,12 @@ export class WorkApi {
   /** Spot check: OK (the document stays closed). Reopen it from the document's own action instead. */
   spotCheckOk(spotCheckId: string): Promise<{ ok: true }> {
     return this.request("POST", `${API}/spot-check`, { spotCheckId, agreed: true });
+  }
+
+  /** The Input changed popover's lines for a document or a set: asked for when the popover opens. */
+  inputChanges(target: { documentId: string } | { setId: string }): Promise<InputChangesView> {
+    const p = new URLSearchParams("documentId" in target ? { documentId: target.documentId } : { setId: target.setId });
+    return this.request("GET", `${API}/input-changes?${p.toString()}`);
   }
 
   /** Clears a document's Input changed flag (the document API's review action). */

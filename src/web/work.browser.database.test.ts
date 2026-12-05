@@ -11,7 +11,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { submitForReview } from "../core/documents/review.js";
 import { WORK_FAVICON } from "./favicon.js";
-import { createDocument } from "../core/documents/service.js";
+import { createDocument, publishVersion } from "../core/documents/service.js";
 import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
 
 describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath()))("work index (browser)", () => {
@@ -1135,6 +1135,59 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // Reopening restarts no run.
     expect((await server.db.run.findUniqueOrThrow({ where: { id: going.id } })).status).toBe("cancelled");
     await server.db.runDocumentGrant.deleteMany({ where: { runId: going.id } });
+    await p.context().close();
+  }, 90_000);
+
+  it("input_changed_popover: hovering or focusing Input changed opens a popover listing the input with v1 → v2", async () => {
+    const me = await person("Ivy Inputs");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Popover set");
+    const input = await doc(me.principalId, "Brief input");
+    const dependent = await createDocument(server.db, TEST_CIPHER, {
+      ownerId: me.principalId,
+      title: "Depends on brief",
+      markdown: `[brief](/d/${input})\n`,
+      agentId: a.id,
+      setId: s,
+    });
+    await publishVersion(server.db, TEST_CIPHER, {
+      documentId: input,
+      markdown: "# Brief input\nv2\n",
+      via: "editor",
+      createdById: me.principalId,
+    });
+    const p = await open(me.cookie, "/d/?tab=active");
+    const flag = p.locator(".w-marks .ic-flag");
+    await flag.waitFor();
+    expect(await flag.getAttribute("aria-expanded")).toBe("false");
+    // Hover opens it, and it lists the input.
+    await flag.hover();
+    const pop = p.locator(".w-marks .ic-popover");
+    await expect.poll(() => pop.isVisible()).toBe(true);
+    expect(await flag.getAttribute("aria-expanded")).toBe("true");
+    expect(await pop.locator("h3").textContent()).toBe("Inputs changed since this was written");
+    await expect.poll(() => pop.locator(".ic-line").first().textContent()).toContain("v1 → v2");
+    expect(await pop.locator(".ic-group > a").first().textContent()).toBe("Depends on brief");
+    expect(await pop.locator(".ic-line a").first().textContent()).toBe("Brief input");
+    expect(await pop.locator(".ic-line a").first().getAttribute("href")).toBe(`/d/${input}`);
+    expect(await pop.locator(".ic-line time").first().getAttribute("title")).toBeTruthy();
+    // Escape closes it.
+    await flag.focus();
+    await p.keyboard.press("Escape");
+    await expect.poll(() => pop.isVisible()).toBe(false);
+    await p.mouse.move(0, 0);
+    // Focus from the keyboard opens it too.
+    await p.keyboard.press("Shift+Tab");
+    await p.keyboard.press("Tab");
+    await expect.poll(() => pop.isVisible()).toBe(true);
+    // The document's own flag, in the expanded row, lists the same input without a group title.
+    await p.getByRole("button", { name: "Popover set" }).click();
+    const docFlag = p.locator(".w-docs .ic-flag");
+    await docFlag.hover();
+    const docPop = p.locator(".w-docs .ic-popover");
+    await expect.poll(() => docPop.locator(".ic-line").first().textContent()).toContain("Brief input v1 → v2");
+    expect(await docPop.locator(".ic-group").count()).toBe(0);
+    expect(dependent.id).toBeTruthy();
     await p.context().close();
   }, 90_000);
 
