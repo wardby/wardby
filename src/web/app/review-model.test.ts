@@ -476,6 +476,8 @@ describe("lockBannerText", () => {
     expect(REVIEWED_CHANGES).toBe("A new version comes back to you for review. You can still approve this one.");
     expect(reviewedApproved(["Sam", "Lee"])).toBe("Waiting for Sam, Lee.");
     expect(reviewedApproved([])).toBe("Nothing else waits on you.");
+    expect(reviewedApproved([], ["Lee"])).toBe("Every reviewer has given a verdict. Lee requested changes.");
+    expect(reviewedApproved(["Sam"], ["Lee"])).toBe("Waiting for Sam.");
   });
 
   it("a rejected document has the same shape", () => {

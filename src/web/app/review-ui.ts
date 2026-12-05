@@ -587,13 +587,13 @@ export class ReviewPanel {
           // Already gave a verdict on this version: say where it stands, not "give your review" again.
           const mine = myCurrentVerdict(r);
           if (mine !== "none" && !choosable) {
-            const others = r.reviewers
-              .filter((x) => !x.me && !(x.verdict === "approved" && x.current))
-              .map((x) => x.name);
+            const others = r.reviewers.filter((x) => !x.me);
+            const pending = others.filter((x) => !(x.current && x.verdict !== "none")).map((x) => x.name);
+            const changes = others.filter((x) => x.current && x.verdict === "changes_requested").map((x) => x.name);
             return card(
               "wait",
               "Your review",
-              text(mine === "changes_requested" ? REVIEWED_CHANGES : reviewedApproved(others)),
+              text(mine === "changes_requested" ? REVIEWED_CHANGES : reviewedApproved(pending, changes)),
               this.verdictBox(false),
             );
           }

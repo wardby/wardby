@@ -330,8 +330,16 @@ export const reviewerMayUnlock = (r: ReviewPayload): boolean =>
 
 /** The Review tab's card once the viewer has given a verdict on the current version. */
 export const REVIEWED_CHANGES = "A new version comes back to you for review. You can still approve this one.";
-export const reviewedApproved = (others: string[]): string =>
-  others.length ? `Waiting for ${others.join(", ")}.` : "Nothing else waits on you.";
+/**
+ * After the viewer approved: who has still to give a verdict on this version (`pending`), else who asked for
+ * changes, else nothing. A reviewer who requested changes has spoken: they are never "waited for".
+ */
+export const reviewedApproved = (pending: string[], changes: string[] = []): string =>
+  pending.length
+    ? `Waiting for ${pending.join(", ")}.`
+    : changes.length
+      ? `Every reviewer has given a verdict. ${changes.join(", ")} requested changes.`
+      : "Nothing else waits on you.";
 
 /**
  * The banner at the top of a locked page (closed or archived): why it can't be edited and what to do. The state is

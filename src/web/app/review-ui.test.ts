@@ -926,7 +926,8 @@ describe("ReviewPanel: review states", () => {
 });
 
 describe("ReviewPanel: after the viewer's verdict", () => {
-  const mount = (verdict: "approved" | "changes_requested" | "none", others = 0) => {
+  type Other = { name: string; verdict: "approved" | "changes_requested" | "none" };
+  const mount = (verdict: "approved" | "changes_requested" | "none", others: number | Other[] = 0) => {
     document.body.replaceChildren();
     const banner = document.createElement("div");
     const panel = document.createElement("div");
@@ -935,7 +936,17 @@ describe("ReviewPanel: after the viewer's verdict", () => {
     p.state = verdict === "changes_requested" ? "changes_requested" : "in_review";
     p.reviewers = [
       { ...p.reviewers[0], verdict, versionNumber: verdict === "none" ? null : 1 },
-      ...Array.from({ length: others }, (_, i) => ({ ...p.reviewers[0], id: `o${i}`, name: `Other ${i}`, me: false })),
+      ...(typeof others === "number"
+        ? Array.from({ length: others }, (_, i) => ({ ...p.reviewers[0], id: `o${i}`, name: `Other ${i}`, me: false }))
+        : others.map((o, i) => ({
+            ...p.reviewers[0],
+            id: `o${i}`,
+            name: o.name,
+            me: false,
+            verdict: o.verdict,
+            versionNumber: o.verdict === "none" ? null : 1,
+            current: o.verdict !== "none",
+          }))),
     ];
     const host = {
       api: {} as Api,
@@ -971,5 +982,20 @@ describe("ReviewPanel: after the viewer's verdict", () => {
     expect(panel.textContent).toContain("Your review");
     expect(panel.textContent).toContain("Waiting for Other 0.");
     expect(panel.textContent).toContain("You approved v1");
+  });
+
+  it("after approving: a reviewer who requested changes has spoken and is never waited for", () => {
+    const panel = mount("approved", [
+      { name: "Lee", verdict: "changes_requested" },
+      { name: "Sam", verdict: "none" },
+    ]);
+    expect(panel.textContent).toContain("Waiting for Sam.");
+    expect(panel.textContent).not.toContain("Lee.");
+    const last = mount("approved", [
+      { name: "Lee", verdict: "changes_requested" },
+      { name: "Sam", verdict: "approved" },
+    ]);
+    expect(last.textContent).toContain("Every reviewer has given a verdict. Lee requested changes.");
+    expect(last.textContent).not.toContain("Waiting for");
   });
 });
