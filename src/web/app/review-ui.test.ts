@@ -767,6 +767,99 @@ describe("ReviewPanel: review states", () => {
     expect(button(other.panel, "Submit for review")).toBeUndefined();
   });
 
+  describe("with a router: Mark finished hands the document to it", () => {
+    const router = { id: "rt", name: "Loop router" };
+    const draft = { ...payload(2).can, review: false, submit: true, finish: true };
+    const job = (outcome: string | null, started: { agentName: string; task: string | null }[] = []) => ({
+      at: new Date().toISOString(),
+      eventId: "ev-fin",
+      outcome,
+      routerName: "Loop router",
+      started,
+    });
+    const finishedOver = (jobs: ReturnType<typeof job>[]) => ({
+      state: "finished" as const,
+      reviewers: [],
+      routing: { router, jobs },
+      events: [
+        {
+          id: "ev-fin",
+          kind: "finished",
+          actorName: "Olive",
+          fromState: "draft" as const,
+          toState: "finished" as const,
+          versionNumber: 2,
+          note: null,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    });
+
+    it("the draft card says what finishing does, with Mark finished as prominent as Start review", () => {
+      const { panel } = mountPanel({ state: "draft", reviewers: [], routing: { router, jobs: [] }, can: draft });
+      const card = panel.querySelector(".rv-card")!;
+      expect(card.textContent).toContain(
+        "Marking it finished hands it to Loop router, which decides what starts next.",
+      );
+      const finish = [...card.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Mark finished")!;
+      expect(finish.className).toBe("primary");
+      expect([...card.querySelectorAll("button.primary")].length).toBe(2);
+      // Not offered a second time under Manage.
+      expect(
+        [...panel.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Mark finished"),
+      ).toHaveLength(1);
+      finish.click();
+      expect(panel.textContent).toContain("goes to Loop router, which decides what starts next");
+    });
+
+    it("without a router, Mark finished stays a Manage action and the card says nothing of a hand-off", () => {
+      const { panel } = mountPanel({ state: "draft", reviewers: [], can: draft });
+      expect(panel.querySelector(".rv-card")?.textContent).not.toContain("hands it to");
+      expect(button(panel, "Mark finished")!.className).toBe("neutral");
+    });
+
+    it("after finishing, the card names the router and what it started", () => {
+      const { panel } = mountPanel(finishedOver([job("started", [{ agentName: "Critic", task: "Critique it" }])]));
+      const card = panel.querySelector(".rv-card")!.textContent;
+      expect(card).toContain("Handed to Loop router.");
+      expect(card).toContain("Loop router started Critic.");
+      const nothing = mountPanel(finishedOver([job("started")]));
+      expect(nothing.panel.querySelector(".rv-card")!.textContent).toContain("Loop router started nothing.");
+    });
+
+    it("while the outcome has not arrived, the card says the router is deciding and asks again", () => {
+      vi.useFakeTimers();
+      try {
+        const loadLatest = vi.fn(() => Promise.resolve());
+        const { panel } = mountPanel(finishedOver([]), vi.fn(), { loadLatest });
+        expect(panel.querySelector(".rv-card")!.textContent).toContain("Loop router is deciding what starts next…");
+        vi.advanceTimersByTime(3000);
+        expect(loadLatest).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("the Routing log reads '<router> started <agent>' with the task folded, and '<router> started nothing.'", () => {
+      const { panel } = mountPanel({
+        state: "draft",
+        reviewers: [],
+        routing: {
+          router,
+          jobs: [job("started", [{ agentName: "Critic", task: "Critique the overview" }]), job("started")],
+        },
+      });
+      const log = panel.querySelector(".rv-events")!;
+      expect(log.textContent).toContain("Loop router started Critic");
+      expect(log.textContent).not.toContain("started:");
+      const details = log.querySelector("details.rv-task")!;
+      expect(details.open).toBe(false);
+      expect(details.querySelector("summary")!.textContent).toBe("Task");
+      expect(details.textContent).toContain("Critique the overview");
+      expect(log.textContent).toContain("Loop router started nothing.");
+    });
+  });
+
   it("offers no Mark finished without can.finish", () => {
     const { panel } = mountPanel({ state: "draft", reviewers: [] });
     expect(button(panel, "Mark finished")).toBeUndefined();

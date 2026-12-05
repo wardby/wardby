@@ -77,6 +77,19 @@ const ROUTING_REFUSAL: Record<string, string> = {
   route_failed: "Not routed: something went wrong starting the router.",
 };
 
+/** A routed action's outcome, in the Routing log and the finished card alike. */
+export const routingStartedText = (router: string, agent: string): string => `${router} started ${agent}`;
+export const routingNothingText = (router: string): string => `${router} started nothing.`;
+/** What Mark finished does on a document with a router (Review tab card and the finish step). */
+export const finishHandoffText = (router: string): string =>
+  `Marking it finished hands it to ${router}, which decides what starts next.`;
+export const handedToText = (router: string): string => `Handed to ${router}.`;
+export const routingDecidingText = (router: string): string => `${router} is deciding what starts next…`;
+
+/** How often, and how many times, a finished card asks again while its routing outcome has not arrived. */
+const ROUTING_POLL_MS = 3000;
+const ROUTING_POLLS = 20;
+
 /** A job waiting for, or taken by, the work's one router run at a time (review-routing/queue.ts). */
 const ROUTING_WAIT: Record<string, string> = {
   queued: "Waiting: the router is still working on this; it will take this next.",
@@ -146,6 +159,9 @@ export class ReviewPanel {
   private wasLocked: boolean;
   /** The Input changed chip, kept across renders (an open popover stays open) while its flagged inputs and Dismiss do. */
   private inputFlag: { key: string; el: HTMLElement } | null = null;
+  /** The finished card waiting for its routing outcome: the event it waits for, and how often it asked again. */
+  private routingWatch: { eventId: string; count: number } | null = null;
+  private routingTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly host: ReviewHost,
@@ -381,17 +397,25 @@ export class ReviewPanel {
             "li",
             {},
             timeEl(j.at, relativeTime(j.at), { class: "rv-when" }),
-            j.outcome === null || j.outcome === "starting"
-              ? " Routing…"
-              : j.outcome in ROUTING_WAIT
-                ? ` ${ROUTING_WAIT[j.outcome]}`
-                : j.outcome === "started"
-                  ? j.started.length
-                    ? j.started
-                        .map((c) => ` ${j.routerName} started: ${c.agentName}${c.task ? ` — ${c.task}` : ""}`)
-                        .join(";")
-                    : " Routed; no agent started."
-                  : ` ${ROUTING_REFUSAL[j.outcome] ?? "Not routed."}`,
+            ...(j.outcome === "started" && j.started.length
+              ? j.started.map((c) =>
+                  h(
+                    "div",
+                    { class: "rv-started" },
+                    ` ${routingStartedText(j.routerName, c.agentName)}`,
+                    // The task as the server sent it (redacted there), folded so the log stays readable.
+                    c.task ? h("details", { class: "rv-task" }, h("summary", {}, "Task"), h("div", {}, c.task)) : null,
+                  ),
+                )
+              : [
+                  j.outcome === null || j.outcome === "starting"
+                    ? " Routing…"
+                    : j.outcome in ROUTING_WAIT
+                      ? ` ${ROUTING_WAIT[j.outcome]}`
+                      : j.outcome === "started"
+                        ? ` ${routingNothingText(j.routerName)}`
+                        : ` ${ROUTING_REFUSAL[j.outcome] ?? "Not routed."}`,
+                ]),
           ),
         ),
       ),
@@ -492,7 +516,18 @@ export class ReviewPanel {
     if (this.lastChoice) return card("done", "Choice made", text(this.lastChoice));
     const choosable = can.choose === true && this.chooseOptions().length > 0;
     switch (r.state) {
-      case "draft":
+      case "draft": {
+        // A document with a router: Mark finished hands it to the router, which starts what comes next.
+        const router = r.routing?.router ?? null;
+        if (router && stateControls(r).finish) {
+          return card(
+            "draft",
+            "Not in review yet",
+            text(finishHandoffText(router.name)),
+            this.button("Mark finished", () => this.open("finish"), "primary", "finish"),
+            can.submit ? this.button(PICKER.start, () => void this.openSubmit(), "primary", "send") : null,
+          );
+        }
         return can.submit
           ? card(
               "draft",
@@ -501,6 +536,7 @@ export class ReviewPanel {
               this.button(PICKER.start, () => void this.openSubmit(), "primary", "send"),
             )
           : card("draft", "Not in review yet", text("The owner hasn't asked for reviews yet."));
+      }
       case "approved": {
         if (r.acceptedByAgent) {
           const ev = r.events.find((e) => e.kind === "agent_accepted")?.evidence;
@@ -537,6 +573,7 @@ export class ReviewPanel {
           "Finished",
           text(`Finished v${r.currentVersion}${by ? ` by ${by.actorName}` : ""}, without review. Nothing waits on it.`),
           by?.note ? text(`Note: “${by.note}”`) : null,
+          ...this.handoff(by?.id ?? null),
           text(finishedRepublishText(r.set?.report === true)),
           // Whoever may submit a draft may send it for review as it is: its current version, no new one.
           can.submit ? text("Want it reviewed? Submit it: reviewers get this version as it is.") : null,
@@ -614,6 +651,43 @@ export class ReviewPanel {
     }
   }
 
+  /**
+   * The finished card's hand-off: "Handed to <router>." and what the router did with it, in the Routing log's words,
+   * asked for again every few seconds (at most ROUTING_POLLS times) until it arrives. Nothing without a router.
+   */
+  private handoff(eventId: string | null): HTMLElement[] {
+    const routing = this.review.routing;
+    if (!routing?.router || !eventId) return [];
+    const job = routing.jobs.find((j) => j.eventId === eventId);
+    const name = job?.routerName ?? routing.router.name;
+    const p = (t: string) => h("p", {}, t);
+    const lines = [p(handedToText(name))];
+    const pending = !job || job.outcome === null || job.outcome === "starting" || job.outcome === "queued";
+    if (!job || job.outcome === null || job.outcome === "starting") lines.push(p(routingDecidingText(name)));
+    else if (job.outcome in ROUTING_WAIT) lines.push(p(ROUTING_WAIT[job.outcome]));
+    else if (job.outcome === "started")
+      lines.push(
+        ...(job.started.length
+          ? job.started.map((c) => p(`${routingStartedText(name, c.agentName)}.`))
+          : [p(routingNothingText(name))]),
+      );
+    else lines.push(p(ROUTING_REFUSAL[job.outcome] ?? "Not routed."));
+    if (pending) this.watchRouting(eventId);
+    return lines;
+  }
+
+  /** Asks for the review again in a few seconds, while a finished card waits for its routing outcome. */
+  private watchRouting(eventId: string): void {
+    if (this.routingWatch?.eventId !== eventId) this.routingWatch = { eventId, count: 0 };
+    if (this.routingTimer !== undefined || this.routingWatch.count >= ROUTING_POLLS) return;
+    const watch = this.routingWatch;
+    this.routingTimer = setTimeout(() => {
+      this.routingTimer = undefined;
+      watch.count += 1;
+      void this.host.loadLatest();
+    }, ROUTING_POLL_MS);
+  }
+
   /** "Plan" and "Manage": every other action the viewer may take, as plain buttons; a heading only when it has some. */
   private sections(): HTMLElement[] {
     const r = this.review;
@@ -635,7 +709,9 @@ export class ReviewPanel {
     if (can.submit && !startsReview(r.state))
       manage.push(this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"));
     const more = stateControls(r);
-    if (more.finish) manage.push(this.button("Mark finished", () => this.open("finish"), "neutral", "finish"));
+    // With a router, Mark finished leads the draft card instead (nextStep).
+    if (more.finish && !r.routing?.router)
+      manage.push(this.button("Mark finished", () => this.open("finish"), "neutral", "finish"));
     if (more.replace) manage.push(this.button("Mark replaced by…", () => this.open("replace"), "neutral", "replace"));
     if (can.force) manage.push(this.button("Force approve", () => this.open("force"), "neutral", "force"));
     if (can.reopen) manage.push(this.button("Reopen for review", () => this.open("reopen"), "neutral", "reopen"));
@@ -782,7 +858,11 @@ export class ReviewPanel {
       h(
         "p",
         {},
-        `This closes the document as finished without a review: nothing waits on it, and the loop is told. ${finishedRepublishText(this.review.set?.report === true)}`,
+        `This closes the document as finished without a review: nothing waits on it${
+          this.review.routing?.router
+            ? `, and it goes to ${this.review.routing.router.name}, which decides what starts next`
+            : ", and the loop is told"
+        }. ${finishedRepublishText(this.review.set?.report === true)}`,
       ),
       note,
       h(

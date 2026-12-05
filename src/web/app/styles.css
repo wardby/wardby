@@ -1334,6 +1334,20 @@ a.plan-review:hover .plan-state {
   padding: 0.3rem 0;
   border-bottom: 1px solid var(--border);
 }
+/* A routed start in the Routing log: "<router> started <agent>", its task folded under it. */
+.rv-started {
+  flex-basis: 100%;
+}
+.rv-task summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.rv-task > div {
+  white-space: pre-wrap;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
 .rv-note {
   flex-basis: 100%;
   white-space: pre-wrap;

@@ -1040,7 +1040,11 @@ nothing and records no event.
 On the page, the Review tab also offers **Mark finished** (a draft the viewer
 owns, outside a gate, a plan and a status page; the document closes as
 **Finished**, stays editable and returns to **Working** on a new version by its
-author or owner), **Mark
+author or owner; on a document with a router, the draft card says "Marking it
+finished hands it to <router>, which decides what starts next." and leads with
+**Mark finished** beside the review button, and the finished card says
+"Handed to <router>." and then what the router started, or that it started
+nothing, as it arrives), **Mark
 replaced by…** (a newer document of the same set or by the same agent, picked or
 pasted as a link), the Input changed chip with **Dismiss flag** in its popover, a label picker (the labels the
 document's router declares for its state), and for the person who owns the set a
@@ -1856,9 +1860,10 @@ be linked to a router like to any agent.
 `list_agent_links` adds `routes_reviews` links, and a router keeps a `manual`
 entry point. The page's
 Review tab has a **Routing** section: the router (or "No router: review actions
-start nothing."), each action's outcome, the agents started (the 10 newest per
-action) and the first line of their task, with secret values removed, and a
-sentence when a start was refused (`route_failed`, `run_refused`, `run_failed`,
+start nothing."), each action's outcome ("<router> started <agent>", or
+"<router> started nothing."), the agents started (the 10 newest per action)
+with the first line of their task folded under **Task**, with secret values
+removed, and a sentence when a start was refused (`route_failed`, `run_refused`, `run_failed`,
 `review_router_invalid`, `review_route_limit`). On the tab, task text is shown
 only to the document's owner and people who can run that router; the person who
 started an action can still open its runs with `get_run`. A share-link guest,

@@ -297,7 +297,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         const panel = o.locator(".rv-panel");
         await expect.poll(() => panel.textContent()).toContain(`Routed to Review router ${tag}`);
         const text = (await panel.textContent()) ?? "";
-        expect(text).toContain(`started: Builder bee ${tag} — Draft the rollout`);
+        expect(text).toContain(`Review router ${tag} started Builder bee ${tag}`);
+        // The task is folded under "Task", its first line only, as before.
+        const task = panel.locator("details.rv-task");
+        expect(await task.getAttribute("open")).toBeNull();
+        expect(await task.locator("summary").textContent()).toBe("Task");
+        expect(await task.textContent()).toContain("Draft the rollout");
         expect(text).not.toContain("more detail");
         // A job shows its own router after the document's router changed, and a null outcome shows Routing...
         const other = await agent("Other router", true);
@@ -319,10 +324,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           await o.getByRole("tab", { name: "Review" }).click();
           await expect.poll(() => panel.textContent()).toContain(`Routed to Other router ${tag}`);
           const after = (await panel.textContent()) ?? "";
-          expect(after).toContain(`Review router ${tag} started: Builder bee ${tag}`);
+          expect(after).toContain(`Review router ${tag} started Builder bee ${tag}`);
           expect(after).not.toContain(`Other router ${tag} started`);
           expect(after).toContain("Routing…");
-          expect(after).not.toContain("Routed; no agent started.");
+          expect(after).not.toContain("started nothing.");
         } finally {
           await server.db.reviewJob.deleteMany({ where: { documentId: d.documentId } });
           await server.db.document.update({ where: { id: d.documentId }, data: { routerAgentId: null } });
@@ -331,6 +336,63 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       } finally {
         await server.db.reviewJob.deleteMany({ where: { documentId: d.documentId } });
         await server.db.run.deleteMany({ where: { agentId: { in: [router.id, child.id] } } });
+        await server.db.document.update({ where: { id: d.documentId }, data: { routerAgentId: null } });
+        await server.db.agent.deleteMany({ where: { id: { in: [router.id, child.id] } } });
+      }
+    }, 90_000);
+
+    it("with a router, Mark finished leads the draft card and the finished card shows the hand-off as it arrives", async () => {
+      const d = await server.design({ title: "Handed", kind: "document", markdown: "# H\n\nx\n", access: "comment" });
+      const tag = d.documentId.slice(-8);
+      const agent = (name: string, router: boolean) =>
+        server.db.agent.create({
+          data: {
+            name: `${name} ${tag}`,
+            systemPrompt: "t",
+            model: "t",
+            budgetUsd: 1,
+            ownerId: d.principalIds.owner,
+            router,
+          },
+        });
+      const router = await agent("Loop router", true);
+      const child = await agent("Critic", false);
+      await server.db.document.update({ where: { id: d.documentId }, data: { routerAgentId: router.id } });
+      try {
+        const o = await open(d.ownerCookie, d.documentId);
+        await o.getByRole("tab", { name: "Review" }).click();
+        const card = o.locator(".rv-panel .rv-card");
+        await expect
+          .poll(() => card.textContent())
+          .toContain(`Marking it finished hands it to Loop router ${tag}, which decides what starts next.`);
+        await card.getByRole("button", { name: "Mark finished" }).click();
+        await o.locator(".rv-form").getByRole("button", { name: "Mark finished" }).click();
+        await expect.poll(() => card.textContent()).toContain(`Handed to Loop router ${tag}.`);
+        expect(await card.textContent()).toContain(`Loop router ${tag} is deciding what starts next…`);
+        // The router's outcome arrives: the card asks again and shows it.
+        const event = await server.db.documentReviewEvent.findFirstOrThrow({
+          where: { documentId: d.documentId, kind: "finished" },
+        });
+        const routerRun = await server.db.run.create({ data: { agentId: router.id } });
+        await server.db.run.create({
+          data: { agentId: child.id, parentRunId: routerRun.id, taskOverride: "Critique it" },
+        });
+        await server.db.reviewJob.create({
+          data: {
+            reviewEventId: event.id,
+            documentId: d.documentId,
+            routerAgentId: router.id,
+            routerRunId: routerRun.id,
+            outcome: "started",
+          },
+        });
+        await expect
+          .poll(() => card.textContent(), { timeout: 15_000 })
+          .toContain(`Loop router ${tag} started Critic ${tag}.`);
+      } finally {
+        await server.db.reviewJob.deleteMany({ where: { documentId: d.documentId } });
+        await server.db.run.deleteMany({ where: { agentId: child.id } });
+        await server.db.run.deleteMany({ where: { agentId: router.id } });
         await server.db.document.update({ where: { id: d.documentId }, data: { routerAgentId: null } });
         await server.db.agent.deleteMany({ where: { id: { in: [router.id, child.id] } } });
       }
