@@ -84,7 +84,7 @@ export async function writeVersion(
     expectedNumber?: number;
     /** The input versions to record (a copy of an existing version keeps its own); default: inputVersionsAfterWrite. */
     inputVersions?: Record<string, number>;
-    /** A run of the document's own agent writes it: the current input versions are recorded (ending Input changed). */
+    /** The document's author writes it (service.ts isAuthorWrite): the current input versions are recorded (ending Input changed). */
     byAuthor?: boolean;
   },
 ): Promise<{ versionId: string; number: number; reanchored: { kept: number; outdated: number } }> {

@@ -4,8 +4,9 @@
  * was last published (`DocumentVersion.inputVersions`). It is computed when read; an archived input never flags.
  * Direct inputs only (#717 covers more hops).
  *
- * The author's next publish (a run of the document's own agent) records the current input versions and so ends the
- * flag. Anyone else's version (a person's save, the live copy's checkpoint, an MCP client's publish) keeps the input
+ * The author's next publish (a run of the document's own agent; with no agent, its owner's own save, never a restore:
+ * service.ts isAuthorWrite) records the current input versions and so ends the flag. Anyone else's version (another
+ * person's save, the live copy's checkpoint credited to them, an MCP client's publish, a restore) keeps the input
  * versions the previous version recorded, so the flag stays until the author has written against the new input or a
  * person dismisses it; a link that is new in that version is recorded at its current version. A person's Clear stores the
  * input versions cleared against (`Document.inputVersionsCleared`), who and when; an input counts as cleared while

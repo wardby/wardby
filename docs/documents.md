@@ -1071,8 +1071,10 @@ with the update time only, then the pins. See Pinned documents and status pages.
 **Input changed** marks a document whose inputs (the documents it links to)
 were edited after it was published. The author's next publish clears it (a
 new version written by a run of the document's own agent records the inputs'
-current versions); a person's save, the live copy's saves and another agent's
-publish leave it on. A person with `write` access clears it without a new
+current versions; for a document with no agent, its owner's own save, in the
+editor, the live copy or over MCP, is the author's); anyone else's save, the
+live copy's saves credited to someone else, another agent's publish and a
+restore of an earlier version leave it on. A person with `write` access clears it without a new
 version with **Dismiss flag** or `clear_input_change` (agents cannot). When an
 input gets a new version, open pages of the documents built on it and the work
 index refresh the flag without a reload. On the work index, the issue view and a

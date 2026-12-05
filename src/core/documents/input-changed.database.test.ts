@@ -1,7 +1,7 @@
 /**
  * Input changed against real PostgreSQL (#721, design §5): a publish records its direct inputs' versions, an input
- * edit flags the document that links it, the author's next publish (a run of its agent) or a person's Clear ends the
- * flag while a person's save keeps it, an input's publish notifies its dependents, and Clear is a person's, with write
+ * edit flags the document that links it, the author's next publish (a run of its agent; with no agent, its owner's own
+ * save) or a person's Clear ends the flag while anyone else's save keeps it, an input's publish notifies its dependents, and Clear is a person's, with write
  * access, and never routed. Skipped without DATABASE_URL.
  */
 import { randomUUID } from "node:crypto";
@@ -14,6 +14,7 @@ import * as events from "./events.js";
 import { clearInputChange, dependentsOf, inputChanged, inputVersionsFor } from "./input-changed.js";
 import { getReviewView } from "./review.js";
 import { createDocument, publishVersion } from "./service.js";
+import { restoreVersion } from "./versions.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("input changed (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -116,6 +117,38 @@ describe.skipIf(!process.env.DATABASE_URL)("input changed (database)", { timeout
     // The author's publish ends it.
     await agentEdit(dependent, `[in](/d/${input}) and [other](/d/${other}) rewritten\n`);
     expect(await flagged(dependent)).toEqual([]);
+  });
+
+  it("no_agent_the_owners_own_save_is_the_authors", async () => {
+    const input = await make("Input");
+    const dependent = await make("Dependent", `[in](/d/${input})\n`);
+    await edit(input, "# Input\nchanged\n");
+    expect(await flagged(dependent)).toHaveLength(1);
+    // Someone else's save (the editor, or the live copy's checkpoint credited to them) keeps the flag.
+    await publishVersion(db, cipher, {
+      documentId: dependent,
+      markdown: `[in](/d/${input}) by someone else\n`,
+      via: "editor",
+      createdById: stranger.id,
+    });
+    expect(await flagged(dependent)).toEqual([{ inputId: input, recorded: 1, current: 2 }]);
+    // The owner restoring an earlier version keeps it too: that text was written against the older input.
+    await restoreVersion(db, cipher, {
+      documentId: dependent,
+      viewer: person(),
+      number: 1,
+      baseNumber: 2,
+      via: "editor",
+    });
+    expect(await flagged(dependent)).toHaveLength(1);
+    // The owner's own save of a document with no agent is the author's: it ends the flag.
+    await edit(dependent, `[in](/d/${input}) rewritten by its owner\n`);
+    expect(await flagged(dependent)).toEqual([]);
+    // On a document with an agent, the owner's save is not the author's.
+    const agentDoc = await make("Agent dependent", `[in](/d/${input})\n`, agentId);
+    await edit(input, "# Input\nchanged again\n");
+    await edit(agentDoc, `[in](/d/${input}) owner typed\n`);
+    expect(await flagged(agentDoc)).toHaveLength(1);
   });
 
   it("an_inputs_publish_notifies_its_dependents", async () => {

@@ -126,15 +126,22 @@ export async function createDocument(
   return created;
 }
 
-/** Whether `runId` is a run of the document's own agent (its author); a document without an agent has none. */
-async function isAuthorRun(
+/**
+ * Whether a publish is the document's author's, the one that ends Input changed (input-changed.ts): a run of the
+ * document's own agent; for a document with no agent, its owner's own save (the editor, the live copy's checkpoint
+ * credited to them, or MCP), never a run's publish. A restore is never the author's: it brings back text written
+ * against older inputs.
+ */
+async function isAuthorWrite(
   tx: Pick<PrismaClient, "run">,
-  agentId: string | null,
-  runId: string | undefined,
+  doc: { agentId: string | null; ownerId: string },
+  input: { runId?: string; createdById?: string; allowRestoredSummary?: boolean },
 ): Promise<boolean> {
-  if (!runId || !agentId) return false;
-  const run = await tx.run.findUnique({ where: { id: runId }, select: { agentId: true } });
-  return run?.agentId === agentId;
+  if (input.allowRestoredSummary) return false;
+  if (doc.agentId === null) return !input.runId && input.createdById !== undefined && input.createdById === doc.ownerId;
+  if (!input.runId) return false;
+  const run = await tx.run.findUnique({ where: { id: input.runId }, select: { agentId: true } });
+  return run?.agentId === doc.agentId;
 }
 
 /** Refused with document_locked while the document is approved or archived (every route publishes here). */
@@ -179,7 +186,7 @@ export async function publishVersion(
   }
   const doc = await db.document.findUnique({
     where: { id: input.documentId },
-    select: { agentId: true, kind: true, reviewState: true, currentVersionId: true },
+    select: { agentId: true, ownerId: true, kind: true, reviewState: true, currentVersionId: true },
   });
   if (!doc) throw new Error("document_not_found");
   // Early refusal (the transaction below decides): a locked design must not store orphan file text.
@@ -232,7 +239,7 @@ export async function publishVersion(
             summary,
             expectedNumber,
             // Only the author's write ends Input changed (input-changed.ts).
-            byAuthor: await isAuthorRun(tx, doc.agentId, input.runId),
+            byAuthor: await isAuthorWrite(tx, doc, input),
           });
           const finishedEventId = input.finish
             ? await recordFinished(tx, { documentId: input.documentId, viewer: input.finish })
