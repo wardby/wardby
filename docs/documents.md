@@ -382,7 +382,17 @@ strip stage. A row's `waitingOn` line (rows, the project page and
 <people> to choose`), `Waiting for you` when it waits on the viewer, and
 `With <author>` while its author works on it (`With <author> · changes requested
 by <reviewers>` after a send-back, naming the reviewers whose current verdict
-asked for changes); it is empty for parked or stopped work. On a row the line
+asked for changes); it is empty for parked or stopped work. After a send-back
+while other reviewers still owe a verdict on the current version, it waits on
+them instead when the work has a review router (the router acts once every
+verdict is in): `Waiting for <reviewers> · changes requested by <reviewer>`,
+and to the reviewer who requested changes, `Changes requested by you. Waiting
+for <reviewers>. When every reviewer has given a verdict, <router> decides
+what comes next.` A reviewer who still owes a verdict there is still asked (the
+row stays in their Waiting for me, its state reads **Waiting for your
+review**), with or without a router, and their line says what the others gave:
+`Sam approved · Lee requested changes · you're the last reviewer` (or
+`· waiting for you and Priya`). On a row the line
 leads the meta line and leaves out the row's own agent, which is named once at
 the end (`by <agent>`): a send-back to it reads `Changes requested by Sam ·
 … · by checkout-writer`. Names follow the same readability rules as before. Rows carry the Input changed flag

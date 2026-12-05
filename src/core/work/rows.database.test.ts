@@ -169,11 +169,17 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(owner.rows.map((r) => r.id)).not.toContain(choiceSet);
   });
 
-  it("a reviewer asked on a changes_requested document or an in_review status page gets no review ask", async () => {
+  it("a reviewer who still owes a verdict on a changes_requested document is asked; a status page asks no one", async () => {
     const working = await doc("Author's turn");
     await setReview(working, "changes_requested");
     await grant(working, viewerId, "comment");
     await reviewer(working, viewerId);
+    await reviewer(working, pagerId, { verdict: "changes_requested", versionNumber: 1 });
+    // Once the viewer's own verdict is in, it no longer asks them.
+    const spoken = await doc("Spoken");
+    await setReview(spoken, "changes_requested");
+    await grant(spoken, viewerId, "comment");
+    await reviewer(spoken, viewerId, { verdict: "approved", versionNumber: 1 });
     const setId = await newSet("Status page set");
     const page = await doc("Status", { setId });
     await db.document.update({ where: { id: page }, data: { reviewState: "in_review", statusPage: true } });
@@ -182,10 +188,11 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
 
     const waiting = await list(viewerId, { tab: "waiting" });
     const ids = waiting.rows.map((r) => r.id);
-    expect(ids).not.toContain(working);
+    expect(ids).toContain(working);
+    expect(waiting.rows.find((r) => r.id === working)).toMatchObject({ ask: "review" });
+    expect(ids).not.toContain(spoken);
     expect(ids).not.toContain(setId);
     const all = await list(viewerId, { tab: "active" });
-    expect(all.rows.find((r) => r.id === working)?.ask ?? null).toBeNull();
     expect(all.rows.find((r) => r.id === setId)?.ask ?? null).toBeNull();
   });
 
@@ -288,6 +295,66 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     await setReview(changes, "finished");
     const after = (await list(ownerId, { tab: "approved" })).rows.find((r) => r.id === setId);
     expect(after?.state).toMatchObject({ summary: "Finished", done: true });
+  });
+
+  it("a routed set sent back while reviewers still owe a verdict waits on them, not on its writer", async () => {
+    const router = `wr-router2-${s}`;
+    await db.agent.create({
+      data: { id: router, name: router, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId, router: true },
+    });
+    try {
+      const setId = (
+        await db.documentSet.create({
+          data: { agentId: writer, ownerId, name: "Routed set", routerAgentId: router },
+          select: { id: true },
+        })
+      ).id;
+      const changes = await doc("Sent back", { setId });
+      await setReview(changes, "changes_requested");
+      await grant(changes, viewerId, "comment");
+      await grant(changes, pagerId, "comment");
+      await reviewer(changes, pagerId, { verdict: "changes_requested", versionNumber: 1 });
+      await reviewer(changes, viewerId);
+      const row = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId);
+      expect(row?.waitingFor).toMatchObject({ on: "verdicts", router, approvedBy: [] });
+      const w = row?.waitingFor?.on === "verdicts" ? row.waitingFor : null;
+      const [owes, asked] = [w!.who[0], w!.requestedBy[0]];
+      expect(row?.waitingOn).toBe(`Waiting for ${owes} · changes requested by ${asked}`);
+      // The viewer who owes the verdict: asked, in their Waiting for me, and never "Working" to them.
+      const mine = (await list(viewerId, { tab: "waiting" })).rows.find((r) => r.id === setId);
+      expect(mine?.ask).toBe("review");
+      expect(mine?.waitingOn).toBe(`${asked} requested changes · you're the last reviewer`);
+      expect(mine?.state.summary).toBe("Waiting for your review");
+      // The reviewer who requested changes: who it waits for, and what the router does then.
+      const theirs = (await list(pagerId, { tab: "active" })).rows.find((r) => r.id === setId);
+      expect(theirs?.waitingOn).toBe(
+        `Changes requested by you. Waiting for ${owes}. When every reviewer has given a verdict, ${router} decides what comes next.`,
+      );
+      // Once every verdict is in, it is with the writer again.
+      await db.documentReviewer.updateMany({
+        where: { documentId: changes, principalId: viewerId },
+        data: { verdict: "approved", versionNumber: 1, verdictAt: new Date() },
+      });
+      const after = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId);
+      expect(after?.waitingOn).toBe(`With ${writer} · changes requested by ${asked}`);
+    } finally {
+      await db.documentSet.deleteMany({ where: { routerAgentId: router } });
+      await db.agent.deleteMany({ where: { id: router } });
+    }
+  });
+
+  it("without a router, a sent-back document is with its writer, except to a reviewer who still owes a verdict", async () => {
+    const lone = await doc("Unrouted");
+    await setReview(lone, "changes_requested");
+    await grant(lone, viewerId, "comment");
+    await reviewer(lone, pagerId, { verdict: "approved", versionNumber: 1 });
+    await reviewer(lone, viewerId);
+    const owner = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === lone);
+    expect(owner?.waitingFor).toMatchObject({ on: "author" });
+    const mine = (await list(viewerId, { tab: "waiting" })).rows.find((r) => r.id === lone);
+    const w = mine?.waitingFor?.on === "verdicts" ? mine.waitingFor : null;
+    expect(w).toMatchObject({ router: null, requestedBy: [] });
+    expect(mine?.waitingOn).toBe(`${w!.approvedBy[0]} approved · you're the last reviewer`);
   });
 
   it("a chosen set with an alternative reopened in review is waiting on its reviewer again, not approved", async () => {

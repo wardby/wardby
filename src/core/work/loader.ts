@@ -19,6 +19,7 @@ import {
   optionDecision,
   setState,
   waitingOnText,
+  WAITING_FOR_YOUR_REVIEW_TEXT,
   YOU,
   type WaitingOn,
   withWorkState,
@@ -503,7 +504,31 @@ export async function loadWork(
     (ageAgentIds.length
       ? await db.agent.findMany({
           where: liveAgentWhere({ id: { in: ageAgentIds } }),
-          select: { id: true, timezone: true, waitingThresholdDays: true },
+          select: {
+            id: true,
+            name: true,
+            timezone: true,
+            waitingThresholdDays: true,
+            router: true,
+            reviewRouterId: true,
+          },
+        })
+      : []
+    ).map((a) => [a.id, a]),
+  );
+  // The writers' fallback routers (reviewRouter) not loaded above: their names, for the verdicts line.
+  const fallbackIds = [
+    ...new Set(
+      [...ageAgents.values()].flatMap((a) =>
+        a.reviewRouterId && !ageAgents.has(a.reviewRouterId) ? [a.reviewRouterId] : [],
+      ),
+    ),
+  ];
+  const fallbackRouters = new Map(
+    (fallbackIds.length
+      ? await db.agent.findMany({
+          where: liveAgentWhere({ id: { in: fallbackIds } }),
+          select: { id: true, name: true, router: true },
         })
       : []
     ).map((a) => [a.id, a]),
@@ -671,6 +696,11 @@ export async function loadWork(
     (reviewersOf.get(d.id) ?? [])
       .filter((r) => r.verdict === "none" || r.versionNumber !== d.version)
       .map((r) => r.principalId as string);
+  /** The reviewers whose current verdict (on the current version) approves. */
+  const approvedOn = (d: LoadedDoc) =>
+    (reviewersOf.get(d.id) ?? [])
+      .filter((r) => r.principalId && r.verdict === "approved" && r.versionNumber === d.version)
+      .map((r) => r.principalId as string);
   /** The reviewers whose current verdict (on the current version) asks for changes. */
   const requestedChangesOn = (d: LoadedDoc) =>
     (reviewersOf.get(d.id) ?? [])
@@ -693,6 +723,21 @@ export async function loadWork(
     return issue
       ? { workItemId: issue.id, provider: issue.provider, key: issue.key, reason: setReason(set?.id) }
       : null;
+  };
+
+  /**
+   * The router review actions on a row reach, by name: the set's (else the lone document's) recorded router, or its
+   * writer's reviewRouter (review-routing/lineage.ts resolveRouter, without its run-rights check: wording only).
+   */
+  const rowRouterName = (
+    set: { routerAgentId: string | null; agentId: string | null } | undefined,
+    d: LoadedDoc,
+  ): string | null => {
+    const recorded = ageAgents.get((set ? set.routerAgentId : routerOfDoc.get(d.id)) ?? "");
+    if (recorded?.router) return recorded.name;
+    const fallbackId = ageAgents.get((set ? set.agentId : d.agentId) ?? "")?.reviewRouterId ?? "";
+    const fallback = ageAgents.get(fallbackId) ?? fallbackRouters.get(fallbackId);
+    return fallback?.router ? fallback.name : null;
   };
 
   const out: LoadedRow[] = [];
@@ -727,7 +772,10 @@ export async function loadWork(
       }
     }
     for (const d of members) {
-      if (workState || d.statusPage || superState(d.state) !== "waiting") continue;
+      // A reviewer who owes a verdict on the current version is still asked once another reviewer requested changes
+      // (the document reads Working · changes requested, but their verdict is still waited on).
+      const asks = superState(d.state) === "waiting" || d.state === "changes_requested";
+      if (workState || d.statusPage || !asks) continue;
       const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
       if (!mine || (mine.verdict !== "none" && mine.versionNumber === d.version)) continue;
       ask ??= "review";
@@ -762,15 +810,35 @@ export async function loadWork(
         const writer =
           (set ? liveAgent(set.agentId)?.name : undefined) ?? liveAgent(first.agentId)?.name ?? nameOf(first.ownerId);
         const requestedBy = new Set<string>();
+        /** Reviewers who still owe a verdict on a document sent back (changes requested). */
+        const owed = new Set<string>();
         if (state.tone === "changes")
           for (const d of members)
-            if (d.state === "changes_requested") for (const p of requestedChangesOn(d)) requestedBy.add(p);
-        waitingFor = {
-          on: "author",
-          who: writer,
-          changesRequested: state.tone === "changes",
-          requestedBy: [...requestedBy].map(nameOf),
-        };
+            if (d.state === "changes_requested") {
+              for (const p of requestedChangesOn(d)) requestedBy.add(p);
+              for (const p of pendingOn(d)) owed.add(p);
+            }
+        // While reviewers still owe a verdict it waits on them, not on its writer, when a router acts once every
+        // verdict is in, and always for a viewer who owes one. Without a router the writer may start on the changes at
+        // once: everyone else sees it with the writer (as before).
+        const router = rowRouterName(set, first);
+        const approvedBy = new Set<string>();
+        for (const d of members) if (d.state === "changes_requested") for (const p of approvedOn(d)) approvedBy.add(p);
+        waitingFor =
+          owed.size > 0 && (router !== null || owed.has(principalId))
+            ? {
+                on: "verdicts",
+                who: [...owed].map(nameOf),
+                requestedBy: [...requestedBy].map(nameOf),
+                approvedBy: [...approvedBy].map(nameOf),
+                router,
+              }
+            : {
+                on: "author",
+                who: writer,
+                changesRequested: state.tone === "changes",
+                requestedBy: [...requestedBy].map(nameOf),
+              };
       }
     }
     const waitingOn = waitingFor ? waitingOnText(waitingFor) : "";
@@ -823,7 +891,13 @@ export async function loadWork(
       agentId: rowAgent?.id ?? null,
       agentName: rowAgent?.name ?? null,
       repository: set?.planSet?.repository ?? members.find((d) => d.repository)?.repository ?? null,
-      state: withWorkState(state, workState),
+      // Sent back, but the viewer still owes a verdict: to them it waits for their review, never "Working".
+      state: withWorkState(
+        waitingFor?.on === "verdicts" && waitingFor.who.includes(YOU)
+          ? { ...state, summary: WAITING_FOR_YOUR_REVIEW_TEXT, tone: "review" }
+          : state,
+        workState,
+      ),
       waitingOn,
       waitingFor,
       updatedAt,

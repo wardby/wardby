@@ -163,6 +163,12 @@ export function withWorkState(state: SetState, workState: "parked" | "stopped" |
 /** What a row waits on, before its people's names are joined. */
 export type WaitingOn =
   | { on: "review" | "choice"; who: string[] }
+  /**
+   * Changes requested while reviewers still owe a verdict on the current version, and the work waits on them: the
+   * viewer owes one, or a router acts once every verdict is in. `who` owes, `requestedBy` sent it back, `approvedBy`
+   * approved; `router` is the router's name, when one decides what comes next.
+   */
+  | { on: "verdicts"; who: string[]; requestedBy: string[]; approvedBy: string[]; router: string | null }
   | { on: "author"; who: string; changesRequested: boolean; requestedBy?: string[] }
   | { on: "children"; detail: string };
 
@@ -171,6 +177,8 @@ export const YOU = "you";
 
 /** The one phrase for work that waits on the viewer, on every surface ("Waiting for me" stays the tab's name). */
 export const WAITING_FOR_YOU_TEXT = "Waiting for you";
+/** A row's state to a reviewer who still owes a verdict on work sent back by another reviewer. */
+export const WAITING_FOR_YOUR_REVIEW_TEXT = "Waiting for your review";
 
 /**
  * The "waiting on" line, one wording for every surface (the row's meta line, the project page, list_work). It names
@@ -191,9 +199,10 @@ export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {
       if (w.who.length === 0) return w.on === "choice" ? "Waiting on a choice" : "Waiting on reviewers";
       return `Waiting on ${w.who.join(", ")}${tail}`;
     }
+    case "verdicts":
+      return verdictsText(w);
     case "author": {
-      const by = w.requestedBy?.length ? ` by ${w.requestedBy.join(", ")}` : "";
-      const changes = w.changesRequested ? `changes requested${by}` : "";
+      const changes = w.changesRequested ? changesRequestedByText(w.requestedBy ?? []) : "";
       if (opts.author && opts.author === w.who) return changes ? sentence(changes) : "";
       return `With ${w.who}${changes ? ` · ${changes}` : ""}`;
     }
@@ -201,6 +210,41 @@ export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {
       return `Waiting on children · ${w.detail}`;
   }
 }
+
+/** "Sam and Priya", "Ada, Sam and Priya". */
+export const namesText = (names: readonly string[]): string =>
+  names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+
+/** What the router does once the verdicts are in, without promising what it will start. */
+export const routerDecidesText = (router: string): string =>
+  `When every reviewer has given a verdict, ${router} decides what comes next.`;
+
+/**
+ * The verdicts line (WaitingOn "verdicts"). To a reviewer who owes a verdict: "Sam approved · Lee requested changes ·
+ * you're the last reviewer" (or "· waiting for you and Priya"). To a reviewer who requested changes: "Changes
+ * requested by you. Waiting for Sam and Priya." and what the router does then. To anyone else: "Waiting for Sam and
+ * Priya · changes requested by Lee".
+ */
+function verdictsText(w: Extract<WaitingOn, { on: "verdicts" }>): string {
+  const others = w.who.filter((n) => n !== YOU);
+  if (w.who.includes(YOU)) {
+    return [
+      ...w.approvedBy.filter((n) => n !== YOU).map((n) => `${n} approved`),
+      ...w.requestedBy.filter((n) => n !== YOU).map((n) => `${n} requested changes`),
+      others.length ? `waiting for you and ${namesText(others)}` : "you're the last reviewer",
+    ].join(" · ");
+  }
+  if (w.requestedBy.includes(YOU)) {
+    const rest = w.requestedBy.filter((n) => n !== YOU);
+    const by = rest.length ? `you and ${namesText(rest)}` : "you";
+    return `Changes requested by ${by}. Waiting for ${namesText(others)}.${w.router ? ` ${routerDecidesText(w.router)}` : ""}`;
+  }
+  return `Waiting for ${namesText(others)} · ${changesRequestedByText(w.requestedBy)}`;
+}
+
+/** "changes requested by Lee", or "changes requested" with no names: one wording for both waiting lines. */
+const changesRequestedByText = (by: readonly string[]): string =>
+  `changes requested${by.length ? ` by ${by.join(", ")}` : ""}`;
 
 const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 

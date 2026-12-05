@@ -545,18 +545,21 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         ? r.row.state.tone === state.tone && own
           ? own
           : { on: state.tone === "choose" ? "choice" : "review", who: [] }
-        : {
-            on: "author",
-            who: r.row.agentName ?? "its owner",
-            changesRequested: state.tone === "changes",
-            // Who asked for changes: the set's names, when this is the set's only document sent back.
-            requestedBy:
-              state.tone === "changes" &&
-              own?.on === "author" &&
-              r.row.documents.filter((x) => x.state === "changes_requested").length === 1
-                ? (own.requestedBy ?? [])
-                : [],
-          };
+        : // Sent back while reviewers still owe a verdict, on a routed row: the set's line (the router waits for them).
+          state.tone === "changes" && own?.on === "verdicts"
+          ? own
+          : {
+              on: "author",
+              who: r.row.agentName ?? "its owner",
+              changesRequested: state.tone === "changes",
+              // Who asked for changes: the set's names, when this is the set's only document sent back.
+              requestedBy:
+                state.tone === "changes" &&
+                own?.on === "author" &&
+                r.row.documents.filter((x) => x.state === "changes_requested").length === 1
+                  ? (own.requestedBy ?? [])
+                  : [],
+            };
   const waitingOn = waitingFor ? waitingOnText(waitingFor) : "";
   return {
     id: d.id,

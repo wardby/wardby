@@ -12,6 +12,8 @@ import {
   withWorkState,
   type DocState,
   type WorkDoc,
+  type WaitingOn,
+  YOU,
 } from "./state.js";
 
 let n = 0;
@@ -262,5 +264,34 @@ describe("the viewer's task", () => {
     expect(yourTaskText("choose", ["A", "B"])).toBe("Your choice · A and 1 more");
     expect(yourTaskText("spot_check", [])).toBe("Your spot check");
     expect(moreInSetText(3)).toBe("3 more in this set");
+  });
+});
+
+describe("waitingOnText: sent back while reviewers still owe a verdict", () => {
+  const w = (over: Partial<Extract<WaitingOn, { on: "verdicts" }>>): WaitingOn => ({
+    on: "verdicts",
+    who: [],
+    requestedBy: [],
+    approvedBy: [],
+    router: null,
+    ...over,
+  });
+  it("to a reviewer who owes it: what the others said, then who else is left", () => {
+    expect(waitingOnText(w({ who: [YOU], approvedBy: ["Sam"], requestedBy: ["Lee"] }))).toBe(
+      "Sam approved · Lee requested changes · you're the last reviewer",
+    );
+    expect(waitingOnText(w({ who: [YOU, "Priya"], requestedBy: ["Lee"] }))).toBe(
+      "Lee requested changes · waiting for you and Priya",
+    );
+  });
+  it("to the reviewer who requested changes: who it waits for, and the router's turn without naming its plan", () => {
+    expect(waitingOnText(w({ who: ["Sam", "Priya"], requestedBy: [YOU], router: "feature-router" }))).toBe(
+      "Changes requested by you. Waiting for Sam and Priya. When every reviewer has given a verdict, feature-router decides what comes next.",
+    );
+  });
+  it("to anyone else: who it waits for and who sent it back", () => {
+    expect(waitingOnText(w({ who: ["Sam", "Priya", "Ada"], requestedBy: ["Lee"] }))).toBe(
+      "Waiting for Sam, Priya and Ada · changes requested by Lee",
+    );
   });
 });
