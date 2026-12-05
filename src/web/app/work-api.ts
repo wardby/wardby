@@ -62,7 +62,7 @@ export interface WorkRowView {
   /** The documents Archive archives: every member not archived yet, rejected ones included. */
   archiveIds: string[];
   working: WorkingView | null;
-  ask: "review" | "choose" | null;
+  ask: "review" | "choose" | "spot_check" | null;
   askedAt: string | null;
 }
 

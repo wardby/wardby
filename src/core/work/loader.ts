@@ -18,6 +18,7 @@ import { runFailed, type FailedRun } from "./run-failed.js";
 import { optionDecision, setState, type DocState, type SetState, type WorkDoc } from "./state.js";
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
+import { openSpotChecks } from "../documents/spot-checks.js";
 
 /**
  * Who reads the index, as the document page has them (web/context.ts resolveContext's viewer; MCP `ctx.actsFor`):
@@ -113,8 +114,11 @@ export interface WorkRow {
   canArchive: boolean;
   archiveIds: string[];
   working: WorkingMark | null;
-  ask: "review" | "choose" | null;
+  /** spot_check (#721 §11): an agent's close of one of its documents waits for the viewer's spot check. */
+  ask: "review" | "choose" | "spot_check" | null;
   askedAt: Date | null;
+  /** The viewer's open spot checks on the row's documents (ids only), oldest first; empty when parked or none. */
+  spotChecks: { id: string; documentId: string }[];
   /** Parked or stopped by a person (#721): nothing in it counts as Waiting, so it asks no one. Null when active. */
   workState: "parked" | "stopped" | null;
   /** The person's reason, as written (stored redacted): text, so MCP lifts it out of the structure. */
@@ -279,7 +283,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   const setIds = [...new Set(docs.map((d) => d.setId).filter((s): s is string => s !== null))];
   const docIds = docs.map((d) => d.id);
 
-  const [sets, links, working, reviewers, events] = await Promise.all([
+  const [sets, links, working, reviewers, events, spotChecks] = await Promise.all([
     setIds.length
       ? db.documentSet.findMany({
           where: { id: { in: setIds } },
@@ -325,7 +329,11 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       where: { documentId: { in: docIds }, kind: { in: ["submitted", "revised", "approved", "force_approved"] } },
       _max: { createdAt: true },
     }),
+    // The viewer's open spot checks (#721 §11), in one query.
+    openSpotChecks(db, viewer.actsFor, docIds),
   ]);
+  const spotChecksOf = new Map<string, { id: string; documentId: string; createdAt: Date }[]>();
+  for (const c of spotChecks) spotChecksOf.set(c.documentId, [...(spotChecksOf.get(c.documentId) ?? []), c]);
 
   const setById = new Map(sets.map((s) => [s.id, s]));
   // The flags (#721), each in one batch: documents whose inputs changed, sets whose latest run failed, and which of
@@ -475,7 +483,8 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   const approvedListed = actionable.filter((d) => d.state === "approved" && isListed(d.id)).map((d) => d.id);
   if (approvedListed.length) {
     const forces = await db.documentReviewEvent.findMany({
-      where: { documentId: { in: approvedListed }, kind: "force_approved" },
+      // An agent's close of a gate decides the state as a force does (review-state.ts forceCounts).
+      where: { documentId: { in: approvedListed }, kind: { in: ["force_approved", "agent_accepted"] } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       distinct: ["documentId"],
       select: { documentId: true, versionNumber: true },
@@ -558,6 +567,12 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       if (!mine || (mine.verdict !== "none" && mine.versionNumber === d.version)) continue;
       ask ??= "review";
       earliest(askedAtOf(d));
+    }
+    // A spot check asks without reopening anything; parked work asks no one.
+    const rowSpotChecks = workState ? [] : members.flatMap((d) => spotChecksOf.get(d.id) ?? []);
+    if (rowSpotChecks.length) {
+      ask ??= "spot_check";
+      for (const c of rowSpotChecks) earliest(c.createdAt);
     }
 
     // Who it waits on.
@@ -650,6 +665,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       working: setId ? (working.get(setId) ?? null) : null,
       ask,
       askedAt,
+      spotChecks: rowSpotChecks.map((c) => ({ id: c.id, documentId: c.documentId })),
       workState,
       workStateReason: workState ? (set?.workStateReason ?? null) : null,
       waitingDays,

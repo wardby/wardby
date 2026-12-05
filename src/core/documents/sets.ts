@@ -129,9 +129,10 @@ const home = {
 };
 
 /**
- * Whether the counted documents make the set approved: every one is Closed and at least one was accepted by a person
- * (approved, with a current version). Finished, replaced and declined documents neither block nor count toward it.
- * The one place the rule lives, so a further accepting closure extends it here.
+ * Whether the counted documents make the set approved: every one is Closed and at least one was Accepted (approved,
+ * with a current version): by a person, or by an agent closing a gate through its level (agent_accepted, #721 §11,
+ * which stores the same approved state). Finished, replaced and declined documents neither block nor count toward
+ * it. The one place the rule lives, so a further accepting closure extends it here.
  */
 export function setIsApproved(documents: { reviewState: string; currentVersionId: string | null }[]): boolean {
   if (documents.length === 0) return false;

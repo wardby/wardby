@@ -518,8 +518,13 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     canArchive: canArchiveAll([d], viewer.actsFor),
     archiveIds: d.state === "archived" ? [] : [d.id],
     working: null,
-    ask: d.state === "in_review" ? r.row.ask : null,
-    askedAt: d.state === "in_review" ? r.row.askedAt : null,
+    ...(() => {
+      // A review or choice the row asks of a Waiting document; else this document's own spot checks (#721 §11).
+      const spotChecks = r.row.spotChecks.filter((c) => c.documentId === d.id);
+      const reviewAsk = d.state === "in_review" && r.row.ask !== "spot_check" ? r.row.ask : null;
+      const ask = reviewAsk ?? (spotChecks.length ? ("spot_check" as const) : null);
+      return { ask, askedAt: ask ? r.row.askedAt : null, spotChecks };
+    })(),
     workState: r.row.workState,
     workStateReason: r.row.workStateReason,
     waitingDays: listed?.waitingDays ?? null,

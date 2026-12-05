@@ -22,6 +22,7 @@ import { liveAgentWhere } from "../live-agent.js";
 import { PostgresAgentMemory } from "../../providers/memory/postgres.js";
 import { MEMORY_KEY_MAX_BYTES } from "../../providers/memory/types.js";
 import { loadLoopRules, type LevelRule } from "../review-routing/loop-rules.js";
+import { gateOfDocument } from "./gate-recommendations.js";
 
 const log = logger.child({ module: "agent-levels" });
 
@@ -265,5 +266,25 @@ export async function refreshLevelMemory(
       { routerAgentId: input.routerAgentId, errorName: err instanceof Error ? err.name : typeof err },
       "level memory refresh failed",
     );
+  }
+}
+
+/**
+ * After a review action on a document of a gate set (a person's decision may have changed a record): refreshes the
+ * router's level memory for every agent with a call on the document. Best effort, like refreshLevelMemory; a
+ * document outside a gate set with a kind costs one read.
+ */
+export async function refreshLevelMemoryForDocument(db: PrismaClient, documentId: string): Promise<void> {
+  try {
+    const gate = await gateOfDocument(db, documentId);
+    if (!gate) return;
+    const calls = await db.gateRecommendation.findMany({
+      where: { documentId },
+      distinct: ["agentId"],
+      select: { agentId: true },
+    });
+    await refreshLevelMemory(db, { routerAgentId: gate.routerAgentId, agentIds: calls.map((c) => c.agentId) });
+  } catch (err) {
+    log.warn({ documentId, errorName: err instanceof Error ? err.name : typeof err }, "level memory refresh failed");
   }
 }
