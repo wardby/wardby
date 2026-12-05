@@ -62,6 +62,9 @@ describe("renderPlanBar", () => {
       "directions · Closed · 3 of 3 done",
     );
     expect(bar([doc("brief.md", "finished")])).toBe("directions · Finished");
+    // A report keeps its own count: it is its outcome.
+    renderPlanBar(host, { number: 4, report: true, approved: 0, counted: 1, documents: [doc("plan.md", "finished")] });
+    expect(host.querySelector(".plan-count")?.textContent).toBe("Report #4 · 1 of 1 finished");
     // Still open: the approval count, as before.
     expect(bar([doc("a.md", "replaced"), doc("b.md", "in_review")])).toBe("directions · 0 of 2 documents approved");
   });

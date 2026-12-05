@@ -111,16 +111,23 @@ describe("tracker links", () => {
 
 describe("stage titles on the work index", () => {
   const ctx = () => ({ api: {} as never, nav, expanded: new Set<string>() });
-  it("leads with the stage, then the set name without its trailing stage word, muted; the full name is kept", () => {
-    const el = renderRow(row({ title: "card-on-file-checkout-build", stage: "Build" }), ctx());
-    const toggle = el.querySelector(".w-toggle")!;
-    expect(toggle.querySelector(".w-title")?.textContent).toBe("Build");
-    expect(toggle.querySelector(".w-title")?.getAttribute("title")).toBe(
+  it("leads with the feature (the set name without its trailing stage word), then the stage, muted; the title links to the document", () => {
+    const el = renderRow(
+      row({ title: "card-on-file-checkout-build", stage: "Build", documents: [docView("spec"), docView("b")] }),
+      ctx(),
+    );
+    const link = el.querySelector<HTMLAnchorElement>("a.w-title-link")!;
+    expect(link.querySelector(".w-title")?.textContent).toBe("card-on-file-checkout");
+    expect(link.querySelector(".w-title")?.getAttribute("title")).toBe(
       "Stage: Build · Set: card-on-file-checkout-build",
     );
-    expect(toggle.querySelector(".w-set-name.muted")?.textContent).toBe("· card-on-file-checkout");
+    expect(link.querySelector(".w-set-name.muted")?.textContent).toBe("· Build");
     // A screen reader hears the visible text, then the full set name; no stage chip besides.
-    expect(toggle.textContent).toBe("Build· card-on-file-checkout, Set: card-on-file-checkout-build");
+    expect(link.textContent).toBe("card-on-file-checkout· Build, Set: card-on-file-checkout-build");
+    // The set's first document (none asks the viewer here).
+    expect(link.getAttribute("href")).toBe("/d/spec");
+    // The toggle beside it shows the documents, named by the row's full title.
+    expect(el.querySelector(".w-toggle")?.getAttribute("aria-label")).toBe("card-on-file-checkout-build");
     expect(el.querySelector(".w-stage-chip")).toBeNull();
   });
   it("shows the stage alone when the name only repeats it, and leaves an unstaged set as it was", () => {

@@ -314,7 +314,8 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
   // outcome in the Work row's words ("Closed · 4 of 4 done", "Finished"), never "0 of 4 documents approved".
   // A report is read, not approved: its count is of finished documents.
   const count =
-    (plan.approved < plan.counted ? outcomeText(plan.documents.filter((d) => !d.removed)) : null) ??
+    // A report already counts its outcome ("2 of 2 finished").
+    (!plan.report && plan.approved < plan.counted ? outcomeText(plan.documents.filter((d) => !d.removed)) : null) ??
     (plan.report
       ? `${live.filter((d) => d.reviewState === "finished").length} of ${plan.counted} finished`
       : documentsApprovedText(plan.approved, plan.counted));

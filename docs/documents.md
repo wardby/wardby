@@ -1755,7 +1755,9 @@ through `card-on-file-checkout-qa` with `doc_create` `set` and `stage` (for
 example `"set": "card-on-file-checkout-design", "stage": "Design"`). The issue
 view titles the rows "Discovery", "Design" and so on, and its strip lists them
 in that order with any set without a stage after them; the work index titles
-`card-on-file-checkout-build` "Build · card-on-file-checkout"; `list_work`
+`card-on-file-checkout-build` "card-on-file-checkout · Build" (the feature
+first; the title links to the set's document and the ▸ toggle beside it shows
+its documents); `list_work`
 and `get_project` rows carry `"stage": "Build"`. The issue view hides the set
 name beside a stage when it only repeats it (ignoring case and the separators
 space, `-`, `_`, `.`, `:` and `/`), after first taking off the page's shared

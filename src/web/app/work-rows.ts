@@ -642,14 +642,15 @@ function issueTag(issue: IssueView, nav: WorkNav): HTMLElement {
 }
 
 /**
- * A stage-titled row's title on the work index: the stage in the title's weight, then " · " and the set name (less a
- * trailing repeat of the stage) muted. The tooltip gives the stage and the full set name; a screen reader hears the
- * full set name after the visible text, and the search still matches it (the row's title is unchanged).
+ * A stage-titled row's title on the work index: the feature first, the set name (less a trailing repeat of the stage)
+ * in the title's weight, then " · " and the stage muted ("ux1-order-notes-for-couriers · Critique"); the stage alone
+ * when the name only repeats it. The tooltip gives the stage and the full set name; a screen reader hears the full set
+ * name after the visible text, and the search still matches it (the row's title is unchanged).
  */
 function indexTitle(t: { stage: string; setName: string | null }, fullName: string): HTMLElement[] {
   return [
-    h("span", { class: "w-title", title: indexStageTooltip(t.stage, fullName) }, t.stage),
-    ...(t.setName ? [h("span", { class: "w-set-name muted" }, `· ${t.setName}`)] : []),
+    h("span", { class: "w-title", title: indexStageTooltip(t.stage, fullName) }, t.setName ?? t.stage),
+    ...(t.setName ? [h("span", { class: "w-set-name muted" }, `· ${t.stage}`)] : []),
     h("span", { class: "sr-only" }, `, Set: ${fullName}`),
   ];
 }
@@ -922,17 +923,29 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       type: "button",
       class: "w-toggle",
       aria: { expanded: String(open), controls: docsId },
-      // Without a stage label, a title shortened by the shared prefix keeps the full name as its accessible name
-      // (the visible text is part of it). With a stage label the visible label and set name are the name.
-      ...(!titled.setName && shown(row.title) !== row.title
-        ? { attrs: { title: row.title, "aria-label": row.title } }
-        : {}),
+      // The title beside it is the document link: the toggle is named by the row's full title.
+      attrs: { title: row.title, "aria-label": row.title },
       data: key("toggle"),
       onClick: () => setOpen(!ctx.expanded.has(row.id)),
     },
     row.kind === "document" ? kindIcon(row.documents[0]?.kind) : null,
-    ...(indexed ? indexTitle(indexed, row.title) : issueTitle()),
   );
+  // The title is a link to the row's document: a lone document's own page, a set's first document asking the viewer,
+  // else its first document. The toggle beside it shows the set's documents.
+  const target = own[0] ?? row.documents.find((d) => !d.statusPage) ?? row.documents[0];
+  const titleParts = indexed ? indexTitle(indexed, row.title) : issueTitle();
+  const titleLink = target?.pagePath
+    ? h(
+        "a",
+        {
+          class: "w-title-link",
+          attrs: { href: target.pagePath },
+          data: key("title"),
+          onClick: navClick(ctx.nav, target.pagePath),
+        },
+        ...titleParts,
+      )
+    : h("span", { class: "w-title-link" }, ...titleParts);
   /** On Waiting for me, the row's summary is the viewer's task: "Your review · Checkout UI build notes · 9 days". */
   const task =
     ctx.mine && row.ask
@@ -1222,6 +1235,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       "div",
       { class: "w-head" },
       toggle,
+      titleLink,
       row.issue ? issueTag(row.issue, ctx.nav) : null,
       task,
       h("span", { class: `w-state tone-${row.state.tone}` }, row.state.summary),

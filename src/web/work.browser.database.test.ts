@@ -1688,17 +1688,18 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await p.locator(`#stage-${notes} .w-set-name`).count()).toBe(0);
     await p.context().close();
 
-    // The work index leads with the stage, then the set name without its trailing stage word, muted; the tooltip
-    // and the accessible name keep the full set name, and there is no stage chip.
+    // The work index leads with the feature (the set name without its trailing stage word), then the stage, muted;
+    // the tooltip and the accessible name keep the full set name, and there is no stage chip. The title links to the
+    // set's document; the toggle beside it is named by the full set name.
     const idx = await open(me.cookie, "/d/?tab=active");
     const row = idx.locator(`.work-panel .w-row:has([data-focus-key="row:${design}:toggle"])`);
-    await expect.poll(() => row.locator(".w-title").textContent()).toBe("Design");
-    expect(await row.locator(".w-set-name").textContent()).toBe("· expense-hub");
+    await expect.poll(() => row.locator(".w-title").textContent()).toBe("expense-hub");
+    expect(await row.locator(".w-set-name").textContent()).toBe("· Design");
     expect(await row.locator(".w-title").getAttribute("title")).toBe("Stage: Design · Set: expense-hub-design");
-    // The toggle's accessible name: the visible text first, then the full set name.
     expect(
-      await row.getByRole("button", { name: /^Design\s*·\s*expense-hub\s*, Set: expense-hub-design$/ }).count(),
+      await row.getByRole("link", { name: /^expense-hub\s*·\s*Design\s*, Set: expense-hub-design$/ }).count(),
     ).toBe(1);
+    expect(await row.getByRole("button", { name: "expense-hub-design", exact: true }).count()).toBe(1);
     expect(await row.locator(".w-stage-chip").count()).toBe(0);
     // An unstaged set is titled by its name, as before.
     await expect.poll(() => rowTitles(idx)).toContain("expense-hub-notes");
