@@ -2077,3 +2077,7 @@ button.ic-chip .icon {
     max-width: none;
   }
 }
+.rv-unsaved {
+  align-self: center;
+  font-size: 13px;
+}

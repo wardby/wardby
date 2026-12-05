@@ -247,12 +247,38 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await banner(a)).toContain("Closed · Accepted · v1");
       await a.getByRole("tab", { name: "Review" }).click();
       const verdicts = a.locator(".rv-panel .rv-verdict");
-      expect(await verdicts.getByRole("button").allTextContents()).toEqual(["Request changes on v1"]);
+      expect(await verdicts.getByRole("button").allTextContents()).toEqual(["Save note", "Request changes on v1"]);
       expect(await verdicts.textContent()).toContain("You approved v1");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
       await expect.poll(() => banner(a)).toContain("Working · changes requested · v1");
-      await expect.poll(() => verdicts.getByRole("button").allTextContents()).toEqual(["Approve v1"]);
+      await expect.poll(() => verdicts.getByRole("button").allTextContents()).toEqual(["Save note", "Approve v1"]);
       expect(await verdicts.textContent()).toContain("You requested changes on v1");
+    }, 90_000);
+
+    it("a note added after approving is saved on the approval: it shows in Reviewers and History after a reload", async () => {
+      const d = await server.design({ title: "Noted", kind: "document", markdown: "# N\n\nx\n", access: "comment" });
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: owner(d.principalIds),
+        reviewers: [d.principalIds.first, d.principalIds.second],
+      });
+      const a = await open(d.cookie, d.documentId);
+      await a.getByRole("tab", { name: "Review" }).click();
+      const verdicts = a.locator(".rv-panel .rv-verdict");
+      await verdicts.getByRole("button", { name: "Approve v1", exact: true }).click();
+      const box = verdicts.getByRole("textbox", { name: "Add a note to your approval" });
+      await box.fill("Reads well; ship it");
+      await expect.poll(() => verdicts.locator(".rv-unsaved").isVisible()).toBe(true);
+      await verdicts.getByRole("button", { name: "Save note" }).click();
+      await expect.poll(() => verdicts.locator(".rv-unsaved").isVisible()).toBe(false);
+      await a.reload();
+      await a.getByRole("tab", { name: "Review" }).click();
+      const panel = a.locator(".rv-panel");
+      await expect.poll(() => panel.locator(".rv-events").textContent()).toContain("Reads well; ship it");
+      expect(await panel.locator(".rv-reviewers").textContent()).toContain("Reads well; ship it");
+      expect(await a.locator(".rv-panel .rv-verdict textarea").inputValue()).toBe("Reads well; ship it");
+      const events = await server.db.documentReviewEvent.findMany({ where: { documentId: d.documentId } });
+      expect(events.map((e) => e.kind)).toEqual(["submitted", "approved"]);
     }, 90_000);
 
     it("the Review tab shows where review actions were routed and the agent each one started", async () => {

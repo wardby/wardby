@@ -607,13 +607,22 @@ export async function submitForReview(
 }
 
 /**
- * One reviewer's verdict, inside the caller's transaction (reviewDocument, chooseOption). Returns false when it
- * changes nothing: the same verdict already counts now.
+ * One reviewer's verdict, inside the caller's transaction (reviewDocument, chooseOption). Returns the new event's
+ * id; `noted` when it only set the note on the viewer's verdict that already counts (`replaceNote`); null when it
+ * changes nothing.
  */
 async function applyVerdict(
   tx: Tx,
-  input: { documentId: string; viewer: Viewer; verdict: Verdict; versionNumber: number; note: string | null },
-): Promise<string | null> {
+  input: {
+    documentId: string;
+    viewer: Viewer;
+    verdict: Verdict;
+    versionNumber: number;
+    note: string | null;
+    /** A repeat of the verdict that counts now sets its note to `note` (a note added after the verdict). */
+    replaceNote?: boolean;
+  },
+): Promise<{ eventId: string } | "noted" | null> {
   // Live access decides inside the transaction: a grant or link revoked since the early check is seen here.
   await requireDocumentAccess(tx, input.documentId, input.viewer, "comment");
   const { doc: row, reviewers, rule, lastEventAt } = await readReview(tx, input.documentId);
@@ -627,9 +636,33 @@ async function applyVerdict(
   // A force approval is final: only a writer's reopen takes the document back to review.
   if (row.reviewState === "approved" && forceCounts(rule)) invalid();
   if (input.versionNumber !== rule.currentVersion) throw new ReviewVersionConflictError(rule.currentVersion);
-  // A repeat of the verdict that counts now changes nothing: no row update, no event (a new note is dropped).
+  // A repeat of the verdict that counts now adds no event and routes nothing. With `replaceNote` it sets the note on
+  // that verdict, on the reviewer and on the verdict's own event (same clock: verdictAt), so Reviewers and History
+  // show it as the verdict's note; otherwise it changes nothing (a new note is dropped).
   const counted = rule.reviewers.find((r) => r.id === mine.id);
-  if (counted && counted.verdict === verdict && reviewerCounts(counted, rule)) return null;
+  if (counted && counted.verdict === verdict && reviewerCounts(counted, rule)) {
+    if (!input.replaceNote) return null;
+    const stored = await tx.documentReviewer.findUniqueOrThrow({
+      where: { id: mine.id },
+      select: { note: true, verdictAt: true },
+    });
+    if (stored.note === note) return null;
+    await tx.documentReviewer.update({ where: { id: mine.id }, data: { note } });
+    if (stored.verdictAt) {
+      await tx.documentReviewEvent.updateMany({
+        where: {
+          documentId: row.id,
+          kind: verdict === "approved" ? "approved" : "changes_requested",
+          createdAt: stored.verdictAt,
+          ...(viewer.kind === "principal"
+            ? { actorPrincipalId: viewer.principalId }
+            : { actorGuestId: viewer.guestId }),
+        },
+        data: { note },
+      });
+    }
+    return "noted";
+  }
   // One clock for the verdict and its event (see the file header).
   const at = await actionTime(tx, lastEventAt);
   await tx.documentReviewer.update({
@@ -637,16 +670,18 @@ async function applyVerdict(
     data: { verdict, versionNumber: rule.currentVersion, note, verdictAt: at },
   });
   const next = await readReview(tx, row.id);
-  return record(tx, {
-    documentId: row.id,
-    viewer,
-    kind: verdict === "approved" ? "approved" : "changes_requested",
-    from: row.reviewState,
-    to: computeReviewState(next.rule),
-    versionNumber: rule.currentVersion,
-    at,
-    note,
-  });
+  return {
+    eventId: await record(tx, {
+      documentId: row.id,
+      viewer,
+      kind: verdict === "approved" ? "approved" : "changes_requested",
+      from: row.reviewState,
+      to: computeReviewState(next.rule),
+      versionNumber: rule.currentVersion,
+      at,
+      note,
+    }),
+  };
 }
 
 /**
@@ -722,20 +757,25 @@ export async function reviewDocument(
   const changed = await inReviewTx(
     db,
     async (tx) => {
-      const id = await applyVerdict(tx, {
+      const out = await applyVerdict(tx, {
         documentId: input.documentId,
         viewer: input.viewer,
         verdict,
         versionNumber: input.versionNumber,
         note,
+        replaceNote: input.note !== undefined,
       });
-      if (id === null) return false;
-      eventIds.push(id);
+      if (out === null) return false;
+      if (out === "noted") return "noted";
+      eventIds.push(out.eventId);
       return true;
     },
     eventIds,
   );
-  if (changed) {
+  // A note added to a verdict that already counts is not a new review action: open pages refresh, and no hook runs
+  // (no routing job; a router run that already read this verdict does not run again for its note).
+  if (changed === "noted") await notifyDocumentChange(db, input.documentId, "review");
+  if (changed === true) {
     await notifyDocumentChange(db, input.documentId, "review");
     // Spec §7b: the verdict that approves a plan set's last document notifies or starts a build.
     await runReviewHooks(db, {
@@ -932,7 +972,7 @@ export async function chooseOption(
           versionNumber: input.versionNumber,
           note: notes.get(chosen.id) ?? null,
         });
-        if (approved !== null) eventIds.push(approved);
+        if (approved !== null && approved !== "noted") eventIds.push(approved.eventId);
       }
       for (const id of rejectIds) {
         eventIds.push(

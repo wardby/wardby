@@ -974,8 +974,15 @@ reviewer's last verdict was on an older version vM. Only when the page cannot
 show the newer version (unsaved edits or a save conflict) does it offer
 **Review vN** instead, to see what changed. A reviewer is offered only the verdict they have not already given on
 the current version (on a document every reviewer approved, only **Request
-changes on vN**; on a force approval, nothing); repeating a verdict changes
-nothing and records no event.
+changes on vN**; on a force approval, nothing). Repeating a verdict records no
+event and starts no review router: without a note it changes nothing; with a
+note (`review_document` with the same verdict and `note`) it sets the note on
+that verdict, in the reviewers list and on the verdict's own history event (an
+empty note clears it). A router that already acted on the verdict is not run
+again for the note. On the page, once the reviewer's verdict is in, the note
+box reads "Add a note to your approval" (or "…to your change request") with
+**Save note**, and says "Not saved" while it holds unsaved text; giving the
+other verdict takes the box's text as its note.
 
 - **Force approve**: the owner or the final approver approves the current
   version over missing verdicts and requested changes. A note is required and

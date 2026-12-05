@@ -196,6 +196,27 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls).toHaveLength(2);
   });
 
+  it("a note added to a verdict that already counts starts nothing and claims no job", async () => {
+    install();
+    const id = await doc({ title: "Noted spec" });
+    await routed(id);
+    await submit(id);
+    await approve(id);
+    await settle();
+    expect(calls).toHaveLength(2);
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: as(ann),
+      verdict: "approve",
+      versionNumber: 1,
+      note: "Looks right",
+    });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(await db.reviewJob.count({ where: { documentId: id } })).toBe(2);
+    expect((await eventsOf(id)).find((e) => e.kind === "approved")!.note).toBe("Looks right");
+  });
+
   it("falls back to the writer's reviewRouter, read at action time", async () => {
     install();
     const fallbackWriter = await agent({ reviewRouterId: router2 });

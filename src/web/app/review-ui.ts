@@ -83,6 +83,11 @@ export const routingNothingText = (router: string): string => `${router} started
 /** What Mark finished does on a document with a router (Review tab card and the finish step). */
 export const finishHandoffText = (router: string): string =>
   `Marking it finished hands it to ${router}, which decides what starts next.`;
+/** The verdict note box once the viewer's verdict on the current version is in: what it adds the note to. */
+export const addNoteLabel = (mine: "approved" | "changes_requested"): string =>
+  mine === "approved" ? "Add a note to your approval" : "Add a note to your change request";
+export const SAVE_NOTE = "Save note";
+export const NOTE_NOT_SAVED = "Not saved";
 export const handedToText = (router: string): string => `Handed to ${router}.`;
 /** A finished alternative whose group went to the router as one, on another member's finish. */
 export const handedWithGroupText = (router: string): string => `Handed to ${router} with the rest of its group.`;
@@ -142,6 +147,8 @@ export class ReviewPanel {
   private review: ReviewPayload;
   private read: number;
   private note = "";
+  /** The note box holds text the viewer typed (this.note) rather than their verdict's saved note. */
+  private noteTyped = false;
   /** The force note as typed: kept across re-renders (a failed force keeps it). */
   private forceNote = "";
   /** The reject note as typed: kept across re-renders (a failed reject keeps it). */
@@ -453,12 +460,26 @@ export class ReviewPanel {
     });
     if (c.status) box.append(h("div", { class: "rv-mine", role: "status" }, c.status));
     if (!c.review && !c.approve && !c.changes) return box;
+    // Once the viewer's verdict on this version is in, the box edits that verdict's note (Save note); a note typed
+    // and not saved stays in the box, marked "Not saved", until it is saved or used with the other verdict.
+    const mine = c.review ? "none" : myCurrentVerdict(r);
+    const given = mine === "approved" || mine === "changes_requested" ? mine : null;
+    const saved = given ? (r.reviewers.find((x) => x.me && x.current)?.note ?? "") : "";
+    const label = given ? addNoteLabel(given) : "Note (optional)";
+    const unsaved = h("span", { class: "rv-unsaved muted", role: "status" }, NOTE_NOT_SAVED);
+    const showUnsaved = () => (unsaved.hidden = !given || !this.noteTyped || this.note === saved);
     const note = h("textarea", {
-      attrs: { placeholder: "Note (optional)", rows: "3" },
-      aria: { label: "Review note" },
-      onInput: (e) => (this.note = (e.target as HTMLTextAreaElement).value),
+      attrs: { placeholder: label, rows: "3" },
+      aria: { label: given ? label : "Review note" },
+      onInput: (e) => {
+        this.note = (e.target as HTMLTextAreaElement).value;
+        this.noteTyped = true;
+        showUnsaved();
+      },
     });
-    note.value = this.note;
+    note.value = given && !this.noteTyped ? saved : this.note;
+    if (given && !this.noteTyped) this.note = saved;
+    showUnsaved();
     box.append(note);
     const btn = (label: string, run: () => void, variant: ButtonVariant) =>
       h("button", { type: "button", class: variant, disabled: this.busy, onClick: run }, label);
@@ -467,6 +488,12 @@ export class ReviewPanel {
       return box;
     }
     const row = h("div", { class: "rv-actions" });
+    if (given) {
+      row.append(
+        btn(SAVE_NOTE, () => void this.saveNote(given), "neutral"),
+        unsaved,
+      );
+    }
     if (choose) row.append(this.button("Choose this option", () => this.open("choose"), "primary", "choose"));
     if (c.approve)
       row.append(this.button(c.approve, () => void this.verdict("approve"), choose ? "neutral" : "primary", "approve"));
@@ -1476,6 +1503,7 @@ export class ReviewPanel {
     const code = await this.act({ action: "verdict", verdict, versionNumber: this.read, ...(note ? { note } : {}) });
     if (code === null) {
       this.note = "";
+      this.noteTyped = false;
       this.raced = null;
       this.render();
       return;
@@ -1497,6 +1525,15 @@ export class ReviewPanel {
     this.read = this.review.currentVersion;
     this.raced = { verdict };
     this.host.showChanges(before, this.read);
+    this.render();
+  }
+
+  /** Sets the note on the viewer's verdict that counts now: the same verdict again, with the box's text. */
+  private async saveNote(mine: "approved" | "changes_requested"): Promise<void> {
+    const verdict = mine === "approved" ? "approve" : "request_changes";
+    const code = await this.act({ action: "verdict", verdict, versionNumber: this.read, note: this.note });
+    if (code !== null) return;
+    this.noteTyped = false;
     this.render();
   }
 

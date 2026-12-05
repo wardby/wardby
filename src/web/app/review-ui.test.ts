@@ -112,16 +112,16 @@ describe("ReviewPanel: the verdicts offered", () => {
   it("once approved: only Request changes on vN, with what the viewer gave", () => {
     const { host, panel } = setup(null);
     new ReviewPanel(host, { ...payload(2), state: "approved", reviewers: mine("approved") }, 2);
-    expect(buttons(panel)).toEqual(["Request changes on v2"]);
+    expect(buttons(panel)).toEqual(["Save note", "Request changes on v2"]);
     expect(panel.querySelector(".rv-verdict")?.textContent).toContain("You approved v2");
   });
 
   it("in review: hides the verdict the viewer already gave on this version", () => {
     const { host, panel } = setup(null);
     const p = new ReviewPanel(host, { ...payload(2), reviewers: mine("approved") }, 2);
-    expect(buttons(panel)).toEqual(["Request changes on v2"]);
+    expect(buttons(panel)).toEqual(["Save note", "Request changes on v2"]);
     p.apply({ ...payload(2), state: "changes_requested", reviewers: mine("changes_requested") });
-    expect(buttons(panel)).toEqual(["Approve v2"]);
+    expect(buttons(panel)).toEqual(["Save note", "Approve v2"]);
     expect(panel.querySelector(".rv-verdict")?.textContent).toContain("You requested changes on v2");
   });
 });
@@ -1258,5 +1258,119 @@ describe("ReviewPanel: after the viewer's verdict", () => {
     ]);
     expect(last.textContent).toContain("Every reviewer has given a verdict. Lee requested changes.");
     expect(last.textContent).not.toContain("Waiting for");
+  });
+});
+
+describe("ReviewPanel: a note added after the verdict", () => {
+  const me = (verdict: "approved" | "changes_requested" | "none", note: string | null) => ({
+    id: "r1",
+    kind: "member" as const,
+    name: "Ada",
+    verdict,
+    versionNumber: verdict === "none" ? null : 2,
+    note,
+    current: true,
+    me: true,
+  });
+  const other = { ...me("none", null), id: "r2", name: "Ben", me: false };
+  const view = (verdict: "approved" | "changes_requested" | "none", note: string | null = null): ReviewPayload => ({
+    ...payload(2),
+    state: verdict === "changes_requested" ? "changes_requested" : "in_review",
+    reviewers: [me(verdict, note), other],
+  });
+  const mount = (start: ReviewPayload, review: ReturnType<typeof vi.fn>) => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    const host: ReviewHost = {
+      api: { review } as unknown as Api,
+      banner,
+      panel,
+      showReviewTab: vi.fn(),
+      showChanges: vi.fn(),
+      loadLatest: vi.fn(() => Promise.resolve()),
+      onLock: vi.fn(),
+      onState: vi.fn(),
+    };
+    new ReviewPanel(host, start, 2);
+    return panel;
+  };
+  const buttonOf = (panel: HTMLElement, text: string | RegExp) =>
+    [...panel.querySelectorAll("button")].find((b) =>
+      typeof text === "string" ? b.textContent?.trim() === text : text.test(b.textContent ?? ""),
+    );
+  const box = (panel: HTMLElement) => panel.querySelector<HTMLTextAreaElement>(".rv-verdict textarea")!;
+  const unsaved = (panel: HTMLElement) => panel.querySelector<HTMLElement>(".rv-verdict .rv-unsaved");
+  const type = (el: HTMLTextAreaElement, text: string) => {
+    el.value = text;
+    el.dispatchEvent(new Event("input"));
+  };
+
+  it("before a verdict the box is the optional note, with no Save note", () => {
+    const panel = mount(view("none"), vi.fn());
+    expect(box(panel).placeholder).toBe("Note (optional)");
+    expect(buttonOf(panel, "Save note")).toBeUndefined();
+  });
+
+  it("after approving, the box adds a note to the approval; unsaved text is marked and Save note records it", async () => {
+    const review = vi
+      .fn()
+      .mockResolvedValueOnce({ review: view("approved") })
+      .mockResolvedValueOnce({ review: view("approved", "Ship it") });
+    const panel = mount(view("none"), review);
+    buttonOf(panel, /^Approve v2$/)!.click();
+    await vi.waitFor(() => expect(box(panel).placeholder).toBe("Add a note to your approval"));
+    expect(box(panel).getAttribute("aria-label")).toBe("Add a note to your approval");
+    expect(unsaved(panel)!.hidden).toBe(true);
+    type(box(panel), "Ship it");
+    expect(unsaved(panel)!.hidden).toBe(false);
+    expect(unsaved(panel)!.textContent).toBe("Not saved");
+    buttonOf(panel, "Save note")!.click();
+    await vi.waitFor(() => expect(unsaved(panel)!.hidden).toBe(true));
+    expect(review).toHaveBeenLastCalledWith({
+      action: "verdict",
+      verdict: "approve",
+      versionNumber: 2,
+      note: "Ship it",
+    });
+    expect(box(panel).value).toBe("Ship it");
+  });
+
+  it("after requesting changes, the box adds to the change request; the other verdict takes the box's note", async () => {
+    const review = vi.fn().mockResolvedValue({ review: view("approved") });
+    const panel = mount(view("changes_requested", "Fix the intro"), review);
+    expect(box(panel).placeholder).toBe("Add a note to your change request");
+    expect(box(panel).value).toBe("Fix the intro");
+    type(box(panel), "Fixed now");
+    buttonOf(panel, /^Approve v2$/)!.click();
+    await vi.waitFor(() => expect(review).toHaveBeenCalled());
+    expect(review).toHaveBeenCalledWith({ action: "verdict", verdict: "approve", versionNumber: 2, note: "Fixed now" });
+  });
+
+  it("unsaved text survives a redraw (a new payload) and stays marked", () => {
+    const review = vi.fn();
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    const p = new ReviewPanel(
+      {
+        api: { review } as unknown as Api,
+        banner,
+        panel,
+        showReviewTab: vi.fn(),
+        showChanges: vi.fn(),
+        loadLatest: vi.fn(() => Promise.resolve()),
+        onLock: vi.fn(),
+        onState: vi.fn(),
+      },
+      view("approved", "Saved one"),
+      2,
+    );
+    type(box(panel), "Typed, not saved");
+    p.apply(view("approved", "Saved one"));
+    expect(box(panel).value).toBe("Typed, not saved");
+    expect(unsaved(panel)!.hidden).toBe(false);
   });
 });

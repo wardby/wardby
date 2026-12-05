@@ -216,7 +216,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     ]);
   });
 
-  it("a repeat of the verdict that counts now changes nothing and writes no event", async () => {
+  it("a repeat of the verdict that counts now writes no event; with a note it sets that verdict's note", async () => {
     const id = await doc();
     await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
     const approve = (p: Principal, note?: string) =>
@@ -229,11 +229,27 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       });
     await approve(ann, "First");
     const [before] = await db.documentReviewer.findMany({ where: { documentId: id, principalId: ann.id } });
+    // Without a note: nothing changes.
+    await approve(ann);
+    // A note added after the verdict: on the same verdict (same version, same time), in Reviewers and History.
     const v = await approve(ann, "Second");
-    expect(v.reviewers.find((r) => r.me)).toMatchObject({ verdict: "approved", versionNumber: 1, note: "First" });
+    expect(v.reviewers.find((r) => r.me)).toMatchObject({ verdict: "approved", versionNumber: 1, note: "Second" });
     const [after] = await db.documentReviewer.findMany({ where: { documentId: id, principalId: ann.id } });
     expect(after.verdictAt?.getTime()).toBe(before.verdictAt?.getTime());
     expect((await eventsOf(id)).map((e) => e.kind)).toEqual(["submitted", "approved"]);
+    expect((await eventsOf(id)).find((e) => e.kind === "approved")!.note).toBe("Second");
+    // An empty note clears it.
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: as(ann),
+      verdict: "approve",
+      versionNumber: 1,
+      note: "",
+    });
+    expect((await eventsOf(id)).find((e) => e.kind === "approved")!.note).toBeNull();
+    expect((await db.documentReviewer.findFirstOrThrow({ where: { documentId: id, principalId: ann.id } })).note).toBe(
+      null,
+    );
     // Approved: the approval that made it so, repeated, still changes nothing.
     await approve(ben);
     await approve(ben);
