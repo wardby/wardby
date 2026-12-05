@@ -549,7 +549,7 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
   },
   {
     name: "doc_submit_for_review",
-    description: `Submits a document this agent can write for review by the reviewers set for this agent: a draft, or a finished document as it is (its current version; it can then never be finished again). The agent cannot choose reviewers, approve, or reopen. ${DATA_NOTE}`,
+    description: `Submits a document this agent can write for review by the reviewers set for this agent: a draft, or a finished document as it is (its current version; from then on it goes through review and can't be marked finished again). The agent cannot choose reviewers, approve, or reopen. ${DATA_NOTE}`,
     jsonSchema: {
       type: "object",
       properties: { documentId: idProp("The document id.") },

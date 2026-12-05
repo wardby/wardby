@@ -532,7 +532,11 @@ export class ReviewPanel {
           by?.note ? text(`Note: “${by.note}”`) : null,
           text(finishedRepublishText(r.set?.report === true)),
           // Whoever may submit a draft may send it for review as it is: its current version, no new one.
-          can.submit ? text("To have it reviewed as it is, submit it: it is then never finished again.") : null,
+          can.submit
+            ? text(
+                "Want it reviewed? Submit it: reviewers get this version as it is. From then on it goes through review and can't be marked Finished by author again.",
+              )
+            : null,
           can.submit ? this.button(PICKER.submit, () => void this.openSubmit(), "primary", "send") : null,
         );
       }

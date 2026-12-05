@@ -115,7 +115,7 @@ Every document and design page shows a banner with the state and the approval co
 
 ### Choose the reviewers on the page
 
-**Start review** (on a draft), **Submit for review** (on a finished document: it is reviewed as it is, on its current version, and is never finished again) and **Edit reviewers** (in review or changes requested) open the same picker:
+**Start review** (on a draft), **Submit for review** (on a finished document: it is reviewed as it is, on its current version, and from then on goes through review: it can't be marked Finished by author again) and **Edit reviewers** (in review or changes requested) open the same picker:
 
 - It lists the members with access to this document and the guests of its live comment links who gave a name ("(guest)"). Type in **Find people** to filter by name.
 - For someone without access, **Create comment link** makes a comment share link (default expiry). It is shown once: copy it and send it. **Share** in the top bar makes the same kind of link in one click. After they open it and give a name, **Refresh list** lists them.

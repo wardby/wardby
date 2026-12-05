@@ -206,7 +206,7 @@ const MAX_TASK_LINE_CHARS = 200;
 
 /**
  * Who may submit is the same for every state here (the owner, or an agent with write). A finished document is
- * submitted as it is, its current version reviewed with no new version; once submitted it is never finished again
+ * submitted as it is, its current version reviewed with no new version; once submitted it goes through review and can't be marked finished again
  * (finishRefusal: an agent by `submitted`, a person by `state`, as no submitted document returns to draft).
  */
 const SUBMITTABLE = new Set<string>(["draft", "finished", "in_review", "changes_requested"]);
