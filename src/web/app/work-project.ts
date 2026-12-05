@@ -1,7 +1,8 @@
 /**
  * The project view (spec §2 Issue view, §2a): `/d/?issue=jira:PROJ-123` or `/d/?work=<setId>`. The issue key and
- * title, the project's progress strip with You are here, every set in work order (each the target of its stage's
- * `#stage-<id>` link), then one row per child ticket with its coarse state and its own strip, opening that child's
+ * title, a "Needs you" bar of what asks the viewer here, the project's progress strip with Current, every set in work
+ * order (each the target of its stage's `#stage-<id>` link, which scrolls to it and opens it; Done sets start closed,
+ * the viewer's own and the current stage's open), then one row per child ticket with its coarse state and its own strip, opening that child's
  * view. A child the viewer cannot read keeps its key and state but no title and no link. The issue's tracker page is
  * linked ("Open in Jira ↗") only when its URL is http(s).
  *
@@ -34,9 +35,17 @@ import {
   parkStopButtons,
   workStateDialog,
   workStateText,
+  waitingDays,
   type RowStatus,
   type WorkNav,
 } from "./work-rows.js";
+import {
+  NEEDS_YOU_MAX,
+  NEEDS_YOU_TEXT,
+  needsYouItemText,
+  needsYouMoreText,
+  type NeedsYouItem,
+} from "../../core/work/state.js";
 import { childState, renderStrip, workingMarker } from "./work-strip.js";
 import { keepExisting, pageKey, type PageState } from "./work-view-state.js";
 
@@ -95,6 +104,9 @@ export class WorkProject {
       this.draw();
       await this.load();
     }
+    // A first arrival (nothing remembered) opens the sets with the viewer's work and the current stage; Done sets stay
+    // closed.
+    if (page === null && this.project) for (const id of defaultOpen(this.project)) this.expanded.add(id);
     if (this.pruneExpanded && this.project) {
       this.pruneExpanded = false;
       const keep = keepExisting(
@@ -190,6 +202,7 @@ export class WorkProject {
         : null,
       p.issue && p.block ? this.blockLine(p.block) : null,
       this.issueWork(p),
+      this.needsYouBar(p),
       this.statusSection(p.status, now),
       this.pinnedSection(p),
       h(
@@ -320,7 +333,11 @@ export class WorkProject {
             {},
             h("a", { attrs: { href: s.pagePath, title: kindTitle(s.kind, s.title) } }, kindIcon(s.kind), s.title),
           ),
-          h("p", { class: "status-excerpt" }, `${markdownToPlainText(s.excerpt)}${s.truncated ? "…" : ""}`),
+          h(
+            "p",
+            { class: "status-excerpt" },
+            `${withoutTitleLine(markdownToPlainText(s.excerpt), s.title)}${s.truncated ? "…" : ""}`,
+          ),
           h(
             "p",
             { class: "status-meta muted" },
@@ -416,33 +433,117 @@ export class WorkProject {
     }
   }
 
-  /** A stage link on this project's own strip scrolls to its set row; others navigate. */
+  /** A stage link on this project's own strip (or a Needs you item) scrolls to its set row and opens it; others navigate. */
   private stageClick(href: string, e: MouseEvent): void {
     const hash = href.indexOf("#");
     const base = hash >= 0 ? href.slice(0, hash) : href;
-    if (hash >= 0 && base === `${location.pathname}${location.search}`) {
-      const target = document.getElementById(href.slice(hash + 1));
-      if (target) {
+    if (hash >= 0 && (base === "" || base === `${location.pathname}${location.search}`)) {
+      const id = href.slice(hash + 1);
+      if (this.openStage(id)) {
         e.preventDefault();
-        history.replaceState(null, "", href);
-        target.scrollIntoView({ block: "start" });
+        history.replaceState(null, "", `${location.pathname}${location.search}#${id}`);
         return;
       }
     }
     navClick(this.nav, href)(e);
   }
 
-  /** After a navigation: scroll to `#stage-<id>` when the address names one. */
-  /** Scrolls a `#stage-<id>` link's stage to the top; true when there was one to scroll to. */
-  scrollToHash(): boolean {
-    if (!location.hash) return false;
-    const id = decodeURIComponent(location.hash.slice(1));
-    if (!/^stage-[A-Za-z0-9_-]+$/.test(id)) return false;
-    const el = document.getElementById(id);
-    if (!el) return false;
-    el.scrollIntoView({ block: "start" });
+  /** Opens the set a `stage-<id>` anchor names and scrolls it to the top; false when it is not on the page. */
+  private openStage(anchor: string): boolean {
+    if (!/^stage-[A-Za-z0-9_-]+$/.test(anchor)) return false;
+    const setId = anchor.slice("stage-".length);
+    if (!document.getElementById(anchor)) return false;
+    if (this.project?.sets.some((r) => r.id === setId) && !this.expanded.has(setId)) {
+      this.expanded.add(setId);
+      this.draw();
+    }
+    document.getElementById(anchor)?.scrollIntoView({ block: "start" });
     return true;
   }
+
+  /** After a navigation: scroll to `#stage-<id>` when the address names one, opening that set. */
+  scrollToHash(): boolean {
+    if (!location.hash) return false;
+    return this.openStage(decodeURIComponent(location.hash.slice(1)));
+  }
+
+  /**
+   * Needs you (#721): what asks the viewer on this project, each a link to its set's row (Approve …, Review …, Choose …,
+   * Spot-check …, Run failed in … → Resume stage). Hidden when nothing does; at most NEEDS_YOU_MAX, then "and N more".
+   */
+  private needsYouBar(p: ProjectDetailView): HTMLElement | null {
+    const items = needsYouItems(p);
+    if (items.length === 0) return null;
+    const shown = items.slice(0, NEEDS_YOU_MAX);
+    return h(
+      "section",
+      { class: "p-needs", aria: { labelledby: "p-needs-h" } },
+      h("h2", { attrs: { id: "p-needs-h" } }, NEEDS_YOU_TEXT),
+      h(
+        "ul",
+        {},
+        ...shown.map(({ setId, item }, i) => {
+          const href = `#stage-${setId}`;
+          return h(
+            "li",
+            {},
+            h(
+              "a",
+              {
+                attrs: { href },
+                data: { focusKey: `needs:${i}` },
+                onClick: (e: MouseEvent) => this.stageClick(href, e),
+              },
+              needsYouItemText(item),
+            ),
+          );
+        }),
+        items.length > shown.length
+          ? h("li", { class: "muted p-needs-more" }, needsYouMoreText(items.length - shown.length))
+          : null,
+      ),
+    );
+  }
+}
+
+/** What on the project asks the viewer, in work order: their documents, then a failed run they may resume. */
+export function needsYouItems(p: Pick<ProjectDetailView, "sets">): { setId: string; item: NeedsYouItem }[] {
+  const out: { setId: string; item: NeedsYouItem }[] = [];
+  for (const row of p.sets) {
+    const stage = row.title;
+    for (const d of row.documents) {
+      if (!d.asksYou) continue;
+      const kind = d.canApprove
+        ? "approve"
+        : row.ask === "choose" && d.canChoose
+          ? "choose"
+          : row.spotChecks.some((c) => c.documentId === d.id)
+            ? "spot_check"
+            : "review";
+      out.push({ setId: row.id, item: { kind, title: d.title, stage, age: waitingDays(d.waitingDays) } });
+    }
+    if (row.runFailed && row.canResume) out.push({ setId: row.id, item: { kind: "resume", stage } });
+  }
+  return out;
+}
+
+/** The sets a first visit opens: those with the viewer's work, and the current stage's. Done sets start closed. */
+export function defaultOpen(p: Pick<ProjectDetailView, "sets" | "strip">): string[] {
+  const open = new Set(needsYouItems(p).map((x) => x.setId));
+  const here = p.strip.stages.find((s) => s.here)?.setId;
+  if (here) open.add(here);
+  return p.sets.filter((r) => open.has(r.id)).map((r) => r.id);
+}
+
+/** A status excerpt without its first line when that line is the page's title (the card's heading says it already). */
+export function withoutTitleLine(text: string, title: string): string {
+  const lines = text.split("\n");
+  const first = lines.findIndex((l) => l.trim() !== "");
+  if (first < 0 || lines[first].trim() !== title.trim()) return text;
+  return lines
+    .slice(first + 1)
+    .join("\n")
+    .replace(/^\s*\n/, "");
 }
 
 /** The waiting-on line (core's waitingOnText) as a line of its own: its first letter capitalized. */

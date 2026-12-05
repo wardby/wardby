@@ -38,7 +38,7 @@ Each pin shows the title, the state, the label, who pinned it (the router's name
 
 ## Status pages
 
-A readable status page appears in the project's **Status** section, above Pinned: the first 1,200 characters of its current version, the writer's or router's name, the version, when it was updated and an Open link. A project with no issue shows the status pages of its sets the same way. `get_project` returns them as `status`; the excerpt is document content, so it is given in `titlesText` and only to people who can read the document.
+A readable status page appears in the project's **Status** section, above Pinned: the first 1,200 characters of its current version (a first line that repeats the title is left out, since the card's heading shows it), the writer's or router's name, the version, when it was updated and an Open link. A project with no issue shows the status pages of its sets the same way. `get_project` returns them as `status`; the excerpt is document content, so it is given in `titlesText` and only to people who can read the document.
 
 The tracker block lists status pages first as a title, a link and the update time. Their text is never written to the tracker.
 

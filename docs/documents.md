@@ -238,7 +238,8 @@ issue view.
 **Issue view.** `/d/?issue=jira:KEY` or `/d/?issue=github:owner/repo#N` shows
 an issue's work, and `/d/?work=<setId>` a set that has no issue. A strip shows
 one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not
-started, `‖` parked, `■` stopped) with **You are here** on the stage the viewer is in. A parent issue
+started, `‖` parked, `■` stopped) with **Current** on the stage the work is at
+now; a stage scrolls to its set and opens it. A parent issue
 is a project even when the work is only on its child tickets, which roll up
 under it. While a run on a set is pending or running, its rows show the
 agent's name and minutes (`<agent> working · <n> min`), `starting`, or `the
@@ -366,8 +367,14 @@ the end (`by <agent>`): a send-back to it reads `Changes requested by Sam ·
 the agent), spot
 checks (**Agree** or **Reopen**), the gate lock and tier, and the Parked or
 Stopped mark with its reason (**Parked with PROJ-1** for a set parked through
-its issue). The project page opens with **Status** (each readable status page's
-excerpt as text, its writer, version, age and Open), then **Pinned** with
+its issue). The project page opens with a **Needs you** bar when something on
+it asks the viewer: one link per item (`Approve <title> (<stage> · <age>)`,
+`Review …`, `Choose …`, `Spot-check …`, `Run failed in <stage> → Resume
+stage`), each scrolling to its set and opening it, at most 5 and then "and N
+more"; it is hidden when empty. On a first visit the sets with the viewer's
+work and the current stage start open, and Done sets start closed. Then
+**Status** (each readable status page's excerpt as text, without a first line
+that repeats its title, its writer, version, age and Open), then **Pinned** with
 **Unpin**, then the strip and the Work list, where a status page is badged
 **Status** and every document has a pin toggle button (**Pin**, or a filled
 **Unpin** when pinned); Park… and Stop… show their icon and label, with a

@@ -6,7 +6,7 @@
  */
 import { WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import { coarseLabel } from "../../core/work/state.js";
-import type { StageMark } from "../../core/work/strip.js";
+import { CURRENT_STAGE_TEXT, type StageMark } from "../../core/work/strip.js";
 import { h } from "./dom.js";
 import type { ChildView, StageView, WorkingView } from "./work-api.js";
 
@@ -110,7 +110,7 @@ export function renderStrip(
         markSymbol(s.mark),
         name,
         s.label !== null && s.sub ? h("span", { class: "stage-sub" }, s.sub) : null,
-        s.here ? h("span", { class: "here-pill" }, "You are here") : null,
+        s.here ? h("span", { class: "here-pill" }, CURRENT_STAGE_TEXT) : null,
         s.working && s.label !== null ? workingMarker(s.working, now) : null,
       );
     }),

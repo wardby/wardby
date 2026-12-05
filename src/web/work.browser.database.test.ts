@@ -258,6 +258,16 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await p.locator(".project-view h1").textContent()).toContain("Lead-to-cash");
     expect(await p.locator(".project-view h1").textContent()).toContain(`${projectKey}-1`);
     expect(await p.locator(".project-view .p-strip .here-pill").count()).toBe(1);
+    expect(await p.locator(".project-view .p-strip .here-pill").textContent()).toBe("Current");
+    // Nothing asks this person here: no Needs you bar. The done Concepts set starts closed.
+    expect(await p.locator(".project-view .p-needs").count()).toBe(0);
+    expect(await p.locator(`[data-focus-key="row:${concepts}:toggle"]`).getAttribute("aria-expanded")).toBe("false");
+    // A strip stage scrolls to its set and opens it.
+    await p.locator(".project-view .p-strip .stage-name", { hasText: "Concepts" }).click();
+    await expect
+      .poll(() => p.locator(`[data-focus-key="row:${concepts}:toggle"]`).getAttribute("aria-expanded"))
+      .toBe("true");
+    expect(new URL(p.url()).hash).toBe(`#stage-${concepts}`);
     // The epic holds its own sets and its child tickets' (spec §2a).
     expect(await p.locator(".project-view .w-row .w-title").allTextContents()).toEqual([
       "Concepts",
@@ -1221,6 +1231,16 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       .toContain("Run failed: the latest run for this set failed.");
     await p.getByRole("button", { name: "Resume stage" }).click();
     await expect.poll(() => resumed).toContain(s);
+    // The project page's Needs you bar leads with it, and its item opens and scrolls to the set.
+    await p.goto(`${server.origin}/d/?work=${s}`);
+    await p.locator(".project-view .p-needs").waitFor({ timeout: 20_000 });
+    const item = p.locator(".p-needs a");
+    expect(await item.textContent()).toBe("Run failed in Failed set → Resume stage");
+    expect(await item.getAttribute("href")).toBe(`#stage-${s}`);
+    expect(await p.locator(".project-view h2").first().textContent()).toBe("Needs you");
+    await item.click();
+    expect(new URL(p.url()).hash).toBe(`#stage-${s}`);
+    expect(await p.locator(`[data-focus-key="row:${s}:toggle"]`).getAttribute("aria-expanded")).toBe("true");
     await p.context().close();
   }, 90_000);
 
@@ -1236,10 +1256,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const p = await open(me.cookie, `/d/?issue=jira:${projectKey}-96`);
     expect(await p.locator(".project-view h2").allTextContents()).toEqual(["Status", "Work"]);
     expect(await p.locator(".status-doc h3").textContent()).toBe("Loop status");
-    expect(await p.locator(".status-excerpt").textContent()).toContain("Loop status");
+    // The title is printed once: the excerpt leaves out its first line when it repeats it ("# Loop status").
+    expect(await p.locator(".status-excerpt").textContent()).not.toContain("Loop status");
     expect(await p.locator(".status-meta").textContent()).toMatch(/^.+ · v1 · updated .+ · Open$/);
-    // The status page keeps its row in the set's accordion, badged Status.
-    await p.getByRole("button", { name: "Loop set" }).click();
+    // The status page keeps its row in the set's accordion, badged Status; the current stage's set starts open.
+    expect(await p.getByRole("button", { name: "Loop set" }).getAttribute("aria-expanded")).toBe("true");
     await expect.poll(() => p.locator(".w-doc-state.status-page").textContent()).toBe("Status");
     // Pin the proposal with the row's icon toggle: Pinned appears between Status and Work, and the toggle reads Unpin.
     const toggle = p.locator(`[data-focus-key="row:${s}:pin-${work}"]`);

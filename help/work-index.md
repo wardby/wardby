@@ -1,7 +1,7 @@
 ---
 id: work-index
 title: The work index (find work, projects and what is waiting for you)
-summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Done and Projects, filters and search by issue key, state badges and loop labels, a Label filter, waiting age with an overdue highlight, Parked and Stopped marks with Park, Stop and Reopen, Input changed and Run failed flags with Clear and Resume stage, spot checks, row actions (Approve, Open to review, Choose…, Archive), an issue view with Status and Pinned sections with a progress strip, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
+summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Done and Projects, filters and search by issue key, state badges and loop labels, a Label filter, waiting age with an overdue highlight, Parked and Stopped marks with Park, Stop and Reopen, Input changed and Run failed flags with Clear and Resume stage, spot checks, row actions (Approve, Open to review, Choose…) and a ⋯ menu (Attach to issue, Detach, Archive), an issue view with a Needs you bar, Status and Pinned sections and a progress strip, an agent-working marker. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
 audience: operator
 tags:
   [
@@ -10,6 +10,8 @@ tags:
     work,
     projects,
     waiting for me,
+    needs you,
+    more actions,
     gone quiet,
     recently opened,
     attach to issue,
@@ -101,9 +103,11 @@ A row's summary reads **Working**, **Waiting 1 of 2**, **Choosing A · B**, **Wo
 
 ## The issue view
 
-`/d/?issue=jira:PROJ-123` or `/d/?issue=github:owner/repo#12` shows one issue's work: its documents and sets in order, and a **progress strip** with one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not started, `‖` parked, `■` stopped) and **You are here** on the stage you are in. Child tickets roll up under their parent: a parent is a project even when the work is only on its children. Work with no issue opens at `/d/?work=<setId>`.
+`/d/?issue=jira:PROJ-123` or `/d/?issue=github:owner/repo#12` shows one issue's work: its documents and sets in order, and a **progress strip** with one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not started, `‖` parked, `■` stopped) and **Current** on the stage the work is at now. Click a stage to scroll to its set and open it. Child tickets roll up under their parent: a parent is a project even when the work is only on its children. Work with no issue opens at `/d/?work=<setId>`.
 
-The page opens with a **Status** section, one card per readable status page (the first 1,200 characters as text, who wrote it, `v<n>`, `updated <age>` and **Open**), then **Pinned** (each pin's title, badge, who pinned it and the note, with **Unpin**). Each document in an expanded row has a pin button for people with write access: an outline pin (**Pin**), or a filled, pressed pin (**Unpin**) when the document is already pinned. The issue has its own **Park…** / **Stop…** buttons and **Reopen**: parking it parks every set linked to it. See [Pinned documents and status pages](pinned-documents.md).
+When something on the project needs you, the page opens with a **Needs you** bar: one line per item, such as **Approve Checkout UI build notes (Build · 9 days)** or **Run failed in Build → Resume stage**, each a link that scrolls to its set and opens it (at most 5, then "and N more"). On your first visit, the sets with your work and the current stage start open and Done sets start closed; after that the page remembers what you opened.
+
+Then comes a **Status** section, one card per readable status page (its title, then the first 1,200 characters as text without a first line that repeats the title, who wrote it, `v<n>`, `updated <age>` and **Open**), then **Pinned** (each pin's title, badge, who pinned it and the note, with **Unpin**). Each document in an expanded row has a pin button for people with write access: an outline pin (**Pin**), or a filled, pressed pin (**Unpin**) when the document is already pinned. The issue has its own **Park…** / **Stop…** buttons and **Reopen**: parking it parks every set linked to it. See [Pinned documents and status pages](pinned-documents.md).
 
 A row shows an **agent working** marker while a run is live: the agent's name and minutes (`<agent> working · 5 min`), `starting` before it begins, or `the last run failed`. It carries no run content.
 

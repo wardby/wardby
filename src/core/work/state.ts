@@ -255,3 +255,29 @@ export function coarseLabel(c: CoarseChild): string {
       return "merged";
   }
 }
+
+/** One thing on a project that needs the viewer, for the project page's "Needs you" bar. */
+export type NeedsYouItem =
+  | { kind: "approve" | "review" | "choose" | "spot_check"; title: string; stage: string; age: string | null }
+  | { kind: "resume"; stage: string };
+
+const NEEDS_YOU_VERBS: Record<"approve" | "review" | "choose" | "spot_check", string> = {
+  approve: "Approve",
+  review: "Review",
+  choose: "Choose",
+  spot_check: "Spot-check",
+};
+
+/**
+ * The bar's wording for one item: "Approve Checkout UI build notes (Build · 9 days)", "Run failed in Build → Resume
+ * stage".
+ */
+export function needsYouItemText(item: NeedsYouItem): string {
+  if (item.kind === "resume") return `Run failed in ${item.stage} → Resume stage`;
+  const where = item.age ? `${item.stage} · ${item.age}` : item.stage;
+  return `${NEEDS_YOU_VERBS[item.kind]} ${item.title} (${where})`;
+}
+
+/** The most items the bar lists; the rest are counted ("and 2 more"). */
+export const NEEDS_YOU_MAX = 5;
+export const needsYouMoreText = (n: number): string => `and ${n} more`;

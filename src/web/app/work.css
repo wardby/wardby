@@ -980,3 +980,28 @@ button.w-menu-item.danger {
 button.w-more-docs {
   font-size: 0.8rem;
 }
+
+/* The project page's "Needs you" bar: what asks the viewer here, above Status; each item goes to its set's row. */
+.p-needs {
+  margin: 0.6rem 0 1rem;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--accent);
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+.p-needs h2 {
+  margin: 0 0 0.3rem;
+  font-size: 0.95rem;
+}
+.p-needs ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.p-needs a {
+  overflow-wrap: anywhere;
+}

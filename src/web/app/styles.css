@@ -1178,7 +1178,7 @@ img.ProseMirror-separator {
 .plan-row:hover {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
-/* You are here: a bar on the left edge and a tint, not a second border style. */
+/* The current row: a bar on the left edge and a tint, not a second border style. */
 .plan-row.current {
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
   box-shadow: inset 3px 0 0 var(--accent);

@@ -121,12 +121,15 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
   };
 }
 
+/** The strip's mark on the stage the work is at now (never "you": the viewer may only be watching). */
+export const CURRENT_STAGE_TEXT = "Current";
+
 /** D11's coarse states in order: a child ticket's own strip when it has no set of its own. */
 const COARSE_ORDER: readonly CoarseChild[] = ["story", "plan", "building", "pr_open", "merged"];
 
 /**
  * A child ticket's strip from its coarse state alone (story, plan, building, PR open, merged): the states before it
- * done, it in progress and You are here (merged: every stage done), the rest not started. `working` marks the stage
+ * done, it in progress and Current (merged: every stage done), the rest not started. `working` marks the stage
  * the ticket is at.
  */
 export function coarseStrip(coarse: CoarseChild, working: WorkingMark | null): StripStage[] {
