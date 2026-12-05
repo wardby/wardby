@@ -42,6 +42,14 @@ model Agent {
   loopLabels            Json?
   /// Days a document may wait before it shows as waiting (#721); null = the default.
   waitingThresholdDays  Int?
+  /// On a router (#721 §11): up to 5 level rules { level, minCalls, minAgreement, maxSeriousMisses, windowDays }.
+  /// Set only by the owner, through loop-rules.ts saveLoopRules (versioned in LoopRulesVersion).
+  levelRules            Json?
+  /// On a router (#721 §11): { [gateKind]: { floor?, peopleOnly?, closeRequires? } }. Owner only, versioned.
+  gateKinds             Json?
+  /// On a router (#721 §11): { "<tier>": 0-1 }, the share of agent acceptances sent for a spot check. Owner only.
+  spotCheckRates        Json?
+  loopRulesVersions     LoopRulesVersion[]
   documentGrants        ResourceGrant[]      @relation("AgentResourceGrants")
 
   // Phase 2: scheduling. `schedule` is a cron expression; null = manual-only.
@@ -2930,6 +2938,8 @@ model Document {
   dryRuns                  DocumentDryRun[]
   reviewers                DocumentReviewer[]
   reviewEvents             DocumentReviewEvent[]
+  gateRecommendations      GateRecommendation[]
+  spotChecks               SpotCheck[]
   liveState                DocumentLiveState?
   liveVersionStates        DocumentLiveVersionState[]
   liveLease                DocumentLiveLease?
@@ -3298,14 +3308,14 @@ model DocumentReviewer {
 
 /// Append-only review history: ids, states, version numbers and notes, never document content.
 model DocumentReviewEvent {
-  id               String   @id @default(cuid())
+  id               String     @id @default(cuid())
   documentId       String
-  document         Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document         Document   @relation(fields: [documentId], references: [id], onDelete: Cascade)
   actorPrincipalId String?
   actorGuestId     String?
   /// The run when an agent acted (doc_submit_for_review); actorPrincipalId is then null.
   actorRunId       String?
-  /// submitted | reviewers_changed | revised | updated | approved | changes_requested | force_approved | rejected | reworked | finished | replaced | parked | stopped | work_reopened | input_change_cleared | reopened | archived | unarchived
+  /// submitted | reviewers_changed | revised | updated | approved | changes_requested | force_approved | agent_accepted | rejected | reworked | finished | replaced | parked | stopped | work_reopened | input_change_cleared | reopened | archived | unarchived
   kind             String
   fromState        String
   toState          String
@@ -3316,7 +3326,10 @@ model DocumentReviewEvent {
   overridden       Json?
   /// rejected events only: "person" (someone declined it) | "choice" (declined because another option was chosen) (#721).
   declinedBy       String?
-  createdAt        DateTime @default(now())
+  /// agent_accepted events only (#721 §11): { gateKind, level, tier, calls, agreement, seriousMisses, windowDays, rulesVersion }.
+  evidence         Json?
+  createdAt        DateTime   @default(now())
+  spotCheck        SpotCheck?
 
   @@index([documentId, createdAt])
 }
@@ -3498,6 +3511,10 @@ model DocumentSet {
   workStateReason String?
   /// The WorkItem whose park parked this set; null when parked on its own (#721).
   parkedByIssueId String?
+  /// How risky the gate is, 1-5 (#721 §11); null = people only. A person sets any; the router only raises it.
+  gateTier        Int?
+  /// The loop's name for this kind of gate (#721 §11); levels are per agent, router and gate kind.
+  gateKind        String?
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
   documents       Document[]
@@ -3612,4 +3629,67 @@ model IssueDocumentsBlock {
 
   @@index([nextAttemptAt])
   @@index([agentId])
+}
+
+/// An agent's call on a Waiting gate document while a person decides (#721 §11): evidence for its level. One per
+/// agent per document version; a later call replaces it. The note is redacted before it is stored.
+model GateRecommendation {
+  id            String   @id @default(cuid())
+  documentId    String
+  document      Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  versionNumber Int
+  agentId       String
+  runId         String
+  /// The loop (router) and gate kind the call was made in, as they were then.
+  routerAgentId String
+  gateKind      String
+  /// accept | decline | changes
+  verdict       String
+  note          String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([documentId, versionNumber, agentId])
+  @@index([agentId, routerAgentId, gateKind, createdAt])
+  @@index([routerAgentId])
+}
+
+/// Append-only history of a router's loop rules (levelRules, gateKinds, spotCheckRates), like AgentPromptVersion.
+model LoopRulesVersion {
+  id             String   @id @default(cuid())
+  routerAgentId  String
+  routerAgent    Agent    @relation(fields: [routerAgentId], references: [id], onDelete: Cascade)
+  number         Int
+  levelRules     Json?
+  gateKinds      Json?
+  spotCheckRates Json?
+  /// "create" | "update"
+  via            String
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  @@unique([routerAgentId, number])
+}
+
+/// A spot check of one agent acceptance (#721 §11), assigned to the router's owner.
+model SpotCheck {
+  id            String              @id @default(cuid())
+  eventId       String              @unique
+  event         DocumentReviewEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  documentId    String
+  document      Document            @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  routerAgentId String
+  /// The agent that accepted.
+  agentId       String
+  tier          Int
+  /// A principal id (plain text, like DocumentVersion.createdById).
+  assigneeId    String
+  createdAt     DateTime            @default(now())
+  doneAt        DateTime?
+  doneById      String?
+  /// true: marked OK; false: the gate was reopened.
+  agreed        Boolean?
+
+  @@index([assigneeId, doneAt])
+  @@index([documentId])
 }

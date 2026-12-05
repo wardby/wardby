@@ -33,6 +33,8 @@ export const REVIEW_EVENT_KINDS = [
   "approved",
   "changes_requested",
   "force_approved",
+  /** An agent closed a gate through the level it earned (#721 §11): approved, with evidence. */
+  "agent_accepted",
   "rejected",
   "reopened",
   "archived",
