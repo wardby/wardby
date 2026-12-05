@@ -231,6 +231,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
           ...(input.label ? { label: input.label } : {}),
           ...(input.q ? { q: input.q } : {}),
           ...(input.cursor ? { cursor: input.cursor } : {}),
+          cipher: ctx.providers.secrets,
         }),
       );
       // The web page redirects to the issue's view; MCP has no page, so it names the issue to ask for.

@@ -13,6 +13,7 @@ import {
   type WorkWho,
 } from "./loader.js";
 import type { WorkingMark } from "./working.js";
+import type { Cipher } from "../documents/review.js";
 
 export type { WorkRow } from "./loader.js";
 
@@ -97,6 +98,8 @@ export async function listWork(
     q?: string;
     cursor?: string;
     limit?: number;
+    /** Redacts each row's park reason on read (park-reason.ts); without one every reason is null. */
+    cipher?: Cipher;
   },
   now: Date = new Date(),
 ): Promise<WorkList | { redirect: string }> {
@@ -104,7 +107,7 @@ export async function listWork(
     const redirect = issueRedirectFor(opts.q);
     if (redirect) return { redirect };
   }
-  const loaded = await loadWork(db, who);
+  const loaded = await loadWork(db, who, opts.cipher);
   const q = opts.q?.trim().toLowerCase() ?? "";
   const matches = (l: LoadedRow) => {
     if (opts.issue) {

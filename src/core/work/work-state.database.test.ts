@@ -17,7 +17,11 @@ import { createReviewRouterHook, type StartRouter } from "../review-routing/hook
 import { drainQueuedReviewJobs } from "../review-routing/queue.js";
 import { reviewRouterStarter } from "../../providers/executor/composition.js";
 import { attachSecret, createSecret } from "../secrets.js";
-import { liftText } from "../../mcp/tools/work.js";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
+import { Client } from "@modelcontextprotocol/client";
+import type { McpProviders, McpRequestContext } from "../../mcp/context.js";
+import { buildMcpServer } from "../../mcp/server.js";
+import { liftText, registerWorkTools } from "../../mcp/tools/work.js";
 import { createThread } from "../documents/comments.js";
 import { linkWork } from "./issue-links.js";
 import { getProject } from "./projects.js";
@@ -62,7 +66,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
       })
     ).id;
   const rowsOf = async (who: string, tab: "waiting" | "active") => {
-    const result = await listWork(db, who, { tab });
+    const result = await listWork(db, who, { tab, cipher });
     if (!("rows" in result)) throw new Error("expected rows");
     return result.rows;
   };
@@ -615,6 +619,80 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     });
     const again = await db.workItem.findUniqueOrThrow({ where: { id: itemId }, select: { workStateReason: true } });
     expect(again.workStateReason).not.toContain(lone.value);
+  });
+
+  /** Calls a work tool over MCP as the owner; the whole result (text, structure and _meta) as one string. */
+  const handleWorkTool = async (name: string, args: Record<string, unknown>): Promise<string> => {
+    const providers = { secrets: cipher, executor: {} } as unknown as McpProviders;
+    const canonicalUri = "https://wardby.example/mcp";
+    const mcp = buildMcpServer({ providers, db, config: { canonicalUri } });
+    const ctx: McpRequestContext = {
+      principal: owner,
+      scopes: new Set(["documents:read", "documents:write"]),
+      roles: [],
+      canonicalUri,
+      providers,
+      db,
+      clientSupportsTasks: false,
+      mcpReq: { requestState: () => undefined },
+    };
+    mcp.setFixedContext(ctx);
+    registerWorkTools(mcp);
+    const server = (await mcp.factory({ era: "modern" })) as import("@modelcontextprotocol/server").McpServer;
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "1" }, { versionNegotiation: { mode: "auto" } });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    try {
+      const result = await client.callTool({ name, arguments: args });
+      if (result.isError) throw new Error(JSON.stringify(result.content));
+      return JSON.stringify(result);
+    } finally {
+      await client.close();
+    }
+  };
+
+  it("a set's park reason is redacted on read against a document's agent that joined after the park (#721)", async () => {
+    const joiner = await agentWithSecret("joiner");
+    const itemId = await issue(17);
+    const key = `WS${s.toUpperCase()}-17`;
+    const setId = await nativeSet();
+    await doc(setId);
+    await linkWork(db, { setId }, itemId, "person");
+    await setWorkState(db, cipher, {
+      target: { setId },
+      state: "parked",
+      reason: `waiting on ${joiner.value}`,
+      viewer: person(),
+    });
+    // Stored redacted only against the set's agents at park time: the joiner was not one of them.
+    expect((await state(setId)).workStateReason).toContain(joiner.value);
+    await createDocument(db, cipher, {
+      ownerId: owner.id,
+      title: "Joined later",
+      markdown: "# j\n",
+      agentId: joiner.id,
+      setId,
+    });
+    // Rows (list_work and the web read listWork with the cipher).
+    const row = (await rowsOf(owner.id, "active")).find((r) => r.id === setId);
+    expect(row).toMatchObject({ workState: "parked" });
+    expect(row?.workStateReason).toMatch(/^waiting on /);
+    expect(JSON.stringify(row)).not.toContain(joiner.value);
+    // list_work over MCP.
+    const listed = await handleWorkTool("list_work", { tab: "active" });
+    expect(listed).toContain(setId);
+    expect(listed).not.toContain(joiner.value);
+    // get_project, core and over MCP.
+    const project = await getProject(db, owner.id, { issue: { provider: "jira", key } }, cipher);
+    expect(project?.sets.find((r) => r.id === setId)?.workStateReason).toMatch(/^waiting on /);
+    expect(JSON.stringify(project)).not.toContain(joiner.value);
+    const viaMcp = await handleWorkTool("get_project", { issue: `jira:${key}` });
+    expect(viaMcp).toContain(setId);
+    expect(viaMcp).not.toContain(joiner.value);
+    // No cipher, no reason.
+    const bare = await listWork(db, owner.id, { tab: "active" });
+    expect("rows" in bare && bare.rows.find((r) => r.id === setId)?.workStateReason).toBeNull();
   });
 
   it("a lone document on a parked issue reads as parked: no Waiting, no waiting age", async () => {

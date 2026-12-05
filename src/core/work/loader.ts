@@ -19,6 +19,8 @@ import { optionDecision, setState, type DocState, type SetState, type WorkDoc } 
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
 import { openSpotChecks } from "../documents/spot-checks.js";
+import type { Cipher } from "../documents/review.js";
+import { agentsOfSets, redactReasons } from "./park-reason.js";
 
 /**
  * Who reads the index, as the document page has them (web/context.ts resolveContext's viewer; MCP `ctx.actsFor`):
@@ -261,7 +263,12 @@ export function canArchiveAll(docs: readonly Pick<LoadedDoc, "ownerId" | "state"
  * Every row the viewer can read (what any principal they act for owns or was granted, as the document page reads it),
  * with its state, issue, working mark and what it asks of the person. A soft-deleted agent is no row's agent.
  */
-export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: LoadedRow[]; truncated: boolean }> {
+export async function loadWork(
+  db: PrismaClient,
+  who: WorkWho,
+  /** Redacts each set's park reason on read (park-reason.ts); without one every reason is null. */
+  cipher?: Cipher,
+): Promise<{ rows: LoadedRow[]; truncated: boolean }> {
   const viewer = workViewer(who);
   const { principalId } = viewer;
   const listed = await listDocumentsFor(db, viewer.actsFor, { limit: WORK_DOCUMENT_LIMIT });
@@ -362,6 +369,20 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   for (const c of spotChecks) spotChecksOf.set(c.documentId, [...(spotChecksOf.get(c.documentId) ?? []), c]);
 
   const setById = new Map(sets.map((s) => [s.id, s]));
+  // Each parked or stopped set's reason, redacted again against the agents the set has now (a document from another
+  // agent may have joined it since the park): one batch for every set, each agent's secret values loaded once.
+  const reasoned = sets.filter((s) => s.workState && s.workStateReason !== null);
+  const agentsBySet = await agentsOfSets(
+    db,
+    reasoned.map((s) => s.id),
+  );
+  const redacted = await redactReasons(
+    db,
+    cipher,
+    reasoned.map((s) => ({ text: s.workStateReason, agentIds: agentsBySet.get(s.id) ?? [s.agentId] })),
+  );
+  const reasonOf = new Map(reasoned.map((s, i) => [s.id, redacted[i]]));
+  const setReason = (setId: string | undefined): string | null => (setId ? (reasonOf.get(setId) ?? null) : null);
   // Sets parked through their issue: the issue's key (read from the issue); the reason is the set's own copy.
   const parkingIssueIds = [
     ...new Set(sets.flatMap((s) => (s.workState && s.parkedByIssueId ? [s.parkedByIssueId] : []))),
@@ -604,7 +625,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
         ? parkingIssues.get(set.parkedByIssueId)
         : undefined;
     return issue
-      ? { workItemId: issue.id, provider: issue.provider, key: issue.key, reason: set?.workStateReason ?? null }
+      ? { workItemId: issue.id, provider: issue.provider, key: issue.key, reason: setReason(set?.id) }
       : null;
   };
 
@@ -742,7 +763,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       askedAt,
       spotChecks: rowSpotChecks.map((c) => ({ id: c.id, documentId: c.documentId })),
       workState,
-      workStateReason: workState ? (set?.workStateReason ?? null) : null,
+      workStateReason: workState ? setReason(set?.id) : null,
       parkedWith: parkingIssue
         ? {
             workItemId: parkingIssue.id,

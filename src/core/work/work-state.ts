@@ -10,6 +10,7 @@
  */
 import type { Prisma, PrismaClient } from "#prisma";
 import { requireWorkWrite } from "./issue-links.js";
+import { agentsOfSets, issueAgentIds } from "./park-reason.js";
 import { workViewerOf } from "./loader.js";
 import { documentAccess, requireDocumentAccess, type Viewer } from "../documents/access.js";
 import { notifyDocumentChange } from "../documents/events.js";
@@ -287,14 +288,9 @@ export async function setWorkState(
   }
 
   // A reason is redacted against the secret values of the set's agent and of its documents' agents.
-  const agentsOf = async (ids: string[]): Promise<string[]> => {
-    const sets = await db.documentSet.findMany({ where: { id: { in: ids } }, select: { agentId: true } });
-    const docs = await db.document.findMany({
-      where: { OR: [{ setId: { in: ids } }, { planSet: { is: { setId: { in: ids } } } }], agentId: { not: null } },
-      select: { agentId: true },
-    });
-    return [...new Set([...sets.map((x) => x.agentId), ...docs.map((d) => d.agentId as string)])];
-  };
+  const agentsOf = async (ids: string[]): Promise<string[]> => [
+    ...new Set([...(await agentsOfSets(db, ids)).values()].flat()),
+  ];
   const redact = async (agentIds: string[]): Promise<string | null> => {
     if (raw === null) return null;
     let out = raw;
@@ -328,34 +324,6 @@ export async function setWorkState(
       actorId: viewer.principalId,
     });
   }
-}
-
-/**
- * Every agent whose secret values an issue's park reason is redacted against: the agents of the sets live-linked to
- * the issue and of their documents, and of the documents linked to it on their own. Read again on every read of the
- * reason (projects.ts), so work linked after the park is covered too.
- */
-export async function issueAgentIds(
-  db: Pick<PrismaClient, "workIssueLink" | "documentSet" | "document">,
-  issueId: string,
-): Promise<string[]> {
-  const links = await db.workIssueLink.findMany({
-    where: { workItemId: issueId, detachedAt: null },
-    select: { setId: true, documentId: true },
-  });
-  const setIds = links.flatMap((l) => (l.setId ? [l.setId] : []));
-  const documentIds = links.flatMap((l) => (l.documentId ? [l.documentId] : []));
-  const [sets, docs] = await Promise.all([
-    db.documentSet.findMany({ where: { id: { in: setIds } }, select: { agentId: true } }),
-    db.document.findMany({
-      where: {
-        OR: [{ id: { in: documentIds } }, { setId: { in: setIds } }, { planSet: { is: { setId: { in: setIds } } } }],
-        agentId: { not: null },
-      },
-      select: { agentId: true },
-    }),
-  ]);
-  return [...new Set([...sets.map((x) => x.agentId), ...docs.map((d) => d.agentId as string)])];
 }
 
 /** The sets live-linked to the issue; a reopen also reaches a set the issue parked and that was detached since. */

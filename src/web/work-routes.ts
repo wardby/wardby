@@ -161,6 +161,7 @@ function workList(deps: WebDeps, m: Member, q: URLSearchParams) {
     ...(label ? { label } : {}),
     ...(search ? { q: search } : {}),
     ...(cursor ? { cursor } : {}),
+    cipher: deps.cipher,
   });
 }
 
@@ -324,9 +325,11 @@ async function workPage(req: IncomingMessage, res: ServerResponse, url: URL, dep
 
 /** The index's first tab (Waiting for me when it has rows, else Active) and Recently opened. */
 async function indexInitial(deps: WebDeps, m: Member) {
-  const waiting = await listWork(deps.db, viewerOf(m), { tab: "waiting" });
+  const waiting = await listWork(deps.db, viewerOf(m), { tab: "waiting", cipher: deps.cipher });
   const list =
-    "rows" in waiting && waiting.rows.length === 0 ? await listWork(deps.db, viewerOf(m), { tab: "active" }) : waiting;
+    "rows" in waiting && waiting.rows.length === 0
+      ? await listWork(deps.db, viewerOf(m), { tab: "active", cipher: deps.cipher })
+      : waiting;
   const tab = list === waiting ? "waiting" : "active";
   return { tab, work: list, recent: { rows: await recentFor(deps.db, viewerOf(m)) } };
 }

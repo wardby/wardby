@@ -33,7 +33,7 @@ Only a person parks, stops or reopens work. An agent, a guest or a share-link vi
 | `stop_work`   | `documents:write` | The same, as stopped.                                                                                                  |
 | `reopen_work` | `documents:write` | Reopen a set or an issue.                                                                                              |
 
-You need write access to the set (to at least one linked set, for an issue). The reason is stored redacted by exact value against the set's agent's secret values, and is text people wrote: `list_work` rows carry `workState` (`parked` or `stopped`) in the structure and the reason in `titlesText`, wrapped as untrusted tool output.
+You need write access to the set (to at least one linked set, for an issue). The reason is stored redacted by exact value against the secret values of the set's agent and its documents' agents, and redacted again each time it is shown, against the agents the set has then (a document from another agent may have joined it). It is text people wrote: `list_work` rows carry `workState` (`parked` or `stopped`) in the structure and the reason in `titlesText`, wrapped as untrusted tool output.
 
 ## On the web
 

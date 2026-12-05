@@ -26,8 +26,7 @@ import {
   type WorkWho,
 } from "./loader.js";
 import { pinsFor, statusDocsFor, type PinnedDoc, type StatusDoc } from "./pins.js";
-import { issueAgentIds } from "./work-state.js";
-import { redactForDocumentAgent } from "../documents/redact.js";
+import { issueAgentIds, redactReasons } from "./park-reason.js";
 import type { Cipher } from "../documents/review.js";
 import { coarseChild, setState, type SetState } from "./state.js";
 import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
@@ -655,11 +654,11 @@ export async function getProject(
   db: PrismaClient,
   who: WorkWho,
   ref: { issue: { provider: string; key: string } } | { work: string },
-  /** Redacts the issue's park reason on read; without one the reason is left out. */
+  /** Redacts the park reasons on read, the issue's and each set's; without one every reason is left out. */
   cipher?: Cipher,
 ): Promise<ProjectView | null> {
   const viewer = workViewer(who);
-  const { rows } = await loadWork(db, viewer);
+  const { rows } = await loadWork(db, viewer, cipher);
   if ("issue" in ref) {
     const item = await db.workItem.findUnique({
       where: { provider_key: { provider: ref.issue.provider, key: ref.issue.key } },
@@ -724,10 +723,8 @@ async function parkReason(
   stored: string | null,
 ): Promise<string | null> {
   if (stored === null || !cipher) return null;
-  let out = stored;
-  for (const agentId of await issueAgentIds(db, workItemId))
-    out = await redactForDocumentAgent(db, cipher, agentId, out);
-  return out;
+  const [reason] = await redactReasons(db, cipher, [{ text: stored, agentIds: await issueAgentIds(db, workItemId) }]);
+  return reason;
 }
 
 async function blockView(db: PrismaClient, workItemId: string, viewer: WorkViewer): Promise<BlockView | null> {
