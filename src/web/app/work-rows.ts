@@ -5,6 +5,7 @@
  *
  * Every server string is set as text (dom.ts h()). A tracker URL is linked only when it parses as http: or https:.
  */
+import { issueViewTitle, setNameTooltip, stageChipText, stageChipTooltip } from "../../core/work/stage-title.js";
 import { relativeTime } from "./comments.js";
 import { timeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
@@ -564,6 +565,11 @@ export interface RowContext {
   quiet?: boolean;
   /** The project view: each row is the target of its stage's `#stage-<id>` link. */
   anchors?: boolean;
+  /**
+   * The issue view (#721): a set with a stage label is titled by it, the set name beside it as muted secondary text
+   * and in the title's tooltip. Elsewhere the set name stays the title and the stage is a chip after it.
+   */
+  stageTitles?: boolean;
   /** Waiting for me: the row leads with the viewer's task and their own documents (asksYou). */
   mine?: boolean;
   /** The issue view: each document gets Pin or Unpin on this issue. */
@@ -614,6 +620,7 @@ function issueTag(issue: IssueView, nav: WorkNav): HTMLElement {
 /** One set (or a document outside a set): title, issue, state, working, agent, waiting on, last change. */
 export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   const docsId = `docs-${row.id}`;
+  const titled = ctx.stageTitles ? issueViewTitle(row) : { title: row.title, setName: null };
   const key = (control: string) => ({ focusKey: `row:${row.id}:${control}` });
   const open = ctx.expanded.has(row.id);
   const confirming = ctx.confirming ?? new Set<string>();
@@ -845,8 +852,10 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       onClick: () => setOpen(!ctx.expanded.has(row.id)),
     },
     row.kind === "document" ? kindIcon(row.documents[0]?.kind) : null,
-    h("span", { class: "w-title" }, row.title),
+    h("span", { class: "w-title", ...(titled.setName ? { title: setNameTooltip(titled.setName) } : {}) }, titled.title),
+    titled.setName ? h("span", { class: "w-set-name muted" }, titled.setName) : null,
   );
+  const chip = ctx.stageTitles ? null : stageChipText(row);
   /** On Waiting for me, the row's summary is the viewer's task: "Your review · Checkout UI build notes · 9 days". */
   const task =
     ctx.mine && row.ask
@@ -1136,6 +1145,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       "div",
       { class: "w-head" },
       toggle,
+      chip ? h("span", { class: "w-stage-chip muted", title: stageChipTooltip(chip) }, chip) : null,
       row.issue ? issueTag(row.issue, ctx.nav) : null,
       task,
       h("span", { class: `w-state tone-${row.state.tone}` }, row.state.summary),

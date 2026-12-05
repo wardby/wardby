@@ -53,6 +53,7 @@ describe.skipIf(!process.env.DATABASE_URL)("loop rules (database)", { timeout: 3
       levelRules: DEFAULT_RULES,
       gateKinds: { design: { floor: 2 } },
       spotCheckRates: { "2": 0.5 },
+      loopStages: [],
       version: second.version,
     });
     // An invalid change stores nothing and writes no version.
@@ -76,6 +77,54 @@ describe.skipIf(!process.env.DATABASE_URL)("loop rules (database)", { timeout: 3
     });
     expect(cleared.version).toBe(second.version + 1);
     expect((await loadLoopRules(db, fx.router)).gateKinds).toEqual({});
+  });
+
+  it("loop_stages_declared_by_the_owner_versioned_and_validated", async () => {
+    const saved = await saveLoopRules(db, {
+      routerAgentId: fx.router,
+      viewer: fx.asOwner,
+      loopStages: [" Epic ", "Brief", "Design"],
+      via: "update",
+    });
+    expect((await loadLoopRules(db, fx.router)).loopStages).toEqual(["Epic", "Brief", "Design"]);
+    const version = await db.loopRulesVersion.findUniqueOrThrow({
+      where: { routerAgentId_number: { routerAgentId: fx.router, number: saved.version } },
+    });
+    expect(version).toMatchObject({ createdById: fx.owner, loopStages: ["Epic", "Brief", "Design"] });
+    // Each rule is refused with its cause; nothing is stored and no version is written.
+    for (const [value, cause] of [
+      ["Epic", "shape"],
+      [[1], "shape"],
+      [Array.from({ length: 21 }, (_, i) => `S${i}`), "too_many"],
+      [["  "], "name"],
+      [["x".repeat(41)], "name"],
+      [["Bad\nline"], "name"],
+      [["QA", "qa"], "duplicate"],
+    ] as const) {
+      const err = await rejection(
+        saveLoopRules(db, { routerAgentId: fx.router, viewer: fx.asOwner, loopStages: value, via: "update" }),
+      );
+      expect(err.message).toBe("loop_stages_invalid");
+      expect(err.cause).toBe(cause);
+    }
+    expect((await loadLoopRules(db, fx.router)).version).toBe(saved.version);
+    // An agent never declares them; only a router has them; null clears them.
+    expect(
+      (
+        await rejection(
+          saveLoopRules(db, { routerAgentId: fx.router, viewer: fx.asRouter, loopStages: ["X"], via: "update" }),
+        )
+      ).message,
+    ).toBe("document_review_forbidden");
+    expect(
+      (
+        await rejection(
+          saveLoopRules(db, { routerAgentId: fx.writer, viewer: fx.asOwner, loopStages: ["X"], via: "update" }),
+        )
+      ).cause,
+    ).toBe("not_router");
+    await saveLoopRules(db, { routerAgentId: fx.router, viewer: fx.asOwner, loopStages: null, via: "update" });
+    expect((await loadLoopRules(db, fx.router)).loopStages).toEqual([]);
   });
 
   it("agent_cannot_set_level_rules_or_floors", async () => {

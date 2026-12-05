@@ -41,7 +41,7 @@ Set these with `create_agent` or `update_agent` (all owner-only):
 
 Attach the agents the router may start with `attach_subagent`; it starts them with its `delegate_to_*` tools, waits for their results and can start more when a result shows the work needs someone else. It can start only its attached agents. `maxDelegationsPerRun` and `parallelDelegations` apply to it as to any lead.
 
-A router can also declare `loopLabels`, the names its loops use for states; see the help article "loop-labels". A person can park or stop work, and the router is told once per set (actions `parked`, `stopped`, `work reopened`) but starts nothing in it: see "park-and-stop-work".
+A router can also declare `loopLabels`, the names its loops use for states; see the help article "loop-labels". Its owner can declare `loopStages`, the stage labels of the sets its loops make, which the router names with `doc_create` `stage`; see "loop-stages". A person can park or stop work, and the router is told once per set (actions `parked`, `stopped`, `work reopened`) but starts nothing in it: see "park-and-stop-work".
 
 An invalid setting is refused with [`review_router_invalid`](errors/review-router-invalid.md).
 
@@ -111,4 +111,4 @@ needed, say so and stop. Never start more agents than the work needs.
 
 A run a router starts carries the issue of the work that led to it, so the documents it makes appear on that issue in the work index (help article `work-index`).
 
-[Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · Waiting age (help article `waiting-age`) · Agent levels and gate tiers (help article `agent-levels-and-gate-tiers`) · Document states and outcomes (help article `document-loop-states`) · [Documents](documents.md) · The work index (help article `work-index`) · [See how your agents work together](agent-flows.md) · [Connect a client to Wardby](mcp.md)
+[Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · Waiting age (help article `waiting-age`) · Agent levels and gate tiers (help article `agent-levels-and-gate-tiers`) · Document states and outcomes (help article `document-loop-states`) · Stage labels for sets (help article `loop-stages`) · [Documents](documents.md) · The work index (help article `work-index`) · [See how your agents work together](agent-flows.md) · [Connect a client to Wardby](mcp.md)

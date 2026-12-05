@@ -569,6 +569,46 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
     expect(versions[0].spotCheckRates).toEqual({ "2": 0.5 });
   });
 
+  it("loopStages (#721): owner only, versioned, shown by get_agent, refused with a rule, cleared with null", async () => {
+    const router = await agent(owner.id, { router: true, description: "routes" });
+    await grant(router.id, stranger.id, "write");
+    const guest = await connect(stranger);
+    const denied = await guest.call("update_agent", { id: router.id, loopStages: ["Epic"] });
+    await guest.close();
+    expect(denied.isError).toBe(true);
+    expect(denied.content[0].text).toMatch(/only its owner can change/);
+    const mcp = await connect(owner);
+    try {
+      const ok = await mcp.call("update_agent", {
+        id: router.id,
+        documentTools: { access: "read" },
+        loopStages: ["Epic", " Design ", "QA"],
+      });
+      expect(ok.isError).toBeFalsy();
+      const got = JSON.parse((await mcp.call("get_agent", { id: router.id })).content[0].text);
+      expect(got.loopStages).toEqual(["Epic", "Design", "QA"]);
+      const refused = await mcp.call("update_agent", { id: router.id, loopStages: ["QA", "qa"] });
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0].text).toContain("loop_stages_invalid: stage labels must be unique, ignoring case");
+      const long = await mcp.call("update_agent", { id: router.id, loopStages: ["x".repeat(41)] });
+      expect(long.content[0].text).toContain("loop_stages_invalid: each stage label must be 1 to 40 printable");
+      const cleared = await mcp.call("update_agent", { id: router.id, loopStages: null });
+      expect(cleared.isError).toBeFalsy();
+      expect((await db.agent.findUniqueOrThrow({ where: { id: router.id } })).loopStages).toBeNull();
+      const versions = await db.loopRulesVersion.findMany({
+        where: { routerAgentId: router.id },
+        orderBy: { number: "asc" },
+      });
+      expect(versions.map((v) => [v.createdById, v.loopStages])).toEqual([
+        [owner.id, ["Epic", "Design", "QA"]],
+        [owner.id, null],
+      ]);
+    } finally {
+      await mcp.close();
+      await db.loopRulesVersion.deleteMany({ where: { routerAgentId: router.id } });
+    }
+  });
+
   it("loop rules saved through update_agent refresh the router's level memory", async () => {
     const router = await agent(owner.id, {
       router: true,

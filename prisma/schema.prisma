@@ -51,6 +51,9 @@ model Agent {
   gateKinds             Json?
   /// On a router (#721 §11): { "<tier>": 0-1 }, the share of agent acceptances sent for a spot check. Owner only.
   spotCheckRates        Json?
+  /// On a router (#721): its ordered stage labels for the sets its loops make, e.g. ["Epic", "Design"] (1-20,
+  /// each 1-40 characters, unique ignoring case; loop-rules.ts parseLoopStages). Owner only, versioned.
+  loopStages            Json?
   loopRulesVersions     LoopRulesVersion[]
   documentGrants        ResourceGrant[]      @relation("AgentResourceGrants")
 
@@ -3519,6 +3522,8 @@ model DocumentSet {
   gateTier        Int?
   /// The loop's name for this kind of gate (#721 §11); levels are per agent, router and gate kind.
   gateKind        String?
+  /// The set's stage label (#721), one of its router's loopStages in the declared spelling; set once at doc_create.
+  stage           String?
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
   documents       Document[]
@@ -3676,7 +3681,7 @@ model GateRecommendation {
   @@index([routerAgentId])
 }
 
-/// Append-only history of a router's loop rules (levelRules, gateKinds, spotCheckRates), like AgentPromptVersion.
+/// Append-only history of a router's loop rules (levelRules, gateKinds, spotCheckRates, loopStages), like AgentPromptVersion.
 model LoopRulesVersion {
   id             String   @id @default(cuid())
   routerAgentId  String
@@ -3685,6 +3690,7 @@ model LoopRulesVersion {
   levelRules     Json?
   gateKinds      Json?
   spotCheckRates Json?
+  loopStages     Json?
   /// "create" | "update"
   via            String
   createdById    String?

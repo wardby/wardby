@@ -47,4 +47,6 @@ When the document's state changes, its label is cleared unless the router still 
 
 After the state ("Closed · Finished — QA: Fail"), in the router's review task next to each document's state, and as the `label` filter of `list_work`. Label text is written by people and agents, so MCP output gives it in `titlesText` (`list_work`) or `reviewText` (review results), wrapped as untrusted tool output.
 
-Related: [Document states and outcomes](document-loop-states.md) · [Route work from reviews](route-work-from-reviews.md).
+A set's stage ("Design", "QA") is a separate setting: see [Stage labels for sets](loop-stages.md).
+
+Related: [Document states and outcomes](document-loop-states.md) · [Route work from reviews](route-work-from-reviews.md) · [Stage labels for sets](loop-stages.md).

@@ -161,6 +161,11 @@ export interface WorkRow {
   /** A gate set (#721 §4) and its tier (1-5; null = people only). Both false/null for a lone document. */
   gate: boolean;
   gateTier: number | null;
+  /**
+   * The set's stage label (#721): one its router declared in loopStages, stored in that spelling and redacted as the
+   * set name is; text, so MCP lifts it out of the structure. Null for a set without one and for a lone document.
+   */
+  stage: string | null;
   /** Whole working days the oldest Waiting document (a status page never counts) has waited; null when none. */
   waitingDays: number | null;
   /** When the oldest Waiting document's wait started (the age slot's hover); null when waitingDays is. */
@@ -346,6 +351,7 @@ export async function loadWork(
             parkedByIssueId: true,
             gate: true,
             gateTier: true,
+            stage: true,
             planSet: { select: { number: true, repository: true } },
           },
         })
@@ -836,6 +842,7 @@ export async function loadWork(
         : parkedWith(workState ? set : undefined),
       gate: set?.gate ?? false,
       gateTier: set?.gateTier ?? null,
+      stage: set?.stage ?? null,
       waitingDays,
       waitingSince,
       waitingThresholdDays,

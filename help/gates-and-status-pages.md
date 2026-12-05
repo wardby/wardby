@@ -34,4 +34,4 @@ A **status page** reports progress. It always shows as Working, is not counted o
 
 Pins are separate from status pages: see [Pinned documents](pinned-documents.md).
 
-Related: [Document states and outcomes](document-loop-states.md) · [The work index](work-index.md) · [Route work from reviews](route-work-from-reviews.md)
+Related: [Document states and outcomes](document-loop-states.md) · [The work index](work-index.md) · [Route work from reviews](route-work-from-reviews.md) · [Stage labels for sets](loop-stages.md)

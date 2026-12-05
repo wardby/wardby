@@ -1440,6 +1440,7 @@ start nothing. The short guide is the help article
 | `waitingThresholdDays` (1 to 60, null clears)             | Agent owner                   | Working days a Waiting document may wait before it is overdue (Mon-Fri, in the router's `timezone`, then the writer's, then UTC). Overdue rows are highlighted; the router's task shows each Waiting document's age. |
 | `loopLabels` (null or `[]` clears)                        | Agent owner                   | The labels this router's loops use; see Loop labels. Refused with `loop_labels_invalid`.                                                                                                                             |
 | `levelRules`, `gateKinds`, `spotCheckRates` (null clears) | Agent owner only              | The router's agent levels, gate kinds and spot check rates; every change is versioned. See Agent levels and gate tiers. Refused with `level_rules_invalid`.                                                          |
+| `loopStages` (null or `[]` clears)                        | Agent owner only              | The stage labels of the sets this router's loops make, in order; versioned with the loop rules. See Stage labels. Refused with `loop_stages_invalid`.                                                                |
 | `link_document` `routerAgentId`                           | Document owner                | Change or clear (`null`) the router of a document not in a set; a router the caller can run.                                                                                                                         |
 | `request_work`                                            | Anyone with `runs:trigger`    | Without `router`, ranks up to 5 routers you can run by their descriptions, plus up to 5 exposed tools you can call (`tools`), and starts nothing; with `router`, starts it with your `request`.                      |
 
@@ -1480,6 +1481,37 @@ router's review task lists it next to each document's state, and `list_work`
 filters on it with `label`. In MCP output a label is text a person or agent
 wrote: `list_work` gives it in `titlesText`, and the review result gives it in
 `reviewText`, wrapped as untrusted tool output.
+
+### Stage labels
+
+A loop's set names usually carry the feature (`expense-hub-first-visit-design`)
+because the router tells features apart by set name. A **stage label** is a
+short display name for a set, such as "Design", that the issue view shows
+instead. The set name never changes and stays the key routing matches on. Stage
+labels are separate from loop labels, which name where a document stands.
+
+The router's owner declares them with `loopStages` on `update_agent`: an
+ordered list of 1 to 20 labels, each 1 to 40 printable characters after
+trimming, unique ignoring case (otherwise `loop_stages_invalid`). Every change
+is versioned with the router's other loop rules, and `get_agent` returns them.
+
+A run of the set's router, or a run it started, names a set's stage with
+`doc_create` `stage` (needs `set`, otherwise `document_review_state_invalid`;
+another run is `document_review_forbidden`). The stage must match one of the
+router's `loopStages` ignoring case, and the set stores the declared spelling,
+redacted against the secret values of the calling agent and the router;
+otherwise `stage_unknown`. Nothing is stored on a refusal. Once a set has a
+stage it keeps it: the same stage again is a no-op, a different one is
+`document_review_forbidden`.
+
+On the issue view a set with a stage is titled by it, with the set name as
+muted secondary text and in the title's tooltip; its progress strip stage is
+named by it. Sets whose stage the router still declares come first on the strip,
+in `loopStages` order; the rest follow in the usual order. A stage removed from
+`loopStages` later still shows its stored text. The Projects tab's strip uses
+the stage label too. The work index tabs keep the set name as the title and
+show the stage as a chip after it. `list_work` and `get_project` rows carry
+`stage` (text or `null`; in MCP output it is in `titlesText`).
 
 **Which router.** The router whose work produced the document, found up the run
 tree when the document is created (router, then lead, then writer, at any
@@ -1961,7 +1993,7 @@ Each error code has an article under `help/errors/`: `document_not_found`,
 `document_agent_unavailable`, `document_repo_link_invalid`,
 `document_send_failed`, `document_send_not_available`,
 `document_too_large_for_agent`, `document_format_mismatch`,
-`document_reject_not_plan_document`, `document_finish_refused`, `document_replace_refused`, `label_unknown`, `label_mismatch`, `loop_labels_invalid`, `work_parked`, `work_reason_required`, `work_reason_too_long`, `pin_limit`, `pin_not_linked`, `resume_nothing_failed`, `resume_in_progress`, `resume_coding_unsupported`, `resume_continuation_refused`, `resume_not_available`, `run_refused`, `run_failed`, `gate_level_insufficient`, `gate_self_accept`, `gate_self_call`, `gate_no_tier`, `gate_people_only`, `gate_tier_below_floor`, `gate_stop_signal`, `level_rules_invalid`, `spot_check_not_found`, `memory_key_reserved`, `board_format_invalid`, `board_too_large`, `comment_anchor_invalid`, `comment_too_long`,
+`document_reject_not_plan_document`, `document_finish_refused`, `document_replace_refused`, `label_unknown`, `label_mismatch`, `loop_labels_invalid`, `stage_unknown`, `loop_stages_invalid`, `work_parked`, `work_reason_required`, `work_reason_too_long`, `pin_limit`, `pin_not_linked`, `resume_nothing_failed`, `resume_in_progress`, `resume_coding_unsupported`, `resume_continuation_refused`, `resume_not_available`, `run_refused`, `run_failed`, `gate_level_insufficient`, `gate_self_accept`, `gate_self_call`, `gate_no_tier`, `gate_people_only`, `gate_tier_below_floor`, `gate_stop_signal`, `level_rules_invalid`, `spot_check_not_found`, `memory_key_reserved`, `board_format_invalid`, `board_too_large`, `comment_anchor_invalid`, `comment_too_long`,
 `comment_thread_closed`, `comment_thread_already_sent`,
 `comment_send_rate_limited`, `comment_not_found`, `comment_edit_forbidden`,
 `guest_name_invalid`, `guest_email_invalid`, `share_link_invalid`,

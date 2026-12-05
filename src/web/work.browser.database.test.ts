@@ -1445,4 +1445,62 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await p.locator(".w-doc-state").textContent()).toBe("Working — Design draft");
     await p.context().close();
   }, 90_000);
+
+  it("stage_labels: the issue view titles a staged set by its stage, the set name beside it, and the strip by stage order; the index keeps the name with a stage chip", async () => {
+    const me = await person("Sam Stager");
+    const router = await server.db.agent.create({
+      data: {
+        name: `pm-router-${randomUUID().slice(0, 6)}`,
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId: me.principalId,
+        router: true,
+        description: "routes",
+        loopStages: ["Epic", "Design", "Prototype"],
+      },
+    });
+    agents.push(router.id);
+    const a = await agent(me.principalId);
+    const epicIssue = await issue(140, "Expense hub");
+    const staged = async (name: string, stage: string | null) =>
+      (
+        await server.db.documentSet.create({
+          data: { agentId: a.id, ownerId: me.principalId, name, routerAgentId: router.id, stage },
+          select: { id: true },
+        })
+      ).id;
+    // Made out of order: the strip follows the router's loopStages, then an unstaged set.
+    const proto = await staged("expense-hub-prototype", "Prototype");
+    await doc(me.principalId, "Prototype F1", { agentId: a.id, setId: proto });
+    const notes = await staged("expense-hub-notes", null);
+    await doc(me.principalId, "Notes", { agentId: a.id, setId: notes });
+    const design = await staged("expense-hub-design", "Design");
+    await doc(me.principalId, "Design D1", { agentId: a.id, setId: design });
+    for (const setId of [proto, notes, design]) {
+      await server.db.workIssueLink.create({ data: { workItemId: epicIssue.id, setId, source: "person" } });
+    }
+
+    const p = await open(me.cookie, `/d/?issue=jira:${projectKey}-140`);
+    await p.locator(".project-view").waitFor();
+    await expect
+      .poll(() => p.locator(".project-view .p-strip .stage-name").allTextContents())
+      .toEqual(["Design", "Prototype", "expense-hub-notes"]);
+    const title = p.locator(`#stage-${design} .w-title`);
+    expect(await title.textContent()).toBe("Design");
+    expect(await title.getAttribute("title")).toBe("Set: expense-hub-design");
+    expect(await p.locator(`#stage-${design} .w-set-name`).textContent()).toBe("expense-hub-design");
+    // A set without a stage displays as before: its name, no secondary text.
+    expect(await p.locator(`#stage-${notes} .w-title`).textContent()).toBe("expense-hub-notes");
+    expect(await p.locator(`#stage-${notes} .w-set-name`).count()).toBe(0);
+    await p.context().close();
+
+    // The work index keeps the set name as the title, with the stage as a chip after it.
+    const idx = await open(me.cookie, "/d/?tab=active");
+    await expect.poll(() => rowTitles(idx)).toContain("expense-hub-design");
+    const row = idx.locator(".work-panel .w-row", { has: idx.locator(".w-title", { hasText: "expense-hub-design" }) });
+    expect(await row.locator(".w-stage-chip").textContent()).toBe("Design");
+    expect(await row.locator(".w-set-name").count()).toBe(0);
+    await idx.context().close();
+  }, 90_000);
 });

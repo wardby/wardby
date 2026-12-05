@@ -35,11 +35,18 @@ import { MAX_REPLACES, REPLACE_REFUSAL_TEXT, replaceDocuments, replaceRefusalOf 
 import { documentSecretValues } from "./documents/redact.js";
 import { setDocumentLabel } from "./documents/labels.js";
 import { contextSetForRun, ensureNamedSet } from "./documents/sets.js";
-import { assertMayFlag, isRouterRunFor, MAX_GATE_TIER, MIN_GATE_TIER, setGateTier } from "./documents/set-flags.js";
+import {
+  assertMayFlag,
+  assertMayStage,
+  isRouterRunFor,
+  MAX_GATE_TIER,
+  MIN_GATE_TIER,
+  setGateTier,
+} from "./documents/set-flags.js";
 import { MAX_PIN_NOTE_CHARS, pinDocument } from "./work/pins.js";
 import { acceptGate } from "./documents/accept-gate.js";
-import { GATE_VERDICTS, recommendGate } from "./documents/gate-recommendations.js";
-import { GATE_KIND_PATTERN } from "./review-routing/loop-rules.js";
+import { agentNote, GATE_VERDICTS, recommendGate } from "./documents/gate-recommendations.js";
+import { GATE_KIND_PATTERN, MAX_STAGE_CHARS } from "./review-routing/loop-rules.js";
 import { readableOptionSet } from "./plans/set-view.js";
 import { redactExactSecretValues } from "./secret-spans.js";
 import { parseStoredDocumentTools, type DocumentToolsSetting } from "./documents/tools-setting.js";
@@ -115,13 +122,15 @@ const MESSAGES: Record<string, string> = {
   comment_too_long: "The comment is too long.",
   comment_anchor_invalid: "The comment's anchor is not valid.",
   document_review_state_invalid:
-    "The document cannot take that review action in its current state. A status page is never submitted, finished or replaced, and a gate needs a set.",
+    "The document cannot take that review action in its current state. A status page is never submitted, finished or replaced, and a gate or a stage needs a set.",
   document_review_forbidden: "This agent may not do that to the document's review.",
   work_parked:
     "A person parked or stopped this work: nothing new is written into it until a person unparks or reopens it. Do not retry; finish without writing.",
   document_finish_refused: "The document cannot be finished; reason says why.",
   document_replace_refused: "The documents cannot be replaced; reason says why.",
   label_unknown: "That label is not declared by the document's router (or among the defaults when it declares none).",
+  stage_unknown:
+    "That stage is not one the set's router declares in its loopStages (matched ignoring case); nothing was stored.",
   label_mismatch:
     "That label does not match the document's current state; its super state and outcome must equal the document's.",
   document_summary_invalid: "The version summary is not valid.",
@@ -211,6 +220,7 @@ const CreateArgs = z
     gate: z.boolean().optional(),
     gateKind: z.string().regex(GATE_KIND_PATTERN).optional(),
     gateTier: z.number().int().min(MIN_GATE_TIER).max(MAX_GATE_TIER).optional(),
+    stage: z.string().trim().min(1).max(MAX_STAGE_CHARS).optional(),
     statusPage: z.boolean().optional(),
   })
   .strict()
@@ -465,6 +475,13 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
           maximum: MAX_GATE_TIER,
           description:
             "With gate and gateKind: how risky the gate is (1-5, higher is riskier). An agent may close it with doc_accept_gate only at a level at least this. Never below the kind's floor (gate_tier_below_floor); on a set that has a tier, only higher. Without a tier only people close the gate.",
+        },
+        stage: {
+          type: "string",
+          minLength: 1,
+          maxLength: MAX_STAGE_CHARS,
+          description:
+            "With set: the set's stage label, one your router's owner declared in its loopStages (matched ignoring case), such as Design. The issue view shows it instead of the set name and orders the progress strip by it; keep the feature in the set name, which stays the key you match on. Only from a run of the set's review router, or one it started (otherwise document_review_forbidden); an undeclared stage is stage_unknown. Nothing is stored on a refusal. Once set it stays: the same stage again is fine, a different one is refused.",
         },
       },
       required: ["title"],
@@ -898,6 +915,19 @@ async function handleWrite(
         a.gateKind !== undefined
           ? redactExactSecretValues(a.gateKind, await documentSecretValues(db, cipher, ctx.agentId))
           : undefined;
+      // The stage (#721): the declared spelling, redacted by exact value; checked before anything is stored.
+      const stage =
+        a.stage !== undefined
+          ? await assertMayStage(db, {
+              runId: ctx.runId,
+              setId: existingSetId,
+              named: a.set !== undefined,
+              stage: a.stage,
+              // As a loop label: against this agent's secret values and the router's.
+              redact: async (text, routerAgentId) =>
+                (await agentNote(db, cipher, ctx.agentId, routerAgentId, text)) ?? text,
+            })
+          : undefined;
       if (a.gate || a.statusPage || gateKind !== undefined || a.gateTier !== undefined) {
         await assertMayFlag(db, {
           runId: ctx.runId,
@@ -932,6 +962,10 @@ async function handleWrite(
         ...(setId ? { setId, option: a.option } : {}),
         ...(a.statusPage ? { statusPage: true } : {}),
       });
+      // A stage not yet set, or the same one: a stage once set stays.
+      if (stage !== undefined && setId) {
+        await db.documentSet.updateMany({ where: { id: setId, stage: null }, data: { stage } });
+      }
       // The pre-flight above passed: write the flag directly, so a refusal cannot leave a document behind.
       if (a.gate && setId) {
         await db.documentSet.update({ where: { id: setId }, data: { gate: true } });

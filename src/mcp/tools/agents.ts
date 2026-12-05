@@ -395,6 +395,8 @@ const agentFields = {
   levelRules: z.array(z.unknown()),
   gateKinds: z.record(z.string(), z.unknown()),
   spotCheckRates: z.record(z.string(), z.unknown()),
+  // Checked by loop-rules.ts parseLoopStages, so a bad stage list is loop_stages_invalid with its rule.
+  loopStages: z.array(z.unknown()),
   schedule: z.string().trim().min(1).max(256),
   timezone: z.string().trim().min(1).max(128),
   scheduleEnabled: z.boolean(),
@@ -525,6 +527,7 @@ const UpdateAgentSchema = z
     levelRules: agentFields.levelRules.nullable().optional(),
     gateKinds: agentFields.gateKinds.nullable().optional(),
     spotCheckRates: agentFields.spotCheckRates.nullable().optional(),
+    loopStages: agentFields.loopStages.nullable().optional(),
     schedule: agentFields.schedule.nullable().optional(),
     timezone: agentFields.timezone.optional(),
     scheduleEnabled: agentFields.scheduleEnabled.optional(),
@@ -840,6 +843,15 @@ async function saveLoopRulesMapped(...args: Parameters<typeof saveLoopRulesIn>) 
         not_router: "only a router has loop rules",
       };
       throw new McpError(400, `level_rules_invalid: ${rule[String(err.cause)] ?? "check the rules"}.`);
+    }
+    if (err instanceof Error && err.message === "loop_stages_invalid") {
+      const rule: Record<string, string> = {
+        shape: "loopStages must be a list of stage labels (text)",
+        too_many: "loopStages may have at most 20 labels",
+        name: "each stage label must be 1 to 40 printable characters",
+        duplicate: "stage labels must be unique, ignoring case",
+      };
+      throw new McpError(400, `loop_stages_invalid: ${rule[String(err.cause)] ?? "check the stages"}.`);
     }
     if (err instanceof Error && err.message === "document_review_forbidden") {
       throw new McpError(403, "Only the router's owner can change its loop rules.");
@@ -1385,6 +1397,12 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           description:
             'On a router, owner only: { "<tier 1-5>": 0-1 }, the share of agent acceptances at that tier sent to you for a spot check (Waiting for me). Null clears them. Versioned with levelRules.',
         },
+        loopStages: {
+          type: ["array", "null"],
+          items: { type: "string" },
+          description:
+            'On a router, owner only: the stage labels of the sets its loops make, in order, e.g. ["Epic", "Brief", "Design", "QA"]. 1-20 labels, each 1-40 printable characters, unique ignoring case. A run of the router names one with doc_create stage; the issue view shows it instead of the set name and orders the progress strip by this list. The set name stays the key routing matches on. Null or empty clears them. Versioned with levelRules. Refused with loop_stages_invalid.',
+        },
         schedule: { type: ["string", "null"] },
         timezone: { type: "string" },
         scheduleEnabled: { type: "boolean" },
@@ -1554,6 +1572,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         args.levelRules !== undefined ||
         args.gateKinds !== undefined ||
         args.spotCheckRates !== undefined ||
+        args.loopStages !== undefined ||
         args.allowTaskOverride !== undefined;
       const refuseOwnerOnly = () => {
         throw new McpError(
@@ -1756,6 +1775,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             levelRules: levelRulesArg,
             gateKinds: gateKindsArg,
             spotCheckRates: spotCheckRatesArg,
+            loopStages: loopStagesArg,
             ...fieldUpdates
           } = args;
           // The setting is judged against the kind the agent has after this update; a coding agent
@@ -1842,7 +1862,12 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           });
           // Loop rules (#721 §11): parsed, saved and versioned with their author in this transaction, after the
           // update (a router made in this same update may take them). Owner only, checked again there.
-          if (levelRulesArg !== undefined || gateKindsArg !== undefined || spotCheckRatesArg !== undefined) {
+          if (
+            levelRulesArg !== undefined ||
+            gateKindsArg !== undefined ||
+            spotCheckRatesArg !== undefined ||
+            loopStagesArg !== undefined
+          ) {
             await saveLoopRulesMapped(tx, {
               routerAgentId: id,
               viewer: viewerOf(ctx),
@@ -1850,6 +1875,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
               ...(levelRulesArg !== undefined ? { levelRules: levelRulesArg } : {}),
               ...(gateKindsArg !== undefined ? { gateKinds: gateKindsArg } : {}),
               ...(spotCheckRatesArg !== undefined ? { spotCheckRates: spotCheckRatesArg } : {}),
+              ...(loopStagesArg !== undefined ? { loopStages: loopStagesArg } : {}),
             });
           }
           if (updates.systemPrompt !== undefined) {

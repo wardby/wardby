@@ -207,6 +207,7 @@ const setRow = (id: string, title: string, over: Partial<WorkRowView> = {}): Wor
   parkedWith: null,
   gate: false,
   gateTier: null,
+  stage: null,
   waitingDays: null,
   waitingSince: null,
   waitingThresholdDays: null,

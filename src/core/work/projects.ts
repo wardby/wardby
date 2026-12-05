@@ -31,6 +31,18 @@ import type { Cipher } from "../documents/review.js";
 import { coarseChild, setState, waitingOnText, withWorkState, type SetState, type WaitingOn } from "./state.js";
 import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
 import { isOverdue } from "./waiting-age.js";
+import { issueViewTitle, stageIndex } from "./stage-title.js";
+import { liveAgentWhere } from "../live-agent.js";
+import { parseLoopStages } from "../review-routing/loop-rules.js";
+
+/** A stored loopStages value as declared; one that no longer parses reads as none. */
+function lenientStages(raw: unknown): string[] {
+  try {
+    return parseLoopStages(raw);
+  } catch {
+    return [];
+  }
+}
 import { workingOnItems, workingOnSets } from "./working.js";
 
 export interface ProjectRow {
@@ -266,6 +278,8 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
             name: true,
             createdAt: true,
             workState: true,
+            stage: true,
+            routerAgentId: true,
             planSet: { select: { number: true } },
             documents: {
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -286,9 +300,30 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
     inputsOfSets(db, [...stageIds], m.inputs),
     workingOnSets(db, [...stageIds]),
   ]);
+  // Each stage router's current loopStages (#721): a set with a stage it still declares takes that place on the strip.
+  const stageRouters = [...new Set(stageSets.flatMap((s) => (s.stage && s.routerAgentId ? [s.routerAgentId] : [])))];
+  const loopStagesOf = new Map(
+    stageRouters.length
+      ? (
+          await db.agent.findMany({
+            where: liveAgentWhere({ id: { in: stageRouters } }),
+            select: { id: true, loopStages: true },
+          })
+        ).map((a) => [a.id, lenientStages(a.loopStages)] as const)
+      : [],
+  );
   const stageInfo = new Map<
     string,
-    { name: string; state: SetState; createdAt: Date; readable: boolean; workState: "parked" | "stopped" | null }
+    {
+      name: string;
+      state: SetState;
+      createdAt: Date;
+      readable: boolean;
+      workState: "parked" | "stopped" | null;
+      stageOrder: number | null;
+      /** The set's own name (or a plan's number), for a project named after its first set. */
+      setName: string;
+    }
   >();
   for (const s of stageSets) {
     const row = rowBySet.get(s.id);
@@ -310,8 +345,12 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
     );
     const workState = s.workState === "parked" || s.workState === "stopped" ? s.workState : null;
     const state = row ? { ...whole, summary: row.row.state.summary } : withWorkState(whole, workState);
+    const setName = row?.row.title ?? setLabel({ name: s.name, planNumber: s.planSet?.number ?? null }, "");
     stageInfo.set(s.id, {
-      name: row?.row.title ?? setLabel({ name: s.name, planNumber: s.planSet?.number ?? null }, ""),
+      // The stage label replaces the set name on the strip (stage-title.ts); only a readable stage shows either.
+      name: issueViewTitle({ title: setName, stage: s.stage }).title,
+      setName,
+      stageOrder: stageIndex(s.stage, (s.routerAgentId && loopStagesOf.get(s.routerAgentId)) || []),
       state,
       createdAt: s.createdAt,
       readable: !!row,
@@ -381,6 +420,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
           state: info.state,
           workState: info.workState,
           createdAt: info.createdAt,
+          stageOrder: info.stageOrder,
           inputs: ins.get(id) ?? [],
           href: `${projectHref}#stage-${id}`,
         },
@@ -446,7 +486,10 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
         : waitingOnText({ on: "children", detail: hereStage.sub });
     const name = issue
       ? (issue.title ?? issue.key)
-      : (strip.stages.find((s) => s.label !== null)?.label ?? e.rows[0].row.title);
+      : // Work with no issue is named after its first set: its name, never its stage label.
+        (strip.stages.flatMap((s) =>
+          s.label !== null && s.setId ? [stageInfo.get(s.setId)?.setName ?? s.label] : [],
+        )[0] ?? e.rows[0].row.title);
     const rows = [...e.rows].sort((a, b) => a.firstDocCreatedAt.getTime() - b.firstDocCreatedAt.getTime());
     out.push({
       id: issue ? issue.workItemId : (e.key as { firstSetId: string }).firstSetId,
@@ -570,6 +613,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     parkedWith: r.row.parkedWith,
     gate: false,
     gateTier: null,
+    stage: null,
     waitingDays: listed?.waitingDays ?? null,
     waitingSince: listed?.waitingSince ?? null,
     waitingThresholdDays: r.row.waitingThresholdDays,

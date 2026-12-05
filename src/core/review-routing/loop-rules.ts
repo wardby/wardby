@@ -1,10 +1,11 @@
 /**
- * A router's loop rules (#721 §11): its level rules, its gate kinds (floor, people-only, the checks a close needs) and
- * its spot check rates. Only the router's owner sets them (an agent never does, by any path), and every change is
+ * A router's loop rules (#721 §11): its level rules, its gate kinds (floor, people-only, the checks a close needs), its
+ * spot check rates and its stage labels (the display names of the sets its loops make, in order). Only the router's owner sets them (an agent never does, by any path), and every change is
  * versioned with its author in LoopRulesVersion, in the same transaction as the change, as prompt versions are.
  *
- * Parsing is strict and total: anything not in the shape is `level_rules_invalid` with a fixed cause naming the rule.
- * The rules hold names (gate kinds a person chose) and numbers only. Nothing here logs.
+ * Parsing is strict and total: anything not in the shape is `level_rules_invalid` with a fixed cause naming the rule;
+ * stage labels have their own code, `loop_stages_invalid`, as loop labels do. The rules hold names (gate kinds and
+ * stage labels a person chose) and numbers only. Nothing here logs.
  */
 import { Prisma, type PrismaClient } from "#prisma";
 import type { Viewer } from "../documents/access.js";
@@ -143,6 +144,46 @@ export function parseSpotCheckRates(raw: unknown): Record<string, number> {
   return out;
 }
 
+/** The most stage labels one router may declare, and the longest label. */
+export const MAX_LOOP_STAGES = 20;
+export const MAX_STAGE_CHARS = 40;
+
+export type LoopStagesInvalidCause = "shape" | "too_many" | "name" | "duplicate";
+
+const invalidStages = (cause: LoopStagesInvalidCause): never => {
+  throw new Error("loop_stages_invalid", { cause });
+};
+
+/** Printable text: no control characters (a tab, a newline, or any other C0/C1 code). */
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+/**
+ * A router's stage labels: an ordered list of 1-20 display labels, each 1-40 characters after trimming, printable,
+ * unique ignoring case. Null or an empty list: none. Labels are trimmed. Throws `loop_stages_invalid` with the rule.
+ */
+export function parseLoopStages(raw: unknown): string[] {
+  if (raw === null || raw === undefined) return [];
+  if (!Array.isArray(raw)) return invalidStages("shape");
+  if (raw.length > MAX_LOOP_STAGES) invalidStages("too_many");
+  const seen = new Set<string>();
+  return raw.map((item: unknown) => {
+    if (typeof item !== "string") return invalidStages("shape");
+    const label = item.trim();
+    if (label.length < 1 || label.length > MAX_STAGE_CHARS || CONTROL.test(label)) return invalidStages("name");
+    const key = label.toLowerCase();
+    if (seen.has(key)) invalidStages("duplicate");
+    seen.add(key);
+    return label;
+  });
+}
+
+/** The declared stage matching `wanted` ignoring case (and surrounding spaces), in its declared spelling; else null. */
+export function declaredStage(stages: readonly string[], wanted: string): string | null {
+  const key = wanted.trim().toLowerCase();
+  return stages.find((s) => s.toLowerCase() === key) ?? null;
+}
+
 /** The checks a close of this kind needs: its list, or all five when it lists none. */
 export function closeChecksOf(rule: GateKindRule | undefined): ReadonlySet<CloseCheck> {
   return new Set(rule?.closeRequires ?? CLOSE_CHECKS);
@@ -153,6 +194,8 @@ export interface LoopRules {
   levelRules: LevelRule[];
   gateKinds: Record<string, GateKindRule>;
   spotCheckRates: Record<string, number>;
+  /** The router's stage labels, in order; empty when none. */
+  loopStages: string[];
   /** The latest LoopRulesVersion number; 0 when the rules were never saved. */
   version: number;
 }
@@ -171,7 +214,7 @@ export async function loadLoopRules(db: RulesDb, routerAgentId: string): Promise
   const [agent, last] = await Promise.all([
     db.agent.findUnique({
       where: liveAgentWhere({ id: routerAgentId }),
-      select: { levelRules: true, gateKinds: true, spotCheckRates: true },
+      select: { levelRules: true, gateKinds: true, spotCheckRates: true, loopStages: true },
     }),
     db.loopRulesVersion.findFirst({
       where: { routerAgentId },
@@ -183,6 +226,7 @@ export async function loadLoopRules(db: RulesDb, routerAgentId: string): Promise
     levelRules: lenient(parseLevelRules, agent?.levelRules, []),
     gateKinds: lenient(parseGateKinds, agent?.gateKinds, {}),
     spotCheckRates: lenient(parseSpotCheckRates, agent?.spotCheckRates, {}),
+    loopStages: lenient(parseLoopStages, agent?.loopStages, []),
     version: last?.number ?? 0,
   };
 }
@@ -194,6 +238,7 @@ export interface SaveLoopRulesInput {
   levelRules?: unknown;
   gateKinds?: unknown;
   spotCheckRates?: unknown;
+  loopStages?: unknown;
   /** "create" | "update" */
   via: string;
 }
@@ -219,7 +264,7 @@ export async function saveLoopRulesIn(tx: RulesDb, input: SaveLoopRulesInput): P
   const owner = agent?.ownerId != null && actsFor.includes(agent.ownerId);
   if (!agent || !(owner || viewer.operator === true)) throw new Error("document_review_forbidden");
   const given = (v: unknown) => v !== undefined;
-  if (!given(input.levelRules) && !given(input.gateKinds) && !given(input.spotCheckRates)) {
+  if (!given(input.levelRules) && !given(input.gateKinds) && !given(input.spotCheckRates) && !given(input.loopStages)) {
     const last = await tx.loopRulesVersion.findFirst({
       where: { routerAgentId: input.routerAgentId },
       orderBy: { number: "desc" },
@@ -230,21 +275,24 @@ export async function saveLoopRulesIn(tx: RulesDb, input: SaveLoopRulesInput): P
   const levelRules = given(input.levelRules) ? parseLevelRules(input.levelRules) : undefined;
   const gateKinds = given(input.gateKinds) ? parseGateKinds(input.gateKinds) : undefined;
   const spotCheckRates = given(input.spotCheckRates) ? parseSpotCheckRates(input.spotCheckRates) : undefined;
+  const loopStages = given(input.loopStages) ? parseLoopStages(input.loopStages) : undefined;
   // Rules belong to a router: an agent that routes nothing has no loop to rule (clearing them is always allowed).
   const setsSomething =
     (levelRules?.length ?? 0) > 0 ||
     Object.keys(gateKinds ?? {}).length > 0 ||
-    Object.keys(spotCheckRates ?? {}).length > 0;
+    Object.keys(spotCheckRates ?? {}).length > 0 ||
+    (loopStages?.length ?? 0) > 0;
   if (setsSomething && !agent.router) invalid("not_router");
   const data = {
     ...(levelRules !== undefined ? { levelRules: json(levelRules) } : {}),
     ...(gateKinds !== undefined ? { gateKinds: json(gateKinds) } : {}),
     ...(spotCheckRates !== undefined ? { spotCheckRates: json(spotCheckRates) } : {}),
+    ...(loopStages !== undefined ? { loopStages: json(loopStages) } : {}),
   };
   const updated = await tx.agent.update({
     where: liveAgentWhere({ id: input.routerAgentId }),
     data,
-    select: { levelRules: true, gateKinds: true, spotCheckRates: true },
+    select: { levelRules: true, gateKinds: true, spotCheckRates: true, loopStages: true },
   });
   const last = await tx.loopRulesVersion.findFirst({
     where: { routerAgentId: input.routerAgentId },
@@ -260,6 +308,7 @@ export async function saveLoopRulesIn(tx: RulesDb, input: SaveLoopRulesInput): P
       levelRules: (updated.levelRules ?? Prisma.DbNull) as Prisma.InputJsonValue,
       gateKinds: (updated.gateKinds ?? Prisma.DbNull) as Prisma.InputJsonValue,
       spotCheckRates: (updated.spotCheckRates ?? Prisma.DbNull) as Prisma.InputJsonValue,
+      loopStages: (updated.loopStages ?? Prisma.DbNull) as Prisma.InputJsonValue,
       via: input.via,
       createdById: viewer.principalId,
     },

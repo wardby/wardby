@@ -731,6 +731,20 @@ a.c-link:hover .c-title {
   opacity: 0.85;
   border-style: dashed;
 }
+.w-set-name {
+  margin-left: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: normal;
+}
+.w-stage-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
 .w-gate {
   display: inline-flex;
   align-items: center;

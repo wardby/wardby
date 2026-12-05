@@ -60,6 +60,7 @@ const row = (over: Partial<WorkRowView> = {}): WorkRowView => ({
   parkedWith: null,
   gate: false,
   gateTier: null,
+  stage: null,
   waitingDays: null,
   waitingSince: null,
   waitingThresholdDays: null,

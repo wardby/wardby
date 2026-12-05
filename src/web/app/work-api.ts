@@ -94,6 +94,8 @@ export interface WorkRowView {
   parkedWith: { workItemId: string; provider: string; key: string; reason: string | null } | null;
   gate: boolean;
   gateTier: number | null;
+  /** The set's stage label (#721), one its router declared; null for none and for a lone document. */
+  stage: string | null;
   /** The oldest Waiting document's age in working days, the router's threshold and whether it is past it. */
   waitingDays: number | null;
   /** When the oldest Waiting document's wait started (ISO); null when waitingDays is. */

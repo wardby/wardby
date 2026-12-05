@@ -81,6 +81,21 @@ const child = (key: string, coarse: StripChild["coarse"]): StripChild => ({
 });
 
 describe("buildStrip", () => {
+  it("stage labels (#721): staged sets first by their place in loopStages, then the rest in today's order", () => {
+    const r = buildStrip({
+      stages: [
+        { ...stage("q", "QA", st("draft"), 1), stageOrder: 3 },
+        stage("x", "notes", st("draft"), 2),
+        { ...stage("d", "Design", st("draft"), 3), stageOrder: 2 },
+        // A stage the router no longer declares orders as none.
+        { ...stage("o", "Old", st("draft"), 4, ["x"]), stageOrder: null },
+        { ...stage("e", "Epic", st("done"), 5), stageOrder: 0 },
+      ],
+      children: [],
+    });
+    expect(r.stages.map((s) => s.label)).toEqual(["Epic", "Design", "QA", "notes", "Old"]);
+    expect(r.here).toBe("d");
+  });
   it("linear concepts, epic, stories", () => {
     const r = buildStrip({
       stages: [

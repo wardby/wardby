@@ -11,8 +11,11 @@
  * which only the router's owner sets: gate_tier_below_floor), and later may only raise the tier (setGateTier). Only a
  * person (the set's owner) lowers or clears a tier; a kind, once set by the router, stays.
  *
+ * Stage (#721): a router names a set's stage label at doc_create (assertMayStage), one its owner declared in the
+ * router's loopStages; once set it stays.
+ *
  * Secrets: no text is stored or logged; errors are codes. A gate kind is model-written: doc_create redacts it before
- * it is stored, as it does a set name.
+ * it is stored, as it does a set name. A stage is stored in the declared spelling, redacted the same way.
  */
 import { planSetIsReport } from "../plans/report.js";
 import type { Prisma, PrismaClient } from "#prisma";
@@ -20,7 +23,7 @@ import { resolveRouter, routerForRun } from "../review-routing/lineage.js";
 import { documentAccess, type Viewer } from "./access.js";
 import { inReviewTx } from "./review.js";
 import { notifyDocumentChange } from "./events.js";
-import { loadLoopRules } from "../review-routing/loop-rules.js";
+import { declaredStage, loadLoopRules } from "../review-routing/loop-rules.js";
 
 const MAX_DEPTH = 32;
 
@@ -113,6 +116,38 @@ export async function assertMayFlag(
       gateTier: input.gateTier ?? null,
     });
   }
+}
+
+/**
+ * Whether an agent run may give a set its stage label at doc_create, checked before anything is stored; returns the
+ * stage to store: the declared spelling, passed through `redact` (the caller's and the router's secret values). Only with a named set (`named`), else
+ * document_review_state_invalid; only from a run of the set's router or one it started (for a set not made yet, a run
+ * whose tree has a router), else document_review_forbidden; only a stage that router declares (ignoring case), else
+ * stage_unknown; and never a different stage from the one the set has (document_review_forbidden).
+ */
+export async function assertMayStage(
+  db: PrismaClient,
+  input: {
+    runId: string;
+    setId: string | null;
+    named: boolean;
+    stage: string;
+    /** Redacts the stage by exact value; given the router, whose secret values count too (as for a loop label). */
+    redact: (text: string, routerAgentId: string) => Promise<string>;
+  },
+): Promise<string> {
+  if (!input.named) throw new Error("document_review_state_invalid");
+  const routerAgentId = input.setId ? await routerOfSet(db, input.setId) : await routerForRun(db, input.runId);
+  if (!routerAgentId) return forbidden();
+  if (input.setId && !(await runIsOrStartedBy(db, input.runId, routerAgentId))) return forbidden();
+  const declared = declaredStage((await loadLoopRules(db, routerAgentId)).loopStages, input.stage);
+  if (declared === null) throw new Error("stage_unknown");
+  const stored = await input.redact(declared, routerAgentId);
+  if (input.setId) {
+    const current = await db.documentSet.findUnique({ where: { id: input.setId }, select: { stage: true } });
+    if (current?.stage != null && current.stage !== stored) forbidden();
+  }
+  return stored;
 }
 
 /**

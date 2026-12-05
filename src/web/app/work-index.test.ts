@@ -38,6 +38,7 @@ const list = (title: string, waiting: number): WorkListView => ({
       parkedWith: null,
       gate: false,
       gateTier: null,
+      stage: null,
       waitingDays: null,
       waitingSince: null,
       waitingThresholdDays: null,

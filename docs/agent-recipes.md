@@ -810,7 +810,13 @@ Closed, an outcome, and labels never change behaviour.
    with `doc_finish` instead of being submitted.
 
 The work index filters on a label (`label`), and a Waiting document past three
-working days is highlighted. To let `spec-qa` close low-risk gates itself, see
+working days is highlighted.
+
+To show each set by its stage on the issue view instead of its long set name,
+the router's owner declares the stages in order with `update_agent`
+`loopStages` (for example `["Brief", "Spec", "QA"]`), and the router passes
+`stage` with `set` on `doc_create`. Keep the feature in the set name: the
+router still matches on it. See [Stage labels](documents.md#stage-labels). To let `spec-qa` close low-risk gates itself, see
 [Agent levels and gate tiers](../help/agent-levels-and-gate-tiers.md): the
 router's owner sets `levelRules` and `gateKinds`, and every agent close is
 spot checked at the rate the owner chooses.

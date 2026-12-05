@@ -561,7 +561,13 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       const values = await documentSecretValues(db, cipher, agentId);
       const epicSet = (
         await db.documentSet.create({
-          data: { agentId, ownerId: owner, name: redactExactSecretValues(`Epic set ${SECRET}`, values) },
+          data: {
+            agentId,
+            ownerId: owner,
+            name: redactExactSecretValues(`Epic set ${SECRET}`, values),
+            // A stage label as doc_create stores it (#721): redacted of the agent's values.
+            stage: redactExactSecretValues(`Epic ${SECRET}`, values),
+          },
         })
       ).id;
       const childSet = (
@@ -616,6 +622,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
           // The paths do read these rows (so the sweep covers them).
           if (path.includes("-30")) {
             expect(text).toContain("Epic set");
+            expect(text).toContain('"stage":"Epic ');
             expect(text).toContain(`${project}-31`);
             expect(text).toContain('"block"');
           }

@@ -9,6 +9,7 @@
  * Loads carry a generation (a response for an older load is dropped), and redraws keep focus (work-rows.ts).
  */
 import { markdownToPlainText } from "../../core/documents/plain-text.js";
+import { issueViewTitle } from "../../core/work/stage-title.js";
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
 import { timeEl } from "./time.js";
@@ -194,6 +195,7 @@ export class WorkProject {
       confirming: this.confirming,
       status: this.rowStatus,
       anchors: true,
+      stageTitles: true,
       ...(p.issue && p.park
         ? { pin: { workItemId: p.park.workItemId, pinned: new Set(p.pinned.map((x) => x.documentId)) } }
         : {}),
@@ -557,7 +559,7 @@ export class WorkProject {
 export function needsYouItems(p: Pick<ProjectDetailView, "sets">): { setId: string; item: NeedsYouItem }[] {
   const out: { setId: string; item: NeedsYouItem }[] = [];
   for (const row of p.sets) {
-    const stage = row.title;
+    const stage = issueViewTitle(row).title;
     for (const d of row.documents) {
       if (!d.asksYou) continue;
       const kind = d.canApprove
