@@ -8,7 +8,7 @@ import type { Prisma, PrismaClient } from "#prisma";
 import { contentHash, type VersionContent } from "./content.js";
 import { storeDocumentContent, storeVersionFileRows } from "./files.js";
 import type { DocumentFormat, PreparedContent } from "./formats/index.js";
-import { inputVersionsFor } from "./input-changed.js";
+import { inputVersionsAfterWrite } from "./input-changed.js";
 import { liveAnchoredThreadIds } from "./live/anchors.js";
 
 type Tx = Prisma.TransactionClient;
@@ -82,8 +82,10 @@ export async function writeVersion(
     runId?: string | null;
     summary?: string | null;
     expectedNumber?: number;
-    /** The input versions to record (a copy of an existing version keeps its own); default: the current ones. */
+    /** The input versions to record (a copy of an existing version keeps its own); default: inputVersionsAfterWrite. */
     inputVersions?: Record<string, number>;
+    /** A run of the document's own agent writes it: the current input versions are recorded (ending Input changed). */
+    byAuthor?: boolean;
   },
 ): Promise<{ versionId: string; number: number; reanchored: { kept: number; outdated: number } }> {
   const { fmt, prepared, files, checked, liveAnchored } = staged;
@@ -92,8 +94,11 @@ export async function writeVersion(
     throw new Error("document_version_conflict");
   }
   const number = (last._max.number ?? 0) + 1;
-  // What the direct inputs were when this version was written (input-changed.ts): a later edit of one flags it.
-  const inputVersions = meta.inputVersions ?? (await inputVersionsFor(tx, prepared.content, documentId));
+  // What the direct inputs were when this version was written (input-changed.ts): a later edit of one flags it. Only
+  // the author's write moves them to the current versions; anyone else's keeps what the previous version recorded.
+  const inputVersions =
+    meta.inputVersions ??
+    (await inputVersionsAfterWrite(tx, prepared.content, documentId, { byAuthor: meta.byAuthor === true }));
   const version = await tx.documentVersion.create({
     data: {
       documentId,

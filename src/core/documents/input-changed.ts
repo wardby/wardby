@@ -4,23 +4,32 @@
  * was last published (`DocumentVersion.inputVersions`). It is computed when read; an archived input never flags.
  * Direct inputs only (#717 covers more hops).
  *
- * The author's next publish records the current input versions and so ends the flag. A person's Clear stores the
+ * The author's next publish (a run of the document's own agent) records the current input versions and so ends the
+ * flag. Anyone else's version (a person's save, the live copy's checkpoint, an MCP client's publish) keeps the input
+ * versions the previous version recorded, so the flag stays until the author has written against the new input or a
+ * person dismisses it; a link that is new in that version is recorded at its current version. A person's Clear stores the
  * input versions cleared against (`Document.inputVersionsCleared`), who and when; an input counts as cleared while
  * its current version equals the stored one, so the next edit of that input flags again. Clear is a person's with
  * write access (an agent or a share-link visitor is document_review_forbidden) and records `input_change_cleared`,
  * an event no router is told about.
  *
- * Errors are codes. Nothing here logs; versions and ids only.
+ * A new version of an input notifies its dependents (notifyDependents) with the same id-only document event a review
+ * action sends, so open pages and work rows show the flag without a reload.
+ *
+ * Errors are codes. Only notifyDependents logs, by error name; versions and ids only.
  */
 import type { Prisma, PrismaClient } from "#prisma";
 import type { VersionContent } from "./content.js";
 import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
+import { logger } from "../logger.js";
 import { actionTime, inReviewTx, readReview, record } from "./review.js";
 import { isReviewState } from "./review-state.js";
 import { linkedDocumentIds, SET_INPUTS_MAX } from "./set-inputs.js";
 
 type Db = Pick<PrismaClient, "document">;
+
+const log = logger.child({ module: "input-changed" });
 
 /** One input whose current version is newer than the one the document was last published against. */
 export interface InputChange {
@@ -51,6 +60,65 @@ export async function inputVersionsFor(
     if (n !== undefined && Object.keys(out).length < SET_INPUTS_MAX) out[id] = n;
   }
   return out;
+}
+
+/**
+ * The input versions a new version of `documentId` records: the current ones when the document's author writes it
+ * (`byAuthor`), else, for each input still linked, the version the current version recorded for it (an input new in
+ * this version: its current one). Read before the new version becomes current.
+ */
+export async function inputVersionsAfterWrite(
+  db: Db,
+  content: VersionContent,
+  documentId: string,
+  opts: { byAuthor: boolean },
+): Promise<Record<string, number>> {
+  const current = await inputVersionsFor(db, content, documentId);
+  if (opts.byAuthor || Object.keys(current).length === 0) return current;
+  const row = await db.document.findUnique({
+    where: { id: documentId },
+    select: { currentVersion: { select: { inputVersions: true } } },
+  });
+  const kept = snapshot(row?.currentVersion?.inputVersions);
+  return Object.fromEntries(Object.entries(current).map(([id, n]) => [id, kept[id] ?? n]));
+}
+
+/**
+ * The documents whose current version records `inputId` as an input (the ones an edit of it may flag), at most
+ * `limit`. Uses the GIN index on `DocumentVersion.inputVersions`.
+ */
+export async function dependentsOf(
+  db: Pick<PrismaClient, "$queryRaw">,
+  inputId: string,
+  limit = DEPENDENTS_NOTIFY_MAX,
+): Promise<string[]> {
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT d."id" FROM "DocumentVersion" v JOIN "Document" d ON d."currentVersionId" = v."id"
+    WHERE v."inputVersions" ? ${inputId} AND d."id" <> ${inputId}
+    LIMIT ${limit}`;
+  return rows.map((r) => r.id);
+}
+
+/** The most dependents one publish notifies (each is one id-only document event). */
+export const DEPENDENTS_NOTIFY_MAX = 200;
+
+/**
+ * After a new version of `inputId` commits: a `review` event (ids and a kind only, events.ts) for each document built
+ * on it, so its open page and the work streams of people who can read it refetch the flag through the access-checked
+ * APIs. Never throws: a failure is logged by error name only.
+ */
+export async function notifyDependents(
+  db: Pick<PrismaClient, "$queryRaw" | "$executeRaw">,
+  inputId: string,
+): Promise<void> {
+  let ids: string[];
+  try {
+    ids = await dependentsOf(db, inputId);
+  } catch (err) {
+    log.warn({ errorName: err instanceof Error ? err.name : typeof err }, "could not find a document's dependents");
+    return;
+  }
+  for (const id of ids) await notifyDocumentChange(db, id, "review");
 }
 
 /** A stored `{ documentId: number }` snapshot; anything else (null, an old shape) reads as none. */

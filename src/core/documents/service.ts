@@ -11,7 +11,7 @@ import { preferIndexScans, withSerializableRetry } from "../serializable-retry.j
 import type { VersionContent } from "./content.js";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
-import { inputVersionsFor } from "./input-changed.js";
+import { inputVersionsFor, notifyDependents } from "./input-changed.js";
 import { DOCUMENT_WRITE_ATTEMPTS } from "./limits.js";
 import { loadContent, storeVersionFiles } from "./files.js";
 import { formatFor, type DocumentKind } from "./formats/index.js";
@@ -120,6 +120,17 @@ export async function createDocument(
   return created;
 }
 
+/** Whether `runId` is a run of the document's own agent (its author); a document without an agent has none. */
+async function isAuthorRun(
+  tx: Pick<PrismaClient, "run">,
+  agentId: string | null,
+  runId: string | undefined,
+): Promise<boolean> {
+  if (!runId || !agentId) return false;
+  const run = await tx.run.findUnique({ where: { id: runId }, select: { agentId: true } });
+  return run?.agentId === agentId;
+}
+
 /** Refused with document_locked while the document is approved or archived (every route publishes here). */
 export async function publishVersion(
   db: DocumentServiceDb,
@@ -214,6 +225,8 @@ export async function publishVersion(
             runId: input.runId,
             summary,
             expectedNumber,
+            // Only the author's write ends Input changed (input-changed.ts).
+            byAuthor: await isAuthorRun(tx, doc.agentId, input.runId),
           });
           const finishedEventId = input.finish
             ? await recordFinished(tx, { documentId: input.documentId, viewer: input.finish })
@@ -233,6 +246,8 @@ export async function publishVersion(
   );
   // After the commit: the editor, MCP and the agent loop all publish here.
   await notifyDocumentChange(db, input.documentId, "version");
+  // The documents built on this one may now be flagged Input changed: their open pages and work rows refetch.
+  await notifyDependents(db, input.documentId);
   // A new version of a set's document may link new Inputs to the set's issue (work/issue-links.ts rule 3).
   await joinInputsOfDocument(db, input.documentId);
   const { revisedEventId, ...result } = published;

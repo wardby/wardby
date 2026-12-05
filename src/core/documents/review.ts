@@ -20,7 +20,7 @@
  */
 import { optionGroup } from "./option-family.js";
 import { labelFits, labelsForDocument, labelStillFits } from "./labels.js";
-import { inputChanged, visibleInputChanges, type VisibleInputChange } from "./input-changed.js";
+import { inputChanged, notifyDependents, visibleInputChanges, type VisibleInputChange } from "./input-changed.js";
 import { runFailed, type FailedRun } from "../work/run-failed.js";
 import { markSpotChecksDisagreedIn } from "./spot-checks.js";
 import { Prisma, type PrismaClient } from "#prisma";
@@ -1002,6 +1002,8 @@ export async function reopenDocument(
   // As a publish does (open pages load the new version), and as a review action does.
   await notifyDocumentChange(db, input.documentId, "version");
   await notifyDocumentChange(db, input.documentId, "review");
+  // The copy is a new version number: the documents built on this one may now be flagged Input changed.
+  await notifyDependents(db, input.documentId);
   await runReviewHooks(db, {
     documentId: input.documentId,
     eventIds,

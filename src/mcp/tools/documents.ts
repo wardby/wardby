@@ -1641,7 +1641,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "clear_input_change",
     permission: "documents:write",
     description:
-      "Clears a document's Input changed flag without republishing it: the documents it links to were edited since it was published, and you have checked that it still holds. Needs write access to the document; only people clear it (an agent clears it by publishing a new version). The flag returns when an input is edited again.",
+      "Clears a document's Input changed flag without republishing it: the documents it links to were edited since it was published, and you have checked that it still holds. Needs write access to the document; only people clear it (the document's own agent clears it by publishing a new version; a person's save does not). The flag returns when an input is edited again.",
     inputSchema: {
       type: "object",
       properties: { documentId: { type: "string" } },

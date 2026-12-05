@@ -3076,6 +3076,8 @@ model DocumentVersion {
   @@unique([documentId, number])
   /// doc_create counts a run's new documents by runId (#625).
   @@index([runId])
+  /// An input's new version finds the documents built on it ("inputVersions" ? id, input-changed.ts) (#721).
+  @@index([inputVersions(ops: JsonbOps)], type: Gin)
 }
 
 /// A document's live (co-editing) state: the Yjs document people edit together. Created from the latest

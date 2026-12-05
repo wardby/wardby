@@ -1,15 +1,17 @@
 /**
  * Input changed against real PostgreSQL (#721, design §5): a publish records its direct inputs' versions, an input
- * edit flags the document that links it, the author's next publish or a person's Clear ends the flag, and Clear
- * is a person's, with write access, and never routed. Skipped without DATABASE_URL.
+ * edit flags the document that links it, the author's next publish (a run of its agent) or a person's Clear ends the
+ * flag while a person's save keeps it, an input's publish notifies its dependents, and Clear is a person's, with write
+ * access, and never routed. Skipped without DATABASE_URL.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../db.js";
 import { principalGranteeKey } from "../grants.js";
 import type { Viewer } from "./access.js";
-import { clearInputChange, inputChanged, inputVersionsFor } from "./input-changed.js";
+import * as events from "./events.js";
+import { clearInputChange, dependentsOf, inputChanged, inputVersionsFor } from "./input-changed.js";
 import { getReviewView } from "./review.js";
 import { createDocument, publishVersion } from "./service.js";
 
@@ -21,10 +23,16 @@ describe.skipIf(!process.env.DATABASE_URL)("input changed (database)", { timeout
   let stranger: Principal;
   let reader: Principal;
   const principals: string[] = [];
+  const agentId = `ic-agent-${s}`;
   const person = (id = owner.id): Viewer => ({ kind: "principal", principalId: id });
 
-  const make = async (title: string, markdown = `# ${title}\n`) =>
-    (await createDocument(db, cipher, { ownerId: owner.id, title, markdown })).id;
+  const make = async (title: string, markdown = `# ${title}\n`, agent?: string) =>
+    (await createDocument(db, cipher, { ownerId: owner.id, title, markdown, ...(agent ? { agentId: agent } : {}) })).id;
+  /** A publish by a run of `agent` (the document's author when it is the document's agent). */
+  const agentEdit = async (documentId: string, markdown: string, agent = agentId) => {
+    const run = await db.run.create({ data: { agentId: agent } });
+    return publishVersion(db, cipher, { documentId, markdown, via: "agent", runId: run.id });
+  };
   const edit = (documentId: string, markdown: string) =>
     publishVersion(db, cipher, { documentId, markdown, via: "editor", createdById: owner.id });
   const flagged = async (id: string) => (await inputChanged(db, [id])).get(id) ?? [];
@@ -34,9 +42,16 @@ describe.skipIf(!process.env.DATABASE_URL)("input changed (database)", { timeout
     stranger = await db.principal.create({ data: { subject: `ic-stranger-${s}` } });
     reader = await db.principal.create({ data: { subject: `ic-reader-${s}` } });
     principals.push(owner.id, stranger.id, reader.id);
+    for (const id of [agentId, `${agentId}-other`]) {
+      await db.agent.create({
+        data: { id, name: id, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner.id },
+      });
+    }
   });
   afterAll(async () => {
     await db.document.deleteMany({ where: { ownerId: owner.id } });
+    await db.run.deleteMany({ where: { agentId: { in: [agentId, `${agentId}-other`] } } });
+    await db.agent.deleteMany({ where: { id: { in: [agentId, `${agentId}-other`] } } });
     await db.principal.deleteMany({ where: { id: { in: principals } } });
     await db.$disconnect();
   });
@@ -71,16 +86,53 @@ describe.skipIf(!process.env.DATABASE_URL)("input changed (database)", { timeout
 
   it("author_publish_clears", async () => {
     const input = await make("Input");
-    const dependent = await make("Dependent", `[in](/d/${input})\n`);
+    const dependent = await make("Dependent", `[in](/d/${input})\n`, agentId);
     await edit(input, "# Input\nchanged\n");
     expect(await flagged(dependent)).toHaveLength(1);
-    await edit(dependent, `[in](/d/${input}) updated\n`);
+    await agentEdit(dependent, `[in](/d/${input}) updated\n`);
     expect(await flagged(dependent)).toEqual([]);
     expect(
       (await db.documentVersion.findFirstOrThrow({ where: { documentId: dependent, number: 2 } })).inputVersions,
     ).toEqual({
       [input]: 2,
     });
+  });
+
+  it("a_persons_save_or_another_agents_publish_keeps_the_flag", async () => {
+    const input = await make("Input");
+    const other = await make("Other");
+    const dependent = await make("Dependent", `[in](/d/${input})\n`, agentId);
+    await edit(input, "# Input\nchanged\n");
+    // A person's save (the editor, the live copy's checkpoint) keeps what was recorded; a link new in it is recorded
+    // at its current version.
+    await edit(dependent, `[in](/d/${input}) and [other](/d/${other}) typed\n`);
+    expect(await flagged(dependent)).toEqual([{ inputId: input, recorded: 1, current: 2 }]);
+    expect(
+      (await db.documentVersion.findFirstOrThrow({ where: { documentId: dependent, number: 2 } })).inputVersions,
+    ).toEqual({ [input]: 1, [other]: 1 });
+    // A run of another agent is not the author either.
+    await agentEdit(dependent, `[in](/d/${input}) and [other](/d/${other}) typed more\n`, `${agentId}-other`);
+    expect(await flagged(dependent)).toHaveLength(1);
+    // The author's publish ends it.
+    await agentEdit(dependent, `[in](/d/${input}) and [other](/d/${other}) rewritten\n`);
+    expect(await flagged(dependent)).toEqual([]);
+  });
+
+  it("an_inputs_publish_notifies_its_dependents", async () => {
+    const input = await make("Input");
+    const dependent = await make("Dependent", `[in](/d/${input})\n`);
+    const unrelated = await make("Unrelated");
+    expect(await dependentsOf(db, input)).toEqual([dependent]);
+    const spy = vi.spyOn(events, "notifyDocumentChange");
+    try {
+      await edit(input, "# Input\nchanged\n");
+      const sent = spy.mock.calls.map(([, documentId, kind]) => ({ documentId, kind }));
+      // The same id-only review event a review action sends, for the dependent; nothing for an unrelated document.
+      expect(sent).toContainEqual({ documentId: dependent, kind: "review" });
+      expect(sent.some((e) => e.documentId === unrelated)).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("person_clear_clears_until_next_input_edit", async () => {

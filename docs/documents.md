@@ -618,7 +618,8 @@ An open document page listens on `GET /d/api/<documentId>/events`, a
 Server-Sent Events stream (`text/event-stream`). When anyone comments,
 replies, edits or deletes a comment, resolves, reopens or sends a thread, when
 an agent replies, when the review state or reviewers change (`review`), when a version is published (from the editor, MCP or an
-agent), or when a share link is revoked, every page showing that document
+agent), when one of its inputs gets a new version (`review`, for the Input changed flag), or when a share link is
+revoked, every page showing that document
 refetches what changed through the page API. Events name only the document and
 the kind of change, never its content, so access checks stay on the page API.
 
@@ -1066,9 +1067,13 @@ with the update time only, then the pins. See Pinned documents and status pages.
 ### Flags, Resume stage and waiting age
 
 **Input changed** marks a document whose inputs (the documents it links to)
-were edited after it was published. A new version clears it; a person with
-`write` access clears it without one with **Dismiss flag** or
-`clear_input_change` (agents cannot). On the work index, the issue view and a
+were edited after it was published. The author's next publish clears it (a
+new version written by a run of the document's own agent records the inputs'
+current versions); a person's save, the live copy's saves and another agent's
+publish leave it on. A person with `write` access clears it without a new
+version with **Dismiss flag** or `clear_input_change` (agents cannot). When an
+input gets a new version, open pages of the documents built on it and the work
+index refresh the flag without a reload. On the work index, the issue view and a
 signed-in member's document page the flag (on a document row or a set row) is
 an amber chip, **Input changed · N** (N the changed inputs; `list_work` rows
 and documents carry it as `inputChangeCount`). A click, Enter or Space opens a
