@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../db.js";
 import { finishDocument, finishRefusalOf } from "../documents/finish.js";
+import { getReviewView } from "../documents/review.js";
 import { publishVersion } from "../documents/service.js";
 import { setGate } from "../documents/set-flags.js";
 import { attachSecret, createSecret } from "../secrets.js";
@@ -386,8 +387,11 @@ describe.skipIf(!process.env.DATABASE_URL)("report mode (database)", { timeout: 
     expect(row.state.progress).toEqual({ approved: 2, total: 2 });
     expect(row.state.tone).toBe("approved");
     expect(view!.strip.stages[0].mark).toBe("done");
-    // The run's pin names its agent, not the owner it was made as.
     const agentName = (await db.agent.findUniqueOrThrow({ where: { id: agentId } })).name;
+    // The review panel names the agent that finished it ("Finished v1 by <agent>"), as other events name actors.
+    const review = await getReviewView(db, plan.documents[0].id, { kind: "principal", principalId: owner.id });
+    expect(review.events.map((e) => [e.kind, e.actorName])).toEqual([["finished", agentName]]);
+    // The run's pin names its agent, not the owner it was made as.
     expect(view!.pinned.map((p) => [p.title, p.pinnedBy, p.state])).toEqual([
       ["Card-on-file checkout: code audit", agentName, "finished"],
     ]);

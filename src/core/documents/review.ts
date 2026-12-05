@@ -90,6 +90,7 @@ export interface ReviewEventView {
   id: string;
   kind: ReviewEventKind;
   actorRef: string | null;
+  /** A person's or guest's name; a run's agent's name ("Agent" for a share-link visitor, or when the run is gone). */
   actorName: string;
   fromState: ReviewState;
   toState: ReviewState;
@@ -1513,6 +1514,19 @@ export async function getReviewView(
       })) ?? null);
   const flagSetId = setIdOf ? (setIdOf.setId ?? setIdOf.planSet?.setId ?? null) : null;
   const failedRun = flagSetId ? ((await runFailed(db, [flagSetId])).get(flagSetId) ?? null) : null;
+  // A run's event names the run's agent, as an agent's close does (acceptedByAgentOf); a share-link visitor is outside
+  // the instance and sees "Agent", as does an event whose run is gone. Names only.
+  const runIds = visitor ? [] : [...new Set(events.flatMap((e) => (e.actorRunId ? [e.actorRunId] : [])))];
+  const runAgent = new Map(
+    runIds.length
+      ? (
+          await db.run.findMany({
+            where: { id: { in: runIds } },
+            select: { id: true, agent: { select: { name: true } } },
+          })
+        ).map((r) => [r.id, r.agent.name] as const)
+      : [],
+  );
   return {
     documentId,
     state,
@@ -1531,7 +1545,7 @@ export async function getReviewView(
       id: e.id,
       kind: e.kind as ReviewEventKind,
       actorRef: e.actorPrincipalId ?? (e.actorGuestId ? `guest:${e.actorGuestId}` : null),
-      actorName: e.actorRunId ? "Agent" : nameOf(e.actorPrincipalId, e.actorGuestId),
+      actorName: e.actorRunId ? (runAgent.get(e.actorRunId) ?? "Agent") : nameOf(e.actorPrincipalId, e.actorGuestId),
       fromState: e.fromState as ReviewState,
       toState: e.toState as ReviewState,
       versionNumber: e.versionNumber,
