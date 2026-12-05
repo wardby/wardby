@@ -23,6 +23,7 @@ import { optionGroup } from "../documents/option-family.js";
 import { isReviewState, superState } from "../documents/review-state.js";
 import { setInputIds } from "../documents/set-inputs.js";
 import { claimSetApproval } from "../documents/sets.js";
+import { liveAgentWhere } from "../live-agent.js";
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "../work/waiting-age.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { resolveRouter } from "./lineage.js";
@@ -276,7 +277,9 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       waiting.map((r) => r.id),
     );
     const ageAgents = await db.agent.findMany({
-      where: { id: { in: [routerAgentId, set?.agentId ?? doc.agentId].filter((a): a is string => !!a) } },
+      where: liveAgentWhere({
+        id: { in: [routerAgentId, set?.agentId ?? doc.agentId].filter((a): a is string => !!a) },
+      }),
       select: { id: true, timezone: true, waitingThresholdDays: true },
     });
     const agentById = new Map(ageAgents.map((a) => [a.id, a]));
