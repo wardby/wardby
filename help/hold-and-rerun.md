@@ -64,8 +64,8 @@ A rewritten document has a new version, so the documents written from it go on h
 ## Over MCP
 
 - `get_document`, `review_document`: `state.label` is `On hold · input changed` (or `With <agent> · rewriting`) and `reviewText` starts with the sentence. `hold` gives `inputs` (`inputDocumentId`, `from`, `to`), `verdictChanges` (`inputDocumentId`, `lateItemId`), `rewriting`, `canRewrite` and `canReviewAsIs`.
-- `review_document` on a held document: [`document_on_hold`](errors/document-on-hold.md) (409).
-- `send_threads_to_agent` with `rewrite: true` (no thread needed) is **Rewrite**; refused with [`document_not_on_hold`](errors/document-not-on-hold.md) when it is not on hold. A second ask while the rewrite runs returns that run with `alreadyRewriting: true`.
+- `review_document` on a held document, or `choose_plan_option` choosing a held option: [`document_on_hold`](errors/document-on-hold.md) (409).
+- `send_threads_to_agent` with `rewrite: true` (no thread needed) is **Rewrite**; refused with [`document_not_on_hold`](errors/document-not-on-hold.md) when it is not on hold. A second ask while the rewrite runs (or at the same moment as the first, from another person or the web) returns that run with `alreadyRewriting: true`: one run is started.
 - `clear_input_change` is **Review as is**.
 - `list_work` (waiting tab): `summary.held`, your documents on hold (`documentId`, `pagePath`, `agent`, `canRewrite`, `version`, `hold`; the row's line, `heldText`, and titles are in `titlesText`).
 

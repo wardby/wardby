@@ -380,9 +380,36 @@ export async function sendWithInputThreads(
 ): Promise<SendResult> {
   // On hold (#721 hold and rerun, hold.ts): any send is the rewrite, one run carrying what was selected.
   const hold = await documentHold(db, input.documentId);
-  if (hold) return rewriteHeldDocument(db, deps, input, hold);
+  if (hold) return claimRewrite(db, deps, input);
   if (input.rewrite) throw new Error("document_not_on_hold");
   return sendNow(db, deps, input);
+}
+
+/** How long a second rewrite ask waits for the first one's send before it gives up (lock_timeout). */
+const REWRITE_LOCK_TIMEOUT_MS = 60_000;
+
+/**
+ * The rewrite, claimed: a transaction-scoped advisory lock on the document is held across the hold read and the send,
+ * so two asks at the same moment (two people, or MCP beside the web) start one run. The second waits for the first's
+ * send to be recorded, then reads the hold again and finds it rewriting (that run, nothing new). The lock's
+ * transaction writes nothing: the send itself uses its own connection and transactions, as any send does.
+ */
+async function claimRewrite(
+  db: PrismaClient,
+  deps: DocumentAgentDeps,
+  input: { documentId: string; viewer: Viewer; threadIds: string[]; inputThreadIds?: string[] },
+): Promise<SendResult> {
+  return db.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT set_config('lock_timeout', ${`${REWRITE_LOCK_TIMEOUT_MS}ms`}, true)`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wardby-rewrite:${input.documentId}`}))`;
+      const hold = await documentHold(db, input.documentId);
+      // Cleared while this ask waited (a Review as is, or the rewrite already wrote its version): a plain send.
+      if (!hold) return sendNow(db, deps, input);
+      return rewriteHeldDocument(db, deps, input, hold);
+    },
+    { maxWait: REWRITE_LOCK_TIMEOUT_MS, timeout: REWRITE_LOCK_TIMEOUT_MS * 3 },
+  );
 }
 
 type SendResult = {
@@ -426,7 +453,9 @@ async function rewriteHeldDocument(
       .filter((v) => readable.has(v.inputId))
       .map((v) => ({ reviewer: v.reviewer, inputId: v.inputId, input: v.inputTitle })),
   });
-  const anchor = inputThreadAnchor(content.markdown, hold.inputs[0]?.id ?? hold.verdicts[0]?.inputId ?? "");
+  // The anchor quotes the link to one changed input: one the sender reads when there is one (C-11).
+  const causes = [...hold.inputs.map((i) => i.id), ...hold.verdicts.map((v) => v.inputId)];
+  const anchor = inputThreadAnchor(content.markdown, causes.find((id) => readable.has(id)) ?? causes[0] ?? "");
   if (!anchor) throw new Error("comment_anchor_invalid");
   const made = await createThread(db, deps.cipher, { documentId, viewer, anchor, body });
   let out: SendResult;

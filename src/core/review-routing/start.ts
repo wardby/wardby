@@ -8,7 +8,7 @@
 import type { PrismaClient } from "#prisma";
 import { dispatchRun, type DispatchTx } from "../dispatch.js";
 import { logger } from "../logger.js";
-import { routerHeldBy } from "../documents/hold.js";
+import { DOCUMENT_ON_HOLD_OUTCOME, routerHeldBy } from "../documents/hold.js";
 import { routedStartRefused } from "../work/work-state.js";
 import { earlierStartsFor } from "./earlier-starts.js";
 import { withEarlierStartsLine } from "./task.js";
@@ -43,11 +43,16 @@ export async function startRouterRun(
   const dispatch = deps.dispatch ?? dispatchRun;
   const guard = { notRouter: false, parked: false };
   // The outcome is a record, never a reason to fail the start.
-  const record = async (outcome: string, routerRunId?: string): Promise<void> => {
+  const record = async (outcome: string, routerRunId?: string, heldDocumentId?: string): Promise<void> => {
     try {
       await deps.db.reviewJob.update({
         where: { id: input.jobId },
-        data: routerRunId ? { routerRunId, outcome } : { outcome },
+        data: {
+          outcome,
+          ...(routerRunId ? { routerRunId } : {}),
+          // The held document stays named on the job (heldDocumentOf) after its hold clears.
+          ...(heldDocumentId ? { queuedDocumentIds: [heldDocumentId] } : {}),
+        },
       });
     } catch (err) {
       // The caller still gets the result; the job id and the error's name only (never its message).
@@ -58,7 +63,8 @@ export async function startRouterRun(
     }
   };
   // A document written from this input is on hold (#721 hold and rerun, hold.ts): its owner decides, so an approval
-  // of the input does not start another copy of it. Codes and ids only; a failed read never blocks the start.
+  // of the input does not start another copy of it. Codes and ids only; a failed read never blocks the start. Read
+  // outside any transaction: see routerHeldBy for why a hold appearing at this instant slipping past is acceptable.
   if (input.trigger === "review_action") {
     let held: { id: string; title: string } | null = null;
     try {
@@ -76,7 +82,7 @@ export async function startRouterRun(
       log.warn({ jobId: input.jobId, errorName: err instanceof Error ? err.name : typeof err }, "hold not read");
     }
     if (held) {
-      await record("document_on_hold");
+      await record(DOCUMENT_ON_HOLD_OUTCOME, undefined, held.id);
       return { refused: "document_on_hold" };
     }
   }

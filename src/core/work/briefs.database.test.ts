@@ -28,6 +28,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
   const other = `br-other-${s}`;
   const router = `br-router-${s}`;
   const writer = `br-writer-${s}`;
+  const othersWriter = `br-others-writer-${s}`;
   const SECRET = `sk-fake-brief-${s}`;
   const TASK_SECRET = `sk-fake-task-${s}`;
   const secretName = `BR_KEY_${s.toUpperCase().replace(/-/g, "_")}`;
@@ -50,6 +51,10 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
           ...(id === router ? { loopStages: ["Brief", `Directions ${SECRET}`, "Critique"] } : {}),
         },
       });
+    // An agent the owner may not stop runs of (someone else's, triggered by them).
+    await db.agent.create({
+      data: { id: othersWriter, name: othersWriter, systemPrompt: "p", model: "m", budgetUsd: 1, ownerId: other },
+    });
     await createSecret(secretName, SECRET, owner, cipher, db);
     await attachSecret(router, secretName, owner, db);
   });
@@ -57,10 +62,10 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     await db.reviewJob.deleteMany({ where: { routerAgentId: router } });
     await db.document.deleteMany({ where: { ownerId: { in: [owner, other] } } });
     await db.documentSet.deleteMany({ where: { agentId: writer } });
-    await db.run.deleteMany({ where: { agentId: { in: [writer, router] } } });
+    await db.run.deleteMany({ where: { agentId: { in: [writer, router, othersWriter] } } });
     await db.agentSecret.deleteMany({ where: { agentId: router } }).catch(() => undefined);
     await db.secret.deleteMany({ where: { name: secretName } });
-    await db.agent.deleteMany({ where: { id: { in: [router, writer] } } });
+    await db.agent.deleteMany({ where: { id: { in: [router, writer, othersWriter] } } });
     await db.principal.deleteMany({ where: { id: { in: [owner, other] } } });
     await db.$disconnect();
   });
@@ -328,7 +333,8 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect(reviewJson(view).routing?.handoff).toMatchObject({ agent: { name: writer } });
     const r = await stopHandoff(db, cipher, { documentId: e, viewer: asOwner, executor });
     expect(r.view.state).toBe("finished");
-    expect(r.runsStopped).toBeGreaterThanOrEqual(1);
+    // The writer's run first, then the router's: two runs, each counted once.
+    expect(r.runsStopped).toBe(2);
     expect(r.runsNotStopped).toBe(0);
     for (const id of [runE.id, childE.id])
       expect((await db.run.findUniqueOrThrow({ where: { id } })).status).toBe("cancelled");
@@ -336,5 +342,70 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     await expect(
       stopHandoff(db, cipher, { documentId: e, viewer: { kind: "principal", principalId: other }, executor }),
     ).rejects.toThrow();
+  });
+  it("a take-back racing the router's start is refused when the job became started meanwhile (C-1)", async () => {
+    const f = await brief(owner, `Brief: take back race ${s}`);
+    await finishDocument(db, cipher, { documentId: f, viewer: asOwner });
+    // Read before the take-back's transaction: the job is still being started, with no run yet.
+    const job = await db.reviewJob.create({
+      data: { reviewEventId: (await newestFinish(f)).id, documentId: f, routerAgentId: router, outcome: "queued" },
+    });
+    // Between that read and the transaction, the router's run starts (the job moves to started, its run going).
+    let flipped = false;
+    const racing = new Proxy(db, {
+      get(target, key) {
+        if (key === "$transaction")
+          return async (...args: unknown[]) => {
+            if (!flipped) {
+              flipped = true;
+              const run = await target.run.create({
+                data: { agentId: router, status: "running", triggeredById: other },
+              });
+              await target.reviewJob.update({
+                where: { id: job.id },
+                data: { outcome: "started", routerRunId: run.id },
+              });
+            }
+            return (target.$transaction as (...a: unknown[]) => unknown)(...args);
+          };
+        const v = Reflect.get(target, key) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    await expect(takeBackFinish(racing, cipher, { documentId: f, viewer: asOwner, executor })).rejects.toMatchObject({
+      message: "document_finish_refused",
+      cause: "too_late",
+    });
+    expect(flipped).toBe(true);
+    expect((await getReviewView(db, f, asOwner, cipher)).state).toBe("finished");
+    expect((await db.reviewJob.findUniqueOrThrow({ where: { id: job.id } })).outcome).toBe("started");
+  });
+
+  it("Stop the work… when the owner may stop the router but not a run it started: counts what was really stopped (C-6)", async () => {
+    const g = await brief(owner, `Brief: stop work mixed ${s}`);
+    await finishDocument(db, cipher, { documentId: g, viewer: asOwner });
+    const runG = await db.run.create({ data: { agentId: router, status: "running", triggeredById: owner } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: (await newestFinish(g)).id,
+        documentId: g,
+        routerAgentId: router,
+        routerRunId: runG.id,
+        outcome: "started",
+      },
+    });
+    const mine = await db.run.create({
+      data: { agentId: writer, parentRunId: runG.id, status: "running", triggeredById: owner },
+    });
+    const theirs = await db.run.create({
+      data: { agentId: othersWriter, parentRunId: runG.id, status: "running", triggeredById: other },
+    });
+    const r = await stopHandoff(db, cipher, { documentId: g, viewer: asOwner, executor });
+    // The owner's writer run, then the router's run, whose stop also stops the run it started that the owner could
+    // not stop alone (stop_run's own cascade): three stopped, none still going.
+    expect(r.runsStopped).toBe(3);
+    expect(r.runsNotStopped).toBe(0);
+    for (const id of [runG.id, mine.id, theirs.id])
+      expect((await db.run.findUniqueOrThrow({ where: { id } })).status).toBe("cancelled");
   });
 });

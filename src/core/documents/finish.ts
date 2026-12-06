@@ -221,9 +221,11 @@ export async function takeBackFinish(
   const handoff = (await briefHandoffs(db, [row])).get(row.id) ?? null;
   if (handoff && (handoff.started || handoff.agent)) throw new Error("document_finish_refused", { cause: "too_late" });
   // The router's run, if it is still going: stopped when the person may, else too late.
+  let stoppedRunId: string | null = null;
   if (handoff?.routerRunId && !handoff.nothing) {
     const stopped = await stopIfAllowed(db, viewer, input.executor, handoff.routerRunId, TAKEN_BACK_STOP_REASON);
     if (stopped === "refused") throw new Error("document_finish_refused", { cause: "too_late" });
+    if (stopped === "stopped") stoppedRunId = handoff.routerRunId;
   }
   const eventIds: string[] = [];
   await inReviewTx(
@@ -233,15 +235,31 @@ export async function takeBackFinish(
       if (doc.reviewState !== "finished") throw new Error("document_finish_refused", { cause: "state" });
       // The newest finish's job, if any: one not claimed yet (no outcome, or queued for its work's router slot) is
       // cancelled; one being started right now (starting, or leased by a settle) is too late, since the start
-      // records its run without looking again. A job that started its run was dealt with above.
+      // records its run without looking again.
       const finish = await tx.documentReviewEvent.findFirst({
         where: { documentId: doc.id, kind: "finished" },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: { id: true },
       });
       const job = finish
-        ? await tx.reviewJob.findFirst({ where: { reviewEventId: finish.id }, select: { id: true, outcome: true } })
+        ? await tx.reviewJob.findFirst({
+            where: { reviewEventId: finish.id },
+            select: { id: true, outcome: true, routerRunId: true },
+          })
         : null;
+      // A job that started its run: fine only when this take-back stopped that run, or the run has ended having
+      // started no agent. The hand-off above was read before this transaction, so a job that moved from starting to
+      // started in between (its run going, nothing stopped) is caught here and refused, never taken back under it.
+      if (job?.outcome === "started" && (!job.routerRunId || job.routerRunId !== stoppedRunId)) {
+        const run = job.routerRunId
+          ? await tx.run.findUnique({ where: { id: job.routerRunId }, select: { status: true } })
+          : null;
+        const child = job.routerRunId
+          ? await tx.run.findFirst({ where: { parentRunId: job.routerRunId }, select: { id: true } })
+          : null;
+        if (!run || run.status === "pending" || run.status === "running" || child)
+          throw new Error("document_finish_refused", { cause: "too_late" });
+      }
       if (job && job.outcome !== "started") {
         const cancelled = await tx.reviewJob.updateMany({
           where: { id: job.id, OR: [{ outcome: null }, { outcome: "queued" }] },
@@ -289,7 +307,7 @@ export const HANDOFF_STOP_REASON = "Its brief's owner stopped the work its route
 /**
  * Stops one run when it is still going and the person may stop it (stop_run's rule, mayStopRunOf: visible to them,
  * then execute on its agent). "done" when it was not going; "refused" when it is going and they may not, or no
- * executor is given. stopRun stops the run's in-flight children with it.
+ * executor is given. stopRun stops the run's in-flight children with it: `children` lists the ones it stopped.
  */
 async function stopIfAllowed(
   db: PrismaClient,
@@ -298,6 +316,7 @@ async function stopIfAllowed(
   runId: string,
   reason: string,
   via: "stop_run" | "stop_work" = "stop_run",
+  stoppedChildren?: string[],
 ): Promise<"stopped" | "done" | "refused"> {
   const run = await db.run.findUnique({
     where: { id: runId },
@@ -315,14 +334,16 @@ async function stopIfAllowed(
       })
     : null;
   if (!executor || !decision?.allowed) return "refused";
-  await stopRun({ db, executor, runId, stoppedBy: viewer.principalId, reason, via });
+  const result = await stopRun({ db, executor, runId, stoppedBy: viewer.principalId, reason, via });
+  stoppedChildren?.push(...result.stoppedChildRunIds);
   return "stopped";
 }
 
 /**
  * "Stop the work…" on a finished brief whose router already started an agent (#721 recovery 3, the too-late case):
- * the router's run and the runs it started that are still going are stopped, each only when the person may stop it
- * (stop_run's rule). The brief stays finished: its history keeps the hand-off. The person who owns the brief only;
+ * the runs the router started that are still going are stopped first, each only when the person may stop it
+ * (stop_run's rule), then the router's run, which (as stop_run on it would) also stops anything it started that is
+ * still going. The counts are the runs really stopped, and the ones still going that could not be. The brief stays finished: its history keeps the hand-off. The person who owns the brief only;
  * refused with document_finish_refused `state` when it is not a finished brief, `not_needed` when its hand-off
  * started nothing. Returns the review and how many runs it stopped and could not stop. No text is written.
  */
@@ -345,17 +366,38 @@ export async function stopHandoff(
   const handoff = (await briefHandoffs(db, [row])).get(row.id) ?? null;
   if (!handoff?.routerRunId || !(handoff.agent || handoff.started))
     throw new Error("document_finish_refused", { cause: "not_needed" });
+  // The runs the router started first, each only when the person may stop it; then the router's own run. Stopping
+  // the router's run also stops what it started that is still going (stop_run's own cascade, as stop_run on the
+  // router would): the counts are what was really stopped and what is still going afterwards.
   const children = await db.run.findMany({
     where: { parentRunId: handoff.routerRunId, status: { in: ["pending", "running"] } },
     select: { id: true },
   });
-  let runsStopped = 0;
-  let runsNotStopped = 0;
-  for (const runId of [handoff.routerRunId, ...children.map((c) => c.id)]) {
-    const r = await stopIfAllowed(db, viewer, input.executor, runId, HANDOFF_STOP_REASON, "stop_work");
-    if (r === "stopped") runsStopped++;
-    else if (r === "refused") runsNotStopped++;
+  const stopped = new Set<string>();
+  const refused = new Set<string>();
+  for (const { id } of children) {
+    const r = await stopIfAllowed(db, viewer, input.executor, id, HANDOFF_STOP_REASON, "stop_work");
+    if (r === "stopped") stopped.add(id);
+    else if (r === "refused") refused.add(id);
   }
+  const cascade: string[] = [];
+  const router = await stopIfAllowed(
+    db,
+    viewer,
+    input.executor,
+    handoff.routerRunId,
+    HANDOFF_STOP_REASON,
+    "stop_work",
+    cascade,
+  );
+  if (router === "stopped") stopped.add(handoff.routerRunId);
+  else if (router === "refused") refused.add(handoff.routerRunId);
+  for (const id of cascade) {
+    stopped.add(id);
+    refused.delete(id);
+  }
+  const runsStopped = stopped.size;
+  const runsNotStopped = refused.size;
   await notifyDocumentChange(db, input.documentId, "review");
   return { view: await getReviewView(db, input.documentId, viewer, cipher), runsStopped, runsNotStopped };
 }

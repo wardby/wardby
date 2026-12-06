@@ -952,7 +952,8 @@ async function pageExtras(
         canComplete: false,
       }
     : null;
-  if (park && state === null && park.canChange) park.canComplete = (await completionBlockers(db, setIds)) === 0;
+  if (park && state === null && park.canChange)
+    park.canComplete = (await completionBlockers(db, setIds, { workItemId })) === 0;
   return { block, pinned, status, park };
 }
 

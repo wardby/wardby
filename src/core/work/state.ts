@@ -781,8 +781,9 @@ export function documentStateLine(f: StateFacts): StateLine {
   if (f.workState === "stopped") return line(WORK_STATE_LABELS.stopped, WORK_ENDED_SENTENCE);
   if (f.workState) return line(WORK_STATE_LABELS[f.workState], null);
 
-  // On hold: its owner decides (rewrite, or review as is); while its agent rewrites it, that is what happens now.
-  if (f.hold && f.state === "in_review") {
+  // On hold: its owner decides (rewrite, or review as is); while its agent rewrites it, that is what happens now. The
+  // hold is only computed for a document in review, or a routed send-back whose round is open (hold.ts).
+  if (f.hold && (f.state === "in_review" || f.state === "changes_requested")) {
     const rw = f.hold.rewriting;
     if (rw) return line(rewritingLabel(rw.name), rewritingText({ ...f.hold, rewriting: rw }, f.now));
     return line(ON_HOLD_LABEL, holdSentence(f.hold));

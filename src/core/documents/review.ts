@@ -22,7 +22,14 @@ import { isCarried } from "./carried.js";
 import { optionGroup } from "./option-family.js";
 import { labelFits, labelsForDocument, labelStillFits } from "./labels.js";
 import { inputChanged, notifyDependents, visibleInputChanges, type VisibleInputChange } from "./input-changed.js";
-import { assertNotOnHold, documentHold, holdFacts, routerHeldBy } from "./hold.js";
+import {
+  assertNotOnHold,
+  DOCUMENT_ON_HOLD_OUTCOME,
+  documentHold,
+  heldDocumentOf,
+  holdFacts,
+  routerHeldBy,
+} from "./hold.js";
 import { runFailed, type FailedRun } from "../work/run-failed.js";
 import { markSpotChecksDisagreedIn } from "./spot-checks.js";
 import { Prisma, type PrismaClient } from "#prisma";
@@ -807,6 +814,9 @@ async function applyVerdict(
   // A force approval is final: only a writer's reopen takes the document back to review.
   if (row.reviewState === "approved" && forceCounts(rule)) invalid();
   if (input.versionNumber !== rule.currentVersion) throw new ReviewVersionConflictError(rule.currentVersion);
+  // On hold (#721 hold and rerun, hold.ts): no verdict, from review_document or a choice (choose_plan_option), until
+  // its owner rewrites it or sends it to review as is. Read in this transaction's snapshot.
+  await assertNotOnHold(tx as unknown as PrismaClient, row.id);
   // A repeat of the verdict that counts now adds no event and routes nothing. With `replaceNote` it sets the note on
   // that verdict, on the reviewer and on the verdict's own event (same clock: verdictAt), so Reviewers and History
   // show it as the verdict's note; otherwise it changes nothing (a new note is dropped).
@@ -935,8 +945,6 @@ export async function reviewDocument(
   const viewer = input.viewer;
   if (viewer.kind === "agent") return denyAgent(db, input.documentId, viewer);
   const doc = await requireDocumentAccess(db, input.documentId, viewer, "comment");
-  // On hold (#721 hold and rerun, hold.ts): no verdict until its owner rewrites it or sends it to review as is.
-  await assertNotOnHold(db, input.documentId);
   const note = await storedNote(db, cipher, doc.agentId, input.note);
   const verdict: Verdict = input.verdict === "approve" ? "approved" : "changes_requested";
   const eventIds: string[] = [];
@@ -1706,7 +1714,14 @@ async function routingView(
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: MAX_ROUTING_JOBS,
-    select: { createdAt: true, reviewEventId: true, outcome: true, routerRunId: true, routerAgentId: true },
+    select: {
+      createdAt: true,
+      reviewEventId: true,
+      outcome: true,
+      routerRunId: true,
+      routerAgentId: true,
+      queuedDocumentIds: true,
+    },
   });
   // Who each verdict (or submit) on this document was still waiting for: the reviewers already on the document then, with no
   // verdict event on its version at or before it (a router acts once every verdict is in; until then it starts
@@ -1854,15 +1869,25 @@ async function routingView(
   const declaredNext = loopStages.length ? nextLoopStage(loopStages, ownStage) : null;
   const routerSecrets = declaredNext && router ? await secrets(router.id) : null;
   const usuallyNext = declaredNext && routerSecrets ? redactExactSecretValues(declaredNext, [...routerSecrets]) : null;
-  // A start skipped because a document written from this one is on hold (hold.ts): that document, when readable.
-  const heldBy = jobs.some((j) => j.outcome === "document_on_hold")
+  // A start skipped because a document written from this one is on hold (hold.ts): the document the job stored when
+  // it was skipped (so the line still names it once the hold clears), else the one held now; named when readable.
+  const heldTitles = new Map<string, string>();
+  const heldJobs = jobs.filter((j) => j.outcome === DOCUMENT_ON_HOLD_OUTCOME);
+  const heldNow = heldJobs.some((j) => !heldDocumentOf(j))
     ? await routerHeldBy(db, { documentId, setId: null, eventKind: "approved" })
     : null;
-  const heldTitle =
-    heldBy && (await documentAccess(db, heldBy.id, viewer)) !== "none" ? heldBy.title : "A document written from this";
+  for (const id of new Set(heldJobs.map((j) => heldDocumentOf(j) ?? heldNow?.id ?? null))) {
+    if (!id || (await documentAccess(db, id, viewer)) === "none") continue;
+    const t =
+      id === heldNow?.id
+        ? heldNow.title
+        : (await db.document.findUnique({ where: { id }, select: { title: true } }))?.title;
+    if (t) heldTitles.set(id, t);
+  }
   const decide = (j: (typeof jobs)[number], waitingFor: string[]): string | null => {
     const name = routers.get(j.routerAgentId)?.name ?? "The router";
-    if (j.outcome === "document_on_hold") return routerHeldText(heldTitle);
+    if (j.outcome === DOCUMENT_ON_HOLD_OUTCOME)
+      return routerHeldText(heldTitles.get(heldDocumentOf(j) ?? heldNow?.id ?? "") ?? "A document written from this");
     if (j.outcome !== "started" && j.outcome !== "combined") return null;
     const kids = j.routerRunId ? (childrenOf.get(j.routerRunId) ?? []) : [];
     if (kids.length === 0)

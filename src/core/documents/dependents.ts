@@ -32,6 +32,24 @@ export async function dependentsOf(
 }
 
 /**
+ * The documents whose current version records any of `inputIds` as an input, at most `limit`: dependentsOf for
+ * several inputs in one query (a set's members, for a router start). Uses the same GIN index.
+ */
+export async function dependentsOfAny(
+  db: Pick<PrismaClient, "$queryRaw">,
+  inputIds: readonly string[],
+  limit = DEPENDENTS_NOTIFY_MAX,
+): Promise<string[]> {
+  if (inputIds.length === 0) return [];
+  const ids = [...inputIds];
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT d."id" FROM "DocumentVersion" v JOIN "Document" d ON d."currentVersionId" = v."id"
+    WHERE v."inputVersions" ?| ${ids}::text[] AND NOT (d."id" = ANY(${ids}::text[]))
+    LIMIT ${limit}`;
+  return rows.map((r) => r.id);
+}
+
+/**
  * The documents whose Comments panel may list `inputId`'s threads (input-threads.ts): its dependents, and the other
  * documents of their sets (the set's Inputs rail is every member's), at most DEPENDENTS_NOTIFY_MAX, the input
  * itself left out.

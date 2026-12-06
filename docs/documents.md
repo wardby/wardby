@@ -344,8 +344,10 @@ at a time with **Show all (n)**:
   `document_finish_refused` `too_late` once an agent was started). After that
   the Review tab says "Too late to take back: <agent> is already working." and
   offers **Stop the work…** (`finish_document` with `stopWork: true`), which
-  stops the router's run and the runs it started that you may stop, and leaves
-  the brief finished.
+  stops the runs the router started that you may stop, then the router's run
+  if you may stop it (which also stops anything it started that is still
+  going, as `stop_run` does), says how many it stopped and how many are still
+  going, and leaves the brief finished.
   Each row has the feature's name (to its project view),
   its set name in grey, the project's stages up to the current one (done and
   current; stages still to come are not drawn), who it is with or waits on in
@@ -649,8 +651,11 @@ it parked.
 row and **Mark project done** on the issue view, beside **Stop…**) ends work
 that is finished, as **Completed** rather than Stopped. It takes an optional
 reason and the same write access as Stop, and is refused with `work_not_done`
-(409), changing nothing, while any document of the work is a draft, in review or
-sent back with changes requested, or an agent is working on it now. `list_work`
+(409), changing nothing, while any document of the work (for an issue, its
+linked documents outside a set too) is a draft, in review or sent back with
+changes requested, or an agent is working on it now. A set linked to the issue
+while it is being marked done is marked done with it only when nothing in it is
+open either. `list_work`
 rows carry `canComplete` and `get_project` has `park.canComplete`. Completed
 work is held like stopped work (left out of Waiting for me and Active, listed
 on the Done tab, new work refused with `work_parked`, the

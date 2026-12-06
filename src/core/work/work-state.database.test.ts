@@ -29,7 +29,7 @@ import { linkWork } from "./issue-links.js";
 import { getProject } from "./projects.js";
 import { listWork } from "./rows.js";
 import { assertIssueActive } from "./issue-state.js";
-import { assertWorkActive, setWorkState, workStateOf } from "./work-state.js";
+import { assertWorkActive, completionBlockers, setWorkState, workStateOf } from "./work-state.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -958,6 +958,61 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     const open = await nativeSet();
     await doc(open, "Draft");
     await expect(handleWorkTool("complete_work", { setId: open })).rejects.toThrow("work_not_done");
+  });
+
+  it("Mark project done on an issue counts its lone documents: one still in review refuses it (C-4)", async () => {
+    const itemId = await issue(40);
+    const setId = await nativeSet();
+    await finishDocument(db, cipher, { documentId: await doc(setId, "Done part"), viewer: person() });
+    await linkWork(db, { setId }, itemId, "person");
+    const lone = await createDocument(db, cipher, { ownerId: owner.id, title: "Lone in review", markdown: "# l\n" });
+    await submitForReview(db, cipher, { documentId: lone.id, viewer: person(), reviewers: [owner.id] });
+    await linkWork(db, { documentId: lone.id }, itemId, "person");
+    expect(await completionBlockers(db, [setId], { workItemId: itemId })).toBe(1);
+    await expect(
+      setWorkState(db, cipher, { target: { workItemId: itemId }, state: "completed", viewer: person() }),
+    ).rejects.toThrow("work_not_done");
+    expect(await workStateOf(db, { workItemId: itemId })).toBeNull();
+    const key = `WS${s.toUpperCase()}-40`;
+    expect((await getProject(db, owner.id, { issue: { provider: "jira", key } }, cipher))?.park?.canComplete).toBe(
+      false,
+    );
+  });
+
+  it("a set linked to the issue between the done check and the write is checked too (C-8)", async () => {
+    const itemId = await issue(41);
+    const setId = await nativeSet();
+    await finishDocument(db, cipher, { documentId: await doc(setId, "Done part"), viewer: person() });
+    await linkWork(db, { setId }, itemId, "person");
+    const late = await nativeSet();
+    await doc(late, "Still a draft");
+    // The issue's own write is where a set linked meanwhile shows up: link one with an open draft just before it.
+    let linked = false;
+    const racing = new Proxy(db, {
+      get(target, key) {
+        if (key === "workItem")
+          return new Proxy(target.workItem, {
+            get(t, k) {
+              if (k === "update")
+                return async (...args: unknown[]) => {
+                  if (!linked) {
+                    linked = true;
+                    await linkWork(target, { setId: late }, itemId, "person");
+                  }
+                  return (t.update as (...a: unknown[]) => unknown)(...args);
+                };
+              const v = Reflect.get(t, k) as unknown;
+              return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+            },
+          });
+        const v = Reflect.get(target, key) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    await setWorkState(racing, cipher, { target: { workItemId: itemId }, state: "completed", viewer: person() });
+    expect(linked).toBe(true);
+    expect((await state(setId)).workState).toBe("completed");
+    expect((await state(late)).workState).toBeNull();
   });
 
   it("documents of a stopped stage say Stopped and that no one is asked any more (#721 recovery 4)", async () => {

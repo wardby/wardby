@@ -21,11 +21,11 @@ import { listWork, type WorkList } from "../work/rows.js";
 import { heldRowText } from "../work/waiting-summary-text.js";
 import { DOCUMENT_ON_HOLD_TEXT, heldAskText, holdSentence, ON_HOLD_LABEL, rewritingLabel } from "../work/state.js";
 import type { Viewer } from "./access.js";
-import { principalNames } from "./comments.js";
+import { createThread, principalNames } from "./comments.js";
 import { documentHold, routerHeldBy } from "./hold.js";
 import { clearInputChange } from "./input-changed.js";
 import { listInputThreads, sendWithInputThreads } from "./input-threads.js";
-import { getReviewView, reviewDocument, submitForReview } from "./review.js";
+import { chooseOption, getReviewView, reviewDocument, submitForReview } from "./review.js";
 import { createDocument, publishVersion } from "./service.js";
 
 const SECRET = "s3cret-hold-7215";
@@ -400,5 +400,115 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     await submitForReview(db, cipher, { documentId: e, viewer: as(owner), reviewers: [rev.id] });
     expect((await documentHold(db, e))?.inputs[0]).toMatchObject({ id: y, from: 1, to: 2 });
     expect((await waiting(owner)).summary?.held?.some((a) => a.documentId === e)).toBe(true);
+  });
+  it("an approval starts its router when the only held dependent is held by another input (C-2)", async () => {
+    const x = await overview(`Directions overview I ${s.slice(0, 4)}`);
+    const z = await overview(`Other input I ${s.slice(0, 4)}`);
+    // Written from both: x and z.
+    const both = (
+      await createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: `Critique I ${s.slice(0, 4)}`,
+        markdown: `Opening.\n\nSee [x](/d/${x}) and [z](/d/${z}).`,
+        agentId,
+      })
+    ).id;
+    await db.documentVersion.updateMany({
+      where: { documentId: both },
+      data: { inputVersions: { [x]: 1, [z]: 1 } },
+    });
+    await submitForReview(db, cipher, { documentId: both, viewer: as(owner), reviewers: [rev.id] });
+    // z changes: the dependent is held, but by z, not by x.
+    await newVersion(z, "Changed.");
+    expect((await documentHold(db, both))?.inputs.map((i) => i.id)).toEqual([z]);
+    expect(await routerHeldBy(db, { documentId: x, setId: null, eventKind: "approved" })).toBeNull();
+    // And by z's own approval it is.
+    expect(await routerHeldBy(db, { documentId: z, setId: null, eventKind: "approved" })).toMatchObject({ id: both });
+  });
+
+  it("the skipped start keeps naming the held document after the hold clears (C-10)", async () => {
+    const x = await overview(`Directions overview J ${s.slice(0, 4)}`);
+    const d = await critique(x, `Critique J ${s.slice(0, 4)}`);
+    await newVersion(x, "Go south.");
+    await verdict(x, frankie, "approve", 2);
+    const event = await db.documentReviewEvent.findFirstOrThrow({
+      where: { documentId: x, kind: "approved", versionNumber: 2 },
+    });
+    const job = await db.reviewJob.create({ data: { reviewEventId: event.id, documentId: x, routerAgentId: agentId } });
+    await startRouterRun(
+      { db, executor, dispatch: vi.fn() },
+      {
+        routerAgentId: agentId,
+        task: "t",
+        triggeredById: null,
+        jobId: job.id,
+        documentIds: [],
+        trigger: "review_action",
+      },
+    );
+    expect((await db.reviewJob.findUniqueOrThrow({ where: { id: job.id } })).queuedDocumentIds).toEqual([d]);
+    await clearInputChange(db, { documentId: d, viewer: as(owner) });
+    expect(await documentHold(db, d)).toBeNull();
+    const view = await getReviewView(db, x, as(owner), cipher);
+    const decisions = (view.routing?.jobs ?? []).map((j) => j.decision);
+    expect(decisions).toContain(`Critique J ${s.slice(0, 4)} is on hold; its owner decides.`);
+  });
+
+  it("two rewrite asks at the same moment start one run (C-3); an ordinary send while on hold is the rewrite", async () => {
+    const x = await overview(`Directions overview K ${s.slice(0, 4)}`);
+    const d = await critique(x, `Critique K ${s.slice(0, 4)}`);
+    await newVersion(x, "Go south.");
+    expect(await documentHold(db, d)).not.toBeNull();
+    start.mockClear();
+    const [a, b] = await Promise.all([
+      sendWithInputThreads(db, deps, { documentId: d, viewer: as(owner), threadIds: [], rewrite: true }),
+      sendWithInputThreads(db, deps, { documentId: d, viewer: as(editor), threadIds: [], rewrite: true }),
+    ]);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(a.runId).toBe(b.runId);
+    expect([a.alreadyRewriting, b.alreadyRewriting].filter(Boolean)).toHaveLength(1);
+    expect(await db.documentReviewEvent.count({ where: { documentId: d, kind: "rewrite_requested" } })).toBe(1);
+
+    // An ordinary comment send (not marked a rewrite) on another held document starts the rewrite, carrying it.
+    const y = await overview(`Directions overview L ${s.slice(0, 4)}`);
+    const e = await critique(y, `Critique L ${s.slice(0, 4)}`);
+    await newVersion(y, "Go south.");
+    const thread = await createThread(db, cipher, {
+      documentId: e,
+      viewer: as(owner),
+      anchor: { type: "text", quote: "Opening line.", prefix: "", suffix: "\n\nSee" },
+      body: "Tighten the opening.",
+    });
+    start.mockClear();
+    const sent = await sendWithInputThreads(db, deps, {
+      documentId: e,
+      viewer: as(owner),
+      threadIds: [thread.threadId],
+    });
+    expect(start).toHaveBeenCalledTimes(1);
+    const threads = await db.commentThread.findMany({ where: { documentId: e }, include: { comments: true } });
+    expect(threads.every((t) => t.sentRunId === sent.runId)).toBe(true);
+    expect(threads.flatMap((t) => t.comments.map((c) => c.body)).join("\n")).toContain(
+      "Rewrite this document from its inputs as they are now",
+    );
+    expect(await db.documentReviewEvent.count({ where: { documentId: e, kind: "rewrite_requested" } })).toBe(1);
+  });
+
+  it("a choice (choose_plan_option) is refused while the chosen option is on hold (C-7)", async () => {
+    const x = await overview(`Directions overview M ${s.slice(0, 4)}`);
+    const set = await db.documentSet.create({ data: { agentId, ownerId: owner.id } });
+    const option = async (label: string) => {
+      const id = await critique(x, `Option ${label} ${s.slice(0, 4)}`);
+      await db.document.update({ where: { id }, data: { setId: set.id, option: `option-${label}` } });
+      return id;
+    };
+    const a = await option("a");
+    const b = await option("b");
+    await newVersion(x, "Go south.");
+    expect(await documentHold(db, a)).not.toBeNull();
+    await expect(
+      chooseOption(db, cipher, { documentId: a, viewer: as(owner), versionNumber: 1, reject: [b] }),
+    ).rejects.toThrow("document_on_hold");
+    expect((await db.document.findUniqueOrThrow({ where: { id: b } })).reviewState).toBe("in_review");
   });
 });

@@ -3,7 +3,18 @@ id: errors/document-on-hold
 title: Document is on hold (document_on_hold)
 summary: A verdict was refused because the document is on hold - one of its inputs changed after it was written. Its owner decides first - rewrite it with its agent, or send it to review as is.
 audience: operator
-tags: [error, document_on_hold, on hold, review_document, verdict refused, input changed, rewrite, review as is]
+tags:
+  [
+    error,
+    document_on_hold,
+    on hold,
+    review_document,
+    choose_plan_option,
+    verdict refused,
+    input changed,
+    rewrite,
+    review as is,
+  ]
 appliesTo: ">=0.12.0"
 ---
 

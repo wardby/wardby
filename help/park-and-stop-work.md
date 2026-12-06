@@ -73,10 +73,10 @@ Reopening stopped work brings it back to **Waiting for me** or **Active**; the r
 
 When nothing in the work waits on anyone, a person can end it as done instead of stopping it. The issue view offers **Mark project done** (beside **Stop…**, which stays) and a set's row offers **Mark done**, only when:
 
-- no document of the work is a draft, in review, or sent back with changes requested (nothing waits on a person or a writer), and
+- no document of the work is a draft, in review, or sent back with changes requested (nothing waits on a person or a writer); for an issue this includes the documents outside a set that are linked to it, and
 - no agent is working on it now,
 
-and only to someone who may stop it (the same write access). `complete_work` is the same over MCP; `list_work` rows carry `canComplete`, and `get_project` has `park.canComplete`. The dialog's reason is optional (500 characters at most, stored redacted like any work reason). Otherwise the server refuses with [`work_not_done`](errors/work-not-done.md) and nothing changes.
+and only to someone who may stop it (the same write access). `complete_work` is the same over MCP; `list_work` rows carry `canComplete`, and `get_project` has `park.canComplete`. The dialog's reason is optional (500 characters at most, stored redacted like any work reason). Otherwise the server refuses with [`work_not_done`](errors/work-not-done.md) and nothing changes. A set linked to the issue while it is being marked done is marked done with it only when nothing in that set is open either; otherwise it stays as it is.
 
 Completed work is held like stopped work: it leaves **Waiting for me** and **Active** for the **Done** tab (with the other closed work, not under **Stopped**), nothing new starts in it, agents cannot write into it, and its router is told once per set (a `completed` event). It reads **Completed** on its row, its project view and its strip (a done stage), and each of its documents' state reads **Completed** with "No one is being asked any more." No run is stopped: none is going. **Reopen** brings it back, as for stopped work.
 

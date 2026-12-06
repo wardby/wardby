@@ -282,7 +282,8 @@ export async function setWorkState(
     if (raw === "") raw = null;
   }
   // Done only when nothing in it is waiting on a person or being worked on (completionBlockers).
-  if (state === "completed" && (await completionBlockers(db, setIds)) > 0) throw new Error("work_not_done");
+  if (state === "completed" && (await completionBlockers(db, setIds, { workItemId: issueId })) > 0)
+    throw new Error("work_not_done");
 
   // A reason is redacted against the secret values of the set's agent and of its documents' agents.
   const agentsOf = async (ids: string[]): Promise<string[]> => [
@@ -308,9 +309,11 @@ export async function setWorkState(
         ? { workState: state, workStateById: viewer.principalId, workStateAt: new Date(), workStateReason: reason }
         : { workState: null, workStateById: null, workStateAt: null, workStateReason: null },
     });
-    // A set linked between the check and this write was never checked: it changes only when the person can write it.
+    // A set linked between the check and this write was never checked: it changes only when the person can write it,
+    // and is marked done only when nothing in it is open either (the issue is already done; the set stays as it is).
     for (const setId of await issueSetIds(db, issueId, state === null)) {
       if (setIds.includes(setId) || !(await canWrite(db, { setId }, who))) continue;
+      if (state === "completed" && (await completionBlockers(db, [setId])) > 0) continue;
       setIds.push(setId);
     }
   }
@@ -339,23 +342,40 @@ export async function setWorkState(
 const OPEN_STATES = ["draft", "in_review", "changes_requested"];
 
 /**
- * How many things keep the sets from being marked done (#721 recovery 4): their live documents still open (a draft,
- * one in review, or one sent back: waiting on a person or a writer), and the sets an agent works on now (a live
- * working mark, failed ones aside). Zero means "Mark project done" applies. Counts only.
+ * How many things keep the sets (and an issue's lone documents) from being marked done (#721 recovery 4): their live
+ * documents still open (a draft, one in review, or one sent back: waiting on a person or a writer), and the sets an
+ * agent works on now (a live working mark, failed ones aside). An issue's lone documents count because the issue's
+ * state reaches them too (a lone document on a done issue reads Completed and its reviewers stop being asked). Zero
+ * means "Mark project done" applies. Counts only.
  */
-export async function completionBlockers(db: PrismaClient, setIds: readonly string[]): Promise<number> {
-  if (setIds.length === 0) return 0;
-  const [open, working] = await Promise.all([
-    db.document.count({
-      where: {
-        reviewState: { in: OPEN_STATES },
-        removedFromPlan: false,
-        OR: [{ setId: { in: [...setIds] } }, { planSet: { is: { setId: { in: [...setIds] } } } }],
-      },
-    }),
-    workingOnSets(db, [...setIds]),
+export async function completionBlockers(
+  db: PrismaClient,
+  setIds: readonly string[],
+  opts: { workItemId?: string | null } = {},
+): Promise<number> {
+  const lone = opts.workItemId
+    ? (
+        await db.workIssueLink.findMany({
+          where: { workItemId: opts.workItemId, detachedAt: null, documentId: { not: null } },
+          select: { documentId: true },
+        })
+      ).map((l) => l.documentId as string)
+    : [];
+  if (setIds.length === 0 && lone.length === 0) return 0;
+  const [open, openLone, working] = await Promise.all([
+    setIds.length
+      ? db.document.count({
+          where: {
+            reviewState: { in: OPEN_STATES },
+            removedFromPlan: false,
+            OR: [{ setId: { in: [...setIds] } }, { planSet: { is: { setId: { in: [...setIds] } } } }],
+          },
+        })
+      : 0,
+    lone.length ? db.document.count({ where: { id: { in: lone }, reviewState: { in: OPEN_STATES } } }) : 0,
+    setIds.length ? workingOnSets(db, [...setIds]) : new Map<string, { status: string }>(),
   ]);
-  return open + [...working.values()].filter((m) => m.status !== "failed").length;
+  return open + openLone + [...working.values()].filter((m) => m.status !== "failed").length;
 }
 
 /** Whether `who` has write on the set or document: requireWorkWrite's rule, with its access refusals as false. */

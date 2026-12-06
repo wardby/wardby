@@ -1,6 +1,7 @@
 /**
- * Hold and rerun (#721): work built on something that changed. A document in review is **on hold** when, after it
- * was written, one of its inputs changed:
+ * Hold and rerun (#721): work built on something that changed. A document in review (in_review, or a routed
+ * send-back whose round is still open, which reads "In review · n of m" too) is **on hold** when, after it was
+ * written, one of its inputs changed:
  *
  * 1. the input got a new version: its current version is newer than the one this document was written from (the
  *    version its current version records, `inputVersions`, or the input's newest version when the run that wrote
@@ -26,7 +27,8 @@
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "./access.js";
 import { principalNames } from "./comments.js";
-import { dependentsOf } from "./dependents.js";
+import { dependentsOfAny } from "./dependents.js";
+import { changesWaitingDocs } from "./review-round.js";
 import { setInputIds } from "./set-inputs.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
@@ -83,20 +85,31 @@ export async function documentHolds(
 ): Promise<Map<string, DocumentHold>> {
   const out = new Map<string, DocumentHold>();
   if (documentIds.length === 0) return out;
-  const docs = await db.document.findMany({
-    where: { id: { in: [...new Set(documentIds)] }, reviewState: "in_review" },
+  const found = await db.document.findMany({
+    where: { id: { in: [...new Set(documentIds)] }, reviewState: { in: ["in_review", "changes_requested"] } },
     select: {
       id: true,
       ownerId: true,
       agentId: true,
       setId: true,
       planSetId: true,
+      reviewState: true,
       createdAt: true,
       inputVersionsCleared: true,
       inputChangeClearedAt: true,
       currentVersion: { select: { inputVersions: true } },
     },
   });
+  // A routed send-back whose round is still open (others still owe a verdict, or its router has not acted) reads
+  // "In review · n of m" (work/state.ts, the same predicate): it is in review for the hold too.
+  const sentBack = found.filter((d) => d.reviewState === "changes_requested");
+  const openRound = sentBack.length
+    ? await changesWaitingDocs(
+        db,
+        sentBack.map((d) => ({ id: d.id, setId: d.setId, state: d.reviewState })),
+      )
+    : new Set<string>();
+  const docs = found.filter((d) => d.reviewState === "in_review" || openRound.has(d.id));
   if (docs.length === 0) return out;
 
   // When each was written: the start of the run that wrote its newest agent-written version, else its creation.
@@ -115,27 +128,24 @@ export async function documentHolds(
     docs.map((d) => [d.id, (newestRun.has(d.id) ? runStart.get(newestRun.get(d.id)!) : undefined) ?? d.createdAt]),
   );
 
-  // Each document's inputs: its set's Inputs rail (every member of the set), else its own links.
+  // Each document's inputs: its set's Inputs rail (every member of the set), else its own links. Read once per set.
   const inputsOf = new Map<string, string[]>();
-  const membersOfSet = new Map<string, string[]>();
+  const inputsOfSet = new Map<string, string[]>();
   for (const d of docs) {
     const key = d.planSetId ? `p:${d.planSetId}` : d.setId ? `s:${d.setId}` : null;
-    let members = [d.id];
-    if (key) {
-      if (!membersOfSet.has(key)) {
-        const rows = await db.document.findMany({
-          where: { ...(d.planSetId ? { planSetId: d.planSetId } : { setId: d.setId }), removedFromPlan: false },
-          select: { id: true },
-        });
-        membersOfSet.set(
-          key,
-          rows.map((r) => r.id),
-        );
-      }
-      members = membersOfSet.get(key)!;
-      if (!members.includes(d.id)) members = [...members, d.id];
+    if (!key) {
+      inputsOf.set(d.id, await setInputIds(db, [d.id]));
+      continue;
     }
-    inputsOf.set(d.id, await setInputIds(db, members));
+    if (!inputsOfSet.has(key)) {
+      const rows = await db.document.findMany({
+        where: { ...(d.planSetId ? { planSetId: d.planSetId } : { setId: d.setId }), removedFromPlan: false },
+        select: { id: true },
+      });
+      const members = rows.map((r) => r.id);
+      inputsOfSet.set(key, await setInputIds(db, members.includes(d.id) ? members : [...members, d.id]));
+    }
+    inputsOf.set(d.id, inputsOfSet.get(key)!);
   }
   const inputIds = [...new Set([...inputsOf.values()].flat())];
   if (inputIds.length === 0) return out;
@@ -152,18 +162,25 @@ export async function documentHolds(
       })
     ).map((i) => [i.id, i]),
   );
-  const versions = await db.documentVersion.findMany({
+  // Each input's versions, numbers and times only, newest first: grouped once, so each lookup reads one input's own.
+  const versionsOf = new Map<string, { number: number; createdAt: Date }[]>();
+  for (const v of await db.documentVersion.findMany({
     where: { documentId: { in: [...inputs.keys()] } },
+    orderBy: [{ number: "desc" }],
     select: { documentId: true, number: true, createdAt: true },
-  });
+  })) {
+    const list = versionsOf.get(v.documentId) ?? [];
+    list.push({ number: v.number, createdAt: v.createdAt });
+    versionsOf.set(v.documentId, list);
+  }
   // The input's newest version at `at` (null: it had none yet).
   const versionAt = (inputId: string, at: Date): number | null => {
     let n: number | null = null;
-    for (const v of versions)
-      if (v.documentId === inputId && v.createdAt <= at && (n === null || v.number > n)) n = v.number;
+    for (const v of versionsOf.get(inputId) ?? []) if (v.createdAt <= at && (n === null || v.number > n)) n = v.number;
     return n;
   };
-  const versionTime = new Map(versions.map((v) => [`${v.documentId}:${v.number}`, v.createdAt]));
+  const versionTime = (inputId: string, number: number): Date | undefined =>
+    versionsOf.get(inputId)?.find((v) => v.number === number)?.createdAt;
 
   // Verdicts to request changes on the inputs, and the approvals given on the same versions before.
   const reviewers = await db.documentReviewer.findMany({
@@ -213,7 +230,7 @@ export async function documentHolds(
           to: current,
           inReview: OPEN_INPUT.has(input.reviewState),
         });
-        earliest(versionTime.get(`${inputId}:${from + 1}`) ?? input.currentVersion!.createdAt);
+        earliest(versionTime(inputId, from + 1) ?? input.currentVersion!.createdAt);
       }
       for (const r of reviewers) {
         if (r.documentId !== inputId || r.versionNumber !== from || !r.verdictAt) continue;
@@ -306,7 +323,10 @@ export async function documentHold(db: PrismaClient, documentId: string): Promis
   return (await documentHolds(db, [documentId])).get(documentId) ?? null;
 }
 
-/** Refuses a verdict on a held document (review.ts). */
+/**
+ * Refuses a verdict on a held document (review.ts). Read before the verdict's own transaction (see routerHeldBy for
+ * why a hold appearing at that instant slipping past is acceptable).
+ */
 export async function assertNotOnHold(db: PrismaClient, documentId: string): Promise<void> {
   if (await documentHold(db, documentId)) throw new Error("document_on_hold");
 }
@@ -337,12 +357,31 @@ export async function holdFacts(db: PrismaClient, hold: DocumentHold, viewer: Vi
   };
 }
 
+/** The job outcome of a router start skipped for a held document (review-routing/start.ts). */
+export const DOCUMENT_ON_HOLD_OUTCOME = "document_on_hold";
+
+/**
+ * The held document a skipped router job named when it was skipped: stored on the job (in `queuedDocumentIds`, which
+ * only a queued job otherwise uses), so the routing line keeps naming it after the hold clears. Null for an older job
+ * that stored none.
+ */
+export const heldDocumentOf = (job: {
+  outcome: string | null;
+  queuedDocumentIds?: readonly string[];
+}): string | null => (job.outcome === DOCUMENT_ON_HOLD_OUTCOME ? (job.queuedDocumentIds?.[0] ?? null) : null);
+
 /** The review events whose router start would move on from an input (a copy of a held document could follow). */
 const MOVES_ON = new Set(["approved", "force_approved", "agent_accepted"]);
 
 /**
  * The held (or rewriting) document written from the input a router job is for, when the job's event moves on from
- * that input (an approval): its router does not start another copy of it; the owner decides. Null otherwise.
+ * that input (an approval): its router does not start another copy of it; the owner decides. Null otherwise. Only a
+ * hold that one of the job's own documents caused counts (a changed input or a changed verdict on it): a dependent
+ * held because of some other input does not stop this router.
+ *
+ * Read outside any transaction, as the verdict check is (review.ts assertNotOnHold): a hold that appears in the same
+ * instant can slip past. That is acceptable: the hold is a guard against stale work, not an access rule, and the
+ * next approval or Review as is reads it again; nothing is lost that the owner cannot redo.
  */
 export async function routerHeldBy(
   db: PrismaClient,
@@ -354,13 +393,14 @@ export async function routerHeldBy(
     : job.setId
       ? (await db.document.findMany({ where: { setId: job.setId }, select: { id: true } })).map((d) => d.id)
       : [];
-  const dependents = new Set<string>();
-  for (const id of sources) for (const d of await dependentsOf(db, id)) dependents.add(d);
-  for (const s of sources) dependents.delete(s);
-  if (dependents.size === 0) return null;
-  const holds = await documentHolds(db, [...dependents]);
-  const first = [...holds.keys()][0];
+  if (sources.length === 0) return null;
+  const source = new Set(sources);
+  const dependents = (await dependentsOfAny(db, sources)).filter((d) => !source.has(d));
+  if (dependents.length === 0) return null;
+  const holds = await documentHolds(db, dependents);
+  const first = [...holds.values()].find(
+    (h) => h.inputs.some((i) => source.has(i.id)) || h.verdicts.some((v) => source.has(v.inputId)),
+  );
   if (!first) return null;
-  const doc = await db.document.findUnique({ where: { id: first }, select: { id: true, title: true } });
-  return doc;
+  return db.document.findUnique({ where: { id: first.documentId }, select: { id: true, title: true } });
 }
