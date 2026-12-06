@@ -39,7 +39,14 @@ import {
   SETTLING,
   SUPERSEDED,
 } from "../review-routing/settle.js";
-import { lastReviewerText, noteAfterStartText, noteQueuedText, routerStartsSoonText } from "../work/state.js";
+import {
+  lastReviewerText,
+  namesText,
+  noteAfterStartText,
+  noteQueuedText,
+  routerDecidesText,
+  routerStartsSoonText,
+} from "../work/state.js";
 import { earlierSetsOf } from "../work/earlier-sets.js";
 import { draftPartOf, partOfTitle } from "./draft-part-of.js";
 import { notifyDocumentChange } from "./events.js";
@@ -876,8 +883,9 @@ export async function reviewDocument(
 
 /**
  * What the viewer's verdict means for a routed document's router now (#721, settle.ts), in the page's words, for
- * review_document and get_document: the last reviewer's settle window, or a note saved after the router started.
- * Null when there is nothing to say (no router, a verdict still owed, or the viewer gave none on this version).
+ * review_document and get_document: who it still waits for and that the router decides once every verdict is in,
+ * the last reviewer's settle window, that the router decides now, or a note saved after the router started. Null
+ * when there is nothing to say (no router, or the viewer gave no verdict on this version).
  */
 export function routerStatusText(view: ReviewView, opts: { noted?: boolean } = {}): string | null {
   const router = view.routing?.router?.name;
@@ -886,9 +894,14 @@ export function routerStatusText(view: ReviewView, opts: { noted?: boolean } = {
   if (opts.noted && last?.started) return noteAfterStartText(router);
   if (opts.noted && last?.queued) return noteQueuedText(router);
   const mine = view.reviewers.find((r) => r.me && r.current && r.verdict !== "none");
-  if (!mine || view.reviewers.some((r) => !(r.current && r.verdict !== "none"))) return null;
-  if (!last?.settling) return null;
-  return last.mine ? lastReviewerText(router) : `Every reviewer has given a verdict. ${routerStartsSoonText(router)}`;
+  if (!mine) return null;
+  // What happens next, as the Review tab says it after a verdict (#721 MC4): who it still waits for, and that the
+  // router decides once every verdict is in (core work/state.ts routerDecidesText).
+  const pending = view.reviewers.filter((r) => !r.me && !(r.current && r.verdict !== "none")).map((r) => r.name);
+  if (pending.length) return `Waiting for ${namesText(pending)}. ${routerDecidesText(router)}`;
+  if (last?.settling)
+    return last.mine ? lastReviewerText(router) : `Every reviewer has given a verdict. ${routerStartsSoonText(router)}`;
+  return last?.started || last?.queued ? `${router} decides what comes next.` : null;
 }
 
 /** The viewer's "part of" for a draft whose set has moved on (draft-part-of.ts), and whether it is a sibling's round. */

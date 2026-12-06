@@ -396,11 +396,13 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect(summary.needs).toBe(waiting.json.rows.length);
     expect(Array.isArray(summary.moving)).toBe(true);
     expect(Array.isArray(summary.reviewed)).toBe(true);
-    // The top line is text (it names the newest item): only inside the untrusted block.
-    expect(waiting.json).not.toHaveProperty("summaryText");
-    expect(waiting.json.titlesText).toMatch(
-      /result\.summaryText: "(Nothing needs you right now\.|\d+ things? needs? you\.)/,
+    // The top line is text (it names the newest item): wrapped as untrusted tool output, and first in the result so a
+    // reader meets it before the rows (#721 MC4), with or without q.
+    expect(Object.keys(waiting.json)[0]).toBe("summaryText");
+    expect(waiting.json.summaryText).toMatch(
+      /^<untrusted_tool_output>\n(Nothing needs you right now\.|\d+ things? needs? you\.)/,
     );
+    expect(waiting.json.titlesText ?? "").not.toContain("summaryText");
     expect((await asOwner("list_work", { tab: "active" })).json).not.toHaveProperty("summary");
     // tab is optional (#721 MC): left out, it lists Waiting for me.
     const bare = await asOwner("list_work", {});
@@ -408,6 +410,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect(bare.json.counts).toEqual(waiting.json.counts);
     expect(bare.json.rows.map((r: any) => r.id)).toEqual(waiting.json.rows.map((r: any) => r.id));
     expect(bare.json.summary.needs).toBe(summary.needs);
+    expect(Object.keys(bare.json)[0]).toBe("summaryText");
     // sort (#721 E): the shared order (waiting-sort.ts), the same rows and counts in any order; unknown is refused.
     for (const sort of ["newest", "oldest", "others_waiting"]) {
       const sorted = await asOwner("list_work", { sort });
@@ -459,14 +462,21 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect(mine.json.reviewText).toContain('Set "Wm sib set" · stage "Directions"');
     expect(mine.json.reviewText).toContain(`Set document ${direction} "Wm sib direction": draft`);
     expect(mine.json.reviewText).toContain(`Set document ${overview} "Wm sib overview": draft (this one)`);
-    // Names and titles are text: only inside the wrapped reviewText (the outline holds its own heading, wrapped).
-    expect(JSON.stringify({ ...mine.json, reviewText: "", outlineText: "" })).not.toMatch(/Wm sib|Directions/);
+    // Each sibling's title by id (#721 MC4), wrapped as untrusted tool output.
+    expect(mine.json.set.titlesText).toMatch(/^<untrusted/);
+    expect(mine.json.set.titlesText).toContain(`${direction}: "Wm sib direction"`);
+    expect(mine.json.set.titlesText).toContain(`${overview}: "Wm sib overview"`);
+    // Names and titles are text: only inside the wrapped blocks (the outline holds its own heading, wrapped).
+    expect(
+      JSON.stringify({ ...mine.json, reviewText: "", outlineText: "", set: { ...mine.json.set, titlesText: "" } }),
+    ).not.toMatch(/Wm sib|Directions/);
     // A reader of the overview only sees the overview.
     const theirs = await (await connect(reader))("get_document", { documentId: overview, omitContent: true });
     expect(theirs.isError).toBe(false);
     expect(theirs.json.set.documents.map((d: any) => d.id)).toEqual([overview]);
     expect(theirs.json.reviewText).not.toContain("Wm sib direction");
     expect(theirs.json.reviewText).not.toContain(direction);
+    expect(theirs.json.set.titlesText).not.toContain(direction);
     // A document outside any set gets none.
     expect(
       (await (await connect(owner))("get_document", { documentId: lone, omitContent: true })).json,

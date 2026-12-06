@@ -163,8 +163,20 @@ describe("reviewPayload: the last verdict's settle window (#721)", () => {
     expect(reviewPayload(routed({ settling: false, mine: true }), [], { noted: true }).reviewText).not.toContain(
       "feature-router",
     );
+    // Once it has started: the router decides what comes next, as the Review tab says (#721 MC4).
     const plain = reviewPayload(started);
     expect(plain.routerStartsSoon).toBe(false);
-    expect(plain.reviewText).not.toContain("feature-router");
+    expect(plain.reviewText).toContain("feature-router decides what comes next.");
+  });
+
+  it("while others still owe a verdict, who it waits for and that the router decides then, as the Review tab (#721 MC4)", () => {
+    const waiting = {
+      ...routed(null),
+      state: "in_review",
+      reviewers: [reviewer(true), { ...reviewer(false), verdict: "none", versionNumber: null }],
+    } as unknown as ReviewView;
+    expect(reviewPayload(waiting).reviewText).toContain(
+      "Waiting for Lee. When every reviewer has given a verdict, feature-router decides what comes next.",
+    );
   });
 });

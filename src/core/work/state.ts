@@ -234,10 +234,6 @@ export const routerStartsSoonText = (router: string): string => `${router} start
 export const lastReviewerText = (router: string): string =>
   `You're the last reviewer. ${router} starts in about a minute: add or change your note before then.`;
 /**
- * Approve as the last verdict owed on a routed document (#721 LN): Approve opens a step first, so the note reaches the
- * router with the verdict instead of after it starts.
- */
-/**
  * What finishing a draft whose finish reaches a router does (#721 FH): it starts something, it does not just close.
  * The page's confirm step and finish_document's description say it.
  */
@@ -246,6 +242,10 @@ export const finishHandsToText = (router: string): string =>
 /** The finish's second sentence: no review, nothing waits on it. */
 export const FINISHED_WITHOUT_REVIEW_TEXT = "It is finished without a review: nothing waits on it.";
 
+/**
+ * Approve as the last verdict owed on a routed document (#721 LN): Approve opens a step first, so the note reaches the
+ * router with the verdict instead of after it starts.
+ */
 export const LAST_REVIEWER_TITLE = "You're the last reviewer";
 export const lastApproveLineText = (router: string): string =>
   `Your approval hands this to ${router}. Add anything it should know first.`;

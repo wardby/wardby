@@ -964,8 +964,13 @@ export async function loadWork(
           if (!d.statusPage && superState(d.state) === "waiting") for (const p of owedOn(d)) who.add(p);
         waitingFor = { on: "review", who: [...who].map(nameOfKey) };
       } else {
+        // The agent working on it now (a live WorkingMark) has it, not the set's first writer (#721 MC4).
+        const mark = setId ? working.get(setId) : undefined;
         const writer =
-          (set ? liveAgent(set.agentId)?.name : undefined) ?? liveAgent(first.agentId)?.name ?? nameOf(first.ownerId);
+          (mark && mark.status !== "failed" ? mark.agentName : undefined) ??
+          (set ? liveAgent(set.agentId)?.name : undefined) ??
+          liveAgent(first.agentId)?.name ??
+          nameOf(first.ownerId);
         const requestedBy = new Set<string>();
         if (state.tone === "changes")
           for (const d of members)

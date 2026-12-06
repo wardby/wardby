@@ -233,7 +233,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
       "tab is waiting (needs you; the default when left out; newest first, or as sort says), active (with a quiet list of work untouched for 14 days) or approved (the Done tab: closed work, paged; its first page also lists stopped work). " +
       "Filters: issue (a ref), agentId, repository, label (a loop label set on one of its documents), q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
-      "On the waiting tab it also returns summary and summaryText, as the page's Waiting for me shows them: summary.needs (the rows that need you, equal to counts.waiting) and summary.newest (the newest of them and when it was asked); summary.moving, your features moving on without you (open projects whose first stage has a document you own and that ask nothing of you, newest activity first: name, setName, href to the project, stages up to the current one, waitingOn, and open, the current stage's document); and summary.reviewed, documents waiting on others (your verdict on the current version, still in review or with changes requested, asking nothing of you: title, setName, linkText, pagePath, verdict (yours), version, approvedBy, requestedBy and waitingFor (the other reviewers: you are never among them) and router, named once every verdict is in and until it has acted on the last one, with routerStartsSoon true while the router waits out the minute after the last verdict, when a note saved on a verdict still reaches it). " +
+      "On the waiting tab (the default) it also returns summaryText first, the page's top line wrapped as untrusted tool output, and summary, as the page's Waiting for me shows them: summary.needs (the rows that need you, equal to counts.waiting) and summary.newest (the newest of them and when it was asked); summary.moving, your features moving on without you (open projects whose first stage has a document you own and that ask nothing of you, newest activity first: name, setName, href to the project, stages up to the current one, waitingOn, and open, the current stage's document); and summary.reviewed, documents waiting on others (your verdict on the current version, still in review or with changes requested, asking nothing of you: title, setName, linkText, pagePath, verdict (yours), version, approvedBy, requestedBy and waitingFor (the other reviewers: you are never among them) and router, named once every verdict is in and until it has acted on the last one, with routerStartsSoon true while the router waits out the minute after the last verdict, when a note saved on a verdict still reaches it). A moving or reviewed item with an agent at work on it now carries nextStage (agentName, startedAt, kind: deciding, next or revising) and nextStageText (lifted to titlesText). " +
       'Each row document\'s linkText is how the page links it: "<feature> · <title>" unless the title already holds the feature (text, in titlesText). ' +
       `Returns rows, quiet, stopped, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
     inputSchema: {
@@ -287,18 +287,20 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
             }
           : text;
       }
-      const text = textResult(
-        present({
+      // Waiting for me's top line, in the page's words (waiting-summary-text.ts), first in the result so a reader meets
+      // it before the rows (#721 MC4). It names a title, so it is wrapped as untrusted tool output.
+      const summaryLine = result.summary ? waitingSummaryText(result.summary, new Date()) : null;
+      const text = textResult({
+        ...(summaryLine !== null ? { summaryText: wrapUntrusted(UNTRUSTED_TOOL_OUTPUT_TAG, summaryLine) } : {}),
+        ...present({
           ...result,
-          // Waiting for me's top line, in the page's words (waiting-summary-text.ts); its title is lifted as text.
-          ...(result.summary ? { summaryText: waitingSummaryText(result.summary, new Date()) } : {}),
           // An agent at work now on a feature or a reviewed document's set (#721 CG): the page's line, as text.
           ...(result.summary ? { summary: withNextStageText(result.summary, new Date()) } : {}),
           rows: result.rows.map(listedRow),
           ...(result.quiet ? { quiet: result.quiet.map(listedRow) } : {}),
           ...(result.stopped ? { stopped: result.stopped.map(listedRow) } : {}),
         }),
-      );
+      });
       return ctx.clientSupportsApps
         ? { ...text, _meta: { "wardby/list": workListCard({ tab: input.tab, q, result }) } }
         : text;

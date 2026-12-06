@@ -311,6 +311,30 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     const by = row?.waitingFor?.on === "author" ? (row.waitingFor.requestedBy ?? []) : [];
     expect(by).toHaveLength(1);
     expect(row?.waitingOn).toBe(`With ${writer} · changes requested by ${by[0]}`);
+    // Another agent working on the set now (a live run below its review job) has it, not its first writer (#721 MC4).
+    const critic = `wr-critic2-${s}`;
+    await db.agent.create({ data: { id: critic, name: critic, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId } });
+    try {
+      const run = await db.run.create({ data: { agentId: critic, status: "running" } });
+      const event = await db.documentReviewEvent.create({
+        data: {
+          documentId: changes,
+          kind: "changes_requested",
+          fromState: "in_review",
+          toState: "changes_requested",
+          versionNumber: 1,
+        },
+      });
+      await db.reviewJob.create({
+        data: { reviewEventId: event.id, routerAgentId: critic, setId, routerRunId: run.id, outcome: "started" },
+      });
+      const worked = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId);
+      expect(worked?.waitingOn).toBe(`With ${critic} · changes requested by ${by[0]}`);
+    } finally {
+      await db.reviewJob.deleteMany({ where: { routerAgentId: critic } });
+      await db.run.deleteMany({ where: { agentId: critic } });
+      await db.agent.deleteMany({ where: { id: critic } });
+    }
 
     await setReview(changes, "finished");
     const after = (await list(ownerId, { tab: "approved" })).rows.find((r) => r.id === setId);

@@ -140,7 +140,9 @@ also gets `set` from `get_document`: `setId` and the set's documents the caller
 can read (`id`, `kind`, `reviewState`, `versionNumber`, `removed`, and
 `thisDocument` on the one asked for). The set's name, its stage label and each
 document's title are text someone chose, so they come only as `Set` lines in
-the wrapped `reviewText`. An assistant opens the other documents of the set
+the wrapped `reviewText`, and each title again by document id in
+`set.titlesText` (wrapped as untrusted tool output, as `list_documents`'
+`titlesText`). An assistant opens and names the other documents of the set
 from there. A plan document gets `planSet` instead.
 
 For a design, `get_document` with `paths` (1 to 50 file paths, such as
@@ -322,7 +324,8 @@ shown only when it has rows, newest first, five at a time with **Show all
 
 `list_work` with `tab: "waiting"` (the default when `tab` is left out) returns
 the same: `summary` (`needs`, `newest`, `moving`, `reviewed`) and the line as
-`summaryText` (in `titlesText`, with the names). In `reviewed`, `verdict` is the
+`summaryText`, first in the result and wrapped as untrusted tool output (it
+names a title). In `reviewed`, `verdict` is the
 caller's own; `approvedBy`, `requestedBy` and `waitingFor` name only the other
 reviewers, so they are empty when nobody else has given a verdict or owes one,
 and `router` is null while a verdict is still owed and once the router has
@@ -2017,7 +2020,11 @@ card says "You're the last reviewer. <router> starts in about a minute: add or
 change your note before then.", other reviewers see "<router> starts in about a
 minute.", and so do the Routing section, the Work row's **Waiting on others**
 line, `list_work` (`routerStartsSoon`) and `review_document`/`get_document`
-(`routerStartsSoon`, and the line in `reviewText`). Once it has started the
+(`routerStartsSoon`, and the line in `reviewText`). While other reviewers still
+owe a verdict, `reviewText` says what the Review tab says after a verdict:
+"Waiting for <names>. When every reviewer has given a verdict, <router>
+decides what comes next."; once the router has started, "<router> decides what
+comes next." Once it has started the
 card says "<router> decides what comes next." A note saved after that is still
 recorded, and the page and `review_document` say "Saved. <router> had already
 started, so it may not see this note.", or, while that run waits behind the
