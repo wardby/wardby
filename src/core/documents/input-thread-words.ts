@@ -48,3 +48,31 @@ export function broughtIntoText(b: { agentName: string | null; number: number },
  */
 export const agentAuthorText = (viaName: string | null | undefined): string =>
   viaName ? `Agent · via ${viaName}` : "Agent";
+
+/**
+ * Who a thread brought in from an input credits (#721 E10): the person who wrote its first comment, and the person who
+ * sent it on when that is someone else. "Riley Reviewer's comment, sent by Marla Owner".
+ */
+export function sentCommentCredit(author: string, sender: string | null): string {
+  return sender && sender !== author ? `${author}'s comment, sent by ${sender}` : `${author}'s comment`;
+}
+
+/** A document title as Markdown link text: no brackets or line breaks, never empty. */
+export function linkTitle(title: string): string {
+  const t = title
+    .replace(/[[\]\r\n]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return t || "Untitled";
+}
+
+/**
+ * The last line of a brought-in thread's first comment (input-threads.ts): `Original: [<title>](/d/<id>)`, or the
+ * older `Original: /d/<id>`. Split off so a page shows it as a link titled by the document, never a raw path; null
+ * when the body has no such line. An older line has no title (title null).
+ */
+export function originalLine(body: string): { rest: string; documentId: string; title: string | null } | null {
+  const m = /\nOriginal: (?:\[([^\]\n]*)\]\(\/d\/([A-Za-z0-9_-]+)\)|\/d\/([A-Za-z0-9_-]+))$/.exec(body);
+  if (!m) return null;
+  return { rest: body.slice(0, m.index), documentId: m[2] ?? m[3], title: m[1] ?? null };
+}

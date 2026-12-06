@@ -124,7 +124,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await entry.getByRole("button", { name: `✦ Send to ${agent.name}` }).click();
       await expect.poll(() => section(page).count(), { timeout: 20_000 }).toBe(0);
       const own = page.locator(".tp-list .tp-row").first();
-      await expect.poll(() => own.textContent(), { timeout: 20_000 }).toContain("From Ada Member's comment");
+      await expect.poll(() => own.textContent(), { timeout: 20_000 }).toContain("Ada Member's comment");
       expect(await own.textContent()).toMatch(/✦ (working|sent)/);
       await context.close();
     }, 90_000);

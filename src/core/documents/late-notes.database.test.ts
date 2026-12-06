@@ -229,7 +229,7 @@ describe.skipIf(!process.env.DATABASE_URL)("late verdict notes (database)", { ti
     expect(body.split("\n")[0]).toBe(
       `${priyaName}'s note on their verdict on "Directions send", added after this was written:`,
     );
-    expect(body.split("\n").at(-1)).toBe(`Original: /d/${x}`);
+    expect(body.split("\n").at(-1)).toBe(`Original: [Directions send](/d/${x})`);
     expect(body).toContain("Late: rotate ");
     expect(body).not.toContain(SECRET);
     // One run for both; its task names thread ids only and never the value.
@@ -405,10 +405,10 @@ describe.skipIf(!process.env.DATABASE_URL)("late verdict notes (database)", { ti
   it("the body helper: head, note, original; a long note is cut to fit", () => {
     const note = { reviewer: "Priya", input: { id: "x1", title: "T", kind: "document" as const }, note: "n" };
     expect(lateNoteBody(note)).toBe(
-      `Priya's note on their verdict on "T", added after this was written:\nn\nOriginal: /d/x1`,
+      `Priya's note on their verdict on "T", added after this was written:\nn\nOriginal: [T](/d/x1)`,
     );
     const long = lateNoteBody({ ...note, note: "y".repeat(50_000) });
-    expect(long.endsWith("Original: /d/x1")).toBe(true);
+    expect(long.endsWith("Original: [T](/d/x1)")).toBe(true);
     expect(long.length).toBeLessThanOrEqual(10_000);
   });
 

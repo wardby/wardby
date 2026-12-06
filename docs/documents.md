@@ -2470,9 +2470,11 @@ refusal). The section updates live on thread and comment changes of the inputs.
 Every refusal that can be known beforehand is checked first: the send's own
 checks, an own thread still with the agent, and the hourly limit (counting
 nothing). Then a new thread is started on this document by the sender, quoting
-the input's comments (`From <author>'s comment on "<input title>" (<place>):`,
-each comment as `<author>: <text>` with mentions written as names, then
-`Original: /d/<input id>`), anchored on the text of the first link to the input
+the input's comments (`<author>'s comment, sent by <sender>, on "<input title>"
+(<place>):`, with ", sent by <sender>" left out when the sender wrote it, each
+comment as `<author>: <text>` with mentions written as names, then
+`Original: [<input title>](/d/<input id>)`, which the page shows as a link named
+by the input's title), anchored on the text of the first link to the input
 (else the document's first line) and redacted against this document's agent's
 secret values like any comment. A send copies the input's comments to everyone
 who can read this document, guests of its share links included. An input thread
@@ -2515,7 +2517,7 @@ written:" with the note, **Open in <input>** (the input's Review tab) and
 **✦ Send to _agent_**, under the same rules as a comment. Sending one starts a
 thread on this document by the sender (`<reviewer>'s note on their verdict on
 "<input title>", added after this was written:`, the note, then
-`Original: /d/<input id>`), redacted against this document's agent's secret
+`Original: [<input title>](/d/<input id>)`), redacted against this document's agent's secret
 values like any comment, and sends it in the same run as anything else sent
 with it. Nothing is replied anywhere for a note. A note is brought in once at
 its time: a second send is refused with `comment_thread_already_sent`; if the

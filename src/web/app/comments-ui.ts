@@ -43,6 +43,7 @@ import {
   inputSendWhoText,
   inputThreadsCapText,
   NO_OWN_COMMENTS,
+  originalLine,
 } from "../../core/documents/input-thread-words.js";
 import {
   LATE_NOTE_READ,
@@ -54,6 +55,22 @@ import {
 import { append, clear, h, placeAt, renderBody, trapFocus } from "./dom.js";
 import { timeEl } from "./time.js";
 import type { AnchorSurface, DraftStart } from "./surface.js";
+
+/**
+ * A comment's body; a brought-in thread's last line ("Original: …") becomes a link titled by the document it came
+ * from (#721 E10), never a raw /d/ path.
+ */
+function commentBody(body: string, names: ReadonlyMap<string, string>): DocumentFragment {
+  const o = originalLine(body);
+  const frag = renderBody(o ? o.rest : body, names);
+  if (o)
+    frag.append(
+      h("br"),
+      "Original: ",
+      h("a", { attrs: { href: `/d/${encodeURIComponent(o.documentId)}` } }, o.title ?? "the document it came from"),
+    );
+  return frag;
+}
 
 const RANK: Record<string, number> = { none: 0, read: 1, comment: 2, write: 3, owner: 4 };
 export const atLeast = (access: string, need: string) => (RANK[access] ?? 0) >= RANK[need];
@@ -547,7 +564,7 @@ export class CommentsUI {
                 timeEl(c.createdAt, relativeTime(c.createdAt), { class: "t" }),
                 c.editedAt ? h("span", { class: "t" }, "(edited)") : null,
               ),
-              h("div", { class: "body" }, renderBody(c.body, this.names)),
+              h("div", { class: "body" }, commentBody(c.body, this.names)),
             ),
           ),
         );
@@ -1386,7 +1403,7 @@ export class CommentsUI {
                   "div",
                   { class: "tp-input-c" },
                   h("strong", {}, `${c.author.name}${c.author.viaName ? ` via ${c.author.viaName}` : ""}: `),
-                  renderBody(c.body, this.names),
+                  commentBody(c.body, this.names),
                 ),
           ),
           h(

@@ -58,6 +58,7 @@ import {
   REPLIES_FENCE,
   THREADS_HEADING,
   UNDONE_REPLY_NOTE,
+  ANSWER_BY_NAME_NOTE,
   type AgentEditFormat,
   type EarlierEditForm,
 } from "./agent-formats.js";
@@ -371,6 +372,7 @@ export function nativeSendTask(documentId: string, versionNumber: number, thread
     "Publish one revision with doc_publish_version (baseNumber = the version you read), then reply to each thread with doc_reply_to_thread.",
     "If doc_publish_version reports document_version_conflict, read the document again and retry once; if it still fails, say so in your replies.",
     UNDONE_REPLY_NOTE,
+    ANSWER_BY_NAME_NOTE,
   ].join("\n");
 }
 
