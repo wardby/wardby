@@ -708,8 +708,6 @@ export const nothingStartsText = (total: number): string =>
   total === 1
     ? "Nothing starts until the reviewer has given a verdict."
     : `Nothing starts until all ${countWord(total)} have given a verdict.`;
-/** "<router> is deciding what comes next." */
-export const routerDecidingText = (router: string): string => `${router} is deciding what comes next.`;
 /** "loop-critic is writing the Critique · started 2 min ago." (the next stage's agent, on the reviewed document) */
 export const nextAgentText = (a: { name: string; stage: string | null; startedAt: Date }, now?: Date): string =>
   `${a.name} is writing ${a.stage ? `the ${a.stage}` : "the next stage"} · ${startedAgoText(a.startedAt, now)}.`;
@@ -721,19 +719,18 @@ export const carriedSentence = (into: string | null | undefined): string =>
   `Its points continue in ${into ? `the ${into}` : "a later stage"}. This document will not be revised.`;
 /** A draft reviewed through another document. */
 export const partOfSentence = (title: string): string => `Reviewed through ${title}.`;
-/** The brief's line while its router chooses the first stage. */
-export const choosingFirstStageText = (router: string): string => `${router} is choosing the first stage.`;
 /** A finish handoff whose router run ended having started no agent (#721 proposal 1). */
 export const ranStartedNothingText = (router: string): string => `${router} ran and started no agent.`;
 /**
- * A finished brief's badge detail (tooltip and accessible description) while handed to its router (#721 E-3): what
- * the hand-off did, never "Its author closed it. It didn't go through review.", which reads as a failure.
+ * What a finished brief's hand-off did (#721 E-3, E5): the one wording on every surface, the page's state sentence and
+ * badge tooltip, the Work row's badge (stateDetail), Your features in progress and MCP. Never "Its author closed it.
+ * It didn't go through review.", which reads as a failure. While its router decides: routerDecidingNowText.
  */
 export function handoffDetailText(h: NonNullable<StateFacts["handoff"]>): string {
   if (h.nothing) return ranStartedNothingText(h.router);
   if (h.agent) return `${h.router} started ${h.agent.name}.`;
   if (h.started) return `${h.router} started the ${h.started}.`;
-  return `${handedToLabel(h.router)}: it is deciding what starts next…`;
+  return routerDecidingNowText(h.router);
 }
 /**
  * A document back in a reviewer's list because a person reopened it (#721 E-5), on Work rows and in list_work:
@@ -747,6 +744,13 @@ export const reopenedNoticeText = (by: string, approvedVersion: number | null): 
  * input puts the document on hold instead.)
  */
 export const doThisAfterText = (inputTitle: string): string => `Do this after ${inputTitle}.`;
+/**
+ * On an input's own page (#721 E6): a document written from it is on hold because of it. The hold's own words, as
+ * its Work row says them: "Critique: On hold · input changed · waiting for Frank", or while its agent rewrites it
+ * "Critique: With loop-critic · rewriting".
+ */
+export const dependentHoldText = (title: string, owner: string, rewriting: string | null): string =>
+  `${title}: ${rewriting ? rewritingLabel(rewriting) : heldWaitingText(owner)}`;
 /** A reviewer's own note on an earlier version, shown read-only above an empty note box (#721 recovery 2). */
 export const earlierNoteText = (version: number): string => `Your note on v${version}:`;
 
@@ -851,12 +855,11 @@ export function documentStateLine(f: StateFacts): StateLine {
 
   if (f.state === "replaced" && f.carried) return line(carriedLabel(f.carriedInto), carriedSentence(f.carriedInto));
 
-  // A finished brief handed to its router: what the handoff did, never "Nothing waits on it".
+  // A finished brief handed to its router: what the handoff did, never "Nothing waits on it". One wording with the
+  // Work row, Your features and MCP (handoffDetailText).
   if (f.state === "finished" && f.handoff) {
-    if (f.handoff.started) return line(startedStageLabel(f.handoff.started), null);
-    if (f.handoff.nothing) return line(handedToLabel(f.handoff.router), ranStartedNothingText(f.handoff.router));
-    if (f.handoff.agent) return line(handedToLabel(f.handoff.router), agentWorkingText(f.handoff.agent, f.now));
-    return line(handedToLabel(f.handoff.router), choosingFirstStageText(f.handoff.router));
+    if (f.handoff.started) return line(startedStageLabel(f.handoff.started), handoffDetailText(f.handoff));
+    return line(handedToLabel(f.handoff.router), handoffDetailText(f.handoff));
   }
 
   // Someone works on this very document now.
@@ -881,7 +884,8 @@ export function documentStateLine(f: StateFacts): StateLine {
       return line(label, `${changes}${owed}${nothingStartsText(r.total)}`);
     }
     if (f.nextAgent) return line(label, nextAgentText(f.nextAgent, f.now));
-    return line(label, r.settling ? routerStartsSoonText(r.router) : routerDecidingText(r.router));
+    // The router deciding: the same words as Work, Your features and list_work (#721 E5, routerDecidingNowText).
+    return line(label, r.settling ? routerStartsSoonText(r.router) : routerDecidingNowText(r.router));
   }
 
   const label = stateBadge(f.state, {

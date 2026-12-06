@@ -787,6 +787,42 @@ describe("ReviewPanel: review states", () => {
   const button = (panel: HTMLElement, text: string) =>
     [...panel.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 
+  it("review order (#721 E3): 'Do this after <input>.' above the verdict buttons, linked, only while a verdict is owed", () => {
+    const doAfter = { documentId: "in1", title: "Directions overview", pagePath: "/d/in1" };
+    const { panel } = mountPanel({ doAfter, can: { ...payload(2).can, review: true } });
+    const line = panel.querySelector(".rv-verdict .rv-do-after")!;
+    expect(line.textContent).toBe("Do this after Directions overview.");
+    expect(line.querySelector("a")?.getAttribute("href")).toBe("/d/in1");
+    // Above the verdict buttons.
+    const approveBtn = [...panel.querySelectorAll(".rv-verdict button")].find((b) =>
+      /^Approve/.test(b.textContent ?? ""),
+    )!;
+    expect(line.compareDocumentPosition(approveBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Not a reviewer now: no line.
+    const { panel: other } = mountPanel({ doAfter });
+    expect(other.querySelector(".rv-do-after")).toBeNull();
+  });
+
+  it("an input whose dependent is on hold (#721 E6): its banner shows the hold, never just its own review", () => {
+    const { banner, panel } = mountPanel({
+      dependentHold: { documentId: "d1", title: "Critique", pagePath: "/d/d1", owner: "Frank", rewriting: null },
+    });
+    expect(banner.textContent).toContain("Critique: On hold · input changed · waiting for Frank");
+    expect(panel.querySelector(".rv-state")?.textContent).toContain(
+      "Critique: On hold · input changed · waiting for Frank",
+    );
+    const { banner: rw } = mountPanel({
+      dependentHold: {
+        documentId: "d1",
+        title: "Critique",
+        pagePath: "/d/d1",
+        owner: "Frank",
+        rewriting: "loop-critic",
+      },
+    });
+    expect(rw.textContent).toContain("Critique: With loop-critic · rewriting");
+  });
+
   it("shows the badge with its label in the banner, and Mark finished on a draft the server lets finish", async () => {
     const finished = { ...payload(2), state: "finished" as const, label: "QA: Fail", reviewers: [] };
     const review = vi.fn().mockResolvedValue({ review: finished });
@@ -858,7 +894,7 @@ describe("ReviewPanel: review states", () => {
       reviewers: [],
       stateLine: {
         label: "Handed to feature-router",
-        sentence: "feature-router is choosing the first stage.",
+        sentence: "feature-router is deciding what starts next…",
         super: "closed",
         outcome: "finished",
       },
@@ -870,7 +906,7 @@ describe("ReviewPanel: review states", () => {
       can: { ...payload(2).can, review: false, submit: true, handAgain: false },
     });
     expect(panel.querySelector(".rv-card [role=status]")?.textContent).toBe(
-      "feature-router is choosing the first stage.",
+      "feature-router is deciding what starts next…",
     );
     expect(button(panel, "Hand to feature-router again")).toBeUndefined();
     expect(button(panel, "See what feature-router did")).toBeUndefined();
@@ -907,7 +943,7 @@ describe("ReviewPanel: review states", () => {
       reviewers: [],
       stateLine: {
         label: "Handed to feature-router",
-        sentence: "feature-router is choosing the first stage.",
+        sentence: "feature-router is deciding what starts next…",
         super: "closed" as const,
         outcome: "finished" as const,
       },

@@ -1,5 +1,11 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
-import { IN_REVIEW_LEAD, namesText, REVIEW_AS_IS_EVENT_TEXT, REWRITE_EVENT_TEXT } from "../../core/work/state.js";
+import {
+  dependentHoldText,
+  IN_REVIEW_LEAD,
+  namesText,
+  REVIEW_AS_IS_EVENT_TEXT,
+  REWRITE_EVENT_TEXT,
+} from "../../core/work/state.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
 import type { SetKind } from "../../core/documents/choose-candidates.js";
 
@@ -95,12 +101,15 @@ const NO_PROGRESS = new Set<ReviewState>(["draft", "archived", "rejected", "fini
 
 /** What follows the badge in the banner: the version and, while reviewers matter, how many approved. */
 export function bannerTail(r: ReviewPayload): string {
+  // A document written from this one is on hold because of it (#721 E6): its hold, in its Work row's words, last.
+  const dep = r.dependentHold;
+  const held = dep ? ` · ${dependentHoldText(dep.title, dep.owner, dep.rewriting)}` : "";
   const head = `v${r.currentVersion}`;
-  if (NO_PROGRESS.has(r.state) || r.progress.total === 0) return head;
+  if (NO_PROGRESS.has(r.state) || r.progress.total === 0) return `${head}${held}`;
   // The state line already counts the verdicts (#721 proposal 2): one count, not two.
-  if (r.stateLine?.label.startsWith(IN_REVIEW_LEAD)) return head;
+  if (r.stateLine?.label.startsWith(IN_REVIEW_LEAD)) return `${head}${held}`;
   // In a loop's set (it has a stage), the count names this document by its stage: other documents' reviews are near.
-  return `${head} · ${reviewersApprovedText(r.progress.approved, r.progress.total, r.set?.countStage)}`;
+  return `${head} · ${reviewersApprovedText(r.progress.approved, r.progress.total, r.set?.countStage)}${held}`;
 }
 
 export function bannerText(r: ReviewPayload): string {

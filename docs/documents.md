@@ -346,7 +346,8 @@ at a time with **Show all (n)**:
   rule: a set's creating run traced up to its root run is the router run of
   the brief's finish job. A brief just finished is listed at once, before any
   set exists, with the brief as its only stage and the line "<router> is
-  deciding what starts next…" while its router decides, then "<agent> is working · started 1 min ago."
+  deciding what starts next…" while its router decides, then "<router> started
+  <agent>." (the brief's own page and Work row say the same).
   Until its router starts an agent, that row and the brief's Review tab offer
   **Take it back**: the brief's routing is cancelled (or the router's run,
   still going with no agent started, is stopped under `stop_run`'s rule) and it
@@ -568,10 +569,15 @@ waits on its owner, not its reviewers: `On hold · input changed · waiting for
 the owner too), and a feature with the viewer's own document on hold is never
 under Your features in progress. While its agent rewrites it, it waits on that
 agent instead: `With <agent> · rewriting`, and the feature is back under Your
-features in progress until the run ends. On Waiting for me, an item written from another listed item
+features in progress until the run ends. The input's own page shows that hold
+at the end of its status line, to people who can read the held document:
+`<title>: On hold · input changed · waiting for <owner>` (or `<title>: With
+<agent> · rewriting`; also in `reviewText`). On Waiting for me, an item written from another listed item
 (one of its inputs) comes right after it, whatever the sort, with `Do this
 after <input title>.` (`afterText` and `after.documentId` in `list_work`;
-display only). A document a
+display only). Its review panel shows the same line above the verdict buttons
+to a reviewer who still owes a verdict, whenever one of its inputs is still in
+review and readable to them, even one they do not review (`reviewText` too). A document a
 person reopened says so under the viewer's row while it asks the viewer for a
 verdict: `Reopened by <name>. Your approval is on v<n>.` (`reopenedText` in
 `list_work`; the second sentence only when the viewer approved an earlier
@@ -1370,9 +1376,9 @@ router started,
 that it started nothing, or why it was not routed, as it arrives; if no outcome
 arrives within about a minute it says "No outcome yet; reload to check." A brief (a document outside any
 set and plan, with a router) reads its hand-off as its state instead, the same
-on every surface: **Handed to <router>** ("<router> is choosing the first
-stage.", then "<agent> is working · started 1 min ago."), **Started <stage>**
-once the first stage is written, or "<router> ran and started no agent." with
+on every surface: **Handed to <router>** ("<router> is deciding what starts
+next…", then "<router> started <agent>."), **Started <stage>** ("<router>
+started the <stage>.") once the first stage is written, or "<router> ran and started no agent." with
 **See what <router> did** and **Hand to <router> again**; its card has no
 "Nothing waits on it" and no Submit once it is handed to its router, even after
 the router started nothing (to have it reviewed, **Take it back** to a draft
@@ -1458,14 +1464,15 @@ same function. The naming table:
 | ------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------- |
 | Routed, some verdicts owed                              | In review · 1 of 3 verdicts in | Lee asked for changes. Waiting for Priya. Nothing starts until all three have given a verdict. |
 | Routed, every verdict in, settle window                 | In review · all verdicts in    | _router_ starts in about a minute.                                                             |
-| Routed, every verdict in, router deciding               | In review · all verdicts in    | _router_ is deciding what comes next.                                                          |
+| Routed, every verdict in, router deciding               | In review · all verdicts in    | _router_ is deciding what starts next…                                                         |
 | Routed, the router started the next stage's agent       | In review · all verdicts in    | loop-critic is writing the Critique · started 2 min ago.                                       |
 | Sent back by the router, its agent revising             | With loop-explorer · revising  | loop-explorer is working · started 1 min ago.                                                  |
 | A draft an agent is writing                             | With _agent_                   | _agent_ is working · started _n_ min ago.                                                      |
 | Stage closed and carried                                | Carried into Critique          | Its points continue in the Critique. This document will not be revised.                        |
 | A draft beside the document its set is reviewed through | Part of Directions overview    | Reviewed through Directions overview.                                                          |
-| A finished brief handed to its router                   | Handed to _router_             | _router_ is choosing the first stage.                                                          |
-| The brief once its first stage started                  | Started Directions             |                                                                                                |
+| A finished brief handed to its router                   | Handed to _router_             | _router_ is deciding what starts next…                                                         |
+| The brief's router started an agent                     | Handed to _router_             | _router_ started loop-explorer.                                                                |
+| The brief once its first stage started                  | Started Directions             | _router_ started the Directions.                                                               |
 | The brief's router ran and started no agent             | Handed to _router_             | _router_ ran and started no agent.                                                             |
 | Work a person marked done                               | Completed                      |                                                                                                |
 | Nothing happening, the router declares a later stage    | (the state's own label)        | Usually next in this loop: Critique.                                                           |

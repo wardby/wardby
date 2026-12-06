@@ -23,6 +23,8 @@ import { setWorkState } from "../work/work-state.js";
 import { heldRowText } from "../work/waiting-summary-text.js";
 import {
   DOCUMENT_ON_HOLD_TEXT,
+  dependentHoldText,
+  doThisAfterText,
   heldAskText,
   heldWaitingText,
   holdSentence,
@@ -462,6 +464,56 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     expect((await activeRow(owner))?.waitingOn).toBe(heldWaitingText(YOU));
     expect(await moving()).toBe(false);
     await sameCount(owner);
+  });
+
+  it("review order on the panel (E3) and the input's banner showing its dependent's hold (E6)", async () => {
+    const x = await overview(`Directions overview O ${s.slice(0, 4)}`);
+    const d = await critique(x, `Critique O ${s.slice(0, 4)}`);
+    // rev reviews the critique, not the overview (Frankie and agentOwner do), and can read both: told to do the
+    // overview first, linked. A reviewer who cannot read the overview is never told its title.
+    const view = await getReviewView(db, d, as(rev), cipher);
+    expect(view.can.review).toBe(true);
+    expect(view.doAfter).toEqual({
+      documentId: x,
+      title: `Directions overview O ${s.slice(0, 4)}`,
+      pagePath: `/d/${x}`,
+    });
+    expect(reviewPayload(view).reviewText).toContain(doThisAfterText(`Directions overview O ${s.slice(0, 4)}`));
+    const blind = await db.principal.create({ data: { subject: `it-hold-blind-${s}` } });
+    try {
+      await grant("document", d, blind, "comment");
+      await submitForReview(db, cipher, { documentId: d, viewer: as(owner), reviewers: [rev.id, owner.id, blind.id] });
+      expect((await getReviewView(db, d, as(blind), cipher)).doAfter).toBeNull();
+    } finally {
+      await db.documentReviewer.deleteMany({ where: { principalId: blind.id } });
+      await db.resourceGrant.deleteMany({ where: { granteePrincipalId: blind.id } });
+      await db.principal.delete({ where: { id: blind.id } });
+    }
+    // Once rev has given a verdict, nothing more to order.
+    await verdict(d, rev, "approve", 1);
+    expect((await getReviewView(db, d, as(rev), cipher)).doAfter).toBeNull();
+    // Not held yet: the overview's page names no hold.
+    expect((await getReviewView(db, x, as(owner), cipher)).dependentHold).toBeNull();
+
+    // A new overview version holds the critique: the overview's page shows that hold, its owner named.
+    await newVersion(x, "Go south.\n\nThen west.");
+    const own = await getReviewView(db, x, as(owner), cipher);
+    expect(own.dependentHold).toMatchObject({
+      documentId: d,
+      title: `Critique O ${s.slice(0, 4)}`,
+      owner: YOU,
+      rewriting: null,
+    });
+    expect(dependentHoldText(own.dependentHold!.title, YOU, null)).toBe(
+      `Critique O ${s.slice(0, 4)}: ${heldWaitingText(YOU)}`,
+    );
+    expect((await getReviewView(db, x, as(rev), cipher)).dependentHold?.owner).toBe(ownerName);
+    expect(reviewPayload(own).reviewText).toContain(dependentHoldText(`Critique O ${s.slice(0, 4)}`, YOU, null));
+    // Frankie reviews the overview but cannot read the critique: never told about it.
+    expect((await getReviewView(db, x, as(frankie), cipher)).dependentHold).toBeNull();
+    // Its agent rewriting it: the overview's page says so.
+    await sendWithInputThreads(db, deps, { documentId: d, viewer: as(owner), threadIds: [], rewrite: true });
+    expect((await getReviewView(db, x, as(owner), cipher)).dependentHold?.rewriting).toBe(agentName);
   });
 
   it("an approval of the input starts no router while a document written from it is held; the input's routing says why", async () => {

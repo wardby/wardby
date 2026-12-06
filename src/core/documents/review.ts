@@ -73,6 +73,7 @@ import {
 } from "../work/state.js";
 import { handoffFacts, listedStateFacts } from "./state-facts.js";
 import { writtenFrom } from "./late-notes.js";
+import { dependentHoldOf, doAfterOf, type DependentHold, type LinkedDocument } from "./review-order.js";
 import { notifyThreadDependents } from "./dependents.js";
 import { earlierSetsOf } from "../work/earlier-sets.js";
 import { draftPartOf, partOfTitle } from "./draft-part-of.js";
@@ -277,6 +278,17 @@ export interface ReviewView {
    * and agent names, for the late-note wording (state.ts noteAfterStartText). Null for a share-link visitor or none.
    */
   writtenFrom: WrittenFrom | null;
+  /**
+   * Review order (#721 E3, review-order.ts): for a reviewer who still owes a verdict, the input it was written from
+   * that is still in review and that they can read; the panel says "Do this after <title>." above the verdict
+   * buttons. Null otherwise.
+   */
+  doAfter: LinkedDocument | null;
+  /**
+   * A document written from this one that is on hold because of it (#721 E6, review-order.ts), readable by the
+   * viewer: the page's banner shows its hold. Null otherwise, and for a share-link visitor.
+   */
+  dependentHold: DependentHold | null;
   /**
    * The one state line (#721 proposal 2, work/state.ts documentStateLine): the label every surface shows and the review
    * panel's one sentence.
@@ -2560,6 +2572,11 @@ export async function getReviewView(
     hold: holdView,
     routing,
     writtenFrom: written ? { title: written.title, owner: written.owner, agent: written.agent } : null,
+    doAfter:
+      canReview && !reviewerViews.some((r) => r.me && r.current && r.verdict !== "none")
+        ? await doAfterOf(db, documentId, viewer)
+        : null,
+    dependentHold: visitor ? null : await dependentHoldOf(db, documentId, viewer),
     workState: endedWork,
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),

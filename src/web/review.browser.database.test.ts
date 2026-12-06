@@ -611,7 +611,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect.poll(() => card.textContent()).toContain(`Handed to Loop router ${tag}`);
         expect(await card.textContent()).not.toContain("Nothing waits on it");
         // Announced as it changes: the hand-off line is one polite status region.
-        expect(await card.getByRole("status").textContent()).toBe(`Loop router ${tag} is choosing the first stage.`);
+        expect(await card.getByRole("status").textContent()).toBe(`Loop router ${tag} is deciding what starts next…`);
         // No Submit while the hand-off is in progress.
         expect(await card.textContent()).not.toContain("Want it reviewed?");
         // Take it back is offered until the router starts an agent (#721 recovery 3).
@@ -635,7 +635,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         });
         await expect
           .poll(() => card.textContent(), { timeout: 15_000 })
-          .toContain(`Critic ${tag} is working · started`);
+          .toContain(`Loop router ${tag} started Critic ${tag}.`);
         // ...and then it is too late: the line names the agent, and Stop the work… takes the button's place.
         expect(await card.textContent()).toContain(`Too late to take back: Critic ${tag} is already working.`);
         expect(await card.getByRole("button", { name: "Take it back" }).count()).toBe(0);
