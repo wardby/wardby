@@ -812,7 +812,7 @@ export const tooLateRouterStartedText = (router: string, agent: string): string 
 export const STOP_THE_WORK_TEXT = "Stop the work…";
 /** Take it back, refused by the server: the hand-off moved on (or its router's run is one they may not stop). */
 export const TAKE_BACK_REFUSED_TEXT =
-  "Too late to take back: its router has started work, or its run is one you may not stop. Reload to see what it did.";
+  "Too late to take back: its router has started work, or its run is one you may not stop. See what it did below.";
 export const stopTheWorkConfirmText = (agent: string): string =>
   `Stop ${agent} and the rest of what its router started from this brief? The brief stays finished.`;
 /** What "Stop the work…" did: counts only. */

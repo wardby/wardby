@@ -988,6 +988,44 @@ describe("ReviewPanel: review states", () => {
     await vi.waitFor(() => expect(stop).toHaveBeenCalledWith({ action: "stop_handoff" }));
   });
 
+  it("a refused Take it back updates the block in place: no button left beside the refusal (#721 R7-10)", async () => {
+    const handing = {
+      state: "finished" as const,
+      reviewers: [],
+      stateLine: {
+        label: "Handed to feature-router",
+        sentence: "feature-router is deciding what starts next…",
+        super: "closed" as const,
+        outcome: "finished" as const,
+      },
+      routing: {
+        router: { id: "rt", name: "feature-router" },
+        jobs: [],
+        handoff: { router: "feature-router", routerRunId: null, started: null, nothing: false, agent: null },
+      },
+      can: { ...payload(2).can, review: false, submit: true, takeBack: true },
+    };
+    const review = vi.fn(() => Promise.reject(new ApiError("document_finish_refused", 409)));
+    const ref: { p?: ReviewPanel } = {};
+    const loadLatest = vi.fn(async () => {
+      ref.p?.apply({
+        ...payload(2),
+        ...handing,
+        stateLine: { ...handing.stateLine, sentence: "loop-explorer is working · started 1 min ago." },
+        can: { ...handing.can, takeBack: false, stopHandoff: true },
+        takeBackTooLate: "Too late to take back: loop-explorer is already working.",
+      });
+    });
+    const mounted = mountPanel(handing, review, { loadLatest });
+    ref.p = mounted.p;
+    button(mounted.panel, "Take it back")!.click();
+    await vi.waitFor(() => expect(loadLatest).toHaveBeenCalled());
+    await vi.waitFor(() => expect(button(mounted.panel, "Take it back")).toBeUndefined());
+    expect(mounted.panel.textContent).toContain("Too late to take back: loop-explorer is already working.");
+    expect(mounted.panel.textContent).not.toContain("is deciding what starts next");
+    expect(mounted.panel.textContent).not.toContain("its run is one you may not stop");
+  });
+
   it("once the first stage is written, the too-late line says who started what; no button vanishes silently (#721 X3)", () => {
     const { panel } = mountPanel({
       ...payload(2),

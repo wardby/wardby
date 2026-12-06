@@ -1820,7 +1820,10 @@ export class ReviewPanel {
   private async takeBack(): Promise<void> {
     const code = await this.act({ action: "take_back" });
     if (code === "document_finish_refused") {
-      this.error = TAKE_BACK_REFUSED_TEXT;
+      // Refused: the block shows what is true now, in place (#721 R7-10): no "deciding…" and no Take it back left
+      // beside the refusal. The page's own reason (takeBackTooLate) says which agent started; else the general one.
+      await this.host.loadLatest().catch(() => undefined);
+      this.error = this.review.takeBackTooLate ? "" : TAKE_BACK_REFUSED_TEXT;
       this.render();
     }
   }
