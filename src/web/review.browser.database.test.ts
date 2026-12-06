@@ -85,6 +85,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => banner(o)).toContain("Closed · Accepted · v1 · 2 of 2 reviewers approved");
       await expect.poll(() => editable(o)).toBe("false");
       expect(await o.locator(".toolbar").isVisible()).toBe(false);
+      // Locked: comments are sent to no one, so Comment is not the top bar's main action (#721).
+      const commentClass = () =>
+        o.locator(".topbar .page-actions").getByRole("button", { name: "Comment" }).getAttribute("class");
+      expect(await commentClass()).not.toContain("primary");
       // Reopening starts v2, a copy of the approved v1, in review: the page moves to it, unlocked.
       // Reopen is a confirm step: the first click only opens it.
       await o.locator(".rv-panel").getByRole("button", { name: "Reopen for review" }).click();
@@ -92,6 +96,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => banner(o)).toContain("Waiting · v2 · 0 of 2 reviewers approved");
       await expect.poll(() => shownVersion(o)).toBe("v2");
       await expect.poll(() => editable(o)).toBe("true");
+      await expect.poll(commentClass).toContain("primary");
       // The reviewer's page moves too: v2 holds what they read, so it is not news to review.
       await expect.poll(() => banner(a)).toContain("Waiting · v2");
       await expect.poll(() => shownVersion(a)).toBe("v2");
@@ -1266,6 +1271,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       );
       expect(await page.locator(".reopen-banner").isVisible()).toBe(false);
       expect(await page.locator("[data-tab=style]").isVisible()).toBe(false);
+      // Locked: Comment is not the top bar's main action (#721).
+      expect(await page.locator('.topbar button[data-action="comment"]').getAttribute("class")).not.toContain(
+        "primary",
+      );
       await h1.dblclick();
       await page.keyboard.type("x");
       await page.waitForTimeout(2500);

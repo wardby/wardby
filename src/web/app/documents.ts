@@ -587,6 +587,8 @@ async function mount(
   const applyLock = (on: boolean, state: ReviewState) => {
     locked = on;
     lockState = state;
+    // A locked document sends its comments to no one: Comment is no longer the page's main action (#721).
+    commentBtn.classList.toggle("primary", !on);
     editor.setEditable(canEditText(), false);
     toolbar.hidden = !canEditNow();
     // A conflict keeps its own message (with Reload).

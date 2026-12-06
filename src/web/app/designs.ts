@@ -1584,6 +1584,8 @@ async function mount(
       loadLatest: () => refresh(),
       onLock: (on, state) => {
         lockedNow = on;
+        // A locked design sends its comments to no one: Comment is no longer the page's main action (#721).
+        commentBtn.classList.toggle("primary", !on);
         // A lock drops a held double-click: it never opens later, when the design is reopened.
         if (on) holdDouble(null);
         const reworded = state !== lockState;
