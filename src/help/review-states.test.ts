@@ -18,6 +18,7 @@ describe("review states help", () => {
   const cases: [string, string][] = [
     ["doc_finish", "finish-and-replace-documents"],
     ["change my verdict", "document-review"],
+    ["comment on replaced document", "finish-and-replace-documents"],
     ["change my verdict after approving", "document-review"],
     ["state diagram", "document-states"],
     ["reopen archived", "document-states"],

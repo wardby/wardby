@@ -2086,6 +2086,18 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => banner(o)).toContain("Closed · Replaced by Round 3 · v1");
       expect(await o.locator(`.rv-card a[href="/d/${newer.id}"]`).textContent()).toBe("Round 3");
       expect((await server.db.document.findUnique({ where: { id: d.documentId } }))?.replacedById).toBe(newer.id);
+      // The Comments panel says once where to comment instead (#721 RC), and after a reload too.
+      for (const page of [o, await open(d.ownerCookie, d.documentId)]) {
+        await page.getByRole("tab", { name: /^Comments/ }).click();
+        const note = page.locator(".tp-replaced");
+        await expect
+          .poll(() => note.textContent())
+          .toBe(
+            "This document was replaced by Round 3. Comment there: comments here stay on this document and are not sent to anyone working on it.",
+          );
+        expect(await note.count()).toBe(1);
+        expect(await note.locator("a").getAttribute("href")).toBe(`/d/${newer.id}`);
+      }
     }, 90_000);
   },
 );

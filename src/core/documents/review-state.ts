@@ -118,6 +118,18 @@ export const WORK_STATE_LABELS: Record<"parked" | "stopped", string> = {
  * "Closed · Finished". FINISHED_DETAIL is the badge's detail (tooltip and screen-reader text).
  */
 export const FINISHED_TEXT = "Finished by author";
+
+/**
+ * A replaced document's comments (#721 RC): said once on its Comments panel and in list_comment_threads, only when the
+ * viewer can read the newer document. Comments are not moved: they stay on the replaced document, which sends nothing
+ * on (it is locked), so the line points to the newer document instead. The title goes between LEAD and TAIL (a link
+ * on the page, quoted text in MCP).
+ */
+export const REPLACED_COMMENTS_LEAD = "This document was replaced by ";
+export const REPLACED_COMMENTS_TAIL =
+  ". Comment there: comments here stay on this document and are not sent to anyone working on it.";
+export const replacedCommentsText = (title: string): string =>
+  `${REPLACED_COMMENTS_LEAD}${title}${REPLACED_COMMENTS_TAIL}`;
 export const FINISHED_DETAIL = "Its author closed it. It didn't go through review.";
 
 /** The outcome's wording for a decline made by a choice. */

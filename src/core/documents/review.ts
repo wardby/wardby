@@ -1764,7 +1764,7 @@ export async function acceptedByAgentMany(
 }
 
 /** The document that replaced this one, when the viewer can read it (its title is redacted when written); else null. */
-async function replacedByOf(db: PrismaClient, documentId: string, viewer: Viewer) {
+export async function replacedByOf(db: PrismaClient, documentId: string, viewer: Viewer) {
   const row = await db.document.findUnique({
     where: { id: documentId },
     select: { replacedBy: { select: { id: true, title: true } } },

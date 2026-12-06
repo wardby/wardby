@@ -24,6 +24,7 @@ import {
   relativeTime,
   type MentionCandidate,
 } from "./comments.js";
+import { REPLACED_COMMENTS_LEAD, REPLACED_COMMENTS_TAIL } from "../../core/documents/review-state.js";
 import { append, clear, h, placeAt, renderBody, trapFocus } from "./dom.js";
 import { timeEl } from "./time.js";
 import type { AnchorSurface, DraftStart } from "./surface.js";
@@ -121,6 +122,8 @@ export class CommentsUI {
   private panelError = "";
   /** True while the Edits tray shows an earlier version: no comment button, badges or new comments. */
   private suspended = false;
+  /** The newer document that replaced this one, when the viewer can read it (the server says so): the panel's note. */
+  private replacedBy: { id: string; title: string } | null = null;
 
   constructor(
     private readonly host: CommentsHost,
@@ -180,6 +183,8 @@ export class CommentsUI {
     this.viewer = payload.me;
     this.canSend = payload.document.canSend;
     this.agentName = payload.document.agentName ?? null;
+    // Closed · Replaced (#721 RC): the server sends replacedBy only when the viewer can read the newer document.
+    this.replacedBy = payload.review?.state === "replaced" ? (payload.review.replacedBy ?? null) : null;
     this.threads = payload.threads;
     for (const g of payload.mentionedGuests ?? []) this.names.set(`guest:${g.guestId}`, `${g.name} (guest)`);
     for (const id of [...this.checked]) if (!this.threads.some((t) => t.id === id)) this.checked.delete(id);
@@ -1052,6 +1057,18 @@ export class CommentsUI {
     const c = this.counts();
     count.textContent = c.open ? `(${c.open})` : "";
     clear(panel);
+    // A replaced document's comments go nowhere: once, at the top, where to comment instead (#721 RC). Text only.
+    const next = this.replacedBy;
+    if (next)
+      panel.append(
+        h(
+          "p",
+          { class: "tp-replaced muted", role: "note" },
+          REPLACED_COMMENTS_LEAD,
+          h("a", { attrs: { href: `/d/${encodeURIComponent(next.id)}` } }, next.title),
+          REPLACED_COMMENTS_TAIL,
+        ),
+      );
     const filters = h("div", { class: "tp-filters", role: "tablist", aria: { label: "Filter comments" } });
     for (const [k, label] of FILTERS) {
       filters.append(

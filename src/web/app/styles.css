@@ -2129,3 +2129,8 @@ button.ic-chip .icon {
   display: block;
   font-size: 13px;
 }
+/* A replaced document's Comments panel: where to comment instead (#721 RC). */
+.tp-replaced {
+  margin: 0.4rem 0;
+  font-size: 13px;
+}

@@ -106,6 +106,29 @@ describe("CommentsUI with a surface", () => {
     expect(document.body.textContent).not.toContain("Select some text");
   });
 
+  it("on a replaced document, says once where to comment instead, linking the newer document (#721 RC)", () => {
+    const { ui, payload } = setup([thread("1"), thread("2")]);
+    const panelText = () => document.querySelectorAll(".tp-replaced");
+    expect(panelText()).toHaveLength(0);
+    // Replaced, but the newer document is not readable: the server sends no replacedBy, and nothing is said.
+    ui.apply({ ...payload, review: { state: "replaced", replacedBy: null } } as unknown as DocumentPayload);
+    expect(panelText()).toHaveLength(0);
+    ui.apply({
+      ...payload,
+      review: { state: "replaced", replacedBy: { id: "n1", title: "Critique <b>x</b>" } },
+    } as unknown as DocumentPayload);
+    expect(panelText()).toHaveLength(1);
+    const note = panelText()[0];
+    expect(note.textContent).toBe(
+      "This document was replaced by Critique <b>x</b>. Comment there: comments here stay on this document and are not sent to anyone working on it.",
+    );
+    expect(note.querySelector("a")?.getAttribute("href")).toBe("/d/n1");
+    expect(note.querySelector("b")).toBeNull();
+    // Reopened (no longer replaced): gone.
+    ui.apply({ ...payload, review: { state: "in_review", replacedBy: null } } as unknown as DocumentPayload);
+    expect(panelText()).toHaveLength(0);
+  });
+
   it("asks the surface whether a thread is located, never for its point, when drawing the panel", () => {
     const { surface } = setup([thread("1")]);
     expect(surface.located).toHaveBeenCalledWith("1");

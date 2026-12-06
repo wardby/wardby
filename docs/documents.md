@@ -1310,6 +1310,14 @@ version is already stored, so the result carries `replaceRefused` instead.
 `reopen_document` takes a replaced document back. An agent's finish or replace
 on parked work is refused with `work_parked`.
 
+Comments are not moved to the newer document. A replaced document still takes
+comments, but it is locked, so nothing on it is sent to an agent. Its Comments
+panel says so once, above the threads: "This document was replaced by <title>.
+Comment there: comments here stay on this document and are not sent to anyone
+working on it." (with a link to the newer document). `list_comment_threads`
+returns `replacedBy` (the newer document's id) and starts `threadsText` with
+the same line. Both appear only when the viewer can read the newer document.
+
 ### Closing a stage
 
 When a loop moves past a stage (directions, once the critique is under way),

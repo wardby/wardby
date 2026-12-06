@@ -1871,6 +1871,39 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     );
   });
 
+  it("list_comment_threads on a replaced document names where to comment instead, to a reader of the newer one (#721 RC)", async () => {
+    const call = await connect(owner);
+    const older = (await call("create_document", { title: "Rc older", markdown: "hello" })).json.documentId;
+    const newer = (await call("create_document", { title: "Rc newer", markdown: "hi" })).json.documentId;
+    expect((await call("list_comment_threads", { documentId: older })).json).not.toHaveProperty("replacedBy");
+    await db.document.update({ where: { id: older }, data: { reviewState: "replaced", replacedById: newer } });
+    const listed = await call("list_comment_threads", { documentId: older });
+    expect(listed.isError).toBe(false);
+    expect(listed.json.replacedBy).toBe(newer);
+    expect(listed.json.threadsText).toContain(
+      'This document was replaced by "Rc newer". Comment there: comments here stay on this document and are not sent to anyone working on it.',
+    );
+    expect(listed.json.threadsText).toMatch(/^<untrusted_context>\n/);
+    // The title is text: only inside the wrapped block.
+    expect(JSON.stringify({ ...listed.json, threadsText: "" })).not.toContain("Rc newer");
+    // A reader of the older document only: nothing about the newer one.
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: older,
+        granteeKind: "principal",
+        granteePrincipalId: other.id,
+        granteeKey: `principal:${other.id}`,
+        level: "comment",
+      },
+    });
+    const theirs = await (await connect(other))("list_comment_threads", { documentId: older });
+    expect(theirs.isError).toBe(false);
+    expect(theirs.json).not.toHaveProperty("replacedBy");
+    expect(theirs.text).not.toContain("Rc newer");
+    expect(theirs.text).not.toContain(newer);
+  });
+
   it("deleted comments: a placeholder with no text or author; an emptied thread is not found", async () => {
     const call = await connect(owner);
     const doc = (await call("create_document", { title: "Del", markdown: "hello world" })).json;

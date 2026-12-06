@@ -16,6 +16,7 @@ tags:
     document_finish_refused,
     document_replace_refused,
     Closed,
+    comments on a replaced document,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -44,7 +45,7 @@ A finished document can be **submitted for review** as it is: whoever may submit
 - `replace_document` (MCP, people): `documentIds` and `byDocumentId`. Unlike an agent, a person may replace a document that is in review.
 - **Mark replaced by…** on the Review tab: pick a newer document of the set or paste a link.
 
-Each replaced document becomes **Closed · Replaced**, read-only, and links to the newer one. The documents must be in the same set as the replacing one, or written by the same agent, and the caller must be able to write them. `reopen_document` takes a replaced document back. If any is refused, nothing is replaced: `replace_document` and **Mark replaced by…** return [`document_replace_refused`](errors/document-replace-refused.md). With `replaces` the document or version is stored first and the call does not fail: its result carries `replaceRefused` with the reason (`scope`, `state`, `plan`, `self` or `status_page`) and nothing is replaced.
+Each replaced document becomes **Closed · Replaced**, read-only, and links to the newer one. The documents must be in the same set as the replacing one, or written by the same agent, and the caller must be able to write them. Comments stay where they are: a replaced document is locked, so a comment on it is not sent to an agent. Its **Comments** panel says once "This document was replaced by <title>. Comment there: comments here stay on this document and are not sent to anyone working on it.", with a link, and `list_comment_threads` returns `replacedBy` and the same line, both only when you can read the newer document. `reopen_document` takes a replaced document back. If any is refused, nothing is replaced: `replace_document` and **Mark replaced by…** return [`document_replace_refused`](errors/document-replace-refused.md). With `replaces` the document or version is stored first and the call does not fail: its result carries `replaceRefused` with the reason (`scope`, `state`, `plan`, `self` or `status_page`) and nothing is replaced.
 
 Both are refused with [`work_parked`](errors/work-parked.md) when an agent acts on parked work.
 
