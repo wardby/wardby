@@ -647,6 +647,13 @@ describe.skipIf(!process.env.DATABASE_URL)("publishing a plan set (database)", (
     await hook(bad);
     expect(notices).toHaveLength(2);
     expect(notices[1].text).toBe(planSummaryLines({ number: 12, error: "plan_too_large" }).join("\n"));
+    // Its own plan's set stopped meanwhile: the refused publish posts nothing on the issue (#721 X1).
+    const plan = await db.planSet.findFirstOrThrow({ where: { agentId } });
+    await db.documentSet.update({ where: { id: plan.setId! }, data: { workState: "stopped" } });
+    const afterStop = await makeRun(agentId, [{ path: "plan.md", content: "# Plan 2\n" }]);
+    await hook(afterStop);
+    expect(await publishPlanFromRun(db, deps, afterStop)).toEqual({ number: 12, error: "work_parked" });
+    expect(notices).toHaveLength(2);
   });
 
   it("R10e: a secret in a stored output file or a document version never reaches the delegate result or the reply lines", async () => {
