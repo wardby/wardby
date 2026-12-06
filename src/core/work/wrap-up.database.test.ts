@@ -14,7 +14,7 @@ import { linkWork } from "./issue-links.js";
 import { getProject, listProjects } from "./projects.js";
 import { listWork, type WorkList } from "./rows.js";
 import { setWorkState } from "./work-state.js";
-import { closedReviewText, type WaitingSummary } from "./waiting-summary-text.js";
+import { closedReviewText } from "./waiting-summary-text.js";
 import { WORK_ENDED_REVIEW_SENTENCE } from "./state.js";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
@@ -231,7 +231,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
     );
 
     // Riley, still asked when it closed, is told on Waiting for me (web and list_work share the summary).
-    const summary = ((await listWork(db, riley, { tab: "waiting", cipher })) as WorkList).summary! as WaitingSummary;
+    const summary = ((await listWork(db, riley, { tab: "waiting", cipher })) as WorkList).summary!;
     const closed = summary.closed?.find((c) => c.documentId === critique);
     expect(closed).toMatchObject({ pagePath: `/d/${critique}`, workState: "stopped" });
     expect(closedReviewText(closed!)).toMatch(/closed by .+; your review is no longer needed\.$/u);

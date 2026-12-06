@@ -1383,7 +1383,7 @@ export async function loadWork(
           title: d.title,
           linkText: docLinkText(docFeatureName(row), d.title),
           pagePath: `/d/${d.id}`,
-          workState: set.workState as "stopped" | "completed",
+          workState: set.workState,
           closedBy: set.workStateById ? nameOf(set.workStateById) : "Former member",
           closedAt: endedAt,
         });
