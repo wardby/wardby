@@ -25,25 +25,41 @@ describe("Waiting for me's top line", () => {
     expect(waitingSummaryText(summary(3, 0, 0), now)).toBe("3 things need you. Newest: Proposal, 3h.");
   });
 
-  it("nothing waiting: says so, and still counts what is moving on without you", () => {
+  it("nothing waiting: says so, and still counts your features in progress", () => {
     expect(waitingSummaryText(summary(0, 0, 0), now)).toBe("Nothing needs you right now.");
     expect(waitingSummaryText(summary(0, 2, 0), now)).toBe(
-      "Nothing needs you right now. 2 of your features are moving on without you.",
+      "Nothing needs you right now. 2 of your features are in progress.",
     );
   });
 
   it("counts both sections in plain words, leaving out a part that is 0", () => {
     expect(waitingSummaryText(summary(2, 1, 0), now)).toBe(
-      "2 things need you. Newest: Proposal, 3h. 1 of your features is moving on without you.",
+      "2 things need you. Newest: Proposal, 3h. 1 of your features is in progress.",
     );
     expect(waitingSummaryText(summary(2, 0, 1), now)).toBe(
-      "2 things need you. Newest: Proposal, 3h. 1 document you reviewed is moving on without you.",
+      "2 things need you. Newest: Proposal, 3h. 1 document you reviewed is waiting on others.",
     );
     expect(waitingSummaryText(summary(2, 2, 1), now)).toBe(
-      "2 things need you. Newest: Proposal, 3h. 2 of your features and 1 document you reviewed are moving on without you.",
+      "2 things need you. Newest: Proposal, 3h. 2 of your features are in progress; 1 document you reviewed is waiting on others.",
     );
     expect(waitingSummaryText(summary(1, 1, 3), now)).toBe(
-      "1 thing needs you. Newest: Proposal, 3h. 1 of your features and 3 documents you reviewed are moving on without you.",
+      "1 thing needs you. Newest: Proposal, 3h. 1 of your features is in progress; 3 documents you reviewed are waiting on others.",
+    );
+  });
+
+  it("counts your own briefs first: one to finish, or one its router started nothing for (#721 proposal 1)", () => {
+    const brief = (briefAsk: "finish" | "nothing") => ({ briefAsk });
+    expect(waitingSummaryText({ ...summary(0, 0, 0), briefs: [brief("finish")] }, now)).toBe(
+      "1 thing needs you: your brief to finish.",
+    );
+    expect(waitingSummaryText({ ...summary(1, 1, 0), briefs: [brief("finish")] }, now)).toBe(
+      "2 things need you: your brief to finish and 1 more. Newest: Proposal, 3h. 1 of your features is in progress.",
+    );
+    expect(waitingSummaryText({ ...summary(0, 0, 0), briefs: [brief("nothing")] }, now)).toBe(
+      "1 thing needs you: your brief, which its router started nothing for.",
+    );
+    expect(waitingSummaryText({ ...summary(0, 0, 0), briefs: [brief("finish"), brief("nothing")] }, now)).toBe(
+      "2 things need you: 2 of your briefs.",
     );
   });
 
@@ -124,13 +140,13 @@ describe("an agent at work on the next stage (#721 CG)", () => {
   });
   it("names the router deciding, the agent it started (with when), or the writer revising, from the run tree", () => {
     expect(nextStageText(nextStageOf(mark("deciding", "feature-router"))!, now)).toBe(
-      "feature-router is deciding what starts next",
+      "feature-router is deciding what comes next",
     );
     expect(nextStageText(nextStageOf(mark("next", "loop-critic", { status: "starting" }))!, now)).toBe(
-      "loop-critic is writing the next stage · started 3m ago",
+      "loop-critic is writing the next stage · started 3 min ago",
     );
     expect(nextStageText(nextStageOf(mark("revising", "pm-writer"))!, now)).toBe(
-      "pm-writer is working · started 3m ago",
+      "pm-writer is working · started 3 min ago",
     );
   });
   it("is gone once the next document exists, for a failed run, and with no mark", () => {

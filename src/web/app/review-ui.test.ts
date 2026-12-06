@@ -228,7 +228,13 @@ describe("ReviewPanel: reopening", () => {
     [...panel.querySelectorAll("button")].find((b) => b.textContent === "Reopen for review")!.click();
     expect(host.api.review).not.toHaveBeenCalled();
     expect(panel.querySelector("h3")?.textContent).toBe("Reopen for review");
-    expect(panel.textContent).toContain("This starts v3, a copy of v2");
+    // What reopening does, line by line (#721 recovery 1: core reopenPreviewLines), the reviewers named.
+    expect([...panel.querySelectorAll(".rv-reopen-preview li")].map((li) => li.textContent)).toEqual([
+      "Starts v3, a copy of v2, back in review: Waiting.",
+      "Earlier verdicts no longer count: Ada is asked again.",
+      "No agent starts.",
+      "v2 stays in History as the record.",
+    ]);
     expect(buttons(panel)).toEqual(["Reopen", "Cancel"]);
     [...panel.querySelectorAll("button")].find((b) => b.textContent === "Reopen")!.click();
     await vi.waitFor(() => expect(host.api.review).toHaveBeenCalledWith({ action: "reopen" }));
@@ -802,6 +808,64 @@ describe("ReviewPanel: review states", () => {
     expect(button(other.panel, "Submit for review")).toBeUndefined();
   });
 
+  it("a finished brief whose router started nothing: its state line, See what <router> did, Hand to <router> again (#721 proposal 1)", async () => {
+    const review = vi.fn().mockResolvedValue({ review: { ...payload(2), state: "finished", reviewers: [] } });
+    const { panel } = mountPanel(
+      {
+        state: "finished",
+        reviewers: [],
+        stateLine: {
+          label: "Handed to feature-router",
+          sentence: "feature-router ran and started no agent.",
+          super: "closed",
+          outcome: "finished",
+        },
+        routing: {
+          router: { id: "rt", name: "feature-router" },
+          jobs: [],
+          handoff: { router: "feature-router", routerRunId: "run-1", started: null, nothing: true },
+        },
+        can: { ...payload(2).can, review: false, submit: true, handAgain: true },
+      },
+      review,
+    );
+    const card = panel.querySelector(".rv-card")!;
+    expect(card.textContent).toContain("Handed to feature-router");
+    expect(card.querySelector("[role=status]")?.textContent).toBe("feature-router ran and started no agent.");
+    expect(card.textContent).not.toContain("Nothing waits on it");
+    expect(button(panel, "See what feature-router did")).toBeDefined();
+    // Nothing is in progress: Submit is offered again.
+    expect(button(panel, "Submit for review")).toBeDefined();
+    button(panel, "Hand to feature-router again")!.click();
+    await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "hand_again" }));
+  });
+
+  it("a finished brief still with its router: no Hand again and no Submit while the hand-off is in progress", () => {
+    const { panel } = mountPanel({
+      state: "finished",
+      reviewers: [],
+      stateLine: {
+        label: "Handed to feature-router",
+        sentence: "feature-router is choosing the first stage.",
+        super: "closed",
+        outcome: "finished",
+      },
+      routing: {
+        router: { id: "rt", name: "feature-router" },
+        jobs: [],
+        handoff: { router: "feature-router", routerRunId: null, started: null, nothing: false },
+      },
+      can: { ...payload(2).can, review: false, submit: true, handAgain: false },
+    });
+    expect(panel.querySelector(".rv-card [role=status]")?.textContent).toBe(
+      "feature-router is choosing the first stage.",
+    );
+    expect(button(panel, "Hand to feature-router again")).toBeUndefined();
+    expect(button(panel, "See what feature-router did")).toBeUndefined();
+    expect(button(panel, "Submit for review")).toBeUndefined();
+    expect(panel.textContent).not.toContain("Want it reviewed?");
+  });
+
   describe("with a router: Mark finished hands the document to it", () => {
     const router = { id: "rt", name: "Loop router" };
     const draft = { ...payload(2).can, review: false, submit: true, finish: true };
@@ -861,7 +925,7 @@ describe("ReviewPanel: review states", () => {
       finish.click();
       // What starts comes first (#721 FH), then that it skips review.
       expect(panel.querySelector(".rv-form p")?.textContent).toMatch(
-        /^This hands this document to Loop router, which decides what happens next \(for example starting an agent to work on it\)\. You'll see it under Moving on without you\. It is finished without a review: nothing waits on it\./,
+        /^This hands this document to Loop router, which decides what happens next \(for example starting an agent to work on it\)\. You'll see it under Your features\. It is finished without a review: nothing waits on it\./,
       );
       // The finish step's heading, name and confirm say where it goes too.
       expect(panel.querySelector(".rv-form h3")?.textContent).toBe("Finish and hand to Loop router");
@@ -1460,6 +1524,34 @@ describe("ReviewPanel: a note added after the verdict", () => {
     el.value = text;
     el.dispatchEvent(new Event("input"));
   };
+
+  it("a new version: the note box starts empty, the earlier note shown read-only with its version (#721 recovery 2)", () => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    const host: ReviewHost = {
+      api: { review: vi.fn() } as unknown as Api,
+      banner,
+      panel,
+      showReviewTab: vi.fn(),
+      showChanges: vi.fn(),
+      loadLatest: vi.fn(() => Promise.resolve()),
+      onLock: vi.fn(),
+      onState: vi.fn(),
+    };
+    const p = new ReviewPanel(host, view("approved", "Ship it"), 2);
+    expect(box(panel).value).toBe("Ship it");
+    // v3 arrives: the viewer's verdict is on v2 now.
+    p.apply({
+      ...view("approved", "Ship it"),
+      currentVersion: 3,
+      reviewers: [{ ...me("approved", "Ship it"), current: false }, other],
+    });
+    p.markRead(3);
+    expect(box(panel).value).toBe("");
+    expect(panel.querySelector(".rv-earlier-note")?.textContent).toBe("Your note on v2: Ship it");
+  });
 
   it("before a verdict the box is the optional note, labelled above it (not only a placeholder), with no Save note", () => {
     const panel = mount(view("none"), vi.fn());

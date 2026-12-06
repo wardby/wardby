@@ -5,6 +5,8 @@
  * drawn. Every server string is set as text.
  */
 import {
+  briefAskText,
+  briefRowName,
   MOVING_HEADING,
   MOVING_SHOWN,
   myVerdictText,
@@ -16,6 +18,7 @@ import {
   waitingSummaryText,
 } from "../../core/work/waiting-summary-text.js";
 import { shortLinkText } from "../../core/work/stage-title.js";
+import { handAgainText, seeWhatDidText } from "../../core/work/state.js";
 import { h } from "./dom.js";
 import type { WaitingSummaryView } from "./work-api.js";
 import { renderStrip } from "./work-strip.js";
@@ -25,10 +28,79 @@ import { navClick, type WorkNav } from "./work-rows.js";
 const dotted = (...parts: (HTMLElement | null)[]): (HTMLElement | string)[] =>
   parts.filter((p): p is HTMLElement => p !== null).flatMap((p, i) => (i ? [" · ", p] : [p]));
 
-/** The top line: what needs the viewer, the newest of it, and what is moving on without them. */
+/** The top line: what needs the viewer (their own briefs too), the newest of it, and their features in progress. */
 export function renderSummaryLine(s: WaitingSummaryView, now: number): HTMLElement {
   const newest = s.newest ? { title: s.newest.title, askedAt: new Date(s.newest.askedAt) } : null;
-  return h("p", { class: "w-summary", role: "status" }, waitingSummaryText({ ...s, newest }, new Date(now)));
+  return h(
+    "p",
+    { class: "w-summary", role: "status" },
+    waitingSummaryText({ ...s, newest, briefs: s.briefs ?? [] }, new Date(now)),
+  );
+}
+
+/** The Routing log on a brief's page: where "See what <router> did" leads (review-ui.ts ROUTING_HEADING_ID). */
+const ROUTING_ANCHOR = "#rv-routing";
+
+/**
+ * The viewer's own briefs that ask them something (#721 proposal 1), right after the waiting rows (review asks
+ * first): "Your brief: <name>", then "Finish it to start the loop (next: <stage>)" and Open, or "<router> ran and
+ * started no agent." with "See what <router> did" and "Hand to <router> again".
+ */
+export function renderBriefRows(
+  s: WaitingSummaryView,
+  nav: WorkNav,
+  handAgain: ((documentId: string) => void) | null,
+): HTMLElement | null {
+  const briefs = s.briefs ?? [];
+  if (briefs.length === 0) return null;
+  return h(
+    "ul",
+    { class: "w-briefs" },
+    ...briefs.map((b) =>
+      h(
+        "li",
+        { class: "w-brief-row" },
+        h(
+          "div",
+          { class: "w-moving-name" },
+          h(
+            "a",
+            { class: "p-name", attrs: { href: b.pagePath }, onClick: navClick(nav, b.pagePath) },
+            briefRowName(b.name),
+          ),
+        ),
+        h(
+          "div",
+          { class: "w-meta muted" },
+          ...dotted(
+            h("span", { class: "w-brief-ask" }, briefAskText(b)),
+            b.briefAsk === "finish"
+              ? h(
+                  "a",
+                  { class: "w-open-stage", attrs: { href: b.pagePath }, onClick: navClick(nav, b.pagePath) },
+                  "Open",
+                )
+              : h(
+                  "a",
+                  {
+                    class: "w-see-routing",
+                    attrs: { href: `${b.pagePath}${ROUTING_ANCHOR}` },
+                    onClick: navClick(nav, `${b.pagePath}${ROUTING_ANCHOR}`),
+                  },
+                  seeWhatDidText(b.router),
+                ),
+            b.briefAsk === "nothing" && handAgain
+              ? h(
+                  "button",
+                  { type: "button", class: "link w-hand-again", onClick: () => handAgain(b.documentId) },
+                  handAgainText(b.router),
+                )
+              : null,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /** Which sections the viewer has expanded ("Show all"), kept across redraws by the caller. */

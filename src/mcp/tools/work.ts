@@ -29,6 +29,8 @@ import {
   waitingSummaryText,
   type NextStageWork,
   type WaitingSummary,
+  briefAskText,
+  briefRowName,
 } from "../../core/work/waiting-summary-text.js";
 import {
   MAX_WORK_STATE_REASON_CHARS,
@@ -84,6 +86,8 @@ const SAFE_KEYS = new Set([
   "here",
   // A compact row's ask (#721 change 7): review | choose | spot_check.
   "asksYou",
+  // A brief's ask on Waiting for me (#721 proposal 1): finish | nothing.
+  "briefAsk",
 ]);
 
 /** The id a row is known by in titlesText: its id, setId, workItemId or provider:key; else its place under the parent. */
@@ -203,7 +207,13 @@ const UNTRUSTED_NOTE =
 function withNextStageText(summary: WaitingSummary, now: Date): WaitingSummary {
   const line = <T extends { nextStage?: NextStageWork | null }>(x: T) =>
     x.nextStage ? { ...x, nextStageText: nextStageText(x.nextStage, now) } : x;
-  return { ...summary, moving: summary.moving.map(line), reviewed: summary.reviewed.map(line) };
+  return {
+    ...summary,
+    // Each brief's line as the page says it (waiting-summary-text.ts briefAskText): lifted, as text.
+    briefs: summary.briefs.map((b) => ({ ...b, briefText: `${briefRowName(b.name)} · ${briefAskText(b)}` })),
+    moving: summary.moving.map(line),
+    reviewed: summary.reviewed.map(line),
+  };
 }
 
 /**
@@ -281,6 +291,7 @@ function compactRow(r: WorkRow, x: Awaited<ReturnType<typeof rowExtras>>) {
     // The row's state: its one document's label when it has one, else the set's summary (fixed words).
     rowState: counted.length === 1 ? { documentId: counted[0].id } : { summary: r.state.summary },
     asksYou: r.ask,
+    ...(r.workState ? { workState: r.workState } : {}),
     waitingFor: typeof who === "string" ? [who] : [...who],
     waitingOn: r.waitingOn,
     ...(nextStage ? { nextStage: { stageLabel: nextStage }, nextStageText: usuallyNextText(nextStage) } : {}),
@@ -330,7 +341,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
       "tab is waiting (needs you; the default when left out; newest first, or as sort says), active (with a quiet list of work untouched for 14 days) or approved (the Done tab: closed work, paged; its first page also lists stopped work). " +
       "Filters: issue (a ref), agentId, repository, label (a loop label set on one of its documents), q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
-      "On the waiting tab (the default) it also returns summaryText first, the page's top line wrapped as untrusted tool output, and summary, as the page's Waiting for me shows them: summary.needs (the rows that need you, equal to counts.waiting) and summary.newest (the newest of them and when it was asked); summary.moving, your features moving on without you (open projects whose first stage has a document you own and that ask nothing of you, newest activity first: name, setName, href to the project, stages up to the current one, waitingOn, and open, the current stage's document); and summary.reviewed, documents waiting on others (your verdict on the current version, still in review or with changes requested, asking nothing of you: title, setName, linkText, pagePath, verdict (yours), version, approvedBy, requestedBy and waitingFor (the other reviewers: you are never among them) and router, named once every verdict is in and until it has acted on the last one, with routerStartsSoon true while the router waits out the minute after the last verdict, when a note saved on a verdict still reaches it). A moving or reviewed item with an agent at work on it now carries nextStage (agentName, startedAt, kind: deciding, next or revising) and nextStageText (lifted to titlesText). " +
+      "On the waiting tab (the default) it also returns summaryText first, the page's top line wrapped as untrusted tool output, and summary, as the page's Waiting for me shows them: summary.needs (the rows that need you, equal to counts.waiting) and summary.newest (the newest of them and when it was asked); summary.briefs, your own briefs that ask you something, counted in the top line (documentId, name, pagePath, router, briefAsk: finish, with nextStageLabel the stage the loop starts with, or nothing, when its router's run started no agent, with routerRunId: finish_document with handAgain: true hands it again; briefText, lifted, is the row's line); summary.moving, your features (open projects whose first stage, or whose brief, is a document you own and that ask nothing of you, and a brief you finished while its router decides, newest activity first: name, setName, href to the project, stages up to the current one with the brief first when the work started from one, waitingOn, and open, the current stage's document in review); and summary.reviewed, documents waiting on others (your verdict on the current version, still in review or with changes requested, asking nothing of you: title, setName, linkText, pagePath, verdict (yours), version, approvedBy, requestedBy and waitingFor (the other reviewers: you are never among them) and router, named once every verdict is in and until it has acted on the last one, with routerStartsSoon true while the router waits out the minute after the last verdict, when a note saved on a verdict still reaches it). A moving or reviewed item with an agent at work on it now carries nextStage (agentName, startedAt, kind: deciding, next or revising) and nextStageText (lifted to titlesText). " +
       'Each row document\'s linkText is how the page links it: "<feature> · <title>" unless the title already holds the feature (text, in titlesText). ' +
       'Rows are compact by default: id, setId or documentId, state (label, super, outcome: read state.label first), asksYou (review, choose, spot_check or null), waitingFor (names, in titlesText), nextStage.stageLabel and nextStageText ("Usually next in this loop: …", never a promise), href, and a set\'s documents with their state. Pass detail: true for the full rows described below. Lists of names (approvedBy, requestedBy, waitingFor) are given in titlesText as <id>.<field>[i] and left out of the structure. ' +
       'A row document can carry changesWaiting true (sent back, nobody working on it yet) and carried true (a replaced document the loop carried into a later stage, not a replacement); its stateLabel (in titlesText) is the label the page shows, from one function on every surface (e.g. "In review · 1 of 3 verdicts in", "Carried into Critique"). ' +

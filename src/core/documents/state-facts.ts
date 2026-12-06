@@ -15,6 +15,7 @@ import { documentSecretValues } from "./redact.js";
 
 type Cipher = Parameters<typeof documentSecretValues>[1];
 import { redactExactSecretValues } from "../secret-spans.js";
+import { briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
 import { carriedInto } from "./carried.js";
 import { draftPartOf, partOfTitle } from "./draft-part-of.js";
 import { changesWaitingDocs } from "./review-round.js";
@@ -37,7 +38,7 @@ export async function listedStateFacts(
   const out = new Map<string, ListedFacts>(docs.map((d) => [d.id, {}]));
   if (docs.length === 0) return out;
   const open = docs.filter((d) => d.state === "in_review" || d.state === "changes_requested");
-  const [changesWaiting, carried, reviewFacts, working] = await Promise.all([
+  const [changesWaiting, carried, reviewFacts, working, handoffs] = await Promise.all([
     opts.changesWaiting ?? changesWaitingDocs(db, docs),
     carriedInto(
       db,
@@ -58,6 +59,10 @@ export async function listedStateFacts(
           ),
         ),
       ]),
+    briefHandoffs(
+      db,
+      docs.map((d) => ({ id: d.id, reviewState: d.state, setId: d.setId })),
+    ),
   ]);
   for (const d of docs) {
     const f = out.get(d.id)!;
@@ -68,6 +73,8 @@ export async function listedStateFacts(
     }
     const review = reviewFacts.get(d.id);
     if (review) f.review = review;
+    const handoff = handoffs.get(d.id);
+    if (handoff) f.handoff = handoffFacts(handoff);
     const mark = d.setId ? working.get(d.setId) : undefined;
     if (mark && mark.status !== "failed") {
       const kind = mark.stage?.kind;
@@ -82,6 +89,14 @@ export async function listedStateFacts(
   }
   return out;
 }
+
+/** A brief's hand-off as the state line reads it (names and a stage label only). */
+export const handoffFacts = (h: BriefHandoff): NonNullable<StateFacts["handoff"]> => ({
+  router: h.router,
+  started: h.started?.stage ?? null,
+  nothing: h.nothing,
+  agent: h.agent,
+});
 
 /**
  * The routed reviews among `docs` (in review or sent back): the router's name and the verdicts on the current

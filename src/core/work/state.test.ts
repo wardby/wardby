@@ -245,15 +245,15 @@ describe("work state and waiting-on wording", () => {
   });
   it("a Waiting set waits on its reviewers; a Working one is with its author", () => {
     // One list joiner everywhere (#721 RW): "a and b", "you, a and b".
-    expect(waitingOnText({ on: "review", who: ["ann", "bob"] })).toBe("Waiting on ann and bob");
+    expect(waitingOnText({ on: "review", who: ["ann", "bob"] })).toBe("Waiting for ann and bob");
     expect(waitingOnText({ on: "review", who: ["you", "Lee Reviewer", "Priya Reviewer"] })).toBe(
       "Waiting for you, Lee Reviewer and Priya Reviewer",
     );
     expect(waitingOnText({ on: "review", who: ["you", "Lee"] })).toBe("Waiting for you and Lee");
     expect(waitingOnText({ on: "review", who: ["you"] })).toBe("Waiting for you");
-    expect(waitingOnText({ on: "review", who: [] })).toBe("Waiting on reviewers");
-    expect(waitingOnText({ on: "choice", who: ["ann"] })).toBe("Waiting on ann to choose");
-    expect(waitingOnText({ on: "choice", who: [] })).toBe("Waiting on a choice");
+    expect(waitingOnText({ on: "review", who: [] })).toBe("Waiting for reviewers");
+    expect(waitingOnText({ on: "choice", who: ["ann"] })).toBe("Waiting for ann to choose");
+    expect(waitingOnText({ on: "choice", who: [] })).toBe("Waiting for a choice");
     expect(waitingOnText({ on: "author", who: "pm-writer", changesRequested: false })).toBe("With pm-writer");
     expect(waitingOnText({ on: "author", who: "pm-writer", changesRequested: true })).toBe(
       "With pm-writer · changes requested",
@@ -269,7 +269,7 @@ describe("work state and waiting-on wording", () => {
     expect(waitingOnText({ on: "author", who: "pm-writer", changesRequested: false }, same)).toBe("");
     expect(waitingOnText({ on: "author", who: "Dana", changesRequested: false }, same)).toBe("With Dana");
     expect(byAgentText("pm-writer")).toBe("by pm-writer");
-    expect(waitingOnText({ on: "children", detail: "1 of 3 merged" })).toBe("Waiting on children · 1 of 3 merged");
+    expect(waitingOnText({ on: "children", detail: "1 of 3 merged" })).toBe("Waiting for children · 1 of 3 merged");
     // The viewer reads one phrase: "Waiting for you".
     expect(waitingOnText({ on: "review", who: ["you"] })).toBe("Waiting for you");
     expect(waitingOnText({ on: "review", who: ["ann", "you"] })).toBe("Waiting for you and ann");

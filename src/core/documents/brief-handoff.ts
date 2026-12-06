@@ -1,0 +1,223 @@
+/**
+ * A finished brief's hand-off to its router (#721 proposal 1), the one rule every surface reads: the review panel and
+ * MCP get_document (review.ts), the lists' state labels (state-facts.ts), Waiting for me and the project strip
+ * (work/briefs.ts, work/projects.ts).
+ *
+ * A brief is a document outside any set and plan with a router to hand to. Its hand-off is the review job of its
+ * newest `finished` event: the router's run, the agents that run started (Run.parentRunId), and the first set those
+ * agents (or their own sub-runs) wrote a version into: that set is the brief's first stage. The same link, read the
+ * other way, gives a set its brief (briefsOfSets): a set's creating run traced to its root run, whose job is on a brief.
+ *
+ * Ids, agent names, stage labels and times only: no run text, task text or document text is read here.
+ */
+import type { PrismaClient } from "#prisma";
+import { liveAgentWhere } from "../live-agent.js";
+
+/** How long a finish with no job yet still reads as "handed to its router" (the hook writes the job after commit). */
+export const HANDOFF_FRESH_MS = 2 * 60_000;
+
+/** Job outcomes that mean the router has not decided yet. */
+const PENDING = new Set(["starting", "queued", "settling", "combined"]);
+/** Run statuses that mean the router's run is still going. */
+const RUNNING = new Set(["pending", "running"]);
+
+export interface BriefHandoff {
+  /** The router's name, and its agent id (for its secret values). */
+  router: string;
+  routerAgentId: string;
+  /** The router run that took the finish (MCP names it so get_run can show what it did); null before it starts. */
+  routerRunId: string | null;
+  /** The first stage started from the brief: its set and stage label (null when that set has none). */
+  started: { setId: string; stage: string | null } | null;
+  /** An agent the router started, before it has written anything (or into a set with no stage label). */
+  agent: { name: string; startedAt: Date } | null;
+  /** The router's run ended having started no agent: something the brief's owner is asked about. */
+  nothing: boolean;
+  /** The finish event this hand-off is for. */
+  finishedEventId: string;
+}
+
+type Brief = { id: string; reviewState: string; setId: string | null; planSetId?: string | null };
+
+/** Whether a document is a brief (proposal 1): outside any set and plan, with a router to hand to. */
+export const isBriefShape = (d: {
+  setId: string | null;
+  planSetId: string | null;
+  routerAgentId: string | null;
+  statusPage?: boolean;
+}): boolean => d.setId === null && d.planSetId === null && d.routerAgentId !== null && d.statusPage !== true;
+
+/**
+ * The hand-off of each finished brief among `docs`, by document id. A brief with no job for its newest finish is
+ * handed to its own router only while that finish is fresh (HANDOFF_FRESH_MS); a refused job is no hand-off.
+ */
+export async function briefHandoffs(
+  db: PrismaClient,
+  docs: readonly Brief[],
+  now: Date = new Date(),
+): Promise<Map<string, BriefHandoff>> {
+  const out = new Map<string, BriefHandoff>();
+  const finished = docs.filter((d) => d.reviewState === "finished" && d.setId === null && !d.planSetId);
+  if (finished.length === 0) return out;
+  const ids = finished.map((d) => d.id);
+  const [rows, events] = await Promise.all([
+    db.document.findMany({
+      where: { id: { in: ids }, setId: null, planSetId: null },
+      select: { id: true, routerAgentId: true },
+    }),
+    db.documentReviewEvent.findMany({
+      where: { documentId: { in: ids }, kind: "finished" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, documentId: true, createdAt: true },
+    }),
+  ]);
+  const routerOfDoc = new Map(rows.map((r) => [r.id, r.routerAgentId]));
+  const lastFinish = new Map<string, { id: string; createdAt: Date }>();
+  for (const e of events) if (!lastFinish.has(e.documentId)) lastFinish.set(e.documentId, e);
+  const eventIds = [...lastFinish.values()].map((e) => e.id);
+  const jobs = eventIds.length
+    ? await db.reviewJob.findMany({
+        where: { reviewEventId: { in: eventIds } },
+        select: { reviewEventId: true, outcome: true, routerRunId: true, routerAgentId: true, combinedIntoId: true },
+      })
+    : [];
+  const combined = [...new Set(jobs.flatMap((j) => (j.combinedIntoId ? [j.combinedIntoId] : [])))];
+  const intoRun = new Map(
+    combined.length
+      ? (await db.reviewJob.findMany({ where: { id: { in: combined } }, select: { id: true, routerRunId: true } })).map(
+          (j) => [j.id, j.routerRunId],
+        )
+      : [],
+  );
+  const jobOf = new Map(
+    jobs.map((j) => [
+      j.reviewEventId,
+      { ...j, runId: j.routerRunId ?? (j.combinedIntoId ? (intoRun.get(j.combinedIntoId) ?? null) : null) },
+    ]),
+  );
+  const runIds = [...new Set([...jobOf.values()].flatMap((j) => (j.runId ? [j.runId] : [])))];
+  const routerIds = [
+    ...new Set([
+      ...jobs.map((j) => j.routerAgentId),
+      ...[...routerOfDoc.values()].filter((x): x is string => x !== null),
+    ]),
+  ];
+  const [routerRuns, children, routers] = await Promise.all([
+    runIds.length
+      ? db.run.findMany({ where: { id: { in: runIds } }, select: { id: true, status: true } })
+      : Promise.resolve([]),
+    runIds.length
+      ? db.run.findMany({
+          where: { parentRunId: { in: runIds } },
+          orderBy: [{ startedAt: "asc" }, { id: "asc" }],
+          select: { id: true, parentRunId: true, startedAt: true, agent: { select: { name: true } } },
+        })
+      : Promise.resolve([]),
+    routerIds.length
+      ? db.agent.findMany({ where: liveAgentWhere({ id: { in: routerIds } }), select: { id: true, name: true } })
+      : Promise.resolve([]),
+  ]);
+  const statusOf = new Map(routerRuns.map((r) => [r.id, r.status]));
+  const routerName = new Map(routers.map((a) => [a.id, a.name]));
+  // What the started agents (and their own sub-runs) wrote: the first set is the brief's first stage.
+  const childIds = children.map((c) => c.id);
+  const grandchildren = childIds.length
+    ? await db.run.findMany({ where: { parentRunId: { in: childIds } }, select: { id: true, parentRunId: true } })
+    : [];
+  const routerRunOf = new Map<string, string>([
+    ...children.map((c) => [c.id, c.parentRunId!] as const),
+    ...grandchildren.map((g) => [g.id, children.find((c) => c.id === g.parentRunId)!.parentRunId!] as const),
+  ]);
+  const versions = routerRunOf.size
+    ? await db.documentVersion.findMany({
+        where: { runId: { in: [...routerRunOf.keys()] }, document: { setId: { not: null } } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { runId: true, document: { select: { setId: true, set: { select: { stage: true } } } } },
+      })
+    : [];
+  const firstSetOf = new Map<string, { setId: string; stage: string | null }>();
+  for (const v of versions) {
+    const run = v.runId ? routerRunOf.get(v.runId) : undefined;
+    if (!run || firstSetOf.has(run) || !v.document.setId) continue;
+    firstSetOf.set(run, { setId: v.document.setId, stage: v.document.set?.stage ?? null });
+  }
+
+  for (const d of finished) {
+    if (!routerOfDoc.has(d.id)) continue; // in a set or plan after all
+    const finish = lastFinish.get(d.id);
+    if (!finish) continue;
+    const job = jobOf.get(finish.id);
+    if (!job) {
+      const own = routerOfDoc.get(d.id);
+      const name = own ? routerName.get(own) : undefined;
+      if (own && name && now.getTime() - finish.createdAt.getTime() < HANDOFF_FRESH_MS) {
+        out.set(d.id, base(name, own, null, finish.id));
+      }
+      continue;
+    }
+    const name = routerName.get(job.routerAgentId);
+    if (!name) continue;
+    const pending = job.outcome === null || PENDING.has(job.outcome);
+    if (!pending && job.outcome !== "started") continue; // a refusal: nothing was handed
+    const h = base(name, job.routerAgentId, job.runId, finish.id);
+    const kids = job.runId ? children.filter((c) => c.parentRunId === job.runId) : [];
+    if (job.runId && kids.length > 0) {
+      h.started = firstSetOf.get(job.runId) ?? null;
+      if (!h.started || h.started.stage === null) h.agent = { name: kids[0].agent.name, startedAt: kids[0].startedAt };
+    } else if (!pending && job.runId && !RUNNING.has(statusOf.get(job.runId) ?? "")) {
+      h.nothing = true;
+    }
+    out.set(d.id, h);
+  }
+  return out;
+}
+
+const base = (router: string, routerAgentId: string, routerRunId: string | null, finishedEventId: string) =>
+  ({
+    router,
+    routerAgentId,
+    routerRunId,
+    started: null,
+    agent: null,
+    nothing: false,
+    finishedEventId,
+  }) as BriefHandoff;
+
+/**
+ * The brief each set was started from (the reverse of briefHandoffs' link): the set's root run (earlier-sets.ts
+ * rootRunsOfSets, passed in as `rootOf`) is the run of a job on a brief. Sets with none are left out.
+ */
+export async function briefsOfRootRuns(
+  db: PrismaClient,
+  rootOf: ReadonlyMap<string, string>,
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const roots = [...new Set(rootOf.values())];
+  if (roots.length === 0) return out;
+  const jobs = await db.reviewJob.findMany({
+    where: { routerRunId: { in: roots }, setId: null, documentId: { not: null } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { routerRunId: true, documentId: true },
+  });
+  const docIds = [...new Set(jobs.map((j) => j.documentId as string))];
+  const briefs = new Set(
+    docIds.length
+      ? (
+          await db.document.findMany({
+            where: { id: { in: docIds }, setId: null, planSetId: null, routerAgentId: { not: null } },
+            select: { id: true },
+          })
+        ).map((d) => d.id)
+      : [],
+  );
+  const briefOfRun = new Map<string, string>();
+  for (const j of jobs) {
+    if (j.routerRunId && j.documentId && briefs.has(j.documentId) && !briefOfRun.has(j.routerRunId))
+      briefOfRun.set(j.routerRunId, j.documentId);
+  }
+  for (const [setId, root] of rootOf) {
+    const brief = briefOfRun.get(root);
+    if (brief) out.set(setId, brief);
+  }
+  return out;
+}

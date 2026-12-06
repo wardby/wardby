@@ -129,6 +129,17 @@ export type WorkCounts = Record<Exclude<Tab, "projects">, number> & { projects: 
 /** Waiting for me's summary (#721 X; core waiting-summary-text.ts), dates as ISO strings. */
 export interface WaitingSummaryView {
   needs: number;
+  /** The viewer's own briefs that ask them something (#721 proposal 1); absent from an older server. */
+  briefs?: {
+    documentId: string;
+    name: string;
+    pagePath: string;
+    router: string;
+    briefAsk: "finish" | "nothing";
+    nextStageLabel: string | null;
+    routerRunId: string | null;
+    updatedAt: string;
+  }[];
   newest: { title: string; askedAt: string } | null;
   moving: {
     id: string;
@@ -417,6 +428,11 @@ export class WorkApi {
       verdict: "approve",
       versionNumber,
     });
+  }
+
+  /** Hand a finished brief to its router again (#721 proposal 1; the document API's review action). */
+  handAgain(documentId: string): Promise<unknown> {
+    return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, { action: "hand_again" });
   }
 
   /** Archive one document (the document API's review action), for a row's Archive. */

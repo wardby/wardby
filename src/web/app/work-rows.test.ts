@@ -837,13 +837,15 @@ describe("review states on a row", () => {
     expect(sentBack).not.toContain("With pm-stories");
     expect(sentBack.match(/pm-stories/g)).toHaveLength(1);
     // Reviewers first.
-    expect(meta({ waitingOn: "Waiting on Dana and Sam", waitingFor: { on: "review", who: ["Dana", "Sam"] } })).toMatch(
-      /^Waiting on Dana and Sam · .*by pm-stories/,
+    expect(meta({ waitingOn: "Waiting for Dana and Sam", waitingFor: { on: "review", who: ["Dana", "Sam"] } })).toMatch(
+      /^Waiting for Dana and Sam · .*by pm-stories/,
     );
     // Work with someone else than the row's agent keeps the "With …".
     expect(meta({ waitingFor: { on: "author", who: "Dana", changesRequested: false } })).toMatch(/^With Dana · /);
     // A row without the structure prints core's line as it is.
-    expect(meta({ waitingOn: "Waiting on children · 1 of 3 merged" })).toMatch(/^Waiting on children · 1 of 3 merged/);
+    expect(meta({ waitingOn: "Waiting for children · 1 of 3 merged" })).toMatch(
+      /^Waiting for children · 1 of 3 merged/,
+    );
   });
 
   it("words the waiting age and the progress", () => {

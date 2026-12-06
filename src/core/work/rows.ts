@@ -16,6 +16,7 @@ import {
 } from "./loader.js";
 import type { WorkingMark } from "./working.js";
 import { movingFeatures } from "./projects.js";
+import { ownBriefs } from "./briefs.js";
 import { landsOnWaiting, type WaitingSummary } from "./waiting-summary-text.js";
 import type { Cipher } from "../documents/review.js";
 
@@ -219,7 +220,7 @@ async function tabList(
       next: null,
       counts,
       filters,
-      summary: await waitingSummary(db, workViewer(who).principalId, waiting, shown),
+      summary: await waitingSummary(db, workViewer(who).principalId, waiting, shown, opts.cipher, now),
     };
   }
   if (opts.tab === "active") return { rows: active, quiet, next: null, counts, filters };
@@ -244,11 +245,14 @@ async function waitingSummary(
   principalId: string,
   waiting: WorkRow[],
   shown: LoadedRow[],
+  cipher: Cipher | undefined,
+  now: Date,
 ): Promise<WaitingSummary> {
   const newestRow = waiting.reduce<WorkRow | null>(
     (a, r) => (r.askedAt && (!a || (a.askedAt as Date) < r.askedAt) ? r : a),
     null,
   );
+  const briefs = await ownBriefs(db, shown, principalId, cipher, now);
   const reviewed = shown
     .filter((l) => !l.row.state.archived && l.row.workState !== "stopped")
     .flatMap((l) => l.reviewedByMe)
@@ -263,7 +267,11 @@ async function waitingSummary(
             askedAt: newestRow.askedAt,
           }
         : null,
-    moving: await movingFeatures(db, shown, principalId),
+    briefs: briefs.asks,
+    // A finished brief still with its router is a feature already, before its first stage's set exists.
+    moving: [...briefs.moving, ...(await movingFeatures(db, shown, principalId))].sort(
+      (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id),
+    ),
     reviewed,
   };
 }

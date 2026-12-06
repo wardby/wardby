@@ -591,10 +591,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await top.click();
         await o.locator(".rv-form").getByRole("button", { name: finishName }).click();
         await expect.poll(() => o.locator(".topbar .rb-finish").count()).toBe(0);
-        await expect.poll(() => card.textContent()).toContain(`Handed to Loop router ${tag}.`);
-        expect(await card.textContent()).toContain(`Loop router ${tag} is deciding what starts next…`);
-        // Announced as it changes: the hand-off lines are one polite status region.
-        expect(await card.getByRole("status").textContent()).toContain(`Handed to Loop router ${tag}.`);
+        // A brief (no set, a router): the state line's label and sentence (#721 proposal 1), no "Nothing waits on it".
+        await expect.poll(() => card.textContent()).toContain(`Handed to Loop router ${tag}`);
+        expect(await card.textContent()).not.toContain("Nothing waits on it");
+        // Announced as it changes: the hand-off line is one polite status region.
+        expect(await card.getByRole("status").textContent()).toBe(`Loop router ${tag} is choosing the first stage.`);
+        // No Submit while the hand-off is in progress.
+        expect(await card.textContent()).not.toContain("Want it reviewed?");
         // The router's outcome arrives: the card asks again and shows it.
         const event = await server.db.documentReviewEvent.findFirstOrThrow({
           where: { documentId: d.documentId, kind: "finished" },
@@ -614,7 +617,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         });
         await expect
           .poll(() => card.textContent(), { timeout: 15_000 })
-          .toContain(`Loop router ${tag} started Critic ${tag}.`);
+          .toContain(`Critic ${tag} is working · started`);
       } finally {
         await server.db.reviewJob.deleteMany({ where: { documentId: d.documentId } });
         await server.db.run.deleteMany({ where: { agentId: child.id } });

@@ -304,34 +304,56 @@ Each row carries `othersWaitOnYou`; with `others_waiting` and no such row,
 
 Waiting for me opens with one line: how many things need the viewer and the
 newest of them (**2 things need you. Newest: Proposal, 3h.**, or **Nothing
-needs you right now.**), then what is moving on without them (**2 of your
-features and 1 document you reviewed are moving on without you.**; a part that
-is 0 is left out). The count is the tab's count and the rows' own: all three
-come from one query. Under the waiting rows come two quieter sections, each
-shown only when it has rows, newest first, five at a time with **Show all
-(n)**:
+needs you right now.**), then their features in progress and the documents
+they reviewed (**2 of your features are in progress; 1 document you reviewed is
+waiting on others.**; a part that is 0 is left out). The viewer's own briefs
+are counted and named first (**2 things need you: your brief to finish and 1
+more.**). The count of rows is the tab's count and the rows' own: all three
+come from one query. Right after the waiting rows come the viewer's own briefs,
+then two quieter sections, each shown only when it has rows, newest first, five
+at a time with **Show all (n)**:
 
-- **Moving on without you**: the viewer's features (projects, as the Projects
+- **Your briefs**: a brief is a document outside any set and plan with a review
+  router to hand it to. A brief the viewer owns that is not finished reads
+  **Your brief: <title without "Brief:"> · Finish it to start the loop (next:
+  <stage>)** with **Open**; the stage is the one after **Brief** in the
+  router's `loopStages` (else its first), redacted against the router's secret
+  values, and left out without them. A finished brief whose router's run ended
+  having started no agent reads **<router> ran and started no agent** with
+  **See what <router> did** (the brief's Routing log) and **Hand to <router>
+  again**, which finishes it again so the router is told again (the person who
+  owns it only; `finish_document` with `handAgain: true`, refused with
+  `document_finish_refused` `not_needed` otherwise). Other people's drafts and
+  a set's drafts are never listed.
+- **Your features**: the viewer's features (projects, as the Projects
   tab groups work) that are in progress and ask nothing of them. A feature is
-  theirs when they own a document of its first stage (the set it started with,
-  such as its brief). Each row has the feature's name (to its project view),
+  theirs when they own its brief or a document of its first stage. Work started
+  from a brief has the brief as its first stage (**Brief**, with its state
+  label, such as **Started Directions**) and is named after the brief's title
+  without "Brief:", on the Projects tab, the project view and in `list_work`
+  and `get_project` too; the brief is linked to the sets it produced by one
+  rule: a set's creating run traced up to its root run is the router run of
+  the brief's finish job. A brief just finished is listed at once, before any
+  set exists, with the brief as its only stage and the line "<router> is
+  choosing the first stage.", then "<agent> is working · started 1 min ago."
+  Each row has the feature's name (to its project view),
   its set name in grey, the project's stages up to the current one (done and
   current; stages still to come are not drawn), who it is with or waits on in
   the project view's words, a muted **Nothing for you to do** and **Open
-  <stage>**, the current stage's document (named by its set when the stage has
-  no label). A feature with anything waiting on the viewer, and one whose work
+  <stage>**, the current stage's document in review (its overview, not its
+  first draft; named by its set when the stage has no label). A feature with
+  anything waiting on the viewer, and one whose work
   is all parked or stopped, is never here. While an agent is at work on one of
   its sets (a live run, as the working marker shows it), the row says who and
-  since when in place of who it is with: "<router> is deciding what starts
-  next", "<agent> is writing the next stage · started 3m ago" for an agent the
-  router started (until that agent has written the next document), or "<writer>
-  is working · started 3m ago" for the set's own writer. Which one is read from
+  since when in place of who it is with, in the review panel's own sentences:
+  "<router> is deciding what comes next", "<agent> is writing the next stage ·
+  started 3 min ago" for an agent the router started (until that agent has
+  written the next document), or "<writer> is working · started 3 min ago" for
+  the set's own writer. Which one is read from
   the runs themselves: a run of the set's review job is the router deciding, a
   run it started is the next stage, and work an agent hands to its own
-  subagents is named by that agent with its own start time. A feature whose sets are all done is still listed while such an agent
-  works, so a brief just finished shows up at once, its finished brief as the
-  first stage. Only the agent's name and start time are said, never what it
-  will produce.
+  subagents is named by that agent with its own start time. Only the agent's
+  name and start time are said, never what it will produce.
 - **Waiting on others**: documents in review or with changes requested on
   which the viewer gave a verdict on the current version and which ask nothing
   of them. Each row has the document's title (to the document), its set name,
@@ -341,12 +363,14 @@ shown only when it has rows, newest first, five at a time with **Show all
   on a document with a review router and until the router has acted on the
   last one, **<router> decides what comes next.** While an agent is at work on
   its set, the row says so instead of the other reviewers' state, in the same
-  words as **Moving on without you**. A row leaves when the
+  words as **Your features**. A row leaves when the
   document gets an outcome; whatever the router starts next arrives in Waiting
   for me as usual.
 
 `list_work` with `tab: "waiting"` (the default when `tab` is left out) returns
-the same: `summary` (`needs`, `newest`, `moving`, `reviewed`) and the line as
+the same: `summary` (`needs`, `newest`, `briefs`, `moving`, `reviewed`; each
+brief has `documentId`, `name`, `pagePath`, `router`, `briefAsk`,
+`nextStageLabel`, `routerRunId` and its line as `briefText`) and the line as
 `summaryText`, first in the result and wrapped as untrusted tool output (it
 names a title). In `reviewed`, `verdict` is the
 caller's own; `approvedBy`, `requestedBy` and `waitingFor` name only the other
@@ -1250,12 +1274,19 @@ finished hands it to <router>, which decides what starts next." and leads with
 the top bar shows the same button beside the review status (it opens the finish
 step, whose heading and confirm have the same name; it says first "This hands
 this document to <router>, which decides what happens next (for example
-starting an agent to work on it). You'll see it under Moving on without you.",
+starting an agent to work on it). You'll see it under Your features.",
 then "It is finished without a review: nothing waits on it."), and the finished card says "Handed to
 <router>." with "<router> is deciding what starts next…" and then what the
 router started,
 that it started nothing, or why it was not routed, as it arrives; if no outcome
-arrives within about a minute it says "No outcome yet; reload to check." One
+arrives within about a minute it says "No outcome yet; reload to check." A brief (a document outside any
+set and plan, with a router) reads its hand-off as its state instead, the same
+on every surface: **Handed to <router>** ("<router> is choosing the first
+stage.", then "<agent> is working · started 1 min ago."), **Started <stage>**
+once the first stage is written, or "<router> ran and started no agent." with
+**See what <router> did** and **Hand to <router> again**; its card has no
+"Nothing waits on it" and no Submit while the hand-off is in progress, and
+`get_document` gives it as `handoff`. One
 alternative of a set whose group still has a Working or Waiting member is not
 handed to the router on its own: its draft card offers **Mark finished** under
 Owner actions, and the Review tab says the router gets it with the rest of its group,

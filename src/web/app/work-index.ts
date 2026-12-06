@@ -22,7 +22,7 @@ import {
   type WorkRowView,
 } from "./work-api.js";
 import { landsOnWaiting } from "../../core/work/waiting-summary-text.js";
-import { renderSummaryLine, renderSummarySections, type ShownAll } from "./work-summary.js";
+import { renderBriefRows, renderSummaryLine, renderSummarySections, type ShownAll } from "./work-summary.js";
 import { sortNoteText, sortWaiting, type WaitingSort } from "../../core/work/waiting-sort.js";
 import { addressWaitingSort, keepWaitingSort, renderWaitingSort, storedWaitingSort } from "./waiting-sort-control.js";
 import { indexHref, keepExisting, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
@@ -870,9 +870,19 @@ export class WorkIndex {
               : null,
           ),
         );
+      // The viewer's own briefs (#721 proposal 1): needs, ranked below the review asks.
+      const briefs = summary
+        ? renderBriefRows(summary, this.nav, (documentId) => {
+            void this.api.handAgain(documentId).then(
+              () => this.nav.refresh(),
+              () => this.nav.refresh(),
+            );
+          })
+        : null;
       if (rows.length)
         append(this.content, renderRows(rows, this.rowContext({ archive: tab === "active", mine: tab === "waiting" })));
-      else if (sections.length === 0) append(this.content, h("p", { class: "empty muted" }, EMPTY[tab]));
+      else if (sections.length === 0 && !briefs) append(this.content, h("p", { class: "empty muted" }, EMPTY[tab]));
+      if (briefs) append(this.content, briefs);
       append(this.content, ...sections);
       return;
     }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type { StageView, WaitingSummaryView } from "./work-api.js";
-import { renderSummaryLine, renderSummarySections, type ShownAll } from "./work-summary.js";
+import { renderBriefRows, renderSummaryLine, renderSummarySections, type ShownAll } from "./work-summary.js";
 
 const NOW = Date.parse("2026-12-05T12:00:00Z");
 const nav = { go: vi.fn(), refresh: vi.fn(), now: () => NOW };
@@ -53,14 +53,14 @@ const draw = (s: WaitingSummaryView, shown: ShownAll = new Set(), redraw = () =>
 describe("Waiting for me's summary", () => {
   it("the top line counts what needs you, names the newest, and counts both sections", () => {
     expect(renderSummaryLine(summary(), NOW).textContent).toBe(
-      "1 thing needs you. Newest: Proposal, 3h. 2 of your features and 1 document you reviewed are moving on without you.",
+      "1 thing needs you. Newest: Proposal, 3h. 2 of your features are in progress; 1 document you reviewed is waiting on others.",
     );
   });
 
   it("a feature row: the name to the project, its set name, chips up to the current stage, who it is with, nothing for you, Open <stage>", () => {
     const host = draw(summary({ reviewed: [] }));
     const section = host.querySelector<HTMLElement>("section.w-moving")!;
-    expect(section.querySelector("h3")?.textContent).toBe("Moving on without you");
+    expect(section.querySelector("h3")?.textContent).toBe("Your features");
     const row = section.querySelector("li")!;
     expect(row.querySelector<HTMLAnchorElement>("a.p-name")?.getAttribute("href")).toBe("/d/?work=p1");
     expect(row.querySelector(".w-set-name")?.textContent).toBe("feature-1");
@@ -105,10 +105,10 @@ describe("Waiting for me's summary", () => {
     };
     const host = draw(summary({ moving: [{ ...feature(1), nextStage }], reviewed: [{ ...reviewed, nextStage }] }));
     expect(host.querySelector("section.w-moving .w-meta")?.textContent).toBe(
-      "loop-critic is writing the next stage · started 4m ago · Nothing for you to do · Open Critique",
+      "loop-critic is writing the next stage · started 4 min ago · Nothing for you to do · Open Critique",
     );
     expect(host.querySelector("section.w-reviewed .w-meta")?.textContent).toBe(
-      "You approved v2 · loop-critic is writing the next stage · started 4m ago",
+      "You approved v2 · loop-critic is writing the next stage · started 4 min ago",
     );
   });
 
@@ -146,5 +146,34 @@ describe("Waiting for me's summary", () => {
 
   it("nothing in either section: no sections at all", () => {
     expect(draw(summary({ moving: [], reviewed: [] })).children).toHaveLength(0);
+  });
+
+  it("your own briefs: Finish it to start the loop with Open, or Hand again when its router started nothing (#721 proposal 1)", () => {
+    const brief = (briefAsk: "finish" | "nothing") => ({
+      documentId: `b-${briefAsk}`,
+      name: "gift messages on orders",
+      pagePath: `/d/b-${briefAsk}`,
+      router: "feature-router",
+      briefAsk,
+      nextStageLabel: briefAsk === "finish" ? "Directions" : null,
+      routerRunId: briefAsk === "nothing" ? "run-1" : null,
+      updatedAt: new Date(NOW).toISOString(),
+    });
+    const handAgain = vi.fn();
+    const s = summary({ needs: 0, briefs: [brief("finish"), brief("nothing")] });
+    expect(renderSummaryLine(s, NOW).textContent).toMatch(/^2 things need you: 2 of your briefs\./);
+    const list = renderBriefRows(s, nav, handAgain)!;
+    const [finish, nothing] = [...list.querySelectorAll("li")];
+    expect(finish.querySelector("a.p-name")?.textContent).toBe("Your brief: gift messages on orders");
+    expect(finish.querySelector(".w-meta")?.textContent).toBe("Finish it to start the loop (next: Directions) · Open");
+    expect(nothing.querySelector(".w-meta")?.textContent).toBe(
+      "feature-router ran and started no agent · See what feature-router did · Hand to feature-router again",
+    );
+    expect(nothing.querySelector<HTMLAnchorElement>("a.w-see-routing")?.getAttribute("href")).toBe(
+      "/d/b-nothing#rv-routing",
+    );
+    nothing.querySelector<HTMLButtonElement>("button.w-hand-again")!.click();
+    expect(handAgain).toHaveBeenCalledWith("b-nothing");
+    expect(renderBriefRows(summary(), nav, handAgain)).toBeNull();
   });
 });

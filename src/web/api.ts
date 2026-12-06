@@ -52,7 +52,7 @@ import {
   type ReviewView,
 } from "../core/documents/review.js";
 import { isLocked } from "../core/documents/review-state.js";
-import { finishDocument } from "../core/documents/finish.js";
+import { finishDocument, handToRouterAgain } from "../core/documents/finish.js";
 import { replaceDocuments } from "../core/documents/replace.js";
 import { clearInputChange } from "../core/documents/input-changed.js";
 import { inputThreadsSendRefusal, listInputThreads } from "../core/documents/input-threads.js";
@@ -502,6 +502,15 @@ export function reviewJson(view: ReviewView) {
           finishJobEventId: view.routing.finishJobEventId,
           now: view.routing.now.toISOString(),
           lastVerdict: view.routing.lastVerdict,
+          // A finished brief's hand-off (#721 proposal 1): names, ids and a stage label only.
+          handoff: view.routing.handoff
+            ? {
+                router: view.routing.handoff.router,
+                routerRunId: view.routing.handoff.routerRunId,
+                started: view.routing.handoff.started,
+                nothing: view.routing.handoff.nothing,
+              }
+            : null,
           jobs: view.routing.jobs.map((j) => ({
             at: j.at.toISOString(),
             eventId: j.eventId,
@@ -601,6 +610,9 @@ export async function postReview(
       });
       break;
     }
+    case "hand_again":
+      view = await handToRouterAgain(deps.db, deps.cipher, { documentId, viewer });
+      break;
     case "replace": {
       // This document is the one replaced; `byDocumentId` is the newer document that replaces it.
       const by = body.byDocumentId;

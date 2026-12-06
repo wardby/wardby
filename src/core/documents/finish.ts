@@ -16,6 +16,10 @@ import type { Prisma, PrismaClient } from "#prisma";
 import { atLeast } from "../grants.js";
 import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
+import { briefHandoffs } from "./brief-handoff.js";
+import { liveAgentWhere } from "../live-agent.js";
+import { mayStopRunOf, stopRun } from "../stop-run.js";
+import type { Executor } from "../../providers/executor/types.js";
 import { runReviewHooks } from "./review-hooks.js";
 import {
   actionTime,
@@ -40,6 +44,10 @@ export const FINISH_REFUSAL_TEXT: Record<FinishRefusal, string> = {
   author: "Only the document's own agent, or the person who owns it, can finish it.",
   plan: "A plan's documents are never finished: their approval is a person's decision. Only a report's documents (review \"none\") can be.",
   status_page: "A status page reports progress and is never finished.",
+  too_late:
+    "Too late to take it back: an agent its router started is already working (or its router's run is, and you may not stop it). Stop the work instead.",
+  not_needed:
+    "Only a finished brief whose router's run started no agent is handed to its router again; this one's hand-off did not end that way.",
 };
 
 /** The refusal reason of a document_finish_refused error, or null for any other error. */
@@ -115,3 +123,146 @@ export async function finishDocument(
   });
   return getReviewView(db, input.documentId, viewer, cipher);
 }
+
+/**
+ * Hand to <router> again (#721 proposal 1): a finished brief whose router's run on its newest finish ended having
+ * started no agent is finished again, which the router is told about as it was told about the first finish. Finish's
+ * own permission (the person who owns it); refused with document_finish_refused `not_needed` for any other hand-off
+ * (still deciding, or it started an agent), and `state` for a document that is not finished. No text is written: the
+ * new `finished` event carries no note.
+ */
+export async function handToRouterAgain(
+  db: PrismaClient,
+  cipher: Cipher,
+  input: { documentId: string; viewer: Viewer },
+): Promise<ReviewView> {
+  const { viewer } = input;
+  await requireDocumentAccess(db, input.documentId, viewer, "read");
+  const eventIds: string[] = [];
+  await inReviewTx(
+    db,
+    async (tx) => {
+      const access = await documentAccess(tx, input.documentId, viewer);
+      if (access === "none") throw new Error("document_not_found");
+      const { doc: row } = await readReview(tx, input.documentId);
+      // Finish's own rule, as if it were still a draft: only who could finish it may hand it again.
+      const refusal = finishRefusal({ viewer, access, doc: { ...row, reviewState: "draft" }, submitted: false });
+      if (refusal || viewer.kind !== "principal")
+        throw new Error("document_finish_refused", { cause: refusal ?? "author" });
+      if (row.reviewState !== "finished") throw new Error("document_finish_refused", { cause: "state" });
+      const handoff = (
+        await briefHandoffs(tx as unknown as PrismaClient, [
+          { id: row.id, reviewState: row.reviewState, setId: row.setId, planSetId: row.planSetId },
+        ])
+      ).get(row.id);
+      if (!handoff?.nothing) throw new Error("document_finish_refused", { cause: "not_needed" });
+      const eventId = await recordFinished(tx, { documentId: row.id, viewer, note: null });
+      if (eventId) eventIds.push(eventId);
+    },
+    eventIds,
+  );
+  await notifyDocumentChange(db, input.documentId, "review");
+  await runReviewHooks(db, {
+    documentId: input.documentId,
+    eventIds,
+    actorId: viewer.kind === "principal" ? viewer.principalId : null,
+  });
+  return getReviewView(db, input.documentId, viewer, cipher);
+}
+
+/** The routing job outcome a take-back writes on a pending job, so the router never starts from it. */
+export const TAKEN_BACK = "taken_back";
+
+/**
+ * "Take it back" after Finish (#721 recovery 3): a finished brief whose hand-off has not produced work yet goes back
+ * to a draft its owner can edit, with a `taken_back` event in its history.
+ *
+ * "Not produced work yet" is exactly (brief-handoff.ts): the newest finish's routing job has started no agent, that
+ * is, no run has its router run as parent. Then:
+ * - a job still pending (no outcome yet, starting, queued, settling) is marked `taken_back`, so it never starts;
+ * - a router run still going is stopped, with its children, when the person may stop it (stop_run's rule,
+ *   mayStopRunOf) and an executor is given; otherwise the take-back is refused `too_late`, as it is once an agent
+ *   started;
+ * - a router run that ended having started nothing needs nothing more.
+ * Finish's own permission (the person who owns it). Refused with document_finish_refused: `state` when it is not a
+ * finished brief, `too_late` as above. No text is written: the event carries no note.
+ */
+export async function takeBackFinish(
+  db: PrismaClient,
+  cipher: Cipher,
+  input: { documentId: string; viewer: Viewer; executor?: Pick<Executor, "stop" | "removeRetainedRounds"> },
+): Promise<ReviewView> {
+  const { viewer } = input;
+  await requireDocumentAccess(db, input.documentId, viewer, "read");
+  const row = await db.document.findUnique({
+    where: { id: input.documentId },
+    select: { id: true, reviewState: true, setId: true, planSetId: true, routerAgentId: true },
+  });
+  if (!row) throw new Error("document_not_found");
+  if (viewer.kind !== "principal") throw new Error("document_finish_refused", { cause: "author" });
+  const access = await documentAccess(db, row.id, viewer);
+  if (access !== "owner") throw new Error("document_finish_refused", { cause: "author" });
+  if (row.reviewState !== "finished" || row.setId !== null || row.planSetId !== null)
+    throw new Error("document_finish_refused", { cause: "state" });
+  const handoff = (await briefHandoffs(db, [row])).get(row.id) ?? null;
+  if (handoff && (handoff.started || handoff.agent)) throw new Error("document_finish_refused", { cause: "too_late" });
+  // The router's run, if it is still going: stopped when the person may, else too late.
+  if (handoff?.routerRunId && !handoff.nothing) {
+    const run = await db.run.findUnique({
+      where: { id: handoff.routerRunId },
+      select: { status: true, agentId: true, triggeredById: true },
+    });
+    if (run && (run.status === "pending" || run.status === "running")) {
+      const agent = await db.agent.findUnique({
+        where: liveAgentWhere({ id: run.agentId }),
+        select: { id: true, ownerId: true },
+      });
+      const decision = agent
+        ? await mayStopRunOf(db, agent, viewer.actsFor ?? [viewer.principalId], {
+            triggeredById: run.triggeredById,
+            principalId: viewer.principalId,
+          })
+        : null;
+      if (!input.executor || !decision?.allowed) throw new Error("document_finish_refused", { cause: "too_late" });
+      await stopRun({
+        db,
+        executor: input.executor,
+        runId: handoff.routerRunId,
+        stoppedBy: viewer.principalId,
+        reason: TAKEN_BACK_STOP_REASON,
+      });
+    }
+  }
+  const eventIds: string[] = [];
+  await inReviewTx(
+    db,
+    async (tx) => {
+      const { doc, rule, lastEventAt } = await readReview(tx, row.id);
+      if (doc.reviewState !== "finished") throw new Error("document_finish_refused", { cause: "state" });
+      if (handoff)
+        await tx.reviewJob.updateMany({
+          where: {
+            reviewEventId: handoff.finishedEventId,
+            OR: [{ outcome: null }, { outcome: { in: ["starting", "queued", "settling"] } }],
+          },
+          data: { outcome: TAKEN_BACK, settleUntil: null },
+        });
+      const eventId = await record(tx, {
+        documentId: doc.id,
+        viewer,
+        kind: "taken_back",
+        from: "finished",
+        to: "draft",
+        versionNumber: rule.currentVersion,
+        at: await actionTime(tx, lastEventAt),
+      });
+      eventIds.push(eventId);
+    },
+    eventIds,
+  );
+  await notifyDocumentChange(db, input.documentId, "review");
+  return getReviewView(db, input.documentId, viewer, cipher);
+}
+
+/** The reason recorded on a router run a take-back stopped (fixed words). */
+export const TAKEN_BACK_STOP_REASON = "Its brief was taken back by its owner before the router started any agent.";

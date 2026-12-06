@@ -169,7 +169,7 @@ export type RootRunCache = Map<string, string | null>;
  * traced up Run.parentRunId to its root run. Sets with no such run are left out. One query per level, for every set
  * not in `cache` together.
  */
-async function rootRunsOfSets(
+export async function rootRunsOfSets(
   db: PrismaClient,
   setIds: readonly string[],
   cache: RootRunCache = new Map(),

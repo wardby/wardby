@@ -45,6 +45,7 @@ import {
   decisionText,
   documentStateLine,
   nextLoopStage,
+  reopenLinesOf,
   stateBlock,
   type StateBlock,
   noteAfterStartText,
@@ -53,7 +54,7 @@ import {
   type StateLine,
   type WrittenFrom,
 } from "../work/state.js";
-import { listedStateFacts } from "./state-facts.js";
+import { handoffFacts, listedStateFacts } from "./state-facts.js";
 import { writtenFrom } from "./late-notes.js";
 import { notifyThreadDependents } from "./dependents.js";
 import { earlierSetsOf } from "../work/earlier-sets.js";
@@ -65,6 +66,7 @@ import { runReviewHooks } from "./review-hooks.js";
 import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
 import { DOCUMENT_WRITE_ATTEMPTS, MAX_REVIEW_EVENTS, MAX_REVIEW_NOTE_CHARS, MAX_REVIEWERS } from "./limits.js";
+import { briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
 import { documentSecretValues, redactForDocumentAgent } from "./redact.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { stageVersion, writeVersion } from "./version-write.js";
@@ -178,6 +180,11 @@ export interface ReviewCan {
   unarchive: boolean;
   /** Finish this document without review (finish.ts): finishRefusal finds nothing to refuse. */
   finish: boolean;
+  /**
+   * Hand a finished brief to its router again (finish.ts handToRouterAgain, #721 proposal 1): the person who owns it
+   * (Finish's own permission), once its router's run on the newest finish started nothing.
+   */
+  handAgain?: boolean;
   /** Clear the Input changed flag (input-changed.ts): a person with write access, while it is flagged. */
   clearInputChange: boolean;
   /** Mark this document replaced by a newer one (replace.ts): a person with write access, on a document that can be. */
@@ -316,6 +323,11 @@ export interface ReviewRoutingView {
   /** The stage after this document's own in its router's declared loop (loopStages); null when none. */
   usuallyNext: string | null;
   /**
+   * A finished brief's hand-off to its router (#721 proposal 1, brief-handoff.ts): what its router's run started,
+   * or that it started nothing (the owner may hand it again). Null for anything that is not a finished brief.
+   */
+  handoff?: BriefHandoff | null;
+  /**
    * The verdict (or change of reviewers) on the current version that completed the reviewers (#721, settle.ts):
    * `settling` while its router has not started yet (a note saved now still reaches it), `mine` when the viewer gave
    * it. `pending` when it is the viewer's own verdict of the last few seconds whose job is still being recorded (it
@@ -399,7 +411,8 @@ export function rejectablePlacement(doc: Placement) {
 }
 
 /** Why Finish is refused (finish.ts), as the `cause` of document_finish_refused. */
-export type FinishRefusal = "gate" | "submitted" | "state" | "author" | "plan" | "status_page";
+export type FinishRefusal =
+  "gate" | "submitted" | "state" | "author" | "plan" | "status_page" | "not_needed" | "too_late";
 
 /**
  * The Finish rule (#721): only the document's own agent, or the person who owns it, closes a draft as finished
@@ -1358,6 +1371,26 @@ export async function reopenDocument(
   return getReviewView(db, input.documentId, input.viewer, cipher);
 }
 
+/**
+ * Reopen for review's preview (#721 recovery 1): what reopenDocument would do, as lines (work/state.ts
+ * reopenPreviewLines), refused exactly as the reopen would be and doing nothing. Names and a title the viewer reads.
+ */
+export async function reopenPreview(
+  db: PrismaClient,
+  cipher: Cipher,
+  input: { documentId: string; viewer: Viewer },
+): Promise<{ view: ReviewView; lines: string[] }> {
+  if (input.viewer.kind === "agent") return denyAgent(db, input.documentId, input.viewer);
+  const access = await documentAccess(db, input.documentId, input.viewer);
+  if (access === "none") throw new Error("document_not_found");
+  if (input.viewer.kind !== "principal" || !atLeast("document", access, "write")) {
+    throw new Error("document_review_forbidden");
+  }
+  const view = await getReviewView(db, input.documentId, input.viewer, cipher);
+  if (!REOPENABLE.has(view.state)) invalid();
+  return { view, lines: reopenLinesOf(view) };
+}
+
 /** The summary of the version a reopen starts. */
 export const reopenedSummary = (number: number) => `Reopened for review from v${number}`;
 
@@ -1595,6 +1628,7 @@ async function routingView(
       jobs: [],
       lastVerdict: null,
       usuallyNext: null,
+      handoff: null,
     };
   // A plan set's shared set carries its router; a native option set is its own home (as the hook reads it).
   const set = doc.planSet ? doc.planSet.set : doc.set;
@@ -1797,9 +1831,17 @@ async function routingView(
       return decisionText(name, { kind: "sent_back", agent: k.agent.name });
     return decisionText(name, { kind: "moved_on", agent: k.agent.name, stage: usuallyNext });
   };
+  // A finished brief (outside any set and plan): what its hand-off did, by the one rule (brief-handoff.ts).
+  const handoff =
+    !set && !doc.planSet && doc.reviewState === "finished"
+      ? ((await briefHandoffs(db, [{ id: documentId, reviewState: "finished", setId: null, planSetId: null }])).get(
+          documentId,
+        ) ?? null)
+      : null;
   return {
     router,
     usuallyNext,
+    handoff,
     finishRoutes,
     finishJobEventId,
     lastVerdict,
@@ -2241,6 +2283,7 @@ export async function getReviewView(
       archive: owner && state !== "archived",
       unarchive: owner && state === "archived",
       finish: canFinish,
+      handAgain: viewer.kind === "principal" && access === "owner" && routing?.handoff?.nothing === true,
       clearInputChange: inputsChanged.length > 0 && viewer.kind === "principal" && atLeast("document", access, "write"),
       replace:
         viewer.kind === "principal" &&
@@ -2322,7 +2365,7 @@ export function reviewStateFacts(
     nextAgent: live?.nextAgent ? { ...live.nextAgent, stage: live.nextAgent.stage ?? null } : null,
     decision: live?.decision ?? view.routing?.jobs.find((j) => j.decision)?.decision ?? null,
     usuallyNext: live?.usuallyNext ?? view.routing?.usuallyNext ?? null,
-    handoff: live?.handoff ?? null,
+    handoff: live?.handoff ?? (view.routing?.handoff ? handoffFacts(view.routing.handoff) : null),
     now: view.routing?.now,
   };
 }

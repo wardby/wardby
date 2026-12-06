@@ -30,3 +30,20 @@ describe("one state line and the MCP state block help (#721 proposal 2, change 7
     expect(top3("document_id_argument_invalid")).toContain("errors/document-id-argument-invalid");
   });
 });
+
+describe("the brief as the first stage help (#721 proposal 1)", () => {
+  it.each(["hand to router again", "see what router did", "handAgain"])(
+    "finds finish-and-replace-documents for %s",
+    (query) => {
+      expect(top3(query)).toContain("finish-and-replace-documents");
+    },
+  );
+
+  it.each(["your features", "your brief", "finish your brief"])("finds work-index for %s", (query) => {
+    expect(top3(query)).toContain("work-index");
+  });
+
+  it("finds the refusal for not_needed", () => {
+    expect(top3("document_finish_refused not_needed")).toContain("errors/document-finish-refused");
+  });
+});

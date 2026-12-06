@@ -258,6 +258,13 @@ export interface ReviewPayload {
     now?: string;
     /** The verdict that completed the reviewers: settling until its router starts; mine when the viewer gave it. */
     lastVerdict?: { settling: boolean; mine: boolean; pending?: true; started?: true; queued?: true } | null;
+    /** A finished brief's hand-off (#721 proposal 1). Older servers leave it out. */
+    handoff?: {
+      router: string;
+      routerRunId: string | null;
+      started: { setId: string; stage: string | null } | null;
+      nothing: boolean;
+    } | null;
     jobs: {
       at: string;
       eventId: string;
@@ -283,6 +290,8 @@ export interface ReviewPayload {
     unarchive: boolean;
     /** Older servers leave these out: no such control. */
     finish?: boolean;
+    /** Hand a finished brief to its router again (#721 proposal 1). */
+    handAgain?: boolean;
     clearInputChange?: boolean;
     replace?: boolean;
     gate?: boolean;
@@ -299,6 +308,7 @@ export type ReviewAction =
   | { action: "reopen" }
   | { action: "archive"; archived: boolean }
   | { action: "finish"; note?: string }
+  | { action: "hand_again" }
   | { action: "replace"; byDocumentId: string }
   | { action: "clear_input" }
   | { action: "label"; label: string | null }

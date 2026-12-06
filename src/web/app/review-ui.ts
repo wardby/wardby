@@ -45,6 +45,11 @@ import {
   routerStartsSoonText,
   afterVerdictText,
   allVerdictsInText,
+  earlierNoteText,
+  handAgainText,
+  reopenLinesOf,
+  handedToLabel,
+  seeWhatDidText,
 } from "../../core/work/state.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
 
@@ -111,6 +116,9 @@ const ROUTING_REFUSAL: Record<string, string> = {
   run_failed: "Not routed: the router's run failed to start.",
   route_failed: "Not routed: something went wrong starting the router.",
 };
+
+/** The Routing log's heading, which "See what <router> did" brings into view. */
+const ROUTING_HEADING_ID = "rv-routing";
 
 /** A routed action's outcome, in the Routing log and the finished card alike. */
 export const routingStartedText = (router: string, agent: string): string => `${router} started ${agent}`;
@@ -554,13 +562,23 @@ export class ReviewPanel {
     this.routingSection(panel);
   }
 
+  /** "See what <router> did": the Routing log, where each run's outcome and started agents are listed. */
+  private showRouting(): void {
+    const heading = this.host.panel.querySelector(`#${ROUTING_HEADING_ID}`);
+    if (heading instanceof HTMLElement) {
+      heading.scrollIntoView({ block: "start" });
+      heading.setAttribute("tabindex", "-1");
+      heading.focus();
+    }
+  }
+
   /** Where review actions go: the router now, and for each recent action what it started or why it did not. */
   private routingSection(panel: HTMLElement): void {
     // None for a share-link guest: router and agent names stay inside the instance.
     if (!this.review.routing) return;
     const { router, jobs } = this.review.routing;
     panel.append(
-      h("h3", {}, "Routing"),
+      h("h3", { attrs: { id: ROUTING_HEADING_ID } }, "Routing"),
       h("div", { class: "rv-final" }, router ? `Routed to ${router.name}` : "No router: review actions start nothing."),
     );
     if (!jobs.length) return;
@@ -638,6 +656,22 @@ export class ReviewPanel {
     // The box matches the saved note when only surrounding spaces differ: nothing to save (#721 NS).
     const sameAsSaved = () => this.note.trim() === saved.trim();
     if (given && !this.noteTyped) this.note = saved;
+    // A new version: the box starts empty, never with the note of the viewer's verdict on an earlier version (#721
+    // recovery 2). That note is shown read-only above it, labelled with its version.
+    else if (!given && !this.noteTyped) this.note = "";
+    const earlierNote = given
+      ? null
+      : r.reviewers.find((x) => x.me && x.note && x.versionNumber !== null && x.versionNumber < r.currentVersion);
+    if (earlierNote?.note && earlierNote.versionNumber !== null)
+      box.append(
+        h(
+          "p",
+          { class: "rv-earlier-note muted" },
+          earlierNoteText(earlierNote.versionNumber),
+          " ",
+          h("q", {}, earlierNote.note),
+        ),
+      );
     const btn = (label: string, run: () => void, variant: ButtonVariant) =>
       h("button", { type: "button", class: variant, disabled: this.busy, onClick: run }, label);
     // Request changes: its own step, with the box's text carried in; nothing is recorded until Send.
@@ -998,6 +1032,37 @@ export class ReviewPanel {
       }
       case "finished": {
         const by = r.events.find((e) => e.kind === "finished");
+        // A finished brief handed to its router (#721 proposal 1): the state line's label and sentence (core
+        // documentStateLine) instead of "Nothing waits on it", and no Submit while the hand-off is in progress.
+        const hand = r.routing?.handoff ?? null;
+        if (hand) {
+          if (by && this.handoffLines(by).pending) this.watchRouting(by.id);
+          return card(
+            hand.nothing ? "wait" : "done",
+            r.stateLine?.label ?? handedToLabel(hand.router),
+            text(`Finished v${r.currentVersion}${by ? ` by ${by.actorName}` : ""}, without review.`),
+            by?.note ? text(`Note: “${by.note}”`) : null,
+            r.stateLine?.sentence
+              ? h("p", { class: "rv-handoff", attrs: { role: "status", "aria-live": "polite" } }, r.stateLine.sentence)
+              : null,
+            hand.nothing ? this.button(seeWhatDidText(hand.router), () => this.showRouting(), "neutral") : null,
+            hand.nothing && can.handAgain
+              ? this.button(
+                  handAgainText(hand.router),
+                  () => void this.act({ action: "hand_again" }),
+                  "primary",
+                  "send",
+                )
+              : null,
+            text(finishedRepublishText(r.set?.report === true)),
+            hand.nothing && can.submit
+              ? text("Want it reviewed? Submit it: reviewers get this version as it is.")
+              : null,
+            hand.nothing && can.submit
+              ? this.button(PICKER.submit, () => void this.openSubmit(), "neutral", "send")
+              : null,
+          );
+        }
         return card(
           "done",
           "Finished",
@@ -1571,18 +1636,22 @@ export class ReviewPanel {
     );
   }
 
+  /**
+   * Reopen for review's confirm step (#721 recovery 1): what reopening does, line by line (core review.ts
+   * reopenLinesOf, the lines reopen_document's preview gives), then Reopen and Cancel.
+   */
   private reopenForm(): HTMLElement {
-    const n = this.review.currentVersion;
-    return this.confirmStep(
+    const lines = reopenLinesOf(this.review);
+    const form = this.confirmStep(
       "Reopen for review",
       "Reopen for review",
-      `This starts v${n + 1}, a copy of v${n}, and puts it in review: every reviewer approves again.${
-        this.review.state === "rejected" ? " It goes back into the plan." : ""
-      } v${n} stays in History as the record.`,
+      "Reopening does this:",
       "Reopen",
       () => void this.act({ action: "reopen" }),
       "reopen",
     );
+    form.querySelector("p")?.after(h("ul", { class: "rv-reopen-preview" }, ...lines.map((l) => h("li", {}, l))));
+    return form;
   }
 
   private archiveForm(): HTMLElement {

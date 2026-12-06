@@ -42,6 +42,7 @@ export const EVENT_LABEL: Record<string, string> = {
   finished: "finished",
   replaced: "replaced",
   reworked: "published a new version of a finished document",
+  taken_back: "took back the finish of",
   parked: "parked the work",
   stopped: "stopped the work",
   work_reopened: "reopened the work",

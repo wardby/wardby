@@ -43,6 +43,8 @@ export const REVIEW_EVENT_KINDS = [
   "finished",
   "replaced",
   "reworked",
+  /** The owner took a finished brief back before its hand-off produced work (#721 recovery 3, finish.ts). */
+  "taken_back",
   "parked",
   "stopped",
   "work_reopened",

@@ -218,7 +218,7 @@ export const WAITING_FOR_YOUR_REVIEW_TEXT = "Waiting for your review";
 
 /**
  * The "waiting on" line, one wording for every surface (the row's meta line, the project page, list_work). It names
- * people first: "Waiting on Dana and Sam" (reviewers), "Waiting for you" (with anyone else after it), and while the author
+ * people first: "Waiting for Dana and Sam" (reviewers), "Waiting for you" (with anyone else after it), and while the author
  * works on it, "With checkout-writer · changes requested by Sam". `author` is the row's own agent, which the row names
  * once at the end (byAgentText): when the work is with that same agent the line leaves the "With …" out, so a
  * send-back reads "Changes requested by Sam" and plain work by the author reads nothing at all.
@@ -232,8 +232,8 @@ export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {
         const others = w.who.filter((n) => n !== YOU);
         return `${others.length ? `Waiting for ${namesText([YOU, ...others])}` : WAITING_FOR_YOU_TEXT}${tail}`;
       }
-      if (w.who.length === 0) return w.on === "choice" ? "Waiting on a choice" : "Waiting on reviewers";
-      return `Waiting on ${namesText(w.who)}${tail}`;
+      if (w.who.length === 0) return w.on === "choice" ? "Waiting for a choice" : "Waiting for reviewers";
+      return `Waiting for ${namesText(w.who)}${tail}`;
     }
     case "verdicts":
       return verdictsText(w);
@@ -243,7 +243,7 @@ export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {
       return `With ${w.who}${changes ? ` · ${changes}` : ""}`;
     }
     case "children":
-      return `Waiting on children · ${w.detail}`;
+      return `Waiting for children · ${w.detail}`;
   }
 }
 
@@ -264,7 +264,7 @@ export const lastReviewerText = (router: string): string =>
  * The page's confirm step and finish_document's description say it.
  */
 export const finishHandsToText = (router: string): string =>
-  `This hands this document to ${router}, which decides what happens next (for example starting an agent to work on it). You'll see it under Moving on without you.`;
+  `This hands this document to ${router}, which decides what happens next (for example starting an agent to work on it). You'll see it under Your features.`;
 /** The finish's second sentence: no review, nothing waits on it. */
 export const FINISHED_WITHOUT_REVIEW_TEXT = "It is finished without a review: nothing waits on it.";
 
@@ -290,6 +290,62 @@ export const reopenMeaningText = (i: {
   ]
     .filter((x): x is string => x !== null)
     .join(" ");
+
+/**
+ * Reopen for review's preview (#721 recovery 1), line by line, from what reopenDocument does (review.ts): the state it
+ * goes to, who is asked again (earlier verdicts stop counting), whether the router is told, and what happens to a
+ * document that replaced or carried this one. The confirm step on the page and reopen_document `preview: true` list
+ * these lines; nothing is done until Reopen.
+ */
+export function reopenPreviewLines(i: {
+  version: number;
+  router: string | null;
+  /** The document that replaced or carried this one, when the viewer reads it (a replaced document only). */
+  replacedBy: { title: string; carried: boolean } | null;
+  /** The reviewers' names: each is asked again. */
+  reviewers: readonly string[];
+  /** A rejected plan document goes back into its plan. */
+  rejected?: boolean;
+}): string[] {
+  return [
+    `Starts v${i.version + 1}, a copy of v${i.version}, back in review: ${
+      i.router && i.reviewers.length ? verdictsInLabel(0, i.reviewers.length) : "Waiting"
+    }.`,
+    i.reviewers.length
+      ? `Earlier verdicts no longer count: ${namesText(i.reviewers)} ${i.reviewers.length === 1 ? "is" : "are"} asked again.`
+      : "No reviewer is asked: add reviewers to have it reviewed.",
+    i.router ? `${i.router} is told at once and decides what starts next.` : "No agent starts.",
+    ...(i.replacedBy
+      ? [
+          i.replacedBy.carried
+            ? `${i.replacedBy.title} is not changed: its work goes on, and this document is no longer marked as carried into it.`
+            : `${i.replacedBy.title} is not changed; this document is just no longer marked as replaced by it.`,
+        ]
+      : []),
+    ...(i.rejected ? ["It goes back into its plan."] : []),
+    `v${i.version} stays in History as the record.`,
+  ];
+}
+
+/** The preview lines from a review (the core view or the page's payload): the same for the confirm step and MCP. */
+export function reopenLinesOf(view: {
+  currentVersion: number;
+  state: string;
+  reviewers: readonly { name: string }[];
+  replacedBy?: { title: string; carried?: boolean } | null;
+  routing?: { router: { name: string } | null } | null;
+}): string[] {
+  return reopenPreviewLines({
+    version: view.currentVersion,
+    router: view.routing?.router?.name ?? null,
+    replacedBy:
+      view.state === "replaced" && view.replacedBy
+        ? { title: view.replacedBy.title, carried: view.replacedBy.carried === true }
+        : null,
+    reviewers: view.reviewers.map((r) => r.name),
+    rejected: view.state === "rejected",
+  });
+}
 
 /**
  * Approve as the last verdict owed on a routed document (#721 LN): Approve opens a step first, so the note reaches the
@@ -580,7 +636,13 @@ export interface StateFacts {
    * A finished brief handed to its router (#721 proposal 1): `started` is the first stage's label once a stage was
    * started from it; `nothing` when the router ran and started no agent.
    */
-  handoff?: { router: string; started: string | null; nothing?: boolean } | null;
+  handoff?: {
+    router: string;
+    started: string | null;
+    nothing?: boolean;
+    /** An agent the router started that has not written a stage with a label yet. */
+    agent?: { name: string; startedAt: Date } | null;
+  } | null;
   /** A person's hold on the work (work-state.ts). */
   workState?: "parked" | "stopped" | "completed" | null;
   /** The clock "started N min ago" is measured against. */
@@ -646,6 +708,30 @@ export const partOfSentence = (title: string): string => `Reviewed through ${tit
 export const choosingFirstStageText = (router: string): string => `${router} is choosing the first stage.`;
 /** A finish handoff whose router run ended having started no agent (#721 proposal 1). */
 export const ranStartedNothingText = (router: string): string => `${router} ran and started no agent.`;
+/** A reviewer's own note on an earlier version, shown read-only above an empty note box (#721 recovery 2). */
+export const earlierNoteText = (version: number): string => `Your note on v${version}:`;
+
+/** The brief's place on a feature's strip (#721 proposal 1): always the first stage. */
+export const BRIEF_STAGE_LABEL = "Brief";
+/** A feature named after its brief: the brief's title without a leading "Brief:" (or "Brief -"). */
+export const briefFeatureName = (title: string): string =>
+  title.replace(/^\s*brief\s*[:\-–—]\s*/iu, "").trim() || title;
+/**
+ * Waiting for me's row for the viewer's own unfinished brief (#721 critique, proposal 1 item 1), after the feature's
+ * name: "Finish it to start the loop (next: Directions)".
+ */
+export const finishToStartText = (next: string | null): string =>
+  `Finish it to start the loop${next ? ` (next: ${next})` : ""}`;
+/** The lead of a brief's row in Waiting for me. */
+export const YOUR_BRIEF_LEAD = "Your brief: ";
+/** The section of Waiting for me with the viewer's own features (#721 critique: never "Moving on without you"). */
+export const YOUR_FEATURES_HEADING = "Your features";
+/** A finish whose router started nothing: where to see what it did, and how to hand it again (#721 proposal 1). */
+export const seeWhatDidText = (router: string): string => `See what ${router} did`;
+export const handAgainText = (router: string): string => `Hand to ${router} again`;
+/** Hand to <router> again, done: the brief's new finish is with its router. */
+export const handedAgainText = (router: string): string => `Handed to ${router} again.`;
+
 /**
  * What usually follows in the router's declared loop (#721 change 7 item 7). Never a promise: the router may send it
  * back, which its decision line then says.
@@ -674,6 +760,7 @@ export function documentStateLine(f: StateFacts): StateLine {
   if (f.state === "finished" && f.handoff) {
     if (f.handoff.started) return line(startedStageLabel(f.handoff.started), null);
     if (f.handoff.nothing) return line(handedToLabel(f.handoff.router), ranStartedNothingText(f.handoff.router));
+    if (f.handoff.agent) return line(handedToLabel(f.handoff.router), agentWorkingText(f.handoff.agent, f.now));
     return line(handedToLabel(f.handoff.router), choosingFirstStageText(f.handoff.router));
   }
 
@@ -737,6 +824,8 @@ export function stateBlock(
   const line = documentStateLine({
     ...f,
     label: null,
+    // The agent that closed a gate is named in reviewText, not here (its level and tier are acceptedByAgent's).
+    acceptedByAgent: null,
     partOf: f.partOf ? PART_OF_REVIEW_TEXT : null,
     replacedByTitle: null,
     carriedInto: f.carried ? (carried?.stageLabel ?? null) : null,

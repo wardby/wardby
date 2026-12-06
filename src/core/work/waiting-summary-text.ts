@@ -1,11 +1,38 @@
 /**
- * Waiting for me's summary (#721 X): the top line, "Moving on without you" (features the viewer owns that need
- * nothing from them) and "Waiting on others" (documents the viewer gave a verdict on, with no outcome yet). Shapes
- * and wording only, shared by the web page and list_work, so both say the same. No database access, nothing logged.
+ * Waiting for me's summary (#721 X): the top line, the viewer's own briefs (proposal 1: one to finish, or one whose
+ * router started nothing), "Your features" (features the viewer owns that need nothing from them) and "Waiting on
+ * others" (documents the viewer gave a verdict on, with no outcome yet). Shapes and wording only, shared by the web
+ * page and list_work, so both say the same. No database access, nothing logged.
  */
 import type { StripStage } from "./strip.js";
 import type { WorkingMark } from "./working.js";
-import { namesText, routerStartsSoonText } from "./state.js";
+import {
+  agentWorkingText,
+  finishToStartText,
+  namesText,
+  nextAgentText,
+  ranStartedNothingText,
+  routerDecidingText,
+  routerStartsSoonText,
+  YOUR_BRIEF_LEAD,
+  YOUR_FEATURES_HEADING,
+} from "./state.js";
+
+/** One of the viewer's own briefs that asks them something. */
+export interface OwnBrief {
+  documentId: string;
+  /** The feature's name: the brief's title without "Brief:". */
+  name: string;
+  pagePath: string;
+  router: string;
+  /** `finish`: not finished yet; `nothing`: finished, and its router's run started no agent. */
+  briefAsk: "finish" | "nothing";
+  /** For `finish`: the stage the loop starts with after the brief (the router's declared loop); null when none. */
+  nextStageLabel: string | null;
+  /** For `nothing`: the router run that took the finish (MCP get_run shows what it did). */
+  routerRunId: string | null;
+  updatedAt: Date;
+}
 
 /** One feature the viewer owns that is in progress and waits on nothing from them (a project, as the Projects tab). */
 export interface MovingFeature {
@@ -50,23 +77,31 @@ export function nextStageOf(mark: WorkingMark | null | undefined): NextStageWork
   return { agentName, startedAt, kind };
 }
 
-/** "started 3m ago" ("started just now"; a week or older, "started <date>"). */
-export function startedAgoText(at: Date, now: Date): string {
-  const age = ageText(at, now);
-  return age === "just now" ? "started just now" : /^\d+[mhd]$/.test(age) ? `started ${age} ago` : `started ${age}`;
+/**
+ * The live line, in the state line's own sentences (#721 critique: one author, state.ts), without the full stop:
+ * "feature-router is deciding what comes next", "loop-critic is writing the next stage · started 3 min ago", or, for
+ * the set's own writer, "pm-writer is working · started 3 min ago". Shared by the page and list_work.
+ */
+export function nextStageText(w: NextStageWork, now: Date): string {
+  const at = { name: w.agentName, startedAt: new Date(w.startedAt) };
+  const sentence =
+    w.kind === "deciding"
+      ? routerDecidingText(w.agentName)
+      : w.kind === "next"
+        ? nextAgentText({ ...at, stage: null }, now)
+        : agentWorkingText(at, now);
+  // A meta line's part (" · " between parts) drops the sentence's full stop.
+  return sentence.replace(/\.$/u, "");
 }
 
 /**
- * "feature-router is deciding what starts next", "loop-critic is writing the next stage · started 3m ago", or, for the
- * set's own writer, "pm-writer is working · started 3m ago". Shared by the page and list_work.
+ * A brief's row on Waiting for me, after the lead: "Finish it to start the loop (next: Directions)", or for a hand-off
+ * that started nothing, "<router> ran and started no agent" (a meta line's part: no full stop).
  */
-export function nextStageText(w: NextStageWork, now: Date): string {
-  if (w.kind === "deciding") return `${w.agentName} is deciding what starts next`;
-  const started = startedAgoText(new Date(w.startedAt), now);
-  return w.kind === "next"
-    ? `${w.agentName} is writing the next stage · ${started}`
-    : `${w.agentName} is working · ${started}`;
-}
+export const briefAskText = (b: Pick<OwnBrief, "briefAsk" | "router" | "nextStageLabel">): string =>
+  b.briefAsk === "finish" ? finishToStartText(b.nextStageLabel) : ranStartedNothingText(b.router).replace(/\.$/u, "");
+/** The brief row's name: "Your brief: gift messages on orders". */
+export const briefRowName = (name: string): string => `${YOUR_BRIEF_LEAD}${name}`;
 
 /** One document the viewer gave a verdict on (current version) that has no outcome yet and asks nothing of them. */
 export interface ReviewedByMe {
@@ -95,6 +130,11 @@ export interface ReviewedByMe {
 export interface WaitingSummary {
   /** What needs the viewer: the Waiting for me rows (the tab's count). */
   needs: number;
+  /**
+   * The viewer's own briefs that ask them something (#721 proposal 1, briefs.ts): one to finish, or one whose router
+   * started nothing. Counted in the top line beside `needs`; shown below the waiting rows (review asks first).
+   */
+  briefs: OwnBrief[];
   /** The newest of them: its title and when it was asked. */
   newest: { title: string; askedAt: Date } | null;
   /** Newest activity first; the page shows MOVING_SHOWN, then "Show all". */
@@ -109,15 +149,20 @@ export interface WaitingSummary {
  */
 export function landsOnWaiting(list: {
   counts: { waiting: number };
-  summary?: { moving: readonly unknown[]; reviewed: readonly unknown[] } | undefined;
+  summary?: { moving: readonly unknown[]; reviewed: readonly unknown[]; briefs?: readonly unknown[] } | undefined;
 }): boolean {
-  return list.counts.waiting > 0 || (list.summary?.moving.length ?? 0) > 0 || (list.summary?.reviewed.length ?? 0) > 0;
+  return (
+    list.counts.waiting > 0 ||
+    (list.summary?.briefs?.length ?? 0) > 0 ||
+    (list.summary?.moving.length ?? 0) > 0 ||
+    (list.summary?.reviewed.length ?? 0) > 0
+  );
 }
 
 /** Rows each section shows before "Show all (n)". */
 export const MOVING_SHOWN = 5;
 /** The sections' headings. */
-export const MOVING_HEADING = "Moving on without you";
+export const MOVING_HEADING = YOUR_FEATURES_HEADING;
 export const REVIEWED_HEADING = "Waiting on others";
 /** The muted end of a feature row: nothing is asked of the viewer (no tick: it is not done). */
 export const NOTHING_FOR_YOU_TEXT = "Nothing for you to do";
@@ -135,9 +180,9 @@ export function ageText(at: Date, now: Date): string {
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * The top line: "2 things need you. Newest: Proposal, 3h. 2 of your features and 1 document you reviewed are moving
- * on without you." Each part is left out when it is 0; with nothing waiting, "Nothing needs you right now." The
- * second sentence never says the features are the things that need the viewer.
+ * The top line: "2 things need you: your brief to finish and 1 more. Newest: Proposal, 3h. 2 of your features are in
+ * progress; 1 document you reviewed is waiting on others." Each part is left out when it is 0; with nothing waiting,
+ * "Nothing needs you right now." The second sentence never says the features are the things that need the viewer.
  */
 export function waitingSummaryText(
   s: {
@@ -145,21 +190,39 @@ export function waitingSummaryText(
     newest: { title: string; askedAt: Date } | null;
     moving: readonly unknown[];
     reviewed: readonly unknown[];
+    briefs?: readonly Pick<OwnBrief, "briefAsk">[];
   },
   now: Date,
 ): string {
+  const briefs = s.briefs ?? [];
+  const total = s.needs + briefs.length;
+  const newest = s.newest ? ` Newest: ${s.newest.title}, ${ageText(s.newest.askedAt, now)}.` : "";
+  // The viewer's own briefs are named first (#721 critique: counted, so the landing never says nothing needs them).
+  const briefPart =
+    briefs.length === 0
+      ? ""
+      : briefs.length === 1
+        ? briefs[0].briefAsk === "finish"
+          ? "your brief to finish"
+          : "your brief, which its router started nothing for"
+        : `${briefs.length} of your briefs`;
   const head =
-    s.needs === 0
+    total === 0
       ? "Nothing needs you right now."
-      : `${count(s.needs, "thing needs", "things need")} you.${s.newest ? ` Newest: ${s.newest.title}, ${ageText(s.newest.askedAt, now)}.` : ""}`;
+      : briefPart
+        ? `${count(total, "thing needs", "things need")} you: ${briefPart}${s.needs ? ` and ${s.needs} more` : ""}.${newest}`
+        : `${count(total, "thing needs", "things need")} you.${newest}`;
   const parts = [
-    ...(s.moving.length ? [`${s.moving.length} of your features`] : []),
-    ...(s.reviewed.length ? [count(s.reviewed.length, "document you reviewed", "documents you reviewed")] : []),
+    ...(s.moving.length
+      ? [`${count(s.moving.length, "of your features is", "of your features are")} in progress`]
+      : []),
+    ...(s.reviewed.length
+      ? [`${count(s.reviewed.length, "document you reviewed is", "documents you reviewed are")} waiting on others`]
+      : []),
   ];
   if (parts.length === 0) return head;
-  // "1 of your features is …", "1 document you reviewed is …"; anything more is plural.
-  const one = s.moving.length + s.reviewed.length === 1;
-  return `${head} ${parts.join(" and ")} ${one ? "is" : "are"} moving on without you.`;
+  const tail = parts.join("; ");
+  return `${head} ${tail.charAt(0).toUpperCase()}${tail.slice(1)}.`;
 }
 
 /** "You approved v3" / "You requested changes on v3". */

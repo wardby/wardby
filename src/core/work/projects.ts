@@ -48,6 +48,11 @@ function lenientStages(raw: unknown): string[] {
   }
 }
 import { workingOnItems, workingOnSets } from "./working.js";
+import { briefHandoffs, briefsOfRootRuns } from "../documents/brief-handoff.js";
+import { handoffFacts } from "../documents/state-facts.js";
+import { rootRunsOfSets } from "./earlier-sets.js";
+import { briefStage } from "./briefs.js";
+import { briefFeatureName, documentStateLine } from "./state.js";
 import { changesWaitingDocs } from "../documents/review-round.js";
 
 export interface ProjectRow {
@@ -456,6 +461,42 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
       s.setId && stageInfo.get(s.setId)?.readable ? { ...s, working: working.get(s.setId) ?? null } : s,
     );
 
+  // The brief each project started from (#721 proposal 1, brief-handoff.ts: its first set's root run is the run of a
+  // job on the brief): the brief is the strip's first stage, and issue-less work is named after it.
+  const firstSetOf = (e: (typeof entries)[number]): string | null => {
+    if (e.key.kind === "chain") return e.key.firstSetId;
+    const ids = (setsOfIssue.get(e.key.root.workItemId) ?? []).filter((id) => stageInfo.has(id));
+    return ids.sort((a, b) => stageInfo.get(a)!.createdAt.getTime() - stageInfo.get(b)!.createdAt.getTime())[0] ?? null;
+  };
+  const firstSets = [...new Set(entries.flatMap((e) => firstSetOf(e) ?? []))];
+  const briefOfSet = await briefsOfRootRuns(db, await rootRunsOfSets(db, firstSets));
+  const briefIds = [...new Set(briefOfSet.values())];
+  const briefRows = briefIds.length
+    ? await db.document.findMany({
+        where: { id: { in: briefIds } },
+        select: { id: true, reviewState: true, setId: true, planSetId: true },
+      })
+    : [];
+  const briefHand = await briefHandoffs(db, briefRows);
+  const readableDoc = new Map(
+    readable.flatMap((r) => (r.setId === null ? r.row.documents.map((d) => [d.id, { r, d }] as const) : [])),
+  );
+  const briefStageOf = (setId: string | null): { stage: StripStage; name: string | null } | null => {
+    const briefId = setId ? briefOfSet.get(setId) : undefined;
+    if (!briefId) return null;
+    const row = briefRows.find((b) => b.id === briefId);
+    const hand = briefHand.get(briefId);
+    const sub = row
+      ? documentStateLine({
+          state: isReviewState(row.reviewState) ? row.reviewState : "draft",
+          handoff: hand ? handoffFacts(hand) : null,
+        }).label
+      : "";
+    const seen = readableDoc.get(briefId);
+    // A brief the viewer cannot read keeps its place and mark, not its link or its title.
+    return { stage: briefStage(seen ? seen.d.pagePath : null, seen ? sub : ""), name: seen ? seen.d.title : null };
+  };
+
   const out: ProjectDetail[] = [];
   for (const e of entries) {
     const issue = e.key.kind === "issue" ? e.key.root : null;
@@ -498,7 +539,8 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
     }
 
     const built = buildStrip({ stages: stagesOf(stageSetIds, href), children: kids.map(({ strip: _, ...k }) => k) });
-    const strip = { ...built, stages: withWorking(built.stages) };
+    const brief = briefStageOf(firstSetOf(e));
+    const strip = { ...built, stages: [...(brief ? [brief.stage] : []), ...withWorking(built.stages)] };
     // Archiving every set of a project removes it.
     if (strip.stages.length === 0 && e.rows.every((r) => r.row.state.archived)) continue;
 
@@ -510,10 +552,13 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
         : waitingOnText({ on: "children", detail: hereStage.sub });
     const name = issue
       ? (issue.title ?? issue.key)
-      : // Work with no issue is named after its first set: its name, never its stage label.
-        (strip.stages.flatMap((s) =>
-          s.label !== null && s.setId ? [stageInfo.get(s.setId)?.setName ?? s.label] : [],
-        )[0] ?? e.rows[0].row.title);
+      : brief?.name
+        ? // Work started from a brief the viewer reads is named after it (#721 proposal 1), never the set's slug.
+          briefFeatureName(brief.name)
+        : // Otherwise after its first set: its name, never its stage label.
+          (strip.stages.flatMap((s) =>
+            s.label !== null && s.setId ? [stageInfo.get(s.setId)?.setName ?? s.label] : [],
+          )[0] ?? e.rows[0].row.title);
     const rows = [...e.rows].sort((a, b) => a.firstDocCreatedAt.getTime() - b.firstDocCreatedAt.getTime());
     out.push({
       id: issue ? issue.workItemId : (e.key as { firstSetId: string }).firstSetId,
@@ -727,8 +772,11 @@ async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<Project
   return assemble(db, await membership(db, rows), rows);
 }
 
+/** The states of a stage's document that leads it: the one in review (or decided), ahead of its drafts. */
+const OVERVIEW_STATES = new Set(["in_review", "changes_requested", "approved"]);
+
 /**
- * Waiting for me's "Moving on without you" (#721 X): the open projects (as the Projects tab builds them, from the same
+ * Waiting for me's "Your features" (#721 X, proposal 1): the open projects (as the Projects tab builds them, from the same
  * loaded rows as the tab's list) that the viewer owns and that ask nothing of them, newest activity first. A project
  * is the viewer's when they own a document of its first stage (the set it started with, e.g. its brief): the
  * narrowest reading of "a feature the viewer owns" (not any stage they own a document of, and not a team they act
@@ -759,12 +807,30 @@ export async function movingFeatures(
     if (!nextStage && p.sets.every((r) => r.state.archived || r.state.done || r.workState !== null)) continue;
     const first = p.strip.stages.find((st) => st.setId !== null);
     const firstRow = first?.setId ? bySet.get(first.setId) : undefined;
-    if (!firstRow || !firstRow.docs.some((d) => d.ownerId === principalId)) continue;
+    // Theirs through its brief too (#721 proposal 1): the brief, the strip's first stage, is a document they own.
+    const lead = p.strip.stages[0];
+    const ownsBrief =
+      lead !== undefined &&
+      lead.setId === null &&
+      lead.href !== null &&
+      rows.some(
+        (r) =>
+          r.setId === null &&
+          r.row.documents.some((d) => d.pagePath === lead.href) &&
+          r.docs.some((d) => d.ownerId === principalId),
+      );
+    if (!firstRow || !(ownsBrief || firstRow.docs.some((d) => d.ownerId === principalId))) continue;
     const hereAt = p.strip.stages.findIndex((st) => st.here);
     const here = hereAt >= 0 ? p.strip.stages[hereAt] : undefined;
     const stages = here ? p.strip.stages.slice(0, hereAt + 1) : p.strip.stages.filter((st) => st.mark !== "todo");
     const hereRow = here?.setId ? bySet.get(here.setId) : undefined;
-    const doc = hereRow?.row.documents.find((d) => !d.statusPage) ?? hereRow?.row.documents[0];
+    // "Open <stage>" opens the stage's document in review (the overview), not its first draft (#721 proposal 1).
+    const docs = hereRow?.row.documents ?? [];
+    const doc =
+      docs.find((d) => !d.statusPage && OVERVIEW_STATES.has(d.state)) ??
+      docs.find((d) => !d.statusPage && !d.partOf) ??
+      docs.find((d) => !d.statusPage) ??
+      docs[0];
     out.push({
       id: p.id,
       name: p.name,
