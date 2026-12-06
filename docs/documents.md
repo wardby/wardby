@@ -1248,7 +1248,19 @@ stage." (or "…until its owner starts…" in a set without a router; "You can
 change this: give the other verdict on this version." for a document outside any
 set), nothing once the router has started or the document closed without a
 router waiting to start, and "It can no longer change: the document was
-force-approved." after a force approval. Repeating a verdict records no
+force-approved." after a force approval. When your verdict is itself a change
+(you gave the other one on the same version before), the Review tab and
+`reviewText` answer it in one sentence under the verdict: in time ("In time:
+nothing had started from vN yet, so the next stage won't start on your earlier
+verdict."), or too late, with what goes on hold and for whom ("Too late for the
+run already started: <document> was started from vN without your change. Once
+it's in review it goes on hold for <owner>, who will see your change.", or, when
+that document is already on hold, "Too late for the run already started.
+<document> is on hold for <owner>, who will see your change."; a change to
+approve ends "<owner> can send it on from <document>."). A late change shows
+neither "<router> starts in about a minute" nor "You can change this until…",
+and `review_document`'s `routerStartsSoon` is false; its `verdictChange` gives
+`to` and `late`. Repeating a verdict records no
 event and starts no review router: without a note it changes nothing; with a
 note (`review_document` with the same verdict and `note`) it sets the note on
 that verdict, in the reviewers list and on the verdict's own history event (an

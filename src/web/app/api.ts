@@ -301,6 +301,8 @@ export interface ReviewPayload {
     owner: string;
     rewriting: string | null;
   } | null;
+  /** The viewer's own verdict change on this version (#721 R6-5): in time or late. Older servers leave it out. */
+  myChange?: { to: "approved" | "changes_requested"; late: boolean; heldFor: string | null } | null;
   finalApprover: { name: string; me: boolean; ref?: string } | null;
   forced: { byName: string; versionNumber: number; notes: string[] } | null;
   events: ReviewEventPayload[];

@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+/**
+ * The review panel's answer to a verdict change (#721 R6-5): once the run that reads this version has started, no
+ * "starts in about a minute" and no "You can change this until…", only the one-sentence answer; in time, the answer
+ * beside the usual lead.
+ */
+import { describe, expect, it, vi } from "vitest";
+import type { Api, ReviewPayload } from "./api.js";
+import { ReviewPanel, type ReviewHost } from "./review-ui.js";
+
+const router = { id: "a1", name: "frank-router" };
+const base: ReviewPayload = {
+  state: "changes_requested",
+  currentVersion: 1,
+  progress: { approved: 0, total: 1 },
+  reviewers: [
+    {
+      id: "r1",
+      kind: "member",
+      name: "Frankie",
+      verdict: "changes_requested",
+      versionNumber: 1,
+      note: "Holding this back",
+      current: true,
+      me: true,
+    },
+  ],
+  finalApprover: null,
+  forced: null,
+  set: { id: "s1", gate: false, gateKind: null, gateTier: null },
+  // The change's own job waits out its minute: the stale signal the panel used to read as "not started yet".
+  routing: { router, jobs: [], lastVerdict: { settling: true, mine: true } },
+  writtenFrom: { title: "Critique", owner: "Frank Owner", agent: "frank-critic" },
+  events: [],
+  can: { submit: false, review: true, force: false, reopen: false, archive: false, unarchive: false },
+};
+
+function mount(over: Partial<ReviewPayload>) {
+  document.body.replaceChildren();
+  const banner = document.createElement("div");
+  const panel = document.createElement("div");
+  document.body.append(banner, panel);
+  const host: ReviewHost = {
+    api: { review: vi.fn() } as unknown as Api,
+    banner,
+    panel,
+    showReviewTab: vi.fn(),
+    showChanges: vi.fn(),
+    loadLatest: vi.fn(() => Promise.resolve()),
+    onLock: vi.fn(),
+    onState: vi.fn(),
+  };
+  new ReviewPanel(host, { ...base, ...over }, 1);
+  return panel;
+}
+
+describe("ReviewPanel: a verdict change answered in one sentence (#721 R6-5)", () => {
+  it("too late: the answer names what goes on hold and for whom; no 'about a minute', no 'until'", () => {
+    const panel = mount({ myChange: { to: "changes_requested", late: true, heldFor: null } });
+    expect(panel.querySelector(".rv-change-answer")?.textContent).toBe(
+      "Too late for the run already started: Critique was started from v1 without your change. Once it's in review it goes on hold for Frank Owner, who will see your change.",
+    );
+    expect(panel.querySelector(".rv-change-until")).toBeNull();
+    const card = panel.querySelector(".rv-card")?.textContent ?? "";
+    expect(card).not.toContain("starts in about a minute");
+    expect(card).not.toContain("You can change this until");
+  });
+
+  it("too late and already held: the hold's owner", () => {
+    const panel = mount({ myChange: { to: "changes_requested", late: true, heldFor: "Frank Owner" } });
+    expect(panel.querySelector(".rv-change-answer")?.textContent).toBe(
+      "Too late for the run already started. Critique is on hold for Frank Owner, who will see your change.",
+    );
+  });
+
+  it("in time: the answer, and the window still open says so", () => {
+    const panel = mount({ myChange: { to: "changes_requested", late: false, heldFor: null }, writtenFrom: null });
+    expect(panel.querySelector(".rv-change-answer")?.textContent).toBe(
+      "In time: nothing had started from v1 yet, so the next stage won't start on your earlier verdict.",
+    );
+    expect(panel.querySelector(".rv-change-until")?.textContent).toBe(
+      "You can change this until frank-router starts the next stage.",
+    );
+  });
+
+  it("no change: no answer", () => {
+    const panel = mount({ myChange: null, writtenFrom: null });
+    expect(panel.querySelector(".rv-change-answer")).toBeNull();
+  });
+});

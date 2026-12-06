@@ -1310,6 +1310,44 @@ export function verdictChangeText(i: {
   return verdictChangeUntilText(i.router);
 }
 
+/** The viewer's own verdict change on the current version (#721 R6-5), as the server read it (review.ts myChange). */
+export interface VerdictChangeFacts {
+  /** The verdict it was changed to. */
+  to: "approved" | "changes_requested";
+  /** Given after the run that reads this version had started (the reviewer row's "changed after …"). */
+  late: boolean;
+  /** A late change to request changes already put the document written from this one on hold: for whom. */
+  heldFor: string | null;
+}
+/**
+ * The one-sentence answer to a verdict change (#721 R6-5): in time (nothing had started from this version, so the
+ * next stage won't start on the earlier verdict), or too late, with what goes on hold and for whom. The review panel
+ * and review_document / get_document say it under the verdict, in place of "starts in about a minute" and "You can
+ * change this until…" once late. Null for a document on its own, where a change is never late.
+ */
+export function verdictChangeAnswerText(i: {
+  change: VerdictChangeFacts;
+  version: number;
+  router: string | null;
+  next: WrittenFrom | null;
+  inLoop?: boolean;
+}): string | null {
+  const { change, version: v, next } = i;
+  if (!change.late) {
+    if (!i.router && i.inLoop === false) return null;
+    return `In time: nothing had started from v${v} yet, so the next stage won't start on your earlier verdict.`;
+  }
+  if (next && change.to === "changes_requested" && change.heldFor)
+    return verdictChangeHeldText(next.title, change.heldFor);
+  const lead = "Too late for the run already started";
+  if (!next)
+    return `${lead}: ${i.router ?? "the router"} had already started from v${v}. The change is recorded, and the next stage's owner is asked to send it on.`;
+  const started = `${lead}: ${next.title} was started from v${v} without your change.`;
+  return change.to === "changes_requested"
+    ? `${started} Once it's in review it goes on hold for ${next.owner}, who will see your change.`
+    : `${started} ${next.owner} can send it on from ${next.title}.`;
+}
+
 /** The owner actions' one-line explanations (#721 D3): who is asked, what starts or stops. */
 export const forceExplainText = (router: string | null): string =>
   `Approves the current version now, over the reviewers who have not approved; needs a note. No one else is asked.${
