@@ -77,3 +77,12 @@ describe("review states help", () => {
     expect(top3(query)).toContain(id);
   });
 });
+
+describe("adding to a finished brief help (#721 R6-8)", () => {
+  it.each(["Add to the brief", "canAddToBrief", "edit brief after hand-off", "too late to take back"])(
+    "finds the article for %s",
+    (query) => {
+      expect(top3(query)).toContain("finish-and-replace-documents");
+    },
+  );
+});

@@ -19,7 +19,8 @@
  * here logs a body: a failed reply on an input thread is logged by error name only. Errors are codes.
  */
 import type { PrismaClient } from "#prisma";
-import { readableOptionSet, readablePlanSet, readableSetInputs, type SetInputView } from "../plans/set-view.js";
+import type { SetInputView } from "../plans/set-view.js";
+import { readableInputs } from "./input-reach.js";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import {
   assertSendable,
@@ -56,6 +57,7 @@ import { recordRewriteAsked } from "./input-changed.js";
 import { assertWorkWritable } from "../work/work-state.js";
 
 export { broughtIntoText, SENT_ON_REPLY } from "./input-thread-words.js";
+export { readableInputs } from "./input-reach.js";
 export type { LateNoteNotice, LateNoteView } from "./late-notes.js";
 
 const log = logger.child({ module: "documents-input-threads" });
@@ -73,21 +75,6 @@ export interface InputThreadView {
   place: string;
   /** Live comments, and a placeholder for each deleted one that has a live comment after it. */
   comments: ThreadCommentView[];
-}
-
-/** The inputs of `documentId` that `viewer` can read: the Inputs rail's list for its set, else its own links. */
-export async function readableInputs(db: PrismaClient, documentId: string, viewer: Viewer): Promise<SetInputView[]> {
-  if (viewer.kind === "guest") return [];
-  const doc = await db.document.findUnique({ where: { id: documentId }, select: { planSetId: true, setId: true } });
-  if (!doc) return [];
-  // The rail's members: the set's open documents the viewer reads (web/api.ts barInputs); a lone document is its own.
-  const set = doc.planSetId
-    ? await readablePlanSet(db, doc.planSetId, viewer)
-    : doc.setId
-      ? await readableOptionSet(db, doc.setId, viewer)
-      : null;
-  const members = set ? set.documents.filter((d) => !d.removed).map((d) => d.id) : [documentId];
-  return readableSetInputs(db, members.includes(documentId) ? members : [...members, documentId], viewer);
 }
 
 /** Open threads with a live comment on these inputs that were never brought into `documentId`. */

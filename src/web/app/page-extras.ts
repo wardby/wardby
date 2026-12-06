@@ -4,6 +4,7 @@
  * for both pages; the words are core's (work/state.ts).
  */
 import { BASED_ON_LEAD, newVersionLead, SHOW_WHAT_CHANGED_TEXT } from "../../core/work/state.js";
+import { inputsNotOpenedLead, inputsNotOpenedTail } from "../../core/documents/agent-input-words.js";
 import { clear, h } from "./dom.js";
 
 /** "Based on: <brief>" with the brief's title a link to it; empty and hidden without one. Kept current with set(). */
@@ -52,4 +53,29 @@ export function newVersionNote(
     ),
   );
   return el;
+}
+
+/**
+ * "<agent> could not open <inputs> the last time it worked on this document, …" (#721 R6-7): a banner naming each input
+ * as a link, hidden when there is none. Kept current with set().
+ */
+export function inputsNotOpenedHost(): {
+  el: HTMLElement;
+  set(v: { agent: string; inputs: { id: string; title: string }[] } | null | undefined): void;
+} {
+  const el = h("div", { class: "banner inputs-not-opened", hidden: true, role: "note" });
+  return {
+    el,
+    set(v) {
+      clear(el);
+      el.hidden = !v || v.inputs.length === 0;
+      if (!v || v.inputs.length === 0) return;
+      const parts: (string | HTMLElement)[] = [];
+      v.inputs.forEach((i, n) => {
+        if (n > 0) parts.push(n === v.inputs.length - 1 ? " and " : ", ");
+        parts.push(h("a", { attrs: { href: `/d/${encodeURIComponent(i.id)}` } }, i.title));
+      });
+      el.append(h("p", {}, inputsNotOpenedLead(v.agent), ...parts, inputsNotOpenedTail(v.inputs.length)));
+    },
+  };
 }

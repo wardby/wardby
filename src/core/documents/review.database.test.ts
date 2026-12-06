@@ -1085,6 +1085,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       handAgain: false,
       takeBack: false,
       stopHandoff: false,
+      addToBrief: false,
       clearInputChange: false,
       // A person who can write it may mark it replaced, whatever its review state (replace.database.test.ts).
       replace: true,
@@ -1104,6 +1105,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       handAgain: false,
       takeBack: false,
       stopHandoff: false,
+      addToBrief: false,
       clearInputChange: false,
       replace: false,
       gate: false,

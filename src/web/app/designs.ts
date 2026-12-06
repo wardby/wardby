@@ -41,7 +41,7 @@ import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
 import { renderCrumbs, workingBarHost } from "./crumbs.js";
 import { helpLink } from "./help-link.js";
-import { basedOnHost, newVersionNote } from "./page-extras.js";
+import { basedOnHost, inputsNotOpenedHost, newVersionNote } from "./page-extras.js";
 import { measureFidelity } from "./fidelity.js";
 import { DesignSurface } from "./design-surface.js";
 import { DesignHistory } from "./design-history.js";
@@ -406,6 +406,9 @@ async function mount(
   // "Based on: <brief>" beside the title (#721 E2), and "v<n> is new: show what changed" (#721 D4, once History is there).
   const basedOn = basedOnHost();
   basedOn.set(payload.basedOn);
+  // Inputs its agent could not open (#721 R6-7): a banner naming them.
+  const notOpened = inputsNotOpenedHost();
+  notOpened.set(payload.inputsNotOpened);
   const newVersionSlot = h("span", { class: "new-version-slot" });
   /** The viewer's verdicts on the inputs (#721 E5), from the latest payload. */
   let earlierVerdicts = payload.earlierVerdicts ?? [];
@@ -629,6 +632,7 @@ async function mount(
       lockBanner,
       closedNote,
       lateNotice,
+      notOpened.el,
       reopenBanner,
       saveBanner,
       h(
@@ -1545,6 +1549,7 @@ async function mount(
     syncLeft();
     workingBar.set(next.working ?? null);
     basedOn.set(next.basedOn);
+    notOpened.set(next.inputsNotOpened);
     earlierVerdicts = next.earlierVerdicts ?? [];
     const act = versionAction({
       shown: baseNumber,

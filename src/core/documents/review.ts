@@ -88,6 +88,7 @@ import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
 import { DOCUMENT_WRITE_ATTEMPTS, MAX_REVIEW_EVENTS, MAX_REVIEW_NOTE_CHARS, MAX_REVIEWERS } from "./limits.js";
 import { briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
+import { briefAdditionOf } from "./brief-addition.js";
 import { documentSecretValues, redactForDocumentAgent } from "./redact.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { stageVersion, writeVersion } from "./version-write.js";
@@ -226,6 +227,11 @@ export interface ReviewCan {
    */
   takeBack?: boolean;
   /**
+   * Add to the brief (#721 R6-8, brief-addition.ts): the person who owns a finished brief once its hand-off started an
+   * agent. Nothing is called: the page puts the cursor in the brief, whose new version is the way (addToBrief says how).
+   */
+  addToBrief?: boolean;
+  /**
    * Stop the work its router started (finish.ts stopHandoff): the person who owns a finished brief once an agent was
    * started from it ("Too late to take back: <agent> is already working.").
    */
@@ -252,6 +258,16 @@ export interface ReviewView {
    * otherwise. Agent names only.
    */
   takeBackTooLate?: string | null;
+  /**
+   * A finished brief its owner can no longer take back (#721 R6-8): how to add to it and what an edit does to the
+   * running work (brief-addition-words.ts addToBriefText). Absent otherwise. Agent names and version numbers only.
+   */
+  addToBrief?: string | null;
+  /**
+   * A brief back in draft after a hand-off that started an agent (#721 R6-8): what finishing it again does
+   * (handAgainAfterEditText). Absent otherwise.
+   */
+  handAgainAfterEdit?: string | null;
   /** On hold (#721 hold and rerun): null when not (and for a share-link visitor). */
   hold?: ReviewHoldView | null;
   currentVersion: number;
@@ -2528,9 +2544,19 @@ export async function getReviewView(
     }
   }
   const myChange = await myVerdictChange(db, documentId, rule.currentVersion, reviewerViews, reviewers);
+  // Adding to a finished brief once Take it back is too late (#721 R6-8): to the person who owns it.
+  const addition = await briefAdditionOf(db, {
+    documentId,
+    state,
+    owner: viewer.kind === "principal" && access === "owner",
+    brief: doc.setId === null && doc.planSetId === null && !!routing?.router,
+    handoff: routing?.handoff ?? null,
+  });
   const view: Omit<ReviewView, "stateLine" | "stateBlock"> = {
     documentId,
     state,
+    ...(addition.addToBrief ? { addToBrief: addition.addToBrief } : {}),
+    ...(addition.handAgainAfterEdit ? { handAgainAfterEdit: addition.handAgainAfterEdit } : {}),
     currentVersion: rule.currentVersion,
     progress: { approved: approvedCount(rule), total: reviewers.length },
     reviewers: reviewerViews,
@@ -2623,6 +2649,8 @@ export async function getReviewView(
         !!routing?.router &&
         !routing.handoff?.started &&
         !routing.handoff?.agent,
+      // Add to the brief (#721 R6-8): once Take it back is too late; the edit is the brief's own new version.
+      addToBrief: addition.addToBrief !== null,
       stopHandoff:
         viewer.kind === "principal" &&
         access === "owner" &&

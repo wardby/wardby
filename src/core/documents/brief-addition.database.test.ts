@@ -1,0 +1,153 @@
+/**
+ * Adding to a finished brief after Take it back is too late (#721 R6-8), against real PostgreSQL: the owner is offered
+ * "Add to the brief" with what an edit does to the running work; the edit is the brief's own new version (reworked, back
+ * to draft), and the draft then says that finishing it hands it to the router again. The page (reviewJson) and MCP
+ * (reviewPayload) carry the same words. Skipped without DATABASE_URL.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPrismaClient } from "../db.js";
+import type { Viewer } from "./access.js";
+import { addToBriefText, handAgainAfterEditText } from "./brief-addition-words.js";
+import { finishDocument } from "./finish.js";
+import { getReviewView } from "./review.js";
+import { createDocument, publishVersion } from "./service.js";
+import { reviewPayload } from "../../mcp/tools/documents.js";
+import { reviewJson } from "../../web/api.js";
+
+describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database)", { timeout: 60_000 }, () => {
+  const db = createPrismaClient();
+  const cipher = { keyId: () => "test", encrypt: async (x: string) => x, decrypt: async (x: string) => x };
+  const s = randomUUID().slice(0, 8);
+  const owner = `ba-owner-${s}`;
+  const other = `ba-other-${s}`;
+  const router = `ba-router-${s}`;
+  const writer = `ba-writer-${s}`;
+  const asOwner: Viewer = { kind: "principal", principalId: owner };
+
+  beforeAll(async () => {
+    for (const id of [owner, other]) await db.principal.create({ data: { id, subject: id } });
+    const setting = { access: "write", reviewers: [], finalApproverId: null, maxNewPerRun: 20, plans: [] };
+    for (const id of [router, writer])
+      await db.agent.create({
+        data: {
+          id,
+          name: id,
+          systemPrompt: "p",
+          model: "m",
+          budgetUsd: 1,
+          ownerId: owner,
+          router: id === router,
+          documentTools: setting,
+        },
+      });
+  });
+  afterAll(async () => {
+    await db.reviewJob.deleteMany({ where: { routerAgentId: router } });
+    await db.document.deleteMany({ where: { ownerId: { in: [owner, other] } } });
+    await db.run.deleteMany({ where: { agentId: { in: [writer, router] } } });
+    await db.agent.deleteMany({ where: { id: { in: [router, writer] } } });
+    await db.principal.deleteMany({ where: { id: { in: [owner, other] } } });
+    await db.$disconnect();
+  });
+
+  const brief = async (title: string) => {
+    const id = (await createDocument(db, cipher, { ownerId: owner, title, markdown: `# ${title}` })).id;
+    await db.document.update({ where: { id }, data: { routerAgentId: router } });
+    return id;
+  };
+  const newestFinish = (id: string) =>
+    db.documentReviewEvent.findFirstOrThrow({
+      where: { documentId: id, kind: "finished" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+  /** The router's run took the newest finish and started the writer. */
+  const started = async (id: string, status: "running" | "succeeded" = "running") => {
+    const run = await db.run.create({ data: { agentId: router, status: "succeeded", triggeredById: owner } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: (await newestFinish(id)).id,
+        documentId: id,
+        routerAgentId: router,
+        routerRunId: run.id,
+        outcome: "started",
+      },
+    });
+    await db.run.create({ data: { agentId: writer, parentRunId: run.id, status, triggeredById: owner } });
+  };
+
+  it("before an agent started: Take it back, and no Add to the brief", async () => {
+    const id = await brief(`Brief: early ${s}`);
+    await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
+    const view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.can.takeBack).toBe(true);
+    expect(view.can.addToBrief).toBe(false);
+    expect(view.addToBrief ?? null).toBeNull();
+  });
+
+  it("too late to take back: Add to the brief says what an edit does; its new version is a draft that says what finishing does", async () => {
+    const id = await brief(`Brief: split shipments ${s}`);
+    await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
+    await started(id);
+    let view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.can.takeBack).toBe(false);
+    expect(view.can.addToBrief).toBe(true);
+    const line = addToBriefText({ router, agent: writer, version: 1 });
+    expect(line).toBe(
+      `To add to the brief, edit it: your edit makes v2 and puts it back to Working. ${writer} started from v1; your edit does not reach it or stop it. Finish v2 to hand it to ${router} again: it is told what it already started and decides what happens next.`,
+    );
+    expect(view.addToBrief).toBe(line);
+    // The same words on the page and in MCP.
+    expect(reviewJson(view).addToBrief).toBe(line);
+    expect(reviewJson(view).can.addToBrief).toBe(true);
+    const payload = reviewPayload(view);
+    expect(payload.reviewText).toContain(line);
+    expect(payload.handoff).toMatchObject({ canAddToBrief: true });
+    // Only the person who owns it is offered it.
+    const others = await getReviewView(db, id, { kind: "principal", principalId: other }, cipher).catch(() => null);
+    expect(others?.can.addToBrief ?? false).toBe(false);
+
+    // The owner's edit: v2, back to a draft (the existing new-version path); the router is not told yet.
+    await publishVersion(db, cipher, {
+      documentId: id,
+      markdown: `# Brief: split shipments ${s}\n\nAlso: gift orders ship together.`,
+      via: "editor",
+      createdById: owner,
+      expectedNumber: 1,
+    });
+    view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.state).toBe("draft");
+    expect(view.can.finish).toBe(true);
+    const again = handAgainAfterEditText({ router, agent: writer, version: 1 });
+    expect(again).toBe(
+      `${router} already started ${writer} from v1. Finishing this version hands it to ${router} again: it is told what it already started and decides what happens next. Nothing already started is stopped.`,
+    );
+    expect(view.handAgainAfterEdit).toBe(again);
+    expect(reviewJson(view).handAgainAfterEdit).toBe(again);
+    expect(reviewPayload(view).reviewText).toContain(again);
+    expect(view.addToBrief ?? null).toBeNull();
+
+    // Finish v2: handed to the router again; until it starts something, Take it back is back.
+    await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
+    view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.state).toBe("finished");
+    expect(view.can.takeBack).toBe(true);
+    expect(view.can.addToBrief).toBe(false);
+    expect(view.handAgainAfterEdit ?? null).toBeNull();
+  });
+
+  it("the agent already finished: the same offer, naming the version it started from", async () => {
+    const id = await brief(`Brief: done writer ${s}`);
+    await publishVersion(db, cipher, {
+      documentId: id,
+      markdown: "# v2",
+      via: "editor",
+      createdById: owner,
+      expectedNumber: 1,
+    });
+    await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
+    await started(id, "succeeded");
+    const view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.addToBrief).toBe(addToBriefText({ router, agent: writer, version: 2 }));
+  });
+});

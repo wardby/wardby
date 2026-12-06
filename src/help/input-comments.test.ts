@@ -39,3 +39,12 @@ describe("late verdict notes help", () => {
     },
   );
 });
+
+describe("an agent's reach to its document's inputs help (#721 R6-7)", () => {
+  it.each(["inputsNotOpened", "could not open input", "agent cannot read input", "document_not_found input"])(
+    "finds the article for %s",
+    (query) => {
+      expect(top3(query)).toContain("native-agent-documents");
+    },
+  );
+});

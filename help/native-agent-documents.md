@@ -3,7 +3,19 @@ id: native-agent-documents
 title: Documents from native agents
 summary: Turn on documentTools for a native agent so a run can list, read, create and revise Wardby documents and designs with doc_* tools, reply to comment threads and submit for review, within the access you give it.
 audience: operator
-tags: [documents, designs, native-agents, doc_create, documentTools, doc_get, doc_publish_version, maxNewPerRun]
+tags:
+  [
+    documents,
+    designs,
+    native-agents,
+    doc_create,
+    documentTools,
+    doc_get,
+    doc_publish_version,
+    maxNewPerRun,
+    inputs,
+    inputsNotOpened,
+  ]
 appliesTo: ">=0.10.2"
 ---
 
@@ -146,9 +158,28 @@ An agent never gets its owner's access. Only these give it any:
 - **`plans`**: the plan documents of the planners named in the setting, at
   comment, while the agent's owner can still execute each planner. The agent
   never publishes to a plan document.
+- **Set and stage**: the other documents of a set it writes in, at read; a run a
+  router started (and its own sub-runs) reads the documents that router run was
+  given: the set the review was on and that set's inputs.
+- **Its document's inputs, on a send**: a run started by **Send to
+  _agent_** (or a rewrite or a reconcile) reads, at read, the inputs of the
+  document it was sent: the documents its set's Inputs rail lists, or a lone
+  document's own `/d/<id>` links. Only the inputs that both the document's owner
+  and the person who sent it can read; nothing else.
 
 `access: "read"` caps all of this at read. A document the agent cannot read is
 answered as `document_not_found`.
+
+### When the agent could not open an input
+
+When the document's agent could not read one of its inputs the last time it
+worked on it, the document page shows **_agent_ could not open _inputs_ the last
+time it worked on this document, so what it wrote leaves them out.** (naming
+only inputs you can read), and `get_document` returns `inputsNotOpened`
+(`agent`, `documentIds`) with the same line in `reviewText`. The agent cannot
+read an input you cannot read, one the document's owner cannot read, or any
+document while its `documentTools` is off. Fix that, then send the comment to
+the agent again: the new run reads the inputs.
 
 ## What an agent never does
 

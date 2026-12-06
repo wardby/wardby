@@ -10,6 +10,7 @@
  * /frames only rewrites links in stored boards (frames.ts). Names only: no email of
  * any viewer, member or guest is ever part of a response. Review names and notes are stored redacted (review.ts).
  */
+import { inputsAgentCouldNotOpen } from "../core/documents/input-reach.js";
 import { briefFeatureNameOf, briefOfSet } from "../core/work/feature-names.js";
 import { draftPartOf, partOfTitle } from "../core/documents/draft-part-of.js";
 import { listedStateMarks } from "../core/documents/state-facts.js";
@@ -192,6 +193,8 @@ export async function documentPayload(
   // Late verdict notes on its inputs (#721 change 2): one line per reviewer at the top for every reader who reads the
   // inputs (names only), until a version written after the note was sent in exists.
   const lateNotices = fromInputs?.notices ?? [];
+  // Inputs the document's agent could not open in its newest run on it (#721 R6-7): the viewer's readable ones only.
+  const inputsNotOpened = member ? await inputsAgentCouldNotOpen(deps.db, documentId, viewer) : null;
   const working =
     member && document.setId ? ((await workingOnSets(deps.db, [document.setId])).get(document.setId) ?? null) : null;
   // The brief the document's work started from (#721 E2): "Based on: <brief>" beside the title, and the brief under
@@ -231,6 +234,7 @@ export async function documentPayload(
     threads,
     ...(inputThreads ? { inputThreads } : {}),
     ...(lateNotices.length ? { lateNotes: lateNotices } : {}),
+    ...(inputsNotOpened ? { inputsNotOpened } : {}),
     mentionedGuests,
     review: reviewJson(review),
     crumbs,
@@ -595,6 +599,9 @@ export function reviewJson(view: ReviewView) {
     stateLine: view.stateLine,
     // Why a finished brief can no longer be taken back (#721 X3): the owner's, agent names only.
     ...(view.takeBackTooLate ? { takeBackTooLate: view.takeBackTooLate } : {}),
+    // Adding to a finished brief once too late to take back, and what finishing its edit does (#721 R6-8): the owner's.
+    ...(view.addToBrief ? { addToBrief: view.addToBrief } : {}),
+    ...(view.handAgainAfterEdit ? { handAgainAfterEdit: view.handAgainAfterEdit } : {}),
     finalApprover: view.finalApprover
       ? {
           name: view.finalApprover.name,

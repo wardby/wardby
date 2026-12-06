@@ -58,7 +58,7 @@ import { unresolvedLinksText } from "../../core/plans/page-payload.js";
 import { hasUnkeepableSyntax, isLosslessRoundTrip, LOSSY_NOTICE } from "./roundtrip.js";
 import { TextSurface } from "./text-surface.js";
 import { helpLink } from "./help-link.js";
-import { basedOnHost, newVersionNote } from "./page-extras.js";
+import { basedOnHost, inputsNotOpenedHost, newVersionNote } from "./page-extras.js";
 
 const SAVE_DELAY_MS = 1500;
 
@@ -152,6 +152,9 @@ async function mount(
   // "Based on: <brief>" beside the title (#721 E2), and "v<n> is new: show what changed" (#721 D4, once History is there).
   const basedOn = basedOnHost();
   basedOn.set(payload.basedOn);
+  // Inputs its agent could not open (#721 R6-7): a banner naming them.
+  const notOpened = inputsNotOpenedHost();
+  notOpened.set(payload.inputsNotOpened);
   const newVersionSlot = h("span", { class: "new-version-slot" });
   /** The viewer's verdicts on the inputs (#721 E5), from the latest payload. */
   let earlierVerdicts = payload.earlierVerdicts ?? [];
@@ -298,6 +301,7 @@ async function mount(
       lockBanner,
       closedNote,
       lateNotice,
+      notOpened.el,
       banner,
       changedBanner,
       lossyNotice,
@@ -671,6 +675,7 @@ async function mount(
     renderPlan(next);
     workingBar.set(next.working ?? null);
     basedOn.set(next.basedOn);
+    notOpened.set(next.inputsNotOpened);
     earlierVerdicts = next.earlierVerdicts ?? [];
     agentName = next.document.agentName ?? null;
     const act = versionAction({
@@ -743,6 +748,11 @@ async function mount(
       lockBanner,
       agentName: () => agentName,
       earlierVerdicts: () => earlierVerdicts,
+      // Add to the brief (#721 R6-8): the cursor at the end of the text, where an edit makes the next version.
+      editDocument: () => {
+        if (!canEditNow()) return;
+        editor.chain().focus("end").scrollIntoView().run();
+      },
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
     },
     payload.review,
