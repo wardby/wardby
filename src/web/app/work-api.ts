@@ -87,6 +87,8 @@ export interface WorkRowView {
   working: WorkingView | null;
   ask: "review" | "choose" | "spot_check" | null;
   askedAt: string | null;
+  /** Someone else waits on the viewer here (core loader.ts): Waiting for me's "Others waiting on you first". */
+  othersWaitOnYou?: boolean;
   /** The viewer's open spot checks on the row's documents. */
   spotChecks: { id: string; documentId: string }[];
   /** Parked or stopped by a person; the reason is their text (stored redacted). */

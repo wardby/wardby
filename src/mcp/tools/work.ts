@@ -8,6 +8,7 @@
  * list_documents does), wrapped as untrusted tool output, one line per `<id>.<field>`. A string field this module does not know is
  * lifted too, so a new field fails closed. Nothing here logs.
  */
+import { WAITING_SORT_LABELS, WAITING_SORTS } from "../../core/work/waiting-sort.js";
 import { docFeatureName, docLinkText } from "../../core/work/stage-title.js";
 import { z } from "zod";
 import type { McpRequestContext } from "../context.js";
@@ -144,6 +145,8 @@ const id = z.string().min(1).max(64);
 const listWorkArgs = z.object({
   // Optional (#721): a call without a tab lists Waiting for me, as the page opens on it.
   tab: z.enum(["waiting", "active", "approved"]).default("waiting"),
+  // Waiting for me's order (#721 E, waiting-sort.ts); newest first when left out. No preference is stored server-side.
+  sort: z.enum(WAITING_SORTS).optional(),
   issue: z.string().min(1).max(200).optional(),
   agentId: id.optional(),
   repository: z.string().min(1).max(200).optional(),
@@ -216,7 +219,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     _meta: { ui: { resourceUri: DOCUMENT_CARD_URI } },
     description:
       "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
-      "tab is waiting (needs you; the default when left out), active (with a quiet list of work untouched for 14 days) or approved (the Done tab: closed work, paged; its first page also lists stopped work). " +
+      "tab is waiting (needs you; the default when left out; newest first, or as sort says), active (with a quiet list of work untouched for 14 days) or approved (the Done tab: closed work, paged; its first page also lists stopped work). " +
       "Filters: issue (a ref), agentId, repository, label (a loop label set on one of its documents), q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
       "On the waiting tab it also returns summary and summaryText, as the page's Waiting for me shows them: summary.needs (the rows that need you, equal to counts.waiting) and summary.newest (the newest of them and when it was asked); summary.moving, your features moving on without you (open projects whose first stage has a document you own and that ask nothing of you, newest activity first: name, setName, href to the project, stages up to the current one, waitingOn, and open, the current stage's document); and summary.reviewed, documents waiting on others (your verdict on the current version, still in review or with changes requested, asking nothing of you: title, setName, linkText, pagePath, verdict (yours), version, approvedBy, requestedBy and waitingFor (the other reviewers: you are never among them) and router, named once every verdict is in and until it has acted on the last one, with routerStartsSoon true while the router waits out the minute after the last verdict, when a note saved on a verdict still reaches it). " +
       'Each row document\'s linkText is how the page links it: "<feature> · <title>" unless the title already holds the feature (text, in titlesText). ' +
@@ -229,6 +232,11 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
           enum: ["waiting", "active", "approved"],
           default: "waiting",
           description: "Which tab to list; waiting (Waiting for me) when left out.",
+        },
+        sort: {
+          type: "string",
+          enum: [...WAITING_SORTS],
+          description: `The waiting tab's order: ${WAITING_SORTS.map((k) => `${k} (${WAITING_SORT_LABELS[k]})`).join(", ")}. newest when left out. Newest and oldest go by when each row started waiting on you (the age its row shows); others_waiting puts first the rows where you are the last reviewer who owes a verdict or the choice is yours (othersWaitOnYou), newest first within each group. Other tabs ignore it.`,
         },
         issue: ISSUE_PROP,
         agentId: { type: "string" },
@@ -245,6 +253,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       const result = await mapped(() =>
         listWork(ctx.db, viewerOf(ctx), {
           tab: input.tab,
+          ...(input.sort ? { sort: input.sort } : {}),
           ...(issue ? { issue } : {}),
           ...(input.agentId ? { agentId: input.agentId } : {}),
           ...(input.repository ? { repository: input.repository } : {}),

@@ -1,0 +1,51 @@
+/**
+ * Waiting for me's order (#721 E), shared by the page (work-index.ts sorts the rows it has) and list_work (rows.ts),
+ * so the two never disagree. Newest first by default. A row's time is when it started waiting on the viewer: the
+ * oldest waiting document's start (the time the row's age shows), else when the viewer was asked (a choice or a spot
+ * check has no review wait). "Others waiting on you first" puts first the rows where someone else waits on the viewer
+ * (othersWaitOnYou: the viewer is the last reviewer who owes a verdict, or the choice is theirs), newest first within
+ * each group. Ties fall back to the row id, so the order is stable.
+ */
+
+export const WAITING_SORTS = ["newest", "oldest", "others_waiting"] as const;
+export type WaitingSort = (typeof WAITING_SORTS)[number];
+export const DEFAULT_WAITING_SORT: WaitingSort = "newest";
+
+/** The control's words, in the page and in list_work's description. */
+export const WAITING_SORT_LABELS: Record<WaitingSort, string> = {
+  newest: "Newest first",
+  oldest: "Oldest first",
+  others_waiting: "Others waiting on you first",
+};
+
+export const isWaitingSort = (v: unknown): v is WaitingSort =>
+  typeof v === "string" && (WAITING_SORTS as readonly string[]).includes(v);
+
+/** What the order reads of a row: the page's rows carry ISO strings, the server's Dates. */
+export interface WaitingSortable {
+  id: string;
+  waitingSince: Date | string | null;
+  askedAt: Date | string | null;
+  othersWaitOnYou?: boolean;
+}
+
+/** When the row started waiting on the viewer, in ms; 0 when it has no time (never in practice: it asks them). */
+export function waitingTimeOf(r: WaitingSortable): number {
+  const at = r.waitingSince ?? r.askedAt;
+  if (at === null) return 0;
+  const ms = (at instanceof Date ? at : new Date(at)).getTime();
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+/** The rows in `sort`'s order (a new array; the input is left as it is). */
+export function sortWaiting<T extends WaitingSortable>(rows: readonly T[], sort: WaitingSort): T[] {
+  const byId = (a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const newest = (a: T, b: T) => waitingTimeOf(b) - waitingTimeOf(a) || byId(a, b);
+  const oldest = (a: T, b: T) => waitingTimeOf(a) - waitingTimeOf(b) || byId(a, b);
+  if (sort === "oldest") return [...rows].sort(oldest);
+  if (sort === "others_waiting")
+    return [...rows].sort(
+      (a, b) => Number(b.othersWaitOnYou === true) - Number(a.othersWaitOnYou === true) || newest(a, b),
+    );
+  return [...rows].sort(newest);
+}

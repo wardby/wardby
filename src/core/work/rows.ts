@@ -2,6 +2,7 @@
  * The work index's tabs (spec §2): Waiting for me, Active (with Gone quiet) and Approved (paged), with filters, search
  * and the issue-key redirect, over the rows loader.ts reads. Nothing here logs.
  */
+import { DEFAULT_WAITING_SORT, sortWaiting, type WaitingSort } from "./waiting-sort.js";
 import type { PrismaClient } from "#prisma";
 import {
   issueHref,
@@ -111,6 +112,8 @@ type ListOpts = {
   limit?: number;
   /** Redacts each row's park reason on read (park-reason.ts); without one every reason is null. */
   cipher?: Cipher;
+  /** Waiting for me's order (waiting-sort.ts); newest first when absent. The other tabs ignore it. */
+  sort?: WaitingSort;
 };
 
 export async function listWork(
@@ -194,9 +197,10 @@ async function tabList(
     .filter(fresh)
     .sort((a, b) => Number(isLive(b.working)) - Number(isLive(a.working)) || byNewest(a, b));
   const quiet = open.filter((r) => !fresh(r)).sort(byNewest);
-  const waiting = rows
-    .filter((r) => r.ask !== null && !r.state.archived && !isStopped(r))
-    .sort((a, b) => (a.askedAt as Date).getTime() - (b.askedAt as Date).getTime() || a.id.localeCompare(b.id));
+  const waiting = sortWaiting(
+    rows.filter((r) => r.ask !== null && !r.state.archived && !isStopped(r)),
+    opts.sort ?? DEFAULT_WAITING_SORT,
+  );
   const approved = rows.filter((r) => r.state.done);
 
   // The Projects count needs every project's chains walked: it comes with the Projects list only (listProjects).

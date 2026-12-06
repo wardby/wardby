@@ -159,6 +159,11 @@ export interface WorkRow {
   /** spot_check (#721 §11): an agent's close of one of its documents waits for the viewer's spot check. */
   ask: "review" | "choose" | "spot_check" | null;
   askedAt: Date | null;
+  /**
+   * Someone else waits on the viewer here (#721 E, waiting-sort.ts): the choice is theirs, or they are the last
+   * reviewer who owes a verdict on a document that asks them. False when it asks nothing.
+   */
+  othersWaitOnYou: boolean;
   /** The viewer's open spot checks on the row's documents (ids only), oldest first; empty when parked or none. */
   spotChecks: { id: string; documentId: string }[];
   /** Parked or stopped by a person (#721): nothing in it counts as Waiting, so it asks no one. Null when active. */
@@ -870,10 +875,12 @@ export async function loadWork(
     };
     /** The documents that ask the viewer (asksYou): their choice, their review, their spot check. */
     const asking = new Set<string>();
+    let othersWaitOnYou = false;
     for (const group of workState ? [] : (openGroups.get(k) ?? [])) {
       const choosable = group.filter((d) => canFor(d).choose);
       if (choosable.length === 0) continue;
       ask = "choose";
+      othersWaitOnYou = true;
       for (const d of choosable) {
         asking.add(d.id);
         earliest(askedAtOf(d));
@@ -889,6 +896,8 @@ export async function loadWork(
       ask ??= "review";
       asking.add(d.id);
       earliest(askedAtOf(d));
+      // The last verdict owed is the viewer's: the author, the router or the other reviewers wait on them.
+      if (owedOn(d).every((key) => key === principalId)) othersWaitOnYou = true;
     }
     // A spot check asks without reopening anything; parked work asks no one.
     const rowSpotChecks = workState ? [] : members.flatMap((d) => spotChecksOf.get(d.id) ?? []);
@@ -1024,6 +1033,7 @@ export async function loadWork(
       working: setId ? (working.get(setId) ?? null) : null,
       ask,
       askedAt,
+      othersWaitOnYou,
       spotChecks: rowSpotChecks.map((c) => ({ id: c.id, documentId: c.documentId })),
       workState,
       workStateReason: workState ? setReason(set?.id) : null,

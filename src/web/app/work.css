@@ -1128,6 +1128,30 @@ button.w-more-docs {
   margin: 0 0 0.8rem;
   font-size: 0.95rem;
 }
+/* The summary line with Waiting for me's quiet sort control at its right (#721 E). */
+.w-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 1rem;
+  margin: 0 0 0.8rem;
+}
+.w-summary-bar .w-summary {
+  flex: 1 1 20rem;
+  margin: 0;
+}
+.w-sort {
+  margin-left: auto;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.w-sort select {
+  font: inherit;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
 .w-quiet {
   margin-top: 1.4rem;
 }

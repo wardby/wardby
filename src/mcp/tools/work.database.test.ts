@@ -408,6 +408,15 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect(bare.json.counts).toEqual(waiting.json.counts);
     expect(bare.json.rows.map((r: any) => r.id)).toEqual(waiting.json.rows.map((r: any) => r.id));
     expect(bare.json.summary.needs).toBe(summary.needs);
+    // sort (#721 E): the shared order (waiting-sort.ts), the same rows and counts in any order; unknown is refused.
+    for (const sort of ["newest", "oldest", "others_waiting"]) {
+      const sorted = await asOwner("list_work", { sort });
+      expect(sorted.isError, sort).toBe(false);
+      expect(sorted.json.counts).toEqual(waiting.json.counts);
+      expect(sorted.json.rows.map((r: any) => r.id).sort()).toEqual(waiting.json.rows.map((r: any) => r.id).sort());
+      for (const r of sorted.json.rows) expect(typeof r.othersWaitOnYou).toBe("boolean");
+    }
+    expect((await asOwner("list_work", { sort: "random" })).isError).toBe(true);
   });
 
   it("get_document gives a writer's set and the documents of it the caller can read, names and titles as text (#721 MC)", async () => {

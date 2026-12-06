@@ -209,6 +209,42 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.close();
   }, 90_000);
 
+  it("waiting_sort: Waiting for me is newest first; a chosen order sticks across a reload, and the address's wins for that view", async () => {
+    const sam = await person("Sam Sorter");
+    const lee = await person("Lee Asker");
+    const asked = async (title: string, hoursAgo: number) => {
+      const id = await doc(lee.principalId, title);
+      await grant(id, sam.principalId, "comment");
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: id,
+        viewer: { kind: "principal", principalId: lee.principalId },
+        reviewers: [sam.principalId],
+      });
+      const at = new Date(Date.now() - hoursAgo * 60 * 60 * 1000);
+      await server.db.documentReviewEvent.updateMany({ where: { documentId: id }, data: { createdAt: at } });
+      await server.db.documentReviewer.updateMany({ where: { documentId: id }, data: { createdAt: at } });
+    };
+    await asked("Sort middle", 30);
+    await asked("Sort newest", 2);
+    await asked("Sort oldest", 80);
+    const p = await open(sam.cookie, "/d/?tab=waiting");
+    await expect.poll(() => rowTitles(p)).toEqual(["Sort newest", "Sort middle", "Sort oldest"]);
+    const sort = p.locator(".work-panel .w-summary-bar select");
+    expect(await sort.inputValue()).toBe("newest");
+    await sort.selectOption("oldest");
+    await expect.poll(() => rowTitles(p)).toEqual(["Sort oldest", "Sort middle", "Sort newest"]);
+    // The count and the line do not change with the order.
+    expect(await p.locator(".work-panel .w-summary").textContent()).toMatch(/^3 things need you\. Newest: Sort newest/);
+    await p.reload();
+    await expect.poll(() => rowTitles(p)).toEqual(["Sort oldest", "Sort middle", "Sort newest"]);
+    expect(await p.locator(".work-panel .w-summary-bar select").inputValue()).toBe("oldest");
+    // An address that names an order wins for that view only; the kept choice stays.
+    await p.goto(`${server.origin}/d/?tab=waiting&sort=newest`);
+    await expect.poll(() => rowTitles(p)).toEqual(["Sort newest", "Sort middle", "Sort oldest"]);
+    expect(await p.evaluate(() => localStorage.getItem("wardby.waitingSort"))).toBe("oldest");
+    await p.close();
+  }, 90_000);
+
   it("opens on Waiting for me when only a quiet section has rows: your verdict waiting on others", async () => {
     const asker = await person("Wes Writer");
     const quiet = await person("Quinn Quiet");

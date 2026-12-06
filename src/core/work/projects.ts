@@ -619,7 +619,12 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
       const spotChecks = r.row.spotChecks.filter((c) => c.documentId === d.id);
       const reviewAsk = d.state === "in_review" && r.row.ask !== "spot_check" ? r.row.ask : null;
       const ask = reviewAsk ?? (spotChecks.length ? ("spot_check" as const) : null);
-      return { ask, askedAt: ask ? r.row.askedAt : null, spotChecks };
+      return {
+        ask,
+        askedAt: ask ? r.row.askedAt : null,
+        othersWaitOnYou: ask !== null && r.row.othersWaitOnYou,
+        spotChecks,
+      };
     })(),
     workState: r.row.workState,
     workStateReason: r.row.workStateReason,

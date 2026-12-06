@@ -14,6 +14,7 @@
  * - Issue titles and urls are tracker text, emitted as stored: see projects.ts ProjectRow for why they are not
  *   redacted by exact value.
  */
+import { isWaitingSort } from "../core/work/waiting-sort.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { MAX_LABEL_CHARS } from "../core/documents/labels.js";
 import { principalNames } from "../core/documents/comments.js";
@@ -155,8 +156,12 @@ function workList(deps: WebDeps, m: Member, q: URLSearchParams) {
   const search = optional(q, "q", MAX_QUERY);
   const label = optional(q, "label", MAX_LABEL_CHARS);
   const cursor = optional(q, "cursor", MAX_CURSOR);
+  // Waiting for me's order (waiting-sort.ts), as list_work takes it; the page also sorts the rows it has.
+  const sort = q.get("sort");
+  if (sort !== null && !isWaitingSort(sort)) throw new Error("invalid_request");
   return listWork(deps.db, viewerOf(m), {
     tab: tab as "waiting" | "active" | "approved",
+    ...(sort ? { sort } : {}),
     ...(issue ? { issue: parseIssueRef(issue) } : {}),
     ...(agentId ? { agentId } : {}),
     ...(repository ? { repository } : {}),

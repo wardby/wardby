@@ -86,7 +86,7 @@ directory.
 | `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                                                                                                   |
 | `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run and the exposed tools you can call (`tools`), or starts a router (`router`) with your request                                      |
 | `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                                                                                                   |
-| `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, default `waiting`; `issue`, `agentId`, `repository`, `label`, `q`); see Work index                                                                             |
+| `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, default `waiting`; `sort`; `issue`, `agentId`, `repository`, `label`, `q`); see Work index                                                                     |
 | `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                                                                                             |
 | `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets, `status` pages with an excerpt, `pinned` documents                                                                               |
 | `pin_document`, `unpin_document`                             | `documents:write` | Pin a document to its issue's Wardby page (`documentId`, `issue`, `note`), or take it off; see Pinned documents                                                                               |
@@ -258,6 +258,21 @@ state. The documents that ask the viewer come first, always shown, tagged
 **Needs you** with a left accent; the rest of the set folds under **N more in
 this set**. Work that waits on the viewer reads **Waiting for you** everywhere
 (the tab keeps its name, Waiting for me).
+
+**Sorting Waiting for me.** The waiting rows are newest first by default: the
+row that most recently started waiting on the viewer is on top (the time its
+age shows; for a choice or a spot check, when the viewer was asked). A quiet
+**Sort: Newest first ▾** at the right of the top line also offers **Oldest
+first** and **Others waiting on you first** (the rows where someone else waits
+on the viewer, because they are the last reviewer who owes a verdict or the
+choice is theirs, then newest first within each group; ties fall back to the
+row id). The choice is kept in the browser's local storage, since Wardby has no
+per-person setting on the server: another browser starts at Newest first. A
+`sort` in the address (`newest`, `oldest`, `others_waiting`) wins for that view
+only and is not kept. The top line, the tab's count and the quiet sections do
+not change with the sort. `list_work` (and the page's own list request) take
+the same optional `sort`, newest when left out; an unknown value is refused.
+Each row carries `othersWaitOnYou`.
 
 Waiting for me opens with one line: how many things need the viewer and the
 newest of them (**2 things need you. Newest: Proposal, 3h.**, or **Nothing

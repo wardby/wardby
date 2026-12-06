@@ -23,6 +23,8 @@ import {
 } from "./work-api.js";
 import { landsOnWaiting } from "../../core/work/waiting-summary-text.js";
 import { renderSummaryLine, renderSummarySections, type ShownAll } from "./work-summary.js";
+import { sortWaiting, type WaitingSort } from "../../core/work/waiting-sort.js";
+import { addressWaitingSort, keepWaitingSort, renderWaitingSort, storedWaitingSort } from "./waiting-sort-control.js";
 import { indexHref, keepExisting, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
 import {
   keepFocus,
@@ -127,6 +129,11 @@ export class WorkIndex {
   private readonly expanded = new Set<string>();
   /** Waiting for me's quiet sections the viewer expanded with "Show all". */
   private readonly shownAll: ShownAll = new Set();
+  /** A choice made on this page; until then the address's `sort` (this view only), else the stored one (#721 E). */
+  private pickedSort: WaitingSort | null = null;
+  private waitingSort(): WaitingSort {
+    return this.pickedSort ?? addressWaitingSort(window.location.search) ?? storedWaitingSort();
+  }
   /** Rows' open Archive confirms and status lines, kept across refetches (work-rows.ts RowContext). */
   private readonly confirming = new Set<string>();
   private readonly rowStatus = new Map<string, RowStatus>();
@@ -839,12 +846,28 @@ export class WorkIndex {
       // nothing moving, today's empty state stays under the line.
       const summary = tab === "waiting" ? (list.summary ?? null) : null;
       const sections = summary ? renderSummarySections(summary, this.nav, this.shownAll, () => this.drawPanel()) : [];
-      if (summary) append(this.content, renderSummaryLine(summary, this.nav.now()));
-      if (list.rows.length)
+      // The waiting rows in the viewer's order (core waiting-sort.ts, as list_work sorts them); the line, the count
+      // and the quiet sections do not change with it.
+      const sort = tab === "waiting" ? this.waitingSort() : null;
+      const rows = sort ? sortWaiting(list.rows, sort) : list.rows;
+      if (summary)
         append(
           this.content,
-          renderRows(list.rows, this.rowContext({ archive: tab === "active", mine: tab === "waiting" })),
+          h(
+            "div",
+            { class: "w-summary-bar" },
+            renderSummaryLine(summary, this.nav.now()),
+            sort && rows.length > 1
+              ? renderWaitingSort(sort, (next) => {
+                  this.pickedSort = next;
+                  keepWaitingSort(next);
+                  this.drawPanel();
+                })
+              : null,
+          ),
         );
+      if (rows.length)
+        append(this.content, renderRows(rows, this.rowContext({ archive: tab === "active", mine: tab === "waiting" })));
       else if (sections.length === 0) append(this.content, h("p", { class: "empty muted" }, EMPTY[tab]));
       append(this.content, ...sections);
       return;

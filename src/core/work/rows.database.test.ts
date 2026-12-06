@@ -177,7 +177,10 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(waiting.rows.find((r) => r.id === choiceSet)?.documents.map((d) => d.asksYou)).toEqual([true, true]);
     const active = await list(viewerId, { tab: "active" });
     expect(active.rows.find((r) => r.id === done)?.documents[0].asksYou).toBe(false);
-    expect(ids.indexOf(choiceSet)).toBeLessThan(ids.indexOf(pending));
+    // Newest first by default (#721 E): the older choice comes after the pending review, and first when oldest first.
+    expect(ids.indexOf(choiceSet)).toBeGreaterThan(ids.indexOf(pending));
+    const oldest = (await list(viewerId, { tab: "waiting", sort: "oldest" })).rows.map((r) => r.id);
+    expect(oldest.indexOf(choiceSet)).toBeLessThan(oldest.indexOf(pending));
     expect(waiting.counts.waiting).toBe(waiting.rows.length);
 
     // Read access only: no choosing (can.choose needs comment), and the owner who is no reviewer is not asked.
@@ -608,6 +611,42 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       const res = await list(ownerId, { tab });
       expect([...res.rows, ...(res.quiet ?? [])].some((r) => r.id === setId)).toBe(false);
     }
+  });
+
+  it("Waiting for me sorts newest first by default, oldest first, or others waiting on you first (#721 E)", async () => {
+    const sorter = (await db.principal.create({ data: { subject: `wr-sorter-${s}` } })).id;
+    principals.push(sorter);
+    const as = { kind: "principal" as const, principalId: ownerId };
+    const backdate = async (id: string, daysAgo: number) => {
+      const at = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
+      await db.documentReviewEvent.updateMany({ where: { documentId: id }, data: { createdAt: at } });
+      await db.documentReviewer.updateMany({ where: { documentId: id }, data: { createdAt: at } });
+    };
+    const submitted = async (title: string, daysAgo: number, reviewers: string[]) => {
+      const id = await doc(title);
+      await submitForReview(db, cipher, { documentId: id, viewer: as, reviewers });
+      await backdate(id, daysAgo);
+      return id;
+    };
+    // Two reviewers, both owe: nobody waits on the sorter alone.
+    const shared = await submitted("Sort shared", 3, [sorter, ownerId]);
+    // The sorter is the only reviewer: the author waits on them.
+    const alone = await submitted("Sort alone", 1, [sorter]);
+    // The other reviewer approved: the sorter's is the last verdict owed.
+    const last = await submitted("Sort last", 5, [sorter, ownerId]);
+    await reviewDocument(db, cipher, { documentId: last, viewer: as, verdict: "approve", versionNumber: 1 });
+    await backdate(last, 5);
+    const ids = (r: WorkList) => r.rows.map((x) => x.id);
+    const byDefault = await list(sorter, { tab: "waiting" });
+    expect(ids(byDefault)).toEqual([alone, shared, last]);
+    expect(ids(await list(sorter, { tab: "waiting", sort: "newest" }))).toEqual([alone, shared, last]);
+    expect(ids(await list(sorter, { tab: "waiting", sort: "oldest" }))).toEqual([last, shared, alone]);
+    const others = await list(sorter, { tab: "waiting", sort: "others_waiting" });
+    expect(ids(others)).toEqual([alone, last, shared]);
+    expect(others.rows.map((r) => r.othersWaitOnYou)).toEqual([true, true, false]);
+    // The count, the newest line and the other sections do not change with the order.
+    expect(others.counts.waiting).toBe(byDefault.counts.waiting);
+    expect(others.summary?.newest?.title).toBe(byDefault.summary?.newest?.title);
   });
 
   it("Active excludes rows unchanged for 15 days: they are in quiet", async () => {
