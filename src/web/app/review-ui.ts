@@ -402,7 +402,11 @@ export class ReviewPanel {
           type: "button",
           disabled: this.busy,
           onClick: () =>
-            action.kind === "reopen" ? this.startReopen() : void this.act({ action: "archive", archived: false }),
+            action.kind === "reopen"
+              ? this.startReopen()
+              : action.kind === "changes"
+                ? this.startChanges()
+                : void this.act({ action: "archive", archived: false }),
         },
         action.label,
       ),
@@ -440,6 +444,22 @@ export class ReviewPanel {
     this.render();
     this.host.panel.querySelector<HTMLTextAreaElement>(".rv-last textarea")?.focus();
     return true;
+  }
+
+  /**
+   * Opens the Review tab on the Request changes step (the lock banner's button for a reviewer whose Request changes
+   * unlocks it, #721 R6-6), as the verdict box's own Request changes does with an empty box: never the saved note.
+   */
+  startChanges(): void {
+    this.host.showReviewTab();
+    if (myCurrentVerdict(this.review) !== "none" && (!this.noteTyped || this.note.trim() === "")) {
+      this.note = "";
+      this.noteTyped = true;
+      this.changesCleared = true;
+    }
+    this.changesOpen = true;
+    this.render();
+    this.host.panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea")?.focus();
   }
 
   /** Opens the Review tab on the Reopen for review confirm step (the lock banner's button). */

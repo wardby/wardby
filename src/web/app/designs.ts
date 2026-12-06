@@ -70,7 +70,7 @@ import {
   setPlanBarTab,
 } from "./plan-bar.js";
 import { ReviewPanel } from "./review-ui.js";
-import { isLockedState, isReopenCopy, lockWord, owesVerdict, viewerRoleText } from "./review-model.js";
+import { isLockedState, isReopenCopy, lockWord, opensOnReview, viewerRoleText } from "./review-model.js";
 
 const SAVE_DELAY_MS = 1500;
 /** After a writer's own save, the new version's fidelity check waits for this long with no edits. */
@@ -536,7 +536,7 @@ async function mount(
   // only for someone who can edit.
   const askedTab = requestedTab(canEdit ? TABS : (["comments", "review", "history"] as const));
   // An address that names a tab wins; otherwise a reviewer who owes a verdict on this version starts on Review.
-  showTab(askedTab ?? (owesVerdict(payload.review) ? "review" : canEdit ? "style" : "comments"));
+  showTab(askedTab ?? (opensOnReview(payload.review) ? "review" : canEdit ? "style" : "comments"));
   // The step the work index's Choose… asked for (opened once the Review panel exists).
   const askedStep = requestedStep();
 

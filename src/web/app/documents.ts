@@ -40,7 +40,7 @@ import {
   statusConnected,
   versionAction,
 } from "./live.js";
-import { isReopenCopy, lockWord, owesVerdict, viewerRoleText } from "./review-model.js";
+import { isReopenCopy, lockWord, opensOnReview, viewerRoleText } from "./review-model.js";
 import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
 import {
   planBarHost,
@@ -396,7 +396,7 @@ async function mount(
     settings: "comments",
   });
   // An address that names a tab wins; otherwise a reviewer who owes a verdict on this version starts on Review.
-  const firstTray = askedTray ?? (owesVerdict(payload.review) ? "review" : "comments");
+  const firstTray = askedTray ?? (opensOnReview(payload.review) ? "review" : "comments");
   if (firstTray !== "comments") showTray(firstTray);
   // The step the work index's Choose… asked for (opened once the Review panel exists).
   const askedStep = requestedStep();

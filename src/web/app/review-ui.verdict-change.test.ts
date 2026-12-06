@@ -88,3 +88,45 @@ describe("ReviewPanel: a verdict change answered in one sentence (#721 R6-5)", (
     expect(panel.querySelector(".rv-change-answer")).toBeNull();
   });
 });
+
+describe("ReviewPanel: the lock banner carries Request changes (#721 R6-6)", () => {
+  it("a reviewer whose Request changes unlocks it: the banner's button opens the Review tab's step", () => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    const lockBanner = document.createElement("div");
+    document.body.append(lockBanner, banner, panel);
+    const host: ReviewHost = {
+      api: { review: vi.fn() } as unknown as Api,
+      banner,
+      panel,
+      lockBanner,
+      showReviewTab: vi.fn(),
+      showChanges: vi.fn(),
+      loadLatest: vi.fn(() => Promise.resolve()),
+      onLock: vi.fn(),
+      onState: vi.fn(),
+    };
+    new ReviewPanel(
+      host,
+      {
+        ...base,
+        state: "approved",
+        reviewers: [{ ...base.reviewers[0], verdict: "approved", note: "Looks good" }],
+        myChange: null,
+        writtenFrom: null,
+      },
+      1,
+    );
+    expect(lockBanner.textContent).toBe(
+      "Closed · Accepted (v1) and locked. Request changes to unlock it, or ask someone who can edit it to reopen it.",
+    );
+    const button = [...lockBanner.querySelectorAll("button")].find((b) => b.textContent === "Request changes")!;
+    button.click();
+    expect(host.showReviewTab).toHaveBeenCalled();
+    const step = panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea");
+    expect(step).not.toBeNull();
+    // Never the saved approval note as the reason.
+    expect(step!.value).toBe("");
+  });
+});

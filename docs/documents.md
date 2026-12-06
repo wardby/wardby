@@ -1007,8 +1007,13 @@ elements, pins) is in [Editing designs](#editing-designs).
 
 The side panel of a document page has the same tabs as a design page's:
 **Comments**, **Review** and **History**. It opens on Comments (a design you
-can edit, on Style), except for a reviewer who still owes a verdict on the
-current version of a document in review: their page opens on Review. A link
+can edit, on Style), except for a reviewer whose verdict is live: one who
+still owes a verdict on the current version of a document in review, or who
+gave one they can still change (on a document still in review or sent back, or
+on an approved document their Request changes would unlock, while its review
+router's minute runs). Their page opens on Review. On an approved document, the
+lock banner of a reviewer whose Request changes unlocks it carries a **Request
+changes** button that opens the Review tab's Request changes step. A link
 that names a tab (`?tab=history`) opens that tab. The History tab lists every version, newest first, with who made it, how and
 when:
 
