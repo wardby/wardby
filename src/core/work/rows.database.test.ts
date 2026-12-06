@@ -15,6 +15,7 @@ import { createDocument } from "../documents/service.js";
 import { createShareLink, registerGuest } from "../documents/share-links.js";
 import { loadWork } from "./loader.js";
 import { indexLanding, listWork, type WorkList } from "./rows.js";
+import { nextStageText } from "./waiting-summary-text.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 120_000 }, () => {
   const db = createPrismaClient();
@@ -1020,7 +1021,66 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       const later = (await list(danaId, { tab: "waiting" })).summary!.moving;
       expect(later.some((m) => m.id === f1)).toBe(false);
       expect(later.find((m) => m.id === g1)?.open).toEqual({ stage: `feat-g-${s}`, pagePath: `/d/${gDoc}` });
+      // CG (#721): D's finished brief handed to its router, which is running: D moves on without Dana at once, and
+      // says the router is deciding; once the router starts another agent, that agent and when it started.
+      await setReview(dBrief, "finished");
+      const event = await db.documentReviewEvent.create({
+        data: { documentId: dBrief, kind: "finished", fromState: "draft", toState: "finished", versionNumber: 1 },
+      });
+      const routerRun = await db.run.create({ data: { agentId: router, status: "running" } });
+      await db.reviewJob.create({
+        data: {
+          reviewEventId: event.id,
+          routerAgentId: router,
+          setId: d1,
+          routerRunId: routerRun.id,
+          outcome: "started",
+        },
+      });
+      const deciding = (await list(danaId, { tab: "waiting" })).summary!.moving.find((m) => m.id === d1);
+      expect(deciding?.nextStage).toMatchObject({ agentName: router, kind: "deciding" });
+      expect(deciding?.stages.map((st) => [st.label, st.mark])).toEqual([["Brief", "done"]]);
+      const critic = `wr-critic-${s}`;
+      await db.agent.create({
+        data: { id: critic, name: critic, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId },
+      });
+      try {
+        await db.run.update({ where: { id: routerRun.id }, data: { status: "succeeded", finishedAt: new Date() } });
+        await db.run.create({ data: { agentId: critic, status: "running", parentRunId: routerRun.id } });
+        const next = (await list(danaId, { tab: "waiting" })).summary!.moving.find((m) => m.id === d1);
+        expect(next?.nextStage).toMatchObject({ agentName: critic, kind: "next" });
+        expect(nextStageText(next!.nextStage!, new Date())).toBe(
+          `${critic} is writing the next stage · started just now`,
+        );
+        // The reviewer's "Waiting on others" row says the same while an agent works on its set.
+        const eRun = await db.run.create({ data: { agentId: critic, status: "running" } });
+        const eEvent = await db.documentReviewEvent.create({
+          data: {
+            documentId: eBrief,
+            kind: "approved",
+            fromState: "in_review",
+            toState: "in_review",
+            versionNumber: 1,
+          },
+        });
+        await db.reviewJob.create({
+          data: {
+            reviewEventId: eEvent.id,
+            routerAgentId: router,
+            setId: e1,
+            routerRunId: eRun.id,
+            outcome: "started",
+          },
+        });
+        const eRow = (await list(danaId, { tab: "waiting" })).summary!.reviewed.find((r) => r.documentId === eBrief);
+        expect(eRow?.nextStage).toMatchObject({ agentName: critic, kind: "next" });
+      } finally {
+        await db.reviewJob.deleteMany({ where: { routerAgentId: router } });
+        await db.run.deleteMany({ where: { agentId: { in: [router, critic] } } });
+        await db.agent.deleteMany({ where: { id: critic } });
+      }
     } finally {
+      await db.reviewJob.deleteMany({ where: { routerAgentId: router } });
       await db.document.deleteMany({ where: { set: { routerAgentId: router } } });
       await db.documentSet.deleteMany({ where: { routerAgentId: router } });
       await db.agent.deleteMany({ where: { id: router } });

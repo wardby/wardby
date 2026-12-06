@@ -3,6 +3,8 @@ import {
   ageText,
   landsOnWaiting,
   myVerdictText,
+  nextStageOf,
+  nextStageText,
   othersNextText,
   othersStateText,
   waitingSummaryText,
@@ -105,5 +107,28 @@ describe("Waiting on others: the router line", () => {
     expect(othersNextText({ ...r, routerStartsSoon: true })).toBe("feature-router starts in about a minute.");
     expect(othersNextText(r)).toBe("feature-router decides what comes next.");
     expect(othersNextText({ ...r, waitingFor: ["Lee"], routerStartsSoon: true })).toBe("");
+  });
+});
+
+describe("an agent at work on the next stage (#721 CG)", () => {
+  const mark = (agentName: string, status: "starting" | "working" | "failed" = "working") => ({
+    agentName,
+    startedAt: ago(3 * 60_000),
+    status,
+  });
+  const names = { router: "feature-router", writer: "pm-writer" };
+  it("names the router deciding, the agent it started (with when), or the writer revising; nothing for a failed run", () => {
+    expect(nextStageText(nextStageOf(mark("feature-router"), names)!, now)).toBe(
+      "feature-router is deciding what starts next",
+    );
+    expect(nextStageText(nextStageOf(mark("loop-critic", "starting"), names)!, now)).toBe(
+      "loop-critic is writing the next stage · started 3m ago",
+    );
+    expect(nextStageText(nextStageOf(mark("pm-writer"), names)!, now)).toBe("pm-writer is working · started 3m ago");
+    expect(nextStageOf(mark("loop-critic", "failed"), names)).toBeNull();
+    expect(nextStageOf(null, names)).toBeNull();
+    expect(nextStageText({ agentName: "loop-critic", startedAt: now.toISOString(), kind: "next" }, now)).toBe(
+      "loop-critic is writing the next stage · started just now",
+    );
   });
 });

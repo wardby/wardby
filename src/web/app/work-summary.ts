@@ -8,6 +8,7 @@ import {
   MOVING_HEADING,
   MOVING_SHOWN,
   myVerdictText,
+  nextStageText,
   NOTHING_FOR_YOU_TEXT,
   othersNextText,
   othersStateText,
@@ -88,7 +89,12 @@ export function renderSummarySections(
             "div",
             { class: "w-meta muted" },
             ...dotted(
-              f.waitingOn ? h("span", {}, f.waitingOn) : null,
+              // An agent at work now (#721 CG) says so, in place of who it waits on.
+              f.nextStage
+                ? h("span", { class: "w-next-stage" }, nextStageText(f.nextStage, new Date(nav.now())))
+                : f.waitingOn
+                  ? h("span", {}, f.waitingOn)
+                  : null,
               h("span", { class: "w-nothing" }, NOTHING_FOR_YOU_TEXT),
               f.open
                 ? h(
@@ -139,8 +145,10 @@ export function renderSummarySections(
             { class: "w-meta muted" },
             ...dotted(
               h("span", { class: "w-my-verdict" }, myVerdictText(r.verdict, r.version)),
-              others ? h("span", {}, others) : null,
-              next ? h("span", {}, next) : null,
+              // An agent at work on its set now (#721 CG): who and since when, in place of the verdict list.
+              ...(r.nextStage
+                ? [h("span", { class: "w-next-stage" }, nextStageText(r.nextStage, new Date(nav.now())))]
+                : [others ? h("span", {}, others) : null, next ? h("span", {}, next) : null]),
             ),
           ),
         );

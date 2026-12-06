@@ -34,7 +34,7 @@ import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type St
 import { isOverdue } from "./waiting-age.js";
 import { issueViewTitle, stageIndex } from "./stage-title.js";
 import { liveAgentWhere } from "../live-agent.js";
-import type { MovingFeature } from "./waiting-summary-text.js";
+import { nextStageOf, type MovingFeature } from "./waiting-summary-text.js";
 import { parseLoopStages } from "../review-routing/loop-rules.js";
 
 /** A stored loopStages value as declared; one that no longer parses reads as none. */
@@ -731,11 +731,36 @@ export async function movingFeatures(
   // be one, and no chain needs walking (most viewers on most loads).
   if (!rows.some((r) => r.row.ask === null && r.docs.some((d) => d.ownerId === principalId))) return [];
   const bySet = new Map(rows.flatMap((r) => (r.setId ? [[r.setId, r] as const] : [])));
+  // The routers' names, to tell a router deciding from the agent it started (#721 CG).
+  const routerIds = [...new Set(rows.flatMap((r) => (r.routerAgentId && r.row.working ? [r.routerAgentId] : [])))];
+  const routerNames = new Map(
+    routerIds.length
+      ? (
+          await db.agent.findMany({
+            where: liveAgentWhere({ id: { in: routerIds } }),
+            select: { id: true, name: true },
+          })
+        ).map((a) => [a.id, a.name] as const)
+      : [],
+  );
   const out: MovingFeature[] = [];
   for (const p of await allProjects(db, rows)) {
-    if (p.strip.done || p.sets.some((r) => r.ask !== null)) continue;
+    if (p.sets.some((r) => r.ask !== null)) continue;
+    // An agent at work on one of its sets now (#721 CG): the newest live mark. While one works the feature is moving
+    // even when every set so far is done (a finished brief whose router is deciding, or the agent it started).
+    const liveSet = p.sets
+      .filter((r) => r.working !== null && r.working.status !== "failed")
+      .sort((a, b) => b.working!.startedAt.getTime() - a.working!.startedAt.getTime())[0];
+    const liveRow = liveSet ? bySet.get(liveSet.id) : undefined;
+    const nextStage = liveSet
+      ? nextStageOf(liveSet.working, {
+          router: routerNames.get(liveRow?.routerAgentId ?? "") ?? null,
+          writer: liveSet.agentName,
+        })
+      : null;
+    if (!nextStage && p.strip.done) continue;
     // Nothing left moving: every set ended, stopped or parked (parked work waits on a person, not on the chain).
-    if (p.sets.every((r) => r.state.archived || r.state.done || r.workState !== null)) continue;
+    if (!nextStage && p.sets.every((r) => r.state.archived || r.state.done || r.workState !== null)) continue;
     const first = p.strip.stages.find((st) => st.setId !== null);
     const firstRow = first?.setId ? bySet.get(first.setId) : undefined;
     if (!firstRow || !firstRow.docs.some((d) => d.ownerId === principalId)) continue;
@@ -753,6 +778,7 @@ export async function movingFeatures(
       waitingOn: p.waitingOn,
       // The stage's label names the link; a stage with none (a set no stage kind names) falls back to its set's title.
       open: doc && hereRow ? { stage: here?.label ?? hereRow.row.title, pagePath: doc.pagePath } : null,
+      nextStage,
       updatedAt: p.updatedAt,
     });
   }

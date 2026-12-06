@@ -5,6 +5,7 @@
  *
  * The shapes mirror src/core/work (rows.ts, projects.ts, strip.ts, visits.ts) as JSON: dates are ISO strings.
  */
+import type { NextStageWork } from "../../core/work/waiting-summary-text.js";
 import type { Outcome, SuperState } from "../../core/documents/review-state.js";
 import type { CoarseChild, DocState, SetState, WaitingOn } from "../../core/work/state.js";
 import type { StageMark } from "../../core/work/strip.js";
@@ -131,6 +132,8 @@ export interface WaitingSummaryView {
     stages: StageView[];
     waitingOn: string;
     open: { stage: string; pagePath: string } | null;
+    /** An agent working on it now (#721 CG); absent from an older server. */
+    nextStage?: NextStageWork | null;
     updatedAt: string;
   }[];
   reviewed: {
@@ -148,6 +151,8 @@ export interface WaitingSummaryView {
     router: string | null;
     /** The last verdict is in and its router starts in about a minute (its settle window). */
     routerStartsSoon?: boolean;
+    /** An agent working on its set now (#721 CG); absent from an older server. */
+    nextStage?: NextStageWork | null;
     updatedAt: string;
   }[];
 }

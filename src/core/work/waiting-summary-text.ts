@@ -4,6 +4,7 @@
  * and wording only, shared by the web page and list_work, so both say the same. No database access, nothing logged.
  */
 import type { StripStage } from "./strip.js";
+import type { WorkingMark } from "./working.js";
 import { namesText, routerStartsSoonText } from "./state.js";
 
 /** One feature the viewer owns that is in progress and waits on nothing from them (a project, as the Projects tab). */
@@ -21,7 +22,48 @@ export interface MovingFeature {
   waitingOn: string;
   /** The current stage's document: "Open <stage>". Null when the viewer cannot read one. */
   open: { stage: string; pagePath: string } | null;
+  /** An agent working on the feature now (#721 CG): who, since when, and whether it is its router deciding. */
+  nextStage?: NextStageWork | null;
   updatedAt: Date;
+}
+
+/**
+ * An agent working on a stage's set now (a live WorkingMark, #721 CG), as Waiting for me says it: its router deciding
+ * what starts next, its own writer revising it, or another agent (one the router started) on the next stage. Names and
+ * a start time only: never what the agent will produce.
+ */
+export interface NextStageWork {
+  agentName: string;
+  startedAt: Date | string;
+  kind: "deciding" | "next" | "revising";
+}
+
+/** The live mark as NextStageWork: null when no agent is working now (none, or the newest run failed). */
+export function nextStageOf(
+  mark: WorkingMark | null | undefined,
+  names: { router: string | null; writer: string | null },
+): NextStageWork | null {
+  if (!mark || mark.status === "failed") return null;
+  const kind = mark.agentName === names.router ? "deciding" : mark.agentName === names.writer ? "revising" : "next";
+  return { agentName: mark.agentName, startedAt: mark.startedAt, kind };
+}
+
+/** "started 3m ago" ("started just now"; a week or older, "started <date>"). */
+export function startedAgoText(at: Date, now: Date): string {
+  const age = ageText(at, now);
+  return age === "just now" ? "started just now" : /^\d+[mhd]$/.test(age) ? `started ${age} ago` : `started ${age}`;
+}
+
+/**
+ * "feature-router is deciding what starts next", "loop-critic is writing the next stage · started 3m ago", or, for the
+ * set's own writer, "pm-writer is working · started 3m ago". Shared by the page and list_work.
+ */
+export function nextStageText(w: NextStageWork, now: Date): string {
+  if (w.kind === "deciding") return `${w.agentName} is deciding what starts next`;
+  const started = startedAgoText(new Date(w.startedAt), now);
+  return w.kind === "next"
+    ? `${w.agentName} is writing the next stage · ${started}`
+    : `${w.agentName} is working · ${started}`;
 }
 
 /** One document the viewer gave a verdict on (current version) that has no outcome yet and asks nothing of them. */
@@ -43,6 +85,8 @@ export interface ReviewedByMe {
   router: string | null;
   /** The last verdict is in and its router waits out the settle window (review-routing/settle.ts): not started yet. */
   routerStartsSoon?: boolean;
+  /** An agent working on the document's set now (#721 CG): said instead of the other reviewers' verdicts. */
+  nextStage?: NextStageWork | null;
   updatedAt: Date;
 }
 

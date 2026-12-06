@@ -298,7 +298,15 @@ shown only when it has rows, newest first, five at a time with **Show all
   the project view's words, a muted **Nothing for you to do** and **Open
   <stage>**, the current stage's document (named by its set when the stage has
   no label). A feature with anything waiting on the viewer, and one whose work
-  is all parked or stopped, is never here.
+  is all parked or stopped, is never here. While an agent is at work on one of
+  its sets (a live run, as the working marker shows it), the row says who and
+  since when in place of who it is with: "<router> is deciding what starts
+  next", "<agent> is writing the next stage · started 3m ago" for an agent the
+  router started, or "<writer> is working · started 3m ago" for the set's own
+  writer. A feature whose sets are all done is still listed while such an agent
+  works, so a brief just finished shows up at once, its finished brief as the
+  first stage. Only the agent's name and start time are said, never what it
+  will produce.
 - **Waiting on others**: documents in review or with changes requested on
   which the viewer gave a verdict on the current version and which ask nothing
   of them. Each row has the document's title (to the document), its set name,
@@ -306,7 +314,9 @@ shown only when it has rows, newest first, five at a time with **Show all
   state (**Lee requested changes · waiting for Priya**; reviewers still owed a
   verdict are named, share-link guests included) and, once every verdict is in
   on a document with a review router and until the router has acted on the
-  last one, **<router> decides what comes next.** A row leaves when the
+  last one, **<router> decides what comes next.** While an agent is at work on
+  its set, the row says so instead of the other reviewers' state, in the same
+  words as **Moving on without you**. A row leaves when the
   document gets an outcome; whatever the router starts next arrives in Waiting
   for me as usual.
 
@@ -316,7 +326,9 @@ the same: `summary` (`needs`, `newest`, `moving`, `reviewed`) and the line as
 caller's own; `approvedBy`, `requestedBy` and `waitingFor` name only the other
 reviewers, so they are empty when nobody else has given a verdict or owes one,
 and `router` is null while a verdict is still owed and once the router has
-acted on the last one.
+acted on the last one. A `moving` or `reviewed` item with an agent at work
+carries `nextStage` (`agentName`, `startedAt`, `kind`: `deciding`, `next` or
+`revising`) and its line as `nextStageText` (in `titlesText`).
 
 **Recently opened by you** shows the last 5 documents a person opened. It is
 private to that person; Wardby keeps their latest 200 and records an open at

@@ -18,7 +18,7 @@ import { isReviewState, outcome, superState, type Outcome, type SuperState } fro
 import { liveAgentWhere } from "../live-agent.js";
 import { documentRouter } from "../review-routing/lineage.js";
 import { AWAITING_VERDICTS, SETTLE_KINDS, SETTLING, SUPERSEDED } from "../review-routing/settle.js";
-import type { ReviewedByMe } from "./waiting-summary-text.js";
+import { nextStageOf, type ReviewedByMe } from "./waiting-summary-text.js";
 import { runFailed, type FailedRun } from "./run-failed.js";
 import {
   optionDecision,
@@ -1129,6 +1129,11 @@ export async function loadWork(
         // Not once its router has acted on the last verdict (a routing job exists for it).
         router: waitingFor.length === 0 && !routedVerdict.has(d.id) ? docRouterName(d) : null,
         routerStartsSoon: settlingVerdict.has(d.id),
+        // An agent at work on its set now (#721 CG): its router deciding, or the agent it started.
+        nextStage: nextStageOf(row.working, {
+          router: ageAgents.get(set?.routerAgentId ?? "")?.name ?? null,
+          writer: rowAgent?.name ?? null,
+        }),
         updatedAt: d.updatedAt,
       });
     }

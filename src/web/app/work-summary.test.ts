@@ -97,6 +97,21 @@ describe("Waiting for me's summary", () => {
     );
   });
 
+  it("an agent at work now says who and since when, on a feature row and a reviewed row (#721 CG)", () => {
+    const nextStage = {
+      agentName: "loop-critic",
+      startedAt: new Date(NOW - 4 * 60_000).toISOString(),
+      kind: "next" as const,
+    };
+    const host = draw(summary({ moving: [{ ...feature(1), nextStage }], reviewed: [{ ...reviewed, nextStage }] }));
+    expect(host.querySelector("section.w-moving .w-meta")?.textContent).toBe(
+      "loop-critic is writing the next stage · started 4m ago · Nothing for you to do · Open Critique",
+    );
+    expect(host.querySelector("section.w-reviewed .w-meta")?.textContent).toBe(
+      "You approved v2 · loop-critic is writing the next stage · started 4m ago",
+    );
+  });
+
   it("a reviewed row's link leads with its feature when the server says so, and then no set name beside it (#721 FN)", () => {
     const host = draw(summary({ moving: [], reviewed: [{ ...reviewed, linkText: "ux1-order-notes · Critique" }] }));
     const row = host.querySelector("section.w-reviewed li")!;
