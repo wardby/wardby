@@ -482,7 +482,7 @@ describe("lockBannerText", () => {
 
   it("the Your review card says where a given verdict stands", () => {
     expect(REVIEWED_CHANGES).toBe("A new version comes back to you for review. You can still approve this one.");
-    expect(reviewedApproved(["Sam", "Lee"])).toBe("Waiting for Sam, Lee.");
+    expect(reviewedApproved(["Sam", "Lee"])).toBe("Waiting for Sam and Lee.");
     expect(reviewedApproved([])).toBe("Nothing else waits on you.");
     expect(reviewedApproved([], ["Lee"])).toBe("Every reviewer has given a verdict. Lee requested changes.");
     expect(reviewedApproved(["Sam"], ["Lee"])).toBe("Waiting for Sam.");

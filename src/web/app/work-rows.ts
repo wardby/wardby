@@ -39,7 +39,7 @@ import {
   SUPER_STATE_LABELS,
   WORK_STATE_LABELS,
 } from "../../core/documents/review-state.js";
-import { raceNote, runFailedText, verdictLabels } from "./review-model.js";
+import { approveWithoutNoteText, raceNote, runFailedText, verdictLabels } from "./review-model.js";
 import {
   ApiError,
   issueRefOf,
@@ -417,9 +417,12 @@ export function waitingAgeText(
   return row.waiting ? `${SUPER_STATE_LABELS.waiting} · ${age}` : `${row.waitingDocs} waiting · ${age}`;
 }
 
-/** The age slot of a row (waitingAgeText): none for parked or stopped work, which waits on no one. */
+/**
+ * The age slot of a row (waitingAgeText): none for parked or stopped work, which waits on no one, nor under a day.
+ */
 export function rowAgeText(row: Pick<WorkRowView, "workState" | "waitingDays" | "state" | "documents">): string | null {
-  if (row.workState) return null;
+  // Under a day the meta line's last-change time ("1m") already says it: no "today" beside it (#721 RW).
+  if (row.workState || (row.waitingDays !== null && row.waitingDays <= 0)) return null;
   return waitingAgeText(row.waitingDays, {
     waiting: row.state.tone === "review" || row.state.tone === "choose",
     waitingDocs: Math.max(1, row.documents.filter((d) => d.waitingDays !== null).length),
@@ -784,6 +787,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           type: "button",
           // Primary only when there is no Open to review beside it.
           class: `w-approve pill ${openReview ? "neutral" : "primary"}`,
+          title: approveWithoutNoteText(d.version),
           data: key(`approve-${d.id}`),
           onClick: () => approve(d, btn),
         },
@@ -996,7 +1000,9 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
             (a, d) => (d.waitingDays === null ? a : Math.max(a ?? 0, d.waitingDays)),
             null,
           );
-          const ageText = waitingDays(days ?? row.waitingDays);
+          // Under a day the meta line's last-change time already says it: no "today" beside it (#721 RW).
+          const waited = days ?? row.waitingDays;
+          const ageText = waited !== null && waited > 0 ? waitingDays(waited) : null;
           const ageCls = `w-age${row.overdue ? " overdue" : ""}`;
           return h(
             "span",
@@ -1280,7 +1286,12 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       titleLink,
       row.issue ? issueTag(row.issue, ctx.nav) : null,
       task,
-      h("span", { class: `w-state tone-${row.state.tone}` }, row.state.summary),
+      // A counted summary ("Waiting 1") says what it counts on hover: "1 in review" (#721 RW).
+      h(
+        "span",
+        { class: `w-state tone-${row.state.tone}`, ...(row.state.detail ? { title: row.state.detail } : {}) },
+        row.state.summary,
+      ),
       row.gate
         ? h(
             "span",

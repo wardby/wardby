@@ -36,6 +36,11 @@ export interface SetState {
    * "Waiting · changes requested" while no sent-back document is being worked on (#721 WS).
    */
   summary: string;
+  /**
+   * What a counted summary counts, for its chip's tooltip (#721 RW): "1 in review" for "Waiting 1", "1 of 2 closed ·
+   * 1 in review" for "Waiting 1 of 2", "1 of 2 closed" for "Closed 1 of 2". Absent for the other summaries.
+   */
+  detail?: string;
   tone: "draft" | "review" | "changes" | "approved" | "choose";
   /** At least one counted document, and none Working or Waiting. */
   done: boolean;
@@ -159,18 +164,30 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
     return {
       ...base,
       summary: closed === 0 ? `Waiting ${superCounts.waiting}` : `Waiting ${closed} of ${total}`,
+      detail: [closed > 0 ? closedCountText(closed, total) : null, `${superCounts.waiting} in review`]
+        .filter((x): x is string => x !== null)
+        .join(" · "),
       tone: "review",
     };
-  if (closed > 0) return { ...base, summary: `Closed ${closed} of ${total}`, tone: "approved" };
+  if (closed > 0)
+    return {
+      ...base,
+      summary: `Closed ${closed} of ${total}`,
+      detail: closedCountText(closed, total),
+      tone: "approved",
+    };
   return { ...base, summary: "Working", tone: "draft" };
 }
+
+/** "1 of 2 closed": the Closed count a "Waiting 1 of 2" or "Closed 1 of 2" summary carries (its detail). */
+const closedCountText = (closed: number, total: number): string => `${closed} of ${total} closed`;
 
 /**
  * A parked or stopped set's state as people see it: "Parked" or "Stopped" in place of its documents' summary (its
  * counts and tone stay). Active work (null) comes back as it is.
  */
 export function withWorkState(state: SetState, workState: "parked" | "stopped" | null): SetState {
-  return workState ? { ...state, summary: WORK_STATE_LABELS[workState] } : state;
+  return workState ? { ...state, summary: WORK_STATE_LABELS[workState], detail: undefined } : state;
 }
 
 /** What a row waits on, before its people's names are joined. */
@@ -195,7 +212,7 @@ export const WAITING_FOR_YOUR_REVIEW_TEXT = "Waiting for your review";
 
 /**
  * The "waiting on" line, one wording for every surface (the row's meta line, the project page, list_work). It names
- * people first: "Waiting on Dana, Sam" (reviewers), "Waiting for you" (with anyone else after it), and while the author
+ * people first: "Waiting on Dana and Sam" (reviewers), "Waiting for you" (with anyone else after it), and while the author
  * works on it, "With checkout-writer · changes requested by Sam". `author` is the row's own agent, which the row names
  * once at the end (byAgentText): when the work is with that same agent the line leaves the "With …" out, so a
  * send-back reads "Changes requested by Sam" and plain work by the author reads nothing at all.
@@ -207,10 +224,10 @@ export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {
       const tail = w.on === "choice" ? " to choose" : "";
       if (w.who.includes(YOU)) {
         const others = w.who.filter((n) => n !== YOU);
-        return `${WAITING_FOR_YOU_TEXT}${others.length ? ` and ${others.join(", ")}` : ""}${tail}`;
+        return `${others.length ? `Waiting for ${namesText([YOU, ...others])}` : WAITING_FOR_YOU_TEXT}${tail}`;
       }
       if (w.who.length === 0) return w.on === "choice" ? "Waiting on a choice" : "Waiting on reviewers";
-      return `Waiting on ${w.who.join(", ")}${tail}`;
+      return `Waiting on ${namesText(w.who)}${tail}`;
     }
     case "verdicts":
       return verdictsText(w);
@@ -224,7 +241,10 @@ export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {
   }
 }
 
-/** "Sam and Priya", "Ada, Sam and Priya". */
+/**
+ * "Sam and Priya", "Ada, Sam and Priya": the one list joiner for names on every surface (#721 RW), "you" included
+ * ("you, Lee and Priya").
+ */
 export const namesText = (names: readonly string[]): string =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
@@ -309,12 +329,12 @@ function verdictsText(w: Extract<WaitingOn, { on: "verdicts" }>): string {
     return [
       ...w.approvedBy.filter((n) => n !== YOU).map((n) => `${n} approved`),
       ...w.requestedBy.filter((n) => n !== YOU).map((n) => `${n} requested changes`),
-      others.length ? `waiting for you and ${namesText(others)}` : "you're the last reviewer",
+      others.length ? `waiting for ${namesText([YOU, ...others])}` : "you're the last reviewer",
     ].join(" · ");
   }
   if (w.requestedBy.includes(YOU)) {
     const rest = w.requestedBy.filter((n) => n !== YOU);
-    const by = rest.length ? `you and ${namesText(rest)}` : "you";
+    const by = namesText([YOU, ...rest]);
     return `Changes requested by ${by}. Waiting for ${namesText(others)}.${w.router ? ` ${routerDecidesText(w.router)}` : ""}`;
   }
   return `Waiting for ${namesText(others)} · ${changesRequestedByText(w.requestedBy)}`;
@@ -322,7 +342,7 @@ function verdictsText(w: Extract<WaitingOn, { on: "verdicts" }>): string {
 
 /** "changes requested by Lee", or "changes requested" with no names: one wording for both waiting lines. */
 const changesRequestedByText = (by: readonly string[]): string =>
-  `changes requested${by.length ? ` by ${by.join(", ")}` : ""}`;
+  `changes requested${by.length ? ` by ${namesText(by)}` : ""}`;
 
 const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -386,18 +406,17 @@ export function coarseLabel(c: CoarseChild): string {
 
 /** One thing on a project that needs the viewer, for the project page's "Needs you" bar. */
 export type NeedsYouItem =
-  | { kind: "approve" | "review" | "choose" | "spot_check"; title: string; stage: string; age: string | null }
+  | { kind: "review" | "choose" | "spot_check"; title: string; stage: string; age: string | null }
   | { kind: "resume"; stage: string };
 
-const NEEDS_YOU_VERBS: Record<"approve" | "review" | "choose" | "spot_check", string> = {
-  approve: "Approve",
+const NEEDS_YOU_VERBS: Record<"review" | "choose" | "spot_check", string> = {
   review: "Review",
   choose: "Choose",
   spot_check: "Spot-check",
 };
 
 /**
- * The bar's wording for one item: "Approve Checkout UI build notes (Build · 9 days)", "Run failed in Build → Resume
+ * The bar's wording for one item: "Review Checkout UI build notes (Build · 9 days)", "Run failed in Build → Resume
  * stage".
  */
 export function needsYouItemText(item: NeedsYouItem): string {

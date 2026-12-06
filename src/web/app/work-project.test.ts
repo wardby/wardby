@@ -267,7 +267,7 @@ describe("the project page leads with what needs the viewer", () => {
     expect([...el.querySelectorAll("h2")].map((x) => x.textContent)[0]).toBe("Needs you");
     const links = [...el.querySelectorAll<HTMLAnchorElement>(".p-needs a")];
     expect(links.map((a) => a.textContent)).toEqual([
-      "Approve Checkout UI build notes (Build · 9 days)",
+      "Review Checkout UI build notes (Build · 9 days)",
       "Run failed in Build → Resume stage",
     ]);
     expect(links.map((a) => a.getAttribute("href"))).toEqual(["#stage-build", "#stage-build"]);

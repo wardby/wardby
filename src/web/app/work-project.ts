@@ -543,7 +543,7 @@ export class WorkProject {
   }
 
   /**
-   * Needs you (#721): what asks the viewer on this project, each a link to its set's row (Approve …, Review …, Choose …,
+   * Needs you (#721): what asks the viewer on this project, each a link to its set's row (Review …, Choose …,
    * Spot-check …, Run failed in … → Resume stage). Hidden when nothing does; at most NEEDS_YOU_MAX, then "and N more".
    */
   private needsYouBar(p: ProjectDetailView): HTMLElement | null {
@@ -589,8 +589,9 @@ export function needsYouItems(p: Pick<ProjectDetailView, "sets">): { setId: stri
     const stage = issueViewTitle(row).title;
     for (const d of row.documents) {
       if (!d.asksYou) continue;
+      // A reviewer's item reads "Review <title>", never "Approve": they may approve or request changes (#721 RW).
       const kind = d.canApprove
-        ? "approve"
+        ? "review"
         : row.ask === "choose" && d.canChoose
           ? "choose"
           : row.spotChecks.some((c) => c.documentId === d.id)

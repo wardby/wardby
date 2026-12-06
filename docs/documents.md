@@ -508,8 +508,8 @@ the agent), spot
 checks (**Agree** or **Reopen**), the gate lock and tier, and the Parked or
 Stopped mark with its reason (**Parked with PROJ-1** for a set parked through
 its issue). The project page opens with a **Needs you** bar when something on
-it asks the viewer: one link per item (`Approve <title> (<stage> · <age>)`,
-`Review …`, `Choose …`, `Spot-check …`, `Run failed in <stage> → Resume
+it asks the viewer: one link per item (`Review <title> (<stage> · <age>)` for
+a document they review, `Choose …`, `Spot-check …`, `Run failed in <stage> → Resume
 stage`), each scrolling to its set and opening it, at most 5 and then "and N
 more"; it is hidden when empty. On a first visit the sets with the viewer's
 work and the current stage start open, and Done sets start closed. Then

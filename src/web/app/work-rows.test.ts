@@ -294,6 +294,8 @@ describe("row actions: per document", () => {
     expect(pair.map((x) => x.textContent)).toEqual(["Open to review", "Approve v3"]);
     expect(pair[0].classList.contains("primary")).toBe(true);
     expect(pair[1].classList.contains("neutral")).toBe(true);
+    // The one-click Approve says it sends no note (#721 RW).
+    expect(pair[1].getAttribute("title")).toBe("Approve v3 without a note");
     expect(texts(items[1], "button")).toEqual([]);
     expect(items[1].querySelector("a.w-open-review")?.textContent).toBe("Open to review");
     expect(items[2].querySelector("button, a.w-open-review")).toBeNull();
@@ -752,6 +754,16 @@ describe("review states on a row", () => {
     expect(calm.host.querySelector(".w-age")?.classList.contains("overdue")).toBe(false);
   });
 
+  it("says what Waiting 1 counts, and shows one time under a day (#721 RW)", () => {
+    const waiting = { ...row().state, summary: "Waiting 1", detail: "1 in review", tone: "review" as const };
+    const { host } = mount(row({ state: waiting, waitingDays: 0 }));
+    expect(host.querySelector(".w-state")?.getAttribute("title")).toBe("1 in review");
+    // Waiting under a day: the meta line's last-change time is the card's one time, no "today" beside it.
+    expect(host.querySelector(".w-age")).toBeNull();
+    expect(host.textContent).not.toContain("today");
+    expect(mount(row()).host.querySelector(".w-state")?.hasAttribute("title")).toBe(false);
+  });
+
   it("a Working row names the documents its age counts, never Waiting; parked work has no age", () => {
     const doc = (id: string, waitingDays: number | null) => ({
       id,
@@ -824,8 +836,8 @@ describe("review states on a row", () => {
     expect(sentBack).not.toContain("With pm-stories");
     expect(sentBack.match(/pm-stories/g)).toHaveLength(1);
     // Reviewers first.
-    expect(meta({ waitingOn: "Waiting on Dana, Sam", waitingFor: { on: "review", who: ["Dana", "Sam"] } })).toMatch(
-      /^Waiting on Dana, Sam · .*by pm-stories/,
+    expect(meta({ waitingOn: "Waiting on Dana and Sam", waitingFor: { on: "review", who: ["Dana", "Sam"] } })).toMatch(
+      /^Waiting on Dana and Sam · .*by pm-stories/,
     );
     // Work with someone else than the row's agent keeps the "With …".
     expect(meta({ waitingFor: { on: "author", who: "Dana", changesRequested: false } })).toMatch(/^With Dana · /);

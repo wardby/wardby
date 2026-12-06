@@ -1,4 +1,5 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
+import { namesText } from "../../core/work/state.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
 import type { SetKind } from "../../core/documents/choose-candidates.js";
 
@@ -209,9 +210,6 @@ export const OPTION_REJECTED_NOTE = `${stateText("rejected", "person")}: it is n
 export const OPTION_REJECT_EXPLAIN =
   "This takes the option out of its set: it stops counting toward the set's approval. It stays here, read-only, as the record. Reopen brings it back.";
 
-const listOf = (items: string[]) =>
-  items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-
 /**
  * The sentence under a choice: what confirming does. `ready` is whether the plan is then fully approved (null when
  * the page cannot tell, as for an option picked from the plan bar whose other reviewers it does not know).
@@ -224,8 +222,8 @@ export function chooseSummary(input: {
 }): string {
   if (input.rejectPaths.length === 0) return "Tick at least one document to reject.";
   const first = input.chosenApproved
-    ? `This keeps ${input.chosenPath} approved and rejects ${listOf(input.rejectPaths)}.`
-    : `This approves ${input.chosenPath} and rejects ${listOf(input.rejectPaths)}.`;
+    ? `This keeps ${input.chosenPath} approved and rejects ${namesText(input.rejectPaths)}.`
+    : `This approves ${input.chosenPath} and rejects ${namesText(input.rejectPaths)}.`;
   if (input.ready === null) return first;
   return input.ready
     ? `${first} The plan is then ready to build.`
@@ -300,9 +298,9 @@ export function choiceResult(input: {
   waitingPaths: string[];
   kind?: SetKind;
 }): string {
-  const head = `You chose ${input.chosenPath}. ${NOT_CHOSEN_TEXT}: ${listOf(input.rejectedPaths)}.`;
+  const head = `You chose ${input.chosenPath}. ${NOT_CHOSEN_TEXT}: ${namesText(input.rejectedPaths)}.`;
   const waiting = [...(input.chosenApproved ? [] : [`${input.chosenPath} (more approvals)`]), ...input.waitingPaths];
-  if (waiting.length) return `${head} Still waiting: ${listOf(waiting)}.`;
+  if (waiting.length) return `${head} Still waiting: ${namesText(waiting)}.`;
   return input.kind === "options" ? head : `${head} The plan is ready to build.`;
 }
 
@@ -327,7 +325,7 @@ export function approveAloneNote(
   );
   if (open.length === 0) return null;
   const named = open.map((d) => `${d.title} (${docStateText(d.reviewState)})`);
-  return `Not closed yet in this set: ${listOf(named)}. Approving approves only this document.`;
+  return `Not closed yet in this set: ${namesText(named)}. Approving approves only this document.`;
 }
 
 /** Shown on a closed (accepted) document to anyone who can't reopen it (a guest, or a member without write access). */
@@ -348,9 +346,9 @@ export const REVIEWED_CHANGES = "A new version comes back to you for review. You
  */
 export const reviewedApproved = (pending: string[], changes: string[] = []): string =>
   pending.length
-    ? `Waiting for ${pending.join(", ")}.`
+    ? `Waiting for ${namesText(pending)}.`
     : changes.length
-      ? `Every reviewer has given a verdict. ${changes.join(", ")} requested changes.`
+      ? `Every reviewer has given a verdict. ${namesText(changes)} requested changes.`
       : "Nothing else waits on you.";
 
 /**
@@ -440,6 +438,9 @@ export const raceNote = (verdict: "approve" | "request_changes", current: number
   `v${current} was published just before your ${verdict === "approve" ? "approval" : "request for changes"}, so it wasn't recorded. Here's what changed.`;
 
 /** The verdict buttons name the version they judge: the page follows new versions live, so it is the one shown. */
+/** The Work row's one-click Approve says it sends no note (#721 RW): its tooltip. */
+export const approveWithoutNoteText = (version: number): string => `Approve v${version} without a note`;
+
 export const verdictLabels = (read: number) => ({
   approve: `Approve v${read}`,
   changes: `Request changes on v${read}`,

@@ -40,13 +40,18 @@ describe("setState", () => {
     expect(s.progress).toEqual({ approved: 0, total: 2 });
   });
   it("nothing closed yet: says how many wait, never a zero count", () => {
-    expect(setState([doc("in_review")], optionGroup).summary).toBe("Waiting 1");
+    expect(setState([doc("in_review")], optionGroup)).toMatchObject({ summary: "Waiting 1", detail: "1 in review" });
     expect(setState([doc("in_review"), doc("in_review"), doc("draft")], optionGroup).summary).toBe("Waiting 2");
     expect(doneCountText(2, 2)).toBe("2 of 2 done");
   });
   it("one of two approved, other in review", () => {
     const s = setState([doc("approved"), doc("in_review")], optionGroup);
-    expect(s).toMatchObject({ summary: "Waiting 1 of 2", tone: "review", done: false });
+    expect(s).toMatchObject({
+      summary: "Waiting 1 of 2",
+      detail: "1 of 2 closed · 1 in review",
+      tone: "review",
+      done: false,
+    });
     expect(s.progress).toEqual({ approved: 1, total: 2 });
     expect(s.closed).toBe(1);
     expect(s.superCounts).toEqual({ working: 0, waiting: 1, closed: 1, archived: 0 });
@@ -239,7 +244,13 @@ describe("work state and waiting-on wording", () => {
     expect(withWorkState(working, null)).toBe(working);
   });
   it("a Waiting set waits on its reviewers; a Working one is with its author", () => {
-    expect(waitingOnText({ on: "review", who: ["ann", "bob"] })).toBe("Waiting on ann, bob");
+    // One list joiner everywhere (#721 RW): "a and b", "you, a and b".
+    expect(waitingOnText({ on: "review", who: ["ann", "bob"] })).toBe("Waiting on ann and bob");
+    expect(waitingOnText({ on: "review", who: ["you", "Lee Reviewer", "Priya Reviewer"] })).toBe(
+      "Waiting for you, Lee Reviewer and Priya Reviewer",
+    );
+    expect(waitingOnText({ on: "review", who: ["you", "Lee"] })).toBe("Waiting for you and Lee");
+    expect(waitingOnText({ on: "review", who: ["you"] })).toBe("Waiting for you");
     expect(waitingOnText({ on: "review", who: [] })).toBe("Waiting on reviewers");
     expect(waitingOnText({ on: "choice", who: ["ann"] })).toBe("Waiting on ann to choose");
     expect(waitingOnText({ on: "choice", who: [] })).toBe("Waiting on a choice");

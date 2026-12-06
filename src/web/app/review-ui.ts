@@ -1079,7 +1079,7 @@ export class ReviewPanel {
           r.state === "changes_requested"
             ? "Changes requested. A new version goes back to the reviewers."
             : `${reviewersApprovedText(r.progress.approved, r.progress.total, r.set?.countStage)}.`;
-        return card("wait", "Waiting", text(waiting.length ? `${lead} Waiting for ${waiting.join(", ")}.` : lead));
+        return card("wait", "Waiting", text(waiting.length ? `${lead} Waiting for ${namesText(waiting)}.` : lead));
       }
     }
   }
