@@ -51,6 +51,7 @@ const row = (over: Partial<WorkRowView> = {}): WorkRowView => ({
   documents: [],
   rejectedCount: 0,
   canArchive: false,
+  canHold: true,
   archiveIds: [],
   working: null,
   ask: null,
@@ -968,6 +969,13 @@ describe("review states on a row", () => {
     }
     // Detach stays text.
     expect(texts(active.host, ".w-actions button")).toContain("Detach");
+    // Someone who may not park or stop the set (a reviewer with comment access) is offered neither (#721).
+    const reviewer = mount(row({ canHold: false }));
+    expect(names(reviewer.host)).not.toContain("Park…");
+    expect(names(reviewer.host)).not.toContain("Stop…");
+    expect(names(mount(row({ canHold: false, workState: "parked", workStateReason: "Later" })).host)).not.toContain(
+      "Unpark",
+    );
     const parked = mount(row({ workState: "parked", workStateReason: "Later" }));
     const labels = names(parked.host);
     expect(labels).toContain("Unpark");

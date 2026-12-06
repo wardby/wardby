@@ -27,7 +27,7 @@ Parking and stopping act on **work**, not on one document: a set, or an issue an
 - **Park** pauses the work: it stays in **Active**, and runs already going on it carry on (their writes into the work are refused).
 - **Stop** ends the work: it also stops the runs still going on it, and the work leaves **Waiting for me** and **Active** for the **Stopped** section of the **Done** tab.
 
-Only a person parks, stops, unparks or reopens work. An agent, a guest or a share-link visitor is refused with `document_review_forbidden`.
+Only a person parks, stops, unparks or reopens work, and only with write access to one of the set's documents (to every set and document linked to an issue). An agent, a guest or a share-link visitor is refused with `document_review_forbidden`. A work row offers **Park…**, **Stop…**, **Unpark** and **Reopen** only to someone who may use them: a reviewer with comment access sees none of them.
 
 ## Over MCP
 

@@ -623,6 +623,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     rejectedCount: 0,
     canArchive: canArchiveAll([d], viewer.actsFor),
     archiveIds: d.state === "archived" ? [] : [d.id],
+    canHold: false,
     working: null,
     ...(() => {
       // A review or choice the row asks of a Waiting document; else this document's own spot checks (#721 §11).

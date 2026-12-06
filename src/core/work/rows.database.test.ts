@@ -621,6 +621,10 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(viewerRows.find((r) => r.id === mixed)?.canArchive).toBe(false);
     const ownerRows = await rowsOf(ownerId);
     expect(ownerRows.find((r) => r.id === mixed)?.canArchive).toBe(true);
+    // Park and Stop (#721): the owner may, a reviewer with comment access may not; a lone document has neither.
+    expect(ownerRows.find((r) => r.id === mixed)?.canHold).toBe(true);
+    expect(viewerRows.find((r) => r.id === mixed)?.canHold).toBe(false);
+    expect(viewerRows.find((r) => r.id === lone)?.canHold).toBe(false);
     const ownerFlags = ownerRows.flatMap((r) => r.documents).find((d) => d.id === forced)!;
     expect(ownerFlags).toMatchObject({ canApprove: false, canOpenReview: true });
     const outsiderRows = await rowsOf(outsiderId);

@@ -1172,7 +1172,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           "Choose…",
         ),
       );
-    if (row.kind === "set" && !ctx.quiet) {
+    // Only for someone who may park, stop or reopen it (write on the set): never a reviewer with comment access (#721).
+    if (row.kind === "set" && !ctx.quiet && row.canHold) {
       if (row.workState)
         append(
           actions,

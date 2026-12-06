@@ -197,6 +197,7 @@ const setRow = (id: string, title: string, over: Partial<WorkRowView> = {}): Wor
   documents: [docOf(`${id}-d`)],
   rejectedCount: 0,
   canArchive: false,
+  canHold: true,
   archiveIds: [],
   working: null,
   ask: null,

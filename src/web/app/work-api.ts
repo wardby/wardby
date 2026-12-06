@@ -87,6 +87,8 @@ export interface WorkRowView {
   rejectedCount: number;
   /** Archive: the viewer owns every member not archived yet (a rejected option included). */
   canArchive: boolean;
+  /** Park and Stop: the viewer has write on one of the set's documents (#721). */
+  canHold: boolean;
   /** The documents Archive archives: every member not archived yet, rejected ones included. */
   archiveIds: string[];
   working: WorkingView | null;

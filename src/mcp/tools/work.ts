@@ -197,11 +197,11 @@ function withNextStageText(summary: WaitingSummary, now: Date): WaitingSummary {
 
 /**
  * A row as list_work and get_project give it: the web index's row-action fields (canApprove, approveHandsTo, canOpenReview,
- * canChoose, asksYou, canArchive, archiveIds) are the page's buttons and marks, and waitingFor is what the page's
+ * canChoose, asksYou, canArchive, archiveIds, canHold) are the page's buttons and marks, and waitingFor is what the page's
  * waitingOn was written from: none of them are part of the tools' rows, so they are left out.
  */
-export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds" | "waitingFor"> {
-  const { canArchive: _a, archiveIds: _ids, waitingFor: _w, documents, ...rest } = row;
+export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds" | "canHold" | "waitingFor"> {
+  const { canArchive: _a, archiveIds: _ids, canHold: _h, waitingFor: _w, documents, ...rest } = row;
   return {
     ...rest,
     documents: documents.map(

@@ -28,6 +28,7 @@ const list = (title: string, waiting: number): WorkListView => ({
       documents: [],
       rejectedCount: 0,
       canArchive: false,
+      canHold: true,
       archiveIds: [],
       working: null,
       ask: null,

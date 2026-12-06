@@ -165,6 +165,11 @@ export interface WorkRow {
    */
   canArchive: boolean;
   archiveIds: string[];
+  /**
+   * Park, Stop, Unpark and Reopen on a set row (#721): the viewer has write on one of its documents, the rule setWorkState checks
+   * (issue-links.ts requireWorkWrite). A reviewer with comment access is never offered them. False on a lone document.
+   */
+  canHold: boolean;
   working: WorkingMark | null;
   /** spot_check (#721 §11): an agent's close of one of its documents waits for the viewer's spot check. */
   ask: "review" | "choose" | "spot_check" | null;
@@ -887,6 +892,16 @@ export async function loadWork(
     };
   };
 
+  /** Whether the viewer may park or stop a set of these members: write on one of them (requireWorkWrite's rule). */
+  const canHoldSet = async (members: readonly LoadedDoc[]): Promise<boolean> => {
+    if (members.some(owned)) return true;
+    for (const d of members) {
+      const access = accessOf.get(d.id) ?? (await documentAccess(db, d.id, accessViewer(viewer)));
+      if (atLeast("document", access, "write")) return true;
+    }
+    return false;
+  };
+
   const out: LoadedRow[] = [];
   for (const [k, members] of groups) {
     const setId = k.startsWith("set:") ? k.slice(4) : null;
@@ -1078,6 +1093,7 @@ export async function loadWork(
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),
       archiveIds: members.filter((d) => d.state !== "archived").map((d) => d.id),
+      canHold: setId !== null && (await canHoldSet(members)),
       working: setId ? (working.get(setId) ?? null) : null,
       ask,
       askedAt,
