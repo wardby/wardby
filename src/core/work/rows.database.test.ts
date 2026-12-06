@@ -336,6 +336,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       await reviewer(changes, viewerId);
       const row = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId);
       expect(row?.waitingFor).toMatchObject({ on: "verdicts", router, approvedBy: [] });
+      // Nobody works on it while a reviewer still owes a verdict: Waiting, never Working (#721 WS).
+      expect(row?.state.summary).toBe("Waiting · changes requested");
+      expect(row?.documents[0].changesWaiting).toBe(true);
       const w = row?.waitingFor?.on === "verdicts" ? row.waitingFor : null;
       const [owes, asked] = [w!.who[0], w!.requestedBy[0]];
       expect(row?.waitingOn).toBe(`Waiting for ${owes} · changes requested by ${asked}`);
@@ -362,6 +365,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       });
       const after = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId);
       expect(after?.waitingOn).toBe(`With ${writer} · changes requested by ${asked}`);
+      // Every verdict in and no router job left to act: the author's turn.
+      expect(after?.state.summary).toBe("Working · changes requested");
+      expect(after?.documents[0].changesWaiting).toBeUndefined();
     } finally {
       await db.documentSet.deleteMany({ where: { routerAgentId: router } });
       await db.agent.deleteMany({ where: { id: router } });

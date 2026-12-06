@@ -51,6 +51,8 @@ export interface PlanSetPayload {
     pagePath: string; // "/d/<id>"; empty for a guest (member routes): the chip has no link
     /** A draft whose set has moved on (draft-part-of.ts): what it is part of; it reads "Draft · part of <this>". */
     partOf?: string;
+    /** Sent back with nobody working on it yet: "Waiting · changes requested" (#721 WS). */
+    changesWaiting?: true;
   }>;
   /**
    * What the set's work was based on (set-inputs.ts): documents outside the set that its documents link to by page

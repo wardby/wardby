@@ -80,6 +80,8 @@ export interface WorkRowView {
     acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
     /** A draft whose set has moved on: what it is part of ("Draft · part of <this>"), as text. */
     partOf?: string;
+    /** Sent back, with nobody working on it yet: "Waiting · changes requested" (#721 WS). */
+    changesWaiting?: true;
   }[];
   rejectedCount: number;
   /** Archive: the viewer owns every member not archived yet (a rejected option included). */

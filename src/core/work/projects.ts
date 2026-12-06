@@ -46,6 +46,7 @@ function lenientStages(raw: unknown): string[] {
   }
 }
 import { workingOnItems, workingOnSets } from "./working.js";
+import { changesWaitingDocs } from "../documents/review-round.js";
 
 export interface ProjectRow {
   id: string;
@@ -333,6 +334,11 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
       setName: string;
     }
   >();
+  // Sent back with nobody working on it yet: "Waiting · changes requested" on the strip too (#721 WS).
+  const changesWaiting = await changesWaitingDocs(
+    db,
+    stageSets.flatMap((s) => s.documents.map((d) => ({ id: d.id, setId: s.id, state: d.reviewState }))),
+  );
   for (const s of stageSets) {
     const row = rowBySet.get(s.id);
     // The mark comes from every document of the set, so every viewer sees the same strip; only the name, the link
@@ -348,6 +354,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
         updatedAt: d.updatedAt,
         readable: true,
         statusPage: d.statusPage,
+        changesWaiting: changesWaiting.has(d.id),
       })),
       optionGroup,
     );
@@ -533,6 +540,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         updatedAt: d.updatedAt,
         readable: true,
         statusPage: d.statusPage,
+        changesWaiting: listed?.changesWaiting === true,
       },
     ],
     optionGroup,

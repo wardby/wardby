@@ -73,6 +73,7 @@ import {
   type Verdict,
 } from "./review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
+import { changesWaitingDocs } from "./review-round.js";
 
 export type Cipher = Parameters<typeof loadAgentSecretValues>[1];
 type Tx = Prisma.TransactionClient;
@@ -204,6 +205,11 @@ export interface ReviewView {
    * offers no "Finish and hand to <router>" then (finishing would start the router mid-review). False otherwise.
    */
   partOfRound: boolean;
+  /**
+   * Sent back, with its round undecided (a reviewer still owes a verdict, or its router has not acted) and no agent
+   * working on it (review-round.ts changesWaitingDocs): it reads "Waiting · changes requested" (#721 WS).
+   */
+  changesWaiting: boolean;
   /**
    * The document's set when it is in one and the viewer is a member: its id, gate and tier, and whether it is a report
    * set (plans/report.ts: never a gate, and its run's new version keeps a finished document finished). Null outside
@@ -1956,6 +1962,9 @@ export async function getReviewView(
     replacedBy: state === "replaced" ? await replacedByOf(db, documentId, viewer) : null,
     acceptedByAgent: await acceptedByAgentOf(db, state, rule, events, visitor),
     ...(visitor || state !== "draft" ? { partOf: null, partOfRound: false } : await partOfFor(db, documentId, viewer)),
+    changesWaiting:
+      state === "changes_requested" &&
+      (await changesWaitingDocs(db, [{ id: documentId, setId: doc.set?.id ?? null, state }])).has(documentId),
     set:
       visitor || !doc.set
         ? null

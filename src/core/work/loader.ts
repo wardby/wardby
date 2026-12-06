@@ -34,6 +34,7 @@ import {
 } from "./state.js";
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
+import { undecidedRounds } from "../documents/review-round.js";
 import { openSpotChecks } from "../documents/spot-checks.js";
 import { planNoun } from "../plans/page-payload.js";
 import { PLANNER_REPORT_SELECT, plannerIsReport } from "../plans/report.js";
@@ -154,6 +155,8 @@ export interface WorkRow {
      * viewer reads it) or its set's name, as text; it reads "Draft · part of <this>". Absent otherwise.
      */
     partOf?: string;
+    /** Sent back, with nobody working on it yet: it reads "Waiting · changes requested" (#721 WS). Absent otherwise. */
+    changesWaiting?: true;
   }[];
   rejectedCount: number;
   /**
@@ -811,6 +814,25 @@ export async function loadWork(
       : []
     ).map((a) => [a.id, a.name] as const),
   ]);
+  // Sent back with the round undecided on a routed document and no agent working on its set: "Waiting · changes
+  // requested" (#721 WS, review-round.ts changesWaitingDocs: the same rule, with the routers resolved above).
+  const undecided = await undecidedRounds(
+    db,
+    loadedDocs.filter((d) => d.state === "changes_requested").map((d) => d.id),
+  );
+  const liveOn = (setId: string | null) => {
+    const m = setId ? working.get(setId) : undefined;
+    return m !== undefined && m.status !== "failed";
+  };
+  const changesWaiting = new Set(
+    loadedDocs
+      .filter((d) => {
+        const why = undecided.get(d.id);
+        if (!why || liveOn(d.setId)) return false;
+        return why === "router" || (routerIdOf.get(routerKey(d)) ?? null) !== null;
+      })
+      .map((d) => d.id),
+  );
   const docRouterName = (d: LoadedDoc & { setId: string | null }): string | null => {
     const id = routerIdOf.get(routerKey(d)) ?? null;
     return id ? (routerName.get(id) ?? null) : null;
@@ -870,7 +892,12 @@ export async function loadWork(
     const setId = k.startsWith("set:") ? k.slice(4) : null;
     const set = setId ? setById.get(setId) : undefined;
     const first = members[0];
-    const workDocs: WorkDoc[] = members.map((d) => ({ ...d, option: memberOption(d), readable: true }));
+    const workDocs: WorkDoc[] = members.map((d) => ({
+      ...d,
+      option: memberOption(d),
+      readable: true,
+      changesWaiting: changesWaiting.has(d.id),
+    }));
     const state = setState(workDocs, optionGroup);
     const issue = setId ? (setIssue.get(setId) ?? null) : (docIssues.get(first.id)?.[0] ?? null);
 
@@ -1041,6 +1068,7 @@ export async function loadWork(
           statusPage: d.statusPage,
           acceptedByAgent: acceptedBy.get(d.id) ?? null,
           ...(partOf.has(d.id) ? { partOf: partOf.get(d.id)! } : {}),
+          ...(changesWaiting.has(d.id) ? { changesWaiting: true } : {}),
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),

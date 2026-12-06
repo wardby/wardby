@@ -118,6 +118,7 @@ export async function documentCard(
       declinedBy: review.declinedBy,
       acceptedByAgent: review.acceptedByAgent,
       partOf: review.partOf,
+      changesWaiting: review.changesWaiting,
     }),
     versionNumber: number,
     currentVersion: review.currentVersion,

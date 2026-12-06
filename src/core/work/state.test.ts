@@ -55,6 +55,14 @@ describe("setState", () => {
     const s = setState([doc("in_review"), doc("changes_requested")], optionGroup);
     expect(s).toMatchObject({ summary: "Working · changes requested", tone: "changes" });
   });
+  it("a send-back nobody works on yet reads Waiting · changes requested; one worked on makes the set Working (#721 WS)", () => {
+    const waiting = { ...doc("changes_requested"), changesWaiting: true };
+    expect(setState([doc("in_review"), waiting], optionGroup)).toMatchObject({
+      summary: "Waiting · changes requested",
+      tone: "changes",
+    });
+    expect(setState([waiting, doc("changes_requested")], optionGroup).summary).toBe("Working · changes requested");
+  });
   it("open option group", () => {
     const s = setState([doc("in_review", "wireframes-a"), doc("in_review", "wireframes-b")], optionGroup);
     expect(s).toMatchObject({ summary: "Choosing A · B", tone: "choose", done: false });

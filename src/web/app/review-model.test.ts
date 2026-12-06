@@ -514,6 +514,7 @@ describe("review states wording", () => {
     const badge = (over: Partial<ReviewPayload>) => badgeText(review(over));
     expect(badge({ state: "draft" })).toBe("Working");
     expect(badge({ state: "changes_requested" })).toBe("Working · changes requested");
+    expect(badge({ state: "changes_requested", changesWaiting: true })).toBe("Waiting · changes requested");
     expect(badge({ state: "in_review" })).toBe("Waiting");
     expect(badge({ state: "approved" })).toBe("Closed · Accepted");
     expect(badge({ state: "rejected", declinedBy: "person" })).toBe("Closed · Declined");

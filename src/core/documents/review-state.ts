@@ -147,6 +147,11 @@ export function stateText(state: ReviewState, declinedBy: "person" | "choice" | 
 
 /** Why a send-back reads as work: the author's turn ("Working · changes requested"). */
 export const CHANGES_REQUESTED_TEXT = `${SUPER_STATE_LABELS.working} · changes requested`;
+/**
+ * A send-back that nobody works on yet (#721 WS): reviewers still owe a verdict, or its router has not acted, and no
+ * agent is working on it (review-round.ts changesWaitingDocs). Never "Working" while nothing is being worked.
+ */
+export const CHANGES_WAITING_TEXT = `${SUPER_STATE_LABELS.waiting} · changes requested`;
 
 /**
  * An agent's close of a gate: never a person's approval. The name is text the caller keeps as text. Its level and
@@ -166,9 +171,11 @@ export function stateBadge(
     acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
     /** A draft whose set has moved on (draft-part-of.ts): what it is part of. */
     partOf?: string | null;
+    /** A send-back that waits (review-round.ts changesWaitingDocs): "Waiting · changes requested". */
+    changesWaiting?: boolean;
   } = {},
 ): string {
-  if (state === "changes_requested") return CHANGES_REQUESTED_TEXT;
+  if (state === "changes_requested") return opts.changesWaiting ? CHANGES_WAITING_TEXT : CHANGES_REQUESTED_TEXT;
   if (state === "draft" && opts.partOf) return `Draft · part of ${opts.partOf}`;
   if (state === "approved" && opts.acceptedByAgent) {
     return `${SUPER_STATE_LABELS.closed} · ${agentAcceptedText(opts.acceptedByAgent.agentName)}`;

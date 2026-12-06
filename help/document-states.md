@@ -67,18 +67,29 @@ stateDiagram-v2
 
 Each stored state and the badge people see:
 
-| State (`reviewState`) | Badge                                                                             |
-| --------------------- | --------------------------------------------------------------------------------- |
-| `draft`               | Working (Draft · part of _the document in review_ when its set has moved on)      |
-| `in_review`           | Waiting                                                                           |
-| `changes_requested`   | Working · changes requested                                                       |
-| `approved`            | Closed · Accepted (Closed · Accepted by agent _name_ when an agent closed a gate) |
-| `rejected`            | Closed · Declined (Not chosen when another option was chosen)                     |
-| `finished`            | Finished by author                                                                |
-| `replaced`            | Closed · Replaced by _the newer document_                                         |
-| `archived`            | Archived                                                                          |
+| State (`reviewState`) | Badge                                                                              |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| `draft`               | Working (Draft · part of _the document in review_ when its set has moved on)       |
+| `in_review`           | Waiting                                                                            |
+| `changes_requested`   | Working · changes requested (Waiting · changes requested while nobody works on it) |
+| `approved`            | Closed · Accepted (Closed · Accepted by agent _name_ when an agent closed a gate)  |
+| `rejected`            | Closed · Declined (Not chosen when another option was chosen)                      |
+| `finished`            | Finished by author                                                                 |
+| `replaced`            | Closed · Replaced by _the newer document_                                          |
+| `archived`            | Archived                                                                           |
 
 A loop label is shown after the badge ("Finished by author — QA: Fail").
+
+A document sent back (changes requested) reads "Working · changes requested"
+only when it is its author's turn. On a document with a review router, while a
+reviewer still owes a verdict on the current version, or every verdict is in
+but the router has not acted yet (its minute to settle, or a run queued or
+starting), and no agent is working on its set, it reads "Waiting · changes
+requested" instead: nothing is being worked on it yet. The same words appear in
+the page's header, the set bar and rail, the Work rows and project strip, and
+`get_document` (`changesWaiting: true`, and the line in `reviewText`). Once an
+agent works on it, or the router has acted, it reads "Working · changes
+requested" again. Without a router a send-back is the author's at once.
 
 A draft whose set has moved on is not being worked: when another document of
 its set has an open review round (it is in review, or changes were requested on

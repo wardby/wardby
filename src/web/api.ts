@@ -11,6 +11,7 @@
  * any viewer, member or guest is ever part of a response. Review names and notes are stored redacted (review.ts).
  */
 import { draftPartOf, partOfTitle } from "../core/documents/draft-part-of.js";
+import { changesWaitingDocs } from "../core/documents/review-round.js";
 import { planSetIsReport } from "../core/plans/report.js";
 import type { ServerResponse } from "node:http";
 import { atLeast } from "../core/grants.js";
@@ -229,6 +230,7 @@ async function planPayload(
     ...setBar(set.documents, documentId, viewer),
     ...(await barInputs(deps, set.documents, viewer)),
   };
+  planSet.documents = await markChangesWaiting(deps, planSet.documents, null);
   if (markdown === null) return { planSet };
   // A guest always sees a partial set; warned versus plain links would tell them which files are in it.
   if (guest) return { planSet, planLinks: { links: [], unresolved: [] } };
@@ -259,6 +261,7 @@ async function optionSetPayload(
   const set = await readableOptionSet(deps.db, setId, viewer);
   if (!set) return null;
   const bar = setBar(set.documents, documentId, viewer);
+  bar.documents = await markChangesWaiting(deps, bar.documents, setId);
   // A draft whose set has moved on reads "Draft · part of …" (draft-part-of.ts): the document named is one of the
   // bar's (readable) members, else the set. None for a guest, whose view of the set is partial.
   if (viewer.kind !== "guest") {
@@ -331,6 +334,22 @@ async function barInputs(
   const open = members.filter((d) => !d.removed).map((d) => d.id);
   const inputs = await readableSetInputs(deps.db, open, viewer);
   return inputs.length ? { inputs: inputs.map((d) => ({ ...d, pagePath: `/d/${d.id}` })) } : {};
+}
+
+/**
+ * The bar's sent-back documents that nobody works on yet read "Waiting · changes requested" (#721 WS,
+ * review-round.ts changesWaitingDocs). `setId` is the set whose working agent counts (null for a plan's bar).
+ */
+async function markChangesWaiting(
+  deps: WebDeps,
+  documents: PlanSetPayload["documents"],
+  setId: string | null,
+): Promise<PlanSetPayload["documents"]> {
+  const waiting = await changesWaitingDocs(
+    deps.db,
+    documents.filter((d) => !d.removed).map((d) => ({ id: d.id, setId, state: d.reviewState })),
+  );
+  return documents.map((d) => (waiting.has(d.id) ? { ...d, changesWaiting: true as const } : d));
 }
 
 /** The bar's documents and count, shared by plans and option sets: removed last; a guest's bar is partial. */
@@ -415,6 +434,7 @@ export function reviewJson(view: ReviewView) {
     partOf: view.partOf,
     // While a sibling's review round is open the page offers no Finish and hand (review-ui.ts finishLeadsCard).
     partOfRound: view.partOfRound,
+    changesWaiting: view.changesWaiting,
     label: view.label,
     labelOptions: view.labelOptions,
     flags: view.flags,

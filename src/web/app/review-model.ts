@@ -46,11 +46,11 @@ export const EVENT_LABEL: Record<string, string> = {
 
 /** What the viewer sees of a state: the fixed wording of core (Working / Waiting / Finished by author …), the label last. */
 type Badged = Pick<ReviewPayload, "state"> &
-  Partial<Pick<ReviewPayload, "declinedBy" | "replacedBy" | "acceptedByAgent" | "label" | "partOf">>;
+  Partial<Pick<ReviewPayload, "declinedBy" | "replacedBy" | "acceptedByAgent" | "label" | "partOf" | "changesWaiting">>;
 
 /**
  * The state badge ("Finished by author — QA: Fail"): core's stateText, then the loop's label. A send-back reads
- * "Working · changes requested" (the author's turn); a replaced document names its replacement; an agent's close names
+ * "Working · changes requested" (the author's turn), or "Waiting · changes requested" while nobody works on it; a replaced document names its replacement; an agent's close names
  * the agent, its level and tier, and never reads as a person's approval.
  */
 export function badgeText(r: Badged): string {
@@ -61,12 +61,14 @@ export function badgeText(r: Badged): string {
           declinedBy: r.declinedBy ?? null,
           acceptedByAgent: r.acceptedByAgent ?? null,
           partOf: r.partOf ?? null,
+          changesWaiting: r.changesWaiting === true,
         });
   return r.label ? `${text} — ${r.label}` : text;
 }
 
 /** A stored state in the words people see, for lists that only know the state (plan bar, choose step). */
-export const docStateText = (state: string): string => (isReviewState(state) ? stateBadge(state) : state);
+export const docStateText = (state: string, changesWaiting = false): string =>
+  isReviewState(state) ? stateBadge(state, { changesWaiting }) : state;
 
 /** States that no longer wait on reviewers: the banner shows no "n of m approved" for them. */
 const NO_PROGRESS = new Set<ReviewState>(["draft", "archived", "rejected", "finished", "replaced"]);

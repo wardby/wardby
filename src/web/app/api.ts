@@ -159,6 +159,8 @@ export interface ReviewPayload {
   partOf?: string | null;
   /** partOf is a sibling whose review round is open: no Finish and hand (Mark finished stays under Manage). */
   partOfRound?: boolean;
+  /** Sent back with nobody working on it yet: "Waiting · changes requested" (#721 WS). Older servers leave it out. */
+  changesWaiting?: boolean;
   /** The loop label set on it (text). */
   label?: string | null;
   /** The labels its router declares that fit its state now (for people with write access). */

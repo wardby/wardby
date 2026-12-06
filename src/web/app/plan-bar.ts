@@ -148,7 +148,7 @@ function pickPanel(
         { class: "rv-pick" },
         radio,
         h("span", {}, d.path),
-        h("span", { class: "muted" }, ` · ${stateLabel(d.reviewState)}`),
+        h("span", { class: "muted" }, ` · ${stateLabel(d.reviewState, d.changesWaiting === true)}`),
       ),
     );
   }
@@ -271,7 +271,7 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
         : "Removed"
       : d.partOf && d.reviewState === "draft"
         ? draftPartOfText(d.partOf)
-        : stateLabel(d.reviewState);
+        : stateLabel(d.reviewState, d.changesWaiting === true);
     const state = h(
       d.pagePath ? "a" : "span",
       {

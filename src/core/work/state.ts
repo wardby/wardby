@@ -6,6 +6,7 @@
 
 import {
   CHANGES_REQUESTED_TEXT,
+  CHANGES_WAITING_TEXT,
   superState,
   WORK_STATE_LABELS,
   type ReviewState,
@@ -25,10 +26,15 @@ export interface WorkDoc {
   readable: boolean;
   /** A status page is left out of the set's counts and never waits (set-flags.ts). */
   statusPage: boolean;
+  /** Sent back, but nobody works on it yet (review-round.ts changesWaitingDocs, #721 WS). */
+  changesWaiting?: boolean;
 }
 
 export interface SetState {
-  /** "Waiting 1 of 2", "Choosing A · B", "Done · chose B", "Done", "Working", "Working · changes requested". */
+  /**
+   * "Waiting 1 of 2", "Choosing A · B", "Done · chose B", "Done", "Working", "Working · changes requested", or
+   * "Waiting · changes requested" while no sent-back document is being worked on (#721 WS).
+   */
   summary: string;
   tone: "draft" | "review" | "changes" | "approved" | "choose";
   /** At least one counted document, and none Working or Waiting. */
@@ -96,6 +102,12 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
   let total = 0;
   let accepted = 0;
   let changes = false;
+  /** A sent-back document someone works on (the author's turn): the set reads Working · changes requested. */
+  let changesWorked = false;
+  const sentBack = (d: WorkDoc) => {
+    changes = true;
+    if (!d.changesWaiting) changesWorked = true;
+  };
   const choosing: string[] = [];
   const chose: string[] = [];
 
@@ -103,7 +115,7 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
     total += 1;
     superCounts[superState(d.state)] += 1;
     if (d.state === "approved") accepted += 1;
-    if (d.state === "changes_requested") changes = true;
+    if (d.state === "changes_requested") sentBack(d);
   }
   for (const [group, members] of groups) {
     const { winner, candidates } = optionDecision(members);
@@ -122,7 +134,7 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
     // Undecided (no winner yet, or a winner with an alternative reopened): a choice among the candidates.
     const waiting = candidates.some((d) => d.state === "in_review");
     superCounts[waiting ? "waiting" : "working"] += 1;
-    if (candidates.some((d) => d.state === "changes_requested")) changes = true;
+    for (const d of candidates) if (d.state === "changes_requested") sentBack(d);
     if (candidates.length >= 2 && waiting) {
       choosing.push(...candidates.map((d) => optionSuffix(d.option as string, group)));
     }
@@ -133,7 +145,8 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
   const done = total > 0 && superCounts.working === 0 && superCounts.waiting === 0;
   const base = { done, archived, progress, closed, superCounts };
 
-  if (changes) return { ...base, summary: CHANGES_REQUESTED_TEXT, tone: "changes" };
+  if (changes)
+    return { ...base, summary: changesWorked ? CHANGES_REQUESTED_TEXT : CHANGES_WAITING_TEXT, tone: "changes" };
   if (choosing.length > 0) return { ...base, summary: `Choosing ${choosing.join(" · ")}`, tone: "choose" };
   if (done) {
     let summary = "Done";

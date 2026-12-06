@@ -127,6 +127,7 @@ import { completeSpotCheck } from "../../core/documents/spot-checks.js";
 import {
   agentAcceptedDetail,
   agentAcceptedText,
+  CHANGES_WAITING_TEXT,
   replacedCommentsText,
   REVIEW_STATES,
   stateText,
@@ -298,6 +299,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
   if (view.label) lines.push(`Label: ${JSON.stringify(view.label)}`);
   // A draft whose set has moved on (draft-part-of.ts): the page's state words; the title is text.
   if (view.partOf) lines.push(`${draftPartOfText(JSON.stringify(view.partOf))}. ${DRAFT_PART_OF_NOTE}`);
+  // A send-back nobody works on yet (#721 WS): the page's state words.
+  if (view.changesWaiting) lines.push(`${CHANGES_WAITING_TEXT}.`);
   if (view.forced)
     lines.push(`${stateText("approved", null)} (forced by ${view.forced.byName}) · ${view.forced.notes.join(" · ")}`);
   // An agent's close: its name is text (reviewText only); level and tier are numbers (also structured).
@@ -320,6 +323,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
     reviewState: view.state,
     superState: view.superState,
     outcome: view.outcome,
+    // Sent back, with nobody working on it yet: the page reads "Waiting · changes requested" (#721 WS).
+    changesWaiting: view.changesWaiting,
     // person | choice while declined; the id of the newer document while replaced (its title is text, not here).
     declinedBy: view.declinedBy,
     replacedBy: view.replacedBy ? view.replacedBy.id : null,

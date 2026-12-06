@@ -856,6 +856,8 @@ describe("review states on a row", () => {
     expect(d({ state: "finished", label: "QA: Fail" })).toBe("Finished by author — QA: Fail");
     expect(d({ state: "in_review" })).toBe("Waiting");
     expect(d({ state: "changes_requested", label: "Needs work" })).toBe(`${CHANGES_REQUESTED_TEXT} — Needs work`);
+    // Nobody works on it yet (#721 WS): Waiting, never Working.
+    expect(d({ state: "changes_requested", changesWaiting: true })).toBe("Waiting · changes requested");
     expect(d({ state: "replaced" })).toBe("Closed · Replaced");
     expect(d({ statusPage: true, state: "draft" })).toBe("Status");
     // An agent's close reads as the agent's (core's agentAcceptedText), never a plain "Accepted".
