@@ -259,12 +259,12 @@ wrapping, and a row's actions take their own line with the **⋯** menu at its
 right end. A set waiting with nothing closed yet reads `Waiting 1` (no zero
 count).
 
-| Tab            | Shows                                                                                                                                                                                                                                                          |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                                                                                                                                                                                  |
-| Active         | Work in progress, parked work included, and closed work while an agent is at work on it (its router deciding what starts next, or the agent it started) or while a finished brief's router decides. Work untouched for 14 days is listed under **Gone quiet**. |
-| Done           | Closed work, 25 rows a page; stopped work under **Stopped**. Its id in `list_work` stays `approved`.                                                                                                                                                           |
-| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Finished projects** (never while a router run for the project is going). Its first line says what the tab lists and when to use it.                                   |
+| Tab            | Shows                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                                                                                                                                                                                                                                                                                                                        |
+| Active         | Work in progress, parked work included, and closed work while an agent is at work on it (its router deciding what starts next, or the agent it started), while its router is about to decide (the minute after the last verdict), or while a finished brief is still with its router (until the agent it started writes the first stage). Work untouched for 14 days is listed under **Gone quiet**. |
+| Done           | Closed work, 25 rows a page; stopped work under **Stopped**. Its id in `list_work` stays `approved`.                                                                                                                                                                                                                                                                                                 |
+| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Finished projects** (never while a router run for the project is going or about to start). Its first line says what the tab lists and when to use it.                                                                                                                                                       |
 
 The index opens on Waiting for me when it has anything to show (work waiting
 on the viewer, or a row in one of its quieter sections below), and on Active
@@ -372,7 +372,9 @@ at a time with **Show all (n)**:
   is all parked or stopped, is never here. While an agent is at work on one of
   its sets (a live run, as the working marker shows it), the row says who and
   since when in place of who it is with, in the review panel's own sentences:
-  "<router> is deciding what starts next…", "<agent> is writing the next stage ·
+  "<router> is deciding what starts next…" (also in the minute after the last
+  verdict, before the router's run starts: the feature is never listed as
+  finished in that gap), "<agent> is writing the next stage ·
   started 3 min ago" for an agent the router started (until that agent has
   written the next document), or "<writer> is working · started 3 min ago" for
   the set's own writer. Which one is read from

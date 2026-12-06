@@ -276,8 +276,9 @@ export interface WorkRow {
    */
   after?: { rowId: string; documentId: string; title: string; pagePath: string } | null;
   /**
-   * A finished brief whose router is still deciding (#721 K1): handed to its router, which has started nothing yet and
-   * whose run has not ended. Its work is in progress (Active, an open project), never Finished. Absent otherwise.
+   * A finished brief whose router is still deciding (#721 K1): handed to its router, whose run has not ended with
+   * nothing and whose agents have started no stage yet. Its work is in progress (Active, an open project), never
+   * Finished. Absent otherwise.
    */
   handoffPending?: true;
   /** Run failed (#721): the set's latest run ended badly (ids and a status only); null for none, and for a lone document. */
@@ -286,9 +287,13 @@ export interface WorkRow {
   canResume: boolean;
 }
 
-/** A brief's hand-off still with its router: nothing started, and its run has not ended with nothing (#721 K1). */
+/**
+ * A brief's hand-off still with its router (#721 K1): no stage started yet, and its run has not ended with nothing.
+ * That includes an agent the router started that has written no stage yet (#721 R6-2): Your projects in progress
+ * lists the feature then (briefs.ts), so Active does too, never Done.
+ */
 const handoffDeciding = (h: StateFacts["handoff"] | undefined): boolean =>
-  !!h && h.started === null && !h.nothing && !h.agent;
+  !!h && h.started === null && !h.stageStarted && !h.nothing;
 
 /** Work moving now without a person (#721 K1): an agent at work on it, or a finished brief its router is deciding. */
 export const inProgress = (r: Pick<WorkRow, "working" | "handoffPending">): boolean =>

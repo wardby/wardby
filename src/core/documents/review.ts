@@ -1716,7 +1716,7 @@ async function routingView(
   // A share-link guest (named or anonymous) is outside the instance: no router or agent names, as the lock banner.
   if (viewer.kind === "guest") return null;
   const setSelect = {
-    select: { id: true, agentId: true, ownerId: true, routerAgentId: true, createdByRunId: true },
+    select: { id: true, agentId: true, ownerId: true, routerAgentId: true, createdByRunId: true, workState: true },
   } as const;
   const doc = await db.document.findUnique({
     where: { id: documentId },
@@ -1977,6 +1977,8 @@ async function routingView(
       name,
       routerDecisionOf({
         running: j.routerRunId !== null && RUN_GOING.has(runStatus.get(j.routerRunId) ?? ""),
+        // Stopped or finished work (#721 R6-2): its run still ending is never "deciding".
+        ended: set?.workState === "stopped" || set?.workState === "completed",
         started: k
           ? {
               agent: k.agent.name,

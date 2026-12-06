@@ -655,6 +655,8 @@ export interface StateFacts {
     nothing?: boolean;
     /** An agent the router started that has not written a stage with a label yet. */
     agent?: { name: string; startedAt: Date } | null;
+    /** A first stage exists (a set its agents wrote into), labelled or not (#721 R6-2): its project carries it. */
+    stageStarted?: boolean;
   } | null;
   /** A person's hold on the work (work-state.ts). */
   workState?: "parked" | "stopped" | "completed" | null;
@@ -986,6 +988,11 @@ export const routerDecidingNowText = (router: string): string => `${router} is d
 export function routerDecisionOf(input: {
   /** The run is still going (pending or running). */
   running: boolean;
+  /**
+   * Its work was stopped or marked done (#721 R6-2): nothing more starts from it, so a run still ending is never
+   * "deciding" (it reads as the run's outcome would).
+   */
+  ended?: boolean;
   /** The newest agent it started, if any: its name, whether it writes this stage, and what it wrote. */
   started: { agent: string; writesThis: boolean; wroteHere: boolean; wroteStage: string | null | undefined } | null;
   /** Reviewers the action that ran it was still waiting for. */
@@ -993,7 +1000,7 @@ export function routerDecisionOf(input: {
 }): RouterDecision {
   const k = input.started;
   if (!k) {
-    if (input.running) return { kind: "deciding" };
+    if (input.running && !input.ended) return { kind: "deciding" };
     return input.waitingFor.length ? { kind: "waiting", who: input.waitingFor } : { kind: "nothing" };
   }
   if (k.wroteHere) return { kind: "sent_back", agent: k.agent };
