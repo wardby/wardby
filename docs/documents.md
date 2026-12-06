@@ -2333,10 +2333,12 @@ verdict is the last one on a routed document, the Review tab's card says
 "Every reviewer has given a verdict." (and who requested changes) followed by
 "<router> starts in about a minute." (to the reviewer who gave it, "You're the
 last reviewer. …"), then "<router> decides what comes next." once it has
-started (see **Verdicts wait for every reviewer** above). The Routing log only
-grows: an action whose minute is up reads "Routing…" until its router run
-starts, and a waiting action replaced by a later one before its minute was up
-stays as "Not started: a later action on this document took its place."
+started (see **Verdicts wait for every reviewer** above). The Routing log
+keeps every action: an action whose minute is up reads "Routing…" until its
+router run starts, and a waiting action replaced by a later one before its
+minute was up stays as "Not started: a later action on this document took its
+place." Replaced actions do not count toward the log's 20 newest entries. An
+entry's decision line can still move on while the agents it started work.
 
 ## Agent levels and gate tiers
 
