@@ -68,6 +68,10 @@ export interface PlanSetPayload {
     pagePath: string;
     /** This page (an input opened from the rail). */
     current?: boolean;
+    /** Sent back with nobody working on it yet (#721 WS). */
+    changesWaiting?: true;
+    /** Closed by the loop carrying it into a later stage: "Closed · Carried forward" (#721 FR1). */
+    carried?: true;
   }>;
 }
 

@@ -17,6 +17,7 @@ import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon, type IconName } from "./icons.js";
 import {
   CARRIED_BANNER_LEAD,
+  carriedEventText,
   REPLACED_BANNER_LEAD,
   reviewersApprovedText,
   stateBadgeDetail,
@@ -329,6 +330,7 @@ export class ReviewPanel {
       declinedBy: r.declinedBy ?? null,
       acceptedByAgent: r.acceptedByAgent ?? null,
       reviewerMayUnlock: reviewerMayUnlock(r),
+      replacedBy: r.state === "replaced" ? (r.replacedBy ?? null) : null,
     });
     clear(el);
     el.hidden = b === null;
@@ -535,7 +537,9 @@ export class ReviewPanel {
               "li",
               {},
               timeEl(e.createdAt, relativeTime(e.createdAt), { class: "rv-when" }),
-              ` ${e.actorName} ${eventText(e)} v${e.versionNumber}`,
+              e.carried
+                ? ` ${e.actorName} ${carriedEventText(e.versionNumber, r.replacedBy?.carried ? r.replacedBy.title : null)}`
+                : ` ${e.actorName} ${eventText(e)} v${e.versionNumber}`,
               e.evidence ? h("div", { class: "rv-note rv-evidence" }, evidenceText(e.evidence)) : null,
               e.note ? h("div", { class: "rv-note" }, e.note) : null,
             ),

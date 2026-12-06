@@ -138,7 +138,7 @@ When several titles on the issue view start with the same words (sets `expense-h
 
 A row shows an **agent working** marker while a run is live: the agent's name and minutes (`<agent> working · 5 min`), `starting` before it begins, or `the last run failed`. It carries no run content.
 
-On a document or design page, breadcrumbs link back to the project and set. A guest sees only the title. On a phone the crumbs fold into one line. When the crumbs and the title start with the same words, those words are cut from the left of the later crumbs ("…design" under "Expense hub first visit"), so the part that differs shows; **Work** is never shortened, and each crumb's tooltip is its whole name. A set's document pages also show a bar, `<agent> is working on this set · started 5 min ago`, while one of its agents runs.
+On a document or design page, breadcrumbs link back to the project and set. A guest sees only the title. On a phone the crumbs fold into one line. When the crumbs start with the same words, those words are cut from the left of the later crumbs ("…design" under "Expense hub first visit"), so the part that differs shows, and the trail looks the same on every document of the project; a cut crumb keeps that part even when the bar is narrow (never just "…"), **Work** is never shortened, and each crumb's tooltip is its whole name. A set's document pages also show a bar, `<agent> is working on this set · started 5 min ago`, while one of its agents runs.
 
 ## Put work on an issue
 

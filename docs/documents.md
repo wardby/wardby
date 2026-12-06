@@ -1427,9 +1427,17 @@ every open document of the set (draft, changes requested, in review) at once:
   into** that document, and its page says "This stage is closed; its points
   were carried into <title>." Lists that do not name the later document (Work
   rows, a project's view and pins, the issue's tracker block, `list_work`'s
-  `carried`, the MCP App cards) read **Closed · Carried forward**. **Closed ·
+  `carried`, the MCP App cards, a set's **Inputs** rail) read **Closed · Carried
+  forward**. The lock banner says the same as the state card, the save state
+  reads "Read only: carried forward", and History reads "<router> carried v1
+  into <title>" (`get_document` marks that event `carried: true`). A label
+  that repeats the badge ("Carried into critique") is not shown twice. **Closed ·
   Replaced by** is kept for a real replacement (**Mark replaced by…**,
   `replace_document`, `replaces`).
+- On a document of the set, the Routing log leaves out the router runs for
+  another document of the set that started nothing while that document's
+  reviewers still owed a verdict (that document's own log says who it was
+  waiting for).
 - `outcome: "declined"` (a pivot): each becomes **Closed · Declined**. This is
   the only way a draft becomes declined.
 

@@ -172,6 +172,15 @@ a {
   flex: none;
   min-width: auto;
 }
+/* A crumb already cut to the part that differs ("…critique") keeps it: it never shrinks to a bare ellipsis (#721 FR5).
+   A whole crumb gives way first, and keeps a few letters. */
+.crumbs .crumb.crumb-cut {
+  flex: none;
+  max-width: 14rem;
+}
+.crumbs .crumb:not(.crumb-root):not(.crumb-cut) {
+  min-width: 2.5rem;
+}
 .crumbs .title {
   flex: 0 1 auto;
   min-width: 2rem;

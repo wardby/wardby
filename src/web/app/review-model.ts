@@ -10,7 +10,9 @@ export {
   type SetKind,
 } from "../../core/documents/choose-candidates.js";
 import {
+  CARRIED_BANNER_LEAD,
   docStateWords,
+  labelledText,
   isLocked,
   isReviewState,
   NOT_CHOSEN_TEXT,
@@ -67,7 +69,7 @@ export function badgeText(r: Badged): string {
           partOf: r.partOf ?? null,
           changesWaiting: r.changesWaiting === true,
         });
-  return r.label ? `${text} — ${r.label}` : text;
+  return labelledText(text, r.label);
 }
 
 /** A stored state in the words people see, for lists that only know the state (plan bar, choose step). */
@@ -364,11 +366,22 @@ export function lockBannerText(i: {
   acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
   /** The viewer is a named reviewer whose Request changes would unlock it (reviewerMayUnlock). */
   reviewerMayUnlock?: boolean;
+  /** A replaced document's replacement: a stage the loop carried on says so, never "Replaced" (#721 FR1). */
+  replacedBy?: { title: string; carried?: boolean } | null;
 }): { text: string; action: { kind: "reopen" | "unarchive"; label: string; after: string } | null } | null {
   if (!isLockedState(i.state)) return null;
+  const archived = i.state === "archived";
+  if (i.state === "replaced" && i.replacedBy?.carried) {
+    // The state card's own line (CARRIED_BANNER_LEAD), then how to change it.
+    const lead = `${CARRIED_BANNER_LEAD}${i.replacedBy.title}.`;
+    if (!i.canAct) return { text: `${lead} ${ASK_TO_REOPEN_TAIL}`, action: null };
+    return {
+      text: `${lead} It's locked, so it can't be edited${i.agentName ? ` or sent to ${i.agentName}` : ""}.`,
+      action: { kind: "reopen", label: "Reopen for review", after: " to make changes." },
+    };
+  }
   const word = stateBadge(i.state, { declinedBy: i.declinedBy ?? null, acceptedByAgent: i.acceptedByAgent ?? null });
   const head = `${word} (v${i.version})`;
-  const archived = i.state === "archived";
   if (!i.canAct)
     return {
       text: `${head} and locked. ${
@@ -387,6 +400,13 @@ export function lockBannerText(i: {
       : { kind: "reopen", label: "Reopen for review", after: " to make changes." },
   };
 }
+
+/**
+ * The lock's word after "Read only: " in the page's save state: the stored state, except a stage the loop carried on,
+ * which is "carried forward" (#721 FR1), never "replaced".
+ */
+export const lockWord = (state: string, r?: { replacedBy?: { carried?: boolean } | null } | null): string =>
+  state === "replaced" && r?.replacedBy?.carried ? "carried forward" : state;
 
 /** The reviewer picker's wording (review-ui.ts). */
 export const PICKER = {

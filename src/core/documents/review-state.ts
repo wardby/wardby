@@ -143,6 +143,9 @@ export const CARRIED_INTO_TEXT = "Closed · Carried into";
 /** The same on a list that does not name the later document (Work rows, the project page, list_work, the cards). */
 export const CARRIED_FORWARD_TEXT = "Closed · Carried forward";
 export const carriedIntoText = (title: string): string => `${CARRIED_INTO_TEXT} ${title}`;
+/** A stage close in a document's history: "<actor> carried v1 into Critique" (#721 FR1), never "replaced v1". */
+export const carriedEventText = (version: number, into: string | null): string =>
+  `carried v${version} into ${into ?? "a later stage"}`;
 export const CARRIED_BANNER_LEAD = "This stage is closed; its points were carried into ";
 export const REPLACED_BANNER_LEAD = "Closed · Replaced by ";
 export const FINISHED_DETAIL = "Its author closed it. It didn't go through review.";
@@ -200,6 +203,14 @@ export function stateBadge(
   }
   return stateText(state, opts.declinedBy ?? null);
 }
+
+/**
+ * A badge with its loop label last ("Finished by author — QA: Fail"), the label left out when the badge already says
+ * it (a stage close labelled "Carried into critique" under "Closed · Carried into Critique: …", #721 FR1). The label is
+ * text the caller keeps as text.
+ */
+export const labelledText = (text: string, label: string | null | undefined): string =>
+  label && !text.toLowerCase().includes(label.trim().toLowerCase()) ? `${text} — ${label}` : text;
 
 /**
  * A replaced document's badge where its replacement is named (the document page, the MCP App card): "Closed ·

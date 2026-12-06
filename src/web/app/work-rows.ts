@@ -34,6 +34,7 @@ import {
 } from "../../core/work/state.js";
 import {
   hasReviewWork,
+  labelledText,
   stateBadge,
   stateBadgeDetail,
   SUPER_STATE_LABELS,
@@ -374,7 +375,7 @@ export function docBadgeText(
     changesWaiting: d.changesWaiting === true,
     carried: d.carried === true,
   });
-  return d.label ? `${text} — ${d.label}` : text;
+  return labelledText(text, d.label);
 }
 
 /**

@@ -105,6 +105,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const waits = async (d: { id: string; setId: string }) =>
       (await changesWaitingDocs(db, [{ ...d, state: "changes_requested" }])).has(d.id);
 
+    it("a draft's routing log leaves out a sibling's rounds that started nothing while its reviewers owed (#721 RL)", async () => {
+      const d = await inReview(`Sibling log ${s}`, true, ["Direction A"]);
+      const [draft] = d.draftIds;
+      await verdict(d.id, lee, "request_changes");
+      // The overview's own log says who it was waiting for; the draft's says nothing of those runs.
+      const own = (await getReviewView(db, d.id, person(owner))).routing?.jobs ?? [];
+      expect(own.length).toBeGreaterThanOrEqual(2);
+      expect(own.every((j) => j.waitingFor.length > 0)).toBe(true);
+      expect((await getReviewView(db, draft, person(owner))).routing?.jobs ?? []).toEqual([]);
+    });
+
     it("routed: owed, then the last verdict's settle window, wait; once the router acted it is the author's turn", async () => {
       const d = await inReview(`Routed ${s}`, true);
       // RL: the submit's router run started nothing while both reviewers owed a verdict: it was waiting for them.

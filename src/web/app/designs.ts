@@ -68,7 +68,7 @@ import {
   setPlanBarTab,
 } from "./plan-bar.js";
 import { ReviewPanel } from "./review-ui.js";
-import { isLockedState, isReopenCopy, owesVerdict, viewerRoleText } from "./review-model.js";
+import { isLockedState, isReopenCopy, lockWord, owesVerdict, viewerRoleText } from "./review-model.js";
 
 const SAVE_DELAY_MS = 1500;
 /** After a writer's own save, the new version's fidelity check waits for this long with no edits. */
@@ -1200,7 +1200,7 @@ async function mount(
   const reviewRef: { ui?: ReviewPanel } = {};
   const reviewNow = () => reviewRef.ui?.current ?? payload.review;
   const restingSaveText = () => {
-    if (lockedNow) return `Read only: ${lockState}${dirty() ? " · unsaved changes" : ""}`;
+    if (lockedNow) return `Read only: ${lockWord(lockState, reviewNow())}${dirty() ? " · unsaved changes" : ""}`;
     if (canEdit && session) return "Live";
     if (canEdit) return dirty() ? "Unsaved changes" : "Saved";
     // A requested reviewer can give a verdict: "Reviewer", not "Comment only" (#721 CO).

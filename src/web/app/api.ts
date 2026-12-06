@@ -132,6 +132,8 @@ export interface ReviewEventPayload {
   declinedBy?: "person" | "choice" | null;
   /** On an `agent_accepted` event: what the close was decided on. */
   evidence?: GateEvidencePayload | null;
+  /** On a `replaced` event: a stage the loop carried on (#721 FR1), not a replacement. */
+  carried?: true;
   createdAt: string;
 }
 

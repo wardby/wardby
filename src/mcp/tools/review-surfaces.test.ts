@@ -64,6 +64,33 @@ const view = {
 } as unknown as ReviewView;
 
 describe("reviewPayload", () => {
+  it("a stage close in the history reads as carried, in reviewText and as carried: true (#721 FR1)", () => {
+    const carried = {
+      ...view,
+      replacedBy: { id: "d2", title: "Critique", carried: true },
+      events: [
+        {
+          id: "e1",
+          kind: "replaced",
+          actorRef: null,
+          actorName: "feature-router",
+          fromState: "draft",
+          toState: "replaced",
+          versionNumber: 1,
+          note: null,
+          overridden: [],
+          declinedBy: null,
+          evidence: null,
+          carried: true,
+          createdAt: new Date("2026-12-01T00:00:00Z"),
+        },
+      ],
+    } as unknown as ReviewView;
+    const out = reviewPayload(carried);
+    expect(out.reviewText).toContain('"feature-router" carried v1 into "Critique"');
+    expect(out.events[0]).toMatchObject({ kind: "replaced", carried: true });
+  });
+
   it("carries the enums, ids, flags and numbers; the text stays in reviewText", () => {
     const { reviewText, ...structure } = reviewPayload(view);
     expect(structure).toMatchObject({

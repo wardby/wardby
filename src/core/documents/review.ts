@@ -127,6 +127,8 @@ export interface ReviewEventView {
   declinedBy: "person" | "choice" | null;
   /** On an `agent_accepted` event: what the close was decided on (numbers and a gate kind). Null on every other. */
   evidence: GateEvidence | null;
+  /** On a `replaced` event: the loop carried this stage into a later one (a stage close, #721 FR1), not a replacement. */
+  carried?: true;
   createdAt: Date;
 }
 
@@ -1511,6 +1513,9 @@ async function reviewerComments(
   return out;
 }
 
+/** The review events that open or complete a round: a router run that starts nothing after one was waiting (#721 RL). */
+const ROUND_KINDS = [...SETTLE_KINDS, "submitted", "revised", "updated", "reopened"];
+
 async function routingView(
   db: PrismaClient,
   documentId: string,
@@ -1579,7 +1584,6 @@ async function routingView(
   const VERDICT_KINDS = ["approved", "changes_requested"];
   // A submit (or a new version in review, a reopen) waits for every reviewer the same way (#721 RL): its router run
   // that starts nothing reads "<router> is waiting for <names>.", not "started nothing".
-  const ROUND_KINDS = [...SETTLE_KINDS, "submitted", "revised", "updated", "reopened"];
   const jobEvents = await db.documentReviewEvent.findMany({
     where: { id: { in: jobs.map((j) => j.reviewEventId) }, documentId, kind: { in: ROUND_KINDS } },
     select: { id: true, versionNumber: true, createdAt: true, actorPrincipalId: true, actorGuestId: true },
@@ -1610,6 +1614,13 @@ async function routingView(
         )
         .map((r) => r.name),
     ]),
+  );
+  // A set's job on another document of the set whose round still waited for its reviewers (#721 RL): its router run
+  // that started nothing was waiting on that document, not on this one; this document's log leaves it out.
+  const siblingWaiting = await siblingRoundsWaiting(
+    db,
+    documentId,
+    jobs.map((j) => j.reviewEventId),
   );
   const runIds = [...new Set(jobs.flatMap((j) => (j.routerRunId ? [j.routerRunId] : [])))];
   // Each job's newest started agents, capped per job, so a busy older job never hides a newer one's. One query for
@@ -1693,21 +1704,77 @@ async function routingView(
     lastVerdict,
     now: new Date(),
     jobs: await Promise.all(
-      jobs.map(async (j) => ({
-        at: j.createdAt,
-        eventId: j.reviewEventId,
-        outcome: j.outcome,
-        routerName: routers.get(j.routerAgentId)?.name ?? "The router",
-        started: await Promise.all(
-          (j.routerRunId ? (childrenOf.get(j.routerRunId) ?? []) : []).map(async (c) => ({
-            agentName: c.agent.name,
-            task: await taskLine(j.routerAgentId, c),
-          })),
-        ),
-        waitingFor: waitingAt.get(j.reviewEventId) ?? [],
-      })),
+      jobs
+        .filter((j) => {
+          if (!siblingWaiting.has(j.reviewEventId)) return true;
+          const startedAny = j.routerRunId !== null && (childrenOf.get(j.routerRunId)?.length ?? 0) > 0;
+          return startedAny || (j.outcome !== "started" && j.outcome !== "awaiting_verdicts");
+        })
+        .map(async (j) => ({
+          at: j.createdAt,
+          eventId: j.reviewEventId,
+          outcome: j.outcome,
+          routerName: routers.get(j.routerAgentId)?.name ?? "The router",
+          started: await Promise.all(
+            (j.routerRunId ? (childrenOf.get(j.routerRunId) ?? []) : []).map(async (c) => ({
+              agentName: c.agent.name,
+              task: await taskLine(j.routerAgentId, c),
+            })),
+          ),
+          waitingFor: waitingAt.get(j.reviewEventId) ?? [],
+        })),
     ),
   };
+}
+
+/**
+ * The review events among `eventIds` on another document than `documentId` (a set's job on a sibling) whose round
+ * still waited for one of that document's reviewers then: a reviewer on it by then, with no verdict on that version at
+ * or before the event. Ids only come out.
+ */
+async function siblingRoundsWaiting(
+  db: PrismaClient,
+  documentId: string,
+  eventIds: readonly string[],
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (eventIds.length === 0) return out;
+  const events = await db.documentReviewEvent.findMany({
+    where: {
+      id: { in: [...eventIds] },
+      documentId: { not: documentId },
+      kind: { in: ROUND_KINDS },
+    },
+    select: { id: true, documentId: true, versionNumber: true, createdAt: true },
+  });
+  if (events.length === 0) return out;
+  const docIds = [...new Set(events.map((e) => e.documentId))];
+  const [reviewers, verdicts] = await Promise.all([
+    db.documentReviewer.findMany({
+      where: { documentId: { in: docIds } },
+      select: { documentId: true, principalId: true, guestId: true, createdAt: true },
+    }),
+    db.documentReviewEvent.findMany({
+      where: { documentId: { in: docIds }, kind: { in: ["approved", "changes_requested"] } },
+      select: { documentId: true, versionNumber: true, createdAt: true, actorPrincipalId: true, actorGuestId: true },
+    }),
+  ]);
+  for (const e of events) {
+    const owed = reviewers.some(
+      (r) =>
+        r.documentId === e.documentId &&
+        r.createdAt <= e.createdAt &&
+        !verdicts.some(
+          (v) =>
+            v.documentId === e.documentId &&
+            v.versionNumber === e.versionNumber &&
+            v.createdAt <= e.createdAt &&
+            (r.principalId !== null ? v.actorPrincipalId === r.principalId : v.actorGuestId === r.guestId),
+        ),
+    );
+    if (owed) out.add(e.id);
+  }
+  return out;
 }
 
 /**
@@ -1996,6 +2063,7 @@ export async function getReviewView(
       overridden: (e.overridden as string[] | null) ?? [],
       declinedBy: eventDeclinedBy(e),
       evidence: eventEvidence(e),
+      ...(e.kind === "replaced" && e.declinedBy === "stage" ? { carried: true as const } : {}),
       createdAt: e.createdAt,
     })),
     declinedBy:

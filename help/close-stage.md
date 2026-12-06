@@ -115,7 +115,7 @@ The directions set holds an overview on which every reviewer has spoken, some re
 }
 ```
 
-The overview and the three drafts read **Closed · Carried into Critique — Taken forward** (the title is a link), and their page says "This stage is closed; its points were carried into Critique."; the set moves to **Done**.
+The overview and the three drafts read **Closed · Carried into Critique — Taken forward** (the title is a link), and their page says "This stage is closed; its points were carried into Critique." (the lock banner too; the save state reads "Read only: carried forward", and History "feature-router carried v1 into Critique"); lists that do not name the later document, such as the Work rows and the Critique's **Inputs** rail, read **Closed · Carried forward**; the set moves to **Done**.
 
 If the loop later pivots away from a direction entirely, the router closes that stage with `"outcome": "declined"` and no `by`, optionally with a declined label such as "Not taken forward".
 

@@ -40,7 +40,7 @@ import {
   statusConnected,
   versionAction,
 } from "./live.js";
-import { isReopenCopy, owesVerdict, viewerRoleText } from "./review-model.js";
+import { isReopenCopy, lockWord, owesVerdict, viewerRoleText } from "./review-model.js";
 import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
 import {
   planBarHost,
@@ -576,7 +576,7 @@ async function mount(
     if (locked) {
       // Edits from before the lock wait, unsaved, for a reopen.
       // The lock's own state (approved, rejected or archived), as the design page says it.
-      const word = `Read only: ${lockState}`;
+      const word = `Read only: ${lockWord(lockState, reviewNow())}`;
       return dirty ? `${word} · unsaved changes` : word;
     }
     if (editable && !lossyLocked && coedit) return "Live";

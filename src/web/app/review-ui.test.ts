@@ -1099,6 +1099,31 @@ describe("ReviewPanel: review states", () => {
       }
     });
 
+    it("History says a stage close carried the version into the later stage, never 'replaced' (#721 FR1)", () => {
+      const ev = (kind: string, carried: boolean) => ({
+        id: `ev-${kind}-${carried}`,
+        kind,
+        actorName: "feature-router",
+        fromState: "draft" as const,
+        toState: "replaced" as const,
+        versionNumber: 1,
+        note: null,
+        ...(carried ? { carried: true as const } : {}),
+        createdAt: new Date().toISOString(),
+      });
+      const { panel } = mountPanel({
+        state: "replaced",
+        reviewers: [],
+        replacedBy: { id: "c", title: "Critique", carried: true },
+        events: [ev("replaced", true)],
+      });
+      const log = panel.querySelector(".rv-events")!.textContent ?? "";
+      expect(log).toContain("feature-router carried v1 into Critique");
+      expect(log).not.toContain("replaced v1");
+      const real = mountPanel({ state: "replaced", reviewers: [], events: [ev("replaced", false)] });
+      expect(real.panel.querySelector(".rv-events")!.textContent).toContain("feature-router replaced v1");
+    });
+
     it("the Routing log reads '<router> started <agent>' with the task folded, and '<router> started nothing.'", () => {
       const { panel } = mountPanel({
         state: "draft",

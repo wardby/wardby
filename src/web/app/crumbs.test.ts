@@ -36,18 +36,20 @@ describe("renderCrumbs", () => {
   });
 
   it("cuts the words the crumbs share from the left, so the part that differs shows; never Work (#721)", () => {
-    expect(
-      crumbLabels(
-        ["Work", "Expense hub first visit", "expense-hub-first-visit-design"],
-        "Expense hub first visit prototype F3",
-      ),
-    ).toEqual(["Work", "Expense hub first visit", "…design"]);
-    // Nothing shared: every label whole.
-    expect(crumbLabels(["Work", "PROJ-1 Lead-to-cash", "Stories"], "Story v3")).toEqual([
+    expect(crumbLabels(["Work", "Expense hub first visit", "expense-hub-first-visit-design"])).toEqual([
       "Work",
-      "PROJ-1 Lead-to-cash",
-      "Stories",
+      "Expense hub first visit",
+      "…design",
     ]);
+    // The same trail on every document of the project, whatever its title (#721 FR5): each cut crumb keeps the part
+    // that differs.
+    expect(crumbLabels(["Work", "ux4-gift-messaging", "ux4-gift-messaging-critique"])).toEqual([
+      "Work",
+      "ux4-gift-messaging",
+      "…critique",
+    ]);
+    // Nothing shared: every label whole.
+    expect(crumbLabels(["Work", "PROJ-1 Lead-to-cash", "Stories"])).toEqual(["Work", "PROJ-1 Lead-to-cash", "Stories"]);
     const title = h("b", { class: "title" }, "Expense hub first visit prototype F3");
     const el = renderCrumbs(
       [
@@ -66,6 +68,9 @@ describe("renderCrumbs", () => {
     expect(links[2].getAttribute("title")).toBe("expense-hub-first-visit-design");
     expect(links[2].getAttribute("aria-label")).toBe("expense-hub-first-visit-design");
     expect(links[1].hasAttribute("aria-label")).toBe(false);
+    // A cut crumb keeps its part (styles.css .crumb-cut); a whole one may give way.
+    expect(links[2].classList.contains("crumb-cut")).toBe(true);
+    expect(links[1].classList.contains("crumb-cut")).toBe(false);
   });
 
   it("folds the middle crumbs behind a … button that expands them", () => {

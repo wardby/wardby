@@ -28,6 +28,7 @@ import {
   reviewedApproved,
   reviewerMayUnlock,
   lockBannerText,
+  lockWord,
   badgeText,
   documentIdOf,
   evidenceText,
@@ -435,6 +436,39 @@ describe("lockBannerText", () => {
     expect(lockBannerText({ state: "approved", version: 5, canAct: true, agentName: null })?.action?.kind).toBe(
       "reopen",
     );
+  });
+
+  it("a stage carried on says so, never Replaced; a real replacement keeps Replaced (#721 FR1)", () => {
+    const carried = { title: "Critique", carried: true };
+    expect(
+      lockBannerText({ state: "replaced", version: 1, canAct: false, agentName: null, replacedBy: carried }),
+    ).toEqual({
+      text: "This stage is closed; its points were carried into Critique. To change it, ask someone who can edit it to reopen it.",
+      action: null,
+    });
+    expect(
+      lockBannerText({ state: "replaced", version: 1, canAct: true, agentName: null, replacedBy: carried })?.text,
+    ).toBe("This stage is closed; its points were carried into Critique. It's locked, so it can't be edited.");
+    expect(
+      lockBannerText({
+        state: "replaced",
+        version: 1,
+        canAct: false,
+        agentName: null,
+        replacedBy: { title: "Plan v2", carried: false },
+      })?.text,
+    ).toBe("Closed · Replaced (v1) and locked. To change it, ask someone who can edit it to reopen it.");
+    expect(lockWord("replaced", { replacedBy: carried })).toBe("carried forward");
+    expect(lockWord("replaced", { replacedBy: { carried: false } })).toBe("replaced");
+    // The stage close's label repeats the badge: said once.
+    expect(
+      badgeText({
+        state: "replaced",
+        replacedBy: { id: "c", title: "Critique: gift", carried: true },
+        label: "Carried into critique",
+      }),
+    ).toBe("Closed · Carried into Critique: gift");
+    expect(badgeText({ state: "finished", label: "QA: Fail" })).toBe("Finished by author — QA: Fail");
   });
 
   it("anyone else is told to ask, with no button and no agent", () => {

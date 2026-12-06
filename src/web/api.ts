@@ -333,7 +333,24 @@ async function barInputs(
   if (viewer.kind === "guest") return {};
   const open = members.filter((d) => !d.removed).map((d) => d.id);
   const inputs = await readableSetInputs(deps.db, open, viewer);
-  return inputs.length ? { inputs: inputs.map((d) => ({ ...d, pagePath: `/d/${d.id}` })) } : {};
+  if (!inputs.length) return {};
+  // The list words every rail uses (#721 WS, FR1): each input with its own set.
+  const rows = await deps.db.document.findMany({
+    where: { id: { in: inputs.map((d) => d.id) } },
+    select: { id: true, setId: true, reviewState: true },
+  });
+  const marks = await listedStateMarks(
+    deps.db,
+    rows.map((d) => ({ id: d.id, setId: d.setId, state: d.reviewState })),
+  );
+  return {
+    inputs: inputs.map((d) => ({
+      ...d,
+      pagePath: `/d/${d.id}`,
+      ...(marks.changesWaiting.has(d.id) ? { changesWaiting: true as const } : {}),
+      ...(marks.carried.has(d.id) ? { carried: true as const } : {}),
+    })),
+  };
 }
 
 /**
