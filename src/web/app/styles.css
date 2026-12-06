@@ -1240,8 +1240,12 @@ img.ProseMirror-separator {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A long state ("Draft · part of <overview>") gives way with an ellipsis, never pushing the name out (#721); its
+   whole text is the state's title. */
 .plan-review {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 65%;
   display: inline-flex;
   align-items: baseline;
   gap: 0.2rem;
@@ -1256,6 +1260,15 @@ a.plan-review:hover .plan-state {
 }
 .plan-review .plan-more {
   color: var(--muted);
+}
+.plan-review .plan-state:not(.has-tip) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-chip {
+  min-width: 35%;
 }
 .plan-row.state-in_review .plan-state {
   color: var(--accent);

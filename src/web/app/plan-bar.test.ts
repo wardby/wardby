@@ -329,6 +329,8 @@ describe("the plan rail's outline", () => {
     const review = host.querySelector("a.plan-review")!;
     expect(review.getAttribute("href")).toBe("/d/plan.md?tab=review");
     expect(review.querySelector(".plan-state")!.textContent).toBe("Waiting");
+    // A narrow rail cuts a long state with an ellipsis: its whole text is on hover (#721).
+    expect(review.querySelector(".plan-state")!.getAttribute("title")).toBe("Waiting");
   });
 });
 

@@ -279,11 +279,13 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
         attrs: d.pagePath ? { href: withTab(d.pagePath, "review") } : {},
         title: d.pagePath ? `Review of ${d.path}` : "",
       },
-      detailBadge(
-        "plan-state",
-        stateText,
-        !d.removed && isReviewState(d.reviewState) ? stateBadgeDetail(d.reviewState, null) : null,
-      ),
+      (() => {
+        const detail = !d.removed && isReviewState(d.reviewState) ? stateBadgeDetail(d.reviewState, null) : null;
+        const badge = detailBadge("plan-state", stateText, detail);
+        // A narrow rail cuts a long state (styles.css): its whole text on hover (#721).
+        if (!detail) badge.title = stateText;
+        return badge;
+      })(),
       d.pagePath ? h("span", { class: "plan-more", aria: { hidden: "true" } }, "›") : null,
     );
     const body = h("div", { class: `plan-row state-${d.reviewState}${d.current ? " current" : ""}` }, link, state);
