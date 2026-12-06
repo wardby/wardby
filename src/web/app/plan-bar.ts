@@ -26,11 +26,11 @@ import { icon } from "./icons.js";
 import { detailBadge } from "./detail-badge.js";
 import { documentsApprovedText, isReviewState, stateBadgeDetail } from "../../core/documents/review-state.js";
 import { optionGroup } from "../../core/documents/option-family.js";
-import { doneCountText, setState } from "../../core/work/state.js";
+import { setState } from "../../core/work/state.js";
 
 /**
- * A set's outcome once it has one, as its Work row reads it (core setState's summary and doneCountText): "Closed · 4
- * of 4 done", "Done · chose b · 2 of 2 done", "Finished" (finished without review: no count). Null while open.
+ * A set's outcome once it has one, as its Work row reads it (core setState's summary): "Done", "Done · chose b", "Done ·
+ * nothing accepted" (#721 R7-7: one word, no count once ended). Null while open.
  */
 export function outcomeText(
   docs: readonly { id: string; title: string; kind: "document" | "design"; reviewState: string; option?: string }[],
@@ -49,9 +49,7 @@ export function outcomeText(
     })),
     optionGroup,
   );
-  if (!state.done) return null;
-  if (state.summary === "Finished") return state.summary;
-  return `${state.summary} · ${doneCountText(state.progress.approved, state.progress.total)}`;
+  return state.done ? state.summary : null;
 }
 
 const stateLabel = docStateText;
@@ -316,7 +314,7 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
         );
   const name = kind === "options" ? plan.name || "Set" : `${planNoun(plan.report)} #${plan.number}`;
   // A set with an outcome that is not every document approved (closed as finished, replaced or declined) shows the
-  // outcome in the Work row's words ("Closed · 4 of 4 done", "Finished"), never "0 of 4 documents approved".
+  // outcome in the Work row's words ("Done · nothing accepted", "Done"), never "0 of 4 documents approved".
   // A report is read, not approved: its count is of finished documents.
   const count =
     // A report already counts its outcome ("2 of 2 finished").

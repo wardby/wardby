@@ -63,8 +63,8 @@ describe("review state rule", () => {
   });
 
   it("words the state for people", () => {
-    expect(stateText("rejected", "choice")).toBe("Closed · Not chosen");
-    expect(stateText("rejected", "person")).toBe("Closed · Declined");
+    expect(stateText("rejected", "choice")).toBe("Done · Not chosen");
+    expect(stateText("rejected", "person")).toBe("Done · Declined");
     expect(stateText("finished", null)).toBe("Finished by author");
     expect(stateBadgeDetail("finished", null)).toBe("Its author closed it. It didn't go through review.");
     expect(stateBadgeDetail("approved", null)).toBeNull();
@@ -145,14 +145,14 @@ describe("list words (#721 WS, FR1)", () => {
   it("say Waiting for a send-back nobody works on and Carried forward for a carried stage", () => {
     expect(docStateWords("changes_requested")).toBe("Working · changes requested");
     expect(docStateWords("changes_requested", { changesWaiting: true })).toBe("Waiting · changes requested");
-    expect(docStateWords("replaced")).toBe("Closed · Replaced");
+    expect(docStateWords("replaced")).toBe("Done · Replaced");
     expect(docStateWords("replaced", { carried: true })).toBe("Carried forward");
-    expect(stateBadge("approved", { carried: true })).toBe("Closed · Accepted");
+    expect(stateBadge("approved", { carried: true })).toBe("Done · Accepted");
     expect(docStateWords("mystery")).toBe("mystery");
   });
   it("name the replacement where it is known", () => {
     expect(replacedByText({ title: "Critique", carried: true })).toBe("Carried into Critique");
-    expect(replacedByText({ title: "Plan v2", carried: false })).toBe("Closed · Replaced by Plan v2");
+    expect(replacedByText({ title: "Plan v2", carried: false })).toBe("Done · Replaced by Plan v2");
   });
 });
 

@@ -141,7 +141,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
     // Its documents read Finished, no one is asked any more, and the project is under Finished projects.
     const view = await getReviewView(db, critique, person(), cipher);
     // A document still in review says its open reviews are no longer needed (#721 R6-4).
-    expect(view.stateLine).toMatchObject({ label: "Finished", sentence: WORK_ENDED_REVIEW_SENTENCE });
+    expect(view.stateLine).toMatchObject({ label: "Done", sentence: WORK_ENDED_REVIEW_SENTENCE });
     const after = (await listWork(db, riley, { tab: "waiting", cipher })) as WorkList;
     expect(after.rows.some((r) => r.id === open)).toBe(false);
     expect((await getProject(db, owner, key, cipher, person()))?.park?.state).toBe("completed");
@@ -173,12 +173,12 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
     await expect(
       setWorkState(db, cipher, { target: { setId: first }, state: "completed", viewer: person() }),
     ).rejects.toThrow("work_not_done");
-    // The project's wrap-up ends it, and says Finished.
+    // The project's wrap-up ends it, and says Done.
     const result = await mcpCall(owner, "complete_work", { work: first });
     expect(result).toMatchObject({
       workState: "completed",
       runsStopped: 0,
-      finishedText: "Finished: no one is asked any more and nothing new starts. No agent was working on it.",
+      finishedText: "Done: no one is asked any more and nothing new starts. No agent was working on it.",
     });
     expect(await workState(first)).toBe("completed");
     expect((await listProjects(db, viewer, { done: true })).rows.map((p) => p.id)).toContain(first);

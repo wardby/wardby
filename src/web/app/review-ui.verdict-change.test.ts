@@ -119,7 +119,7 @@ describe("ReviewPanel: the lock banner carries Request changes (#721 R6-6)", () 
       1,
     );
     expect(lockBanner.textContent).toBe(
-      "Closed · Accepted (v1) and locked. Request changes to unlock it, or ask someone who can edit it to reopen it.",
+      "Done · Accepted (v1) and locked. Request changes to unlock it, or ask someone who can edit it to reopen it.",
     );
     const button = [...lockBanner.querySelectorAll("button")].find((b) => b.textContent === "Request changes")!;
     button.click();

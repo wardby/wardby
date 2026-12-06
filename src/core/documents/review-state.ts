@@ -113,7 +113,7 @@ export function outcome(state: ReviewState): Outcome | null {
 export const SUPER_STATE_LABELS: Record<SuperState, string> = {
   working: "Working",
   waiting: "Waiting",
-  closed: "Closed",
+  closed: "Done",
   archived: "Archived",
 };
 
@@ -126,17 +126,17 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
 
 /**
  * Work a person parked or stopped (#721): its state's wording wherever the work's state is shown. Work marked done
- * reads Finished, the word Finished projects and Mark project done's result use (#721 R6-1).
+ * reads Done, the one word for anything that has ended: a stage, a project, the Work tab (#721 R7-7).
  */
 export const WORK_STATE_LABELS: Record<WorkHold, string> = {
   parked: "Parked",
   stopped: "Stopped",
-  completed: "Finished",
+  completed: "Done",
 };
 
 /**
  * A finished document's badge: Finished is its author's close, never a review's outcome, so it never reads
- * "Closed · Finished". FINISHED_DETAIL is the badge's detail (tooltip and screen-reader text).
+ * "Done · Finished". FINISHED_DETAIL is the badge's detail (tooltip and screen-reader text).
  */
 export const FINISHED_TEXT = "Finished by author";
 
@@ -164,7 +164,7 @@ export const replacedCommentsText = (title: string, carried = false): string =>
 
 /**
  * A document the loop closed and carried into a later stage (#721 CI: a stage close with outcome replaced, so the
- * Critique carries the directions' points on), as against a real replacement ("Closed · Replaced by <title>": Mark
+ * Critique carries the directions' points on), as against a real replacement ("Done · Replaced by <title>": Mark
  * replaced by, or a newer document in the same set). The title goes after the badge text (a link on the page,
  * quoted text in MCP); CARRIED_BANNER_LEAD and the title, then ".", are the state card's line.
  */
@@ -176,7 +176,7 @@ export const carriedIntoText = (title: string): string => `${CARRIED_INTO_TEXT} 
 export const carriedEventText = (version: number, into: string | null): string =>
   `carried v${version} into ${into ?? "a later stage"}`;
 export const CARRIED_BANNER_LEAD = "This stage is closed; its points were carried into ";
-export const REPLACED_BANNER_LEAD = "Closed · Replaced by ";
+export const REPLACED_BANNER_LEAD = `${SUPER_STATE_LABELS.closed} · Replaced by `;
 export const FINISHED_DETAIL = "Its author closed it. It didn't go through review.";
 
 /** The outcome's wording for a decline made by a choice. */
@@ -243,7 +243,7 @@ export const labelledText = (text: string, label: string | null | undefined): st
 
 /**
  * A replaced document's badge where its replacement is named (the document page, the MCP App card): "Closed ·
- * Carried into <title>" for a stage the loop carried on, "Closed · Replaced by <title>" otherwise. The title is text
+ * Carried into <title>" for a stage the loop carried on, "Done · Replaced by <title>" otherwise. The title is text
  * the caller keeps as text.
  */
 export const replacedByText = (by: { title: string; carried?: boolean }): string =>

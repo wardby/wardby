@@ -482,9 +482,9 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     expect(card.stateText).toBe("Carried into Critique");
     expect(card.set!.members.map((m) => [m.title, m.stateText])).toEqual([
       ["Direction A", "Carried forward"],
-      ["Direction B", "Closed · Replaced"],
+      ["Direction B", "Done · Replaced"],
     ]);
-    expect((await call("get_document", { documentId: b })).card!.stateText).toBe("Closed · Replaced by Critique");
+    expect((await call("get_document", { documentId: b })).card!.stateText).toBe("Done · Replaced by Critique");
   });
 
   it("secret values never reach the card", async () => {

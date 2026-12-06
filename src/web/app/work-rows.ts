@@ -458,11 +458,12 @@ export function rowClass(row: Pick<WorkRowView, "overdue" | "workState">): strin
 }
 
 /**
- * "2 of 3 done": the strip's progress (Closed documents, core doneCountText), never "approved". Null when nothing is
- * counted or nothing is done yet (no zero count beside the state).
+ * "2 of 3 done": the strip's progress (ended documents, core doneCountText), never "approved". Null when nothing is
+ * counted, nothing is done yet (no zero count beside the state), or the stage has ended (#721 R7-7: counts only while
+ * a stage is open; an ended stage reads Done alone).
  */
-export function doneText(state: Pick<WorkRowView["state"], "progress">): string | null {
-  return state.progress.total > 0 && state.progress.approved > 0
+export function doneText(state: Pick<WorkRowView["state"], "progress"> & { done?: boolean }): string | null {
+  return state.done !== true && state.progress.total > 0 && state.progress.approved > 0
     ? doneCountText(state.progress.approved, state.progress.total)
     : null;
 }
@@ -1419,7 +1420,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       titleLink,
       row.issue ? issueTag(row.issue, ctx.nav) : null,
       task,
-      // A counted summary ("Waiting 1") says what it counts on hover: "1 in review" (#721 RW).
+      // An open stage ("In review") says what it counts on hover: "1 in review" (#721 RW).
       h(
         "span",
         { class: `w-state tone-${row.state.tone}`, ...(row.state.detail ? { title: row.state.detail } : {}) },

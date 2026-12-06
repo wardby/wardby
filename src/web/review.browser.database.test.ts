@@ -92,7 +92,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         verdict: "approve",
         versionNumber: 1,
       });
-      await expect.poll(() => banner(o)).toContain("Closed · Accepted · v1 · 2 of 2 reviewers approved");
+      await expect.poll(() => banner(o)).toContain("Done · Accepted · v1 · 2 of 2 reviewers approved");
       await expect.poll(() => editable(o)).toBe("false");
       expect(await o.locator(".toolbar").isVisible()).toBe(false);
       // Locked: comments are sent to no one, so Comment is not the top bar's main action (#721).
@@ -323,7 +323,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const lock = (p: Page) => p.locator(".lock-banner");
       const o = await open(d.ownerCookie, d.documentId);
       expect(await lock(o).textContent()).toBe(
-        `Closed · Accepted (v1). It's locked, so it can't be edited or sent to ${writer.name}. Reopen for review to make changes.` +
+        `Done · Accepted (v1). It's locked, so it can't be edited or sent to ${writer.name}. Reopen for review to make changes.` +
           // What reopening does (#721 RO, S-11: the confirm's own words), on its own line beside the button.
           (await reopenLine(d.documentId, d.principalIds)),
       );
@@ -337,12 +337,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       );
       expect(await preview.allTextContents()).toContain("No agent starts.");
       expect(await o.locator("#tray-review").isVisible()).toBe(true);
-      expect(await banner(o)).toContain("Closed · Accepted · v1");
+      expect(await banner(o)).toContain("Done · Accepted · v1");
       // The reviewer who approved it, without write: their own Request changes unlocks it, and the banner carries
       // that action (#721 R6-6): it opens the Review tab's Request changes step; no agent is named.
       const c = await open(d.cookie, d.documentId);
       expect(await lock(c).textContent()).toBe(
-        "Closed · Accepted (v1) and locked. Request changes to unlock it, or ask someone who can edit it to reopen it.",
+        "Done · Accepted (v1) and locked. Request changes to unlock it, or ask someone who can edit it to reopen it.",
       );
       expect(await lock(c).getByRole("button").allTextContents()).toEqual(["Request changes"]);
       await lock(c).getByRole("button", { name: "Request changes" }).click();
@@ -360,7 +360,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           `Archived (v1). It's locked, so it can't be edited or sent to ${writer.name}. Unarchive to make changes.`,
         );
       await lock(o).getByRole("button", { name: "Unarchive" }).click();
-      await expect.poll(() => lock(o).textContent()).toContain("Closed · Accepted (v1). It's locked");
+      await expect.poll(() => lock(o).textContent()).toContain("Done · Accepted (v1). It's locked");
       // Confirming the reopen: the banner goes, and the page is editable.
       await lock(o).getByRole("button", { name: "Reopen for review" }).click();
       await o.getByRole("button", { name: "Reopen", exact: true }).click();
@@ -387,7 +387,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         versionNumber: 1,
       });
       const a = await open(d.cookie, d.documentId);
-      expect(await banner(a)).toContain("Closed · Accepted · v1");
+      expect(await banner(a)).toContain("Done · Accepted · v1");
       await a.getByRole("tab", { name: "Review" }).click();
       const verdicts = a.locator(".rv-panel .rv-verdict");
       expect(await verdicts.getByRole("button").allTextContents()).toEqual(["Save note", "Request changes on v1"]);
@@ -790,7 +790,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         // The bar follows: concept-b approved, concept-a out of the set.
         await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("landing · 1 of 1 document approved");
         expect(await bar.locator(".plan-out summary").textContent()).toBe("Out of the set (1)");
-        expect(await bar.locator(".plan-out .plan-state").textContent()).toBe("Closed · Declined");
+        expect(await bar.locator(".plan-out .plan-state").textContent()).toBe("Done · Declined");
         const rejected = await server.db.document.findUniqueOrThrow({ where: { id: d.documentId } });
         expect(rejected).toMatchObject({ reviewState: "rejected", removedFromPlan: true });
         const ev = await server.db.documentReviewEvent.findFirstOrThrow({
@@ -1014,7 +1014,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect
         .poll(() => banner(o))
         .toContain(
-          "Closed · Accepted (forced by Olive Owner) · Ada Member had requested changes on v1 · Bo Member had not reviewed v1",
+          "Done · Accepted (forced by Olive Owner) · Ada Member had requested changes on v1 · Bo Member had not reviewed v1",
         );
     }, 90_000);
 
@@ -1078,7 +1078,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await a.getByRole("textbox", { name: "Your note (optional): sent with your verdict" }).first().inputValue(),
       ).toBe("Keep this note");
       await a.getByRole("button", { name: "Approve v3" }).first().click();
-      await expect.poll(() => banner(a)).toContain("Closed · Accepted · v3");
+      await expect.poll(() => banner(a)).toContain("Done · Accepted · v3");
       const row = await server.db.documentReviewer.findFirstOrThrow({ where: { documentId: d.documentId } });
       expect([row.verdict, row.versionNumber, row.note]).toEqual(["approved", 3, "Keep this note"]);
     }, 90_000);
@@ -1289,10 +1289,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await page.goto(`${server.origin}/d/${d.documentId}`);
       const h1 = page.frameLocator(CANVAS).locator("h1").first();
       await expect.poll(() => h1.textContent(), { timeout: 20_000 }).toMatch(/\S/);
-      expect(await banner(page)).toContain("Closed · Accepted · v1");
+      expect(await banner(page)).toContain("Done · Accepted · v1");
       // Opened approved: the lock banner says so from the start (no agent is linked by name here).
       expect(await page.locator(".lock-banner").textContent()).toBe(
-        "Closed · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes." +
+        "Done · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes." +
           // What Reopen does (#721 RO), on its own line.
           (await reopenLine(d.documentId, d.principalIds)),
       );
@@ -1642,7 +1642,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect
         .poll(() => page.locator(".lock-banner").textContent())
         .toBe(
-          "Closed · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes." +
+          "Done · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes." +
             (await reopenLine(d.documentId, d.principalIds)),
         );
       expect(await page.locator(".lock-banner button").allTextContents()).toEqual(["Reopen for review"]);
@@ -2140,7 +2140,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await a.getByRole("button", { name: "Mark finished" }).count()).toBe(0);
     }, 90_000);
 
-    it("Mark replaced by… takes a link to a newer document by the same agent, and says Closed · Replaced by it", async () => {
+    it("Mark replaced by… takes a link to a newer document by the same agent, and says Done · Replaced by it", async () => {
       const d = await server.design({ title: "Round 2", kind: "document", markdown: "# R2\n", access: "comment" });
       const writer = await server.db.agent.create({
         data: {
@@ -2165,7 +2165,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await confirm.isDisabled()).toBe(true);
       await o.getByRole("textbox", { name: "Newer document" }).fill(`/d/${newer.id}`);
       await confirm.click();
-      await expect.poll(() => banner(o)).toContain("Closed · Replaced by Round 3 · v1");
+      await expect.poll(() => banner(o)).toContain("Done · Replaced by Round 3 · v1");
       expect(await o.locator(`.rv-card a[href="/d/${newer.id}"]`).textContent()).toBe("Round 3");
       expect((await server.db.document.findUnique({ where: { id: d.documentId } }))?.replacedById).toBe(newer.id);
       // The Comments panel says once where to comment instead (#721 RC), and after a reload too.

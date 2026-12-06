@@ -2,7 +2,7 @@
  * Close a stage (#721): the loop has moved past a set ("Directions" once the critique is under way), so every open
  * document of it is closed at once. `replaced` names a document of another set of the same loop (the same router)
  * that carries the work on: each open document becomes `replaced` with `replacedById` = that document. `declined` (a
- * pivot: nothing builds on the stage) makes each one `rejected` ("Closed · Declined"); `draft → rejected` happens
+ * pivot: nothing builds on the stage) makes each one `rejected` ("Done · Declined"); `draft → rejected` happens
  * only here. Open = draft, changes_requested, in_review; closed and archived documents are left as they are.
  *
  * Who may: the set's router agent's own run (doc_close_stage; not a run it started), or a person with write access to
@@ -297,7 +297,7 @@ export async function closeStage(
             versionNumber: rule.currentVersion,
             at: await actionTime(tx, lastEventAt),
             note,
-            // Not a quality judgement: agent levels skip it (and the badge reads Closed · Declined). On a replaced
+            // Not a quality judgement: agent levels skip it (and the badge reads Done · Declined). On a replaced
             // close it marks the loop's carry ("Carried into <title>"), never a person's Mark replaced by.
             declinedBy: "stage" as const,
             // As a reject: a declined document leaves its set's count; reopen puts it back.

@@ -432,7 +432,7 @@ describe("status pages and pins in the block (#721)", () => {
       {
         title: "Decision",
         url: "https://wardby.example.com/d/dc",
-        state: "Closed · Accepted",
+        state: "Done · Accepted",
         label: "Approved",
         note: "see **this** @ops tok-9137",
       },
@@ -444,9 +444,7 @@ describe("status pages and pins in the block (#721)", () => {
     expect(md).toContain(
       "**Status**\n\n- [Loop status](https://wardby.example.com/d/st) — updated 2026-12-04 10:30 UTC",
     );
-    expect(md).toContain(
-      "**Pinned**\n\n- [Decision](https://wardby.example.com/d/dc) — Closed · Accepted · Approved: ",
-    );
+    expect(md).toContain("**Pinned**\n\n- [Decision](https://wardby.example.com/d/dc) — Done · Accepted · Approved: ");
     expect(md.indexOf("**Status**")).toBeLessThan(md.indexOf("**Pinned**"));
     expect(md.indexOf("**Pinned**")).toBeLessThan(md.indexOf("Checkout concepts"));
     // The note is text: no mention notifies anyone.

@@ -43,13 +43,14 @@ export interface WorkDoc {
 
 export interface SetState {
   /**
-   * "Waiting 1 of 2", "Choosing A · B", "Done · chose B", "Done", "Working", "Working · changes requested", or
-   * "Waiting · changes requested" while no sent-back document is being worked on (#721 WS).
+   * "In review · 1 of 2 verdicts in", "In review · 2 documents", "Choosing A · B", "Done · chose B", "Done", "Done ·
+   * nothing accepted", "Working", "Working · changes requested", or "Waiting · changes requested" while no sent-back
+   * document is being worked on (#721 WS, R7-7).
    */
   summary: string;
   /**
-   * What a counted summary counts, for its chip's tooltip (#721 RW): "1 in review" for "Waiting 1", "1 of 2 closed ·
-   * 1 in review" for "Waiting 1 of 2", "1 of 2 closed" for "Closed 1 of 2". Absent for the other summaries.
+   * What an open stage counts, for its chip's tooltip (#721 RW, R7-7): "1 in review", "1 of 2 done · 1 in review", or
+   * "1 of 2 done" for a Working stage with some documents ended. Absent otherwise.
    */
   detail?: string;
   tone: "draft" | "review" | "changes" | "approved" | "choose";
@@ -172,34 +173,41 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
   if (changes)
     return { ...base, summary: changesWorked ? CHANGES_REQUESTED_TEXT : CHANGES_WAITING_TEXT, tone: "changes" };
   if (choosing.length > 0) return { ...base, summary: `Choosing ${choosing.join(" · ")}`, tone: "choose" };
+  // One word for an ended stage, Done (#721 R7-7). "Done · nothing accepted" only when the stage went through review and
+  // ended with nothing accepted (declined or replaced): a report, or documents their author finished, read Done.
   if (done) {
     let summary = "Done";
     if (chose.length > 0) summary = `Done · chose ${chose.join(" · ")}`;
-    else if (accepted === 0) summary = live.every((d) => d.state === "finished") ? "Finished" : "Closed";
+    else if (accepted === 0 && !live.some((d) => d.state === "finished")) summary = DONE_NOTHING_ACCEPTED_TEXT;
     return { ...base, summary, tone: "approved" };
   }
-  // With nothing closed yet, "Waiting 0 of 1" would say a zero: it reads how many wait instead ("Waiting 1").
-  if (superCounts.waiting > 0)
+  // Counts only while a stage is in review (#721 R7-7): one document in review reads its own line ("In review · 1 of 2
+  // verdicts in"); several read how many are in review. A stage with nothing in review reads Working, never a count.
+  if (superCounts.waiting > 0) {
+    const inReview = plain.filter((d) => d.state === "in_review" || inReviewByLabel(d));
+    const own = inReview.length === 1 && superCounts.waiting === 1 ? inReview[0]?.label : undefined;
     return {
       ...base,
-      summary: closed === 0 ? `Waiting ${superCounts.waiting}` : `Waiting ${closed} of ${total}`,
-      detail: [closed > 0 ? closedCountText(closed, total) : null, `${superCounts.waiting} in review`]
+      summary:
+        own && own.startsWith(IN_REVIEW_LEAD)
+          ? own
+          : superCounts.waiting === 1
+            ? "In review"
+            : `In review · ${superCounts.waiting} documents`,
+      detail: [closed > 0 ? doneOfText(closed, total) : null, `${superCounts.waiting} in review`]
         .filter((x): x is string => x !== null)
         .join(" · "),
       tone: "review",
     };
-  if (closed > 0)
-    return {
-      ...base,
-      summary: `Closed ${closed} of ${total}`,
-      detail: closedCountText(closed, total),
-      tone: "approved",
-    };
-  return { ...base, summary: "Working", tone: "draft" };
+  }
+  return { ...base, summary: "Working", detail: closed > 0 ? doneOfText(closed, total) : undefined, tone: "draft" };
 }
 
-/** "1 of 2 closed": the Closed count a "Waiting 1 of 2" or "Closed 1 of 2" summary carries (its detail). */
-const closedCountText = (closed: number, total: number): string => `${closed} of ${total} closed`;
+/** A stage that went through review and ended with nothing accepted (#721 R7-7). */
+export const DONE_NOTHING_ACCEPTED_TEXT = "Done · nothing accepted";
+
+/** "1 of 2 done": how much of a stage still open has ended, for its chip's tooltip. */
+const doneOfText = (closed: number, total: number): string => `${closed} of ${total} done`;
 
 /**
  * A parked or stopped set's state as people see it: "Parked" or "Stopped" in place of its documents' summary (its
@@ -692,8 +700,8 @@ export const carriedLabel = (into: string | null | undefined): string =>
 /** A finished brief handed to its router, before and after the first stage starts. */
 export const handedToLabel = (router: string): string => `Handed to ${router}`;
 export const startedStageLabel = (stage: string): string => `Started ${stage}`;
-/** Work a person marked done (#721 recovery 4): distinct from Stopped; Finished, as its project reads (#721 R6-1). */
-export const COMPLETED_LABEL = "Finished";
+/** Work a person marked done (#721 recovery 4): distinct from Stopped; Done, the one word for ended work (#721 R7-7). */
+export const COMPLETED_LABEL = WORK_STATE_LABELS.completed;
 /** The sentence of a document whose work was stopped or marked done (#721 recovery 4). */
 export const WORK_ENDED_SENTENCE = "No one is being asked any more.";
 /**
@@ -820,7 +828,7 @@ export function stopWorkResultText(runsStopped: number, runsNotStopped: number):
 
 /**
  * What Mark project done did (#721 R6-1), one wording for the web's dialog and complete_work's `finishedText`, in
- * Stop's shape: "Finished: no one is asked any more and nothing new starts. No agent was working on it." or "… 2 runs
+ * Stop's shape: "Done: no one is asked any more and nothing new starts. No agent was working on it." or "… 2 runs
  * stopped." Counts only.
  */
 export function finishedWorkResultText(runsStopped: number, runsNotStopped: number): string {

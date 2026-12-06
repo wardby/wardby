@@ -184,7 +184,7 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
     }
     expect(await row(d.approved)).toMatchObject({ reviewState: "approved", replacedById: null });
     expect(await eventsOf([d.approved], "replaced")).toBe(0);
-    // Every list reads them "Closed · Carried forward" (#721 FR1): the same rule as the page.
+    // Every list reads them "Done · Carried forward" (#721 FR1): the same rule as the page.
     expect([...(await carriedIds(db, [...out.closed, d.approved]))].sort()).toEqual([...out.closed].sort());
     // Every document closed, one approved: the router's own (deferred) close still claims the set's approval.
     expect((await db.documentSet.findUniqueOrThrow({ where: { id: d.setId } })).approvedAt).not.toBeNull();

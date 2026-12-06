@@ -378,7 +378,7 @@ export { REVIEWED_CHANGES, reviewedApproved } from "../../core/work/state.js";
 
 /**
  * The banner at the top of a locked page (closed or archived): why it can't be edited and what to do. The state is
- * said in the words of stateBadge; an agent's close reads "Closed · Accepted by agent …", never as an approval.
+ * said in the words of stateBadge; an agent's close reads "Done · Accepted by agent …", never as an approval.
  * `canAct` is whether the viewer may undo the lock (Reopen for review; Unarchive for an archived one): then the
  * banner's button reads `action.label`, followed by `action.after`. `agentName` (the linked agent the page may name,
  * or null) is said only to that viewer, who could send it otherwise. Null while the document is open.

@@ -2115,7 +2115,7 @@ async function siblingRoundsWaiting(
 
 /**
  * The stored marker of a `rejected` event; null for any other event (or one recorded before the marker), and for a
- * stage close ("stage"), which reads as a plain decline: "Closed · Declined", by whoever closed the stage.
+ * stage close ("stage"), which reads as a plain decline: "Done · Declined", by whoever closed the stage.
  */
 function eventDeclinedBy(e: { kind: string; declinedBy: string | null } | null): "person" | "choice" | null {
   return e?.kind === "rejected" && (e.declinedBy === "person" || e.declinedBy === "choice") ? e.declinedBy : null;

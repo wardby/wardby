@@ -459,18 +459,18 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
     const { page, frame } = await open();
     const cases: [Partial<DocumentCard>, string][] = [
       [{ state: "draft" }, "Version 3 · Working"],
-      [{ state: "rejected" }, "Version 3 · Closed · Declined"],
+      [{ state: "rejected" }, "Version 3 · Done · Declined"],
       [{ state: "archived" }, "Version 3 · Archived"],
       [{ progress: { approved: 0, total: 0 } }, "Version 3 · Waiting"],
-      [{ state: "approved", progress: { approved: 2, total: 2 } }, "Version 3 · Closed · Accepted · 2 of 2 reviewers approved"],
+      [{ state: "approved", progress: { approved: 2, total: 2 } }, "Version 3 · Done · Accepted · 2 of 2 reviewers approved"],
       [{ state: "changes_requested" }, "Version 3 · Working · changes requested · 1 of 2 reviewers approved"],
       [{ state: "finished" }, "Version 3 · Finished by author"],
-      [{ state: "replaced" }, "Version 3 · Closed · Replaced"],
+      [{ state: "replaced" }, "Version 3 · Done · Replaced"],
       // A stage with earlier stages before it: the server's wording names the document, as the page banner does.
       [{ progressText: reviewersApprovedText(1, 2, "Critique") }, "Version 3 · Waiting · 1 of 2 reviewers approved this Critique"],
       [
         { state: "approved", stateText: stateBadge("approved", { acceptedByAgent: { agentName: "judge", level: 3, tier: 2 } }) },
-        "Version 3 · Closed · Accepted by agent judge · 1 of 2 reviewers approved",
+        "Version 3 · Done · Accepted by agent judge · 1 of 2 reviewers approved",
       ],
     ];
     for (const [over, want] of cases) {

@@ -38,7 +38,7 @@ describe("renderPlanBar", () => {
     });
     expect(host.querySelector(".plan-count")?.textContent).toBe("Plan #7 · 2 of 2 documents approved");
     const states = [...host.querySelectorAll(".plan-state")].map((s) => s.textContent);
-    expect(states).toEqual(["Closed · Accepted", "Closed · Accepted", "Closed · Declined", "Removed"]);
+    expect(states).toEqual(["Done · Accepted", "Done · Accepted", "Done · Declined", "Removed"]);
     expect([...host.querySelectorAll(".plan-chips s .plan-title")].map((t) => t.textContent)).toEqual([
       "option-a/",
       "old.md",
@@ -58,10 +58,9 @@ describe("renderPlanBar", () => {
       });
       return host.querySelector(".plan-count")?.textContent;
     };
-    expect(bar([doc("a.md", "replaced"), doc("b.md", "replaced"), doc("c.md", "finished")])).toBe(
-      "directions · Closed · 3 of 3 done",
-    );
-    expect(bar([doc("brief.md", "finished")])).toBe("directions · Finished");
+    expect(bar([doc("a.md", "replaced"), doc("b.md", "replaced"), doc("c.md", "finished")])).toBe("directions · Done");
+    expect(bar([doc("brief.md", "finished")])).toBe("directions · Done");
+    expect(bar([doc("a.md", "rejected"), doc("b.md", "replaced")])).toBe("directions · Done · nothing accepted");
     // A report keeps its own count: it is its outcome.
     renderPlanBar(host, { number: 4, report: true, approved: 0, counted: 1, documents: [doc("plan.md", "finished")] });
     expect(host.querySelector(".plan-count")?.textContent).toBe("Report #4 · 1 of 1 finished");
@@ -462,7 +461,7 @@ describe("a native set's bar", () => {
       "Design tokens",
     ]);
     expect([...inputs.querySelectorAll(".plan-state")].map((t) => t.textContent)).toEqual([
-      "Closed · Accepted",
+      "Done · Accepted",
       "Working",
     ]);
     expect(inputs.querySelector("a.plan-chip")?.getAttribute("href")).toBe("/d/brief");

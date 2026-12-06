@@ -1315,7 +1315,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         .poll(() => bar.locator(".plan-count").textContent(), { timeout: 20_000 })
         .toBe("Plan #12 · 1 of 2 documents approved");
       expect(await bar.locator(`a.plan-review[href="/d/${api}?tab=review"] .plan-state`).textContent()).toBe(
-        "Closed · Accepted",
+        "Done · Accepted",
       );
       expect(seen.violations).toEqual([]);
       expect(seen.errors).toEqual([]);

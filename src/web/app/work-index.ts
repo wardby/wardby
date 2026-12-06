@@ -1,6 +1,6 @@
 /**
  * The work index (spec §2): Recently opened by you, search and the agent and repository filters (all in the
- * address), the tabs (Waiting for me, Active, Done, Projects), Gone quiet and the Finished projects fold, the Done tab paged as you scroll.
+ * address), the tabs (Waiting for me, Active, Done, Projects), Gone quiet and the Done projects fold, the Done tab paged as you scroll.
  * Rows and dialogs are work-rows.ts.
  *
  * The tab buttons, the filters and the fold toggles are built once and updated in place, and every redraw keeps
@@ -113,7 +113,7 @@ export function throttle(fn: () => void, ms: number): () => void {
 /** A list request's outcome, applied only while its load is current. */
 type ListResult = { list: WorkListView } | { redirect: string } | { error: string };
 
-/** A fold (Gone quiet, Finished projects): its toggle stays in place; only its body is redrawn. */
+/** A fold (Gone quiet, Done projects): its toggle stays in place; only its body is redrawn. */
 interface Fold {
   el: HTMLElement;
   toggle: HTMLButtonElement;
@@ -306,7 +306,7 @@ export class WorkIndex {
     }
 
     this.quiet = this.fold("quiet", "Gone quiet", "Open work with no change for 14 days or more.", () => this.redraw());
-    this.doneFold = this.fold("done-group", "Finished projects", "", () => {
+    this.doneFold = this.fold("done-group", "Done projects", "", () => {
       if (this.doneFold.open && !this.done) void this.loadDone();
       this.redraw();
     });

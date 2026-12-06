@@ -342,7 +342,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
 
     await setReview(changes, "finished");
     const after = (await list(ownerId, { tab: "approved" })).rows.find((r) => r.id === setId);
-    expect(after?.state).toMatchObject({ summary: "Finished", done: true });
+    expect(after?.state).toMatchObject({ summary: "Done", done: true });
   });
 
   it("a routed set sent back while reviewers still owe a verdict waits on them, not on its writer", async () => {
@@ -367,7 +367,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       expect(row?.waitingFor).toMatchObject({ on: "verdicts", router, approvedBy: [] });
       // Nobody works on it while a reviewer still owes a verdict: Waiting, never Working (#721 WS); counted as in
       // review, as its badge reads (#721 S-15).
-      expect(row?.state.summary).toBe("Waiting 1");
+      expect(row?.state.summary).toMatch(/^In review/);
       expect(row?.documents[0].changesWaiting).toBe(true);
       const w = row?.waitingFor?.on === "verdicts" ? row.waitingFor : null;
       const [owes, asked] = [w!.who[0], w!.requestedBy[0]];

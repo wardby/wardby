@@ -42,16 +42,20 @@ describe("setState", () => {
     expect(s).toMatchObject({ summary: "Working", tone: "draft", done: false, archived: false });
     expect(s.progress).toEqual({ approved: 0, total: 2 });
   });
-  it("nothing closed yet: says how many wait, never a zero count", () => {
-    expect(setState([doc("in_review")], optionGroup)).toMatchObject({ summary: "Waiting 1", detail: "1 in review" });
-    expect(setState([doc("in_review"), doc("in_review"), doc("draft")], optionGroup).summary).toBe("Waiting 2");
+  it("in review: one document reads In review (its own line when known), several say how many (#721 R7-7)", () => {
+    expect(setState([doc("in_review")], optionGroup)).toMatchObject({ summary: "In review", detail: "1 in review" });
+    const own = doc("in_review", null, { label: "In review · 0 of 2 verdicts in" });
+    expect(setState([own], optionGroup).summary).toBe("In review · 0 of 2 verdicts in");
+    expect(setState([doc("in_review"), doc("in_review"), doc("draft")], optionGroup).summary).toBe(
+      "In review · 2 documents",
+    );
     expect(doneCountText(2, 2)).toBe("2 of 2 done");
   });
   it("one of two approved, other in review", () => {
     const s = setState([doc("approved"), doc("in_review")], optionGroup);
     expect(s).toMatchObject({
-      summary: "Waiting 1 of 2",
-      detail: "1 of 2 closed · 1 in review",
+      summary: "In review",
+      detail: "1 of 2 done · 1 in review",
       tone: "review",
       done: false,
     });
@@ -74,11 +78,11 @@ describe("setState", () => {
   it("a routed send-back whose label reads In review counts as in review: the row agrees with its badge (S-15)", () => {
     const open = doc("changes_requested", null, { changesWaiting: true, label: "In review · 1 of 3 verdicts in" });
     expect(setState([open], optionGroup)).toMatchObject({
-      summary: "Waiting 1",
+      summary: "In review · 1 of 3 verdicts in",
       detail: "1 in review",
       tone: "review",
     });
-    expect(setState([doc("approved"), open], optionGroup).summary).toBe("Waiting 1 of 2");
+    expect(setState([doc("approved"), open], optionGroup).summary).toBe("In review · 1 of 3 verdicts in");
   });
   it("open option group", () => {
     const s = setState([doc("in_review", "wireframes-a"), doc("in_review", "wireframes-b")], optionGroup);
@@ -104,7 +108,7 @@ describe("setState", () => {
   it("a group with every alternative rejected is closed with no winner", () => {
     const dead = [doc("rejected", "wireframes-a"), doc("rejected", "wireframes-b")];
     expect(setState(dead, optionGroup)).toMatchObject({
-      summary: "Closed",
+      summary: "Done · nothing accepted",
       done: true,
       progress: { approved: 1, total: 1 },
     });
@@ -146,12 +150,22 @@ describe("setState", () => {
     const s = setState([doc("approved"), doc("archived"), doc("draft", null, { readable: false })], optionGroup);
     expect(s).toMatchObject({ done: true, archived: false });
   });
-  it("all_finished_is_done_summary_finished", () => {
+  it("finished without review (a report, or the author's close) reads Done; nothing accepted only after review (#721 R7-7)", () => {
     const s = setState([doc("finished"), doc("finished")], optionGroup);
-    expect(s).toMatchObject({ summary: "Finished", done: true, tone: "approved" });
+    expect(s).toMatchObject({ summary: "Done", done: true, tone: "approved" });
     const group = setState([doc("finished", "wireframes-a"), doc("finished", "wireframes-b")], optionGroup);
-    expect(group).toMatchObject({ summary: "Finished", done: true, progress: { approved: 1, total: 1 } });
-    expect(setState([doc("replaced"), doc("finished")], optionGroup)).toMatchObject({ summary: "Closed", done: true });
+    expect(group).toMatchObject({ summary: "Done", done: true, progress: { approved: 1, total: 1 } });
+    expect(setState([doc("replaced"), doc("finished")], optionGroup)).toMatchObject({ summary: "Done", done: true });
+    expect(setState([doc("rejected"), doc("replaced")], optionGroup)).toMatchObject({
+      summary: "Done · nothing accepted",
+      done: true,
+    });
+  });
+  it("a stage with some documents done and the rest working reads Working, its count on hover only (#721 R7-7)", () => {
+    expect(setState([doc("approved"), doc("draft")], optionGroup)).toMatchObject({
+      summary: "Working",
+      detail: "1 of 2 done",
+    });
   });
   it("declined_plain_doc_no_longer_blocks_done", () => {
     const s = setState([doc("approved"), doc("rejected")], optionGroup);
@@ -365,15 +379,13 @@ describe("#721 fix-round wording", () => {
     );
   });
 
-  it("Mark project done's result reads Finished, in Stop's shape (#721 R6-1)", async () => {
+  it("Mark project done's result reads Done, in Stop's shape (#721 R7-7)", async () => {
     const { finishedWorkResultText, COMPLETED_LABEL } = await import("./state.js");
-    expect(COMPLETED_LABEL).toBe("Finished");
+    expect(COMPLETED_LABEL).toBe("Done");
     expect(finishedWorkResultText(0, 0)).toBe(
-      "Finished: no one is asked any more and nothing new starts. No agent was working on it.",
+      "Done: no one is asked any more and nothing new starts. No agent was working on it.",
     );
-    expect(finishedWorkResultText(2, 0)).toBe(
-      "Finished: no one is asked any more and nothing new starts. 2 runs stopped.",
-    );
+    expect(finishedWorkResultText(2, 0)).toBe("Done: no one is asked any more and nothing new starts. 2 runs stopped.");
   });
 
   it("take-back, verdict-change, routing and Mark done lines", async () => {

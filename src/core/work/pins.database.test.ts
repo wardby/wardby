@@ -307,7 +307,7 @@ describe.skipIf(!process.env.DATABASE_URL)("pinned documents and status pages (d
       {
         title: "Plan of record",
         url: `${ORIGIN}/d/${documentId}`,
-        state: "Closed · Accepted",
+        state: "Done · Accepted",
         label: "Approved",
         note: "the one",
       },
@@ -315,14 +315,14 @@ describe.skipIf(!process.env.DATABASE_URL)("pinned documents and status pages (d
     const md = blockMarkdown(model, "github");
     expect(md.indexOf("**Pinned**")).toBeGreaterThan(-1);
     expect(md.indexOf("**Pinned**")).toBeLessThan(md.indexOf("#stage-"));
-    expect(md).toContain(`[Plan of record](${ORIGIN}/d/${documentId}) — Closed · Accepted · Approved: the one`);
+    expect(md).toContain(`[Plan of record](${ORIGIN}/d/${documentId}) — Done · Accepted · Approved: the one`);
     const adf = JSON.stringify(blockAdf(model));
     expect(adf).toContain("Plan of record");
     expect(adf.indexOf("Pinned")).toBeLessThan(adf.indexOf("#stage-"));
   });
 
   it("block_and_view_mark_a_carried_pin_carried_forward", async () => {
-    // A stage the loop closed into a later one (#721 FR1): the list words, never "Closed · Replaced".
+    // A stage the loop closed into a later one (#721 FR1): the list words, never "Done · Replaced".
     const { item, setId, documentId } = await linked("Directions");
     const critique = await doc("Critique", await newSet(`pn-next-${n}-${s}`));
     const real = await doc("Old notes", setId);
@@ -350,7 +350,7 @@ describe.skipIf(!process.env.DATABASE_URL)("pinned documents and status pages (d
       ["Old notes", false],
     ]);
     const model = await buildModel(db, owner, item, ORIGIN);
-    expect(model.pinned?.map((p) => p.state)).toEqual(["Carried forward", "Closed · Replaced"]);
+    expect(model.pinned?.map((p) => p.state)).toEqual(["Carried forward", "Done · Replaced"]);
   });
 
   it("pin_note_redacted_and_lifted", async () => {

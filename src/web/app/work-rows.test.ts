@@ -910,13 +910,13 @@ describe("review states on a row", () => {
     expect(d({ state: "changes_requested", label: "Needs work" })).toBe(`${CHANGES_REQUESTED_TEXT} — Needs work`);
     // Nobody works on it yet (#721 WS): Waiting, never Working.
     expect(d({ state: "changes_requested", changesWaiting: true })).toBe("Waiting · changes requested");
-    expect(d({ state: "replaced" })).toBe("Closed · Replaced");
+    expect(d({ state: "replaced" })).toBe("Done · Replaced");
     // A stage the loop carried into a later one (#721 FR1): the list words, never "Replaced".
     expect(d({ state: "replaced", carried: true })).toBe("Carried forward");
     expect(d({ statusPage: true, state: "draft" })).toBe("Status");
     // An agent's close reads as the agent's (core's agentAcceptedText), never a plain "Accepted".
     expect(d({ state: "approved", acceptedByAgent: { agentName: "judge", level: 3, tier: 2 } })).toBe(
-      `Closed · ${agentAcceptedText("judge")}`,
+      `Done · ${agentAcceptedText("judge")}`,
     );
     expect(agentAcceptedText("judge")).toBe("Accepted by agent judge");
     // Level and tier are the badge's tooltip and accessible description, not its text.
@@ -934,11 +934,11 @@ describe("review states on a row", () => {
     const badge = agentRow.host.querySelector(".w-doc-state")!;
     // The visible text leads (it is what a screen reader names it by); level and tier follow for screen readers and
     // show on hover. No title: on a span it would replace the visible text as the accessible name.
-    expect(badge.textContent).toBe("Closed · Accepted by agent judge, Agent level 3, gate tier 2");
+    expect(badge.textContent).toBe("Done · Accepted by agent judge, Agent level 3, gate tier 2");
     expect(badge.querySelector(".sr-only")?.textContent).toBe(", Agent level 3, gate tier 2");
     expect(badge.getAttribute("data-tip")).toBe("Agent level 3, gate tier 2");
     expect(badge.hasAttribute("title")).toBe(false);
-    expect(d({ state: "approved" })).toBe("Closed · Accepted");
+    expect(d({ state: "approved" })).toBe("Done · Accepted");
     const { host } = mount(row({ documents: [docView("a", { statusPage: true, state: "draft" })] }));
     expect(host.querySelector(".w-doc-state")?.textContent).toBe("Status");
   });

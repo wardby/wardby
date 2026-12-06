@@ -110,7 +110,7 @@ describe("reviewPayload", () => {
   it("says Replaced by, or Carried into where the loop carried a stage on, in the wrapped text only (#721 CI)", () => {
     const replaced = reviewPayload(view);
     expect(replaced.replacedByCarried).toBe(false);
-    expect(replaced.reviewText).toContain(`Closed · Replaced by "newer ${SECRET}".`);
+    expect(replaced.reviewText).toContain(`Done · Replaced by "newer ${SECRET}".`);
     const carried = reviewPayload({ ...view, replacedBy: { id: "d2", title: "Critique", carried: true } });
     expect(carried.replacedByCarried).toBe(true);
     expect(carried.reviewText).toContain('Carried into "Critique".');

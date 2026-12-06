@@ -455,7 +455,7 @@ describe("ReviewPanel: Reject", () => {
 
   it("tells someone who can't reopen a rejected document what it means", () => {
     const { panel } = mount({ ...payload(1), state: "rejected", can: can({}) });
-    expect(panel.textContent).toContain("Closed · Declined: it is not part of the plan");
+    expect(panel.textContent).toContain("Done · Declined: it is not part of the plan");
   });
 });
 
@@ -569,7 +569,7 @@ describe("ReviewPanel: Choose this option", () => {
     // says it stays in the plan.
     expect(rows).toEqual([
       [true, "option-b-cards/ · Waiting"],
-      [true, "option-c-lanes/ · Closed · Accepted"],
+      [true, "option-c-lanes/ · Done · Accepted"],
       [false, "screens/ · Waitingstays in the plan"],
     ]);
     const summary = () => panel.querySelector(".ch-summary")!.textContent;
@@ -1443,11 +1443,11 @@ describe("ReviewPanel: review states", () => {
       reviewers: [],
       replacedBy: { id: "d9", title: "<b>Round 3</b>" },
     });
-    expect(banner.textContent).toContain("Closed · Replaced by <b>Round 3</b>");
+    expect(banner.textContent).toContain("Done · Replaced by <b>Round 3</b>");
     expect(panel.querySelector("a[href='/d/d9']")?.textContent).toBe("<b>Round 3</b>");
     expect(panel.querySelector("b")).toBeNull();
     // The chip stays on one line: its whole text is its title (#721 CI).
-    expect(panel.querySelector(".review-chip")?.getAttribute("title")).toBe("Closed · Replaced by <b>Round 3</b>");
+    expect(panel.querySelector(".review-chip")?.getAttribute("title")).toBe("Done · Replaced by <b>Round 3</b>");
     const accepted = mountPanel({
       state: "approved",
       acceptedByAgent: { agentName: "gate-keeper", level: 2, tier: 1 },
@@ -1474,7 +1474,7 @@ describe("ReviewPanel: review states", () => {
         },
       ],
     });
-    expect(accepted.banner.textContent).toContain("Closed · Accepted by agent gate-keeper");
+    expect(accepted.banner.textContent).toContain("Done · Accepted by agent gate-keeper");
     // Level and tier follow the chip's visible text for screen readers and show on hover; no title (it would replace
     // the visible text as the accessible name).
     const chip = accepted.panel.querySelector(".review-chip")!;

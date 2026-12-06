@@ -1072,8 +1072,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     expect(await state(setId)).toMatchObject({ workState: "completed", workStateReason: null });
     const view = await getReviewView(db, id, person(), cipher);
     expect(view.events[0]).toMatchObject({ kind: "completed" });
-    expect(view.stateLine).toMatchObject({ label: "Finished", sentence: "No one is being asked any more." });
-    expect((await listedStateLabels(db, [{ id, setId, state: "finished" }])).get(id)).toBe("Finished");
+    expect(view.stateLine).toMatchObject({ label: "Done", sentence: "No one is being asked any more." });
+    expect((await listedStateLabels(db, [{ id, setId, state: "finished" }])).get(id)).toBe("Done");
     // Out of Active and Waiting for me.
     expect((await rowsOf(owner.id, "active")).some((r) => r.id === setId)).toBe(false);
     // Reopen, then done again with a reason holding the agent's secret value: stored redacted.

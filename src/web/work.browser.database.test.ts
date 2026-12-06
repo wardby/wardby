@@ -575,7 +575,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       viewer: { kind: "principal", principalId: me.principalId },
       reviewers: [other.principalId],
     });
-    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("Waiting 1");
+    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toMatch(/^In review/);
     expect(await row.locator(".w-meta").textContent()).toMatch(/^Waiting for Ota Other · /);
 
     await server.db.run.update({ where: { id: r.id }, data: { status: "running", startedAt: new Date() } });
@@ -608,7 +608,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       viewer: { kind: "principal", principalId: me.principalId },
       reviewers: [other.principalId],
     });
-    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 15_000 }).toBe("Waiting 1");
+    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 15_000 }).toMatch(/^In review/);
     expect(await more.getAttribute("aria-expanded")).toBe("true");
     expect(await row.getByRole("menuitem", { name: "Attach to issue…" }).isVisible()).toBe(true);
     await expect.poll(() => focusKey(p)).toBe(`row:${s}:more-attach`);
@@ -894,7 +894,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       reviewers: [other.principalId],
     });
     const row = p.locator(".w-row", { hasText: "Focus set" });
-    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toBe("Waiting 1");
+    await expect.poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 }).toMatch(/^In review/);
     expect(await focusKey(p)).toBe(`row:${s}:toggle`);
     expect(await row.locator(".w-toggle").getAttribute("aria-expanded")).toBe("true");
 
@@ -1536,7 +1536,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.getByRole("tab", { name: /^Done/ }).click();
     const row = p.locator(".w-row", { hasText: "Directions closed" });
     await row.waitFor();
-    expect(await row.locator(".w-state").textContent()).toBe("Closed");
+    expect(await row.locator(".w-state").textContent()).toBe("Done · nothing accepted");
     await row.getByRole("button", { name: "Directions closed" }).click();
     await expect
       .poll(() => row.locator(".w-doc-state").allTextContents())
@@ -1604,9 +1604,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await dialog.getByRole("button", { name: "Mark project done", exact: true }).click();
     await expect
       .poll(() => dialog.locator(".dlg-result").textContent())
-      .toBe("Finished: no one is asked any more and nothing new starts. No agent was working on it.");
+      .toBe("Done: no one is asked any more and nothing new starts. No agent was working on it.");
     await dialog.getByRole("button", { name: "Close" }).click();
-    await expect.poll(() => p.locator(".p-work .w-flag-completed").textContent()).toBe("Finished");
+    await expect.poll(() => p.locator(".p-work .w-flag-completed").textContent()).toBe("Done");
     expect((await server.db.documentSet.findUnique({ where: { id: s }, select: { workState: true } }))?.workState).toBe(
       "completed",
     );

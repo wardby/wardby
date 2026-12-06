@@ -270,7 +270,7 @@ export class CommentsUI {
     this.viewer = payload.me;
     this.canSend = payload.document.canSend;
     this.agentName = payload.document.agentName ?? null;
-    // Closed · Replaced (#721 RC): the server sends replacedBy only when the viewer can read the newer document.
+    // Done · Replaced (#721 RC): the server sends replacedBy only when the viewer can read the newer document.
     this.replacedBy = payload.review?.state === "replaced" ? (payload.review.replacedBy ?? null) : null;
     this.nextStage = payload.nextStage ?? null;
     this.docTitle = payload.document?.title ?? "";
