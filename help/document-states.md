@@ -81,13 +81,18 @@ Each stored state and the badge people see:
 A loop label is shown after the badge ("Finished by author — QA: Fail").
 
 A draft whose set has moved on is not being worked: when another document of
-its set is in review, or another document's finish already handed the set's
-group to its router, the draft reads "Draft · part of <that document's title>"
-(the set's name when the viewer cannot read that document, or when it was a
-finish) instead of "Working". Its page, the set's rail, Work rows,
-`get_document`'s `reviewText` and `list_work` (`partOf`, in `titlesText`) say the
-same, and its page offers no **Finish and hand to <router>** (the Review tab says
-"Nothing is being worked on it now.", and **Start review** stays for its owner).
+its set is in review, or another alternative of its own group (`option-a`,
+`option-b`, …) was finished and handed the group to its router after the
+draft's current version, the draft reads "Draft · part of <that document's
+title>" (the set's name when the viewer cannot read that document, or when it
+was a finish) instead of "Working". A draft a run is still writing (its run is
+pending or running), or one reworked since the group was handed on, stays
+"Working". Its page, the set's rail, Work rows, `get_document`'s `reviewText`
+and `list_work` (`partOf`, in `titlesText`) say the same, and its Review tab
+says "Nothing is being worked on it now." (**Start review** stays for its
+owner). **Finish and hand to <router>** stays only when finishing the draft
+would hand it to the router (for example, the last open alternative of its
+group); otherwise it is not offered.
 
 | From                                                              | Action                                           | To                            | Who                                                                                          | Notes                                                                                                                                                                                                                                                                                                                                                            |
 | ----------------------------------------------------------------- | ------------------------------------------------ | ----------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

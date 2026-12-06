@@ -121,7 +121,8 @@ async function mount(
   const canWrite = viewer.kind === "member" && atLeast(viewer.access, "write");
 
   // ---- layout ----
-  const title = h("b", { class: "title" }, payload.document.title);
+  // The whole title on hover: a narrow top bar cuts it (styles.css .crumbs .title).
+  const title = h("b", { class: "title", attrs: { title: payload.document.title } }, payload.document.title);
   const workingBar = workingBarHost(payload.working ?? null);
   const version = h("span", { class: "badge" }, `v${baseNumber}`);
   const saveState = h("span", { class: "save", aria: { live: "polite" } });

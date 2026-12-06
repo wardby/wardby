@@ -616,11 +616,21 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         title: `Directions overview ${tag}`,
         markdown: "# Overview\n",
       });
+      // Another alternative of the draft's group, still a draft: finishing this one alone would not route the group,
+      // so no "Finish and hand to" (finishRoutes false).
+      const sibling = await createDocument(server.db, TEST_CIPHER, {
+        kind: "document",
+        ownerId: owner,
+        title: `Direction B ${tag}`,
+        markdown: "# B\n",
+      });
       try {
         await server.db.document.updateMany({
-          where: { id: { in: [d.documentId, overview.id] } },
+          where: { id: { in: [d.documentId, overview.id, sibling.id] } },
           data: { setId: set.id },
         });
+        await server.db.document.update({ where: { id: d.documentId }, data: { option: "direction-a" } });
+        await server.db.document.update({ where: { id: sibling.id }, data: { option: "direction-b" } });
         await server.db.document.update({ where: { id: overview.id }, data: { reviewState: "in_review" } });
         const o = await open(d.ownerCookie, d.documentId);
         const status = o.locator(".topbar .rb-status");
@@ -634,6 +644,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           const state = (await status.boundingBox())!;
           expect(pill.x + pill.width, `${width}px`).toBeLessThanOrEqual(state.x + 1);
         }
+        // A cut title and crumbs keep their whole text on hover.
+        const titleEl = o.locator(".topbar .crumbs .title");
+        expect(await titleEl.getAttribute("title")).toBe(await titleEl.textContent());
+        for (const crumb of await o.locator(".topbar .crumbs .crumb").all())
+          expect(await crumb.getAttribute("title")).toBe(await crumb.textContent());
         await o.setViewportSize({ width: 1280, height: 800 });
         await o.getByRole("tab", { name: "Review" }).click();
         const card = o.locator(".rv-panel .rv-card");
@@ -648,9 +663,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       } finally {
         await server.db.document.updateMany({
           where: { id: { in: [d.documentId, overview.id] } },
-          data: { setId: null },
+          data: { setId: null, option: null },
         });
-        await server.db.document.deleteMany({ where: { id: overview.id } });
+        await server.db.document.deleteMany({ where: { id: { in: [overview.id, sibling.id] } } });
         await server.db.documentSet.deleteMany({ where: { id: set.id } });
         await server.db.agent.deleteMany({ where: { id: router.id } });
       }

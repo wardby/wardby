@@ -3,7 +3,7 @@ import { WORK_STATE_OPEN_TEXT, workStateControlText } from "../../core/work/work
 import { describe, expect, it, vi } from "vitest";
 import { agentAcceptedText, CHANGES_REQUESTED_TEXT } from "../../core/documents/review-state.js";
 import { icon } from "./icons.js";
-import { docFeatureName, docLinkText } from "../../core/work/stage-title.js";
+import { docFeatureName, docLinkText, LINK_TEXT_CHARS, shortLinkText } from "../../core/work/stage-title.js";
 import { ApiError, workErrorMessage, type WorkApi, type WorkRowView } from "./work-api.js";
 import {
   archiveConfirmText,
@@ -533,6 +533,18 @@ describe("Waiting for me: the row leads with the viewer's task", () => {
     // The issue view (stage titles) keeps the title alone: its rows share the feature.
     const { host } = mount(waitingRow(), { stageTitles: true });
     expect(host.querySelector(".w-docs > li > a")?.textContent).not.toContain("Stories ·");
+  });
+
+  it("cuts a long document link to 80 characters; the whole text is its tooltip and label (#721 FN)", () => {
+    const long = "x".repeat(120);
+    expect(shortLinkText(long)).toHaveLength(LINK_TEXT_CHARS);
+    expect(shortLinkText("short")).toBe("short");
+    const title = "A very long document title that keeps going ".repeat(3).trim();
+    const { host } = mount(row({ documents: [idle("a", { title })] }));
+    const a = host.querySelector(".w-docs > li > a")!;
+    expect(a.textContent.length).toBeLessThanOrEqual(LINK_TEXT_CHARS);
+    expect(a.getAttribute("aria-label")).toContain(title);
+    expect(a.getAttribute("title")).toContain(title);
   });
 });
 
@@ -1072,6 +1084,7 @@ describe("kind icons (#721)", () => {
     const items = [...m.host.querySelectorAll(".w-docs li")];
     expect(kindSvg(items[0])).toBe(svgOf("design"));
     expect(kindSvg(items[1])).toBe(svgOf("page"));
-    expect(items[0].querySelector("a")?.getAttribute("title")).toBe("Doc a (design)");
+    // The tooltip is the whole link text (#721 FN): "<feature> · <title>".
+    expect(items[0].querySelector("a")?.getAttribute("title")).toBe("Stories · Doc a (design)");
   });
 });

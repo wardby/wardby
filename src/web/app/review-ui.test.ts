@@ -1892,7 +1892,8 @@ describe("ReviewPanel: a draft whose set has moved on (#721 AA)", () => {
         state: "draft",
         reviewers: [],
         partOf: "Directions overview",
-        routing: { router: { id: "fr", name: "feature-router" }, jobs: [], finishRoutes: true },
+        // Another alternative of its group is still open: its finish would not route.
+        routing: { router: { id: "fr", name: "feature-router" }, jobs: [], finishRoutes: false },
         can: { ...payload(1).can, submit: true, review: false },
       },
       1,
@@ -1902,6 +1903,37 @@ describe("ReviewPanel: a draft whose set has moved on (#721 AA)", () => {
     const card = panel.querySelector(".rv-card")!.textContent ?? "";
     expect(card).toContain("Draft · part of Directions overview. Nothing is being worked on it now.");
     expect(panel.textContent).not.toContain("Finish and hand");
+  });
+
+  it("keeps Finish and hand when finishing it would route (the group's last open alternative, or no group)", () => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    new ReviewPanel(
+      {
+        api: { review: vi.fn() } as unknown as Api,
+        banner,
+        panel,
+        showReviewTab: vi.fn(),
+        showChanges: vi.fn(),
+        loadLatest: vi.fn(() => Promise.resolve()),
+        onLock: vi.fn(),
+        onState: vi.fn(),
+      },
+      {
+        ...payload(1),
+        state: "draft",
+        reviewers: [],
+        partOf: "Directions overview",
+        routing: { router: { id: "fr", name: "feature-router" }, jobs: [], finishRoutes: true },
+        can: { ...payload(1).can, submit: true, review: false, finish: true },
+      },
+      1,
+    );
+    const card = panel.querySelector(".rv-card")!.textContent ?? "";
+    expect(card).toContain("Draft · part of Directions overview. Nothing is being worked on it now.");
+    expect(card).toContain("Finish and hand to feature-router");
   });
 });
 

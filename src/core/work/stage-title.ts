@@ -83,6 +83,13 @@ export function docFeatureName(row: { kind: string; title: string; stage: string
  * A document link's text on the work index and in list_work (#721 FN): "<feature> · <title>", or the title alone when
  * there is no feature or the title already holds its words (compared ignoring case and separators).
  */
+/** The most characters a document link shows on the work index; the whole text is the link's tooltip. */
+export const LINK_TEXT_CHARS = 80;
+
+/** A link text cut to LINK_TEXT_CHARS (an ellipsis ends a cut one); shorter text as it is. */
+export const shortLinkText = (text: string): string =>
+  text.length <= LINK_TEXT_CHARS ? text : `${text.slice(0, LINK_TEXT_CHARS - 1).trimEnd()}…`;
+
 export function docLinkText(feature: string | null, title: string): string {
   if (!feature) return title;
   const name = wordsOf(feature)

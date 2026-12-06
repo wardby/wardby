@@ -16,7 +16,7 @@ import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon, type IconName } from "./icons.js";
 import { reviewersApprovedText, stateBadgeDetail } from "../../core/documents/review-state.js";
-import { draftPartOfText } from "../../core/documents/draft-part-of.js";
+import { DRAFT_PART_OF_NOTE, draftPartOfText } from "../../core/documents/draft-part-of.js";
 import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL } from "../../core/work/work-state-wording.js";
 import type { InputChangesView } from "../../core/work/input-changes-view.js";
 import {
@@ -777,20 +777,23 @@ export class ReviewPanel {
     const choosable = can.choose === true && this.chooseOptions().length > 0;
     switch (r.state) {
       case "draft": {
-        // A draft whose set has moved on: what it is part of, and nothing to hand on (core draft-part-of.ts).
-        if (r.partOf)
+        // A draft whose set has moved on: what it is part of (core draft-part-of.ts). Finishing it still hands it on
+        // when that would route (finishLeadsCard).
+        const partOf = r.partOf ? text(`${draftPartOfText(r.partOf)}. ${DRAFT_PART_OF_NOTE}`) : null;
+        // A document with a router: Mark finished hands it to the router, which starts what comes next.
+        const router = this.finishLeadsCard();
+        if (partOf && !router)
           return card(
             "draft",
             "Not in review yet",
-            text(`${draftPartOfText(r.partOf)}. Nothing is being worked on it now.`),
+            partOf,
             can.submit ? this.button(PICKER.start, () => void this.openSubmit(), "tonal", "send") : null,
           );
-        // A document with a router: Mark finished hands it to the router, which starts what comes next.
-        const router = this.finishLeadsCard();
         if (router) {
           return card(
             "draft",
             "Not in review yet",
+            partOf,
             text(finishHandoffText(router.name)),
             this.button(finishAndHandText(router.name), () => this.open("finish"), "primary", "finish"),
             can.submit ? this.button(PICKER.start, () => void this.openSubmit(), "tonal", "send") : null,
@@ -971,9 +974,9 @@ export class ReviewPanel {
   private finishLeadsCard(): { id: string; name: string } | null {
     const r = this.review;
     const router = r.routing?.router ?? null;
-    // A draft whose set has moved on (partOf: another document is in review, or the group was handed on) is not
-    // offered the hand-off: nothing is being worked on it.
-    if (this.lastChoice || r.state !== "draft" || !router || r.routing?.finishRoutes === false || r.partOf) return null;
+    // A draft whose set has moved on (partOf) keeps the hand-off when finishing it routes (finishRoutes): its finish
+    // is what hands the group on again.
+    if (this.lastChoice || r.state !== "draft" || !router || r.routing?.finishRoutes === false) return null;
     return stateControls(r).finish ? router : null;
   }
 

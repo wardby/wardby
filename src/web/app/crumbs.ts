@@ -50,9 +50,10 @@ export function renderCrumbs(
   trail.forEach((c, i) => {
     const isMiddle = i > 0 && i < trail.length - 1;
     const href = safeHref(c.href);
+    // The whole label on hover: a narrow top bar cuts the crumbs first (styles.css .crumbs .crumb).
     const el = href
-      ? h("a", { class: "crumb muted", attrs: { href } }, c.label)
-      : h("span", { class: "crumb muted" }, c.label);
+      ? h("a", { class: "crumb muted", attrs: { href, title: c.label } }, c.label)
+      : h("span", { class: "crumb muted", attrs: { title: c.label } }, c.label);
     if (isMiddle) el.classList.add("crumb-mid");
     if (i === 1 && fold) {
       const foldSep = sep();

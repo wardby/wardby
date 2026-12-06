@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { draftPartOfText } from "../../core/documents/draft-part-of.js";
+import { DRAFT_PART_OF_NOTE, draftPartOfText } from "../../core/documents/draft-part-of.js";
+import { REJECT_MEANING_TEXT, routerNextText, verdictMeaningText } from "../../core/work/state.js";
 import type { PrismaClient } from "#prisma";
 import type { WardbyMcpServer } from "../server.js";
 import { McpError } from "../errors.js";
@@ -294,10 +295,7 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
   // The label is text an agent or person chose: reviewText only, never the structure.
   if (view.label) lines.push(`Label: ${JSON.stringify(view.label)}`);
   // A draft whose set has moved on (draft-part-of.ts): the page's state words; the title is text.
-  if (view.partOf)
-    lines.push(
-      `${draftPartOfText(JSON.stringify(view.partOf))}. Nothing is being worked on it now; no finish to hand on.`,
-    );
+  if (view.partOf) lines.push(`${draftPartOfText(JSON.stringify(view.partOf))}. ${DRAFT_PART_OF_NOTE}`);
   if (view.forced)
     lines.push(`${stateText("approved", null)} (forced by ${view.forced.byName}) · ${view.forced.notes.join(" · ")}`);
   // An agent's close: its name is text (reviewText only); level and tier are numbers (also structured).
@@ -1664,7 +1662,10 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "review_document",
     permission: "documents:write",
     description:
-      "Gives your verdict as a named reviewer: approve or request_changes, on versionNumber (required: the version you read). Approve: you're fine with this version. Request changes: your note goes to the author and, on a routed document, to its router. Reject (reject_document, a set's documents only): takes the document out of its set; it stays as a read-only record until someone reopens it. On a routed document, when every reviewer has given a verdict, the router decides what comes next: it may ask the author to revise or carry the points into the next stage. If a newer version was published it is refused with document_version_conflict naming the current version: read it with get_document and review again. note is optional (stored redacted, returned as untrusted text). Approved when every reviewer approved the current version. To change your verdict, give the other verdict on the same versionNumber (approve after request_changes, or the reverse): the newer one replaces yours. Repeating the verdict you already gave on the current version adds no event and starts nothing; with note it sets that verdict's note (shown in reviewers and the history; an empty note clears it), without one it changes nothing. A force approval is final: on a document the owner or final approver force approved, this is refused with document_review_state_invalid (a writer reopens it for review). On a routed document the router starts only once every reviewer (guests too) has given a verdict on the current version, about a minute after the last one: routerStartsSoon is true until then, and a note saved meanwhile reaches it; a note saved after it started is kept, and reviewText says the router may not see it.",
+      "Gives your verdict as a named reviewer: approve or request_changes, on versionNumber (required: the version you read). " +
+      // The page's verdict-help words (state.ts), so the two cannot drift.
+      `${verdictMeaningText("its router (on a routed document)")} ${REJECT_MEANING_TEXT} (reject_document, a set's documents only.) On a routed document: ${routerNextText("its router")} ` +
+      "If a newer version was published it is refused with document_version_conflict naming the current version: read it with get_document and review again. note is optional (stored redacted, returned as untrusted text). Approved when every reviewer approved the current version. To change your verdict, give the other verdict on the same versionNumber (approve after request_changes, or the reverse): the newer one replaces yours. Repeating the verdict you already gave on the current version adds no event and starts nothing; with note it sets that verdict's note (shown in reviewers and the history; an empty note clears it), without one it changes nothing. A force approval is final: on a document the owner or final approver force approved, this is refused with document_review_state_invalid (a writer reopens it for review). On a routed document the router starts only once every reviewer (guests too) has given a verdict on the current version, about a minute after the last one: routerStartsSoon is true until then, and a note saved meanwhile reaches it; a note saved after it started is kept, and reviewText says the router may not see it.",
     inputSchema: {
       type: "object",
       properties: {

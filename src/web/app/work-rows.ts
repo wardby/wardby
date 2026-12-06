@@ -12,6 +12,7 @@ import {
   indexStageTooltip,
   issueViewTitle,
   setNameTooltip,
+  shortLinkText,
 } from "../../core/work/stage-title.js";
 import { relativeTime } from "./comments.js";
 import { timeEl } from "./time.js";
@@ -844,6 +845,9 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   // On the work index a document link leads with its feature (#721 FN): "<feature> · <title>" unless the title holds it.
   const feature = ctx.stageTitles ? null : docFeatureName(row);
   const docItem = (d: WorkRowView["documents"][number]) => {
+    // "<feature> · <title>" (#721 FN), cut to LINK_TEXT_CHARS; the whole text is the tooltip and the label.
+    const full = ctx.stageTitles ? d.title : docLinkText(feature, d.title);
+    const label = ctx.stageTitles ? shown(d.title) : shortLinkText(full);
     const li = h(
       "li",
       { class: d.asksYou ? "needs-you" : lead ? "w-doc-other" : "" },
@@ -852,13 +856,13 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         {
           attrs: {
             href: d.pagePath,
-            title: kindTitle(d.kind, d.title),
-            ...(shown(d.title) !== d.title ? { "aria-label": d.title } : {}),
+            title: kindTitle(d.kind, full),
+            ...(label !== full ? { "aria-label": full } : {}),
           },
           data: { focusKey: `row:${row.id}:doc-${d.id}` },
         },
         kindIcon(d.kind),
-        ctx.stageTitles ? shown(d.title) : docLinkText(feature, d.title),
+        label,
       ),
       d.asksYou ? h("span", { class: "w-needs-you" }, NEEDS_YOU_TEXT) : null,
       h(

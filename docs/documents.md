@@ -769,8 +769,9 @@ elements, pins) is in [Editing designs](#editing-designs).
 - **Who edits.** Members with `write` edit; members and guests with `comment`
   or `read` watch the edits arrive but cannot type. Where an editor's save
   state reads **Live**, they see **Comment only** or **Read only**, or
-  **Reviewer** when they are a requested reviewer of a document in review,
-  sent back or approved (they can give a verdict). An approved, rejected or
+  **Reviewer** when they are a requested reviewer of a document in review or
+  sent back (they can give a verdict); a locked document reads **Read only:
+  approved** (or rejected, archived) for everyone instead. An approved, rejected or
   archived document is read-only for everyone, and a review change applies at
   once to everyone who has it open.
 - **Comments follow their words.** A comment's place is kept as a position in
@@ -1235,13 +1236,18 @@ Each stored state and the badge people see:
 A loop label is shown after the badge ("Finished by author — QA: Fail").
 
 A draft whose set has moved on is not being worked: when another document of
-its set is in review, or another document's finish already handed the set's
-group to its router, the draft reads "Draft · part of <that document's title>"
-(the set's name when the viewer cannot read that document, or when it was a
-finish) instead of "Working". Its page, the set's rail, Work rows,
-`get_document`'s `reviewText` and `list_work` (`partOf`, in `titlesText`) say the
-same, and its page offers no **Finish and hand to <router>** (the Review tab says
-"Nothing is being worked on it now.", and **Start review** stays for its owner).
+its set is in review, or another alternative of its own group (`option-a`,
+`option-b`, …) was finished and handed the group to its router after the
+draft's current version, the draft reads "Draft · part of <that document's
+title>" (the set's name when the viewer cannot read that document, or when it
+was a finish) instead of "Working". A draft a run is still writing (its run is
+pending or running), or one reworked since the group was handed on, stays
+"Working". Its page, the set's rail, Work rows, `get_document`'s `reviewText`
+and `list_work` (`partOf`, in `titlesText`) say the same, and its Review tab
+says "Nothing is being worked on it now." (**Start review** stays for its
+owner). **Finish and hand to <router>** stays only when finishing the draft
+would hand it to the router (for example, the last open alternative of its
+group); otherwise it is not offered.
 
 | From                                                              | Action                                           | To                            | Who                                                                                          | Notes                                                                                                                                                                                                                                                                                                                                                            |
 | ----------------------------------------------------------------- | ------------------------------------------------ | ----------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1929,6 +1935,9 @@ verdict on the version with its note as it is when the router starts ("Every
 reviewer has given a verdict: Sam approved — note: "…"; Lee requested changes
 — note: "…"."), each note cut at 2,000 characters and the line at 16,000; a
 change of reviewers that completes them keeps its own note on its own line.
+Only that completing change's note reaches the router: the note on a change
+that added a reviewer (and so started nothing) is kept in the history but not
+in the router's task.
 Meanwhile the last reviewer's Review
 card says "You're the last reviewer. <router> starts in about a minute: add or
 change your note before then.", other reviewers see "<router> starts in about a

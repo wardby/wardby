@@ -14,6 +14,7 @@ import {
   REVIEWED_HEADING,
   waitingSummaryText,
 } from "../../core/work/waiting-summary-text.js";
+import { shortLinkText } from "../../core/work/stage-title.js";
 import { h } from "./dom.js";
 import type { WaitingSummaryView } from "./work-api.js";
 import { renderStrip } from "./work-strip.js";
@@ -121,8 +122,13 @@ export function renderSummarySections(
             // "<feature> · <title>" as one link (#721 FN); the set name beside it only when the link does not lead with it.
             h(
               "a",
-              { class: "w-title-link", attrs: { href: r.pagePath }, onClick: navClick(nav, r.pagePath) },
-              r.linkText ?? r.title,
+              {
+                class: "w-title-link",
+                // Cut to LINK_TEXT_CHARS; the whole text is the tooltip.
+                attrs: { href: r.pagePath, title: r.linkText ?? r.title },
+                onClick: navClick(nav, r.pagePath),
+              },
+              shortLinkText(r.linkText ?? r.title),
             ),
             r.setName && (r.linkText ?? r.title) === r.title
               ? h("span", { class: "w-set-name muted" }, r.setName)

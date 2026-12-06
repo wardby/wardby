@@ -68,20 +68,82 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
       'Draft · part of "Directions overview". Nothing is being worked on it now',
     );
 
-    // Another set: the overview finished and its finish routed the group.
-    const routed = await setWith(`Routed ${s}`, ["Overview", "Draft"]);
-    await db.document.update({ where: { id: routed.ids[0] }, data: { reviewState: "finished" } });
+    // Another set: an alternative of the draft's own group finished after the draft's current version, and its
+    // finish routed the group.
+    const routed = await setWith(`Routed ${s}`, ["Direction B", "Direction A", "Notes", "Variant X"]);
+    const [bId, aId, notes, x] = routed.ids;
+    const opts: [string, string][] = [
+      [bId, "direction-b"],
+      [aId, "direction-a"],
+      [x, "variant-x"],
+    ];
+    for (const [id, option] of opts) await db.document.update({ where: { id }, data: { option } });
+    const finish = async (documentId: string, routedToo = true) => {
+      await db.document.update({ where: { id: documentId }, data: { reviewState: "finished" } });
+      const event = await db.documentReviewEvent.create({
+        data: {
+          documentId,
+          kind: "finished",
+          fromState: "draft",
+          toState: "finished",
+          versionNumber: 1,
+          createdAt: new Date(Date.now() + 60_000),
+        },
+      });
+      if (routedToo)
+        await db.reviewJob.create({
+          data: { reviewEventId: event.id, setId: routed.set.id, routerAgentId: writer, outcome: "started" },
+        });
+    };
+    // An unrelated group's routed finish says nothing of A (or of Notes, which has no group).
+    await finish(x);
+    expect((await draftPartOf(db, [aId, notes])).size).toBe(0);
+    await finish(bId);
+    const handed = await draftPartOf(db, [aId, notes]);
+    expect(handed.get(aId)).toEqual({ documentId: null, title: null, setName: `Routed ${s}` });
+    expect(handed.has(notes)).toBe(false);
+  });
+
+  it("a draft reworked after its group was handed on, or one a run is still writing, is not 'part of'", async () => {
+    const { set, ids } = await setWith(`Rework ${s}`, ["Direction B", "Direction A"]);
+    const [bId, aId] = ids;
+    await db.document.update({ where: { id: bId }, data: { option: "direction-b", reviewState: "finished" } });
+    await db.document.update({ where: { id: aId }, data: { option: "direction-a" } });
     const event = await db.documentReviewEvent.create({
-      data: { documentId: routed.ids[0], kind: "finished", fromState: "draft", toState: "finished", versionNumber: 1 },
+      data: {
+        documentId: bId,
+        kind: "finished",
+        fromState: "draft",
+        toState: "finished",
+        versionNumber: 1,
+        createdAt: new Date(Date.now() + 60_000),
+      },
     });
-    expect((await draftPartOf(db, [routed.ids[1]])).size).toBe(0);
     await db.reviewJob.create({
-      data: { reviewEventId: event.id, setId: routed.set.id, routerAgentId: writer, outcome: "started" },
+      data: { reviewEventId: event.id, setId: set.id, routerAgentId: writer, outcome: "started" },
     });
-    expect((await draftPartOf(db, [routed.ids[1]])).get(routed.ids[1])).toEqual({
-      documentId: null,
-      title: null,
-      setName: `Routed ${s}`,
+    expect((await draftPartOf(db, [aId])).has(aId)).toBe(true);
+    // The router asked for a revision: A's new version (after the routed finish) is the group's live work again.
+    const a = await db.document.findUniqueOrThrow({ where: { id: aId }, select: { currentVersionId: true } });
+    await db.documentVersion.update({
+      where: { id: a.currentVersionId! },
+      data: { createdAt: new Date(Date.now() + 120_000) },
     });
+    expect((await draftPartOf(db, [aId])).size).toBe(0);
+
+    // A draft a live run is writing, beside a document in review: Working, not "part of"; once the run ends it is.
+    const live = await setWith(`Live ${s}`, ["Overview", "Direction C"]);
+    const [overview, c] = live.ids;
+    await db.document.update({ where: { id: overview }, data: { reviewState: "in_review" } });
+    const run = await db.run.create({ data: { agentId: writer, status: "running" } });
+    try {
+      await db.documentVersion.updateMany({ where: { documentId: c }, data: { runId: run.id } });
+      expect((await draftPartOf(db, [c])).size).toBe(0);
+      await db.run.update({ where: { id: run.id }, data: { status: "succeeded" } });
+      expect((await draftPartOf(db, [c])).get(c)?.documentId).toBe(overview);
+    } finally {
+      await db.documentVersion.updateMany({ where: { documentId: c }, data: { runId: null } });
+      await db.run.deleteMany({ where: { id: run.id } });
+    }
   });
 });

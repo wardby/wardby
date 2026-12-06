@@ -104,6 +104,15 @@ describe("Waiting for me's summary", () => {
     expect(row.querySelector(".w-set-name")).toBeNull();
   });
 
+  it("cuts a long link to 80 characters, with the whole text as its tooltip (#721 FN)", () => {
+    const long = `ux1-order-notes · ${"A very long critique title ".repeat(5).trim()}`;
+    const host = draw(summary({ moving: [], reviewed: [{ ...reviewed, linkText: long }] }));
+    const link = host.querySelector("section.w-reviewed a.w-title-link")!;
+    expect(link.textContent.length).toBeLessThanOrEqual(80);
+    expect(link.textContent.endsWith("…")).toBe(true);
+    expect(link.getAttribute("title")).toBe(long);
+  });
+
   it("shows five rows, then Show all (n) expands in place", () => {
     const shown: ShownAll = new Set();
     let host = draw(summary({ moving: Array.from({ length: 7 }, (_, i) => feature(i)) }), shown);

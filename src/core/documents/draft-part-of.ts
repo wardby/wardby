@@ -1,17 +1,26 @@
 /**
- * A draft whose set has moved on (#721 AA): another document of its native set is in review, or another document's
- * finish already handed the set's group to its router. Nothing is being worked on the draft itself, so it reads
+ * A draft whose set has moved on (#721 AA): another document of its native set is in review, or a finish of another
+ * alternative of its own group already handed that group to its router after the draft's current version. No run is
+ * writing the draft (a draft whose writer's run is pending or running is Working, as before), so it reads
  * "Draft · part of <title>" (the document in review, or else the set's name) instead of "Working", on its page, the
- * set's rail, Work rows and MCP, and its page offers no "Finish and hand to <router>". Titles and set names are stored
- * text: callers show them as text.
+ * set's rail, Work rows and MCP. Whether its page offers "Finish and hand to <router>" is the routing view's
+ * finishRoutes alone: when finishing it would route, the card stays. Titles and set names are stored text: callers
+ * show them as text.
  */
 import type { PrismaClient } from "#prisma";
+import { optionGroup } from "./option-family.js";
 import { stateBadge } from "./review-state.js";
 
 /** The draft's state wording when its set has moved on: review-state.ts stateBadge with `partOf`. */
 export const draftPartOfText = (title: string): string => stateBadge("draft", { partOf: title });
 
-type Db = Pick<PrismaClient, "document" | "documentSet" | "documentReviewEvent" | "reviewJob">;
+/** What follows draftPartOfText on the page's Review tab and in MCP's reviewText: the same words on both. */
+export const DRAFT_PART_OF_NOTE = "Nothing is being worked on it now.";
+
+type Db = Pick<
+  PrismaClient,
+  "document" | "documentSet" | "documentReviewEvent" | "reviewJob" | "documentVersion" | "run"
+>;
 
 /**
  * What a draft is part of: the document in review (its id and title) and its set's name. A caller names the document
@@ -31,43 +40,58 @@ export const partOfTitle = (p: DraftPartOf, canRead: (documentId: string) => boo
 export async function draftPartOf(db: Db, ids: readonly string[]): Promise<Map<string, DraftPartOf>> {
   const out = new Map<string, DraftPartOf>();
   if (ids.length === 0) return out;
-  const drafts = await db.document.findMany({
+  const found = await db.document.findMany({
     where: {
       id: { in: [...ids] },
       reviewState: "draft",
       setId: { not: null },
       planSetId: null,
       removedFromPlan: false,
+      statusPage: false,
     },
-    select: { id: true, setId: true },
+    select: { id: true, setId: true, option: true, currentVersion: { select: { createdAt: true } } },
   });
+  // A draft a run is still writing (any of its versions' runs pending or running) is Working, not "part of".
+  const versions = found.length
+    ? await db.documentVersion.findMany({
+        where: { documentId: { in: found.map((d) => d.id) }, runId: { not: null } },
+        select: { documentId: true, runId: true },
+      })
+    : [];
+  const runIds = [...new Set(versions.map((v) => v.runId!))];
+  const live = new Set(
+    (runIds.length
+      ? await db.run.findMany({
+          where: { id: { in: runIds }, status: { in: ["pending", "running"] } },
+          select: { id: true },
+        })
+      : []
+    ).map((r) => r.id),
+  );
+  const written = new Set(versions.filter((v) => live.has(v.runId!)).map((v) => v.documentId));
+  const drafts = found.filter((d) => !written.has(d.id));
   const setIds = [...new Set(drafts.map((d) => d.setId!))];
   if (setIds.length === 0) return out;
   const members = await db.document.findMany({
     where: { setId: { in: setIds }, removedFromPlan: false, statusPage: false },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, setId: true, title: true, reviewState: true },
+    select: { id: true, setId: true, title: true, reviewState: true, option: true },
   });
-  // A set's group already handed to its router by a member's finish (hook.ts: a finish routes on the set's job).
+  // The finishes that handed an alternative group to its router (hook.ts: a group's finish routes on the set's job).
   const finishes = await db.documentReviewEvent.findMany({
-    where: { kind: "finished", documentId: { in: members.map((m) => m.id) } },
-    select: { id: true, documentId: true },
+    where: { kind: "finished", documentId: { in: members.filter((m) => m.option !== null).map((m) => m.id) } },
+    select: { id: true, documentId: true, createdAt: true },
   });
   const routed = new Set(
-    (
-      await db.reviewJob.findMany({
-        where: { reviewEventId: { in: finishes.map((f) => f.id) }, setId: { in: setIds } },
-        select: { reviewEventId: true },
-      })
+    (finishes.length
+      ? await db.reviewJob.findMany({
+          where: { reviewEventId: { in: finishes.map((f) => f.id) }, setId: { in: setIds } },
+          select: { reviewEventId: true },
+        })
+      : []
     ).map((j) => j.reviewEventId),
   );
-  const routedBy = new Map<string, Set<string>>();
-  const setOf = new Map(members.map((m) => [m.id, m.setId!]));
-  for (const f of finishes) {
-    if (!routed.has(f.id)) continue;
-    const set = setOf.get(f.documentId)!;
-    routedBy.set(set, (routedBy.get(set) ?? new Set()).add(f.documentId));
-  }
+  const memberOf = new Map(members.map((m) => [m.id, m]));
   const names = new Map(
     (await db.documentSet.findMany({ where: { id: { in: setIds } }, select: { id: true, name: true } })).map((s) => [
       s.id,
@@ -82,8 +106,24 @@ export async function draftPartOf(db: Db, ids: readonly string[]): Promise<Map<s
       out.set(d.id, { documentId: inReview.id, title: inReview.title, setName });
       continue;
     }
-    const by = routedBy.get(set);
-    if (by && [...by].some((id) => id !== d.id)) out.set(d.id, { documentId: null, title: null, setName });
+    // Only another alternative of the draft's own group, finished and routed after the draft's current version: a
+    // draft reworked since (a newer version) is the group's live work, and its own finish routes the group again.
+    if (d.option === null) continue;
+    const group = optionGroup(d.option);
+    const since = d.currentVersion?.createdAt ?? null;
+    const handedOn = finishes.some((f) => {
+      const m = memberOf.get(f.documentId);
+      return (
+        routed.has(f.id) &&
+        m !== undefined &&
+        m.id !== d.id &&
+        m.setId === set &&
+        m.option !== null &&
+        optionGroup(m.option) === group &&
+        (since === null || f.createdAt > since)
+      );
+    });
+    if (handedOn) out.set(d.id, { documentId: null, title: null, setName });
   }
   return out;
 }
