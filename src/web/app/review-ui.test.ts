@@ -1904,3 +1904,17 @@ describe("ReviewPanel: a draft whose set has moved on (#721 AA)", () => {
     expect(panel.textContent).not.toContain("Finish and hand");
   });
 });
+
+describe("the header's role words (#721 CO)", () => {
+  it("a requested reviewer with comment access reads Reviewer; others Comment only or Read only", async () => {
+    const { viewerRoleText } = await import("./review-model.js");
+    const p = payload(2);
+    expect(viewerRoleText({ comment: true }, p)).toBe("Reviewer");
+    expect(viewerRoleText({ comment: true }, { ...p, reviewers: [{ ...p.reviewers[0], me: false }] })).toBe(
+      "Comment only",
+    );
+    // Not reviewable (a draft): no verdict to give.
+    expect(viewerRoleText({ comment: true }, { ...p, state: "draft" })).toBe("Comment only");
+    expect(viewerRoleText({ comment: false }, p)).toBe("Read only");
+  });
+});

@@ -68,7 +68,7 @@ import {
   setPlanBarTab,
 } from "./plan-bar.js";
 import { ReviewPanel } from "./review-ui.js";
-import { isLockedState, isReopenCopy, owesVerdict } from "./review-model.js";
+import { isLockedState, isReopenCopy, owesVerdict, viewerRoleText } from "./review-model.js";
 
 const SAVE_DELAY_MS = 1500;
 /** After a writer's own save, the new version's fidelity check waits for this long with no edits. */
@@ -1195,11 +1195,15 @@ async function mount(
   /** Unsaved edits that may be saved now: none while the design is locked. */
   const canSaveNow = () => dirty() && !lockedNow;
   /** The save state when nothing is being saved: what this viewer can do with the design now. */
+  /** The review panel, once built; before that the page's first payload (the header's role words read it). */
+  const reviewRef: { ui?: ReviewPanel } = {};
+  const reviewNow = () => reviewRef.ui?.current ?? payload.review;
   const restingSaveText = () => {
     if (lockedNow) return `Read only: ${lockState}${dirty() ? " · unsaved changes" : ""}`;
     if (canEdit && session) return "Live";
     if (canEdit) return dirty() ? "Unsaved changes" : "Saved";
-    return atLeast(viewer.access, "comment") ? "Comment only" : "Read only";
+    // A requested reviewer can give a verdict: "Reviewer", not "Comment only" (#721 CO).
+    return viewerRoleText({ comment: atLeast(viewer.access, "comment") }, reviewNow());
   };
 
   /** Refetches threads and this version's warnings without touching the boards. */
@@ -1555,7 +1559,7 @@ async function mount(
       h("button", { type: "button", onClick: () => location.reload() }, "Reload"),
     );
   };
-  const review = new ReviewPanel(
+  const review = (reviewRef.ui = new ReviewPanel(
     {
       api,
       banner: reviewBanner,
@@ -1621,7 +1625,7 @@ async function mount(
     },
     payload.review,
     payload.version.number,
-  );
+  ));
   // Arriving from the work index's Choose…: the choice step open (the plan bar's pick, or the Review tab's).
   if (askedStep === "choose") openChoiceStep(planBar, boot.documentId, () => review.startChoose());
 

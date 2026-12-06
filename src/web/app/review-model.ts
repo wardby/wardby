@@ -510,3 +510,23 @@ export function owesVerdict(r: Pick<ReviewPayload, "state" | "reviewers">): bool
   if (r.state !== "in_review" && r.state !== "changes_requested") return false;
   return r.reviewers.some((x) => x.me && !(x.current && x.verdict !== "none"));
 }
+
+/**
+ * The page header's role word for a viewer with comment access who is a requested reviewer of the document while it is
+ * reviewable (#721 CO): they can give a verdict, so "Reviewer", never "Comment only".
+ */
+export const REVIEWER_ROLE_TEXT = "Reviewer";
+
+/** Whether the viewer is a requested reviewer of the document now (in review, sent back or approved). */
+export const isRequestedReviewer = (r: Pick<ReviewPayload, "state" | "reviewers">): boolean =>
+  (r.state === "in_review" || r.state === "changes_requested" || r.state === "approved") &&
+  r.reviewers.some((x) => x.me);
+
+/** The resting role words of a viewer who cannot edit: Reviewer, Comment only or Read only. */
+export function viewerRoleText(
+  access: { comment: boolean },
+  review: Pick<ReviewPayload, "state" | "reviewers"> | null,
+): string {
+  if (access.comment && review && isRequestedReviewer(review)) return REVIEWER_ROLE_TEXT;
+  return access.comment ? "Comment only" : "Read only";
+}

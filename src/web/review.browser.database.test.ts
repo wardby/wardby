@@ -1144,7 +1144,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const o = await open(d.ownerCookie, d.documentId);
       const a = await open(d.cookie, d.documentId);
       expect(await save(o)).toBe("Saved");
-      expect(await save(a)).toBe("Comment only");
+      // A requested reviewer with comment access can give a verdict: "Reviewer" (#721 CO); someone else, "Comment only".
+      expect(await save(a)).toBe("Reviewer");
+      const other = await open(d.secondCookie, d.documentId);
+      expect(await save(other)).toBe("Comment only");
+      await other.context().close();
       await reviewDocument(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: { kind: "principal", principalId: d.principalIds.first },
@@ -1169,7 +1173,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
       await reopenDocument(server.db, TEST_CIPHER, { documentId: d.documentId, viewer: owner(d.principalIds) });
       await expect.poll(() => save(o)).toBe("Saved");
-      await expect.poll(() => save(a)).toBe("Comment only");
+      await expect.poll(() => save(a)).toBe("Reviewer");
       // The reopen's copy of v2 is the newest row; v2 stays in the list as the approved version.
       await viewV1(3);
       expect(await o.locator(".ed-row").first().textContent()).toContain("Reopened for review from v2");

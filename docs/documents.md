@@ -755,7 +755,10 @@ and no one is locked out by someone else's save. The save state reads
 elements, pins) is in [Editing designs](#editing-designs).
 
 - **Who edits.** Members with `write` edit; members and guests with `comment`
-  or `read` watch the edits arrive but cannot type. An approved, rejected or
+  or `read` watch the edits arrive but cannot type. Where an editor's save
+  state reads **Live**, they see **Comment only** or **Read only**, or
+  **Reviewer** when they are a requested reviewer of a document in review,
+  sent back or approved (they can give a verdict). An approved, rejected or
   archived document is read-only for everyone, and a review change applies at
   once to everyone who has it open.
 - **Comments follow their words.** A comment's place is kept as a position in

@@ -253,6 +253,11 @@ export class ReviewPanel {
     return isLockedState(this.review.state);
   }
 
+  /** The review as the panel shows it now (the page header's role words read it). */
+  get current(): ReviewPayload {
+    return this.review;
+  }
+
   apply(review: ReviewPayload): void {
     const before = this.review.state;
     this.review = review;

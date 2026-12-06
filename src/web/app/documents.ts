@@ -40,7 +40,7 @@ import {
   statusConnected,
   versionAction,
 } from "./live.js";
-import { isReopenCopy, owesVerdict } from "./review-model.js";
+import { isReopenCopy, owesVerdict, viewerRoleText } from "./review-model.js";
 import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
 import {
   planBarHost,
@@ -568,6 +568,9 @@ async function mount(
   const canEditText = () => editable && !lossyLocked && !locked && !conflict;
   const canEditNow = () => canEditText() && !edits.isViewing;
   /** The save state when nothing is being saved: what this viewer can do with the document now. */
+  /** The review panel, once built; before that the page's first payload (the header's role words read it). */
+  const reviewRef: { ui?: ReviewPanel } = {};
+  const reviewNow = () => reviewRef.ui?.current ?? payload.review;
   const restingSaveText = () => {
     if (locked) {
       // Edits from before the lock wait, unsaved, for a reopen.
@@ -577,7 +580,8 @@ async function mount(
     }
     if (editable && !lossyLocked && coedit) return "Live";
     if (editable && !lossyLocked) return dirty ? "Unsaved changes" : "Saved";
-    return atLeast(viewer.access, "comment") ? "Comment only" : "Read only";
+    // A requested reviewer can give a verdict: "Reviewer", not "Comment only" (#721 CO).
+    return viewerRoleText({ comment: atLeast(viewer.access, "comment") }, reviewNow());
   };
   const applyLock = (on: boolean, state: ReviewState) => {
     locked = on;
@@ -674,7 +678,7 @@ async function mount(
   });
 
   // ---- the review banner and Review tab ----
-  const review = new ReviewPanel(
+  const review = (reviewRef.ui = new ReviewPanel(
     {
       api,
       banner: reviewBanner,
@@ -702,7 +706,7 @@ async function mount(
     },
     payload.review,
     payload.version.number,
-  );
+  ));
   // Arriving from the work index's Choose…: the choice step open (the plan bar's pick, or the Review tab's).
   if (askedStep === "choose") openChoiceStep(planBar, boot.documentId, () => review.startChoose());
 
