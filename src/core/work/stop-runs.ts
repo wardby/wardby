@@ -35,9 +35,23 @@ export type RunStopper = Pick<Executor, "stop" | "removeRetainedRounds">;
 /** The ids of the in-flight runs of the work: attributed to the issue, the sets' router runs, document grants. */
 export async function runsOfWork(
   db: PrismaClient,
-  input: { setIds: readonly string[]; workItemId: string | null },
+  /** `documentIds`: other documents of the work (the brief a project started from, #721 R6-1): their router runs. */
+  input: { setIds: readonly string[]; workItemId: string | null; documentIds?: readonly string[] },
 ): Promise<string[]> {
   const ids = new Set<string>();
+  if (input.documentIds?.length) {
+    const jobs = await db.reviewJob.findMany({
+      where: { documentId: { in: [...input.documentIds] }, routerRunId: { not: null } },
+      select: { routerRunId: true },
+    });
+    const live = jobs.length
+      ? await db.run.findMany({
+          where: { id: { in: jobs.map((j) => j.routerRunId as string) }, status: { in: IN_FLIGHT } },
+          select: { id: true },
+        })
+      : [];
+    for (const r of live) ids.add(r.id);
+  }
   if (input.workItemId) {
     const attributed = await db.runAttribution.findMany({
       where: { workItemId: input.workItemId, run: { status: { in: IN_FLIGHT } } },
@@ -86,6 +100,7 @@ export async function stopRunsOfWork(
   input: {
     setIds: readonly string[];
     workItemId: string | null;
+    documentIds?: readonly string[];
     who: { principalId: string; actsFor?: readonly string[]; operator?: boolean };
   },
 ): Promise<StopRunsResult> {

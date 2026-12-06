@@ -124,11 +124,14 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
   replaced: "Replaced",
 };
 
-/** Work a person parked or stopped (#721): its state's wording wherever the work's state is shown. */
+/**
+ * Work a person parked or stopped (#721): its state's wording wherever the work's state is shown. Work marked done
+ * reads Finished, the word Finished projects and Mark project done's result use (#721 R6-1).
+ */
 export const WORK_STATE_LABELS: Record<WorkHold, string> = {
   parked: "Parked",
   stopped: "Stopped",
-  completed: "Completed",
+  completed: "Finished",
 };
 
 /**

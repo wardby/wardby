@@ -9,7 +9,8 @@
 import type { PrismaClient } from "#prisma";
 import { liveAgentWhere } from "../live-agent.js";
 import { DOCUMENT_ON_HOLD_OUTCOME } from "../documents/hold.js";
-import { decisionText, routerDecisionOf, routerHeldText } from "./state.js";
+import { decisionText, routerDecidingNowText, routerDecisionOf, routerHeldText } from "./state.js";
+import { routerPendingOnSets } from "./working.js";
 
 const GOING = new Set(["pending", "running"]);
 const DECIDED = ["started", "combined", DOCUMENT_ON_HOLD_OUTCOME];
@@ -27,6 +28,17 @@ export async function setDecisions(db: PrismaClient, sets: readonly DecisionSet[
   const out = new Map<string, string>();
   if (sets.length === 0) return out;
   const setIds = sets.map((x) => x.id);
+  // Stopped or finished work starts nothing more (#721 R6-2): its router run, cancelled or told of the stop, is never
+  // "deciding" while that run is still ending. A set whose router is about to decide reads so (working.ts).
+  const [endedRows, pending] = await Promise.all([
+    db.documentSet.findMany({
+      where: { id: { in: setIds }, workState: { in: ["stopped", "completed"] } },
+      select: { id: true },
+    }),
+    routerPendingOnSets(db, setIds),
+  ]);
+  const ended = new Set(endedRows.map((x) => x.id));
+  for (const [setId, mark] of pending) out.set(setId, routerDecidingNowText(mark.agentName));
   const docs = await db.document.findMany({ where: { setId: { in: setIds } }, select: { id: true, setId: true } });
   const setOfDoc = new Map(docs.map((d) => [d.id, d.setId as string]));
   const jobs = await db.reviewJob.findMany({
@@ -98,7 +110,7 @@ export async function setDecisions(db: PrismaClient, sets: readonly DecisionSet[
     : [];
   for (const x of sets) {
     const j = newest.get(x.id);
-    if (!j) continue;
+    if (!j || out.has(x.id)) continue;
     const router = routerName.get(j.routerAgentId) ?? "The router";
     if (j.outcome === DOCUMENT_ON_HOLD_OUTCOME) {
       out.set(x.id, routerHeldText("A document written from this"));
@@ -110,6 +122,7 @@ export async function setDecisions(db: PrismaClient, sets: readonly DecisionSet[
     const elsewhere = own.find((w) => w.document.setId !== x.id);
     const decision = routerDecisionOf({
       running: run !== null && GOING.has(status.get(run) ?? ""),
+      ended: ended.has(x.id),
       started: k
         ? {
             agent: k.agent.name,
@@ -122,6 +135,8 @@ export async function setDecisions(db: PrismaClient, sets: readonly DecisionSet[
     });
     // A run that started nothing while reviewers are asked was waiting for them: the row's own line says who.
     if (decision.kind === "nothing" && x.inReview) continue;
+    // Stopped or finished work: the row's own state says it ended; a run that started nothing adds nothing.
+    if (decision.kind === "nothing" && ended.has(x.id)) continue;
     out.set(x.id, decisionText(router, decision));
   }
   return out;

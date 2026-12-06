@@ -56,28 +56,33 @@ export const WORK_STATE_OPEN_TEXT: Record<WorkStateControl | "completed", { labe
 };
 
 /**
- * Mark done (#721 recovery 4): ends work that is finished, as Completed (not Stopped). Offered only while nothing in
- * it waits on a person or a writer and no agent works on it (work-state.ts completionBlockers).
+ * Mark done (#721 recovery 4): ends work that is finished, as Finished (not Stopped; #721 R6-1). A set's Mark done is
+ * offered only while nothing in it waits on a person or a writer and no agent works on it (work-state.ts
+ * completionBlockers). Mark project done (an issue, or work with no issue) is the whole project's wrap-up: offered
+ * whatever is still open in it, it stops the runs still going and asks no one any more (#721 R6-1).
  */
 export type MarkDoneScope = WorkStateScope | "chain";
 export const MARK_DONE_TEXT: Record<MarkDoneScope, { label: string; help: string }> = {
   set: {
     label: "Mark done",
-    help: "Nothing in this work waits on anyone. Mark it done: it moves to Done as Completed, and agents can't write to it or start runs. It can be reopened later.",
+    help: "Nothing in this work waits on anyone. Mark it done: it moves to Done as Finished, and agents can't write to it or start runs. It can be reopened later.",
   },
   issue: {
     label: "Mark project done",
-    help: "Nothing in this project waits on anyone. Mark it and every set linked to it done: it moves to Done as Completed. It can be reopened later.",
+    help: "Wrap up this project and every set linked to it: runs still going stop, reviewers still asked are told their review is no longer needed, and it moves to Finished projects. It can be reopened later.",
   },
   // Work with no issue (a feature started from a brief): every stage of it.
   chain: {
     label: "Mark project done",
-    help: "Nothing in this project waits on anyone. Mark every stage of it done: it moves to Done as Completed. It can be reopened later.",
+    help: "Wrap up this project, every stage of it: runs still going stop, reviewers still asked are told their review is no longer needed, and it moves to Finished projects. It can be reopened later.",
   },
 };
 /** The Mark done dialog: what it does, and its reason, which is optional. */
 export const MARK_DONE_DIALOG_TEXT =
-  "Completed work asks no one and starts no new runs. It moves to Done as Completed until a person reopens it.";
+  "Finished work asks no one and starts no new runs. It moves to Done as Finished until a person reopens it.";
+/** Mark project done's dialog (#721 R6-1): the whole project's wrap-up, whatever is still open in it. */
+export const MARK_PROJECT_DONE_DIALOG_TEXT =
+  "Finishes the whole project: no one is asked any more, nothing new starts, and the runs still going for it are stopped. Reviewers still asked are told their review is no longer needed. It moves to Finished projects until a person reopens it.";
 export const MARK_DONE_REASON_LABEL = "Why (optional)";
 
 /** The Input changed flag's chip, on work rows and the document page: "Input changed · 2" (no count: the name alone). */

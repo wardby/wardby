@@ -115,6 +115,7 @@ export const handoffFacts = (h: BriefHandoff): NonNullable<StateFacts["handoff"]
   started: h.started?.stage ?? null,
   nothing: h.nothing,
   agent: h.agent,
+  stageStarted: h.started !== null,
 });
 
 /**

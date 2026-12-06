@@ -44,6 +44,83 @@ const liveMark = (r: RunRow): WorkingMark => ({
  * here.
  */
 export async function workingOnSets(db: PrismaClient, asked: string[]): Promise<Map<string, WorkingMark>> {
+  const out = await liveOnSets(db, asked);
+  // A set with no live run whose router is about to decide (#721 R6-2): read as its router deciding.
+  for (const [setId, mark] of await routerPendingOnSets(db, asked)) {
+    const had = out.get(setId);
+    if (!had || had.status === "failed") out.set(setId, mark);
+  }
+  return out;
+}
+
+/**
+ * The outcomes of a review job whose router has not decided yet and will (#721 R6-2): the last verdict waiting out its
+ * settle window (settle.ts, "settling" or taken by the leader, "settle_leased"), a router run being started
+ * ("starting", swept after a crash by queue.ts), and one queued behind the set's running router run ("queued").
+ */
+export const ROUTER_PENDING_OUTCOMES: readonly string[] = ["settling", "settle_leased", "starting", "queued"];
+
+/**
+ * The sets among `asked` whose router is about to decide what starts next (#721 R6-2): a review job of the set (or of
+ * a document in it) with a pending outcome (ROUTER_PENDING_OUTCOMES), its router a live agent, and its work active
+ * (a parked, stopped or finished set, or one whose issue is, starts nothing: work-state.ts routedStartRefused). Each
+ * reads as that router deciding since the job was made, status "starting": in the minute between the last verdict
+ * and the router's run, the work is in progress (Active, an open project, Your projects in progress), never Finished.
+ * Names and times only.
+ */
+export async function routerPendingOnSets(db: PrismaClient, asked: string[]): Promise<Map<string, WorkingMark>> {
+  const out = new Map<string, WorkingMark>();
+  if (asked.length === 0) return out;
+  const active = (
+    await db.documentSet.findMany({ where: { id: { in: asked }, workState: null }, select: { id: true } })
+  ).map((x) => x.id);
+  if (active.length === 0) return out;
+  const heldByIssue = new Set(
+    (
+      await db.workIssueLink.findMany({
+        where: { setId: { in: active }, detachedAt: null, workItem: { workState: { not: null } } },
+        select: { setId: true },
+      })
+    ).flatMap((l) => (l.setId ? [l.setId] : [])),
+  );
+  const setIds = active.filter((id) => !heldByIssue.has(id));
+  if (setIds.length === 0) return out;
+  const docs = await db.document.findMany({ where: { setId: { in: setIds } }, select: { id: true, setId: true } });
+  const setOfDoc = new Map(docs.map((d) => [d.id, d.setId as string]));
+  const jobs = await db.reviewJob.findMany({
+    where: {
+      outcome: { in: [...ROUTER_PENDING_OUTCOMES] },
+      OR: [{ setId: { in: setIds } }, ...(docs.length ? [{ documentId: { in: docs.map((d) => d.id) } }] : [])],
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { setId: true, documentId: true, routerAgentId: true, createdAt: true },
+  });
+  if (jobs.length === 0) return out;
+  const routers = new Map(
+    (
+      await db.agent.findMany({
+        where: { id: { in: [...new Set(jobs.map((j) => j.routerAgentId))] }, ...LIVE_AGENT },
+        select: { id: true, name: true },
+      })
+    ).map((a) => [a.id, a.name]),
+  );
+  for (const j of jobs) {
+    const setId = j.setId && setIds.includes(j.setId) ? j.setId : j.documentId ? setOfDoc.get(j.documentId) : undefined;
+    const name = routers.get(j.routerAgentId);
+    // The oldest pending job of the set: how long its router has been about to decide.
+    if (!setId || !name || out.has(setId)) continue;
+    out.set(setId, {
+      agentName: name,
+      startedAt: j.createdAt,
+      status: "starting",
+      stage: { kind: "deciding", agentName: name, startedAt: j.createdAt, published: false },
+    });
+  }
+  return out;
+}
+
+/** The marks of live and failed runs (workingOnSets, before a pending router decision is added). */
+async function liveOnSets(db: PrismaClient, asked: string[]): Promise<Map<string, WorkingMark>> {
   const out = new Map<string, WorkingMark>();
   if (asked.length === 0) return out;
   // Stopped or done work has no agent at work (#721): the router told of the stop, or a run that could not be

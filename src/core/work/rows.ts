@@ -92,6 +92,8 @@ export function filtersOf(rows: readonly Pick<LoadedRow, "agents" | "repositorie
 
 /** Gone quiet: an open row with no change for this long (spec D7). */
 export const QUIET_MS = 14 * 24 * 60 * 60 * 1000;
+/** How long stopped work stays open on Done before it moves into the Stopped fold (#721 R6-4). */
+export const JUST_ENDED_MS = 24 * 60 * 60 * 1000;
 /** Approved rows per page (spec §2). */
 export const APPROVED_PAGE = 25;
 
@@ -190,6 +192,8 @@ async function tabList(
       const issues = [...(l.issue ? [l.issue] : []), ...[...l.docIssues.values()].flat()];
       const texts = [
         l.row.title,
+        // The feature it is part of, named after its brief (#721 R6-4): what the row's link leads with.
+        ...(l.row.feature ? [l.row.feature] : []),
         ...l.docs.map((d) => d.title),
         ...issues.flatMap((i) => [i.key, ...(i.title ? [i.title] : [])]),
       ];
@@ -203,11 +207,18 @@ async function tabList(
   // only pauses, and stays where it is.
   // Marked done (#721 recovery 4) has ended too: Done, in the same fold.
   const isStopped = (r: WorkRow) => isEndedWork(r.workState);
+  // Just stopped or finished (#721 R6-4): open on Done for a day, never folded away the moment it ends; marked done
+  // (Finished) work is open on Done always, as finished work is. The Stopped fold keeps older stopped work.
+  const justEnded = (r: WorkRow) =>
+    isStopped(r) &&
+    !r.state.archived &&
+    !r.state.done &&
+    (r.workState === "completed" || now.getTime() - r.updatedAt.getTime() < JUST_ENDED_MS);
   // Done work with an agent at work on it now (its router deciding what starts next, or the agent it started), or a
   // finished brief still with its router, is in progress (#721 K1): Active, never Done, until that run ends.
   const done = (r: WorkRow) => r.state.done && !inProgress(r);
   const open = rows.filter((r) => !done(r) && !r.state.archived && !isStopped(r));
-  const stopped = rows.filter((r) => isStopped(r) && !r.state.archived && !r.state.done);
+  const stopped = rows.filter((r) => isStopped(r) && !r.state.archived && !r.state.done && !justEnded(r));
   const fresh = (r: WorkRow) => now.getTime() - r.updatedAt.getTime() < QUIET_MS;
   const byNewest = (a: WorkRow, b: WorkRow) =>
     b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id);
@@ -221,7 +232,11 @@ async function tabList(
     opts.tab === "waiting" ? await withReviewOrder(db, asking) : asking,
     opts.sort ?? DEFAULT_WAITING_SORT,
   );
-  const approved = rows.filter(done);
+  // Done's list pages on approvedAt: ended work not closed by its reviewers is filed at its last change.
+  const approved = [
+    ...rows.filter(done),
+    ...rows.filter(justEnded).map((r) => (r.approvedAt ? r : { ...r, approvedAt: r.updatedAt })),
+  ];
 
   // What else asks the viewer (their briefs, late verdict changes, their documents on hold): counted with the rows in
   // the Waiting for me badge on every tab, as the top line counts them (#721 E1: one count, waitingCount). Waiting for
@@ -317,6 +332,10 @@ async function waitingSummary(
       (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id),
     ),
     reviewed,
+    // Reviews the viewer still owed when someone else stopped or finished their work (#721 R6-4): told, not counted.
+    closed: shown
+      .flatMap((l) => l.closedForMe)
+      .sort((a, b) => b.closedAt.getTime() - a.closedAt.getTime() || a.documentId.localeCompare(b.documentId)),
   };
 }
 

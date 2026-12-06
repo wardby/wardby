@@ -353,13 +353,26 @@ describe("list wording added in #721's fix round (E-3, E-5, E6)", () => {
 describe("#721 fix-round wording", () => {
   it("stopWorkResultText says what Stop stopped", async () => {
     const { stopWorkResultText } = await import("./state.js");
-    expect(stopWorkResultText(0, 0)).toBe("Stopped. Nothing was running.");
-    expect(stopWorkResultText(1, 0)).toBe("Stopped. 1 run stopped.");
+    // Never "Nothing was running.", which read as if the stop did nothing (#721 R6-1).
+    const lead = "Stopped: no one is asked any more and nothing new starts.";
+    expect(stopWorkResultText(0, 0)).toBe(`${lead} No agent was working on it.`);
+    expect(stopWorkResultText(1, 0)).toBe(`${lead} 1 run stopped.`);
     expect(stopWorkResultText(2, 1)).toBe(
-      "Stopped. 2 runs stopped; 1 you can't stop is still running, and it can no longer write into this work.",
+      `${lead} 2 runs stopped; 1 you can't stop is still running, and it can no longer write into this work.`,
     );
     expect(stopWorkResultText(0, 2)).toBe(
-      "Stopped. No run stopped; 2 you can't stop are still running, and they can no longer write into this work.",
+      `${lead} No run stopped; 2 you can't stop are still running, and they can no longer write into this work.`,
+    );
+  });
+
+  it("Mark project done's result reads Finished, in Stop's shape (#721 R6-1)", async () => {
+    const { finishedWorkResultText, COMPLETED_LABEL } = await import("./state.js");
+    expect(COMPLETED_LABEL).toBe("Finished");
+    expect(finishedWorkResultText(0, 0)).toBe(
+      "Finished: no one is asked any more and nothing new starts. No agent was working on it.",
+    );
+    expect(finishedWorkResultText(2, 0)).toBe(
+      "Finished: no one is asked any more and nothing new starts. 2 runs stopped.",
     );
   });
 

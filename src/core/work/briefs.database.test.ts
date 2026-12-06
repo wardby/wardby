@@ -534,11 +534,11 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
         runId: child.id,
       })
     ).id;
-    // A draft is open: not yet, and refused.
-    expect((await getProject(db, owner, { work: setId }, cipher))?.canComplete).toBeUndefined();
-    await expect(
-      setWorkState(db, cipher, { target: { work: setId }, state: "completed", viewer: asOwner }),
-    ).rejects.toThrow("work_not_done");
+    // A draft is open: the project's wrap-up is offered all the same (#721 R6-1); a single stage's Mark done is not.
+    expect((await getProject(db, owner, { work: setId }, cipher))?.canComplete).toBe(true);
+    await expect(setWorkState(db, cipher, { target: { setId }, state: "completed", viewer: asOwner })).rejects.toThrow(
+      "work_not_done",
+    );
     await finishDocument(db, cipher, { documentId: doc, viewer: asOwner });
     expect((await getProject(db, owner, { work: setId }, cipher))?.canComplete).toBe(true);
     // Someone who may not write it is never offered it, and is refused.

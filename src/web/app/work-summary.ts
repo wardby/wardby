@@ -7,6 +7,8 @@
 import {
   briefAskText,
   briefRowName,
+  CLOSED_REVIEWS_HEADING,
+  closedReviewDetailText,
   heldRowText,
   lateVerdictRowText,
   MOVING_HEADING,
@@ -261,7 +263,7 @@ export function renderHeldRows(s: WaitingSummaryView, nav: WorkNav, actions: Hel
 }
 
 /** Which sections the viewer has expanded ("Show all"), kept across redraws by the caller. */
-export type ShownAll = Set<"moving" | "reviewed">;
+export type ShownAll = Set<"moving" | "reviewed" | "closed">;
 
 /** The two quiet sections, each only when it has rows. */
 export function renderSummarySections(
@@ -271,9 +273,16 @@ export function renderSummarySections(
   redraw: () => void,
   /** Take a finished brief back (#721 recovery 3); null leaves the button out. */
   takeBack: ((documentId: string) => void) | null = null,
+  /** Mark project done from a feature card (#721 R6-1); null leaves the button out. */
+  markProjectDone: ((feature: WaitingSummaryView["moving"][number]) => HTMLElement) | null = null,
 ): HTMLElement[] {
   const out: HTMLElement[] = [];
-  const section = (key: "moving" | "reviewed", heading: string, items: HTMLLIElement[], note: string | null = null) => {
+  const section = (
+    key: "moving" | "reviewed" | "closed",
+    heading: string,
+    items: HTMLLIElement[],
+    note: string | null = null,
+  ) => {
     const all = shownAll.has(key);
     const list = h("ul", { class: "w-quiet-list" }, ...(all ? items : items.slice(0, MOVING_SHOWN)));
     const more =
@@ -355,9 +364,25 @@ export function renderSummarySections(
                 : null,
             ),
           ),
+          // The whole project's wrap-up (#721 R6-1), as on its project page: the owner's, whatever is still open.
+          f.canComplete && f.complete && markProjectDone ? h("div", { class: "w-actions" }, markProjectDone(f)) : null,
         ),
       ),
       MOVING_NOTE,
+    );
+  // Reviews closed with their work while the viewer still owed them (#721 R6-4): told, nothing asked.
+  if (s.closed?.length)
+    section(
+      "closed",
+      CLOSED_REVIEWS_HEADING,
+      s.closed.map((c) =>
+        h(
+          "li",
+          { class: "w-closed-row" },
+          h("a", { class: "p-name", attrs: { href: c.pagePath }, onClick: navClick(nav, c.pagePath) }, c.linkText),
+          h("div", { class: "w-meta muted" }, closedReviewDetailText(c.closedBy)),
+        ),
+      ),
     );
   if (s.reviewed.length)
     section(

@@ -36,6 +36,8 @@ import { addressWaitingSort, keepWaitingSort, renderWaitingSort, storedWaitingSo
 import { indexHref, keepExisting, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
 import {
   keepFocus,
+  markDoneButton,
+  markDoneDialog,
   renderProjectRow,
   renderRows,
   settleStatuses,
@@ -884,6 +886,14 @@ export class WorkIndex {
               void this.api.takeBack(documentId).then(
                 () => this.nav.refresh(),
                 () => this.nav.refresh(),
+              );
+            },
+            // Mark project done on a feature card (#721 R6-1): the project page's dialog, for its issue or its work.
+            (f) => {
+              const target = f.complete && "work" in f.complete ? { work: f.complete.work } : { workItemId: f.id };
+              const scope = "work" in target ? "chain" : "issue";
+              return markDoneButton(scope, `moving:${f.id}:mark-done`, () =>
+                markDoneDialog(this.api, target, f.name, scope, () => this.nav.refresh()),
               );
             },
           )

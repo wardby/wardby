@@ -251,19 +251,28 @@ describe.skipIf(!process.env.DATABASE_URL)("stopping work stops its runs (databa
     expect(ids(active)).not.toContain(stopped);
     expect((active.quiet ?? []).map((r) => r.id)).not.toContain(stopped);
     expect(ids(active)).toContain(parked);
-    const fold = done.stopped ?? [];
-    expect(fold.map((r) => r.id)).toContain(stopped);
-    expect(fold.find((r) => r.id === stopped)).toMatchObject({
+    // Just stopped: open on Done for a day (#721 R6-4), then in its Stopped fold.
+    expect((done.stopped ?? []).map((r) => r.id)).not.toContain(stopped);
+    const fold = (await listWork(
+      db,
+      owner.id,
+      { tab: "approved", cipher },
+      new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+    )) as WorkList;
+    expect(ids(done)).toContain(stopped);
+    expect((fold.stopped ?? []).map((r) => r.id)).toContain(stopped);
+    expect((fold.stopped ?? []).find((r) => r.id === stopped)).toMatchObject({
       workState: "stopped",
       waitingDays: null,
       overdue: false,
     });
-    expect(done.counts.stopped).toBeGreaterThanOrEqual(1);
-    expect(ids(done)).not.toContain(stopped);
+    expect(fold.counts.stopped).toBeGreaterThanOrEqual(1);
+    expect(ids(fold)).not.toContain(stopped);
 
     await setWorkState(db, cipher, { target: { setId: stopped }, state: null, viewer: person() });
     expect(ids(await list("waiting"))).toContain(stopped);
-    expect(((await list("approved")).stopped ?? []).map((r) => r.id)).not.toContain(stopped);
+    const reopened = await list("approved");
+    expect([...ids(reopened), ...(reopened.stopped ?? []).map((r) => r.id)]).not.toContain(stopped);
     // A reopen restarts nothing.
     expect(await statusOf(cancelled)).toBe("cancelled");
   });
@@ -299,8 +308,9 @@ describe.skipIf(!process.env.DATABASE_URL)("stopping work stops its runs (databa
       content: { text: string }[];
     };
     await client.close();
-    const done = JSON.parse(listed.content[0].text) as { stopped?: { id: string; title?: string }[] };
-    const row = done.stopped?.find((r) => r.id === setId);
+    // Just stopped: in Done's rows for a day (#721 R6-4), not yet its Stopped fold.
+    const done = JSON.parse(listed.content[0].text) as { rows: { id: string; title?: string }[] };
+    const row = done.rows.find((r) => r.id === setId);
     expect(row).toMatchObject({ workState: "stopped" });
     // Its title is text: lifted into the wrapped titlesText like every other row's.
     expect(row?.title).toBeUndefined();
@@ -312,19 +322,20 @@ describe.skipIf(!process.env.DATABASE_URL)("stopping work stops its runs (databa
       runsStopped: 1,
       runsNotStopped: 0,
       // The app's words for what the stop did (#721 E9).
-      stoppedText: "Stopped. 1 run stopped.",
+      stoppedText: "Stopped: no one is asked any more and nothing new starts. 1 run stopped.",
     });
     expect(await statusOf(granted)).toBe("cancelled");
   });
 
   it("stop_result_says_what_it_stopped (E9): one wording for the web dialog and stop_work", () => {
-    expect(stopWorkResultText(0, 0)).toBe("Stopped. Nothing was running.");
-    expect(stopWorkResultText(2, 0)).toBe("Stopped. 2 runs stopped.");
+    const lead = "Stopped: no one is asked any more and nothing new starts.";
+    expect(stopWorkResultText(0, 0)).toBe(`${lead} No agent was working on it.`);
+    expect(stopWorkResultText(2, 0)).toBe(`${lead} 2 runs stopped.`);
     expect(stopWorkResultText(1, 1)).toBe(
-      "Stopped. 1 run stopped; 1 you can't stop is still running, and it can no longer write into this work.",
+      `${lead} 1 run stopped; 1 you can't stop is still running, and it can no longer write into this work.`,
     );
     expect(stopWorkResultText(0, 2)).toBe(
-      "Stopped. No run stopped; 2 you can't stop are still running, and they can no longer write into this work.",
+      `${lead} No run stopped; 2 you can't stop are still running, and they can no longer write into this work.`,
     );
   });
 });

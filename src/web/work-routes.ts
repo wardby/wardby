@@ -278,8 +278,9 @@ async function workState(deps: WebDeps, m: Member, body: Record<string, unknown>
     },
     { runStopper: deps.runStopper },
   );
-  // A stop says how many of the work's runs it stopped, and how many still run (the dialog shows both).
-  return { ok: true, ...(state === "stopped" ? runs : {}) };
+  // A stop, or a project's wrap-up (#721 R6-1), says how many of the work's runs it stopped, and how many still run
+  // (the dialog shows both).
+  return { ok: true, ...(state === "stopped" || (state === "completed" && !setId) ? runs : {}) };
 }
 
 /** Resume stage: starts the failed stage of a set again (resume-stage.ts), started by this person. */

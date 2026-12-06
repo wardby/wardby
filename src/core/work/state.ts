@@ -655,6 +655,8 @@ export interface StateFacts {
     nothing?: boolean;
     /** An agent the router started that has not written a stage with a label yet. */
     agent?: { name: string; startedAt: Date } | null;
+    /** A first stage exists (a set its agents wrote into), labelled or not (#721 R6-2): its project carries it. */
+    stageStarted?: boolean;
   } | null;
   /** A person's hold on the work (work-state.ts). */
   workState?: "parked" | "stopped" | "completed" | null;
@@ -690,10 +692,15 @@ export const carriedLabel = (into: string | null | undefined): string =>
 /** A finished brief handed to its router, before and after the first stage starts. */
 export const handedToLabel = (router: string): string => `Handed to ${router}`;
 export const startedStageLabel = (stage: string): string => `Started ${stage}`;
-/** Work a person marked done (#721 recovery 4): distinct from Stopped. */
-export const COMPLETED_LABEL = "Completed";
+/** Work a person marked done (#721 recovery 4): distinct from Stopped; Finished, as its project reads (#721 R6-1). */
+export const COMPLETED_LABEL = "Finished";
 /** The sentence of a document whose work was stopped or marked done (#721 recovery 4). */
 export const WORK_ENDED_SENTENCE = "No one is being asked any more.";
+/**
+ * The same, for a document whose review was still open when its work ended (#721 R6-4): its reviewers read on the
+ * document that their review is no longer needed.
+ */
+export const WORK_ENDED_REVIEW_SENTENCE = "No one is being asked any more: open reviews are no longer needed.";
 
 /** "started 2 min ago" / "started just now" / "started 3 h ago". */
 export function startedAgoText(startedAt: Date, now: Date = new Date()): string {
@@ -802,17 +809,31 @@ export const stopTheWorkConfirmText = (agent: string): string =>
   `Stop ${agent} and the rest of what its router started from this brief? The brief stays finished.`;
 /** What "Stop the work…" did: counts only. */
 /**
- * What a stop of work did (#721 E9), one wording for the web's Stop dialog and stop_work's `stoppedText`: "Stopped."
- * first, then the runs: "Stopped. Nothing was running.", "Stopped. 2 runs stopped.", or with runs the person may not
- * stop, "Stopped. 1 run stopped; 1 you can't stop is still running, and it can no longer write into this work."
- * Counts only.
+ * What a stop of work did (#721 E9, R6-1), one wording for the web's Stop dialog and stop_work's `stoppedText`: what
+ * stopping means first, then the runs: "Stopped: no one is asked any more and nothing new starts. No agent was
+ * working on it.", "… 2 runs stopped.", or with runs the person may not stop, "… 1 run stopped; 1 you can't stop is
+ * still running, and it can no longer write into this work." Counts only.
  */
 export function stopWorkResultText(runsStopped: number, runsNotStopped: number): string {
+  return endedWorkResultText("Stopped", runsStopped, runsNotStopped);
+}
+
+/**
+ * What Mark project done did (#721 R6-1), one wording for the web's dialog and complete_work's `finishedText`, in
+ * Stop's shape: "Finished: no one is asked any more and nothing new starts. No agent was working on it." or "… 2 runs
+ * stopped." Counts only.
+ */
+export function finishedWorkResultText(runsStopped: number, runsNotStopped: number): string {
+  return endedWorkResultText(COMPLETED_LABEL, runsStopped, runsNotStopped);
+}
+
+function endedWorkResultText(word: string, runsStopped: number, runsNotStopped: number): string {
   const runs = (n: number) => `${n} ${n === 1 ? "run" : "runs"}`;
-  if (runsStopped === 0 && runsNotStopped === 0) return "Stopped. Nothing was running.";
+  const lead = `${word}: no one is asked any more and nothing new starts.`;
+  if (runsStopped === 0 && runsNotStopped === 0) return `${lead} No agent was working on it.`;
   const stopped = runsStopped === 0 ? "No run stopped" : `${runs(runsStopped)} stopped`;
-  if (runsNotStopped === 0) return `Stopped. ${stopped}.`;
-  return `Stopped. ${stopped}; ${runsNotStopped} you can't stop ${runsNotStopped === 1 ? "is" : "are"} still running, and ${runsNotStopped === 1 ? "it" : "they"} can no longer write into this work.`;
+  if (runsNotStopped === 0) return `${lead} ${stopped}.`;
+  return `${lead} ${stopped}; ${runsNotStopped} you can't stop ${runsNotStopped === 1 ? "is" : "are"} still running, and ${runsNotStopped === 1 ? "it" : "they"} can no longer write into this work.`;
 }
 
 export const handoffStoppedText = (stopped: number, notStopped: number): string =>
@@ -841,8 +862,10 @@ export function documentStateLine(f: StateFacts): StateLine {
   const next = f.usuallyNext ? usuallyNextText(f.usuallyNext) : null;
 
   // Ended work (#721 recovery 4): its documents say so, and that no one is asked any more.
-  if (f.workState === "completed") return line(COMPLETED_LABEL, WORK_ENDED_SENTENCE);
-  if (f.workState === "stopped") return line(WORK_STATE_LABELS.stopped, WORK_ENDED_SENTENCE);
+  const ended =
+    f.state === "in_review" || f.state === "changes_requested" ? WORK_ENDED_REVIEW_SENTENCE : WORK_ENDED_SENTENCE;
+  if (f.workState === "completed") return line(COMPLETED_LABEL, ended);
+  if (f.workState === "stopped") return line(WORK_STATE_LABELS.stopped, ended);
   if (f.workState) return line(WORK_STATE_LABELS[f.workState], null);
 
   // On hold: its owner decides (rewrite, or review as is); while its agent rewrites it, that is what happens now. The
@@ -986,6 +1009,11 @@ export const routerDecidingNowText = (router: string): string => `${router} is d
 export function routerDecisionOf(input: {
   /** The run is still going (pending or running). */
   running: boolean;
+  /**
+   * Its work was stopped or marked done (#721 R6-2): nothing more starts from it, so a run still ending is never
+   * "deciding" (it reads as the run's outcome would).
+   */
+  ended?: boolean;
   /** The newest agent it started, if any: its name, whether it writes this stage, and what it wrote. */
   started: { agent: string; writesThis: boolean; wroteHere: boolean; wroteStage: string | null | undefined } | null;
   /** Reviewers the action that ran it was still waiting for. */
@@ -993,7 +1021,7 @@ export function routerDecisionOf(input: {
 }): RouterDecision {
   const k = input.started;
   if (!k) {
-    if (input.running) return { kind: "deciding" };
+    if (input.running && !input.ended) return { kind: "deciding" };
     return input.waitingFor.length ? { kind: "waiting", who: input.waitingFor } : { kind: "nothing" };
   }
   if (k.wroteHere) return { kind: "sent_back", agent: k.agent };
