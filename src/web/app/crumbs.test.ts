@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { renderCrumbs, renderWorkingBar, workingBarHost, workingBarText } from "./crumbs.js";
+import { crumbLabels, renderCrumbs, renderWorkingBar, workingBarHost, workingBarText } from "./crumbs.js";
 import { h } from "./dom.js";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
@@ -33,6 +33,39 @@ describe("renderCrumbs", () => {
     title.textContent = "Renamed";
     expect(el.textContent).toContain("Renamed");
     expect(el.textContent).not.toContain("Story v3Story");
+  });
+
+  it("cuts the words the crumbs share from the left, so the part that differs shows; never Work (#721)", () => {
+    expect(
+      crumbLabels(
+        ["Work", "Expense hub first visit", "expense-hub-first-visit-design"],
+        "Expense hub first visit prototype F3",
+      ),
+    ).toEqual(["Work", "Expense hub first visit", "…design"]);
+    // Nothing shared: every label whole.
+    expect(crumbLabels(["Work", "PROJ-1 Lead-to-cash", "Stories"], "Story v3")).toEqual([
+      "Work",
+      "PROJ-1 Lead-to-cash",
+      "Stories",
+    ]);
+    const title = h("b", { class: "title" }, "Expense hub first visit prototype F3");
+    const el = renderCrumbs(
+      [
+        { label: "Work", href: "/d/" },
+        { label: "Expense hub first visit", href: "/d/?issue=jira:P-1" },
+        { label: "expense-hub-first-visit-design", href: "/d/?issue=jira:P-1#stage-s" },
+        { label: "Expense hub first visit prototype F3", href: null },
+      ],
+      title,
+      null,
+    );
+    const links = [...el.querySelectorAll("a")];
+    expect(links.map((a) => a.textContent)).toEqual(["Work", "Expense hub first visit", "…design"]);
+    expect(links[0].classList.contains("crumb-root")).toBe(true);
+    // The whole label stays the tooltip and the accessible name.
+    expect(links[2].getAttribute("title")).toBe("expense-hub-first-visit-design");
+    expect(links[2].getAttribute("aria-label")).toBe("expense-hub-first-visit-design");
+    expect(links[1].hasAttribute("aria-label")).toBe(false);
   });
 
   it("folds the middle crumbs behind a … button that expands them", () => {

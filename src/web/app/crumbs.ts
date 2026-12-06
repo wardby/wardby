@@ -4,6 +4,7 @@
  * only for a server path under /d/.
  */
 import { append, clear, h } from "./dom.js";
+import { sharedPrefix, stripPrefix } from "./shared-prefix.js";
 
 export interface CrumbView {
   label: string;
@@ -18,6 +19,21 @@ export interface WorkingBarMark {
 
 /** A relative /d/ path the server sent; anything else is not made a link. */
 const safeHref = (href: string | null): string | null => (href !== null && href.startsWith("/d/") ? href : null);
+
+/**
+ * What each trail crumb shows (#721): the words the crumbs after the first and the page's title share are cut from the
+ * left ("…design" for `expense-hub-first-visit-design` under "Expense hub first visit"), so the part that differs is
+ * what shows when the bar is narrow. A crumb that is just those words stays whole; the first crumb ("Work") is never
+ * cut. Display only: the full label stays the crumb's tooltip.
+ */
+export function crumbLabels(labels: readonly string[], title: string): string[] {
+  const prefix = sharedPrefix([...labels.slice(1), title]);
+  return labels.map((label, i) => {
+    if (i === 0) return label;
+    const rest = stripPrefix(label, prefix);
+    return rest === label ? label : `…${rest}`;
+  });
+}
 
 /**
  * The trail: every crumb but the last is a link (or plain text without an href); the last is the page's own title
@@ -47,13 +63,23 @@ export function renderCrumbs(
       button.setAttribute("aria-expanded", String(open));
     });
   }
+  const shown = crumbLabels(
+    trail.map((c) => c.label),
+    title.textContent ?? "",
+  );
   trail.forEach((c, i) => {
     const isMiddle = i > 0 && i < trail.length - 1;
     const href = safeHref(c.href);
-    // The whole label on hover: a narrow top bar cuts the crumbs first (styles.css .crumbs .crumb).
+    // The whole label on hover: a narrow top bar cuts the crumbs first (styles.css .crumbs .crumb), and the words
+    // they share are cut from the left (crumbLabels).
+    const label = shown[i];
+    // A cut crumb is still read by its whole label (the visible words are in it).
+    const aria = label === c.label ? {} : { aria: { label: c.label } };
     const el = href
-      ? h("a", { class: "crumb muted", attrs: { href, title: c.label } }, c.label)
-      : h("span", { class: "crumb muted", attrs: { title: c.label } }, c.label);
+      ? h("a", { class: "crumb muted", attrs: { href, title: c.label }, ...aria }, label)
+      : h("span", { class: "crumb muted", attrs: { title: c.label }, ...aria }, label);
+    // The first crumb ("Work") keeps its whole width: the others give way.
+    if (i === 0) el.classList.add("crumb-root");
     if (isMiddle) el.classList.add("crumb-mid");
     if (i === 1 && fold) {
       const foldSep = sep();

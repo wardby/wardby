@@ -351,7 +351,9 @@ under it. While a run on a set is pending or running, its rows show the
 agent's name and minutes (`<agent> working · <n> min`), `starting`, or `the
 last run failed`, and nothing of the run itself. Document and design pages
 show breadcrumbs back to the project and set (a guest sees only the title; on
-a phone they fold), and a document page in a set shows `<agent> is working on
+a phone they fold; words the crumbs and the title share are cut from the left
+of a crumb, "…design", with its whole name as its tooltip, and **Work** is
+never shortened), and a document page in a set shows `<agent> is working on
 this set · started <n> min ago`.
 
 **Document links.** On the work index (every tab, and Waiting for me's

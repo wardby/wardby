@@ -167,6 +167,11 @@ a {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The first crumb ("Work") is never cut (#721). */
+.crumbs .crumb.crumb-root {
+  flex: none;
+  min-width: auto;
+}
 .crumbs .title {
   flex: 0 1 auto;
   min-width: 2rem;
