@@ -22,7 +22,7 @@ import { getProject, listProjects } from "../../core/work/projects.js";
 import { MAX_PIN_NOTE_CHARS, pinDocument } from "../../core/work/pins.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
 import { listedStateBlocks, usuallyNextOfSets } from "../../core/documents/state-facts.js";
-import { usuallyNextText, type StateBlock } from "../../core/work/state.js";
+import { stopWorkResultText, usuallyNextText, type StateBlock } from "../../core/work/state.js";
 import type { PrismaClient } from "#prisma";
 import {
   nextStageText,
@@ -665,7 +665,9 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
               : { issue: input.issue }),
           workState: state,
           // A stop ends the work's runs still going: those you could stop with stop_run, and a count of the rest.
-          ...(state === "stopped" ? runs : {}),
+          ...(state === "stopped"
+            ? { ...runs, stoppedText: stopWorkResultText(runs.runsStopped, runs.runsNotStopped) }
+            : {}),
         });
       },
     });
@@ -717,7 +719,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   workStateTool(
     "stop_work",
     "stopped",
-    "Stops a set (setId) or an issue (issue, with every set linked to it) unless a person reopens it. Like park_work, nothing new starts in it and agents may not write into it; unlike park_work, the runs still going for the work are stopped too (runs attributed to the issue, the sets' review-router runs, and runs with access to the sets' documents), and the work leaves Waiting for me and Active for Done (its Stopped fold). Only runs you could stop with stop_run (execute on the run's agent) are stopped; each is recorded as \"Stopped with its work\", never with your reason. Returns runsStopped and runsNotStopped (still running: you can't stop them, or the stop failed). A failed run stop never undoes the stop of the work, and reopen_work restarts no cancelled run. Needs write access, as park_work. reason is required.",
+    "Stops a set (setId) or an issue (issue, with every set linked to it) unless a person reopens it. Like park_work, nothing new starts in it and agents may not write into it; unlike park_work, the runs still going for the work are stopped too (runs attributed to the issue, the sets' review-router runs, and runs with access to the sets' documents), and the work leaves Waiting for me and Active for Done (its Stopped fold). Only runs you could stop with stop_run (execute on the run's agent) are stopped; each is recorded as \"Stopped with its work\", never with your reason. Returns runsStopped and runsNotStopped (still running: you can't stop them, or the stop failed; they can no longer write into the work), and stoppedText, the app's words for it (\"Stopped. Nothing was running.\" when nothing was). A failed run stop never undoes the stop of the work, and reopen_work restarts no cancelled run. Needs write access, as park_work. reason is required.",
   );
   workStateTool(
     "complete_work",

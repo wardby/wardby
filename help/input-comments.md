@@ -55,16 +55,18 @@ The section also lists **late verdict notes**: a note a reviewer of an input add
 2. A new thread is started on **this** document, by you, quoting the input's thread:
 
    ```text
-   From Ada's comment on "Directions" (the text "north"):
+   Ada's comment, sent by Marla, on "Directions" (the text "north"):
    Ada: Go further north
    Bo: Agreed, ask @Sam
-   Original: /d/<input id>
+   Original: [Directions](/d/<input id>)
    ```
+
+   The thread is credited to the person who wrote the input's comment, and to you as the sender when that is someone else ("sent by" is left out when you wrote it). The last line links the input by its title: on the page it is a link named by the document. The agent is asked to start each reply by naming the person whose comment it answers.
 
    Mentions are quoted as names, so nobody is mentioned anew. It is anchored on the text of the first link to the input in this document, or on its first line when it has none. Like any comment here, its text is redacted against this document's agent's secret values before it is stored. **Everyone who can read this document can read the quote**, its share-link guests included, even if they cannot read the input.
 
 3. The new thread is sent to this document's agent in one run, with any of this document's own threads sent together. If the send is refused before a run is recorded (for example the task is too large for the agent), the new thread is removed again. A run that is recorded but refused or fails at once (for example over its budget) keeps the new thread on this document, marked sent with the failure reply; it is a normal open thread you can send again.
-4. You reply on the input's thread: "Sent on to another document's agent." The reply names no document, because readers of the input may not be able to read this one. Someone who can read this document sees on the input's thread where it went ("Sent to _agent_ on _title_ as #_n_.", with a link) and a **✦ sent on** chip in the input's Comments panel. The input's thread is not resolved or otherwise changed. The reply is skipped when you can read the input but not comment on it, and when the run was refused or failed at once.
+4. You reply on the input's thread: "Sent on to another document's agent." The reply names no document, because readers of the input may not be able to read this one. Someone who can read this document sees on the input's thread where it went ("Sent to _agent_ on _title_ as #_n_.", with a link) and a **✦ sent on** chip in the input's Comments panel. While the agent's run is going, that thread also says "_agent_ is still working on this."; if the run ended without succeeding, it says "Sending to _agent_ failed: _reason_." (the run failed, was refused, used up its budget, was lost, or was stopped), so you can send it again from this document. The reason is one of those fixed phrases, never the run's own error text. The input's thread is not resolved or otherwise changed. The reply is skipped when you can read the input but not comment on it, and when the run was refused or failed at once.
 
 An input thread is brought into a document once: the input's thread then leaves the list, and a second send of it, even at the same moment, is refused with [`comment_thread_already_sent`](errors/comment-thread-already-sent.md). The new thread is a normal thread of this document.
 

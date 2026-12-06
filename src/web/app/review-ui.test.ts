@@ -921,6 +921,8 @@ describe("ReviewPanel: review states", () => {
           handoff: { ...handing.routing.handoff, routerRunId: "run-1", agent: { name: "loop-explorer" } },
         },
         can: { ...handing.can, takeBack: false, stopHandoff: true },
+        // The server's reason (core takeBackTooLate, #721 X3).
+        takeBackTooLate: "Too late to take back: loop-explorer is already working.",
       },
       stop,
     );
@@ -930,6 +932,36 @@ describe("ReviewPanel: review states", () => {
     expect(late.panel.textContent).toContain("Stop loop-explorer and the rest of what its router started");
     button(late.panel, "Stop")!.click();
     await vi.waitFor(() => expect(stop).toHaveBeenCalledWith({ action: "stop_handoff" }));
+  });
+
+  it("once the first stage is written, the too-late line says who started what; no button vanishes silently (#721 X3)", () => {
+    const { panel } = mountPanel({
+      ...payload(2),
+      state: "finished" as const,
+      reviewers: [],
+      stateLine: {
+        label: "Started Directions",
+        sentence: null,
+        super: "closed" as const,
+        outcome: "finished" as const,
+      },
+      routing: {
+        router: { id: "rt", name: "feature-router" },
+        jobs: [],
+        handoff: {
+          router: "feature-router",
+          routerRunId: "run-1",
+          started: { setId: "set-1", stage: "Directions" },
+          nothing: false,
+          agent: null,
+        },
+      },
+      can: { ...payload(2).can, review: false, takeBack: false, stopHandoff: false },
+      takeBackTooLate: "Too late: feature-router already started loop-explorer.",
+    });
+    expect(button(panel, "Take it back")).toBeUndefined();
+    expect(button(panel, "Stop the work…")).toBeUndefined();
+    expect(panel.textContent).toContain("Too late: feature-router already started loop-explorer.");
   });
 
   describe("with a router: Mark finished hands the document to it", () => {
@@ -2007,6 +2039,27 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       const log = panel.querySelector(".rv-events")!.textContent ?? "";
       expect(log).toContain("feature-router starts in about a minute.");
       expect(log).toContain("feature-router is waiting for Lee.");
+    });
+
+    it("routing_log_only_grows: a taken settling job reads Routing…, a replaced one stays with a final line", () => {
+      const job = (outcome: string) => ({
+        at: new Date().toISOString(),
+        eventId: outcome,
+        outcome,
+        routerName: "feature-router",
+        started: [],
+        waitingFor: [],
+      });
+      const { panel } = mountLast({ settling: false, mine: false, started: true }, [
+        job("settle_leased"),
+        job("superseded"),
+      ]);
+      const items = [...panel.querySelectorAll(".rv-events li")].map((li) => li.textContent ?? "");
+      expect(items).toHaveLength(2);
+      expect(items[0]).toContain("Routing…");
+      expect(items[1]).toContain("Not started: a later action on this document took its place.");
+      expect(items.join(" ")).not.toContain("Not routed.");
+      expect(items.join(" ")).not.toContain("starts in about a minute");
     });
 
     const saveNote = async (lastVerdict: object, expected: string) => {

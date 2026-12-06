@@ -1541,7 +1541,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await dialog.locator("textarea").fill("No longer needed");
     await dialog.getByRole("button", { name: "Stop", exact: true }).click();
     // The dialog says what happened to the runs, then closes on Close.
-    await expect.poll(() => dialog.locator(".dlg-result").textContent()).toBe("1 run stopped.");
+    await expect.poll(() => dialog.locator(".dlg-result").textContent()).toBe("Stopped. 1 run stopped.");
     expect((await server.db.run.findUniqueOrThrow({ where: { id: going.id } })).status).toBe("cancelled");
     await dialog.getByRole("button", { name: "Close" }).click();
     // It leaves Active (and Gone quiet) for the Done tab's Stopped fold.

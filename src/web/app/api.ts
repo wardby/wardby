@@ -63,7 +63,7 @@ export interface ThreadView {
   startedByMe: boolean;
   comments: ThreadCommentView[];
   /** Where it was sent on as a comment on an input: documents the viewer can read only (server side). */
-  broughtInto?: { documentId: string; title: string; number: number; agentName: string | null }[];
+  broughtInto?: { documentId: string; title: string; number: number; agentName: string | null; sendText?: string }[];
 }
 
 /** A thread's live comments (no placeholders). */
@@ -173,7 +173,7 @@ export interface ReviewerPayload {
   /** The note was saved after the document written from this one (or the router) started: "added after …". */
   noteLate?: { title: string | null; router: string | null };
   /** A verdict changed after the document written from this one was started (#721 recovery 2). */
-  verdictLate?: { title: string | null; router: string | null };
+  verdictLate?: { title: string | null; router: string | null; heldFor?: string | null };
 }
 
 export interface ReviewEventPayload {
@@ -209,6 +209,8 @@ export interface GateEvidencePayload {
 
 export interface ReviewPayload {
   state: ReviewState;
+  /** Why a finished brief can no longer be taken back (core takeBackTooLate, #721 X3); absent otherwise. */
+  takeBackTooLate?: string | null;
   /** Who declined it (while rejected): "Declined" for a person, "Not chosen" for a choice. Older servers leave it out. */
   declinedBy?: "person" | "choice" | null;
   /** The newer document that replaced this one (while replaced). */

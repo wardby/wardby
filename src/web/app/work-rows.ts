@@ -39,6 +39,7 @@ import {
   NEEDS_YOU_TEXT,
   waitingOnText,
   yourTaskText,
+  stopWorkResultText,
 } from "../../core/work/state.js";
 import {
   hasReviewWork,
@@ -313,10 +314,8 @@ export function detachDialog(api: WorkApi, row: WorkRowView, done: () => void): 
  * could not stop (stop_run's rule) or whose stop failed are still running.
  */
 export function stopRunsText(runsStopped: number, runsNotStopped: number): string {
-  const runs = (n: number) => `${n} ${n === 1 ? "run" : "runs"}`;
-  const stopped = runsStopped === 0 ? "No runs stopped" : `${runs(runsStopped)} stopped`;
-  if (runsNotStopped === 0) return runsStopped === 0 ? "No runs were going for this work." : `${stopped}.`;
-  return `${stopped}; ${runsNotStopped} you can't stop ${runsNotStopped === 1 ? "is" : "are"} still running.`;
+  // The one wording, shared with stop_work (#721 E9): "Stopped. Nothing was running." when nothing was.
+  return stopWorkResultText(runsStopped, runsNotStopped);
 }
 
 /**

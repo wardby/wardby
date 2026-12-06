@@ -48,11 +48,12 @@ import { outsideCode } from "./link-check.js";
 import { MAX_COMMENT_CHARS, MAX_QUOTE_CHARS } from "./limits.js";
 import { markdownToPlainText } from "./plain-text.js";
 import { getDocument } from "./service.js";
-import { SENT_ON_REPLY } from "./input-thread-words.js";
+import { linkTitle, SENT_ON_REPLY, sentCommentCredit } from "./input-thread-words.js";
 import { lateNoteBodyHead, lateVerdictBodyHead, rewriteThreadBody } from "../work/state.js";
 import { lateNotes, type LateNoteNotice, type LateNoteView } from "./late-notes.js";
 import { documentHold, type DocumentHold } from "./hold.js";
 import { recordRewriteAsked } from "./input-changed.js";
+import { assertWorkWritable } from "../work/work-state.js";
 
 export { broughtIntoText, SENT_ON_REPLY } from "./input-thread-words.js";
 export type { LateNoteNotice, LateNoteView } from "./late-notes.js";
@@ -229,10 +230,18 @@ export function lateNoteBody(
       : lateNoteBodyHead(note.reviewer, note.input.title),
     MAX_COMMENT_CHARS / 2,
   );
-  const tail = `Original: /d/${note.input.id}`;
+  const tail = originalTail(note.input);
   const room = MAX_COMMENT_CHARS - head.length - tail.length - 2;
   // A note's text is plain: a mention token in it is quoted as text, never a mention here.
   return [head, ...(note.note ? [cut(mentionsAsNames(note.note, new Map()), Math.max(room, 1))] : []), tail].join("\n");
+}
+
+/**
+ * The last line of a brought-in thread: a Markdown link titled by the input (#721 E10), so the agent and the page read
+ * the document's title, never a bare path. The title is cut so the line stays short.
+ */
+function originalTail(input: { id: string; title: string }): string {
+  return `Original: [${cut(linkTitle(input.title), PLACE_CHARS)}](/d/${input.id})`;
 }
 
 /** Context kept on each side of a brought-in thread's quote: the page's own (web/app/anchors.ts CONTEXT_CHARS). */
@@ -272,14 +281,16 @@ export function mentionsAsNames(body: string, names: ReadonlyMap<string, string>
 export function inputThreadBody(
   thread: Pick<InputThreadView, "input" | "place" | "comments">,
   names: ReadonlyMap<string, string> = new Map(),
+  sender: string | null = null,
 ): string {
   const live = liveComments(thread);
   const first = live[0];
+  // Credited to the person who wrote it, and to the sender when that is someone else (#721 E10).
   const head = cut(
-    `From ${first ? authorName(first.author) : "someone"}'s comment on ${JSON.stringify(thread.input.title)} (${cut(thread.place, PLACE_CHARS)}):`,
+    `${sentCommentCredit(first ? authorName(first.author) : "Someone", sender)}, on ${JSON.stringify(thread.input.title)} (${cut(thread.place, PLACE_CHARS)}):`,
     MAX_COMMENT_CHARS / 2,
   );
-  const tail = `Original: /d/${thread.input.id}`;
+  const tail = originalTail(thread.input);
   const lines = live.map((c) => `${authorName(c.author)}: ${mentionsAsNames(c.body, names)}`).join("\n");
   const room = MAX_COMMENT_CHARS - head.length - tail.length - 2;
   return [head, cut(lines, Math.max(room, 1)), tail].join("\n");
@@ -381,7 +392,11 @@ export async function sendWithInputThreads(
   // On hold (#721 hold and rerun, hold.ts): any send is the rewrite, one run carrying what was selected.
   const hold = await documentHold(db, input.documentId);
   if (hold) return claimRewrite(db, deps, input);
-  if (input.rewrite) throw new Error("document_not_on_hold");
+  // Parked, stopped or done work is never on hold and starts no run: work_parked says why, not "not on hold" (#721).
+  if (input.rewrite) {
+    await assertWorkWritable(db, { documentId: input.documentId }, input.viewer);
+    throw new Error("document_not_on_hold");
+  }
   return sendNow(db, deps, input);
 }
 
@@ -523,6 +538,11 @@ async function sendNow(
   );
   if (views.size !== threadIds.length) throw new Error("comment_not_found");
   const names = await mentionNames(db, [...views.values()]);
+  // The sender's own name, credited beside the comment's author when they differ (#721 E10).
+  const sender =
+    viewer.kind === "principal"
+      ? ((await principalNames(db, [viewer.principalId])).get(viewer.principalId) ?? null)
+      : null;
 
   const broughtIn: { inputThreadId: string; threadId: string; number: number }[] = [];
   let run: { runId: string; status: string };
@@ -538,7 +558,7 @@ async function sendNow(
         viewer,
         anchor,
         ...(view
-          ? { body: inputThreadBody(view, names), fromThreadId: id }
+          ? { body: inputThreadBody(view, names, sender), fromThreadId: id }
           : { body: lateNoteBody(note!), fromNote: { reviewerId: id, noteAt: note!.noteAt } }),
       });
       broughtIn.push({ inputThreadId: id, threadId: made.threadId, number: made.number });

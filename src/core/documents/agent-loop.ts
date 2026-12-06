@@ -58,6 +58,7 @@ import {
   REPLIES_FENCE,
   THREADS_HEADING,
   UNDONE_REPLY_NOTE,
+  ANSWER_BY_NAME_NOTE,
   type AgentEditFormat,
   type EarlierEditForm,
 } from "./agent-formats.js";
@@ -79,6 +80,7 @@ import { getDocument, publishVersion } from "./service.js";
 import { withHtmlEscapedForms } from "./formats/boards.js";
 import { formatFor, type DocumentFormat } from "./formats/index.js";
 import { liveAgentWhere } from "../live-agent.js";
+import { assertWorkWritable } from "../work/work-state.js";
 import { notifyThreadChange } from "./dependents.js";
 
 export { currentDocumentHeading, MAX_SEND_MARKDOWN_CHARS, REPLIES_FENCE } from "./agent-formats.js";
@@ -370,6 +372,7 @@ export function nativeSendTask(documentId: string, versionNumber: number, thread
     "Publish one revision with doc_publish_version (baseNumber = the version you read), then reply to each thread with doc_reply_to_thread.",
     "If doc_publish_version reports document_version_conflict, read the document again and retry once; if it still fails, say so in your replies.",
     UNDONE_REPLY_NOTE,
+    ANSWER_BY_NAME_NOTE,
   ].join("\n");
 }
 
@@ -563,6 +566,7 @@ export const isTerminalRunStatus = (status: string): boolean => TERMINAL.has(sta
  */
 export async function assertSendable(db: PrismaClient, documentId: string, viewer: Viewer): Promise<void> {
   await sendableLink(db, documentId, viewer);
+  await assertWorkWritable(db, { documentId });
 }
 
 export async function sendThreadsToAgent(
@@ -572,6 +576,9 @@ export async function sendThreadsToAgent(
 ): Promise<{ runId: string; status: string }> {
   const link = await sendableLink(db, input.documentId, input.viewer);
   const { doc } = link;
+  // Parked, stopped or done work starts no agent run (#721 X1: stopped work never restarts itself), after the access
+  // check above so a refusal confirms nothing.
+  await assertWorkWritable(db, { documentId: doc.id });
 
   const ids = [...new Set(input.threadIds)];
   await checkThreadsSendable(db, deps, doc.id, ids);

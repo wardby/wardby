@@ -63,7 +63,7 @@ It works as a comment from an input does, in the same run as anything sent with 
 ```text
 Priya's note on their verdict on "Directions", added after this was written:
 Gift wrap must be optional.
-Original: /d/<input id>
+Original: [Directions](/d/<input id>)
 ```
 
 Its text is redacted against this document's agent's secret values like any comment, and everyone who can read this document can read it. Nothing is replied anywhere for a note. The note then leaves the list; a second send is refused with [`comment_thread_already_sent`](errors/comment-thread-already-sent.md). If the reviewer edits the note again, it is listed again.

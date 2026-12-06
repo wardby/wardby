@@ -64,6 +64,8 @@ import {
   routerHeldText,
   reviewAsIsEventText,
   rewriteEventText,
+  tooLateRouterStartedText,
+  tooLateToTakeBackText,
   type HoldFacts,
   type StateFacts,
   type StateLine,
@@ -154,7 +156,8 @@ export interface ReviewerView {
    * was started, or before one exists after the router started (#721 recovery 2; state.ts verdictChangedAfterText):
    * that document, or the router's run, does not see the change. Absent otherwise.
    */
-  verdictLate?: { title: string | null; router: string | null };
+  /** heldFor: the change put that document on hold for its owner (#721 E7), whose name it is. */
+  verdictLate?: { title: string | null; router: string | null; heldFor?: string | null };
 }
 
 export interface ReviewEventView {
@@ -239,6 +242,12 @@ export interface ReviewView {
   state: ReviewState;
   /** Its set's work was stopped or marked done (#721 recovery 4): the state line says so. Absent otherwise. */
   workState?: "stopped" | "completed" | null;
+  /**
+   * A finished brief its owner can no longer take back (#721 X3): why, in the page's words ("Too late: <router> already
+   * started <agent>.", or "Too late to take back: <agent> is already working." while it writes). Absent or null
+   * otherwise. Agent names only.
+   */
+  takeBackTooLate?: string | null;
   /** On hold (#721 hold and rerun): null when not (and for a share-link visitor). */
   hold?: ReviewHoldView | null;
   currentVersion: number;
@@ -1742,13 +1751,9 @@ async function routingView(
     ? await db.agent.findUnique({ where: liveAgentWhere({ id: routerId }), select: { id: true, name: true } })
     : null;
   const jobs = await db.reviewJob.findMany({
-    // A superseded verdict's job never started anything: a newer verdict on the document took its place.
-    where: {
-      AND: [
-        set ? { OR: [{ documentId }, { setId: set.id }] } : { documentId },
-        { OR: [{ outcome: null }, { outcome: { not: SUPERSEDED } }] },
-      ],
-    },
+    // A superseded verdict's job never started anything (a later action on the document took its place), but it stays
+    // in the log (#721 E8): the log only grows, so an entry that read "starts in about a minute" never vanishes.
+    where: set ? { OR: [{ documentId }, { setId: set.id }] } : { documentId },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: MAX_ROUTING_JOBS,
     select: {
@@ -1903,7 +1908,9 @@ async function routingView(
         select: { runId: true, document: { select: { id: true, setId: true, set: { select: { stage: true } } } } },
       })
     : [];
-  const loop = router ? await db.agent.findUnique({ where: { id: router.id }, select: { loopStages: true } }) : null;
+  const loop = router
+    ? await db.agent.findUnique({ where: liveAgentWhere({ id: router.id }), select: { loopStages: true } })
+    : null;
   const loopStages = Array.isArray(loop?.loopStages)
     ? (loop.loopStages as unknown[]).filter((x): x is string => typeof x === "string")
     : [];
@@ -2466,6 +2473,14 @@ export async function getReviewView(
           ? { title: written.title, router: null }
           : { title: null, router: routing!.router!.name };
     }
+    // A change that put the document written from this one on hold says so (#721 E7): one stable line.
+    const changedHere = reviewerViews.filter((r) => r.verdictLate?.title && r.verdict === "changes_requested");
+    if (written && changedHere.length > 0) {
+      const hold = await documentHold(db, written.id);
+      for (const r of changedHere)
+        if (hold?.verdicts.some((v) => v.inputId === documentId && v.reviewerId === r.id))
+          r.verdictLate = { ...r.verdictLate!, heldFor: written.owner };
+    }
   }
   const view: Omit<ReviewView, "stateLine" | "stateBlock"> = {
     documentId,
@@ -2581,6 +2596,22 @@ export async function getReviewView(
         // A report set is never made a gate (setGate: document_review_state_invalid).
         (!doc.planReport || doc.set.gate),
     },
+    // Why Take it back is no longer offered (#721 X3): to the person who could have taken it back, never a silent
+    // disappearance. While the agent is still writing, the recovery 3 line beside Stop the work…; once it has written
+    // the first stage, who started what.
+    takeBackTooLate:
+      viewer.kind === "principal" &&
+      access === "owner" &&
+      state === "finished" &&
+      doc.setId === null &&
+      doc.planSetId === null &&
+      routing?.handoff
+        ? routing.handoff.agent
+          ? tooLateToTakeBackText(routing.handoff.agent.name)
+          : routing.handoff.started && routing.handoff.firstAgent
+            ? tooLateRouterStartedText(routing.handoff.router, routing.handoff.firstAgent)
+            : null
+        : null,
   };
   // The one state line (#721 proposal 2): live work on the set (agent names and times only), never for a visitor.
   const live =

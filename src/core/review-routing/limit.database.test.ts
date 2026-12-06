@@ -21,7 +21,7 @@ import type { LlmStreamEvent } from "../../providers/llm/types.js";
 import type { Datastore } from "../../providers/datastore/types.js";
 import { PrismaGatewayLedger } from "../../native-worker/ledger.js";
 import { identityCipher, MODEL, noMemory, scriptedModel, usage } from "../../native-worker/fixtures.test-support.js";
-import { countRoutedStart } from "./jobs.js";
+import { countRoutedStart, ROUTED_WORK_HELD_REFUSAL } from "./jobs.js";
 
 const SECRET = "fake-routed-secret-4242";
 
@@ -37,6 +37,7 @@ describe.skipIf(!process.env.DATABASE_URL)("routed delegation limits (database)"
   const agentIds = [routerId, bareId, readerId, coderId];
   const readSetting = { access: "read", reviewers: [], finalApproverId: null, maxNewPerRun: 0, plans: [] };
   const documentIds: string[] = [];
+  const setIds: string[] = [];
 
   beforeAll(async () => {
     await db.principal.create({ data: { id: ownerId, subject: ownerId } });
@@ -90,6 +91,7 @@ describe.skipIf(!process.env.DATABASE_URL)("routed delegation limits (database)"
     await db.run.deleteMany({ where: { id: { in: ids } } });
     await db.document.updateMany({ where: { id: { in: documentIds } }, data: { currentVersionId: null } });
     await db.document.deleteMany({ where: { id: { in: documentIds } } });
+    await db.documentSet.deleteMany({ where: { id: { in: setIds } } });
     await db.agentSecret.deleteMany({ where: { agentId: coderId } });
     await db.secret.deleteMany({ where: { id: `rl-secret-${tag}` } });
     await db.agentSubAgent.deleteMany({ where: { parentAgentId: routerId } });
@@ -111,6 +113,14 @@ describe.skipIf(!process.env.DATABASE_URL)("routed delegation limits (database)"
       },
     });
   const routerRun = (data: Record<string, unknown> = {}) => db.run.create({ data: { agentId: routerId, ...data } });
+  /** A set of the owner's in the given work state, for a job routed from it (#721 X1). */
+  const setIn = async (workState: "stopped" | "parked" | null) => {
+    const set = await db.documentSet.create({
+      data: { agentId: readerId, ownerId, routerAgentId: routerId, name: `rl-set-${randomUUID()}`, workState },
+    });
+    setIds.push(set.id);
+    return set.id;
+  };
 
   /** A Markdown document with one current version, granted to `runId`. */
   async function grantedDocument(runId: string, markdown: string, names: { planPath?: string; path?: string } = {}) {
@@ -282,6 +292,26 @@ describe.skipIf(!process.env.DATABASE_URL)("routed delegation limits (database)"
       expect(r.started).toHaveLength(1);
     });
 
+    it("stopped_work_router_starts_nothing (X1): a router run told its work stopped starts no agent, counting nothing", async () => {
+      const r = await sandboxedRouter(0);
+      await db.reviewJob.update({ where: { id: r.job!.id }, data: { setId: await setIn("stopped") } });
+      const refused = await durableDelegate(r.ctx, "g-1", "delegate_to_reader", task);
+      expect(refused).toEqual({ result: ROUTED_WORK_HELD_REFUSAL });
+      expect(JSON.parse(ROUTED_WORK_HELD_REFUSAL)).toMatchObject({ error: "work_parked" });
+      expect(r.started).toEqual([]);
+      expect(await db.run.count({ where: { parentRunId: r.run.id } })).toBe(0);
+      expect((await db.reviewJob.findUniqueOrThrow({ where: { id: r.job!.id } })).startsUsed).toBe(0);
+      // A run below that router run, already going when the work stopped, starts nothing either.
+      await db.reviewJob.update({ where: { id: r.job!.id }, data: { setId: await setIn("parked") } });
+      expect(await durableDelegate(r.ctx, "g-2", "delegate_to_reader", task)).toEqual({
+        result: ROUTED_WORK_HELD_REFUSAL,
+      });
+      // Reopened: it starts again.
+      await db.reviewJob.update({ where: { id: r.job!.id }, data: { setId: await setIn(null) } });
+      expect(await durableDelegate(r.ctx, "g-3", "delegate_to_reader", task)).toEqual({ pending: true });
+      expect(r.started).toHaveLength(1);
+    });
+
     it("gives a coding child the job's documents as plan files, named as a builder's and redacted", async () => {
       const r = await sandboxedRouter(0);
       await grantedDocument(r.run.id, `# Plan\nkey ${SECRET}\n`, { planPath: "plan.md" });
@@ -356,6 +386,17 @@ describe.skipIf(!process.env.DATABASE_URL)("routed delegation limits (database)"
       expect(out.toolResults[0]).toContain("review_route_target_no_documents");
       expect(out.toolResults.at(-1)).toContain("review_route_limit");
       expect(await db.run.count({ where: { parentRunId: out.runId } })).toBe(0);
+    });
+
+    it("stopped_work_router_starts_nothing in process (X1): the delegation is refused as a tool result", async () => {
+      const out = await run([call("c1", "reader"), say("done")], 0, async (runId) => {
+        const setId = await setIn("stopped");
+        await db.reviewJob.updateMany({ where: { routerRunId: runId }, data: { setId } });
+      });
+      expect(out.finished.status).toBe("succeeded");
+      expect(out.toolResults[0]).toContain(ROUTED_WORK_HELD_REFUSAL);
+      expect(await db.run.count({ where: { parentRunId: out.runId } })).toBe(0);
+      expect((await db.reviewJob.findUniqueOrThrow({ where: { id: out.job.id } })).startsUsed).toBe(0);
     });
 
     it("counts a native child's start", async () => {

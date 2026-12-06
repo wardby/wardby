@@ -28,6 +28,9 @@ import {
 } from "./input-threads.js";
 import { createDocument } from "./service.js";
 import { threadDependentsOf } from "./dependents.js";
+import { originalLine } from "./input-thread-words.js";
+import { ANSWER_BY_NAME_NOTE } from "./agent-formats.js";
+import { nativeSendTask } from "./agent-loop.js";
 
 const SECRET = "s3cret-input-threads-7171";
 const anchor = (quote: string) => ({ type: "text", quote, prefix: "", suffix: "" });
@@ -214,9 +217,11 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
     expect(made.comments[0].authorId).toBe(writer.id);
     const body = made.comments[0].body;
     expect(body).not.toContain(SECRET);
-    expect(body.split("\n")[0]).toMatch(/^From .+'s comment on "Directions" \(the text "north"\):$/);
+    // The sender wrote it too: credited once, no "sent by" (#721 E10).
+    expect(body.split("\n")[0]).toMatch(/^.+'s comment, on "Directions" \(the text "north"\):$/);
+    expect(body.split("\n")[0]).not.toContain("sent by");
     expect(body).toContain(": Use key ");
-    expect(body.split("\n").at(-1)).toBe(`Original: /d/${a.id}`);
+    expect(body.split("\n").at(-1)).toBe(`Original: [Directions](/d/${a.id})`);
 
     // One run for both threads; its task names thread ids only and never the secret.
     const runs = await db.run.findMany({ where: { agentId, trigger: "comment", triggeredById: writer.id } });
@@ -244,7 +249,28 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
     const seen = async (viewer: Viewer) =>
       (await listThreads(db, { documentId: a.id, viewer, filter: "all" })).find((t) => t.id === a.thread.threadId)
         ?.broughtInto;
-    expect(await seen(as(writer))).toEqual([{ documentId: docId, title: "Critique", number: 2, agentName }]);
+    // send_status_on_origin_thread (#721): the send's run, by status only, on the thread it was sent from.
+    const statusOf = async (status: "running" | "failed" | "succeeded", error: string | null = null) => {
+      await db.run.update({ where: { id: out.runId }, data: { status, error } });
+      return seen(as(writer));
+    };
+    expect(await statusOf("running")).toEqual([
+      {
+        documentId: docId,
+        title: "Critique",
+        number: 2,
+        agentName,
+        sendText: `${agentName} is still working on this.`,
+      },
+    ]);
+    // A failure reads fixed words; the run's error text (here a fake secret value) never reaches it.
+    const failed = await statusOf("failed", `boom ${SECRET}`);
+    expect(failed?.[0]?.sendText).toBe(`Sending to ${agentName} failed: the run failed.`);
+    expect(JSON.stringify(failed)).not.toContain(SECRET);
+    const failedMcp = await (await connect(writer))("list_comment_threads", { documentId: a.id, filter: "all" });
+    expect(failedMcp.json.threadsText).toContain(`Sending to ${agentName} failed: the run failed.`);
+    expect(failedMcp.json.threadsText).not.toContain(`boom`);
+    expect(await statusOf("succeeded")).toEqual([{ documentId: docId, title: "Critique", number: 2, agentName }]);
     const inputOnly = await db.principal.create({ data: { subject: `it-inputonly-${s}` } });
     extraPrincipals.push(inputOnly.id);
     await grant("document", a.id, inputOnly, "read");
@@ -462,8 +488,38 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
       ],
     });
     expect(long.length).toBeLessThanOrEqual(10_000);
-    expect(long.startsWith(`From Ann's comment on "T" (board):`)).toBe(true);
-    expect(long.endsWith("Original: /d/cin")).toBe(true);
+    expect(long.startsWith(`Ann's comment, on "T" (board):`)).toBe(true);
+    expect(long.endsWith("Original: [T](/d/cin)")).toBe(true);
+  });
+
+  it("sent_comment_keeps_its_author: credited to who wrote it, sent by the sender, linked by title", () => {
+    const thread = {
+      input: { id: "cin", title: "Plan [draft]\nTwo", kind: "document" as const },
+      place: "board",
+      comments: [
+        {
+          id: "c1",
+          author: { kind: "member" as const, name: "Riley Reviewer" },
+          body: "Tighten the intro",
+          createdAt: new Date(),
+          editedAt: null,
+          mine: false,
+        },
+      ],
+    };
+    const body = inputThreadBody(thread, new Map(), "Marla Owner");
+    const lines = body.split("\n");
+    expect(lines[0]).toBe(`Riley Reviewer's comment, sent by Marla Owner, on "Plan [draft]\\nTwo" (board):`);
+    expect(lines.at(-1)).toBe("Original: [Plan draft Two](/d/cin)");
+    expect(originalLine(body)).toEqual({
+      rest: lines.slice(0, -1).join("\n"),
+      documentId: "cin",
+      title: "Plan draft Two",
+    });
+    // The older form still splits, with no title: the page never shows the raw path.
+    expect(originalLine("x\nOriginal: /d/cin")).toEqual({ rest: "x", documentId: "cin", title: null });
+    // Every writer's task asks the reply to name the person it answers.
+    expect(nativeSendTask("d", 1, ["t"])).toContain(ANSWER_BY_NAME_NOTE);
   });
 
   it("MCP: list_comment_threads lists inputThreads (text wrapped), send_threads_to_agent takes inputThreadIds", async () => {

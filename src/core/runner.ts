@@ -155,7 +155,13 @@ import { REVIEW_READ_TOOLS, ReviewReadLedger } from "./review-reads.js";
 import { refusalOf } from "./plans/refusal.js";
 import type { SecretCipher } from "./plans/publish.js";
 import type { PlanFile } from "../coding/plan-files/store.js";
-import { countJobStart, jobForRun, REVIEW_ROUTE_TARGET_NO_DOCUMENTS_REFUSAL } from "./review-routing/jobs.js";
+import {
+  countJobStart,
+  jobForRun,
+  ROUTED_WORK_HELD_REFUSAL,
+  REVIEW_ROUTE_TARGET_NO_DOCUMENTS_REFUSAL,
+} from "./review-routing/jobs.js";
+import { workStateOfJob } from "./work/work-state.js";
 import { routedInputFiles } from "./review-routing/files.js";
 import { MAX_PLAN_NUMBER } from "./plans/number.js";
 import { planSummaryForRun, type PlanSummary } from "./plans/publish.js";
@@ -384,6 +390,9 @@ async function routedDelegation(
 ): Promise<{ refusal: string } | { routedInputFiles?: PlanFile[] }> {
   const job = await jobForRun(db, runId);
   if (!job) return {};
+  // Parked, stopped or done work starts nothing (#721 X1): neither the router run told of it nor a run below a router
+  // run of it already going, whatever set the child would write. Checked first, so a refusal counts no start.
+  if (await workStateOfJob(db, job.id)) return { refusal: ROUTED_WORK_HELD_REFUSAL };
   // Only work that carries documents needs a reader: a job whose router run was given none (request_work) does not.
   if (
     childAgent.kind === "native" &&
@@ -624,6 +633,10 @@ export type RunnerDb = Pick<
   // Routed work (#646): the review job a delegating run belongs to, its start count, and its router run's grants.
   | "reviewJob"
   | "runDocumentGrant"
+  // The state of the routed work (#721): parked, stopped or done work starts nothing.
+  | "documentSet"
+  | "document"
+  | "workIssueLink"
 >;
 
 /** The providers a native run needs; `executor`, `reviewHosts` and `issueTrackers` are optional capabilities. */

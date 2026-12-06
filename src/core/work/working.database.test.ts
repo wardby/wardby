@@ -114,6 +114,25 @@ describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout:
     expect(both.get(nextSet)?.stage).toMatchObject({ kind: "revising", agentName: writer, startedAt });
   });
 
+  it("stopped_stage_never_router_deciding: a stopped or done set has no working mark; a parked one keeps it", async () => {
+    const setId = await newSet();
+    await doc(await run(writer, "succeeded", { finishedAt: new Date() }), setId);
+    // The router told of the stop (its run starts after the stop) and a writer it started that could not be stopped.
+    const routerRun = await run(router, "running");
+    await db.reviewJob.create({
+      data: { reviewEventId: `ev-${randomUUID()}`, setId, routerAgentId: router, routerRunId: routerRun },
+    });
+    await run(writer, "running", { parentRunId: routerRun });
+    expect((await workingOnSets(db, [setId])).get(setId)?.status).toBe("working");
+    for (const workState of ["stopped", "completed"]) {
+      await db.documentSet.update({ where: { id: setId }, data: { workState } });
+      expect((await workingOnSets(db, [setId])).has(setId)).toBe(false);
+    }
+    // Parking pauses: a run already going carries on, and the mark says so.
+    await db.documentSet.update({ where: { id: setId }, data: { workState: "parked" } });
+    expect((await workingOnSets(db, [setId])).get(setId)?.status).toBe("working");
+  });
+
   it("an agent the router started to revise this set's document reads as revising, not the next stage (#721 CG)", async () => {
     const setId = await newSet();
     const routerRun = await run(router, "running");

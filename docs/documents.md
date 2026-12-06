@@ -347,7 +347,9 @@ at a time with **Show all (n)**:
   stops the runs the router started that you may stop, then the router's run
   if you may stop it (which also stops anything it started that is still
   going, as `stop_run` does), says how many it stopped and how many are still
-  going, and leaves the brief finished.
+  going, and leaves the brief finished. Once that agent has written the first
+  stage, the Review tab (and `reviewText`) says "Too late: <router> already
+  started <agent>." and the work is stopped from its project.
   Each row has the feature's name (to its project view),
   its set name in grey, the project's stages up to the current one (done and
   current; stages still to come are not drawn), who it is with or waits on in
@@ -627,15 +629,24 @@ says, and a plan ticket build, which posts "did not start (`work_parked`)");
 `doc_submit_for_review`, `doc_reply_to_thread`, `doc_resolve_thread`,
 `doc_pin`, `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` on
 the set's documents, and a stage close of the set (`doc_close_stage`, or a
-person's `close_stage`). `request_work` always starts new work. Park stops no run
+person's `close_stage`). A run routed for the work (the router run told of the
+park or stop, or any run below a router run of the work still going, such as a
+writer started before the stop) starts no sub-agent and writes nothing
+anywhere, a new set included, so stopped work never starts its next stage by
+itself; a send of a document's comments to its agent is refused too. A document
+of parked, stopped or completed work is never on hold: no Rewrite or Review as
+is, and no owner item. `request_work` always starts new work. Park stops no run
 already going; Stop does: it stops the work's runs still pending or running
 (runs attributed to the issue, the set's router runs for review actions, and
 runs given access to a document of the set), through the same core stop as
 `stop_run` and only those the person could stop with `stop_run`. Each records
 the fixed reason "Stopped with its work", never the person's reason. A run that
 cannot be stopped never undoes the stop. `stop_work` and
-`/web/api/work/work-state` return `runsStopped` and `runsNotStopped`, and the
-web dialog shows them. Parked work stays in Active; stopped work leaves Waiting
+`/web/api/work/work-state` return `runsStopped` and `runsNotStopped`
+(`stop_work` also `stoppedText`), and the web dialog says the same words:
+"Stopped. Nothing was running." when nothing was. A stopped set shows no agent
+at work (no "router working" or "writing"): a run there that could not be
+stopped can no longer write into it. Parked work stays in Active; stopped work leaves Waiting
 for me and Active for **Stopped** on the Done tab (`list_work` with tab
 `approved` returns it as `stopped`, and `counts.stopped`), and a project whose
 every set is done or stopped is finished. Reopening brings stopped work back;
@@ -964,7 +975,9 @@ when:
   same display name never share a row. Versions from an
   agent, from MCP (marked "(MCP)"), restores and reopens always have their own row.
 - An agent's version reads "Agent · via <the person who sent the threads>"
-  with a "for thread #N" link that opens that thread in the Comments tray.
+  with a "for thread #N" link that opens that thread in the Comments tray. With
+  no threads sent it names the person who started its run, and reads plain
+  "Agent" when nobody known did; an agent's comment is credited the same way.
 - A restore reads "Restored v3 · Name".
 - A reopen for review reads "Reopened for review from v3 · Name": its version
   is a copy of the approved v3, which keeps its own row.
@@ -2314,7 +2327,10 @@ verdict is the last one on a routed document, the Review tab's card says
 "Every reviewer has given a verdict." (and who requested changes) followed by
 "<router> starts in about a minute." (to the reviewer who gave it, "You're the
 last reviewer. …"), then "<router> decides what comes next." once it has
-started (see **Verdicts wait for every reviewer** above).
+started (see **Verdicts wait for every reviewer** above). The Routing log only
+grows: an action whose minute is up reads "Routing…" until its router run
+starts, and a waiting action replaced by a later one before its minute was up
+stays as "Not started: a later action on this document took its place."
 
 ## Agent levels and gate tiers
 
@@ -2454,14 +2470,19 @@ refusal). The section updates live on thread and comment changes of the inputs.
 Every refusal that can be known beforehand is checked first: the send's own
 checks, an own thread still with the agent, and the hourly limit (counting
 nothing). Then a new thread is started on this document by the sender, quoting
-the input's comments (`From <author>'s comment on "<input title>" (<place>):`,
-each comment as `<author>: <text>` with mentions written as names, then
-`Original: /d/<input id>`), anchored on the text of the first link to the input
+the input's comments (`<author>'s comment, sent by <sender>, on "<input title>"
+(<place>):`, with ", sent by <sender>" left out when the sender wrote it, each
+comment as `<author>: <text>` with mentions written as names, then
+`Original: [<input title>](/d/<input id>)`, which the page shows as a link named
+by the input's title), anchored on the text of the first link to the input
 (else the document's first line) and redacted against this document's agent's
 secret values like any comment. A send copies the input's comments to everyone
 who can read this document, guests of its share links included. An input thread
 is brought into a document once: a second send of it, even at the same moment,
-is refused with `comment_thread_already_sent`. The new threads and any of the
+is refused with `comment_thread_already_sent`. On the input's thread, a reader
+of this document also sees the send's run: "<agent> is still working on this."
+while it runs, or "Sending to <agent> failed: <reason>." (fixed words from the
+run's status, never its error text) when it ended without succeeding. The new threads and any of the
 document's own threads go to the agent in one run. If the send is refused before
 a run is recorded (for example the task is too large for the agent), the new
 threads are removed again. A run that is recorded but refused or fails at once
@@ -2499,7 +2520,7 @@ written:" with the note, **Open in <input>** (the input's Review tab) and
 **✦ Send to _agent_**, under the same rules as a comment. Sending one starts a
 thread on this document by the sender (`<reviewer>'s note on their verdict on
 "<input title>", added after this was written:`, the note, then
-`Original: /d/<input id>`), redacted against this document's agent's secret
+`Original: [<input title>](/d/<input id>)`), redacted against this document's agent's secret
 values like any comment, and sends it in the same run as anything else sent
 with it. Nothing is replied anywhere for a note. A note is brought in once at
 its time: a second send is refused with `comment_thread_already_sent`; if the

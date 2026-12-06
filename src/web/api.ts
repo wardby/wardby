@@ -480,6 +480,8 @@ export function reviewJson(view: ReviewView) {
     writtenFrom: view.writtenFrom,
     // The one state line (#721 proposal 2): the label every surface shows and the review panel's sentence.
     stateLine: view.stateLine,
+    // Why a finished brief can no longer be taken back (#721 X3): the owner's, agent names only.
+    ...(view.takeBackTooLate ? { takeBackTooLate: view.takeBackTooLate } : {}),
     finalApprover: view.finalApprover
       ? {
           name: view.finalApprover.name,

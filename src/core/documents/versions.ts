@@ -98,16 +98,30 @@ export async function listVersions(
       byRun.set(run, entry);
     }
   }
+  // An agent's version with no sender and no creator on record: the run's starter (#721 E4).
+  const unsent = page.flatMap((v) =>
+    v.via === "agent" && v.runId && !v.createdById && !byRun.get(v.runId)?.senders.length ? [v.runId] : [],
+  );
+  const startedBy = new Map(
+    unsent.length
+      ? (await db.run.findMany({ where: { id: { in: unsent } }, select: { id: true, triggeredById: true } })).flatMap(
+          (r) => (r.triggeredById ? [[r.id, r.triggeredById] as const] : []),
+        )
+      : [],
+  );
   const names = await principalNames(db, [
     ...page.flatMap((v) => (v.createdById ? [v.createdById] : [])),
     ...[...byRun.values()].flatMap((e) => e.senders),
+    ...startedBy.values(),
   ]);
   const versions = page.map((v): VersionListItem => {
     const run = v.runId ? byRun.get(v.runId) : undefined;
     let author: VersionListItem["author"];
     if (v.via === "agent") {
-      const sender = run?.senders[0] ?? v.createdById;
-      author = { kind: "agent", name: "Agent", ...(sender ? { viaName: names.get(sender) ?? FORMER_MEMBER } : {}) };
+      // The sender, else the person who started the run (#721 E4); someone unknown is left out, never "Former member".
+      const sender = run?.senders[0] ?? v.createdById ?? (v.runId ? startedBy.get(v.runId) : undefined);
+      const viaName = sender ? names.get(sender) : undefined;
+      author = { kind: "agent", name: "Agent", ...(viaName ? { viaName } : {}) };
     } else {
       author = { kind: "member", name: (v.createdById && names.get(v.createdById)) || FORMER_MEMBER };
     }

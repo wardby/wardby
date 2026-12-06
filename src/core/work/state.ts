@@ -749,6 +749,12 @@ export const TAKE_BACK_TEXT = "Take it back";
 export const takeBackHintText = (router: string): string =>
   `Taking it back makes it a draft again: ${router} does not start anything from this finish.`;
 export const tooLateToTakeBackText = (agent: string): string => `Too late to take back: ${agent} is already working.`;
+/**
+ * Take it back, no longer offered once the router's agent has written the first stage (#721 X3): the reason, so the
+ * button never just disappears.
+ */
+export const tooLateRouterStartedText = (router: string, agent: string): string =>
+  `Too late: ${router} already started ${agent}.`;
 export const STOP_THE_WORK_TEXT = "Stop the work…";
 /** Take it back, refused by the server: the hand-off moved on (or its router's run is one they may not stop). */
 export const TAKE_BACK_REFUSED_TEXT =
@@ -756,6 +762,20 @@ export const TAKE_BACK_REFUSED_TEXT =
 export const stopTheWorkConfirmText = (agent: string): string =>
   `Stop ${agent} and the rest of what its router started from this brief? The brief stays finished.`;
 /** What "Stop the work…" did: counts only. */
+/**
+ * What a stop of work did (#721 E9), one wording for the web's Stop dialog and stop_work's `stoppedText`: "Stopped."
+ * first, then the runs: "Stopped. Nothing was running.", "Stopped. 2 runs stopped.", or with runs the person may not
+ * stop, "Stopped. 1 run stopped; 1 you can't stop is still running, and it can no longer write into this work."
+ * Counts only.
+ */
+export function stopWorkResultText(runsStopped: number, runsNotStopped: number): string {
+  const runs = (n: number) => `${n} ${n === 1 ? "run" : "runs"}`;
+  if (runsStopped === 0 && runsNotStopped === 0) return "Stopped. Nothing was running.";
+  const stopped = runsStopped === 0 ? "No run stopped" : `${runs(runsStopped)} stopped`;
+  if (runsNotStopped === 0) return `Stopped. ${stopped}.`;
+  return `Stopped. ${stopped}; ${runsNotStopped} you can't stop ${runsNotStopped === 1 ? "is" : "are"} still running, and ${runsNotStopped === 1 ? "it" : "they"} can no longer write into this work.`;
+}
+
 export const handoffStoppedText = (stopped: number, notStopped: number): string =>
   `Stopped ${stopped} ${stopped === 1 ? "run" : "runs"}` +
   (notStopped > 0
@@ -1007,11 +1027,23 @@ export const lateVerdictBodyHead = (
 /** Waiting for me's ask, to the owners of the input and of the document written from it. */
 export const lateVerdictAskText = (reviewer: string, to: "approved" | "changes_requested", next: string): string =>
   `${verdictChangedClause(reviewer, to)} after ${next} was started`;
-/** Beside a reviewer whose verdict changed after the document written from this one was started. */
-export const verdictChangedAfterText = (late: { title: string | null; router: string | null }): string =>
-  late.title !== null
-    ? `changed after ${late.title} was started: it does not see the change`
-    : `changed after ${late.router ?? "the router"} started: its run does not see the change`;
+/**
+ * Beside a reviewer whose verdict changed after the document written from this one was started. Once that change put
+ * the next document on hold (#721 E7), the one stable after-change line names the hold instead.
+ */
+export const verdictChangedAfterText = (late: {
+  title: string | null;
+  router: string | null;
+  heldFor?: string | null;
+}): string =>
+  late.title !== null && late.heldFor
+    ? verdictChangeHeldText(late.title, late.heldFor)
+    : late.title !== null
+      ? `changed after ${late.title} was started: it does not see the change`
+      : `changed after ${late.router ?? "the router"} started: its run does not see the change`;
+/** After a verdict change put the next document on hold (#721 E7): stable, the same on every reload. */
+export const verdictChangeHeldText = (next: string, owner: string): string =>
+  `Too late for the run already started. ${next} is on hold for ${owner}, who will see your change.`;
 /** Before a reviewer changes a verdict whose router already started (the same rule as the late-note warning). */
 export const verdictChangeLateText = (router: string, next: WrittenFrom | null = null, toChanges = false): string =>
   next
@@ -1192,3 +1224,9 @@ export function rewriteThreadBody(h: {
     );
   return lines.join("\n");
 }
+
+/**
+ * A routing log entry whose verdict waited out its minute but a later action on the document (a newer verdict, a
+ * reject, a new version) took its place before the router started (#721 E8): the entry stays, with this final line.
+ */
+export const ROUTING_SUPERSEDED = "Not started: a later action on this document took its place.";

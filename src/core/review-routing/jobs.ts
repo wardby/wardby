@@ -88,6 +88,13 @@ export const REVIEW_ROUTE_LIMIT_REFUSAL = JSON.stringify({
     "This decision has already started the most agents its router allows (maxStartsPerDecision). A person's next review action starts a new count.",
 });
 
+/** The refusal of a start from a run routed for parked, stopped or done work (#721; fixed text). */
+export const ROUTED_WORK_HELD_REFUSAL = JSON.stringify({
+  error: "work_parked",
+  message:
+    "A person parked, stopped or marked done the work this run was routed for, so it starts no agent. Do nothing more; a person reopens the work to start it again.",
+});
+
 /** The refusal of a native agent without documentTools as the target of routed work. */
 export const REVIEW_ROUTE_TARGET_NO_DOCUMENTS_REFUSAL = JSON.stringify({
   error: "review_route_target_no_documents",

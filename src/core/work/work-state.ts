@@ -25,6 +25,7 @@ import { asWorkHold, isReviewState, type WorkHold } from "../documents/review-st
 import { workingOnSets } from "./working.js";
 import { runReviewHooks } from "../documents/review-hooks.js";
 import { stopRunsOfWork, type RunStopper, type StopRunsResult } from "./stop-runs.js";
+import { jobForRun, routedIssue } from "../review-routing/jobs.js";
 
 /** What a person parks or stops: a set, or an issue (a WorkItem) and every set linked to it. */
 /**
@@ -114,6 +115,12 @@ export async function assertWorkWritable(
     for (const link of links) await assertWorkActive(db, { workItemId: link.workItemId });
   }
   for (const setId of setIds) await assertWorkActive(db, { setId });
+  // An agent's run routed for held work writes nothing, a new set included (#721 X1): a writer a router started
+  // before the stop, or the router told of the stop itself, never creates or submits the next stage.
+  if (viewer?.kind === "agent") {
+    const routed = await routedWorkState(db, viewer.runId);
+    if (routed) throw new Error("work_parked", { cause: routed });
+  }
 }
 
 /**
@@ -135,6 +142,36 @@ export async function routedStartRefused(
     ? await db.documentReviewEvent.findUnique({ where: { id: job.reviewEventId }, select: { kind: true } })
     : null;
   return event?.kind !== "parked" && event?.kind !== "stopped" && event?.kind !== "completed";
+}
+
+type RoutedDb = Pick<Prisma.TransactionClient, "documentSet" | "workItem" | "document" | "workIssueLink">;
+
+/**
+ * The state of the work a review job routes (#721): its set's, else its document's set's, else the issue the router
+ * run carries (routedIssue); null when that work is active, or the job has neither (request_work).
+ */
+export async function workStateOfJob(
+  db: RoutedDb & Pick<Prisma.TransactionClient, "reviewJob">,
+  jobId: string,
+): Promise<WorkState | null> {
+  const job = await db.reviewJob.findUnique({ where: { id: jobId }, select: { setId: true, documentId: true } });
+  if (!job) return null;
+  const setId = job.setId ?? (job.documentId ? await setIdOfDocument(db, job.documentId) : null);
+  return workStateOf(db, { setId, workItemId: await routedIssue(db, { setId, documentId: job.documentId }) });
+}
+
+/**
+ * The state of the work a run was routed for (#721 X1: stopped work never restarts itself): the work of the review
+ * job whose router run is this run or the nearest run above it (jobForRun). A router run told that its work was
+ * parked, stopped or marked done, and a run already going below a router run of that work, start nothing and write
+ * nothing anywhere, a new set included; null when the run belongs to no job or its work is active.
+ */
+export async function routedWorkState(
+  db: RoutedDb & Pick<Prisma.TransactionClient, "reviewJob" | "run">,
+  runId: string,
+): Promise<WorkState | null> {
+  const job = await jobForRun(db, runId);
+  return job ? workStateOfJob(db, job.id) : null;
 }
 
 const ACCESS_REFUSALS = new Set(["document_not_found", "document_access_denied"]);

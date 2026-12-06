@@ -35,6 +35,7 @@ import {
   REPLACED_COMMENTS_TAIL,
 } from "../../core/documents/review-state.js";
 import {
+  agentAuthorText,
   broughtIntoText,
   INPUT_THREADS_HEADING,
   INPUT_THREADS_LEAD,
@@ -42,6 +43,7 @@ import {
   inputSendWhoText,
   inputThreadsCapText,
   NO_OWN_COMMENTS,
+  originalLine,
 } from "../../core/documents/input-thread-words.js";
 import {
   LATE_NOTE_READ,
@@ -53,6 +55,22 @@ import {
 import { append, clear, h, placeAt, renderBody, trapFocus } from "./dom.js";
 import { timeEl } from "./time.js";
 import type { AnchorSurface, DraftStart } from "./surface.js";
+
+/**
+ * A comment's body; a brought-in thread's last line ("Original: …") becomes a link titled by the document it came
+ * from (#721 E10), never a raw /d/ path.
+ */
+function commentBody(body: string, names: ReadonlyMap<string, string>): DocumentFragment {
+  const o = originalLine(body);
+  const frag = renderBody(o ? o.rest : body, names);
+  if (o)
+    frag.append(
+      h("br"),
+      "Original: ",
+      h("a", { attrs: { href: `/d/${encodeURIComponent(o.documentId)}` } }, o.title ?? "the document it came from"),
+    );
+  return frag;
+}
 
 const RANK: Record<string, number> = { none: 0, read: 1, comment: 2, write: 3, owner: 4 };
 export const atLeast = (access: string, need: string) => (RANK[access] ?? 0) >= RANK[need];
@@ -175,7 +193,7 @@ export class CommentsUI {
 
   /** A comment body as one line of plain text, with mentions named (badge and pin tooltips). */
   preview(body: string): string {
-    return previewText(body, this.names);
+    return previewText(originalLine(body)?.rest ?? body, this.names);
   }
 
   // ---- permissions ----------------------------------------------------------
@@ -508,6 +526,8 @@ export class CommentsUI {
         const link = h("a", { attrs: { href: `/d/${encodeURIComponent(b.documentId)}#thread-${b.number}` } }, b.title);
         const [before, after] = broughtIntoText(b, "\u0000").split("\u0000");
         pop.el.append(h("p", { class: "muted tp-sent-on" }, before, link, after));
+        // The send's run still going, or ended without succeeding (#721): fixed words from its status.
+        if (b.sendText) pop.el.append(h("p", { class: "muted tp-send-status" }, b.sendText));
       }
     }
     if (t?.comments.length) {
@@ -526,7 +546,7 @@ export class CommentsUI {
           continue;
         }
         const agent = c.author.kind === "agent";
-        const who = agent ? `Agent · via ${c.author.viaName ?? "Former member"}` : c.author.name;
+        const who = agent ? agentAuthorText(c.author.viaName) : c.author.name;
         msgs.append(
           h(
             "div",
@@ -546,7 +566,7 @@ export class CommentsUI {
                 timeEl(c.createdAt, relativeTime(c.createdAt), { class: "t" }),
                 c.editedAt ? h("span", { class: "t" }, "(edited)") : null,
               ),
-              h("div", { class: "body" }, renderBody(c.body, this.names)),
+              h("div", { class: "body" }, commentBody(c.body, this.names)),
             ),
           ),
         );
@@ -1295,7 +1315,8 @@ export class CommentsUI {
           h("span", { class: "n" }, String(t.number)),
           this.surface.label(t, 40),
         ),
-        h("div", { class: "t" }, first ? previewText(first.body, this.names) : ""),
+        // A brought-in thread's "Original: …" line is a link in the thread itself, never a raw path here (#721 E10).
+        h("div", { class: "t" }, first ? previewText(originalLine(first.body)?.rest ?? first.body, this.names) : ""),
         h(
           "div",
           { class: "m" },
@@ -1385,7 +1406,7 @@ export class CommentsUI {
                   "div",
                   { class: "tp-input-c" },
                   h("strong", {}, `${c.author.name}${c.author.viaName ? ` via ${c.author.viaName}` : ""}: `),
-                  renderBody(c.body, this.names),
+                  commentBody(c.body, this.names),
                 ),
           ),
           h(
