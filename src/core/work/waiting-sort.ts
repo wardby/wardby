@@ -20,6 +20,16 @@ export const WAITING_SORT_LABELS: Record<WaitingSort, string> = {
   others_waiting: "Others waiting on you first",
 };
 
+/**
+ * "Others waiting on you first" when no row has someone else waiting on the viewer (#721): the order puts nothing
+ * first, so the control says so. The page's line and list_work's sortNote.
+ */
+export const NO_OTHERS_WAITING_TEXT = "Nothing is waiting on you from others";
+
+/** NO_OTHERS_WAITING_TEXT when `sort` is others_waiting and no row has othersWaitOnYou; else null. */
+export const sortNoteText = (sort: WaitingSort, rows: readonly { othersWaitOnYou?: boolean }[]): string | null =>
+  sort === "others_waiting" && !rows.some((r) => r.othersWaitOnYou === true) ? NO_OTHERS_WAITING_TEXT : null;
+
 export const isWaitingSort = (v: unknown): v is WaitingSort =>
   typeof v === "string" && (WAITING_SORTS as readonly string[]).includes(v);
 

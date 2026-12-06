@@ -274,13 +274,15 @@ asked today). A quiet
 first** and **Others waiting on you first** (the rows where someone else waits
 on the viewer, because they are the last reviewer who owes a verdict or the
 choice is theirs, then newest first within each group; ties fall back to the
-row id). The choice is remembered in this browser (its local storage), not on
+row id; when no row has someone else waiting, a quiet line under the control
+says "Nothing is waiting on you from others"). The choice is remembered in this browser (its local storage), not on
 the server: another browser starts at Newest first. A
 `sort` in the address (`newest`, `oldest`, `others_waiting`) wins for that view
 only and is not kept. The top line, the tab's count and the quiet sections do
 not change with the sort. `list_work` (and the page's own list request) take
 the same optional `sort`, newest when left out; an unknown value is refused.
-Each row carries `othersWaitOnYou`.
+Each row carries `othersWaitOnYou`; with `others_waiting` and no such row,
+`list_work` also returns `sortNote` with the page's line.
 
 Waiting for me opens with one line: how many things need the viewer and the
 newest of them (**2 things need you. Newest: Proposal, 3h.**, or **Nothing

@@ -1145,6 +1145,20 @@ button.w-more-docs {
   font-size: 0.85rem;
   white-space: nowrap;
 }
+/* The sort with its quiet line under it ("Nothing is waiting on you from others"). */
+.w-sort-wrap {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+}
+.w-sort-wrap .w-sort {
+  margin-left: 0;
+}
+.w-sort-note {
+  font-size: 0.8rem;
+}
 .w-sort select {
   font: inherit;
   border: 0;

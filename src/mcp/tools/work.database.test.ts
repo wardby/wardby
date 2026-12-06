@@ -418,6 +418,11 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       expect(sorted.json.counts).toEqual(waiting.json.counts);
       expect(sorted.json.rows.map((r: any) => r.id).sort()).toEqual(waiting.json.rows.map((r: any) => r.id).sort());
       for (const r of sorted.json.rows) expect(typeof r.othersWaitOnYou).toBe("boolean");
+      // The page's line when "Others waiting on you first" puts nothing first (#721); never for the other orders.
+      const noneFirst = !sorted.json.rows.some((r: any) => r.othersWaitOnYou);
+      expect(sorted.json.sortNote).toBe(
+        sort === "others_waiting" && noneFirst ? "Nothing is waiting on you from others" : undefined,
+      );
     }
     expect((await asOwner("list_work", { sort: "random" })).isError).toBe(true);
   });

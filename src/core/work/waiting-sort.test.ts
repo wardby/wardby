@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_WAITING_SORT,
   isWaitingSort,
+  NO_OTHERS_WAITING_TEXT,
+  sortNoteText,
   sortWaiting,
   WAITING_SORT_LABELS,
   waitingTimeOf,
@@ -61,5 +63,14 @@ describe("Waiting for me's order (#721 E)", () => {
     expect(isWaitingSort("random")).toBe(false);
     expect(isWaitingSort(null)).toBe(false);
     expect(Object.values(WAITING_SORT_LABELS)).toEqual(["Newest first", "Oldest first", "Others waiting on you first"]);
+  });
+});
+
+describe("sortNoteText (#721)", () => {
+  it("says nothing waits on you from others only for that order, when no row has others waiting", () => {
+    expect(sortNoteText("others_waiting", [{ othersWaitOnYou: false }, {}])).toBe(NO_OTHERS_WAITING_TEXT);
+    expect(NO_OTHERS_WAITING_TEXT).toBe("Nothing is waiting on you from others");
+    expect(sortNoteText("others_waiting", [{ othersWaitOnYou: true }])).toBeNull();
+    expect(sortNoteText("newest", [])).toBeNull();
   });
 });

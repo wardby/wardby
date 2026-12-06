@@ -23,7 +23,7 @@ import {
 } from "./work-api.js";
 import { landsOnWaiting } from "../../core/work/waiting-summary-text.js";
 import { renderSummaryLine, renderSummarySections, type ShownAll } from "./work-summary.js";
-import { sortWaiting, type WaitingSort } from "../../core/work/waiting-sort.js";
+import { sortNoteText, sortWaiting, type WaitingSort } from "../../core/work/waiting-sort.js";
 import { addressWaitingSort, keepWaitingSort, renderWaitingSort, storedWaitingSort } from "./waiting-sort-control.js";
 import { indexHref, keepExisting, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
 import {
@@ -858,11 +858,15 @@ export class WorkIndex {
             { class: "w-summary-bar" },
             renderSummaryLine(summary, this.nav.now()),
             sort && rows.length > 1
-              ? renderWaitingSort(sort, (next) => {
-                  this.pickedSort = next;
-                  keepWaitingSort(next);
-                  this.drawPanel();
-                })
+              ? renderWaitingSort(
+                  sort,
+                  (next) => {
+                    this.pickedSort = next;
+                    keepWaitingSort(next);
+                    this.drawPanel();
+                  },
+                  sortNoteText(sort, rows),
+                )
               : null,
           ),
         );

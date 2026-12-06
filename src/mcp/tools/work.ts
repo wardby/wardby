@@ -8,7 +8,7 @@
  * list_documents does), wrapped as untrusted tool output, one line per `<id>.<field>`. A string field this module does not know is
  * lifted too, so a new field fails closed. Nothing here logs.
  */
-import { WAITING_SORT_LABELS, WAITING_SORTS } from "../../core/work/waiting-sort.js";
+import { sortNoteText, WAITING_SORT_LABELS, WAITING_SORTS } from "../../core/work/waiting-sort.js";
 import { docFeatureName, docLinkText } from "../../core/work/stage-title.js";
 import { z } from "zod";
 import type { McpRequestContext } from "../context.js";
@@ -290,8 +290,11 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       // Waiting for me's top line, in the page's words (waiting-summary-text.ts), first in the result so a reader meets
       // it before the rows (#721 MC4). It names a title, so it is wrapped as untrusted tool output.
       const summaryLine = result.summary ? waitingSummaryText(result.summary, new Date()) : null;
+      // The page's line beside the sort when "Others waiting on you first" puts nothing first (fixed words).
+      const sortNote = input.tab === "waiting" && input.sort ? sortNoteText(input.sort, result.rows) : null;
       const text = textResult({
         ...(summaryLine !== null ? { summaryText: wrapUntrusted(UNTRUSTED_TOOL_OUTPUT_TAG, summaryLine) } : {}),
+        ...(sortNote !== null ? { sortNote } : {}),
         ...present({
           ...result,
           // An agent at work now on a feature or a reviewed document's set (#721 CG): the page's line, as text.

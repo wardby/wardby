@@ -48,8 +48,15 @@ export function addressWaitingSort(search: string): WaitingSort | null {
   return isWaitingSort(v) ? v : null;
 }
 
-/** The control: a labelled select whose change calls `onPick` with the chosen order. */
-export function renderWaitingSort(current: WaitingSort, onPick: (sort: WaitingSort) => void): HTMLElement {
+/**
+ * The control: a labelled select whose change calls `onPick` with the chosen order. `note` (sortNoteText) is a quiet
+ * line beside it, such as "Nothing is waiting on you from others" when that order puts nothing first.
+ */
+export function renderWaitingSort(
+  current: WaitingSort,
+  onPick: (sort: WaitingSort) => void,
+  note: string | null = null,
+): HTMLElement {
   const select: HTMLSelectElement = h(
     "select",
     {
@@ -61,5 +68,7 @@ export function renderWaitingSort(current: WaitingSort, onPick: (sort: WaitingSo
     ...WAITING_SORTS.map((k) => h("option", { attrs: { value: k } }, WAITING_SORT_LABELS[k])),
   );
   select.value = current;
-  return h("label", { class: "w-sort muted", attrs: { for: "w-waiting-sort" } }, "Sort: ", select);
+  const control = h("label", { class: "w-sort muted", attrs: { for: "w-waiting-sort" } }, "Sort: ", select);
+  if (!note) return control;
+  return h("span", { class: "w-sort-wrap" }, control, h("span", { class: "w-sort-note muted", role: "status" }, note));
 }

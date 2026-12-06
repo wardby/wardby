@@ -55,5 +55,12 @@ describe("Waiting for me's sort control (#721 E)", () => {
     select.value = "others_waiting";
     select.dispatchEvent(new Event("change"));
     expect(onPick).toHaveBeenCalledWith("others_waiting");
+    expect(el.querySelector(".w-sort-note")).toBeNull();
+  });
+
+  it("says so beside the control when the order puts nothing first (#721)", () => {
+    const el = renderWaitingSort("others_waiting", vi.fn(), "Nothing is waiting on you from others");
+    expect(el.querySelector(".w-sort-note")?.textContent).toBe("Nothing is waiting on you from others");
+    expect(el.querySelector("select")?.value).toBe("others_waiting");
   });
 });
