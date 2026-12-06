@@ -243,6 +243,21 @@ export const finishHandsToText = (router: string): string =>
 export const FINISHED_WITHOUT_REVIEW_TEXT = "It is finished without a review: nothing waits on it.";
 
 /**
+ * What Reopen for review really does (#721 RO; review.ts reopenDocument): a new version, a copy of this one, goes
+ * back to Waiting (in review); verdicts on earlier versions no longer count, so every reviewer gives theirs again;
+ * the reopen is a review action, so the document's router (if any) is told at once and decides what starts next,
+ * and without one nothing starts; a document that replaced this one is not changed, only the link to it is cleared.
+ */
+export const reopenMeaningText = (i: { version: number; router: string | null; replacedBy: string | null }): string =>
+  [
+    `Starts v${i.version + 1}, a copy of v${i.version}, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again.`,
+    i.router ? `${i.router} is told at once and decides what starts next.` : "No agent starts.",
+    i.replacedBy ? `${i.replacedBy} is not changed; this document is just no longer marked as replaced by it.` : null,
+  ]
+    .filter((x): x is string => x !== null)
+    .join(" ");
+
+/**
  * Approve as the last verdict owed on a routed document (#721 LN): Approve opens a step first, so the note reaches the
  * router with the verdict instead of after it starts.
  */

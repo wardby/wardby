@@ -308,7 +308,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const lock = (p: Page) => p.locator(".lock-banner");
       const o = await open(d.ownerCookie, d.documentId);
       expect(await lock(o).textContent()).toBe(
-        `Closed · Accepted (v1). It's locked, so it can't be edited or sent to ${writer.name}. Reopen for review to make changes.`,
+        `Closed · Accepted (v1). It's locked, so it can't be edited or sent to ${writer.name}. Reopen for review to make changes.` +
+          // What reopening does (#721 RO), on its own line beside the button.
+          `Starts v2, a copy of v1, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again. No agent starts.`,
       );
       // The button opens the Review tab's confirm step; nothing is reopened yet.
       await lock(o).getByRole("button", { name: "Reopen for review" }).click();
@@ -1601,7 +1603,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       });
       await expect
         .poll(() => page.locator(".lock-banner").textContent())
-        .toBe("Closed · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes.");
+        .toBe(
+          "Closed · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes." +
+            "Starts v2, a copy of v1, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again. No agent starts.",
+        );
       expect(await page.locator(".lock-banner button").allTextContents()).toEqual(["Reopen for review"]);
       expect(await page.locator(".reopen-banner").isVisible()).toBe(false);
       expect(await page.locator("[data-tab=style]").isVisible()).toBe(false);

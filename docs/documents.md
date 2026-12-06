@@ -1196,7 +1196,13 @@ what the router will start.
   banner at the top saying why it can't be edited (naming the linked agent, for
   members, when it could otherwise be sent to one), with **Reopen for review**
   (which opens the Review tab's confirm step) for a writer, or **Unarchive** for
-  the owner of an archived one; anyone else is told whom to ask. A page open when
+  the owner of an archived one; anyone else is told whom to ask. Beside
+  **Reopen for review**, in the banner and under **Owner actions**, one line
+  says what it does: a new version, a copy of this one, goes back to Waiting;
+  earlier verdicts no longer count, so every reviewer gives theirs again; a
+  review router, if the document has one, is told at once and decides what
+  starts next ("No agent starts." without one); and on a replaced document, the
+  newer document is not changed, only the link to it is cleared. A page open when
   the lock lands turns read-only in place, with no reload, and shows the banner;
   edits not yet saved are kept ("Read only: approved · unsaved changes"). After
   a reopen they show as "Unsaved changes" and are saved with the next edit,

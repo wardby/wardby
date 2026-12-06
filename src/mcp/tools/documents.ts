@@ -1991,7 +1991,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "reopen_document",
     permission: "documents:write",
     description:
-      "Reopens an approved or rejected document for review: creates the next version, a copy of the current one, and puts it in review (approved or rejected → in_review), so new versions can be published and the reviewers approve again. A rejected plan document also goes back into its plan. The earlier version stays in the history as the record. Returns the review; currentVersion is the new version's number. Needs write access.",
+      "Reopens an approved, rejected or replaced document for review: creates the next version, a copy of the current one, and puts it in review (approved or rejected → in_review), so new versions can be published and the reviewers approve again. A rejected plan document also goes back into its plan. The earlier version stays in the history as the record. Verdicts on earlier versions no longer count: every reviewer gives theirs again. Its review router, if it has one, is told at once and decides what starts next; without one no agent starts. A replaced document (also reopenable) loses its link to the newer document, which is not changed. Returns the review; currentVersion is the new version's number. Needs write access.",
     inputSchema: { type: "object", properties: { documentId: { type: "string" } }, required: ["documentId"] },
     handler: async (args: unknown, ctx) => {
       const input = docOnly.parse(args);

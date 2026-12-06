@@ -21,6 +21,7 @@ import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL } from "../../core/work/work-stat
 import type { InputChangesView } from "../../core/work/input-changes-view.js";
 import {
   approveAndHandText,
+  reopenMeaningText,
   FINISHED_WITHOUT_REVIEW_TEXT,
   finishHandsToText,
   LAST_REVIEWER_TITLE,
@@ -344,6 +345,18 @@ export class ReviewPanel {
       ),
       action.after,
     );
+    // What reopening really does (#721 RO), beside the button.
+    if (action.kind === "reopen") el.append(h("p", { class: "rv-explain muted" }, this.reopenMeaning()));
+  }
+
+  /** Reopen for review's one line (core work/state.ts reopenMeaningText): the banner and Owner actions say it. */
+  private reopenMeaning(): string {
+    const r = this.review;
+    return reopenMeaningText({
+      version: r.currentVersion,
+      router: r.routing?.router?.name ?? null,
+      replacedBy: r.state === "replaced" ? (r.replacedBy?.title ?? null) : null,
+    });
   }
 
   /**
@@ -1237,7 +1250,15 @@ export class ReviewPanel {
     if (more.finish && !this.finishLeadsCard())
       manage.push(this.button("Mark finished", () => this.open("finish"), "neutral", "finish"));
     if (more.replace) manage.push(this.button("Mark replaced by…", () => this.open("replace"), "neutral", "replace"));
-    if (can.reopen) manage.push(this.button("Reopen for review", () => this.open("reopen"), "neutral", "reopen"));
+    if (can.reopen)
+      manage.push(
+        h(
+          "div",
+          { class: "rv-explained" },
+          this.button("Reopen for review", () => this.open("reopen"), "neutral", "reopen"),
+          h("p", { class: "rv-explain muted" }, this.reopenMeaning()),
+        ),
+      );
     // The rarer, weightier ones last, each with what it does: Force approve, Archive, the set's gate.
     const weighty: HTMLElement[] = [];
     const explained = (button: HTMLElement, what: string) =>

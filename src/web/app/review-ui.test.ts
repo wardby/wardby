@@ -187,6 +187,35 @@ describe("ReviewPanel: reopening", () => {
     expect(panel.textContent).not.toContain("ask someone");
   });
 
+  it("Reopen for review says what it really does, under Owner actions and in the lock banner (#721 RO)", () => {
+    const { host, panel } = setup(null);
+    const banner = document.createElement("div");
+    new ReviewPanel(
+      { ...host, lockBanner: banner },
+      {
+        ...payload(2),
+        state: "replaced",
+        replacedBy: { id: "d9", title: "Newer plan" },
+        routing: { router: { id: "fr", name: "feature-router" }, jobs: [] },
+        can: { ...can, reopen: true },
+      },
+      2,
+    );
+    const line =
+      "Starts v3, a copy of v2, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again. feature-router is told at once and decides what starts next. Newer plan is not changed; this document is just no longer marked as replaced by it.";
+    const owner = [...panel.querySelectorAll(".rv-explained")].find(
+      (e) => e.querySelector("button")?.textContent?.trim() === "Reopen for review",
+    );
+    expect(owner?.querySelector(".rv-explain")?.textContent).toBe(line);
+    expect(banner.querySelector(".rv-explain")?.textContent).toBe(line);
+    // Without a router nothing starts; an approved document names no replacement.
+    const plain = setup(null);
+    new ReviewPanel(plain.host, { ...payload(2), state: "approved", can: { ...can, reopen: true } }, 2);
+    expect(plain.panel.querySelector(".rv-explained .rv-explain")?.textContent).toBe(
+      "Starts v3, a copy of v2, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again. No agent starts.",
+    );
+  });
+
   it("Reopen is a confirm step: one click reopens nothing", async () => {
     const { host, panel } = setup(null);
     new ReviewPanel(host, { ...payload(2), state: "approved", can: { ...can, reopen: true } }, 2);
