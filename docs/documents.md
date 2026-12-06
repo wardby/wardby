@@ -2324,7 +2324,8 @@ design's board and element) and its comments, links to the thread on the input
 of this document's own threads would be allowed. One line under the heading
 says what a send does: "Send starts _agent_ on this document with that comment.
 If _agent_ publishes a new version while this document is in review, verdicts
-given so far stay on the current version and the new one needs review again."
+given so far stay on the version they were given on, and the new one needs
+review again."
 When it can't be sent from here the line says why instead ("Only the owner or a
 writer can send these to _agent_." for a reader, otherwise the send's own
 refusal). The section updates live on thread and comment changes of the inputs.
@@ -2340,9 +2341,11 @@ secret values like any comment. A send copies the input's comments to everyone
 who can read this document, guests of its share links included. An input thread
 is brought into a document once: a second send of it, even at the same moment,
 is refused with `comment_thread_already_sent`. The new threads and any of the
-document's own threads go to the agent in one run. If no run starts (for example
-the task is too large for the agent), the new threads are removed again and
-nothing is left behind.
+document's own threads go to the agent in one run. If the send is refused before
+a run is recorded (for example the task is too large for the agent), the new
+threads are removed again. A run that is recorded but refused or fails at once
+(for example over its budget) keeps its threads on this document, marked sent
+with the failure reply; they are normal open threads that can be sent again.
 
 Once the run has started, the sender replies on the input's thread "Sent on to
 another document's agent." without resolving it. The reply names no document,

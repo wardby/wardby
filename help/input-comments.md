@@ -42,7 +42,7 @@ The **Comments** tab counts them, for example **Comments (0 · 2 from inputs)**,
 - **Open in _input title_**: the input with that thread selected (`/d/<input id>#thread-<number>`).
 - **✦ Send to _agent name_**: shown when you can send this document's own threads now (you have `write` access, the document is not locked, and it has an agent link a send can use).
 
-One line under the heading says what a send does: "Send starts _agent_ on this document with that comment. If _agent_ publishes a new version while this document is in review, verdicts given so far stay on the current version and the new one needs review again." When you can't send from here, the line says why instead: "Only the owner or a writer can send these to _agent_." for a reader, otherwise the refusal the send would give (for example "This document isn't linked to an agent.").
+One line under the heading says what a send does: "Send starts _agent_ on this document with that comment. If _agent_ publishes a new version while this document is in review, verdicts given so far stay on the version they were given on, and the new one needs review again." When you can't send from here, the line says why instead: "Only the owner or a writer can send these to _agent_." for a reader, otherwise the refusal the send would give (for example "This document isn't linked to an agent.").
 
 The section updates live when a thread or comment on an input changes, as the document's own threads do.
 
@@ -60,7 +60,7 @@ The section updates live when a thread or comment on an input changes, as the do
 
    Mentions are quoted as names, so nobody is mentioned anew. It is anchored on the text of the first link to the input in this document, or on its first line when it has none. Like any comment here, its text is redacted against this document's agent's secret values before it is stored. **Everyone who can read this document can read the quote**, its share-link guests included, even if they cannot read the input.
 
-3. The new thread is sent to this document's agent in one run, with any of this document's own threads sent together. If no run starts (for example the task is too large for the agent), the new thread is removed again, so nothing is left behind.
+3. The new thread is sent to this document's agent in one run, with any of this document's own threads sent together. If the send is refused before a run is recorded (for example the task is too large for the agent), the new thread is removed again. A run that is recorded but refused or fails at once (for example over its budget) keeps the new thread on this document, marked sent with the failure reply; it is a normal open thread you can send again.
 4. You reply on the input's thread: "Sent on to another document's agent." The reply names no document, because readers of the input may not be able to read this one. Someone who can read this document sees on the input's thread where it went ("Sent to _agent_ on _title_ as #_n_.", with a link) and a **✦ sent on** chip in the input's Comments panel. The input's thread is not resolved or otherwise changed. The reply is skipped when you can read the input but not comment on it, and when the run was refused or failed at once.
 
 An input thread is brought into a document once: the input's thread then leaves the list, and a second send of it, even at the same moment, is refused with [`comment_thread_already_sent`](errors/comment-thread-already-sent.md). The new thread is a normal thread of this document.

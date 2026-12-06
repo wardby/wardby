@@ -218,6 +218,11 @@ export async function createThread(
     // send brought it in first, this one fails on that key (P2002) or, under serializable isolation, as a conflict
     // that outlasted its retries. Either way the first one's thread is there now.
     if (input.fromThreadId) {
+      // P2002 can only be that key here (the per-document number is assigned under serializable isolation): even
+      // when the first one's thread was removed again since, this send lost the race.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        throw new Error("comment_thread_already_sent", { cause: err });
+      }
       const first = await db.commentThread.findFirst({
         where: { documentId: doc.id, fromThreadId: input.fromThreadId },
         select: { id: true },

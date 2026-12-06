@@ -279,9 +279,10 @@ export async function inputThreadsSendRefusal(
  * (checkThreadsSendable: none still with a running agent), and the hourly limit (assertSendAllowance, counting
  * nothing). Then one thread per input thread is started on this document by the sender, linked by fromThreadId
  * (unique per document: a concurrent send of the same input thread is comment_thread_already_sent), and all are sent
- * in one sendThreadsToAgent call. When no run starts (a refusal only the send itself can make, such as a task too
- * large for the agent, or a race), the threads this call made are removed again, so nothing is left behind, and the
- * code is thrown. After a run started, the sender replies SENT_ON_REPLY on each input thread where they may comment
+ * in one sendThreadsToAgent call. When the send throws before a run is recorded (a refusal only the send itself can
+ * make, such as a task too large for the agent, or a race), the threads this call made are removed again and the code
+ * is thrown. A run recorded but refused or failed at once (dispatch) keeps its threads here, marked sent, with the
+ * failure reply: they are normal open threads the person can send again. After a run started, the sender replies SENT_ON_REPLY on each input thread where they may comment
  * (not when the run was over at once: it never reached the agent); its status is left as it is.
  */
 export async function sendWithInputThreads(
@@ -394,14 +395,22 @@ const QUIET_REPLY_CODES = new Set([
  */
 async function removeUnsent(db: PrismaClient, documentId: string, threadIds: string[]): Promise<void> {
   if (threadIds.length === 0) return;
+  // Each thread's own first comment (this send's); the delete itself requires it to be the only one, so a reply
+  // posted meanwhile keeps the thread.
   const rows = await db.commentThread.findMany({
     where: { id: { in: threadIds }, documentId, sentRunId: null },
-    select: { id: true, _count: { select: { comments: true } } },
+    select: { id: true, comments: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 1, select: { id: true } } },
   });
-  const ids = rows.filter((r) => r._count.comments === 1).map((r) => r.id);
-  if (ids.length === 0) return;
-  await db.commentThread.deleteMany({ where: { id: { in: ids }, sentRunId: null } });
-  await notifyThreadChange(db, documentId, "thread");
+  let removed = 0;
+  for (const r of rows) {
+    const first = r.comments[0]?.id;
+    if (!first) continue;
+    const out = await db.commentThread.deleteMany({
+      where: { id: r.id, sentRunId: null, comments: { none: { id: { not: first } } } },
+    });
+    removed += out.count;
+  }
+  if (removed > 0) await notifyThreadChange(db, documentId, "thread");
 }
 
 /**

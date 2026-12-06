@@ -21,7 +21,7 @@ export const inputThreadsCapText = (shown: number, total: number): string => `Th
  */
 export const inputSendText = (agent: string): string =>
   `Send starts ${agent} on this document with that comment. If ${agent} publishes a new version while this ` +
-  "document is in review, verdicts given so far stay on the current version and the new one needs review again.";
+  "document is in review, verdicts given so far stay on the version they were given on, and the new one needs review again.";
 
 /** Who can send, for a reader who can't (the send's document_access_denied). */
 export const inputSendWhoText = (agent: string): string => `Only the owner or a writer can send these to ${agent}.`;

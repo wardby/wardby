@@ -325,6 +325,7 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
         threadIds: [],
         inputThreadIds: [a.thread.threadId],
       });
+    const before = new Date();
     const results = await Promise.allSettled([send(), send()]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
@@ -332,7 +333,9 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
     expect(await db.commentThread.count({ where: { fromThreadId: a.thread.threadId } })).toBe(1);
     expect(await db.commentThread.count({ where: { documentId: docId } })).toBe(1);
     const sent = await db.commentThread.findFirstOrThrow({ where: { documentId: docId } });
-    expect(await db.run.count({ where: { id: sent.sentRunId! } })).toBe(1);
+    expect(sent.sentRunId).not.toBeNull();
+    // One run in all: the losing send started none (the file's tests run one at a time).
+    expect(await db.run.count({ where: { agentId, trigger: "comment", startedAt: { gte: before } } })).toBe(1);
     expect(await db.comment.count({ where: { threadId: a.thread.threadId, body: SENT_ON_REPLY } })).toBe(1);
     // The database backs it whatever the timing: a second thread from the same input thread is refused by the key.
     await expect(
