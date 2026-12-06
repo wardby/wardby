@@ -127,7 +127,7 @@ describe("review model", () => {
     expect(reviewerChip(rv({ verdict: "changes_requested", versionNumber: 3 }))).toBe(
       "Changes requested v3 · older version",
     );
-    expect(reviewerChip(rv({}))).toBe("Waiting");
+    expect(reviewerChip(rv({}))).toBe("No verdict yet");
   });
 
   it("words the newer-version flow", () => {

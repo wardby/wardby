@@ -280,8 +280,12 @@ export const noteQueuedText = (router: string): string =>
  * What a verdict does, said once under the verdict buttons and in review_document's description (#721 AV). Request
  * changes names the router when the document has one: the router's task carries every verdict's note.
  */
+/** What each verdict does, one short line each (#721 VX: the page shows them as lines, MCP joins them). */
+export const APPROVE_MEANING_TEXT = "Approve: you're fine with this version.";
+export const changesMeaningText = (router: string | null): string =>
+  `Request changes: your note goes to the author${router ? ` and to ${router}` : ""}.`;
 export const verdictMeaningText = (router: string | null): string =>
-  `Approve: you're fine with this version. Request changes: your note goes to the author${router ? ` and to ${router}` : ""}.`;
+  `${APPROVE_MEANING_TEXT} ${changesMeaningText(router)}`;
 /** What Reject does (review.ts rejectDocument): a set's document leaves its set, kept read-only until reopened. */
 export const REJECT_MEANING_TEXT =
   "Reject: takes this document out of its set; it stays as a read-only record until someone reopens it.";

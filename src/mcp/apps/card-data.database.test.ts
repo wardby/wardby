@@ -301,7 +301,7 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
       })),
     );
     expect(asReviewer.reviewers.find((r) => r.me)).toEqual({ name: "Rae <b>x</b>", chip: "Approved v1", me: true, verdict: "approved", older: false });
-    expect(asReviewer.reviewers.find((r) => !r.me)).toEqual({ name: "Reed", chip: "Waiting", me: false, verdict: "none", older: false });
+    expect(asReviewer.reviewers.find((r) => !r.me)).toEqual({ name: "Reed", chip: "No verdict yet", me: false, verdict: "none", older: false });
     expect(asReviewer.finalApprover).toBe(view.finalApprover!.name);
     // A reviewer cannot submit or edit the reviewers.
     expect(asReviewer.canSubmit).toBe(false);

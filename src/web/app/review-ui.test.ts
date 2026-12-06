@@ -1986,27 +1986,31 @@ describe("ReviewPanel: what a verdict does (#721 AV)", () => {
     return panel;
   };
   const help = (panel: HTMLElement) => panel.querySelector(".rv-verdict .rv-verdict-help")?.textContent ?? null;
+  const lines = (panel: HTMLElement) =>
+    [...panel.querySelectorAll(".rv-verdict .rv-verdict-help .rv-help-line")].map((l) => l.textContent);
 
-  it("says once, under the buttons, what Approve and Request changes do", () => {
-    expect(help(mount({}))).toBe(
-      "Approve: you're fine with this version. Request changes: your note goes to the author.",
-    );
+  it("says once, under the buttons, what Approve and Request changes do, one short line each (#721 VX)", () => {
+    expect(lines(mount({}))).toEqual([
+      "Approve: you're fine with this version.",
+      "Request changes: your note goes to the author.",
+    ]);
   });
 
-  it("on a routed set document it adds Reject and the router's part, and Reject's line stays under Options", () => {
+  it("on a routed set document it adds the router's part; Reject's line is said once, by the Reject button", () => {
     const panel = mount({
       routing: { router: { id: "fr", name: "feature-router" }, jobs: [] },
       can: { ...payload(2).can, reject: true },
     });
-    expect(help(panel)).toBe(
-      "Approve: you're fine with this version. Request changes: your note goes to the author and to feature-router. " +
-        "Reject: takes this document out of its set; it stays as a read-only record until someone reopens it. " +
-        "When every reviewer has given a verdict, feature-router decides what comes next: it may ask the author to revise or carry the points into the next stage.",
-    );
+    expect(lines(panel)).toEqual([
+      "Approve: you're fine with this version.",
+      "Request changes: your note goes to the author and to feature-router.",
+      "When every reviewer has given a verdict, feature-router decides what comes next: it may ask the author to revise or carry the points into the next stage.",
+    ]);
     const options = [...panel.querySelectorAll(".rv-section")].find(
       (s) => s.querySelector("h4")?.textContent === "Options" || s.querySelector("h4")?.textContent === "Plan",
     )!;
     expect(options.textContent).toContain("Reject: takes this document out of its set");
+    expect(panel.textContent?.split("Reject: takes this document out of its set")).toHaveLength(2);
   });
 
   it("is not repeated once the viewer's verdict is in", () => {

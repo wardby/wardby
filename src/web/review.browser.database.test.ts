@@ -67,8 +67,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await o.locator(".rv-form").getByRole("button", { name: "Submit for review" }).click();
       await expect.poll(() => banner(o)).toContain("Waiting · v1 · 0 of 2 reviewers approved");
       expect(await o.locator(".rv-reviewers li").allTextContents()).toEqual([
-        expect.stringContaining("Waiting"),
-        expect.stringContaining("Waiting"),
+        expect.stringContaining("No verdict yet"),
+        expect.stringContaining("No verdict yet"),
       ]);
 
       const a = await open(d.cookie, d.documentId);
@@ -1260,7 +1260,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await banner(page)).toContain("Closed · Accepted · v1");
       // Opened approved: the lock banner says so from the start (no agent is linked by name here).
       expect(await page.locator(".lock-banner").textContent()).toBe(
-        "Closed · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes.",
+        "Closed · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes." +
+          // What Reopen does (#721 RO), on its own line.
+          "Starts v2, a copy of v1, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again. No agent starts.",
       );
       expect(await page.locator(".reopen-banner").isVisible()).toBe(false);
       expect(await page.locator("[data-tab=style]").isVisible()).toBe(false);

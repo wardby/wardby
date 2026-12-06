@@ -1127,15 +1127,17 @@ else's **Approve vN** stays one click. On the Work index the same reviewer's
 row button reads **Approve v`n`…** and opens the document's Review tab on that
 step instead of approving from the row. `review_document` is unchanged: it
 sends the note and the verdict together.
-Until the reviewer has given a verdict on the version, one quiet line under the
-buttons says what each does: "Approve: you're fine with this version. Request
-changes: your note goes to the author." (on a routed document "…and to
-<router>."), then, to someone who may reject the document, "Reject: takes this
-document out of its set; it stays as a read-only record until someone reopens
-it." (the same line stands under **Options**, beside **Reject**), and on a
-routed document "When every reviewer has given a verdict, <router> decides what
-comes next: it may ask the author to revise or carry the points into the next
-stage." `review_document`'s description says the same.
+Until the reviewer has given a verdict on the version, short quiet lines under
+the buttons say what each does, one line each: "Approve: you're fine with this
+version." and "Request changes: your note goes to the author." (on a routed
+document "…and to <router>."), and on a routed document "When every reviewer
+has given a verdict, <router> decides what comes next: it may ask the author to
+revise or carry the points into the next stage." To someone who may reject the
+document, "Reject: takes this document out of its set; it stays as a read-only
+record until someone reopens it." stands once, under **Options** beside
+**Reject**. `review_document`'s description says the same. In the Reviewers
+list a reviewer who has not given a verdict reads **No verdict yet**
+(`get_document`'s `reviewText`: "no verdict yet").
 After requesting changes on a document with a review router while other
 reviewers still owe a verdict, the Review tab's card says "Changes requested by
 you. Waiting for <reviewers>. When every reviewer has given a verdict,

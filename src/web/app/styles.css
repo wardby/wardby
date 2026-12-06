@@ -1836,6 +1836,10 @@ button.bubble .icon {
   margin: 0.4rem 0 0;
   font-size: 0.82rem;
 }
+/* One short line per verdict (#721 VX). */
+.rv-verdict-help .rv-help-line {
+  display: block;
+}
 
 /* ---- breadcrumbs and the working bar (spec §2b, §2c) ---- */
 .crumbs a.crumb {

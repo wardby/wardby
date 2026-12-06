@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DRAFT_PART_OF_NOTE, draftPartOfText } from "../../core/documents/draft-part-of.js";
+import { NO_VERDICT_TEXT } from "../../core/documents/reviewer-chip.js";
 import { finishHandsToText, REJECT_MEANING_TEXT, routerNextText, verdictMeaningText } from "../../core/work/state.js";
 import type { PrismaClient } from "#prisma";
 import type { WardbyMcpServer } from "../server.js";
@@ -287,7 +288,9 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
   const routerLine = routerStatusText(view, opts);
   for (const r of view.reviewers) {
     const verdict =
-      r.verdict === "none" ? "waiting" : `${r.verdict} v${r.versionNumber}${r.current ? "" : " (older version)"}`;
+      r.verdict === "none"
+        ? NO_VERDICT_TEXT.toLowerCase()
+        : `${r.verdict} v${r.versionNumber}${r.current ? "" : " (older version)"}`;
     lines.push(
       `Reviewer ${owner ? `${r.ref} ` : ""}${JSON.stringify(r.name)}: ${verdict}${r.note ? ` — note: ${r.note}` : ""}`,
     );

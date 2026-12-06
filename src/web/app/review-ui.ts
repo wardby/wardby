@@ -35,10 +35,11 @@ import {
   namesText,
   noteAfterStartText,
   noteQueuedText,
+  APPROVE_MEANING_TEXT,
+  changesMeaningText,
   REJECT_MEANING_TEXT,
   routerNextText,
   routerStartsSoonText,
-  verdictMeaningText,
   waitingOnText,
   YOU,
 } from "../../core/work/state.js";
@@ -831,23 +832,23 @@ export class ReviewPanel {
       );
     box.append(row);
     if (alone) box.append(h("p", { class: "rv-set-note muted" }, alone));
-    // Before the viewer's verdict, one quiet line on what each verdict does (shared with review_document's
-    // description), Reject's when the viewer may reject this document (it is under Options), and the router's part.
-    if (!given && (c.approve || c.changes)) box.append(h("p", { class: "rv-verdict-help muted" }, this.verdictHelp()));
+    // Before the viewer's verdict, what each verdict does, one short line each (shared with review_document's
+    // description), and the router's part. Reject's line is said once, by the Reject button (sections).
+    if (!given && (c.approve || c.changes))
+      box.append(
+        h(
+          "p",
+          { class: "rv-verdict-help muted" },
+          ...this.verdictHelp().map((line) => h("span", { class: "rv-help-line" }, line)),
+        ),
+      );
     return box;
   }
 
-  /** The verdict box's quiet line (core work/state.ts verdictMeaningText, REJECT_MEANING_TEXT, routerNextText). */
-  private verdictHelp(): string {
-    const r = this.review;
-    const router = r.routing?.router?.name ?? null;
-    return [
-      verdictMeaningText(router),
-      r.can.reject ? REJECT_MEANING_TEXT : null,
-      router ? routerNextText(router) : null,
-    ]
-      .filter((x): x is string => x !== null)
-      .join(" ");
+  /** The verdict box's quiet lines (core work/state.ts APPROVE_MEANING_TEXT, changesMeaningText, routerNextText). */
+  private verdictHelp(): string[] {
+    const router = this.review.routing?.router?.name ?? null;
+    return [APPROVE_MEANING_TEXT, changesMeaningText(router), ...(router ? [routerNextText(router)] : [])];
   }
 
   /** Closes "You're the last reviewer" (Cancel, Escape): nothing recorded, the note kept, focus back on Approve. */
