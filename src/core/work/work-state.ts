@@ -370,9 +370,13 @@ export async function setWorkState(
     if (raw.length > MAX_WORK_STATE_REASON_CHARS) throw new Error("work_reason_too_long");
     if (raw === "") raw = null;
   }
-  // Done only when nothing in it is waiting on a person or being worked on (completionBlockers).
+  // A whole project (an issue, or issue-less work) is wrapped up whatever is still open in it (#721 R6-1): its runs
+  // still going are stopped, as a stop's are, and no one is asked any more. A single set is done only when nothing in
+  // it is waiting on a person or being worked on (completionBlockers).
+  const wrapUp = state === "completed" && !("setId" in target);
   if (
     state === "completed" &&
+    !wrapUp &&
     (await completionBlockers(db, setIds, { workItemId: issueId, documentIds: loneIds })) > 0
   )
     throw new Error("work_not_done");
@@ -405,7 +409,7 @@ export async function setWorkState(
     // and is marked done only when nothing in it is open either (the issue is already done; the set stays as it is).
     for (const setId of await issueSetIds(db, issueId, state === null)) {
       if (setIds.includes(setId) || !(await canWrite(db, { setId }, who))) continue;
-      if (state === "completed" && (await completionBlockers(db, [setId])) > 0) continue;
+      if (state === "completed" && !wrapUp && (await completionBlockers(db, [setId])) > 0) continue;
       setIds.push(setId);
     }
   }
@@ -420,12 +424,14 @@ export async function setWorkState(
       actorId: viewer.principalId,
     });
   }
-  // A stop ends the work's runs still going, after the stop committed: those the person could stop with stop_run.
-  // Never throws, so a failed cancel never undoes the stop. Cancelled runs are not restarted by a reopen.
-  if (state !== "stopped") return { runsStopped: 0, runsNotStopped: 0 };
+  // A stop, or a project's wrap-up, ends the work's runs still going, after the change committed: those the person
+  // could stop with stop_run. Never throws, so a failed cancel never undoes it. Cancelled runs are not restarted by a
+  // reopen.
+  if (state !== "stopped" && !wrapUp) return { runsStopped: 0, runsNotStopped: 0 };
   return stopRunsOfWork(db, deps.runStopper, {
     setIds,
     workItemId: issueId,
+    documentIds: loneIds,
     who: { principalId: viewer.principalId, actsFor: viewer.actsFor, operator: viewer.operator },
   });
 }

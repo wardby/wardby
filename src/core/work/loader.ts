@@ -30,7 +30,7 @@ import {
 import { liveAgentWhere } from "../live-agent.js";
 import { documentRouter } from "../review-routing/lineage.js";
 import { AWAITING_VERDICTS, SETTLE_KINDS, SETTLING, SUPERSEDED } from "../review-routing/settle.js";
-import { nextStageOf, type ReviewedByMe } from "./waiting-summary-text.js";
+import { CLOSED_REVIEW_DAYS, nextStageOf, type ClosedReview, type ReviewedByMe } from "./waiting-summary-text.js";
 import { runFailed, type FailedRun } from "./run-failed.js";
 import {
   optionDecision,
@@ -345,6 +345,11 @@ export interface LoadedRow {
   verdictsOf: Map<string, WaitingOn>;
   /** The viewer's verdicts on its documents with no outcome yet, that ask nothing of them (Waiting for others). */
   reviewedByMe: ReviewedByMe[];
+  /**
+   * Reviews the viewer still owed when someone else stopped or finished the set, in the last CLOSED_REVIEW_DAYS days
+   * (#721 R6-4, Waiting for me's "No longer needed"). Only with `reviewed`; empty otherwise.
+   */
+  closedForMe: ClosedReview[];
   routerAgentId: string | null;
   /** The set's creation (a lone document's own). */
   createdAt: Date;
@@ -514,6 +519,8 @@ export async function loadWork(
             agentId: true,
             workState: true,
             workStateReason: true,
+            workStateAt: true,
+            workStateById: true,
             parkedByIssueId: true,
             gate: true,
             gateTier: true,
@@ -829,6 +836,8 @@ export async function loadWork(
     nameIds.add(d.ownerId);
     for (const r of reviewersOf.get(d.id) ?? []) if (r.principalId) nameIds.add(r.principalId);
   }
+  // Who stopped or finished a set (#721 R6-4: its reviewers still asked are told who closed it).
+  for (const s of sets) if (s.workStateById && isEndedWork(s.workState)) nameIds.add(s.workStateById);
   const names = await principalNames(db, [...nameIds]);
   const nameOf = (id: string) => (id === principalId ? YOU : (names.get(id) ?? "Former member"));
   // Every "waiting for" line (review, choice, verdicts) names guests too, as the review panel does: each reviewer by
@@ -1355,6 +1364,30 @@ export async function loadWork(
         updatedAt: d.updatedAt,
       });
     }
+    // Reviews the viewer still owed when someone else stopped or finished the set (#721 R6-4): told, not asked.
+    const closedForMe: ClosedReview[] = [];
+    const endedAt = set?.workStateAt ?? null;
+    if (
+      opts.reviewed &&
+      set &&
+      isEndedWork(set.workState) &&
+      endedAt &&
+      set.workStateById !== principalId &&
+      now.getTime() - endedAt.getTime() < CLOSED_REVIEW_DAYS * 24 * 60 * 60 * 1000
+    )
+      for (const d of members) {
+        if (d.statusPage || (d.state !== "in_review" && d.state !== "changes_requested")) continue;
+        if (!owedOn(d).includes(principalId)) continue;
+        closedForMe.push({
+          documentId: d.id,
+          title: d.title,
+          linkText: docLinkText(docFeatureName(row), d.title),
+          pagePath: `/d/${d.id}`,
+          workState: set.workState as "stopped" | "completed",
+          closedBy: set.workStateById ? nameOf(set.workStateById) : "Former member",
+          closedAt: endedAt,
+        });
+      }
     // Each document sent back's own verdicts line (a project's document row reads its own, never its set's).
     const verdictsOf = new Map<string, WaitingOn>();
     if (waitingFor?.on === "verdicts")
@@ -1368,6 +1401,7 @@ export async function loadWork(
       issue,
       verdictsOf,
       reviewedByMe,
+      closedForMe,
       docIssues: new Map(members.filter((d) => docIssues.has(d.id)).map((d) => [d.id, docIssues.get(d.id)!])),
       docs: members,
       routerAgentId: set?.routerAgentId ?? null,

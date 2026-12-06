@@ -1,0 +1,259 @@
+/**
+ * One wrap-up for a whole project (#721 R6-1): Mark project done (complete_work with an issue or `work`) is offered to
+ * the owner while the project still has open stages, and ends it whatever is open: its runs still going stop, as a
+ * stop's do, no one is asked any more, and the work reads Finished. A single stage's Mark done still needs nothing
+ * open (work_not_done). Skipped without DATABASE_URL.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPrismaClient } from "../db.js";
+import type { Viewer } from "../documents/access.js";
+import { getReviewView, submitForReview } from "../documents/review.js";
+import { createDocument } from "../documents/service.js";
+import { linkWork } from "./issue-links.js";
+import { getProject, listProjects } from "./projects.js";
+import { listWork, type WorkList } from "./rows.js";
+import { setWorkState } from "./work-state.js";
+import { closedReviewText, type WaitingSummary } from "./waiting-summary-text.js";
+import { WORK_ENDED_REVIEW_SENTENCE } from "./state.js";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
+import { Client } from "@modelcontextprotocol/client";
+import type { McpProviders, McpRequestContext } from "../../mcp/context.js";
+import { buildMcpServer } from "../../mcp/server.js";
+import { registerWorkTools } from "../../mcp/tools/work.js";
+
+describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database)", { timeout: 120_000 }, () => {
+  const db = createPrismaClient();
+  const cipher = { keyId: () => "test", encrypt: async (x: string) => x, decrypt: async (x: string) => x };
+  const s = randomUUID().slice(0, 8);
+  const owner = `wu-owner-${s}`;
+  const riley = `wu-riley-${s}`;
+  const router = `wu-router-${s}`;
+  const writer = `wu-writer-${s}`;
+  const items: string[] = [];
+  const person = (id = owner): Viewer => ({ kind: "principal", principalId: id });
+  const stopped: string[] = [];
+  const runStopper = {
+    stop: async (runId: string) => {
+      stopped.push(runId);
+    },
+    removeRetainedRounds: async () => 0,
+  };
+
+  beforeAll(async () => {
+    for (const id of [owner, riley]) await db.principal.create({ data: { id, subject: id } });
+    for (const id of [router, writer])
+      await db.agent.create({
+        data: { id, name: id, systemPrompt: "p", model: "m", budgetUsd: 1, ownerId: owner, router: id === router },
+      });
+  });
+  afterAll(async () => {
+    await db.reviewJob.deleteMany({ where: { routerAgentId: router } });
+    await db.workIssueLink.deleteMany({ where: { workItemId: { in: items } } });
+    await db.document.deleteMany({ where: { ownerId: owner } });
+    await db.documentSet.deleteMany({ where: { agentId: writer } });
+    await db.workItem.deleteMany({ where: { id: { in: items } } });
+    await db.run.deleteMany({ where: { agentId: { in: [router, writer] } } });
+    await db.agent.deleteMany({ where: { id: { in: [router, writer] } } });
+    await db.principal.deleteMany({ where: { id: { in: [owner, riley] } } });
+    await db.$disconnect();
+  });
+
+  const newSet = async (name: string) =>
+    (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId: owner, name: `${name}-${s}`, routerAgentId: router },
+        select: { id: true },
+      })
+    ).id;
+  const doc = async (setId: string, title: string) =>
+    (await createDocument(db, cipher, { ownerId: owner, title, markdown: `# ${title}\n`, agentId: writer, setId })).id;
+  /** A work tool called over MCP as `who` (a person): the tool's parsed JSON body. */
+  const mcpCall = async (who: string, name: string, args: Record<string, unknown>) => {
+    const providers = { secrets: cipher, executor: runStopper } as unknown as McpProviders;
+    const canonicalUri = "https://wardby.example/mcp";
+    const mcp = buildMcpServer({ providers, db, config: { canonicalUri } });
+    const principal = await db.principal.findUniqueOrThrow({ where: { id: who } });
+    const ctx: McpRequestContext = {
+      principal,
+      scopes: new Set(["documents:read", "documents:write"]),
+      roles: [],
+      canonicalUri,
+      providers,
+      db,
+      clientSupportsTasks: false,
+      mcpReq: { requestState: () => undefined },
+    };
+    mcp.setFixedContext(ctx);
+    registerWorkTools(mcp);
+    const server = (await mcp.factory({ era: "modern" })) as import("@modelcontextprotocol/server").McpServer;
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "1" }, { versionNegotiation: { mode: "auto" } });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    try {
+      const result = await client.callTool({ name, arguments: args });
+      if (result.isError) throw new Error(JSON.stringify(result.content));
+      return JSON.parse((result.content as { text: string }[])[0].text) as Record<string, unknown>;
+    } finally {
+      await client.close();
+    }
+  };
+  const workState = (id: string) =>
+    db.documentSet.findUniqueOrThrow({ where: { id }, select: { workState: true } }).then((x) => x.workState);
+
+  it("an issue's project with a review open and its router running: offered, and wraps up as Finished", async () => {
+    const item = await db.workItem.create({
+      data: { provider: "jira", key: `WU${s.toUpperCase()}-1`, scopeKey: `WU${s.toUpperCase()}` },
+    });
+    items.push(item.id);
+    const done = await newSet("directions");
+    const doneDoc = await doc(done, "Directions");
+    await db.document.update({ where: { id: doneDoc }, data: { reviewState: "approved" } });
+    const open = await newSet("critique");
+    const critique = await doc(open, "Critique");
+    await submitForReview(db, cipher, { documentId: critique, viewer: person(), reviewers: [riley] });
+    // Its router's run, still going on the Critique's review.
+    const run = await db.run.create({ data: { agentId: router, status: "running" } });
+    const event = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: critique } });
+    await db.reviewJob.create({
+      data: { reviewEventId: event.id, setId: open, routerAgentId: router, routerRunId: run.id, outcome: "started" },
+    });
+    for (const setId of [done, open]) await linkWork(db, { setId }, item.id, "person");
+
+    // Offered to the owner while a stage is open (not only once every stage is done).
+    const key = { issue: { provider: "jira", key: item.key } };
+    expect((await getProject(db, owner, key, cipher, person()))?.park?.canComplete).toBe(true);
+    // Riley is asked for a verdict now.
+    const before = (await listWork(db, riley, { tab: "waiting", cipher })) as WorkList;
+    expect(before.rows.some((r) => r.id === open)).toBe(true);
+
+    const runs = await setWorkState(
+      db,
+      cipher,
+      { target: { workItemId: item.id }, state: "completed", viewer: person() },
+      { runStopper },
+    );
+    expect(runs.runsStopped).toBe(1);
+    expect(stopped).toContain(run.id);
+    expect(await workState(done)).toBe("completed");
+    expect(await workState(open)).toBe("completed");
+    // Its documents read Finished, no one is asked any more, and the project is under Finished projects.
+    const view = await getReviewView(db, critique, person(), cipher);
+    // A document still in review says its open reviews are no longer needed (#721 R6-4).
+    expect(view.stateLine).toMatchObject({ label: "Finished", sentence: WORK_ENDED_REVIEW_SENTENCE });
+    const after = (await listWork(db, riley, { tab: "waiting", cipher })) as WorkList;
+    expect(after.rows.some((r) => r.id === open)).toBe(false);
+    expect((await getProject(db, owner, key, cipher, person()))?.park?.state).toBe("completed");
+  });
+
+  it("issue-less work: offered on the Projects row, the project page and the owner's feature card while open", async () => {
+    const first = await newSet("feature");
+    await doc(first, "Draft still open");
+    const viewer = { principalId: owner, actsFor: [owner] };
+    expect((await listProjects(db, viewer, { done: false })).rows.find((p) => p.id === first)?.canComplete).toBe(true);
+    expect((await getProject(db, owner, { work: first }, cipher, person()))?.canComplete).toBe(true);
+    const card = ((await listWork(db, owner, { tab: "waiting", cipher })) as WorkList).summary!.moving.find(
+      (m) => m.id === first,
+    );
+    expect(card).toMatchObject({ canComplete: true, complete: { work: first } });
+    // A share link or an agent is never offered it.
+    expect(
+      (await listProjects(db, viewer, { done: false, viewerMayAct: false })).rows.find((p) => p.id === first)
+        ?.canComplete,
+    ).toBeUndefined();
+
+    // list_work's card carries the same, and complete_work takes its target as is.
+    const listed = await mcpCall(owner, "list_work", {});
+    const mcpCard = (
+      listed.summary as { moving: { id: string; canComplete?: boolean; complete?: unknown }[] }
+    ).moving.find((m) => m.id === first);
+    expect(mcpCard).toMatchObject({ canComplete: true, complete: { work: first } });
+    // A single stage's Mark done still needs nothing open.
+    await expect(
+      setWorkState(db, cipher, { target: { setId: first }, state: "completed", viewer: person() }),
+    ).rejects.toThrow("work_not_done");
+    // The project's wrap-up ends it, and says Finished.
+    const result = await mcpCall(owner, "complete_work", { work: first });
+    expect(result).toMatchObject({
+      workState: "completed",
+      runsStopped: 0,
+      finishedText: "Finished: no one is asked any more and nothing new starts. No agent was working on it.",
+    });
+    expect(await workState(first)).toBe("completed");
+    expect((await listProjects(db, viewer, { done: true })).rows.map((p) => p.id)).toContain(first);
+    // Nothing left open: no longer offered.
+    expect((await getProject(db, owner, { work: first }, cipher, person()))?.canComplete).toBeUndefined();
+  });
+
+  it("closed while reviews were open: every waiting reviewer is told, the stopped stage stays reachable and findable (#721 R6-4)", async () => {
+    const brief = await createDocument(db, cipher, {
+      ownerId: owner,
+      title: `Brief: gift receipts ${s}`,
+      markdown: "# Brief\n",
+    });
+    const critiqueSet = await newSet("critique-closed");
+    const critique = await doc(critiqueSet, `Critique ${s}`);
+    await submitForReview(db, cipher, { documentId: critique, viewer: person(), reviewers: [riley] });
+    // The set is named after the brief it started from (feature-names.ts): the feature's name.
+    const run = await db.run.create({ data: { agentId: router, status: "succeeded", finishedAt: new Date() } });
+    await db.document.update({ where: { id: brief.id }, data: { routerAgentId: router, reviewState: "finished" } });
+    const finish = await db.documentReviewEvent.create({
+      data: { documentId: brief.id, kind: "finished", fromState: "draft", toState: "finished", versionNumber: 1 },
+    });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: finish.id,
+        documentId: brief.id,
+        routerAgentId: router,
+        routerRunId: run.id,
+        outcome: "started",
+      },
+    });
+    const child = await db.run.create({ data: { agentId: writer, status: "succeeded", parentRunId: run.id } });
+    await db.documentSet.update({ where: { id: critiqueSet }, data: { createdByRunId: child.id } });
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: brief.id,
+        granteeKind: "principal",
+        granteePrincipalId: riley,
+        granteeKey: `principal:${riley}`,
+        level: "read",
+      },
+    });
+
+    await setWorkState(
+      db,
+      cipher,
+      { target: { setId: critiqueSet }, state: "stopped", reason: "wrapping up", viewer: person() },
+      { runStopper },
+    );
+
+    // Riley, still asked when it closed, is told on Waiting for me (web and list_work share the summary).
+    const summary = ((await listWork(db, riley, { tab: "waiting", cipher })) as WorkList).summary! as WaitingSummary;
+    const closed = summary.closed?.find((c) => c.documentId === critique);
+    expect(closed).toMatchObject({ pagePath: `/d/${critique}`, workState: "stopped" });
+    expect(closedReviewText(closed!)).toMatch(/closed by .+; your review is no longer needed\.$/u);
+    // list_work says it in the same words (the line lifted as text).
+    const listed = await mcpCall(riley, "list_work", {});
+    expect(JSON.stringify(listed.titlesText)).toContain("your review is no longer needed.");
+    expect(JSON.stringify(listed.summary)).toContain(critique);
+    // The owner, who closed it, is not told their own news.
+    const own = ((await listWork(db, owner, { tab: "waiting", cipher })) as WorkList).summary!;
+    expect(own.closed?.some((c) => c.documentId === critique) ?? false).toBe(false);
+
+    // Just stopped: open on Done, not folded away under Stopped.
+    const doneTab = (await listWork(db, riley, { tab: "approved", cipher })) as WorkList;
+    expect(doneTab.rows.some((r) => r.id === critiqueSet)).toBe(true);
+    expect(doneTab.stopped?.some((r) => r.id === critiqueSet) ?? false).toBe(false);
+    // Found by its feature's name.
+    const found = (await listWork(db, riley, { tab: "approved", cipher, q: `gift receipts ${s}` })) as WorkList;
+    expect(found.rows.some((r) => r.id === critiqueSet)).toBe(true);
+
+    // A day later it is in the Stopped fold, as before.
+    const later = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    const afterDay = (await listWork(db, riley, { tab: "approved", cipher }, later)) as WorkList;
+    expect(afterDay.stopped?.some((r) => r.id === critiqueSet)).toBe(true);
+  });
+});

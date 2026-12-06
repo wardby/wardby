@@ -173,6 +173,53 @@ describe("Waiting for me's summary", () => {
     expect(draw(summary({ moving: [{ ...feature(1), canTakeBack: true }] })).querySelector(".w-take-back")).toBeNull();
   });
 
+  it("a feature card offers Mark project done when the server says so (#721 R6-1)", () => {
+    const made = vi.fn((f: WaitingSummaryView["moving"][number]) => {
+      const b = document.createElement("button");
+      b.className = "w-mark-done";
+      b.textContent = `Mark project done ${f.id}`;
+      return b;
+    });
+    const host = document.createElement("div");
+    host.append(
+      ...renderSummarySections(
+        summary({ moving: [{ ...feature(1), canComplete: true, complete: { work: "p1" } }, feature(2)] }),
+        nav,
+        new Set(),
+        () => undefined,
+        null,
+        made,
+      ),
+    );
+    expect([...host.querySelectorAll(".w-mark-done")].map((b) => b.textContent)).toEqual(["Mark project done p1"]);
+    expect(made).toHaveBeenCalledTimes(1);
+  });
+
+  it("a review closed with its work says so under No longer needed, and asks nothing (#721 R6-4)", () => {
+    const host = draw(
+      summary({
+        closed: [
+          {
+            documentId: "c1",
+            title: "Critique",
+            linkText: "gift receipts · Critique",
+            pagePath: "/d/c1",
+            workState: "stopped",
+            closedBy: "Dana Owner",
+            closedAt: new Date(NOW).toISOString(),
+          },
+        ],
+      }),
+    );
+    const section = host.querySelector("section.w-closed")!;
+    expect(section.querySelector("h3")?.textContent).toBe("No longer needed");
+    expect(section.querySelector("a")?.getAttribute("href")).toBe("/d/c1");
+    expect(section.querySelector("a")?.textContent).toBe("gift receipts · Critique");
+    expect(section.querySelector(".w-meta")?.textContent).toBe(
+      "Closed by Dana Owner; your review is no longer needed.",
+    );
+  });
+
   it("a late verdict change asks with Send on (its title opens it, no extra Open), and counts in the top line (#721 recovery 2)", () => {
     const sendOn = vi.fn();
     const ask = {

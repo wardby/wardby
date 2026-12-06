@@ -682,7 +682,8 @@ the fixed reason "Stopped with its work", never the person's reason. A run that
 cannot be stopped never undoes the stop. `stop_work` and
 `/web/api/work/work-state` return `runsStopped` and `runsNotStopped`
 (`stop_work` also `stoppedText`), and the web dialog says the same words:
-"Stopped. Nothing was running." when nothing was. A stopped set shows no agent
+"Stopped: no one is asked any more and nothing new starts. No agent was working
+on it." when nothing was running. A stopped set shows no agent
 at work (no "router working" or "writing"): a run there that could not be
 stopped can no longer write into it: its `doc_*` writes are refused, a coding
 planner below it publishes no plan (`work_parked`), and a comment send's edit
@@ -691,8 +692,9 @@ started from a brief, a parked or stopped stage holds the brief's whole router
 chain. Marking a stage done refuses writes into that set and router starts from
 it, but not a next stage's writer already running in another set; the Mark done
 dialog says when one is. Parked work stays in Active; stopped work leaves Waiting
-for me and Active for **Stopped** on the Done tab (`list_work` with tab
-`approved` returns it as `stopped`, and `counts.stopped`), and a project whose
+for me and Active for the Done tab: listed with the rest for a day after it was
+stopped, then under **Stopped** (`list_work` with tab `approved` returns the
+older ones as `stopped`, and `counts.stopped`), and a project whose
 every set is done or stopped is finished. Reopening brings stopped work back;
 stopped runs are not started again. The issue
 view shows the issue's reason redacted against the agent of every set and
@@ -702,27 +704,36 @@ later, and a document outside a set, show no reason.
 Parking an issue skips a set a person parked on its own; a set linked later to a
 parked issue starts parked; unparking or reopening an issue clears only the sets
 it parked.
-**Mark project done** (`complete_work`; the web app's **Mark done** on a set's
-row and **Mark project done** on the issue view, beside **Stop…**) ends work
-that is finished, as **Completed** rather than Stopped. It takes an optional
-reason and the same write access as Stop, and is refused with `work_not_done`
-(409), changing nothing, while any document of the work (for an issue, its
-linked documents outside a set too) is a draft, in review or sent back with
-changes requested, or an agent is working on it now. A set linked to the issue
-while it is being marked done is marked done with it only when nothing in it is
-open either. Work started from a brief with no issue is one project: its
-project view and its Projects tab row offer **Mark project done** for every
-stage of it, its brief counted with its documents (`complete_work`,
-`park_work`, `stop_work` and `reopen_work` take `work`, the project's id, as
-the third choice beside `setId` and `issue`). `list_work`
-rows carry `canComplete`, `get_project` has `park.canComplete`, and a
-`list_projects` row of issue-less work has `canComplete`. Completed
-work is held like stopped work (left out of Waiting for me and Active, listed
-on the Done tab, new work refused with `work_parked`, the
-router told once per set with a `completed` event) but stops no run; its strip
-marks the stage done, and its documents' state reads **Completed** with "No one
-is being asked any more." (the documents of a stopped stage read **Stopped**
-with the same sentence). `reopen_work` (**Reopen**) undoes it.
+**Mark project done** (`complete_work` with `issue`, or with `work` for work
+started from a brief with no issue) wraps up a whole project as **Finished**,
+whatever is still open in it: it is offered on the project view (beside
+**Stop…**), on an issue-less project's Projects tab row and on the project's
+card under Your projects in progress, to anyone with Stop's write access, while
+any stage of it has not ended. The runs still going for the project are
+stopped as Stop stops them (`runsStopped`, `runsNotStopped`), reviews still
+open are closed, and each reviewer who still owed a verdict is told on Waiting
+for me under **No longer needed** ("Closed by <name>; your review is no longer
+needed.", for a week; `list_work`'s `summary.closed`) and on the document. A
+set's **Mark done** (`complete_work` with `setId`) ends one set that is
+finished, and is refused with `work_not_done` (409), changing nothing, while
+any document of it is a draft, in review or sent back with changes requested,
+or an agent is working on it now (its router included, also in the minute
+after the last verdict). Both take an optional reason; `complete_work` returns
+`finishedText`, the dialog's words ("Finished: no one is asked any more and
+nothing new starts. No agent was working on it.", or how many runs it
+stopped). `park_work`, `stop_work` and `reopen_work` take `work` too.
+`list_work` rows carry `canComplete` (a set's Mark done), `get_project` has
+`park.canComplete`, a `list_projects` row of issue-less work has
+`canComplete`, and a `summary.moving` item has `canComplete` with `complete`,
+the target to pass to `complete_work`. Finished work is held like stopped work
+(left out of Waiting for me and Active, listed on the Done tab, new work
+refused with `work_parked`, the router told once per set with a `completed`
+event); its strip marks the stage done, and its documents' state reads
+**Finished** with "No one is being asked any more." ("No one is being asked
+any more: open reviews are no longer needed." for a document whose review was
+still open; the documents of a stopped stage read **Stopped** with the same
+sentences). `reopen_work` (**Reopen**) undoes it. Work search also matches the
+feature a set belongs to (the brief's name).
 Errors: `work_parked` and `work_not_done` (409), `work_reason_required` and
 `work_reason_too_long` (400). See the help article `park-and-stop-work`.
 
@@ -1476,7 +1487,7 @@ same function. The naming table:
 | The brief's router started an agent                     | Handed to _router_             | _router_ started loop-explorer.                                                                |
 | The brief once its first stage started                  | Started Directions             | _router_ started the Directions.                                                               |
 | The brief's router ran and started no agent             | Handed to _router_             | _router_ ran and started no agent.                                                             |
-| Work a person marked done                               | Completed                      |                                                                                                |
+| Work a person marked done                               | Finished                       |                                                                                                |
 | Nothing happening, the router declares a later stage    | (the state's own label)        | Usually next in this loop: Critique.                                                           |
 
 "With _agent_" is only ever on the document that agent is writing or

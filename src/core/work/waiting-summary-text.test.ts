@@ -115,6 +115,9 @@ describe("the index's landing tab", () => {
     expect(landsOnWaiting(list(0, 0, 0))).toBe(false);
     expect(landsOnWaiting({ counts: { waiting: 0 } })).toBe(false);
   });
+  it("Waiting for me when a review you owed was closed with its work (#721 R6-4)", () => {
+    expect(landsOnWaiting({ counts: { waiting: 0 }, summary: { moving: [], reviewed: [], closed: [{}] } })).toBe(true);
+  });
 });
 
 describe("Waiting for others: the router line", () => {

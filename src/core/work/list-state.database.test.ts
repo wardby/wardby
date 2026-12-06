@@ -163,7 +163,8 @@ describe.skipIf(!process.env.DATABASE_URL)("list state between stages (database)
       expect(before?.decision).toBe(routerDecidingNowText(router));
 
       await db.documentSet.update({ where: { id: setId }, data: { workState: ended, workStateReason: null } });
-      const after = (await list("approved")).stopped!.find((r) => r.id === setId)!;
+      const done = await list("approved");
+      const after = [...done.rows, ...(done.stopped ?? [])].find((r) => r.id === setId)!;
       expect(after.decision ?? "").not.toContain("is deciding");
       // The document's Routing log says the same.
       const view = await getReviewView(db, docId, { kind: "principal", principalId: owner }, cipher);

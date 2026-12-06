@@ -24,6 +24,7 @@ import { kindIcon, kindTitle } from "./kind-icon.js";
 import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
 import {
   MARK_DONE_DIALOG_TEXT,
+  MARK_PROJECT_DONE_DIALOG_TEXT,
   MARK_DONE_REASON_LABEL,
   MARK_DONE_TEXT,
   WORK_STATE_CONTROL_LINES,
@@ -43,6 +44,7 @@ import {
   waitingOnText,
   yourTaskText,
   stopWorkResultText,
+  finishedWorkResultText,
   nextStageStillWritingText,
 } from "../../core/work/state.js";
 import {
@@ -318,7 +320,7 @@ export function detachDialog(api: WorkApi, row: WorkRowView, done: () => void): 
  * could not stop (stop_run's rule) or whose stop failed are still running.
  */
 export function stopRunsText(runsStopped: number, runsNotStopped: number): string {
-  // The one wording, shared with stop_work (#721 E9): "Stopped. Nothing was running." when nothing was.
+  // The one wording, shared with stop_work (#721 E9, R6-1): what stopping means, then what it did to the runs.
   return stopWorkResultText(runsStopped, runsNotStopped);
 }
 
@@ -586,7 +588,10 @@ export function markDoneButton(scope: MarkDoneScope, focusKey: string, onClick: 
   );
 }
 
-/** The Mark done dialog: an optional reason, then Completed. */
+/**
+ * The Mark done dialog: an optional reason, then Finished. Mark project done (an issue or work with no issue) is the
+ * whole project's wrap-up (#721 R6-1): its dialog says so, and its result what it did to the runs still going.
+ */
 export function markDoneDialog(
   api: WorkApi,
   target: { setId: string } | { workItemId: string } | { work: string },
@@ -605,7 +610,7 @@ export function markDoneDialog(
     title: MARK_DONE_TEXT[scope].label,
     body: [
       h("p", { class: "dlg-what" }, name),
-      h("p", {}, MARK_DONE_DIALOG_TEXT),
+      h("p", {}, scope === "set" ? MARK_DONE_DIALOG_TEXT : MARK_PROJECT_DONE_DIALOG_TEXT),
       ...(nextStageWriter ? [h("p", { class: "dlg-next-stage" }, nextStageStillWritingText(nextStageWriter))] : []),
       h("label", { attrs: { for: inputId } }, MARK_DONE_REASON_LABEL),
       reason,
@@ -614,8 +619,10 @@ export function markDoneDialog(
     submitLabel: MARK_DONE_TEXT[scope].label,
     onSubmit: async () => {
       const why = reason.value.trim();
-      await api.workState(target, "completed", why ? why : undefined);
+      const result = await api.workState(target, "completed", why ? why : undefined);
       done();
+      // The project's wrap-up says it is Finished, and what it did to the runs still going.
+      if (scope !== "set") return finishedWorkResultText(result.runsStopped ?? 0, result.runsNotStopped ?? 0);
     },
   });
 }
@@ -1310,7 +1317,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
             (state) => workStateDialog(ctx.api, { setId: row.id }, state, row.title, () => ctx.nav.refresh()),
           ),
         );
-      // Nothing in it waits on anyone: it can be marked done (#721 recovery 4), as Completed.
+      // Nothing in it waits on anyone: it can be marked done (#721 recovery 4), as Finished.
       if (!row.workState && row.canComplete && !row.state.archived)
         append(
           actions,

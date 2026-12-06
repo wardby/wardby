@@ -10,7 +10,7 @@
 import type { PrismaClient } from "#prisma";
 import { showOnIssueAccess } from "./block-access.js";
 import { memberOption, optionGroup } from "../documents/option-family.js";
-import { asWorkHold, isReviewState, outcome, stateBadge, superState } from "../documents/review-state.js";
+import { asWorkHold, isEndedWork, isReviewState, outcome, stateBadge, superState } from "../documents/review-state.js";
 import { inputsOfSets, rootPaths, walkChains, workHref, type ChainResult, type SetInfo } from "./chains.js";
 import {
   canArchiveAll,
@@ -29,7 +29,7 @@ import {
 } from "./loader.js";
 import { pinsFor, statusDocsFor, type PinnedDoc, type StatusDoc } from "./pins.js";
 import { issueAgentIds, redactReasons } from "./park-reason.js";
-import { canChangeIssueWork, completionBlockers } from "./work-state.js";
+import { canChangeIssueWork } from "./work-state.js";
 import type { Viewer } from "../documents/access.js";
 import type { Cipher } from "../documents/review.js";
 import { coarseChild, setState, waitingOnText, withWorkState, type SetState, type WaitingOn } from "./state.js";
@@ -74,8 +74,8 @@ export interface ProjectRow {
   updatedAt: Date;
   href: string;
   /**
-   * Mark project done for issue-less work (#721, work started from a brief): every set of its chain (work-state.ts
-   * chainScope, `complete_work` with `work`) has nothing open and no agent working, and the viewer may write each.
+   * Mark project done for issue-less work (#721, work started from a brief): the viewer may write every set of its
+   * chain (work-state.ts chainScope, `complete_work` with `work`) and one has not ended yet (#721 R6-1).
    * Absent for an issue's project (its page's park.canComplete) and when it does not apply.
    */
   canComplete?: true;
@@ -108,8 +108,8 @@ export type ProjectView = ProjectDetail & {
     /** Park…, Stop… or Reopen is the viewer's to use: write on every set and document linked (work-state.ts). */
     canChange: boolean;
     /**
-     * Mark project done (#721 recovery 4): canChange, the issue not parked, stopped or done, and nothing in its sets
-     * waiting on a person or worked on by an agent (work-state.ts completionBlockers).
+     * Mark project done (#721 recovery 4, R6-1): canChange and the issue not parked, stopped or done. Whatever is
+     * still open in it does not keep it back: the wrap-up stops its runs and asks no one any more.
      */
     canComplete: boolean;
   } | null;
@@ -785,18 +785,14 @@ const toProjectRow = ({ sets: _s, children: _c, ...row }: ProjectDetail): Projec
 
 /**
  * Whether issue-less work can be marked done as a whole (#721 Mark project done, chain scope): it has sets, the viewer
- * may change each (canHold, the rule setWorkState checks), and each is done already or could be marked done now
- * (canComplete: nothing open, no agent working), at least one of them not done yet. The server checks again
- * (completionBlockers, the brief counted too).
+ * may change each (canHold, the rule setWorkState checks), and at least one of them has not ended yet (not stopped or
+ * finished). Open stages do not keep it back (#721 R6-1): the project's wrap-up ends them, stopping their runs
+ * (work-state.ts setWorkState). The server checks the write again.
  */
 function chainCompletable(p: ProjectDetail, viewerMayAct: boolean): boolean {
   if (p.issue || !viewerMayAct) return false;
   const sets = p.sets.filter((r) => r.kind === "set" && !r.state.archived);
-  return (
-    sets.length > 0 &&
-    sets.every((r) => r.canHold && (r.canComplete || r.workState === "completed")) &&
-    sets.some((r) => r.canComplete)
-  );
+  return sets.length > 0 && sets.every((r) => r.canHold) && sets.some((r) => !isEndedWork(r.workState));
 }
 const withCompletable = (p: ProjectDetail, viewerMayAct: boolean): ProjectDetail =>
   chainCompletable(p, viewerMayAct) ? { ...p, canComplete: true } : p;
@@ -886,10 +882,27 @@ export async function movingFeatures(
       // The stage's label names the link; a stage with none (a set no stage kind names) falls back to its set's title.
       open: doc && hereRow ? { stage: here?.label ?? hereRow.row.title, pagePath: doc.pagePath } : null,
       nextStage,
+      ...(await wrapUpOf(db, p, principalId)),
       updatedAt: p.updatedAt,
     });
   }
   return out.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id));
+}
+
+/**
+ * Mark project done on a feature card (#721 R6-1): the owner's, as on the project page (chainCompletable for work with
+ * no issue; for an issue, write on everything linked to it and the issue not parked, stopped or done), with the
+ * target complete_work takes. Empty when it does not apply.
+ */
+async function wrapUpOf(
+  db: PrismaClient,
+  p: ProjectDetail,
+  principalId: string,
+): Promise<Pick<MovingFeature, "canComplete" | "complete">> {
+  if (!p.issue) return chainCompletable(p, true) ? { canComplete: true, complete: { work: p.id } } : {};
+  const item = await db.workItem.findUnique({ where: { id: p.id }, select: { workState: true } });
+  if (!item || item.workState !== null || !(await canChangeIssueWork(db, p.id, principalId, false))) return {};
+  return { canComplete: true, complete: { issue: `${p.issue.provider}:${p.issue.key}` } };
 }
 
 /**
@@ -1004,8 +1017,8 @@ async function pageExtras(
         canComplete: false,
       }
     : null;
-  if (park && state === null && park.canChange)
-    park.canComplete = (await completionBlockers(db, setIds, { workItemId })) === 0;
+  // The project's wrap-up (#721 R6-1): offered whatever is still open in it; it stops the runs still going.
+  if (park && state === null && park.canChange) park.canComplete = true;
   return { block, pinned, status, park };
 }
 

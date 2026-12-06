@@ -1544,7 +1544,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("stop_work_from_row: Stop… stops the work's run and says so, the set moves to the Done tab's Stopped fold, and Reopen brings it back", async () => {
+  it("stop_work_from_row: Stop… stops the work's run and says so, the just-stopped set is open on the Done tab (not folded away), and Reopen brings it back", async () => {
     const me = await person("Sol Stopper");
     const a = await agent(me.principalId);
     const s = await set(me.principalId, a.id, "Stopped set");
@@ -1558,23 +1558,22 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await dialog.locator("textarea").fill("No longer needed");
     await dialog.getByRole("button", { name: "Stop", exact: true }).click();
     // The dialog says what happened to the runs, then closes on Close.
-    await expect.poll(() => dialog.locator(".dlg-result").textContent()).toBe("Stopped. 1 run stopped.");
+    await expect
+      .poll(() => dialog.locator(".dlg-result").textContent())
+      .toBe("Stopped: no one is asked any more and nothing new starts. 1 run stopped.");
     expect((await server.db.run.findUniqueOrThrow({ where: { id: going.id } })).status).toBe("cancelled");
     await dialog.getByRole("button", { name: "Close" }).click();
-    // It leaves Active (and Gone quiet) for the Done tab's Stopped fold.
+    // It leaves Active (and Gone quiet) for the Done tab, open there for a day (#721 R6-4), not in the Stopped fold.
     await expect.poll(() => rowTitles(p)).toEqual([]);
     await p.getByRole("tab", { name: /^Done/ }).click();
-    const fold = p.getByRole("button", { name: /^Stopped/ });
-    await fold.waitFor();
-    expect(await fold.getAttribute("aria-expanded")).toBe("false");
-    await fold.click();
-    expect(await p.locator(".stopped-group .w-title").allTextContents()).toEqual(["Stopped set"]);
-    expect(await p.locator(".stopped-group .w-flag-stopped").count()).toBe(1);
+    await expect.poll(() => rowTitles(p)).toEqual(["Stopped set"]);
+    expect(await p.locator(".stopped-group").isHidden()).toBe(true);
+    expect(await p.locator(".w-row .w-flag-stopped").count()).toBe(1);
     // Stopped work keeps Reopen, the primary pill.
-    const reopen = p.locator(".stopped-group").getByRole("button", { name: "Reopen" });
+    const reopen = p.locator(".w-row").getByRole("button", { name: "Reopen" });
     expect(await reopen.getAttribute("class")).toBe("pill primary");
     await reopen.click();
-    await expect.poll(() => p.locator(".stopped-group .w-title").count()).toBe(0);
+    await expect.poll(() => rowTitles(p)).toEqual([]);
     await p.getByRole("tab", { name: /^Active/ }).click();
     await expect.poll(() => rowTitles(p)).toEqual(["Stopped set"]);
     // Reopening restarts no run.
@@ -1583,31 +1582,28 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("mark_project_done: with nothing waiting, Mark project done ends the issue's work as Completed (not Stopped), and Reopen brings it back (#721 recovery 4)", async () => {
+  it("mark_project_done: Mark project done is offered while work is still open, wraps the issue's work up as Finished (not Stopped), says so, and Reopen brings it back (#721 recovery 4, R6-1)", async () => {
     const me = await person("Dana Done");
     const a = await agent(me.principalId);
     const epic = await issue(98, "Done project");
     const s = await set(me.principalId, a.id, "Done set");
-    const d = await doc(me.principalId, "Done doc", { agentId: a.id, setId: s });
+    await doc(me.principalId, "Done doc", { agentId: a.id, setId: s });
     await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
-    // A draft still waits on its writer: no Mark project done, Stop… stays.
-    let p = await open(me.cookie, `/d/?issue=jira:${projectKey}-98`);
-    const controls = p.locator(".p-head-actions");
-    await controls.getByRole("button", { name: "Stop…" }).waitFor();
-    expect(await controls.getByRole("button", { name: "Mark project done" }).count()).toBe(0);
-    await p.context().close();
-    // Finished: nothing waits on anyone.
-    await server.db.document.update({ where: { id: d }, data: { reviewState: "finished" } });
-    p = await open(me.cookie, `/d/?issue=jira:${projectKey}-98`);
+    // A draft still waits on its writer: the project's wrap-up is offered all the same, beside Stop….
+    const p = await open(me.cookie, `/d/?issue=jira:${projectKey}-98`);
     const done = p.locator(".p-head-actions").getByRole("button", { name: "Mark project done" });
     await done.waitFor();
     expect(await p.locator(".p-head-actions").getByRole("button", { name: "Stop…" }).count()).toBe(1);
     await done.click();
     const dialog = p.locator("dialog.work-dialog");
     expect(await dialog.locator("h2").textContent()).toBe("Mark project done");
-    // The reason is optional: submitted empty.
+    // The reason is optional: submitted empty. The dialog says what it did, then closes on Close.
     await dialog.getByRole("button", { name: "Mark project done", exact: true }).click();
-    await expect.poll(() => p.locator(".p-work .w-flag-completed").textContent()).toBe("Completed");
+    await expect
+      .poll(() => dialog.locator(".dlg-result").textContent())
+      .toBe("Finished: no one is asked any more and nothing new starts. No agent was working on it.");
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect.poll(() => p.locator(".p-work .w-flag-completed").textContent()).toBe("Finished");
     expect((await server.db.documentSet.findUnique({ where: { id: s }, select: { workState: true } }))?.workState).toBe(
       "completed",
     );

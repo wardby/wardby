@@ -61,6 +61,14 @@ export interface MovingFeature {
    * back" on the row (the feature's id is the brief's document id). Left out otherwise.
    */
   canTakeBack?: boolean;
+  /**
+   * Mark project done is the viewer's to use on the card (#721 R6-1), as on the project page: the whole project's
+   * wrap-up, whatever is still open in it. `complete` is the target complete_work takes for it: `work` (the project
+   * id of work with no issue) or `issue` (its ref, such as jira:PROJ-1; the project id is the issue's workItemId).
+   * Both left out otherwise.
+   */
+  canComplete?: true;
+  complete?: { work: string } | { issue: string };
   updatedAt: Date;
 }
 
@@ -211,7 +219,39 @@ export interface WaitingSummary {
   moving: MovingFeature[];
   /** Newest first; the page shows MOVING_SHOWN, then "Show all". */
   reviewed: ReviewedByMe[];
+  /**
+   * Reviews the viewer was still asked for when a person stopped or finished their work (#721 R6-4), closed in the
+   * last CLOSED_REVIEW_DAYS days by someone else: told, never counted (nothing is asked of them). Newest first.
+   */
+  closed?: ClosedReview[];
 }
+
+/** How long a review closed with its work stays on Waiting for me's "No longer needed" (#721 R6-4). */
+export const CLOSED_REVIEW_DAYS = 7;
+
+/** The heading of the reviews closed with their work, on Waiting for me (#721 R6-4). */
+export const CLOSED_REVIEWS_HEADING = "No longer needed";
+
+/** A review the viewer still owed when its work was stopped or marked done by someone else (#721 R6-4). */
+export interface ClosedReview {
+  documentId: string;
+  title: string;
+  /** The link's text (stage-title.ts docLinkText): "<feature> · <title>", or the title when it holds the feature. */
+  linkText: string;
+  pagePath: string;
+  /** How its work ended: stopped, or marked done (Finished). */
+  workState: "stopped" | "completed";
+  /** Who ended it (a name). */
+  closedBy: string;
+  closedAt: Date;
+}
+
+/** "Closed by Dana Owner; your review is no longer needed." (the row's line under its link). */
+export const closedReviewDetailText = (closedBy: string): string =>
+  `Closed by ${closedBy}; your review is no longer needed.`;
+/** "gift receipts · Critique: closed by Dana Owner; your review is no longer needed." (list_work's closedText). */
+export const closedReviewText = (c: Pick<ClosedReview, "linkText" | "closedBy">): string =>
+  `${c.linkText}: closed by ${c.closedBy}; your review is no longer needed.`;
 
 /**
  * Whether the index opens on Waiting for me: something asks the viewer, or one of the quiet sections has rows (they
@@ -226,6 +266,7 @@ export function landsOnWaiting(list: {
         briefs?: readonly unknown[];
         lateVerdicts?: readonly unknown[];
         held?: readonly unknown[];
+        closed?: readonly unknown[];
       }
     | undefined;
 }): boolean {
@@ -235,7 +276,9 @@ export function landsOnWaiting(list: {
     (list.summary?.lateVerdicts?.length ?? 0) > 0 ||
     (list.summary?.held?.length ?? 0) > 0 ||
     (list.summary?.moving.length ?? 0) > 0 ||
-    (list.summary?.reviewed.length ?? 0) > 0
+    (list.summary?.reviewed.length ?? 0) > 0 ||
+    // A review closed with its work is told there (#721 R6-4).
+    (list.summary?.closed?.length ?? 0) > 0
   );
 }
 

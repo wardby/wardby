@@ -34,6 +34,8 @@ tags:
     Sent back,
     Usually next in this loop,
     Completed,
+    Finished,
+    no longer needed,
     On hold,
     rewriting,
     Stopped,
@@ -121,8 +123,9 @@ same function. The naming table:
 | The brief's router ran and started no agent             | Handed to _router_             | _router_ ran and started no agent.                                                             |
 | In review, an input changed after it was written        | On hold · input changed        | On hold: Directions overview changed after this was written (v2 → v3).                         |
 | On hold, its agent rewriting it                         | With loop-critic · rewriting   | loop-critic is rewriting this from Directions overview v3 · started 2 min ago.                 |
-| Work a person marked done (Mark project done)           | Completed                      | No one is being asked any more.                                                                |
+| Work a person marked done (Mark project done)           | Finished                       | No one is being asked any more.                                                                |
 | Work a person stopped                                   | Stopped                        | No one is being asked any more.                                                                |
+| Either, while the document's review was still open      | Finished, or Stopped           | No one is being asked any more: open reviews are no longer needed.                             |
 | Nothing happening, the router declares a later stage    | (the state's own label)        | Usually next in this loop: Critique.                                                           |
 
 "With _agent_" is only ever on the document that agent is writing or

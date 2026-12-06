@@ -193,7 +193,20 @@ export interface WaitingSummaryView {
     nextStage?: NextStageWork | null;
     /** A finished brief of the viewer's before its router started an agent: Take it back (#721 recovery 3). */
     canTakeBack?: boolean;
+    /** Mark project done on the card (#721 R6-1), and its target; absent when it does not apply. */
+    canComplete?: boolean;
+    complete?: { work: string } | { issue: string };
     updatedAt: string;
+  }[];
+  /** Reviews closed with their work while the viewer still owed them (#721 R6-4); absent from an older server. */
+  closed?: {
+    documentId: string;
+    title: string;
+    linkText: string;
+    pagePath: string;
+    workState: "stopped" | "completed";
+    closedBy: string;
+    closedAt: string;
   }[];
   reviewed: {
     documentId: string;

@@ -23,6 +23,13 @@ describe("park and stop work help", () => {
     expect(top3(query)).toContain("park-and-stop-work");
   });
 
+  it.each(["wrap up project", "finish project", "review no longer needed", "finishedText"])(
+    "finds %s (#721 R6-1, R6-4)",
+    (query) => {
+      expect(top3(query)).toContain("park-and-stop-work");
+    },
+  );
+
   it("finds the work_not_done error", () => {
     expect(top3("work_not_done")).toContain("errors/work-not-done");
   });
