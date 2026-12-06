@@ -146,4 +146,44 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
       await db.run.deleteMany({ where: { id: run.id } });
     }
   });
+
+  it("a draft whose set an agent is working on (the router's run, or its child that has not published yet) is not 'part of'", async () => {
+    const { set, ids } = await setWith(`Busy ${s}`, ["Direction B", "Direction A"]);
+    const [bId, aId] = ids;
+    await db.document.update({ where: { id: bId }, data: { option: "direction-b", reviewState: "finished" } });
+    await db.document.update({ where: { id: aId }, data: { option: "direction-a" } });
+    const event = await db.documentReviewEvent.create({
+      data: {
+        documentId: bId,
+        kind: "finished",
+        fromState: "draft",
+        toState: "finished",
+        versionNumber: 1,
+        createdAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const routerRun = await db.run.create({ data: { agentId: writer, status: "running" } });
+    const child = await db.run.create({ data: { agentId: writer, status: "running", parentRunId: routerRun.id } });
+    try {
+      await db.reviewJob.create({
+        data: {
+          reviewEventId: event.id,
+          setId: set.id,
+          routerAgentId: writer,
+          outcome: "started",
+          routerRunId: routerRun.id,
+        },
+      });
+      // The router's run is live, and so is its child revising A (nothing published by it yet): Working.
+      expect((await draftPartOf(db, [aId])).size).toBe(0);
+      await db.run.update({ where: { id: routerRun.id }, data: { status: "succeeded" } });
+      expect((await draftPartOf(db, [aId])).size).toBe(0);
+      // Both ended: the group was handed on and nothing is being worked.
+      await db.run.update({ where: { id: child.id }, data: { status: "succeeded" } });
+      expect((await draftPartOf(db, [aId])).has(aId)).toBe(true);
+    } finally {
+      await db.reviewJob.deleteMany({ where: { reviewEventId: event.id } });
+      await db.run.deleteMany({ where: { id: { in: [child.id, routerRun.id] } } });
+    }
+  });
 });

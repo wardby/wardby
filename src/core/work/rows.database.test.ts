@@ -644,9 +644,23 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     const others = await list(sorter, { tab: "waiting", sort: "others_waiting" });
     expect(ids(others)).toEqual([alone, last, shared]);
     expect(others.rows.map((r) => r.othersWaitOnYou)).toEqual([true, true, false]);
+    // Per document too (a project's lone-document rows read it): the document that waits on the sorter.
+    expect(others.rows.map((r) => r.documents.find((d) => d.asksYou)?.othersWaitOnYou)).toEqual([true, true, false]);
     // The count, the newest line and the other sections do not change with the order.
     expect(others.counts.waiting).toBe(byDefault.counts.waiting);
     expect(others.summary?.newest?.title).toBe(byDefault.summary?.newest?.title);
+
+    // In review for 6 days with another reviewer, and the sorter added only now: it asked them just now, so it is the
+    // newest (first, and the one "Newest:" names), though its row's age is 6 days.
+    const late = await submitted("Sort late ask", 6, [ownerId]);
+    await grant(late, sorter, "comment");
+    await reviewer(late, sorter);
+    const now = await list(sorter, { tab: "waiting" });
+    expect(ids(now)[0]).toBe(late);
+    expect(now.summary?.newest?.title).toBe("Sort late ask");
+    const lateRow = now.rows[0];
+    expect(lateRow.waitingSince!.getTime()).toBeLessThan(lateRow.askedAt!.getTime() - 5 * 24 * 60 * 60 * 1000);
+    expect(ids(await list(sorter, { tab: "waiting", sort: "oldest" })).at(-1)).toBe(late);
   });
 
   it("Active excludes rows unchanged for 15 days: they are in quiet", async () => {

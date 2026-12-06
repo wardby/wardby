@@ -260,14 +260,20 @@ this set**. Work that waits on the viewer reads **Waiting for you** everywhere
 (the tab keeps its name, Waiting for me).
 
 **Sorting Waiting for me.** The waiting rows are newest first by default: the
-row that most recently started waiting on the viewer is on top (the time its
-age shows; for a choice or a spot check, when the viewer was asked). A quiet
+row that most recently started asking the viewer is on top. That is when they
+were asked: when they were made a reviewer or the document's latest review
+event, whichever is later (for a choice or a spot check, its own time), the
+earliest such ask among the row's documents that ask them. It is the time the
+top line's **Newest:** names, so the newest row is first. It is not the row's
+age, which counts how long the document has been waiting in review and can be
+older (a reviewer added today to a document in review for six days sorts as
+asked today). A quiet
 **Sort: Newest first ▾** at the right of the top line also offers **Oldest
 first** and **Others waiting on you first** (the rows where someone else waits
 on the viewer, because they are the last reviewer who owes a verdict or the
 choice is theirs, then newest first within each group; ties fall back to the
-row id). The choice is kept in the browser's local storage, since Wardby has no
-per-person setting on the server: another browser starts at Newest first. A
+row id). The choice is remembered in this browser (its local storage), not on
+the server: another browser starts at Newest first. A
 `sort` in the address (`newest`, `oldest`, `others_waiting`) wins for that view
 only and is not kept. The top line, the tab's count and the quiet sections do
 not change with the sort. `list_work` (and the page's own list request) take

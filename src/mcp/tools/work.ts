@@ -236,7 +236,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
         sort: {
           type: "string",
           enum: [...WAITING_SORTS],
-          description: `The waiting tab's order: ${WAITING_SORTS.map((k) => `${k} (${WAITING_SORT_LABELS[k]})`).join(", ")}. newest when left out. Newest and oldest go by when each row started waiting on you (the age its row shows); others_waiting puts first the rows where you are the last reviewer who owes a verdict or the choice is yours (othersWaitOnYou), newest first within each group. Other tabs ignore it.`,
+          description: `The waiting tab's order: ${WAITING_SORTS.map((k) => `${k} (${WAITING_SORT_LABELS[k]})`).join(", ")}. newest when left out. Newest and oldest go by when each row asked you (askedAt, the time summary.newest uses; not its waitingSince age); others_waiting puts first the rows where you are the last reviewer who owes a verdict or the choice is yours (othersWaitOnYou), newest first within each group. Other tabs ignore it.`,
         },
         issue: ISSUE_PROP,
         agentId: { type: "string" },

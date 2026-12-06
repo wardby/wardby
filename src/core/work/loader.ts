@@ -130,6 +130,8 @@ export interface WorkRow {
     canChoose: boolean;
     /** It asks the viewer (the Waiting for me rule): their review, their choice among its options, their spot check. */
     asksYou: boolean;
+    /** Someone else waits on the viewer on this document (WorkRow.othersWaitOnYou, per document). */
+    othersWaitOnYou: boolean;
     /** Whole working days this Waiting document has waited (a status page never has an age); null otherwise. */
     waitingDays: number | null;
     /** When that wait started (it last entered review); null when waitingDays is. */
@@ -875,12 +877,13 @@ export async function loadWork(
     };
     /** The documents that ask the viewer (asksYou): their choice, their review, their spot check. */
     const asking = new Set<string>();
-    let othersWaitOnYou = false;
+    /** The asking documents where someone else waits on the viewer (#721 E): their choice, or their last verdict. */
+    const othersWait = new Set<string>();
     for (const group of workState ? [] : (openGroups.get(k) ?? [])) {
       const choosable = group.filter((d) => canFor(d).choose);
       if (choosable.length === 0) continue;
       ask = "choose";
-      othersWaitOnYou = true;
+      for (const d of choosable) othersWait.add(d.id);
       for (const d of choosable) {
         asking.add(d.id);
         earliest(askedAtOf(d));
@@ -897,7 +900,7 @@ export async function loadWork(
       asking.add(d.id);
       earliest(askedAtOf(d));
       // The last verdict owed is the viewer's: the author, the router or the other reviewers wait on them.
-      if (owedOn(d).every((key) => key === principalId)) othersWaitOnYou = true;
+      if (owedOn(d).every((key) => key === principalId)) othersWait.add(d.id);
     }
     // A spot check asks without reopening anything; parked work asks no one.
     const rowSpotChecks = workState ? [] : members.flatMap((d) => spotChecksOf.get(d.id) ?? []);
@@ -1019,6 +1022,7 @@ export async function loadWork(
           pagePath: `/d/${d.id}`,
           ...actionsOf(d),
           asksYou: asking.has(d.id),
+          othersWaitOnYou: othersWait.has(d.id),
           waitingDays: daysOf.get(d.id) ?? null,
           waitingSince: sinceOf(d.id),
           inputChanged: changedBy.has(d.id),
@@ -1033,7 +1037,7 @@ export async function loadWork(
       working: setId ? (working.get(setId) ?? null) : null,
       ask,
       askedAt,
-      othersWaitOnYou,
+      othersWaitOnYou: othersWait.size > 0,
       spotChecks: rowSpotChecks.map((c) => ({ id: c.id, documentId: c.documentId })),
       workState,
       workStateReason: workState ? setReason(set?.id) : null,

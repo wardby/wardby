@@ -1,13 +1,15 @@
 /**
  * A draft whose set has moved on (#721 AA): another document of its native set is in review, or a finish of another
  * alternative of its own group already handed that group to its router after the draft's current version. No run is
- * writing the draft (a draft whose writer's run is pending or running is Working, as before), so it reads
+ * writing the draft and no agent is working on its set (a live run of the draft's writer, of the set's router or below
+ * either is Working, as before), so it reads
  * "Draft · part of <title>" (the document in review, or else the set's name) instead of "Working", on its page, the
  * set's rail, Work rows and MCP. Whether its page offers "Finish and hand to <router>" is the routing view's
  * finishRoutes alone: when finishing it would route, the card stays. Titles and set names are stored text: callers
  * show them as text.
  */
 import type { PrismaClient } from "#prisma";
+import { workingOnSets } from "../work/working.js";
 import { optionGroup } from "./option-family.js";
 import { stateBadge } from "./review-state.js";
 
@@ -17,10 +19,7 @@ export const draftPartOfText = (title: string): string => stateBadge("draft", { 
 /** What follows draftPartOfText on the page's Review tab and in MCP's reviewText: the same words on both. */
 export const DRAFT_PART_OF_NOTE = "Nothing is being worked on it now.";
 
-type Db = Pick<
-  PrismaClient,
-  "document" | "documentSet" | "documentReviewEvent" | "reviewJob" | "documentVersion" | "run"
->;
+type Db = PrismaClient;
 
 /**
  * What a draft is part of: the document in review (its id and title) and its set's name. A caller names the document
@@ -69,7 +68,16 @@ export async function draftPartOf(db: Db, ids: readonly string[]): Promise<Map<s
     ).map((r) => r.id),
   );
   const written = new Set(versions.filter((v) => live.has(v.runId!)).map((v) => v.documentId));
-  const drafts = found.filter((d) => !written.has(d.id));
+  const unwritten = found.filter((d) => !written.has(d.id));
+  // A set an agent is working on now (working.ts: a live run that wrote it, a live router run of its review jobs, or
+  // any run below those, such as the router's child revising a draft before it publishes) is Working: its drafts may be
+  // the work in hand.
+  const marks = await workingOnSets(db, [...new Set(unwritten.map((d) => d.setId!))]);
+  const busy = (setId: string) => {
+    const status = marks.get(setId)?.status;
+    return status === "starting" || status === "working";
+  };
+  const drafts = unwritten.filter((d) => !busy(d.setId!));
   const setIds = [...new Set(drafts.map((d) => d.setId!))];
   if (setIds.length === 0) return out;
   const members = await db.document.findMany({

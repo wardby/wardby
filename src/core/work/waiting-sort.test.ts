@@ -10,8 +10,8 @@ import {
 
 const row = (id: string, at: string | null, extra: Partial<WaitingSortable> = {}): WaitingSortable => ({
   id,
-  waitingSince: at,
-  askedAt: null,
+  waitingSince: null,
+  askedAt: at,
   ...extra,
 });
 
@@ -22,12 +22,12 @@ describe("Waiting for me's order (#721 E)", () => {
     row("c", "2026-12-01T00:00:00Z", { othersWaitOnYou: true }),
     // A tie with b: the id decides.
     row("a2", "2026-12-02T00:00:00Z"),
-    // No review wait: when the viewer was asked (a choice).
-    row("d", null, { askedAt: new Date("2026-12-03T00:00:00Z") }),
+    // In review for weeks, but it asked the viewer only on the 3rd: it sorts by the ask.
+    row("d", "2026-12-03T00:00:00Z", { waitingSince: new Date("2026-11-10T00:00:00Z") }),
   ];
   const ids = (list: WaitingSortable[]) => list.map((r) => r.id);
 
-  it("newest first by default, by when each row started waiting on the viewer, ties by id", () => {
+  it("newest first by default, by when each row started asking the viewer (not its review age), ties by id", () => {
     expect(DEFAULT_WAITING_SORT).toBe("newest");
     expect(ids(sortWaiting(rows, "newest"))).toEqual(["a", "d", "a2", "b", "c"]);
   });
@@ -49,6 +49,10 @@ describe("Waiting for me's order (#721 E)", () => {
   it("reads Dates and ISO strings alike; a row with no time sorts as the oldest", () => {
     expect(waitingTimeOf(row("x", "2026-12-01T00:00:00Z"))).toBe(Date.parse("2026-12-01T00:00:00Z"));
     expect(waitingTimeOf(row("x", null))).toBe(0);
+    // Only a row with no ask falls back to its review start.
+    expect(waitingTimeOf(row("x", null, { waitingSince: "2026-12-02T00:00:00Z" }))).toBe(
+      Date.parse("2026-12-02T00:00:00Z"),
+    );
     expect(ids(sortWaiting([row("n", null), row("m", "2026-12-01T00:00:00Z")], "newest"))).toEqual(["m", "n"]);
   });
 

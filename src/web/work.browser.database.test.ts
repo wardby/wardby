@@ -242,6 +242,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.goto(`${server.origin}/d/?tab=waiting&sort=newest`);
     await expect.poll(() => rowTitles(p)).toEqual(["Sort newest", "Sort middle", "Sort oldest"]);
     expect(await p.evaluate(() => localStorage.getItem("wardby.waitingSort"))).toBe("oldest");
+    // Leave no kept order behind for a later check of the default order.
+    await p.evaluate(() => localStorage.removeItem("wardby.waitingSort"));
     await p.close();
   }, 90_000);
 

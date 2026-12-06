@@ -539,6 +539,12 @@ describe("Waiting for me: the row leads with the viewer's task", () => {
     const long = "x".repeat(120);
     expect(shortLinkText(long)).toHaveLength(LINK_TEXT_CHARS);
     expect(shortLinkText("short")).toBe("short");
+    // Cut by code points: an emoji at the cut is kept whole, never half of a surrogate pair.
+    const emoji = `${"x".repeat(78)}🙂🙂🙂`;
+    const cut = shortLinkText(emoji);
+    expect(Array.from(cut)).toHaveLength(LINK_TEXT_CHARS);
+    expect(cut).toBe(`${"x".repeat(78)}🙂…`);
+    expect(shortLinkText(`${"x".repeat(79)}🙂`)).toBe(`${"x".repeat(79)}🙂`);
     const title = "A very long document title that keeps going ".repeat(3).trim();
     const { host } = mount(row({ documents: [idle("a", { title })] }));
     const a = host.querySelector(".w-docs > li > a")!;

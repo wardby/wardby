@@ -1,10 +1,12 @@
 /**
  * Waiting for me's order (#721 E), shared by the page (work-index.ts sorts the rows it has) and list_work (rows.ts),
- * so the two never disagree. Newest first by default. A row's time is when it started waiting on the viewer: the
- * oldest waiting document's start (the time the row's age shows), else when the viewer was asked (a choice or a spot
- * check has no review wait). "Others waiting on you first" puts first the rows where someone else waits on the viewer
- * (othersWaitOnYou: the viewer is the last reviewer who owes a verdict, or the choice is theirs), newest first within
- * each group. Ties fall back to the row id, so the order is stable.
+ * so the two never disagree. Newest first by default. A row's time is when it started asking the viewer: askedAt, the
+ * earliest ask among the documents that ask them (loader.ts askedAtOf: when they were made a reviewer, or the
+ * document's latest review event, whichever is later; a choice's or a spot check's own time). It is the time the
+ * summary's "Newest:" reads, so the newest row is the one it names; a row's age (waitingDays) stays the document's
+ * own wait in review, which can be older. "Others waiting on you first" puts first the rows where someone else waits
+ * on the viewer (othersWaitOnYou: the viewer is the last reviewer who owes a verdict, or the choice is theirs),
+ * newest first within each group. Ties fall back to the row id, so the order is stable.
  */
 
 export const WAITING_SORTS = ["newest", "oldest", "others_waiting"] as const;
@@ -29,9 +31,9 @@ export interface WaitingSortable {
   othersWaitOnYou?: boolean;
 }
 
-/** When the row started waiting on the viewer, in ms; 0 when it has no time (never in practice: it asks them). */
+/** When the row started asking the viewer, in ms (askedAt; waitingSince only for a row without one); 0 for neither. */
 export function waitingTimeOf(r: WaitingSortable): number {
-  const at = r.waitingSince ?? r.askedAt;
+  const at = r.askedAt ?? r.waitingSince;
   if (at === null) return 0;
   const ms = (at instanceof Date ? at : new Date(at)).getTime();
   return Number.isNaN(ms) ? 0 : ms;

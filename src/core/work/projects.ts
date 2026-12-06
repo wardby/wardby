@@ -601,6 +601,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         canOpenReview: listed?.canOpenReview ?? false,
         canChoose: listed?.canChoose ?? false,
         asksYou: listed?.asksYou ?? false,
+        othersWaitOnYou: listed?.othersWaitOnYou ?? false,
         waitingDays: listed?.waitingDays ?? null,
         waitingSince: listed?.waitingSince ?? null,
         inputChanged: listed?.inputChanged ?? false,
@@ -622,7 +623,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
       return {
         ask,
         askedAt: ask ? r.row.askedAt : null,
-        othersWaitOnYou: ask !== null && r.row.othersWaitOnYou,
+        othersWaitOnYou: ask !== null && (listed?.othersWaitOnYou ?? false),
         spotChecks,
       };
     })(),
