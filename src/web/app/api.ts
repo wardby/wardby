@@ -155,8 +155,10 @@ export interface ReviewPayload {
   replacedBy?: { id: string; title: string } | null;
   /** While an agent's close decides the state: who, at which level and tier. */
   acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
-  /** A draft whose set has moved on: what it is part of ("Draft · part of <this>"); no Finish and hand then. */
+  /** A draft whose set has moved on: what it is part of ("Draft · part of <this>"). */
   partOf?: string | null;
+  /** partOf is a sibling whose review round is open: no Finish and hand (Mark finished stays under Manage). */
+  partOfRound?: boolean;
   /** The loop label set on it (text). */
   label?: string | null;
   /** The labels its router declares that fit its state now (for people with write access). */

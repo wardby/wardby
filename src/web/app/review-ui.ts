@@ -974,9 +974,10 @@ export class ReviewPanel {
   private finishLeadsCard(): { id: string; name: string } | null {
     const r = this.review;
     const router = r.routing?.router ?? null;
-    // A draft whose set has moved on (partOf) keeps the hand-off when finishing it routes (finishRoutes): its finish
-    // is what hands the group on again.
-    if (this.lastChoice || r.state !== "draft" || !router || r.routing?.finishRoutes === false) return null;
+    // While a sibling's review round is open (partOfRound) finishing would start the router mid-review: no hand-off
+    // here (Mark finished stays under Manage). A draft of a routed group keeps it when finishing routes (finishRoutes).
+    if (this.lastChoice || r.state !== "draft" || !router || r.routing?.finishRoutes === false || r.partOfRound)
+      return null;
     return stateControls(r).finish ? router : null;
   }
 

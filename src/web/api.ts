@@ -413,6 +413,8 @@ export function reviewJson(view: ReviewView) {
     acceptedByAgent: view.acceptedByAgent,
     // A draft whose set has moved on (draft-part-of.ts): what it is part of, as text.
     partOf: view.partOf,
+    // While a sibling's review round is open the page offers no Finish and hand (review-ui.ts finishLeadsCard).
+    partOfRound: view.partOfRound,
     label: view.label,
     labelOptions: view.labelOptions,
     flags: view.flags,

@@ -1,11 +1,13 @@
 /**
- * A draft whose set has moved on (#721 AA): another document of its native set is in review, or a finish of another
+ * A draft whose set has moved on (#721 AA): another document of its native set has an open review round (in review,
+ * or changes requested), or a finish of another
  * alternative of its own group already handed that group to its router after the draft's current version. No run is
  * writing the draft and no agent is working on its set (a live run of the draft's writer, of the set's router or below
  * either is Working, as before), so it reads
  * "Draft · part of <title>" (the document in review, or else the set's name) instead of "Working", on its page, the
- * set's rail, Work rows and MCP. Whether its page offers "Finish and hand to <router>" is the routing view's
- * finishRoutes alone: when finishing it would route, the card stays. Titles and set names are stored text: callers
+ * set's rail, Work rows and MCP. While a sibling's review round is open (documentId set) its page offers no "Finish
+ * and hand to <router>": finishing would start the router mid-review (Mark finished stays under Manage). In the
+ * routed-group case the card follows the routing view's finishRoutes. Titles and set names are stored text: callers
  * show them as text.
  */
 import type { PrismaClient } from "#prisma";
@@ -109,7 +111,10 @@ export async function draftPartOf(db: Db, ids: readonly string[]): Promise<Map<s
   for (const d of drafts) {
     const set = d.setId!;
     const setName = names.get(set) ?? "its set";
-    const inReview = members.find((m) => m.setId === set && m.id !== d.id && m.reviewState === "in_review");
+    // A sibling whose review round is open: in review, or sent back (changes requested) and not yet revised. One in
+    // review is preferred.
+    const sibling = (state: string) => members.find((m) => m.setId === set && m.id !== d.id && m.reviewState === state);
+    const inReview = sibling("in_review") ?? sibling("changes_requested");
     if (inReview) {
       out.set(d.id, { documentId: inReview.id, title: inReview.title, setName });
       continue;

@@ -195,10 +195,15 @@ export interface ReviewView {
   acceptedByAgent: { agentName: string; level: number; tier: number } | null;
   /**
    * A draft whose set has moved on (draft-part-of.ts): the document in review it is part of (its title, when the
-   * viewer can read it) or its set's name. It reads "Draft · part of <this>", and offers no Finish and hand. Null
-   * otherwise, and for a share-link visitor.
+   * viewer can read it) or its set's name. It reads "Draft · part of <this>". Null otherwise, and for a share-link
+   * visitor.
    */
   partOf: string | null;
+  /**
+   * partOf names a sibling whose review round is open (in review or changes requested), not a routed group: the page
+   * offers no "Finish and hand to <router>" then (finishing would start the router mid-review). False otherwise.
+   */
+  partOfRound: boolean;
   /**
    * The document's set when it is in one and the viewer is a member: its id, gate and tier, and whether it is a report
    * set (plans/report.ts: never a gate, and its run's new version keeps a finished document finished). Null outside
@@ -880,12 +885,16 @@ export function routerStatusText(view: ReviewView, opts: { noted?: boolean } = {
   return last.mine ? lastReviewerText(router) : `Every reviewer has given a verdict. ${routerStartsSoonText(router)}`;
 }
 
-/** The viewer's "part of" for a draft whose set has moved on (draft-part-of.ts), or null. */
-async function partOfFor(db: PrismaClient, documentId: string, viewer: Viewer): Promise<string | null> {
+/** The viewer's "part of" for a draft whose set has moved on (draft-part-of.ts), and whether it is a sibling's round. */
+async function partOfFor(
+  db: PrismaClient,
+  documentId: string,
+  viewer: Viewer,
+): Promise<{ partOf: string | null; partOfRound: boolean }> {
   const p = (await draftPartOf(db, [documentId])).get(documentId);
-  if (!p) return null;
+  if (!p) return { partOf: null, partOfRound: false };
   const readable = p.documentId !== null && (await documentAccess(db, p.documentId, viewer)) !== "none";
-  return partOfTitle(p, () => readable);
+  return { partOf: partOfTitle(p, () => readable), partOfRound: p.documentId !== null };
 }
 
 /** How recent the viewer's own verdict may be to read as still being recorded (lastVerdict.pending). */
@@ -1946,7 +1955,7 @@ export async function getReviewView(
         : null,
     replacedBy: state === "replaced" ? await replacedByOf(db, documentId, viewer) : null,
     acceptedByAgent: await acceptedByAgentOf(db, state, rule, events, visitor),
-    partOf: visitor || state !== "draft" ? null : await partOfFor(db, documentId, viewer),
+    ...(visitor || state !== "draft" ? { partOf: null, partOfRound: false } : await partOfFor(db, documentId, viewer)),
     set:
       visitor || !doc.set
         ? null

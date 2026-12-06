@@ -102,6 +102,10 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
     const handed = await draftPartOf(db, [aId, notes]);
     expect(handed.get(aId)).toEqual({ documentId: null, title: null, setName: `Routed ${s}` });
     expect(handed.has(notes)).toBe(false);
+    // A routed group is no open review round: its Finish and hand follows finishRoutes.
+    const handedView = await getReviewView(db, aId, { kind: "principal", principalId: owner });
+    expect(handedView.partOf).toBe(`Routed ${s}`);
+    expect(handedView.partOfRound).toBe(false);
   });
 
   it("a draft reworked after its group was handed on, or one a run is still writing, is not 'part of'", async () => {
@@ -185,5 +189,20 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
       await db.reviewJob.deleteMany({ where: { reviewEventId: event.id } });
       await db.run.deleteMany({ where: { id: { in: [child.id, routerRun.id] } } });
     }
+  });
+
+  it("an overview sent back (changes requested, a verdict still owed) is an open review round its drafts are part of; one in review is preferred", async () => {
+    const { ids } = await setWith(`Sent back ${s}`, ["Directions overview", "Direction A", "Other overview"]);
+    const [overview, a, other] = ids;
+    await db.document.update({ where: { id: overview }, data: { reviewState: "changes_requested" } });
+    const parts = await draftPartOf(db, [a, other]);
+    expect(parts.get(a)).toEqual({ documentId: overview, title: "Directions overview", setName: `Sent back ${s}` });
+    // The page's view: part of the overview, and its review round is open (no Finish and hand on the page).
+    const view = await getReviewView(db, a, { kind: "principal", principalId: owner });
+    expect(view.partOf).toBe("Directions overview");
+    expect(view.partOfRound).toBe(true);
+    // A sibling in review wins over one sent back.
+    await db.document.update({ where: { id: other }, data: { reviewState: "in_review" } });
+    expect((await draftPartOf(db, [a])).get(a)?.documentId).toBe(other);
   });
 });

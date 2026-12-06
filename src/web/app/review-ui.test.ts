@@ -1905,7 +1905,7 @@ describe("ReviewPanel: a draft whose set has moved on (#721 AA)", () => {
     expect(panel.textContent).not.toContain("Finish and hand");
   });
 
-  it("keeps Finish and hand when finishing it would route (the group's last open alternative, or no group)", () => {
+  it("keeps Finish and hand in a routed group when finishing it would route (its group's last open alternative)", () => {
     document.body.replaceChildren();
     const banner = document.createElement("div");
     const panel = document.createElement("div");
@@ -1934,6 +1934,41 @@ describe("ReviewPanel: a draft whose set has moved on (#721 AA)", () => {
     const card = panel.querySelector(".rv-card")!.textContent ?? "";
     expect(card).toContain("Draft · part of Directions overview. Nothing is being worked on it now.");
     expect(card).toContain("Finish and hand to feature-router");
+  });
+
+  it("while a sibling's review round is open (partOfRound), offers no Finish and hand; Mark finished stays in Manage", () => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    new ReviewPanel(
+      {
+        api: { review: vi.fn() } as unknown as Api,
+        banner,
+        panel,
+        showReviewTab: vi.fn(),
+        showChanges: vi.fn(),
+        loadLatest: vi.fn(() => Promise.resolve()),
+        onLock: vi.fn(),
+        onState: vi.fn(),
+      },
+      {
+        ...payload(1),
+        state: "draft",
+        reviewers: [],
+        partOf: "Directions overview",
+        partOfRound: true,
+        // Finishing would route (no group), but the overview is still being reviewed.
+        routing: { router: { id: "fr", name: "feature-router" }, jobs: [], finishRoutes: true },
+        can: { ...payload(1).can, submit: true, review: false, finish: true },
+      },
+      1,
+    );
+    expect(banner.querySelector(".rb-finish")).toBeNull();
+    const card = panel.querySelector(".rv-card")!.textContent ?? "";
+    expect(card).toContain("Draft · part of Directions overview. Nothing is being worked on it now.");
+    expect(panel.textContent).not.toContain("Finish and hand");
+    expect([...panel.querySelectorAll("button")].some((b) => b.textContent?.includes("Mark finished"))).toBe(true);
   });
 });
 
