@@ -193,7 +193,7 @@ export class CommentsUI {
 
   /** A comment body as one line of plain text, with mentions named (badge and pin tooltips). */
   preview(body: string): string {
-    return previewText(body, this.names);
+    return previewText(originalLine(body)?.rest ?? body, this.names);
   }
 
   // ---- permissions ----------------------------------------------------------
@@ -1315,7 +1315,8 @@ export class CommentsUI {
           h("span", { class: "n" }, String(t.number)),
           this.surface.label(t, 40),
         ),
-        h("div", { class: "t" }, first ? previewText(first.body, this.names) : ""),
+        // A brought-in thread's "Original: …" line is a link in the thread itself, never a raw path here (#721 E10).
+        h("div", { class: "t" }, first ? previewText(originalLine(first.body)?.rest ?? first.body, this.names) : ""),
         h(
           "div",
           { class: "m" },

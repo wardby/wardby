@@ -1908,7 +1908,9 @@ async function routingView(
         select: { runId: true, document: { select: { id: true, setId: true, set: { select: { stage: true } } } } },
       })
     : [];
-  const loop = router ? await db.agent.findUnique({ where: { id: router.id }, select: { loopStages: true } }) : null;
+  const loop = router
+    ? await db.agent.findUnique({ where: liveAgentWhere({ id: router.id }), select: { loopStages: true } })
+    : null;
   const loopStages = Array.isArray(loop?.loopStages)
     ? (loop.loopStages as unknown[]).filter((x): x is string => typeof x === "string")
     : [];

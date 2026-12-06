@@ -125,7 +125,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => section(page).count(), { timeout: 20_000 }).toBe(0);
       const own = page.locator(".tp-list .tp-row").first();
       await expect.poll(() => own.textContent(), { timeout: 20_000 }).toContain("Ada Member's comment");
-      expect(await own.textContent()).toMatch(/✦ (working|sent)/);
+      await expect.poll(() => own.textContent(), { timeout: 20_000 }).toMatch(/✦ (working|sent)/);
+      // The row previews the credit and the comment, never the raw /d/ path of the input (#721 E10).
+      expect(await own.textContent()).toContain("Ada Member's comment, sent by");
+      expect(await own.textContent()).not.toContain("/d/");
       await context.close();
     }, 90_000);
 
