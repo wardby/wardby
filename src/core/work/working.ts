@@ -56,6 +56,25 @@ export async function workingOnSets(db: PrismaClient, asked: string[]): Promise<
       })
     ).map((x) => x.id),
   );
+  // A set with no state of its own whose issue was stopped or marked done (one the stopper could not write, #721 M4)
+  // reads as its issue does (work-state.ts workStateOf: the set's own state, else its issue's).
+  const ownState = new Set(
+    (
+      await db.documentSet.findMany({
+        where: { id: { in: asked.filter((id) => !ended.has(id)) }, workState: { not: null } },
+        select: { id: true },
+      })
+    ).map((x) => x.id),
+  );
+  const byIssue = await db.workIssueLink.findMany({
+    where: {
+      setId: { in: asked.filter((id) => !ended.has(id) && !ownState.has(id)) },
+      detachedAt: null,
+      workItem: { workState: { in: ["stopped", "completed"] } },
+    },
+    select: { setId: true },
+  });
+  for (const l of byIssue) if (l.setId) ended.add(l.setId);
   const setIds = asked.filter((id) => !ended.has(id));
   if (setIds.length === 0) return out;
 

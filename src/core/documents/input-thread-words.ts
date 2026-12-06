@@ -62,6 +62,9 @@ export function linkTitle(title: string): string {
   const t = title
     .replace(/[[\]\r\n]+/g, " ")
     .replace(/\s+/g, " ")
+    .trim()
+    // A trailing backslash would escape the link's closing bracket (#721 M3).
+    .replace(/\\+$/, "")
     .trim();
   return t || "Untitled";
 }

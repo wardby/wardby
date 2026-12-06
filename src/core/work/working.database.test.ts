@@ -131,6 +131,15 @@ describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout:
     // Parking pauses: a run already going carries on, and the mark says so.
     await db.documentSet.update({ where: { id: setId }, data: { workState: "parked" } });
     expect((await workingOnSets(db, [setId])).get(setId)?.status).toBe("working");
+    // Stopped through its issue only (the stopper could not write this set, M4): no mark either.
+    await db.documentSet.update({ where: { id: setId }, data: { workState: null } });
+    const item = await db.workItem.create({
+      data: { provider: "jira", key: `WK-${randomUUID().slice(0, 6)}`, scopeKey: "WK", workState: "stopped" },
+    });
+    await db.workIssueLink.create({ data: { workItemId: item.id, setId, source: "manual" } });
+    expect((await workingOnSets(db, [setId])).has(setId)).toBe(false);
+    await db.workIssueLink.deleteMany({ where: { workItemId: item.id } });
+    await db.workItem.delete({ where: { id: item.id } });
   });
 
   it("an agent the router started to revise this set's document reads as revising, not the next stage (#721 CG)", async () => {
