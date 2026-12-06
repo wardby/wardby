@@ -1,0 +1,75 @@
+---
+id: late-notes
+title: Late verdict notes (a note added after the next document was written)
+summary: A note a reviewer adds to their verdict after the review router started never reaches the document it started. Wardby says so when the note is saved, marks it on the review, lists it on that document beside its input comments, where its owner or a writer sends it to its agent, and tells every reader of that document.
+audience: operator
+tags:
+  [
+    late note,
+    late notes,
+    late verdict note,
+    note after router started,
+    note too late,
+    added after,
+    save note,
+    verdict note,
+    lateNotes,
+    late_note,
+    noteAt,
+    inputThreads,
+    inputThreadIds,
+    list_comment_threads,
+    send_threads_to_agent,
+    review_document,
+    get_document,
+    critique,
+  ]
+appliesTo: ">=0.12.0"
+---
+
+# Late verdict notes
+
+On a document with a [review router](route-work-from-reviews.md), the router starts about a minute after the last verdict and reads every verdict's note as it is then. A reviewer can still add or change the note on their verdict afterwards (**Save note**, or `review_document` with the same verdict and a `note`). The note is kept, but the run that already started, and the document it writes (for example the Critique written from the Directions), never read it. Wardby makes that visible and lets the note be sent on.
+
+## When you save the note
+
+- Once the router has started, the note box says so before you type: "Too late to reach _document_ as it's written. A note added now goes to its owner to send on." (before that document exists: "Too late to reach _router_'s run. A note added now goes to the next stage's owner to send on.").
+- After **Save note**, the page and `review_document`'s `reviewText` say: "Saved, but too late for _document_: _router_ had already started. _Owner_ can still send it to _agent_ from _document_." Before the document exists: "Saved, but too late: _router_ had already started. The next stage's owner can send it on." While the router's run waits behind another router run of the same work, the middle reads "_router_'s next run already has this verdict as it was".
+- Under **Reviewers** (and on the reviewer's line in `reviewText`) the note is marked "added after _document_ was started" (or "added after _router_ started").
+
+_Document_ is the newest document written from this one that you can read (one whose current version links to it).
+
+The router's task says when it read the verdicts, as a time of day: "Every reviewer has given a verdict (as of 06:18 UTC; a note added after that is not here): Sam approved — note: "…"; Priya approved (no note at that time)."
+
+## Which notes are late
+
+A note is **late** for a document when it was set after that document was started (the start of the run that wrote its first version, or the document's creation when no run wrote it), on a verdict on the input's current version. Wardby records when each note is set; a note cleared has no time, and notes saved before Wardby recorded this count as given with their verdict. Only inputs as [Comments on a document's inputs](input-comments.md) counts them, and only those you can read; a share-link guest sees none.
+
+## On the document written from it
+
+- **A notice at the top**, for everyone who can read the input: one line per reviewer, "_Reviewer_ added a note to their verdict after this was written. It isn't reflected below." with **Read it →**. It stays until a version of the document written after the note was sent in exists, so the document's own "no note" is never left unexplained.
+- **Under Comments on inputs**, beside the input comments and counted with them: "_Reviewer_ added a note to their verdict (Approved) after this was written:" (or "(Requested changes)"), the note, **Open in _input_** (the input's Review tab) and **✦ Send to _agent_** when you can send this document's threads.
+
+## What a send does
+
+It works as a comment from an input does, in the same run as anything sent with it. A new thread is started on this document by you:
+
+```text
+Priya's note on their verdict on "Directions", added after this was written:
+Gift wrap must be optional.
+Original: /d/<input id>
+```
+
+Its text is redacted against this document's agent's secret values like any comment, and everyone who can read this document can read it. Nothing is replied anywhere for a note. The note then leaves the list; a second send is refused with [`comment_thread_already_sent`](errors/comment-thread-already-sent.md). If the reviewer edits the note again, it is listed again.
+
+## Over MCP
+
+- `list_comment_threads`: a late note is a row of `inputThreads` with `kind: "late_note"`, `id` (the input's reviewer id), `inputDocumentId`, `inputKind`, `verdict` and `noteAt`; comment rows have `kind: "comment"`. The words and the note are in `inputThreadsText`, wrapped as untrusted context.
+- `send_threads_to_agent`: pass the late note's `id` in `inputThreadIds`.
+- `get_document`: `lateNotes` (`id`, `inputDocumentId`, `sentAsThreadNumber`, null until it is sent) and the notice lines in `reviewText`.
+
+## Related
+
+- [Comments on a document's inputs](input-comments.md)
+- [Route work from reviews](route-work-from-reviews.md)
+- [Close a stage the loop moved past](close-stage.md)

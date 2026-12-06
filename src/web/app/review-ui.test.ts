@@ -1876,23 +1876,32 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
     it("a note saved while the run is queued says so; one whose router never started says only Saved", async () => {
       await saveNote(
         { settling: false, mine: true, queued: true },
-        "Saved. feature-router's next run already has this verdict queued, so it may not see this note.",
+        "Saved, but too late: feature-router's next run already has this verdict as it was. The next stage's owner can send it on.",
       );
       const refused = await saveNote({ settling: false, mine: true }, "Note saved");
-      expect(refused).not.toContain("may not see this note");
+      expect(refused).not.toContain("too late");
     });
 
-    it("a note saved after the router started says it may not see it", async () => {
+    it("a note saved after the router started says it did not reach it, who can send it on, and marks it (#721 change 2)", async () => {
       const { panel, ui, review } = mountLast({ settling: false, mine: true, started: true });
+      // Before typing, the box says the window has closed (no document written from it yet).
+      expect(panel.querySelector<HTMLTextAreaElement>("textarea")!.placeholder).toBe(
+        "Too late to reach feature-router's run. A note added now goes to the next stage's owner to send on.",
+      );
       const base = payload(2);
       review.mockResolvedValue({
         review: {
           ...base,
           state: "approved",
           reviewers: [
-            { ...reviewer("r1", "Ada", "approved", true), note: "late" },
+            {
+              ...reviewer("r1", "Ada", "approved", true),
+              note: "late",
+              noteLate: { title: "Critique: gifts", router: null },
+            },
             reviewer("r2", "Lee Reviewer", "approved"),
           ],
+          writtenFrom: { title: "Critique: gifts", owner: "Dana Owner", agent: "loop-critic" },
           routing: {
             router: { id: "fr", name: "feature-router" },
             jobs: [],
@@ -1906,7 +1915,14 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       [...panel.querySelectorAll("button")].find((b) => b.textContent === "Save note")!.click();
       void ui;
       await vi.waitFor(() =>
-        expect(panel.textContent).toContain("Saved. feature-router had already started, so it may not see this note."),
+        expect(panel.textContent).toContain(
+          "Saved, but too late for Critique: gifts: feature-router had already started. Dana Owner can still send it to loop-critic from Critique: gifts.",
+        ),
+      );
+      // Beside the note under Reviewers; and the box names the document now.
+      expect(panel.querySelector(".rv-note-late")?.textContent).toBe("added after Critique: gifts was started");
+      expect(panel.querySelector<HTMLTextAreaElement>("textarea")!.placeholder).toBe(
+        "Too late to reach Critique: gifts as it's written. A note added now goes to its owner to send on.",
       );
     });
   });

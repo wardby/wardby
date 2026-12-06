@@ -483,7 +483,9 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       await due(changed.id, -1_000);
       await tick();
       expect(calls.at(-1)!.jobId).toBe(changed.id);
-      expect(calls.at(-1)!.task).toContain("Every reviewer has given a verdict: Ann Lead approved (no note).");
+      expect(calls.at(-1)!.task).toMatch(
+        /Every reviewer has given a verdict \(as of \d\d:\d\d UTC; a note added after that is not here\): Ann Lead approved \(no note at that time\)\./,
+      );
       // The owner's own note on the change of reviewers reaches the router beside the verdicts.
       expect(calls.at(-1)!.task).toContain('Note from Olive Owner: "Bob is away this week"');
     });

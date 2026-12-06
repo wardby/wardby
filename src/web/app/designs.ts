@@ -395,6 +395,8 @@ async function mount(
   );
   // Why a locked design can't be edited, and Reopen for review or Unarchive when the viewer may (review-ui.ts).
   const lockBanner = h("div", { class: "banner lock-banner", hidden: true, role: "note" });
+  // Late verdict notes on its inputs (#721 change 2): one line per reviewer, drawn by the comments panel.
+  const lateNotice = h("div", { class: "banner late-notes", hidden: true, role: "note" });
   // A design opened read-only and reopened while open: Reload to edit it.
   const reopenBanner = h("div", { class: "banner reopen-banner", hidden: true, role: "note" });
   let agentName = payload.document.agentName ?? null;
@@ -603,6 +605,7 @@ async function mount(
       banner,
       changedBanner,
       lockBanner,
+      lateNotice,
       reopenBanner,
       saveBanner,
       h(
@@ -951,6 +954,8 @@ async function mount(
       panel: commentsPanel,
       count,
       returnToLatest: () => designHistory.back(),
+      lateNotice,
+      showPanel: () => showTab("comments"),
       onViewer: (v) => {
         viewer = v;
         renderViewer();

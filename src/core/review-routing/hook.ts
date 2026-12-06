@@ -473,7 +473,7 @@ async function route(
       note: verdicts?.length ? (events.find((e) => e.kind === "reviewers_changed" && e.note)?.note ?? null) : note,
       builderStarted,
       ...(agentAccepted ? { agentAccepted } : {}),
-      ...(verdicts?.length ? { verdicts } : {}),
+      ...(verdicts?.length ? { verdicts, verdictsAsOf: now } : {}),
     });
     // One router decision at a time per piece of work (queue.ts): while its router run is running, this action
     // waits, and the next router run takes every action that waited.

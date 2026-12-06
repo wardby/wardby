@@ -119,7 +119,10 @@ and `resolve_thread` act as you.
 `list_comment_threads` also lists the open threads on the document's inputs
 (`inputThreads`, `inputThreadsTotal`, their text in `inputThreadsText`), and
 `send_threads_to_agent` takes `inputThreadIds` to bring them in and send them in
-the same run. See `input-comments`.
+the same run. See `input-comments`. Late verdict notes on the inputs (a
+reviewer's note added after this document was written) are rows of
+`inputThreads` with `kind: "late_note"`, sent the same way, and `get_document`
+lists them in `lateNotes`. See `late-notes`.
 
 `send_threads_to_agent` sends open threads on a repository-linked document to
 its coding agent. It needs write access to the document and the `runs:trigger`

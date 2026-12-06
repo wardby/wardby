@@ -167,6 +167,8 @@ export async function createThread(
     body: string;
     /** The input document's thread this one brings in (input-threads.ts); absent for a new comment. */
     fromThreadId?: string;
+    /** The input reviewer whose late verdict note this thread brings in, and that note's time (late-notes.ts). */
+    fromNote?: { reviewerId: string; noteAt: Date };
   },
 ): Promise<{ threadId: string; number: number; mentionsWithoutAccess: string[] }> {
   const doc = await requireDocumentAccess(db, input.documentId, input.viewer, "comment");
@@ -204,6 +206,9 @@ export async function createThread(
                 versionId: doc.currentVersionId!,
                 anchor,
                 ...(input.fromThreadId ? { fromThreadId: input.fromThreadId } : {}),
+                ...(input.fromNote
+                  ? { fromReviewerId: input.fromNote.reviewerId, fromNoteAt: input.fromNote.noteAt }
+                  : {}),
               },
             });
             await tx.comment.create({ data: { threadId: thread.id, body, ...authorFields(input.viewer) } });
@@ -217,6 +222,18 @@ export async function createThread(
     // A thread brought in from an input exists once per document (unique documentId, fromThreadId): when another
     // send brought it in first, this one fails on that key (P2002) or, under serializable isolation, as a conflict
     // that outlasted its retries. Either way the first one's thread is there now.
+    // A late note is brought in once per document at its time (unique documentId, fromReviewerId, fromNoteAt): the
+    // same race, the same answer.
+    if (input.fromNote) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        throw new Error("comment_thread_already_sent", { cause: err });
+      }
+      const first = await db.commentThread.findFirst({
+        where: { documentId: doc.id, fromReviewerId: input.fromNote.reviewerId, fromNoteAt: input.fromNote.noteAt },
+        select: { id: true },
+      });
+      if (first) throw new Error("comment_thread_already_sent", { cause: err });
+    }
     if (input.fromThreadId) {
       // P2002 can only be that key here (the per-document number is assigned under serializable isolation): even
       // when the first one's thread was removed again since, this send lost the race.

@@ -40,7 +40,9 @@ import {
   SETTLING,
   SUPERSEDED,
 } from "../review-routing/settle.js";
-import { afterVerdictText, noteAfterStartText, noteQueuedText } from "../work/state.js";
+import { afterVerdictText, noteAfterStartText, noteQueuedText, type WrittenFrom } from "../work/state.js";
+import { writtenFrom } from "./late-notes.js";
+import { notifyThreadDependents } from "./dependents.js";
 import { earlierSetsOf } from "../work/earlier-sets.js";
 import { draftPartOf, partOfTitle } from "./draft-part-of.js";
 import { notifyDocumentChange } from "./events.js";
@@ -110,6 +112,12 @@ export interface ReviewerView {
    * anyone's principal id.
    */
   commentIds: string[];
+  /**
+   * The note (on a current verdict) was saved after the document written from this one was started (`title`, as the
+   * viewer reads it) or, before one exists, after the router started (`router`): it did not reach it (#721 change 2;
+   * state.ts noteAddedAfterText). Absent otherwise.
+   */
+  noteLate?: { title: string | null; router: string | null };
 }
 
 export interface ReviewEventView {
@@ -193,6 +201,11 @@ export interface ReviewView {
   label: string | null;
   /** The labels its router declares that fit the document's state now: what a person with write access may pick. */
   labelOptions: string[];
+  /**
+   * The newest document written from this one that the viewer can read (late-notes.ts writtenFrom): its title, owner
+   * and agent names, for the late-note wording (state.ts noteAfterStartText). Null for a share-link visitor or none.
+   */
+  writtenFrom: WrittenFrom | null;
   /** The state's super state and, once closed, its outcome (review-state.ts). */
   superState: SuperState;
   outcome: Outcome | null;
@@ -735,7 +748,10 @@ async function applyVerdict(
       note = note ? `${prefix}: ${note}` : prefix;
     }
     if (stored.note === note) return null;
-    await tx.documentReviewer.update({ where: { id: mine.id }, data: { note } });
+    // When the note was set (#721 late notes): a note added after a document was written from this one is listed
+    // there; a cleared note has no time.
+    const noteAt = note === null ? null : await actionTime(tx, null);
+    await tx.documentReviewer.update({ where: { id: mine.id }, data: { note, noteAt } });
     if (stored.verdictAt) {
       await tx.documentReviewEvent.updateMany({
         where: {
@@ -755,7 +771,7 @@ async function applyVerdict(
   const at = await actionTime(tx, lastEventAt);
   await tx.documentReviewer.update({
     where: { id: mine.id },
-    data: { verdict, versionNumber: rule.currentVersion, note, verdictAt: at },
+    data: { verdict, versionNumber: rule.currentVersion, note, verdictAt: at, noteAt: note === null ? null : at },
   });
   const next = await readReview(tx, row.id);
   return {
@@ -867,6 +883,9 @@ export async function reviewDocument(
     await postponeSettling(db, input.documentId);
     await notifyDocumentChange(db, input.documentId, "review");
   }
+  // A note set or changed may be a late note on the documents written from this one (late-notes.ts): their open
+  // pages refetch (id-only events).
+  if (changed !== false && changed !== null) await notifyThreadDependents(db, input.documentId, "thread");
   if (changed === true) {
     await notifyDocumentChange(db, input.documentId, "review");
     // Spec §7b: the verdict that approves a plan set's last document notifies or starts a build.
@@ -891,8 +910,8 @@ export function routerStatusText(view: ReviewView, opts: { noted?: boolean } = {
   const router = view.routing?.router?.name;
   if (!router) return null;
   const last = view.routing?.lastVerdict ?? null;
-  if (opts.noted && last?.started) return noteAfterStartText(router);
-  if (opts.noted && last?.queued) return noteQueuedText(router);
+  if (opts.noted && last?.started) return noteAfterStartText(router, view.writtenFrom);
+  if (opts.noted && last?.queued) return noteQueuedText(router, view.writtenFrom);
   // Never on a forced approval: it is final, and nobody's verdict is waited for.
   if (view.forced) return null;
   const mine = view.reviewers.find((r) => r.me && r.current && r.verdict !== "none")?.verdict;
@@ -2037,6 +2056,29 @@ export async function getReviewView(
         ).map((r) => [r.id, r.agent.name] as const)
       : [],
   );
+  const routing = await routingView(
+    db,
+    documentId,
+    viewer,
+    owner,
+    cipher,
+    reviewers.map((r) => ({
+      principalId: r.principalId,
+      guestId: r.guestId,
+      name: nameOf(r.principalId, r.guestId),
+      createdAt: r.createdAt,
+    })),
+  );
+  // Late notes (#721 change 2): the document written from this one, and each current verdict's note saved after it
+  // was started (or, before one exists, after the router started) is marked so.
+  const written = await writtenFrom(db, documentId, viewer);
+  const routerStart = routing?.router && !written ? await routerStartedAt(db, documentId, rule.currentVersion) : null;
+  for (const r of reviewerViews) {
+    const at = reviewers.find((x) => x.id === r.id)?.noteAt ?? null;
+    if (!r.note || !at || !r.current) continue;
+    if (written && at > written.startedAt) r.noteLate = { title: written.title, router: null };
+    else if (routerStart && at > routerStart) r.noteLate = { title: null, router: routing!.router!.name };
+  }
   return {
     documentId,
     state,
@@ -2096,19 +2138,8 @@ export async function getReviewView(
     superState: superState(state),
     outcome: outcome(state),
     flags: { inputChanged: inputsChanged, runFailed: failedRun },
-    routing: await routingView(
-      db,
-      documentId,
-      viewer,
-      owner,
-      cipher,
-      reviewers.map((r) => ({
-        principalId: r.principalId,
-        guestId: r.guestId,
-        name: nameOf(r.principalId, r.guestId),
-        createdAt: r.createdAt,
-      })),
-    ),
+    routing,
+    writtenFrom: written ? { title: written.title, owner: written.owner, agent: written.agent } : null,
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
       review: canReview,
@@ -2166,4 +2197,23 @@ export async function reviewCandidates(
     select: { id: true, name: true },
   });
   return { members, guests: guests.map((g) => ({ guestId: g.id, name: g.name })) };
+}
+
+/**
+ * When the router run of the newest routed verdict (or change of reviewers) on `version` started, or null when none
+ * started: a note saved after it did not reach that run.
+ */
+async function routerStartedAt(db: PrismaClient, documentId: string, version: number): Promise<Date | null> {
+  const events = await db.documentReviewEvent.findMany({
+    where: { documentId, versionNumber: version, kind: { in: [...SETTLE_KINDS] } },
+    select: { id: true },
+  });
+  if (events.length === 0) return null;
+  const job = await db.reviewJob.findFirst({
+    where: { routerRunId: { not: null }, reviewEventId: { in: events.map((e) => e.id) } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { routerRunId: true },
+  });
+  if (!job?.routerRunId) return null;
+  return (await db.run.findUnique({ where: { id: job.routerRunId }, select: { startedAt: true } }))?.startedAt ?? null;
 }

@@ -30,3 +30,12 @@ describe("comments on a document's inputs help", () => {
     expect(top3("input_thread_target_unsupported")).toContain("errors/input-thread-target-unsupported");
   });
 });
+
+describe("late verdict notes help", () => {
+  it.each(["late note", "late notes", "note after router started", "late_note", "lateNotes", "added after"])(
+    "finds the article for %s",
+    (query) => {
+      expect(top3(query)).toContain("late-notes");
+    },
+  );
+});

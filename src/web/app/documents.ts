@@ -145,6 +145,8 @@ async function mount(
   const banner = h("div", { class: "banner", hidden: true, role: "note" });
   // Why a locked document can't be edited, and Reopen for review or Unarchive when the viewer may (review-ui.ts).
   const lockBanner = h("div", { class: "banner lock-banner", hidden: true, role: "note" });
+  // Late verdict notes on its inputs (#721 change 2): one line per reviewer, drawn by the comments panel.
+  const lateNotice = h("div", { class: "banner late-notes", hidden: true, role: "note" });
   let agentName = payload.document.agentName ?? null;
   const lossyNotice = h("div", { class: "banner", hidden: true, role: "note" }, LOSSY_NOTICE);
   const planBar = planBarHost();
@@ -273,6 +275,7 @@ async function mount(
       ),
       workingBar.el,
       lockBanner,
+      lateNotice,
       banner,
       changedBanner,
       lossyNotice,
@@ -438,6 +441,8 @@ async function mount(
         startLive();
       },
       returnToLatest: () => edits.back(),
+      lateNotice,
+      showPanel: () => showTray("comments"),
     },
     viewer,
   );

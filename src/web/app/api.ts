@@ -81,6 +81,26 @@ export interface InputThreadView {
   comments: ThreadCommentView[];
 }
 
+/** A late verdict note on one of the document's inputs (#721 change 2), under "Comments on inputs". */
+export interface InputNoteView {
+  /** The input's reviewer id: what a send takes (with inputThreadIds). */
+  id: string;
+  input: { id: string; title: string; kind: "document" | "design" };
+  reviewer: string;
+  verdict: "approved" | "changes_requested";
+  note: string;
+  noteAt: string;
+}
+
+/** A reviewer of an input whose late note the page's top notice names (#721 change 2). */
+export interface LateNoteNotice {
+  id: string;
+  inputDocumentId: string;
+  reviewer: string;
+  /** The thread here it was sent in as, while no version written since exists; null until it is sent. */
+  sentAs: number | null;
+}
+
 export interface DocumentPayload {
   document: {
     id: string;
@@ -101,7 +121,15 @@ export interface DocumentPayload {
    * Open comments on the document's inputs not yet brought in (members only; absent when there are none): the newest
    * 50, how many in all, and why they can't be sent to this document's agent now (an error code), or null.
    */
-  inputThreads?: { threads: InputThreadView[]; total: number; sendRefused: string | null };
+  inputThreads?: {
+    threads: InputThreadView[];
+    /** Late verdict notes on the inputs, listed with the comments and counted in total. */
+    notes?: InputNoteView[];
+    total: number;
+    sendRefused: string | null;
+  };
+  /** The top notice's reviewers (late verdict notes on the inputs). Absent when there are none. */
+  lateNotes?: LateNoteNotice[];
   /** Names for @[guest:id] mentions in these threads (this document's own guests only). */
   mentionedGuests?: { guestId: string; name: string }[];
   review: ReviewPayload;
@@ -136,6 +164,8 @@ export interface ReviewerPayload {
   commentIds?: string[];
   /** How many comments that is, exactly (more than commentIds holds past the cap). */
   commentCount?: number;
+  /** The note was saved after the document written from this one (or the router) started: "added after …". */
+  noteLate?: { title: string | null; router: string | null };
 }
 
 export interface ReviewEventPayload {
@@ -207,6 +237,8 @@ export interface ReviewPayload {
   currentVersion: number;
   progress: { approved: number; total: number };
   reviewers: ReviewerPayload[];
+  /** The newest document written from this one the viewer reads (late-note wording). Older servers leave it out. */
+  writtenFrom?: { title: string; owner: string; agent: string | null } | null;
   finalApprover: { name: string; me: boolean; ref?: string } | null;
   forced: { byName: string; versionNumber: number; notes: string[] } | null;
   events: ReviewEventPayload[];

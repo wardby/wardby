@@ -10,6 +10,10 @@
  * any of this document's own threads go to the agent in one run (sendThreadsToAgent); and the sender replies on the
  * input's thread with fixed words naming where it went. A thread brought in once is no longer listed.
  *
+ * Late verdict notes on the inputs (late-notes.ts) are listed and sent the same way: an id the send does not find as
+ * a thread is an input reviewer's id, whose late note becomes a new thread here (lateNoteBody, createThread with
+ * fromNote) in the same run; nothing is replied anywhere for a note.
+ *
  * Output: the listing returns stored thread text of documents the viewer can read (redacted when it was stored,
  * against the input's agent); the viewer could read the same text on the input itself, so no new exposure. Nothing
  * here logs a body: a failed reply on an input thread is logged by error name only. Errors are codes.
@@ -44,9 +48,11 @@ import { outsideCode } from "./link-check.js";
 import { MAX_COMMENT_CHARS, MAX_QUOTE_CHARS } from "./limits.js";
 import { markdownToPlainText } from "./plain-text.js";
 import { getDocument } from "./service.js";
-import { SENT_ON_REPLY } from "./input-thread-words.js";
+import { lateNoteBodyHead, SENT_ON_REPLY } from "./input-thread-words.js";
+import { lateNotes, type LateNoteNotice, type LateNoteView } from "./late-notes.js";
 
 export { broughtIntoText, SENT_ON_REPLY } from "./input-thread-words.js";
+export type { LateNoteNotice, LateNoteView } from "./late-notes.js";
 
 const log = logger.child({ module: "documents-input-threads" });
 
@@ -97,10 +103,13 @@ function inputThreadWhere(documentId: string, inputIds: string[]) {
 export async function listInputThreads(
   db: PrismaClient,
   input: { documentId: string; viewer: Viewer },
-): Promise<{ threads: InputThreadView[]; total: number }> {
+): Promise<{ threads: InputThreadView[]; total: number; notes: LateNoteView[]; notices: LateNoteNotice[] }> {
   await requireDocumentAccess(db, input.documentId, input.viewer, "read");
   const inputs = await readableInputs(db, input.documentId, input.viewer);
-  if (inputs.length === 0) return { threads: [], total: 0 };
+  if (inputs.length === 0) return { threads: [], total: 0, notes: [], notices: [] };
+  // Late verdict notes on those inputs (late-notes.ts) are listed beside the comments and counted with them.
+  const late = await lateNotes(db, input.documentId, inputs);
+  const notes = late.open.slice(0, INPUT_THREADS_MAX);
   const where = inputThreadWhere(
     input.documentId,
     inputs.map((d) => d.id),
@@ -115,7 +124,25 @@ export async function listInputThreads(
     db.commentThread.count({ where }),
   ]);
   const threads = await threadViews(db, inputs, rows, input.viewer);
-  return { threads, total: Math.max(total, threads.length) };
+  return {
+    threads,
+    total: Math.max(total, threads.length) + late.open.length,
+    notes,
+    notices: late.notices,
+  };
+}
+
+/**
+ * The reviewers of the document's readable inputs whose late verdict notes its readers are told of (late-notes.ts):
+ * the page's top notice and get_document's lines. None for a share-link guest (no inputs are listed to them).
+ */
+export async function lateNoteNotices(
+  db: PrismaClient,
+  input: { documentId: string; viewer: Viewer },
+): Promise<LateNoteNotice[]> {
+  await requireDocumentAccess(db, input.documentId, input.viewer, "read");
+  const inputs = await readableInputs(db, input.documentId, input.viewer);
+  return (await lateNotes(db, input.documentId, inputs)).notices;
 }
 
 /** The views of these input threads, in the order given (listThreads per input: names, deleted placeholders). */
@@ -145,6 +172,49 @@ async function threadViews(
     }
   }
   return rows.flatMap((r) => byId.get(r.id) ?? []);
+}
+
+/**
+ * The late notes `ids` names (input reviewer ids), each still listed for this document (late-notes.ts), by id. A note
+ * already sent in (a thread here carries it at its current time) is comment_thread_already_sent; any other id, or
+ * one of an input the viewer can't read, is comment_not_found.
+ */
+async function lateNotesToSend(
+  db: PrismaClient,
+  documentId: string,
+  inputs: SetInputView[],
+  ids: string[],
+): Promise<Map<string, LateNoteView>> {
+  if (ids.length === 0) return new Map();
+  const listed = new Map((await lateNotes(db, documentId, inputs)).open.map((n) => [n.id, n]));
+  for (const id of ids) {
+    if (listed.has(id)) continue;
+    const reviewer = await db.documentReviewer.findUnique({
+      where: { id },
+      select: { noteAt: true, documentId: true },
+    });
+    const sent =
+      reviewer?.noteAt &&
+      inputs.some((d) => d.id === reviewer.documentId) &&
+      (await db.commentThread.count({
+        where: { documentId, fromReviewerId: id, fromNoteAt: { gte: reviewer.noteAt } },
+      })) > 0;
+    throw new Error(sent ? "comment_thread_already_sent" : "comment_not_found");
+  }
+  return new Map(ids.map((id) => [id, listed.get(id)!]));
+}
+
+/**
+ * The first comment of a thread a late note becomes on this document (the same words on the web and over MCP): who
+ * added the note and on which input, then the note, then the input's page path. Cut to fit MAX_COMMENT_CHARS as
+ * inputThreadBody is.
+ */
+export function lateNoteBody(note: Pick<LateNoteView, "reviewer" | "input" | "note">): string {
+  const head = cut(lateNoteBodyHead(note.reviewer, note.input.title), MAX_COMMENT_CHARS / 2);
+  const tail = `Original: /d/${note.input.id}`;
+  const room = MAX_COMMENT_CHARS - head.length - tail.length - 2;
+  // A note's text is plain: a mention token in it is quoted as text, never a mention here.
+  return [head, cut(mentionsAsNames(note.note, new Map()), Math.max(room, 1)), tail].join("\n");
 }
 
 /** Context kept on each side of a brought-in thread's quote: the page's own (web/app/anchors.ts CONTEXT_CHARS). */
@@ -312,9 +382,15 @@ export async function sendWithInputThreads(
     where: { id: { in: fromIds }, ...HAS_LIVE_COMMENT },
     select: { id: true, documentId: true, status: true, broughtInto: { where: { documentId }, select: { id: true } } },
   });
-  if (rows.length !== fromIds.length || rows.some((r) => !readable.has(r.documentId))) {
-    throw new Error("comment_not_found");
-  }
+  if (rows.some((r) => !readable.has(r.documentId))) throw new Error("comment_not_found");
+  // The other ids are late verdict notes (late-notes.ts: an input reviewer's id), listed beside the comments.
+  const threadIds = fromIds.filter((id) => rows.some((r) => r.id === id));
+  const notes = await lateNotesToSend(
+    db,
+    documentId,
+    inputs,
+    fromIds.filter((id) => !threadIds.includes(id)),
+  );
   if (rows.some((r) => r.status !== "open")) throw new Error("comment_thread_closed");
   if (rows.some((r) => r.broughtInto.length > 0)) throw new Error("comment_thread_already_sent");
   if (own.length) await checkThreadsSendable(db, deps, documentId, own);
@@ -324,27 +400,30 @@ export async function sendWithInputThreads(
       await threadViews(
         db,
         inputs,
-        fromIds.map((id) => ({ id, documentId: rows.find((r) => r.id === id)!.documentId })),
+        threadIds.map((id) => ({ id, documentId: rows.find((r) => r.id === id)!.documentId })),
         viewer,
       )
     ).map((v) => [v.id, v]),
   );
-  if (views.size !== fromIds.length) throw new Error("comment_not_found");
+  if (views.size !== threadIds.length) throw new Error("comment_not_found");
   const names = await mentionNames(db, [...views.values()]);
 
   const broughtIn: { inputThreadId: string; threadId: string; number: number }[] = [];
   let run: { runId: string; status: string };
   try {
     for (const id of fromIds) {
-      const view = views.get(id)!;
-      const anchor = inputThreadAnchor(content.markdown, view.input.id);
+      const view = views.get(id);
+      const note = notes.get(id);
+      const inputId = view?.input.id ?? note!.input.id;
+      const anchor = inputThreadAnchor(content.markdown, inputId);
       if (!anchor) throw new Error("comment_anchor_invalid");
       const made = await createThread(db, deps.cipher, {
         documentId,
         viewer,
         anchor,
-        body: inputThreadBody(view, names),
-        fromThreadId: id,
+        ...(view
+          ? { body: inputThreadBody(view, names), fromThreadId: id }
+          : { body: lateNoteBody(note!), fromNote: { reviewerId: id, noteAt: note!.noteAt } }),
       });
       broughtIn.push({ inputThreadId: id, threadId: made.threadId, number: made.number });
     }
@@ -365,7 +444,8 @@ export async function sendWithInputThreads(
   // A run refused or failed at dispatch is over already: its threads got the failure reply; the input is not told
   // its comment went on to an agent that never saw it.
   if (!isTerminalRunStatus(run.status)) {
-    for (const b of broughtIn) {
+    // No reply anywhere for a late note: it is a verdict's note, not a thread.
+    for (const b of broughtIn.filter((x) => views.has(x.inputThreadId))) {
       try {
         await reply(db, deps.cipher, { threadId: b.inputThreadId, viewer, body: SENT_ON_REPLY });
       } catch (err) {

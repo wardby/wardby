@@ -3209,9 +3209,9 @@ model DocumentExport {
 }
 
 model CommentThread {
-  id                String          @id @default(cuid())
+  id                String            @id @default(cuid())
   documentId        String
-  document          Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document          Document          @relation(fields: [documentId], references: [id], onDelete: Cascade)
   /// per-document display number (#1, #2...)
   number            Int
   /// version it was created on
@@ -3219,7 +3219,7 @@ model CommentThread {
   /// see src/core/documents/anchors.ts TextAnchor
   anchor            Json
   /// open | resolved | outdated
-  status            String          @default("open")
+  status            String            @default("open")
   sentAt            DateTime?
   sentById          String?
   sentRunId         String?
@@ -3232,17 +3232,23 @@ model CommentThread {
   resolvedById      String?
   /// the input document's thread this one was brought in from (a person sent it to this document's agent)
   fromThreadId      String?
-  fromThread        CommentThread?  @relation("CommentThreadFrom", fields: [fromThreadId], references: [id], onDelete: SetNull)
-  broughtInto       CommentThread[] @relation("CommentThreadFrom")
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
+  fromThread        CommentThread?    @relation("CommentThreadFrom", fields: [fromThreadId], references: [id], onDelete: SetNull)
+  broughtInto       CommentThread[]   @relation("CommentThreadFrom")
+  /// the input reviewer whose late verdict note this thread brought in, and that note's noteAt (#721)
+  fromReviewerId    String?
+  fromReviewer      DocumentReviewer? @relation("CommentThreadFromNote", fields: [fromReviewerId], references: [id], onDelete: SetNull)
+  fromNoteAt        DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
   comments          Comment[]
 
   @@unique([documentId, number])
-  @@index([documentId, status])
   @@unique([documentId, fromThreadId])
+  @@unique([documentId, fromReviewerId, fromNoteAt])
+  @@index([documentId, status])
   @@index([sentRunId])
   @@index([fromThreadId])
+  @@index([fromReviewerId])
 }
 
 model Comment {
@@ -3299,21 +3305,25 @@ model DocumentGuest {
 }
 
 model DocumentReviewer {
-  id            String         @id @default(cuid())
+  id            String          @id @default(cuid())
   documentId    String
-  document      Document       @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document      Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
   /// exactly one of principalId and guestId is set (hand-written CHECK DocumentReviewer_one_reviewer)
   principalId   String?
   guestId       String?
-  guest         DocumentGuest? @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  guest         DocumentGuest?  @relation(fields: [guestId], references: [id], onDelete: Cascade)
   /// none | approved | changes_requested
-  verdict       String         @default("none")
+  verdict       String          @default("none")
   /// the version the verdict was given on
   versionNumber Int?
   /// redacted against the document agent's secret values before it is stored
   note          String?
   verdictAt     DateTime?
-  createdAt     DateTime       @default(now())
+  /// when the note was last set (with the verdict or by Save note); null when there is none, and on rows from before it
+  noteAt        DateTime?
+  createdAt     DateTime        @default(now())
+  /// threads that brought this reviewer's late note into a document written from this one
+  broughtInto   CommentThread[] @relation("CommentThreadFromNote")
 
   @@unique([documentId, principalId])
   @@unique([documentId, guestId])

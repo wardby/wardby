@@ -2215,3 +2215,19 @@ button.ic-chip .icon {
   flex-wrap: wrap;
   font-size: 0.8rem;
 }
+.tp-input-note {
+  white-space: pre-wrap;
+}
+
+/* ---- Late verdict notes on a review: "added after …" under the note, and the page's top notice ---- */
+.rv-note-late {
+  flex-basis: 100%;
+  font-size: 0.78rem;
+  font-style: italic;
+}
+.late-notes .late-note-line {
+  margin: 0;
+}
+.late-notes .late-note-line + .late-note-line {
+  margin-top: 0.2rem;
+}

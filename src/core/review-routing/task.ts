@@ -51,6 +51,8 @@ export interface RouterTaskInput {
    * note as it was when the router started. `note` is then only the action's own (a change of reviewers' note).
    */
   verdicts?: { name: string; verdict: "approved" | "changes_requested"; note: string | null }[];
+  /** When the verdicts and their notes were read (#721 change 2): the line says so, as a time of day only. */
+  verdictsAsOf?: Date;
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -122,6 +124,11 @@ const STATUS_WORDS: Record<string, string> = {
   budget_exhausted: "out of budget",
   cancelled: "stopped",
 };
+
+/** A time of day as people write it: "06:18 UTC". */
+export function utcClockText(at: Date): string {
+  return `${String(at.getUTCHours()).padStart(2, "0")}:${String(at.getUTCMinutes()).padStart(2, "0")} UTC`;
+}
 
 /** A relative time in plain words: "just now", "1 minute ago", "3 hours ago", "2 days ago". */
 export function agoText(minutes: number): string {
@@ -214,9 +221,16 @@ export function routerTask(input: RouterTaskInput): string {
     // untrusted text in a task is (a cut ends with "…").
     const each = input.verdicts.map((v) => {
       const said = `${oneLine(v.name)} ${v.verdict === "approved" ? "approved" : "requested changes"}`;
-      return v.note ? `${said} — note: "${capped(oneLine(v.note), VERDICT_NOTE_CHARS)}"` : `${said} (no note)`;
+      return v.note
+        ? `${said} — note: "${capped(oneLine(v.note), VERDICT_NOTE_CHARS)}"`
+        : `${said} (no note${input.verdictsAsOf ? " at that time" : ""})`;
     });
-    lines.push(capped(`Every reviewer has given a verdict: ${each.join("; ")}.`, VERDICTS_LINE_CHARS));
+    // When they were read, as a time of day (a note added later is not here): a person's clock time, never a stamp an
+    // agent would copy into a document as it is.
+    const asOf = input.verdictsAsOf
+      ? ` (as of ${utcClockText(input.verdictsAsOf)}; a note added after that is not here)`
+      : "";
+    lines.push(capped(`Every reviewer has given a verdict${asOf}: ${each.join("; ")}.`, VERDICTS_LINE_CHARS));
   }
   // One line: a multi-line note cannot imitate the task's own lines. With the verdicts listed, this is the action's
   // own note (a change of reviewers' note): a verdict's note is already in the list.

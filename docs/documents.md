@@ -65,7 +65,7 @@ directory.
 | `list_document_versions`                                     | `documents:read`  | List versions, newest first: who, how, when, the run and threads it answered                                                                                                                  |
 | `restore_document_version`                                   | `documents:write` | Publish an earlier version's content as a new version (needs `write`)                                                                                                                         |
 | `list_documents`                                             | `documents:read`  | Documents you own or were granted (200 newest; `truncated` past that)                                                                                                                         |
-| `list_comment_threads`, `get_comment_thread`                 | `documents:read`  | Read threads (`open`, `resolved`, `sent`, `mine`, `all`); `list_comment_threads` also lists open threads on the document's inputs (`inputThreads`)                                            |
+| `list_comment_threads`, `get_comment_thread`                 | `documents:read`  | Read threads (`open`, `resolved`, `sent`, `mine`, `all`); `list_comment_threads` also lists open threads and late verdict notes on the document's inputs (`inputThreads`)                     |
 | `reply_to_thread`, `resolve_thread`                          | `documents:write` | Reply (needs `comment`), resolve                                                                                                                                                              |
 | `create_share_link`, `list_share_links`, `revoke_share_link` | write / read      | Manage share links (owner, or writer: own links)                                                                                                                                              |
 | `send_threads_to_agent`                                      | `documents:write` | Start a coding run from threads (`threadIds`, and threads on its inputs with `inputThreadIds`); also needs `runs:trigger`                                                                     |
@@ -1118,7 +1118,8 @@ event and starts no review router: without a note it changes nothing; with a
 note (`review_document` with the same verdict and `note`) it sets the note on
 that verdict, in the reviewers list and on the verdict's own history event (an
 empty note clears it). A router that already acted on the verdict is not run
-again for the note. On the page, once the reviewer's verdict is in, the note
+again for the note; a note added after the router started is a
+[late note](#late-verdict-notes) for the document it started. On the page, once the reviewer's verdict is in, the note
 box reads "Add a note to your approval" (or "…to your change request") with
 **Save note** ("Note saved" once saved; greyed out while the box holds the saved note, empty included), and says "Not saved" while it holds
 unsaved text; giving the other verdict takes the box's text as its note.
@@ -2069,11 +2070,24 @@ owe a verdict, `reviewText` says what the Review tab says after a verdict:
 decides what comes next."; once the router has started, "<router> decides what
 comes next." Once it has started the
 card says "<router> decides what comes next." A note saved after that is still
-recorded, and the page and `review_document` say "Saved. <router> had already
-started, so it may not see this note.", or, while that run waits behind the
-work's running router run, "Saved. <router>'s next run already has this
-verdict queued, so it may not see this note."; when the router was refused or
-failed to start, only that the note was saved. Submits, finishes, rejects,
+recorded, but it does not reach that run: the note box says so before you type
+("Too late to reach <document> as it's written. A note added now goes to its
+owner to send on.", or, before that document exists, "Too late to reach
+<router>'s run. A note added now goes to the next stage's owner to send on."),
+and once saved the page and `review_document` say "Saved, but too late for
+<document>: <router> had already started. <owner> can still send it to <agent>
+from <document>." (before the document exists: "Saved, but too late: <router>
+had already started. The next stage's owner can send it on."; while that run
+waits behind the work's running router run: "…<router>'s next run already has
+this verdict as it was…"). _<document>_ is the newest document written from
+this one that you can read. Under **Reviewers** (and in `reviewText`) such a
+note is marked "added after <document> was started" (or "added after <router>
+started"). When the router was refused or failed to start, the page says only
+that the note was saved. The router's task says when the verdicts and notes
+were read, as a time of day ("Every reviewer has given a verdict (as of 06:18
+UTC; a note added after that is not here): … Priya approved (no note at that
+time)."), so the document it starts never reads a missing note as no note. See
+[Late verdict notes](#late-verdict-notes). Submits, finishes, rejects,
 force approvals, reopens, archives, choices and a plan's approval start the
 router as before.
 
@@ -2360,6 +2374,43 @@ carries `broughtInto` (`documentId`, `number`) and the same "Sent to …" line i
 `threadIds`) and answers `broughtIn`. Only a text document takes threads from
 its inputs; a design answers `input_thread_target_unsupported`. See the help
 article `input-comments`.
+
+### Late verdict notes
+
+A reviewer may add or change the note on a verdict after the review router
+started, or after a document was written from that one. That document never
+read the note. Wardby records when each verdict's note was set; a note set after
+a document was started (the start of the run that wrote its first version, or
+its creation when no run wrote it), on a verdict on the input's current
+version, is a **late note** for that document. Notes saved before this was
+recorded count as given with their verdict.
+
+Late notes are listed with the input comments under **Comments on inputs**
+(same inputs, same readers, counted in the same total), each as "<reviewer>
+added a note to their verdict (Approved | Requested changes) after this was
+written:" with the note, **Open in <input>** (the input's Review tab) and
+**✦ Send to _agent_**, under the same rules as a comment. Sending one starts a
+thread on this document by the sender (`<reviewer>'s note on their verdict on
+"<input title>", added after this was written:`, the note, then
+`Original: /d/<input id>`), redacted against this document's agent's secret
+values like any comment, and sends it in the same run as anything else sent
+with it. Nothing is replied anywhere for a note. A note is brought in once at
+its time: a second send is refused with `comment_thread_already_sent`; if the
+reviewer edits the note again it is listed again.
+
+Every reader who can read the input sees one line per reviewer at the top of
+the page: "<reviewer> added a note to their verdict after this was written. It
+isn't reflected below." with **Read it →** (the entry, or, once sent, the
+thread it became). The line stays until a version of the document written after
+the note was sent in exists.
+
+Over MCP, a late note is a row of `list_comment_threads` `inputThreads` with
+`kind: "late_note"` (`id` is the input's reviewer id, with `verdict` and
+`noteAt`; comment rows have `kind: "comment"`), its words and note in
+`inputThreadsText`; `send_threads_to_agent` takes that id in `inputThreadIds`.
+`get_document` returns `lateNotes` (`id`, `inputDocumentId`,
+`sentAsThreadNumber`) and the same notice lines in `reviewText`. See the help
+article `late-notes`.
 
 ### Sending design threads
 

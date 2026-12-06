@@ -64,9 +64,21 @@ export async function notifyThreadChange(
   kind: Extract<DocumentEventKind, "thread" | "comment">,
 ): Promise<void> {
   await notifyDocumentChange(db, documentId, kind);
+  await notifyThreadDependents(db, documentId, kind);
+}
+
+/**
+ * The same id-only event for each document whose Comments panel lists `inputId`'s threads or late verdict notes
+ * (threadDependentsOf), without the input's own. Never throws.
+ */
+export async function notifyThreadDependents(
+  db: Pick<PrismaClient, "$queryRaw" | "$executeRaw">,
+  inputId: string,
+  kind: Extract<DocumentEventKind, "thread" | "comment">,
+): Promise<void> {
   let ids: string[];
   try {
-    ids = await threadDependentsOf(db, documentId);
+    ids = await threadDependentsOf(db, inputId);
   } catch (err) {
     log.warn({ errorName: err instanceof Error ? err.name : typeof err }, "could not find a document's dependents");
     return;

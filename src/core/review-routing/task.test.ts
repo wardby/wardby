@@ -8,6 +8,7 @@ import {
   VERDICT_NOTE_CHARS,
   VERDICTS_LINE_CHARS,
   taskStateText,
+  utcClockText,
   withEarlierStartsLine,
   type EarlierStart,
 } from "./task.js";
@@ -73,6 +74,28 @@ describe("routerTask", () => {
     // A verdict's note is in the list (no separate note line), and the list stays one line.
     expect(text).not.toContain("Note from");
     expect(text.split("\n").filter((l) => l.startsWith("Documents:"))).toHaveLength(1);
+  });
+  it("says when the verdicts and notes were read, as a time of day, and that a missing note was missing then (#721 change 2)", () => {
+    const text = routerTask({
+      action: "approved",
+      subject: { kind: "document", title: "Spec" },
+      versions: [1],
+      documents: [{ id: "doc-1", label: null }],
+      byName: "Priya",
+      note: null,
+      builderStarted: false,
+      verdicts: [
+        { name: "Sam", verdict: "approved", note: "fine" },
+        { name: "Priya", verdict: "approved", note: null },
+      ],
+      verdictsAsOf: new Date("2026-12-06T06:18:19.123Z"),
+    });
+    expect(text).toContain(
+      'Every reviewer has given a verdict (as of 06:18 UTC; a note added after that is not here): Sam approved — note: "fine"; Priya approved (no note at that time).',
+    );
+    // A time of day only: never the stamp itself.
+    expect(text).not.toContain("2026-12-06");
+    expect(utcClockText(new Date("2026-01-02T23:05:00Z"))).toBe("23:05 UTC");
   });
   it("keeps a change of reviewers' own note beside the verdicts, and caps each note and the line", () => {
     const text = routerTask({

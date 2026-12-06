@@ -293,16 +293,46 @@ export const LAST_REVIEWER_TITLE = "You're the last reviewer";
 export const lastApproveLineText = (router: string): string =>
   `Your approval hands this to ${router}. Add anything it should know first.`;
 export const approveAndHandText = (router: string): string => `Approve and hand to ${router}`;
-/** A note saved on a verdict whose router had already started: recorded, but the run may have read the verdict first. */
-export const noteAfterStartText = (router: string): string =>
-  `Saved. ${router} had already started, so it may not see this note.`;
+/**
+ * The document a routed verdict's router started from this one (review.ts writtenFrom): its title, its owner's name
+ * and its agent's name (null when it has none), as the viewer may read them.
+ */
+export interface WrittenFrom {
+  title: string;
+  owner: string;
+  agent: string | null;
+}
+
+/**
+ * A note saved on a verdict whose router had already started (#721 change 2): it did not reach the run. Where it goes
+ * instead: the document written from this one lists it under Comments on inputs, where its owner can send it on.
+ */
+export const noteAfterStartText = (router: string, next: WrittenFrom | null = null): string =>
+  next
+    ? `Saved, but too late for ${next.title}: ${router} had already started. ${next.owner} can still send it to ${next.agent ?? "its agent"} from ${next.title}.`
+    : `Saved, but too late: ${router} had already started. The next stage's owner can send it on.`;
 
 /**
  * A note saved on a verdict whose router run waits behind the work's running one: that run's task was written with
- * the verdict as it was, so it may not carry the note.
+ * the verdict as it was, so it does not carry the note.
  */
-export const noteQueuedText = (router: string): string =>
-  `Saved. ${router}'s next run already has this verdict queued, so it may not see this note.`;
+export const noteQueuedText = (router: string, next: WrittenFrom | null = null): string =>
+  next
+    ? `Saved, but too late for ${next.title}: ${router}'s next run already has this verdict as it was. ${next.owner} can still send it to ${next.agent ?? "its agent"} from ${next.title}.`
+    : `Saved, but too late: ${router}'s next run already has this verdict as it was. The next stage's owner can send it on.`;
+
+/** The note box's placeholder once the verdict's router has started (or queued it): said before the note is typed. */
+export const lateNotePlaceholderText = (router: string, next: WrittenFrom | null = null): string =>
+  next
+    ? `Too late to reach ${next.title} as it's written. A note added now goes to its owner to send on.`
+    : `Too late to reach ${router}'s run. A note added now goes to the next stage's owner to send on.`;
+
+/**
+ * Beside a verdict's note saved after the document written from this one was started (or, before it exists, after
+ * the router started): "added after <title> was started" / "added after <router> started".
+ */
+export const noteAddedAfterText = (late: { title: string | null; router: string | null }): string =>
+  late.title !== null ? `added after ${late.title} was started` : `added after ${late.router ?? "the router"} started`;
 
 /**
  * What each verdict does, said once under the verdict buttons and in review_document's description (#721 AV), one

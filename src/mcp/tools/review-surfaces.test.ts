@@ -188,14 +188,28 @@ describe("reviewPayload: the last verdict's settle window (#721)", () => {
     );
   });
 
-  it("a note saved after the router started says it may not see it; otherwise nothing is added", () => {
+  it("a note saved after the router started says it did not reach it and where it goes; otherwise nothing is added", () => {
     const started = routed({ settling: false, mine: true, started: true });
     expect(reviewPayload(started, [], { noted: true }).reviewText).toContain(
-      "Saved. feature-router had already started, so it may not see this note.",
+      "Saved, but too late: feature-router had already started. The next stage's owner can send it on.",
     );
     expect(
       reviewPayload(routed({ settling: false, mine: true, queued: true }), [], { noted: true }).reviewText,
-    ).toContain("Saved. feature-router's next run already has this verdict queued, so it may not see this note.");
+    ).toContain(
+      "Saved, but too late: feature-router's next run already has this verdict as it was. The next stage's owner can send it on.",
+    );
+    // With a document written from it (#721 change 2): the page's words, naming it, its owner and agent; and the
+    // reviewer's line marks the note.
+    const written = {
+      ...started,
+      reviewers: [{ ...reviewer(true), note: "late", noteLate: { title: "Critique: gifts", router: null } }],
+      writtenFrom: { title: "Critique: gifts", owner: "Dana Owner", agent: "loop-critic" },
+    } as unknown as ReviewView;
+    const text = reviewPayload(written, [], { noted: true }).reviewText;
+    expect(text).toContain(
+      "Saved, but too late for Critique: gifts: feature-router had already started. Dana Owner can still send it to loop-critic from Critique: gifts.",
+    );
+    expect(text).toContain('Reviewer "Ann": approved v2 — note: late (added after Critique: gifts was started)');
     // A router that never started (refused, failed): nothing about the router.
     expect(reviewPayload(routed({ settling: false, mine: true }), [], { noted: true }).reviewText).not.toContain(
       "feature-router",

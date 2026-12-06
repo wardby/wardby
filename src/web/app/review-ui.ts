@@ -34,6 +34,8 @@ import {
   lastApproveLineText,
   lastReviewerText,
   namesText,
+  lateNotePlaceholderText,
+  noteAddedAfterText,
   noteAfterStartText,
   noteQueuedText,
   APPROVE_MEANING_TEXT,
@@ -502,6 +504,8 @@ export class ReviewPanel {
           h("span", { class: "rv-name" }, x.name),
           h("span", { class: `chip verdict-${x.verdict}${x.current ? "" : " older"}` }, reviewerChip(x)),
           x.note ? h("div", { class: "rv-note" }, x.note) : null,
+          // A note saved after the document written from this one was started (#721 change 2): it did not reach it.
+          x.note && x.noteLate ? h("div", { class: "rv-note-late muted" }, noteAddedAfterText(x.noteLate)) : null,
           // Their comments beside their verdict: a link to the Comments panel showing only their threads.
           x.commentIds?.length
             ? this.host.showCommentsBy
@@ -726,7 +730,17 @@ export class ReviewPanel {
       return box;
     }
     this.approveOpen = false;
-    const label = given ? addNoteLabel(given) : null;
+    // Once the verdict's router has started (or queued the verdict as it was), the box says so before a note is typed
+    // (#721 change 2): a note added now goes to the next document's owner to send on.
+    const lateRouter =
+      r.routing?.router?.name && (r.routing.lastVerdict?.started || r.routing.lastVerdict?.queued)
+        ? r.routing.router.name
+        : null;
+    const label = given
+      ? lateRouter
+        ? lateNotePlaceholderText(lateRouter, r.writtenFrom ?? null)
+        : addNoteLabel(given)
+      : null;
     const unsaved = h("span", { class: "rv-unsaved muted", role: "status" });
     let saveButton: HTMLButtonElement | null = null;
     const showUnsaved = () => {
@@ -739,9 +753,9 @@ export class ReviewPanel {
         ? NOTE_NOT_SAVED
         : this.noteSaved && given
           ? router && last?.started
-            ? noteAfterStartText(router)
+            ? noteAfterStartText(router, r.writtenFrom ?? null)
             : router && last?.queued
-              ? noteQueuedText(router)
+              ? noteQueuedText(router, r.writtenFrom ?? null)
               : NOTE_SAVED
           : "";
       unsaved.hidden = unsaved.textContent === "";

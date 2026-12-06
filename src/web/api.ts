@@ -181,10 +181,15 @@ export async function documentPayload(
   const inputThreads =
     fromInputs && fromInputs.total > 0
       ? {
-          ...fromInputs,
+          threads: fromInputs.threads,
+          notes: fromInputs.notes,
+          total: fromInputs.total,
           sendRefused: await inputThreadsSendRefusal(deps.db, documentId, viewer),
         }
       : null;
+  // Late verdict notes on its inputs (#721 change 2): one line per reviewer at the top for every reader who reads the
+  // inputs (names only), until a version written after the note was sent in exists.
+  const lateNotices = fromInputs?.notices ?? [];
   const working =
     member && document.setId ? ((await workingOnSets(deps.db, [document.setId])).get(document.setId) ?? null) : null;
   return {
@@ -210,6 +215,7 @@ export async function documentPayload(
     me,
     threads,
     ...(inputThreads ? { inputThreads } : {}),
+    ...(lateNotices.length ? { lateNotes: lateNotices } : {}),
     mentionedGuests,
     review: reviewJson(review),
     crumbs,
@@ -440,7 +446,11 @@ export function reviewJson(view: ReviewView) {
       commentIds: r.commentIds,
       // Their exact count: commentIds holds only the newest REVIEWER_COMMENT_IDS of them.
       commentCount: r.commentCount,
+      // A note saved after the document written from this one was started (#721 change 2): "added after …".
+      ...(r.noteLate ? { noteLate: r.noteLate } : {}),
     })),
+    // The document written from this one (late-note wording): title, owner and agent names, readers of it only.
+    writtenFrom: view.writtenFrom,
     finalApprover: view.finalApprover
       ? {
           name: view.finalApprover.name,

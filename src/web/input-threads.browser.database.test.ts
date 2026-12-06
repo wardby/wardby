@@ -9,6 +9,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createThread } from "../core/documents/comments.js";
 import { sendWithInputThreads } from "../core/documents/input-threads.js";
+import { reviewDocument, submitForReview } from "../core/documents/review.js";
 import { createDocument } from "../core/documents/service.js";
 import type { Executor } from "../providers/executor/types.js";
 import { startTestWebServer, TEST_CIPHER, type TestWebServer } from "./test-server.test-support.js";
@@ -117,6 +118,85 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const own = page.locator(".tp-list .tp-row").first();
       await expect.poll(() => own.textContent(), { timeout: 20_000 }).toContain("From Ada Member's comment");
       expect(await own.textContent()).toMatch(/✦ (working|sent)/);
+      await context.close();
+    }, 90_000);
+
+    it("a late verdict note on an input: a notice for readers, an entry under Comments on inputs, sent like a comment (#721 change 2)", async () => {
+      const input = await server.design({
+        title: "Directions",
+        kind: "document",
+        markdown: "# Directions\n\nGo north.\n",
+        access: "comment",
+      });
+      const owner = input.principalIds.owner;
+      const reviewer = { kind: "principal" as const, principalId: input.principalIds.first };
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: input.documentId,
+        viewer: { kind: "principal", principalId: owner },
+        reviewers: [input.principalIds.first],
+      });
+      await reviewDocument(server.db, TEST_CIPHER, {
+        documentId: input.documentId,
+        viewer: reviewer,
+        verdict: "approve",
+        versionNumber: 1,
+      });
+      const agent = await server.db.agent.create({
+        data: {
+          name: `critic-late-${input.documentId.slice(-6)}`,
+          systemPrompt: "Edit documents.",
+          model: "claude-haiku-4-5",
+          budgetUsd: 1,
+          ownerId: owner,
+          documentTools: { access: "write", reviewers: [owner] },
+        },
+      });
+      agents.push(agent.id);
+      const critique = await createDocument(server.db, TEST_CIPHER, {
+        ownerId: owner,
+        title: "Critique",
+        markdown: `# Critique\n\nBuilt on [the directions](/d/${input.documentId}). No reviewer left a note.\n`,
+        agentId: agent.id,
+      });
+      const context = await browser.newContext();
+      await context.addCookies([input.ownerCookie]);
+      const page = await context.newPage();
+      await page.goto(`${server.origin}/d/${critique.id}`);
+      await expect.poll(() => page.locator(".tp-empty").count(), { timeout: 20_000 }).toBeGreaterThan(0);
+      expect(await page.locator(".late-notes").isHidden()).toBe(true);
+
+      // The reviewer adds a note to the verdict after the Critique was written: the open page hears it.
+      await reviewDocument(server.db, TEST_CIPHER, {
+        documentId: input.documentId,
+        viewer: reviewer,
+        verdict: "approve",
+        versionNumber: 1,
+        note: "Gift wrap must be optional",
+      });
+      await expect
+        .poll(() => page.locator(".late-notes").textContent(), { timeout: 20_000 })
+        .toBe("Ada Member added a note to their verdict after this was written. It isn't reflected below. Read it →");
+      expect(await section(page).locator("h3").textContent()).toBe("Comments on inputs (1)");
+      const entry = section(page).locator(".tp-input-late");
+      expect(await entry.textContent()).toContain(
+        "Ada Member added a note to their verdict (Approved) after this was written:",
+      );
+      expect(await entry.textContent()).toContain("Gift wrap must be optional");
+      expect(await entry.getByRole("link", { name: "Open in Directions" }).getAttribute("href")).toBe(
+        `/d/${input.documentId}?tab=review`,
+      );
+      expect(await section(page).textContent()).toContain(
+        `Send starts ${agent.name} on this document with that comment or note.`,
+      );
+
+      await entry.getByRole("button", { name: `✦ Send to ${agent.name}` }).click();
+      await expect.poll(() => section(page).count(), { timeout: 20_000 }).toBe(0);
+      const own = page.locator(".tp-list .tp-row").first();
+      await expect
+        .poll(() => own.textContent(), { timeout: 20_000 })
+        .toContain("Ada Member's note on their verdict on");
+      // Sent in, but no new version yet: the notice stays, now pointing at the thread here.
+      expect(await page.locator(".late-notes a").getAttribute("href")).toBe("#thread-1");
       await context.close();
     }, 90_000);
 

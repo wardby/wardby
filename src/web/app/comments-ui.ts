@@ -12,7 +12,8 @@ import {
   type Api,
   liveComments,
   type DocumentPayload,
-  type InputThreadView,
+  type InputNoteView,
+  type LateNoteNotice,
   type ThreadView,
   type Viewer,
 } from "./api.js";
@@ -40,6 +41,9 @@ import {
   inputSendText,
   inputSendWhoText,
   inputThreadsCapText,
+  LATE_NOTE_READ,
+  lateNoteEntryText,
+  lateNoteNoticeText,
   NO_OWN_COMMENTS,
 } from "../../core/documents/input-thread-words.js";
 import { append, clear, h, placeAt, renderBody, trapFocus } from "./dom.js";
@@ -99,6 +103,13 @@ export interface CommentsHost {
   onViewer(viewer: Viewer): void;
   /** Leaves an earlier version shown in the Edits tray and returns to the latest, so a thread can be positioned. */
   returnToLatest?(): void;
+  /**
+   * The page's notice of late verdict notes on its inputs (#721 change 2): one line per reviewer, drawn here on every
+   * payload. Absent: no notice.
+   */
+  lateNotice?: HTMLElement;
+  /** Opens the Comments tray (the notice's "Read it" shows the note there). */
+  showPanel?(): void;
 }
 
 interface Pop {
@@ -208,6 +219,7 @@ export class CommentsUI {
     this.replacedBy = payload.review?.state === "replaced" ? (payload.review.replacedBy ?? null) : null;
     this.threads = payload.threads;
     this.inputThreads = payload.inputThreads ?? null;
+    this.renderLateNotice(payload.lateNotes ?? []);
     for (const g of payload.mentionedGuests ?? []) this.names.set(`guest:${g.guestId}`, `${g.name} (guest)`);
     for (const id of [...this.checked]) if (!this.threads.some((t) => t.id === id)) this.checked.delete(id);
     this.render();
@@ -1012,7 +1024,41 @@ export class CommentsUI {
   }
 
   /** Brings one input thread in as a thread here and sends it to the document's agent (one run). */
-  private async sendInputThread(t: InputThreadView): Promise<void> {
+  /**
+   * The page's top notice (#721 change 2): "<Reviewer> added a note to their verdict after this was written. It isn't
+   * reflected below." with a link to the note (under Comments on inputs) or to the thread it was sent in as. Names
+   * only. Hidden when there are none.
+   */
+  private renderLateNotice(notices: readonly LateNoteNotice[]): void {
+    const el = this.host.lateNotice;
+    if (!el) return;
+    clear(el);
+    el.hidden = notices.length === 0;
+    for (const n of notices) {
+      el.append(
+        h(
+          "p",
+          { class: "late-note-line" },
+          `${lateNoteNoticeText(n.reviewer)} `,
+          n.sentAs !== null
+            ? h("a", { attrs: { href: `#thread-${n.sentAs}` } }, LATE_NOTE_READ)
+            : h("button", { type: "button", class: "link", onClick: () => this.showLateNote(n.id) }, LATE_NOTE_READ),
+        ),
+      );
+    }
+  }
+
+  /** Opens the Comments tray at a late note's entry under Comments on inputs. */
+  private showLateNote(id: string): void {
+    this.host.showPanel?.();
+    this.filter = "open";
+    this.renderPanel();
+    const row = [...this.host.panel.querySelectorAll<HTMLElement>(".tp-input-late")].find((r) => r.dataset.id === id);
+    row?.scrollIntoView({ block: "nearest" });
+    row?.focus({ preventScroll: true });
+  }
+
+  private async sendInputThread(t: { id: string }): Promise<void> {
     if (this.sendingInput) return;
     this.sendingInput = t.id;
     this.panelError = "";
@@ -1298,8 +1344,10 @@ export class CommentsUI {
       h("h3", { class: "tp-inputs-h" }, `${INPUT_THREADS_HEADING} (${list.total})`),
       h("p", { class: "muted tp-inputs-note" }, INPUT_THREADS_LEAD),
     );
-    if (list.total > list.threads.length) {
-      section.append(h("p", { class: "muted tp-inputs-note" }, inputThreadsCapText(list.threads.length, list.total)));
+    const notes = list.notes ?? [];
+    const shown = list.threads.length + notes.length;
+    if (list.total > shown) {
+      section.append(h("p", { class: "muted tp-inputs-note" }, inputThreadsCapText(shown, list.total)));
     }
     section.append(
       h(
@@ -1309,7 +1357,7 @@ export class CommentsUI {
           ? refused === "document_access_denied"
             ? inputSendWhoText(agent)
             : codeMessage(refused)
-          : inputSendText(agent),
+          : inputSendText(agent, notes.length > 0),
       ),
     );
     const rows = h("div", { class: "tp-list" });
@@ -1360,8 +1408,46 @@ export class CommentsUI {
         ),
       );
     }
+    for (const n of notes) rows.append(this.lateNoteRow(n, agent, refused));
     section.append(rows);
     return section;
+  }
+
+  /**
+   * A late verdict note under Comments on inputs (#721 change 2): its input, "<Reviewer> added a note to their verdict
+   * (<verdict>) after this was written:", the note, "Open in <input>" (its Review tab) and Send, as a comment's.
+   */
+  private lateNoteRow(n: InputNoteView, agent: string, refused: string | null): HTMLElement {
+    const sending = this.sendingInput === n.id;
+    return h(
+      "div",
+      { class: "tp-row tp-input tp-input-late", tabIndex: -1, data: { id: n.id } },
+      h(
+        "div",
+        { class: "a" },
+        kindIcon(n.input.kind),
+        h("span", { attrs: { title: kindTitle(n.input.kind, n.input.title) } }, n.input.title),
+      ),
+      h("div", { class: "tp-input-c" }, h("strong", {}, lateNoteEntryText(n.reviewer, n.verdict))),
+      h("div", { class: "tp-input-c tp-input-note" }, n.note),
+      h(
+        "div",
+        { class: "tp-input-acts" },
+        h("a", { attrs: { href: `/d/${encodeURIComponent(n.input.id)}?tab=review` } }, `Open in ${n.input.title}`),
+        refused
+          ? null
+          : h(
+              "button",
+              {
+                type: "button",
+                class: "primary",
+                disabled: this.sendingInput !== null,
+                onClick: () => void this.sendInputThread(n),
+              },
+              sending ? "Sending…" : `✦ Send to ${agent}`,
+            ),
+      ),
+    );
   }
 
   scheduleLayout(): void {
