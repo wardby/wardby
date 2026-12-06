@@ -51,6 +51,11 @@ export interface MovingFeature {
   open: { stage: string; pagePath: string } | null;
   /** An agent working on the feature now (#721 CG): who, since when, and whether it is its router deciding. */
   nextStage?: NextStageWork | null;
+  /**
+   * A finished brief of the viewer's still with its router, before it started an agent (#721 recovery 3): "Take it
+   * back" on the row (the feature's id is the brief's document id). Left out otherwise.
+   */
+  canTakeBack?: boolean;
   updatedAt: Date;
 }
 

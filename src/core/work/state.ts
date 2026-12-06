@@ -733,6 +733,27 @@ export const handAgainText = (router: string): string => `Hand to ${router} agai
 export const handedAgainText = (router: string): string => `Handed to ${router} again.`;
 
 /**
+ * Take it back (#721 recovery 3): a finished brief whose hand-off has not started an agent goes back to a draft.
+ * Once an agent has started, the button gives way to the too-late line and "Stop the work…".
+ */
+export const TAKE_BACK_TEXT = "Take it back";
+export const takeBackHintText = (router: string): string =>
+  `Taking it back makes it a draft again: ${router} does not start anything from this finish.`;
+export const tooLateToTakeBackText = (agent: string): string => `Too late to take back: ${agent} is already working.`;
+export const STOP_THE_WORK_TEXT = "Stop the work…";
+/** Take it back, refused by the server: the hand-off moved on (or its router's run is one they may not stop). */
+export const TAKE_BACK_REFUSED_TEXT =
+  "Too late to take back: its router has started work, or its run is one you may not stop. Reload to see what it did.";
+export const stopTheWorkConfirmText = (agent: string): string =>
+  `Stop ${agent} and the rest of what its router started from this brief? The brief stays finished.`;
+/** What "Stop the work…" did: counts only. */
+export const handoffStoppedText = (stopped: number, notStopped: number): string =>
+  `Stopped ${stopped} ${stopped === 1 ? "run" : "runs"}` +
+  (notStopped > 0
+    ? `; ${notStopped} still ${notStopped === 1 ? "runs" : "run"} (you may not stop ${notStopped === 1 ? "it" : "them"}).`
+    : ".");
+
+/**
  * What usually follows in the router's declared loop (#721 change 7 item 7). Never a promise: the router may send it
  * back, which its decision line then says.
  */

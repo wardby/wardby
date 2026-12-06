@@ -1083,6 +1083,8 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       // In review: only a draft is finished (finish.database.test.ts covers Finish).
       finish: false,
       handAgain: false,
+      takeBack: false,
+      stopHandoff: false,
       clearInputChange: false,
       // A person who can write it may mark it replaced, whatever its review state (replace.database.test.ts).
       replace: true,
@@ -1100,6 +1102,8 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       unarchive: false,
       finish: false,
       handAgain: false,
+      takeBack: false,
+      stopHandoff: false,
       clearInputChange: false,
       replace: false,
       gate: false,

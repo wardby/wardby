@@ -151,6 +151,8 @@ export interface WaitingSummaryView {
     open: { stage: string; pagePath: string } | null;
     /** An agent working on it now (#721 CG); absent from an older server. */
     nextStage?: NextStageWork | null;
+    /** A finished brief of the viewer's before its router started an agent: Take it back (#721 recovery 3). */
+    canTakeBack?: boolean;
     updatedAt: string;
   }[];
   reviewed: {
@@ -433,6 +435,11 @@ export class WorkApi {
   /** Hand a finished brief to its router again (#721 proposal 1; the document API's review action). */
   handAgain(documentId: string): Promise<unknown> {
     return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, { action: "hand_again" });
+  }
+
+  /** Take a finished brief back to a draft (#721 recovery 3; the document API's review action). */
+  takeBack(documentId: string): Promise<unknown> {
+    return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, { action: "take_back" });
   }
 
   /** Archive one document (the document API's review action), for a row's Archive. */

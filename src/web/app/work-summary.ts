@@ -18,7 +18,7 @@ import {
   waitingSummaryText,
 } from "../../core/work/waiting-summary-text.js";
 import { shortLinkText } from "../../core/work/stage-title.js";
-import { handAgainText, seeWhatDidText } from "../../core/work/state.js";
+import { handAgainText, seeWhatDidText, TAKE_BACK_TEXT } from "../../core/work/state.js";
 import { h } from "./dom.js";
 import type { WaitingSummaryView } from "./work-api.js";
 import { renderStrip } from "./work-strip.js";
@@ -112,6 +112,8 @@ export function renderSummarySections(
   nav: WorkNav,
   shownAll: ShownAll,
   redraw: () => void,
+  /** Take a finished brief back (#721 recovery 3); null leaves the button out. */
+  takeBack: ((documentId: string) => void) | null = null,
 ): HTMLElement[] {
   const out: HTMLElement[] = [];
   const section = (key: "moving" | "reviewed", heading: string, items: HTMLLIElement[]) => {
@@ -177,6 +179,13 @@ export function renderSummarySections(
                       onClick: navClick(nav, f.open.pagePath),
                     },
                     `Open ${f.open.stage}`,
+                  )
+                : null,
+              f.canTakeBack && takeBack
+                ? h(
+                    "button",
+                    { type: "button", class: "link w-take-back", onClick: () => takeBack(f.id) },
+                    TAKE_BACK_TEXT,
                   )
                 : null,
             ),

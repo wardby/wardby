@@ -2443,6 +2443,15 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(forced.json.reviewState).toBe("approved");
       expect(forced.json.overridden).toHaveLength(1);
       expect(forced.json.reviewText).toContain("had not reviewed v1");
+      // preview: true lists what reopening does, and changes nothing (#721 recovery 1).
+      const preview = await callOwner("reopen_document", { documentId: id, preview: true });
+      expect(preview.json).toMatchObject({ preview: true, reviewState: "approved", currentVersion: 1 });
+      expect(preview.json.previewText).toContain("Starts v2, a copy of v1, back in review");
+      expect(preview.json.previewText).toMatch(/Earlier verdicts no longer count: .+ is asked again\./);
+      expect(preview.json.previewText).toContain("v1 stays in History as the record.");
+      expect((await callOwner("get_document", { documentId: id, omitContent: true })).json.reviewState).toBe(
+        "approved",
+      );
       // Reopening starts the next version, a copy of the approved v1, and puts it in review.
       const reopened = await callOwner("reopen_document", { documentId: id });
       expect([reopened.json.reviewState, reopened.json.currentVersion]).toEqual(["in_review", 2]);
@@ -2629,6 +2638,11 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(done.json.reviewState).toBe("finished");
       expect(done.json.events[0]).toMatchObject({ kind: "finished", fromState: "draft", toState: "finished" });
       expect(done.json.reviewText).toContain("used downstream");
+      // takeBack is for a finished brief (one with a router) only; this one has none (#721 recovery 3).
+      const notBrief = await callOwner("finish_document", { documentId: id, takeBack: true });
+      expect(notBrief.isError).toBe(true);
+      expect(notBrief.text).toContain("document_finish_refused: state:");
+      expect((await callOwner("finish_document", { documentId: id, takeBack: true, note: "x" })).isError).toBe(true);
       const sub = await make("Fin submitted");
       await callOwner("submit_for_review", { documentId: sub, reviewers: [other.id] });
       const refused = await callOwner("finish_document", { documentId: sub });

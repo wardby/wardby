@@ -185,6 +185,17 @@ export interface ReviewCan {
    * (Finish's own permission), once its router's run on the newest finish started nothing.
    */
   handAgain?: boolean;
+  /**
+   * Take a finished brief back to a draft (finish.ts takeBackFinish, #721 recovery 3): the person who owns it, while
+   * its hand-off has started no agent. The core may still refuse too_late (its router's run is going and they may not
+   * stop it).
+   */
+  takeBack?: boolean;
+  /**
+   * Stop the work its router started (finish.ts stopHandoff): the person who owns a finished brief once an agent was
+   * started from it ("Too late to take back: <agent> is already working.").
+   */
+  stopHandoff?: boolean;
   /** Clear the Input changed flag (input-changed.ts): a person with write access, while it is flagged. */
   clearInputChange: boolean;
   /** Mark this document replaced by a newer one (replace.ts): a person with write access, on a document that can be. */
@@ -2284,6 +2295,21 @@ export async function getReviewView(
       unarchive: owner && state === "archived",
       finish: canFinish,
       handAgain: viewer.kind === "principal" && access === "owner" && routing?.handoff?.nothing === true,
+      takeBack:
+        viewer.kind === "principal" &&
+        access === "owner" &&
+        state === "finished" &&
+        doc.setId === null &&
+        doc.planSetId === null &&
+        !!routing?.router &&
+        !routing.handoff?.started &&
+        !routing.handoff?.agent,
+      stopHandoff:
+        viewer.kind === "principal" &&
+        access === "owner" &&
+        state === "finished" &&
+        !!routing?.handoff?.agent &&
+        routing.handoff.routerRunId !== null,
       clearInputChange: inputsChanged.length > 0 && viewer.kind === "principal" && atLeast("document", access, "write"),
       replace:
         viewer.kind === "principal" &&

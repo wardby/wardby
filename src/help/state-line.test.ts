@@ -47,3 +47,20 @@ describe("the brief as the first stage help (#721 proposal 1)", () => {
     expect(top3("document_finish_refused not_needed")).toContain("errors/document-finish-refused");
   });
 });
+
+describe("recovery help (#721 recovery)", () => {
+  it.each(["take back", "take it back", "undo finish", "stop the work"])(
+    "finds finish-and-replace-documents for %s",
+    (query) => {
+      expect(top3(query)).toContain("finish-and-replace-documents");
+    },
+  );
+
+  it.each(["reopen preview", "what does reopen do"])("finds document-review for %s", (query) => {
+    expect(top3(query)).toContain("document-review");
+  });
+
+  it("finds the refusal for too_late", () => {
+    expect(top3("document_finish_refused too_late")).toContain("errors/document-finish-refused");
+  });
+});

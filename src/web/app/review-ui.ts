@@ -50,6 +50,12 @@ import {
   reopenLinesOf,
   handedToLabel,
   seeWhatDidText,
+  STOP_THE_WORK_TEXT,
+  stopTheWorkConfirmText,
+  TAKE_BACK_REFUSED_TEXT,
+  TAKE_BACK_TEXT,
+  takeBackHintText,
+  tooLateToTakeBackText,
 } from "../../core/work/state.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
 
@@ -115,6 +121,7 @@ const ROUTING_REFUSAL: Record<string, string> = {
   run_refused: "Not routed: the router's run was refused (budget).",
   run_failed: "Not routed: the router's run failed to start.",
   route_failed: "Not routed: something went wrong starting the router.",
+  taken_back: "Not routed: its owner took it back before the router started anything.",
 };
 
 /** The Routing log's heading, which "See what <router> did" brings into view. */
@@ -220,7 +227,8 @@ export interface ReviewHost {
   inputChanges?: { documentId: string; load(): Promise<InputChangesView> };
 }
 
-type Form = "none" | "submit" | "force" | "reject" | "choose" | "reopen" | "archive" | "finish" | "replace";
+type Form =
+  "none" | "submit" | "force" | "reject" | "choose" | "reopen" | "archive" | "finish" | "replace" | "stop_handoff";
 
 export class ReviewPanel {
   private review: ReviewPayload;
@@ -495,6 +503,7 @@ export class ReviewPanel {
       if (this.form === "archive") panel.append(this.archiveForm());
       if (this.form === "finish") panel.append(this.finishForm());
       if (this.form === "replace") panel.append(this.replaceForm());
+      if (this.form === "stop_handoff") panel.append(this.stopHandoffForm());
       return;
     }
     panel.classList.remove("rv-focused");
@@ -1053,6 +1062,14 @@ export class ReviewPanel {
                   "primary",
                   "send",
                 )
+              : null,
+            // Take it back (#721 recovery 3): while the hand-off has started no agent (core can.takeBack).
+            can.takeBack ? text(takeBackHintText(hand.router)) : null,
+            can.takeBack ? this.button(TAKE_BACK_TEXT, () => void this.takeBack(), "neutral", "undo") : null,
+            // Once an agent started: the too-late line and Stop the work… (core can.stopHandoff).
+            can.stopHandoff && hand.agent ? text(tooLateToTakeBackText(hand.agent.name)) : null,
+            can.stopHandoff
+              ? this.button(STOP_THE_WORK_TEXT, () => this.open("stop_handoff"), "neutral", "stop")
               : null,
             text(finishedRepublishText(r.set?.report === true)),
             hand.nothing && can.submit
@@ -1652,6 +1669,28 @@ export class ReviewPanel {
     );
     form.querySelector("p")?.after(h("ul", { class: "rv-reopen-preview" }, ...lines.map((l) => h("li", {}, l))));
     return form;
+  }
+
+  /** Take it back: refused when the hand-off moved on since the page was read (or its run is not theirs to stop). */
+  private async takeBack(): Promise<void> {
+    const code = await this.act({ action: "take_back" });
+    if (code === "document_finish_refused") {
+      this.error = TAKE_BACK_REFUSED_TEXT;
+      this.render();
+    }
+  }
+
+  /** Stop the work… on a brief whose router already started an agent (finish.ts stopHandoff). */
+  private stopHandoffForm(): HTMLElement {
+    const agent = this.review.routing?.handoff?.agent?.name ?? "the agent";
+    return this.confirmStep(
+      STOP_THE_WORK_TEXT,
+      STOP_THE_WORK_TEXT,
+      stopTheWorkConfirmText(agent),
+      "Stop",
+      () => void this.act({ action: "stop_handoff" }),
+      "stop",
+    );
   }
 
   private archiveForm(): HTMLElement {

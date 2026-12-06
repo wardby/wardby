@@ -264,6 +264,8 @@ export interface ReviewPayload {
       routerRunId: string | null;
       started: { setId: string; stage: string | null } | null;
       nothing: boolean;
+      /** The agent its router started, before it wrote a stage (#721 recovery 3). */
+      agent?: { name: string } | null;
     } | null;
     jobs: {
       at: string;
@@ -292,6 +294,9 @@ export interface ReviewPayload {
     finish?: boolean;
     /** Hand a finished brief to its router again (#721 proposal 1). */
     handAgain?: boolean;
+    /** Take a finished brief back to a draft, and Stop the work its router started (#721 recovery 3). */
+    takeBack?: boolean;
+    stopHandoff?: boolean;
     clearInputChange?: boolean;
     replace?: boolean;
     gate?: boolean;
@@ -309,6 +314,8 @@ export type ReviewAction =
   | { action: "archive"; archived: boolean }
   | { action: "finish"; note?: string }
   | { action: "hand_again" }
+  | { action: "take_back" }
+  | { action: "stop_handoff" }
   | { action: "replace"; byDocumentId: string }
   | { action: "clear_input" }
   | { action: "label"; label: string | null }

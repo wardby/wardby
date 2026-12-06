@@ -52,7 +52,7 @@ import {
   type ReviewView,
 } from "../core/documents/review.js";
 import { isLocked } from "../core/documents/review-state.js";
-import { finishDocument, handToRouterAgain } from "../core/documents/finish.js";
+import { finishDocument, handToRouterAgain, stopHandoff, takeBackFinish } from "../core/documents/finish.js";
 import { replaceDocuments } from "../core/documents/replace.js";
 import { clearInputChange } from "../core/documents/input-changed.js";
 import { inputThreadsSendRefusal, listInputThreads } from "../core/documents/input-threads.js";
@@ -509,6 +509,8 @@ export function reviewJson(view: ReviewView) {
                 routerRunId: view.routing.handoff.routerRunId,
                 started: view.routing.handoff.started,
                 nothing: view.routing.handoff.nothing,
+                // The agent its router started, before it wrote a stage: the too-late line names it.
+                agent: view.routing.handoff.agent ? { name: view.routing.handoff.agent.name } : null,
               }
             : null,
           jobs: view.routing.jobs.map((j) => ({
@@ -537,6 +539,8 @@ export async function postReview(
   body: Record<string, unknown>,
 ): Promise<void> {
   let view: ReviewView;
+  // "Stop the work…" on a brief answers with its counts too (finish.ts stopHandoff).
+  let stopped: { runsStopped: number; runsNotStopped: number } | null = null;
   switch (body.action) {
     case "submit": {
       const reviewers = body.reviewers;
@@ -613,6 +617,15 @@ export async function postReview(
     case "hand_again":
       view = await handToRouterAgain(deps.db, deps.cipher, { documentId, viewer });
       break;
+    case "take_back":
+      view = await takeBackFinish(deps.db, deps.cipher, { documentId, viewer, executor: deps.runStopper });
+      break;
+    case "stop_handoff": {
+      const r = await stopHandoff(deps.db, deps.cipher, { documentId, viewer, executor: deps.runStopper });
+      view = r.view;
+      stopped = { runsStopped: r.runsStopped, runsNotStopped: r.runsNotStopped };
+      break;
+    }
     case "replace": {
       // This document is the one replaced; `byDocumentId` is the newer document that replaces it.
       const by = body.byDocumentId;
@@ -658,7 +671,7 @@ export async function postReview(
     default:
       return invalid();
   }
-  sendWebJson(res, 200, { review: reviewJson(view) });
+  sendWebJson(res, 200, { review: reviewJson(view), ...(stopped ?? {}) });
 }
 
 /** GET /d/api/<id>/review-candidates: whom the owner may name (owner only). */

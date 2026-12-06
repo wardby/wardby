@@ -866,6 +866,50 @@ describe("ReviewPanel: review states", () => {
     expect(panel.textContent).not.toContain("Want it reviewed?");
   });
 
+  it("Take it back while the router has started no agent; then the too-late line and Stop the work… (#721 recovery 3)", async () => {
+    const review = vi.fn().mockResolvedValue({ review: { ...payload(2), state: "draft", reviewers: [] } });
+    const handing = {
+      state: "finished" as const,
+      reviewers: [],
+      stateLine: {
+        label: "Handed to feature-router",
+        sentence: "feature-router is choosing the first stage.",
+        super: "closed" as const,
+        outcome: "finished" as const,
+      },
+      routing: {
+        router: { id: "rt", name: "feature-router" },
+        jobs: [],
+        handoff: { router: "feature-router", routerRunId: null, started: null, nothing: false, agent: null },
+      },
+      can: { ...payload(2).can, review: false, submit: true, takeBack: true },
+    };
+    const { panel } = mountPanel(handing, review);
+    expect(panel.textContent).toContain("Taking it back makes it a draft again");
+    button(panel, "Take it back")!.click();
+    await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "take_back" }));
+
+    const stop = vi.fn().mockResolvedValue({ review: { ...payload(2), state: "finished", reviewers: [] } });
+    const late = mountPanel(
+      {
+        ...handing,
+        stateLine: { ...handing.stateLine, sentence: "loop-explorer is working · started 1 min ago." },
+        routing: {
+          ...handing.routing,
+          handoff: { ...handing.routing.handoff, routerRunId: "run-1", agent: { name: "loop-explorer" } },
+        },
+        can: { ...handing.can, takeBack: false, stopHandoff: true },
+      },
+      stop,
+    );
+    expect(button(late.panel, "Take it back")).toBeUndefined();
+    expect(late.panel.textContent).toContain("Too late to take back: loop-explorer is already working.");
+    button(late.panel, "Stop the work…")!.click();
+    expect(late.panel.textContent).toContain("Stop loop-explorer and the rest of what its router started");
+    button(late.panel, "Stop")!.click();
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledWith({ action: "stop_handoff" }));
+  });
+
   describe("with a router: Mark finished hands the document to it", () => {
     const router = { id: "rt", name: "Loop router" };
     const draft = { ...payload(2).can, review: false, submit: true, finish: true };

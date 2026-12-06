@@ -173,13 +173,27 @@ export async function handToRouterAgain(
 /** The routing job outcome a take-back writes on a pending job, so the router never starts from it. */
 export const TAKEN_BACK = "taken_back";
 
+/** Job outcomes that already started nothing (a refusal or a superseded verdict): a take-back leaves them as they are. */
+const CANCELLED_ALREADY = new Set([
+  "superseded",
+  "awaiting_verdicts",
+  "review_route_limit",
+  "review_router_invalid",
+  "run_refused",
+  "run_failed",
+  "route_failed",
+  "work_parked",
+]);
+
 /**
  * "Take it back" after Finish (#721 recovery 3): a finished brief whose hand-off has not produced work yet goes back
  * to a draft its owner can edit, with a `taken_back` event in its history.
  *
  * "Not produced work yet" is exactly (brief-handoff.ts): the newest finish's routing job has started no agent, that
  * is, no run has its router run as parent. Then:
- * - a job still pending (no outcome yet, starting, queued, settling) is marked `taken_back`, so it never starts;
+ * - a job not claimed yet (no outcome, or queued for its work's router slot) is marked `taken_back`, so it never
+ *   starts; one being started at that moment (starting, combined into a starting job, or leased by a settle) is
+ *   refused `too_late`, since the start records its run without looking again;
  * - a router run still going is stopped, with its children, when the person may stop it (stop_run's rule,
  *   mayStopRunOf) and an executor is given; otherwise the take-back is refused `too_late`, as it is once an agent
  *   started;
@@ -202,36 +216,14 @@ export async function takeBackFinish(
   if (viewer.kind !== "principal") throw new Error("document_finish_refused", { cause: "author" });
   const access = await documentAccess(db, row.id, viewer);
   if (access !== "owner") throw new Error("document_finish_refused", { cause: "author" });
-  if (row.reviewState !== "finished" || row.setId !== null || row.planSetId !== null)
+  if (row.reviewState !== "finished" || row.setId !== null || row.planSetId !== null || row.routerAgentId === null)
     throw new Error("document_finish_refused", { cause: "state" });
   const handoff = (await briefHandoffs(db, [row])).get(row.id) ?? null;
   if (handoff && (handoff.started || handoff.agent)) throw new Error("document_finish_refused", { cause: "too_late" });
   // The router's run, if it is still going: stopped when the person may, else too late.
   if (handoff?.routerRunId && !handoff.nothing) {
-    const run = await db.run.findUnique({
-      where: { id: handoff.routerRunId },
-      select: { status: true, agentId: true, triggeredById: true },
-    });
-    if (run && (run.status === "pending" || run.status === "running")) {
-      const agent = await db.agent.findUnique({
-        where: liveAgentWhere({ id: run.agentId }),
-        select: { id: true, ownerId: true },
-      });
-      const decision = agent
-        ? await mayStopRunOf(db, agent, viewer.actsFor ?? [viewer.principalId], {
-            triggeredById: run.triggeredById,
-            principalId: viewer.principalId,
-          })
-        : null;
-      if (!input.executor || !decision?.allowed) throw new Error("document_finish_refused", { cause: "too_late" });
-      await stopRun({
-        db,
-        executor: input.executor,
-        runId: handoff.routerRunId,
-        stoppedBy: viewer.principalId,
-        reason: TAKEN_BACK_STOP_REASON,
-      });
-    }
+    const stopped = await stopIfAllowed(db, viewer, input.executor, handoff.routerRunId, TAKEN_BACK_STOP_REASON);
+    if (stopped === "refused") throw new Error("document_finish_refused", { cause: "too_late" });
   }
   const eventIds: string[] = [];
   await inReviewTx(
@@ -239,13 +231,37 @@ export async function takeBackFinish(
     async (tx) => {
       const { doc, rule, lastEventAt } = await readReview(tx, row.id);
       if (doc.reviewState !== "finished") throw new Error("document_finish_refused", { cause: "state" });
-      if (handoff)
-        await tx.reviewJob.updateMany({
-          where: {
-            reviewEventId: handoff.finishedEventId,
-            OR: [{ outcome: null }, { outcome: { in: ["starting", "queued", "settling"] } }],
-          },
+      // The newest finish's job, if any: one not claimed yet (no outcome, or queued for its work's router slot) is
+      // cancelled; one being started right now (starting, or leased by a settle) is too late, since the start
+      // records its run without looking again. A job that started its run was dealt with above.
+      const finish = await tx.documentReviewEvent.findFirst({
+        where: { documentId: doc.id, kind: "finished" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true },
+      });
+      const job = finish
+        ? await tx.reviewJob.findFirst({ where: { reviewEventId: finish.id }, select: { id: true, outcome: true } })
+        : null;
+      if (job && job.outcome !== "started") {
+        const cancelled = await tx.reviewJob.updateMany({
+          where: { id: job.id, OR: [{ outcome: null }, { outcome: "queued" }] },
           data: { outcome: TAKEN_BACK, settleUntil: null },
+        });
+        if (cancelled.count === 0 && job.outcome !== TAKEN_BACK && !CANCELLED_ALREADY.has(job.outcome ?? ""))
+          throw new Error("document_finish_refused", { cause: "too_late" });
+      }
+      // No job yet (the review hook writes it after the finish commits): one is written now, already taken back, so
+      // the hook's claim of this finish finds it taken (ReviewJob.reviewEventId is unique) and starts nothing.
+      if (finish && !job)
+        await tx.reviewJob.create({
+          data: {
+            reviewEventId: finish.id,
+            documentId: doc.id,
+            setId: null,
+            routerAgentId: row.routerAgentId as string,
+            startedById: viewer.principalId,
+            outcome: TAKEN_BACK,
+          },
         });
       const eventId = await record(tx, {
         documentId: doc.id,
@@ -266,3 +282,80 @@ export async function takeBackFinish(
 
 /** The reason recorded on a router run a take-back stopped (fixed words). */
 export const TAKEN_BACK_STOP_REASON = "Its brief was taken back by its owner before the router started any agent.";
+
+/** The reason recorded on the runs "Stop the work…" on a brief stopped (fixed words). */
+export const HANDOFF_STOP_REASON = "Its brief's owner stopped the work its router started.";
+
+/**
+ * Stops one run when it is still going and the person may stop it (stop_run's rule, mayStopRunOf: visible to them,
+ * then execute on its agent). "done" when it was not going; "refused" when it is going and they may not, or no
+ * executor is given. stopRun stops the run's in-flight children with it.
+ */
+async function stopIfAllowed(
+  db: PrismaClient,
+  viewer: Extract<Viewer, { kind: "principal" }>,
+  executor: Pick<Executor, "stop" | "removeRetainedRounds"> | undefined,
+  runId: string,
+  reason: string,
+  via: "stop_run" | "stop_work" = "stop_run",
+): Promise<"stopped" | "done" | "refused"> {
+  const run = await db.run.findUnique({
+    where: { id: runId },
+    select: { status: true, agentId: true, triggeredById: true },
+  });
+  if (!run || (run.status !== "pending" && run.status !== "running")) return "done";
+  const agent = await db.agent.findUnique({
+    where: liveAgentWhere({ id: run.agentId }),
+    select: { id: true, ownerId: true },
+  });
+  const decision = agent
+    ? await mayStopRunOf(db, agent, viewer.actsFor ?? [viewer.principalId], {
+        triggeredById: run.triggeredById,
+        principalId: viewer.principalId,
+      })
+    : null;
+  if (!executor || !decision?.allowed) return "refused";
+  await stopRun({ db, executor, runId, stoppedBy: viewer.principalId, reason, via });
+  return "stopped";
+}
+
+/**
+ * "Stop the work…" on a finished brief whose router already started an agent (#721 recovery 3, the too-late case):
+ * the router's run and the runs it started that are still going are stopped, each only when the person may stop it
+ * (stop_run's rule). The brief stays finished: its history keeps the hand-off. The person who owns the brief only;
+ * refused with document_finish_refused `state` when it is not a finished brief, `not_needed` when its hand-off
+ * started nothing. Returns the review and how many runs it stopped and could not stop. No text is written.
+ */
+export async function stopHandoff(
+  db: PrismaClient,
+  cipher: Cipher,
+  input: { documentId: string; viewer: Viewer; executor?: Pick<Executor, "stop" | "removeRetainedRounds"> },
+): Promise<{ view: ReviewView; runsStopped: number; runsNotStopped: number }> {
+  const { viewer } = input;
+  await requireDocumentAccess(db, input.documentId, viewer, "read");
+  const row = await db.document.findUnique({
+    where: { id: input.documentId },
+    select: { id: true, reviewState: true, setId: true, planSetId: true },
+  });
+  if (!row) throw new Error("document_not_found");
+  if (viewer.kind !== "principal" || (await documentAccess(db, row.id, viewer)) !== "owner")
+    throw new Error("document_finish_refused", { cause: "author" });
+  if (row.reviewState !== "finished" || row.setId !== null || row.planSetId !== null)
+    throw new Error("document_finish_refused", { cause: "state" });
+  const handoff = (await briefHandoffs(db, [row])).get(row.id) ?? null;
+  if (!handoff?.routerRunId || !(handoff.agent || handoff.started))
+    throw new Error("document_finish_refused", { cause: "not_needed" });
+  const children = await db.run.findMany({
+    where: { parentRunId: handoff.routerRunId, status: { in: ["pending", "running"] } },
+    select: { id: true },
+  });
+  let runsStopped = 0;
+  let runsNotStopped = 0;
+  for (const runId of [handoff.routerRunId, ...children.map((c) => c.id)]) {
+    const r = await stopIfAllowed(db, viewer, input.executor, runId, HANDOFF_STOP_REASON, "stop_work");
+    if (r === "stopped") runsStopped++;
+    else if (r === "refused") runsNotStopped++;
+  }
+  await notifyDocumentChange(db, input.documentId, "review");
+  return { view: await getReviewView(db, input.documentId, viewer, cipher), runsStopped, runsNotStopped };
+}

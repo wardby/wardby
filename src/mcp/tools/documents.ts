@@ -93,7 +93,14 @@ import {
   type LateNoteView,
 } from "../../core/documents/input-threads.js";
 import { listedStateBlocks } from "../../core/documents/state-facts.js";
-import { documentStateLine, lateNoteEntryText, lateNoteNoticeText, stateBlock } from "../../core/work/state.js";
+import {
+  documentStateLine,
+  handoffStoppedText,
+  lateNoteEntryText,
+  lateNoteNoticeText,
+  stateBlock,
+  tooLateToTakeBackText,
+} from "../../core/work/state.js";
 import { authorize } from "../auth/resource-server.js";
 import { linkOrigin, NO_ORIGIN_NOTE, pageLink, viewerOf } from "./document-context.js";
 import { isLocalRepository } from "../../coding/protocol.js";
@@ -132,6 +139,8 @@ import {
   finishDocument,
   finishRefusalOf,
   handToRouterAgain,
+  stopHandoff,
+  takeBackFinish,
 } from "../../core/documents/finish.js";
 import { clearInputChange } from "../../core/documents/input-changed.js";
 import { setDocumentLabel } from "../../core/documents/labels.js";
@@ -314,6 +323,9 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
   // are text: reviewText only.
   const line = view.stateLine ?? documentStateLine(reviewStateFacts(view));
   lines.push(`State: ${line.label}.${line.sentence ? ` ${line.sentence}` : ""}`);
+  // Take it back is too late once its router started an agent (#721 recovery 3): the page's line.
+  if (view.can.stopHandoff && view.routing?.handoff?.agent)
+    lines.push(tooLateToTakeBackText(view.routing.handoff.agent.name));
   for (const r of view.reviewers) {
     const verdict =
       r.verdict === "none"
@@ -380,6 +392,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
             startedSetId: view.routing.handoff.started?.setId ?? null,
             nothing: view.routing.handoff.nothing,
             canHandAgain: view.can.handAgain === true,
+            canTakeBack: view.can.takeBack === true,
+            canStopWork: view.can.stopHandoff === true,
           },
         }
       : {}),
@@ -766,8 +780,19 @@ const rejectArgs = forceArgs;
 const clearInputChangeArgs = z.object({ documentId: id });
 const setLabelArgs = z.object({ documentId: id, label: z.string().min(1).max(60).nullable() });
 const finishArgs = z
-  .object({ documentId: id, note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional(), handAgain: z.boolean().optional() })
-  .refine((a) => !(a.handAgain && a.note !== undefined), { message: "handAgain takes no note" });
+  .object({
+    documentId: id,
+    note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional(),
+    handAgain: z.boolean().optional(),
+    takeBack: z.boolean().optional(),
+    stopWork: z.boolean().optional(),
+  })
+  .refine((a) => [a.handAgain, a.takeBack, a.stopWork].filter(Boolean).length <= 1, {
+    message: "give at most one of handAgain, takeBack, stopWork",
+  })
+  .refine((a) => !((a.handAgain || a.takeBack || a.stopWork) && a.note !== undefined), {
+    message: "handAgain, takeBack and stopWork take no note",
+  });
 const gateArgs = z.object({ setId: id, gate: z.boolean() });
 const gateTierArgs = z.object({ setId: id, tier: z.number().int().min(MIN_GATE_TIER).max(MAX_GATE_TIER).nullable() });
 const spotCheckArgs = z.object({ spotCheckId: id, agreed: z.boolean() });
@@ -1878,26 +1903,40 @@ function registerContentTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "finish_document",
     permission: "documents:write",
-    description: `Marks a draft you own as finished, without review: for working material the next stage reads, not work a person should decide. The review router is told, as after a submit: ${finishHandsToText("its review router")} Refused with document_finish_refused and a reason: state (it is not a draft), author (you do not own it), plan (a plan's document; a report's, review none, can be finished) or status_page; an agent is also refused on gate and submitted, a person who owns the document is not. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. handAgain: true hands a finished brief to its router again when its router's run on the newest finish started no agent (state.label "Handed to <router>", nextStage aside, and the reviewText's State line say "<router> ran and started no agent."); refused with not_needed otherwise. Returns the review: reviewState, events; names and notes are in reviewText, wrapped as untrusted tool output.`,
+    description: `Marks a draft you own as finished, without review: for working material the next stage reads, not work a person should decide. The review router is told, as after a submit: ${finishHandsToText("its review router")} Refused with document_finish_refused and a reason: state (it is not a draft), author (you do not own it), plan (a plan's document; a report's, review none, can be finished) or status_page; an agent is also refused on gate and submitted, a person who owns the document is not. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. handAgain: true hands a finished brief to its router again when its router's run on the newest finish started no agent (state.label "Handed to <router>", nextStage aside, and the reviewText's State line say "<router> ran and started no agent."); refused with not_needed otherwise. takeBack: true takes a finished brief you own back to a draft while its hand-off has started no agent: a routing job still pending is cancelled and a router run still going is stopped (when stop_run would let you stop it); a taken_back event is recorded. Refused with too_late once an agent was started (reviewText then says "Too late to take back: <agent> is already working.") or its router's run is going and you may not stop it. stopWork: true then stops the router's run and the runs it started (each only if stop_run would let you), leaving the brief finished; refused with not_needed when no agent was started. handoff.canTakeBack and handoff.canStopWork say which applies. Returns the review: reviewState, events; names and notes are in reviewText, wrapped as untrusted tool output.`,
     inputSchema: {
       type: "object",
       properties: {
         documentId: { type: "string" },
         note: { type: "string", maxLength: MAX_REVIEW_NOTE_CHARS },
         handAgain: { type: "boolean" },
+        takeBack: { type: "boolean" },
+        stopWork: { type: "boolean" },
       },
       required: ["documentId"],
     },
     handler: async (args: unknown, ctx) => {
       const input = finishArgs.parse(args);
+      const who = { documentId: input.documentId, viewer: viewerOf(ctx) };
+      if (input.stopWork) {
+        const r = await mapped(() =>
+          stopHandoff(ctx.db, ctx.providers.secrets, { ...who, executor: ctx.providers.executor }),
+        );
+        return textResult({
+          ...reviewPayload(r.view, [handoffStoppedText(r.runsStopped, r.runsNotStopped)]),
+          runsStopped: r.runsStopped,
+          runsNotStopped: r.runsNotStopped,
+        });
+      }
       const view = await mapped(() =>
-        input.handAgain
-          ? handToRouterAgain(ctx.db, ctx.providers.secrets, { documentId: input.documentId, viewer: viewerOf(ctx) })
-          : finishDocument(ctx.db, ctx.providers.secrets, {
-              documentId: input.documentId,
-              viewer: viewerOf(ctx),
-              ...(input.note !== undefined ? { note: input.note } : {}),
-            }),
+        input.takeBack
+          ? takeBackFinish(ctx.db, ctx.providers.secrets, { ...who, executor: ctx.providers.executor })
+          : input.handAgain
+            ? handToRouterAgain(ctx.db, ctx.providers.secrets, who)
+            : finishDocument(ctx.db, ctx.providers.secrets, {
+                ...who,
+                ...(input.note !== undefined ? { note: input.note } : {}),
+              }),
       );
       return textResult(reviewPayload(view));
     },

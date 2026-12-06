@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import type { Viewer } from "../documents/access.js";
-import { finishDocument, handToRouterAgain } from "../documents/finish.js";
+import { finishDocument, handToRouterAgain, stopHandoff, takeBackFinish } from "../documents/finish.js";
 import { getReviewView } from "../documents/review.js";
 import { createDocument } from "../documents/service.js";
 import { listedStateMarks } from "../documents/state-facts.js";
@@ -18,6 +18,7 @@ import { reviewJson } from "../../web/api.js";
 import { getProject } from "./projects.js";
 import { listWork, type WorkList } from "./rows.js";
 import { waitingSummaryText } from "./waiting-summary-text.js";
+import { tooLateToTakeBackText } from "./state.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -213,5 +214,127 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect(moving?.open?.pagePath).toContain(overview);
     expect(JSON.stringify(list)).not.toContain(TASK_SECRET);
     expect(JSON.stringify(project)).not.toContain(TASK_SECRET);
+  });
+  // As an executor does: the stop makes the run's terminal write itself.
+  const stopped: string[] = [];
+  const executor = {
+    stop: async (runId: string, reason?: string) => {
+      stopped.push(runId);
+      await db.run.updateMany({
+        where: { id: runId, status: { in: ["pending", "running"] } },
+        data: { status: "cancelled", error: reason ?? null, finishedAt: new Date() },
+      });
+    },
+  };
+  const newestFinish = (id: string) =>
+    db.documentReviewEvent.findFirstOrThrow({
+      where: { documentId: id, kind: "finished" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+
+  it("Take it back (#721 recovery 3): before any job, a pending job, a running router run; refused once an agent works", async () => {
+    // 1. No job yet: back to a draft, with a taken_back event, and a job written taken back so the hook starts nothing.
+    const a = await brief(owner, `Brief: take back a ${s}`);
+    await finishDocument(db, cipher, { documentId: a, viewer: asOwner });
+    let view = await getReviewView(db, a, asOwner, cipher);
+    expect(view.can.takeBack).toBe(true);
+    expect((await waiting()).summary!.moving.find((m) => m.id === a)?.canTakeBack).toBe(true);
+    // Not someone else's to take back.
+    await expect(
+      takeBackFinish(db, cipher, { documentId: a, viewer: { kind: "principal", principalId: other } }),
+    ).rejects.toThrow();
+    view = await takeBackFinish(db, cipher, { documentId: a, viewer: asOwner });
+    expect(view.state).toBe("draft");
+    expect(view.events[0]).toMatchObject({ kind: "taken_back", fromState: "finished", toState: "draft" });
+    const finishA = await newestFinish(a);
+    expect(await db.reviewJob.findUniqueOrThrow({ where: { reviewEventId: finishA.id } })).toMatchObject({
+      outcome: "taken_back",
+    });
+    // A draft again: Finish is the ask once more; taking back twice is refused (state).
+    expect((await waiting()).summary!.briefs.some((b) => b.documentId === a && b.briefAsk === "finish")).toBe(true);
+    await expect(takeBackFinish(db, cipher, { documentId: a, viewer: asOwner })).rejects.toMatchObject({
+      cause: "state",
+    });
+
+    // 2. A queued job: cancelled.
+    const b = await brief(owner, `Brief: take back b ${s}`);
+    await finishDocument(db, cipher, { documentId: b, viewer: asOwner });
+    const jobB = await db.reviewJob.create({
+      data: { reviewEventId: (await newestFinish(b)).id, documentId: b, routerAgentId: router, outcome: "queued" },
+    });
+    await takeBackFinish(db, cipher, { documentId: b, viewer: asOwner });
+    expect((await db.reviewJob.findUniqueOrThrow({ where: { id: jobB.id } })).outcome).toBe("taken_back");
+
+    // 3. A job being started right now: too late.
+    const c = await brief(owner, `Brief: take back c ${s}`);
+    await finishDocument(db, cipher, { documentId: c, viewer: asOwner });
+    await db.reviewJob.create({
+      data: { reviewEventId: (await newestFinish(c)).id, documentId: c, routerAgentId: router, outcome: "starting" },
+    });
+    await expect(takeBackFinish(db, cipher, { documentId: c, viewer: asOwner })).rejects.toMatchObject({
+      message: "document_finish_refused",
+      cause: "too_late",
+    });
+    expect((await getReviewView(db, c, asOwner, cipher)).state).toBe("finished");
+
+    // 4. The router's run is going and has started nothing: stopped (the owner owns the router), then a draft.
+    const d = await brief(owner, `Brief: take back d ${s}`);
+    await finishDocument(db, cipher, { documentId: d, viewer: asOwner });
+    const runD = await db.run.create({ data: { agentId: router, status: "running", triggeredById: owner } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: (await newestFinish(d)).id,
+        documentId: d,
+        routerAgentId: router,
+        routerRunId: runD.id,
+        outcome: "started",
+      },
+    });
+    // Without a way to stop runs it is too late.
+    await expect(takeBackFinish(db, cipher, { documentId: d, viewer: asOwner })).rejects.toMatchObject({
+      cause: "too_late",
+    });
+    view = await takeBackFinish(db, cipher, { documentId: d, viewer: asOwner, executor });
+    expect(view.state).toBe("draft");
+    expect(stopped).toContain(runD.id);
+    expect((await db.run.findUniqueOrThrow({ where: { id: runD.id } })).status).toBe("cancelled");
+
+    // 5. An agent was started: too late; the line names it, and Stop the work… stops the runs (the brief stays finished).
+    const e = await brief(owner, `Brief: take back e ${s}`);
+    await finishDocument(db, cipher, { documentId: e, viewer: asOwner });
+    const runE = await db.run.create({ data: { agentId: router, status: "running", triggeredById: owner } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: (await newestFinish(e)).id,
+        documentId: e,
+        routerAgentId: router,
+        routerRunId: runE.id,
+        outcome: "started",
+      },
+    });
+    const childE = await db.run.create({
+      data: { agentId: writer, parentRunId: runE.id, status: "running", triggeredById: owner },
+    });
+    view = await getReviewView(db, e, asOwner, cipher);
+    expect(view.can.takeBack).toBe(false);
+    expect(view.can.stopHandoff).toBe(true);
+    expect((await waiting()).summary!.moving.find((m) => m.id === e)?.canTakeBack).toBeUndefined();
+    await expect(takeBackFinish(db, cipher, { documentId: e, viewer: asOwner, executor })).rejects.toMatchObject({
+      cause: "too_late",
+    });
+    const payload = reviewPayload(view);
+    expect(payload.handoff).toMatchObject({ canTakeBack: false, canStopWork: true });
+    expect(payload.reviewText).toContain(tooLateToTakeBackText(writer));
+    expect(reviewJson(view).routing?.handoff).toMatchObject({ agent: { name: writer } });
+    const r = await stopHandoff(db, cipher, { documentId: e, viewer: asOwner, executor });
+    expect(r.view.state).toBe("finished");
+    expect(r.runsStopped).toBeGreaterThanOrEqual(1);
+    expect(r.runsNotStopped).toBe(0);
+    for (const id of [runE.id, childE.id])
+      expect((await db.run.findUniqueOrThrow({ where: { id } })).status).toBe("cancelled");
+    // Not someone else's to stop.
+    await expect(
+      stopHandoff(db, cipher, { documentId: e, viewer: { kind: "principal", principalId: other }, executor }),
+    ).rejects.toThrow();
   });
 });

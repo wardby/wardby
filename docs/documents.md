@@ -336,6 +336,16 @@ at a time with **Show all (n)**:
   the brief's finish job. A brief just finished is listed at once, before any
   set exists, with the brief as its only stage and the line "<router> is
   choosing the first stage.", then "<agent> is working · started 1 min ago."
+  Until its router starts an agent, that row and the brief's Review tab offer
+  **Take it back**: the brief's routing is cancelled (or the router's run,
+  still going with no agent started, is stopped under `stop_run`'s rule) and it
+  is a draft again, with a **taken_back** event in its History
+  (`finish_document` with `takeBack: true`; refused with
+  `document_finish_refused` `too_late` once an agent was started). After that
+  the Review tab says "Too late to take back: <agent> is already working." and
+  offers **Stop the work…** (`finish_document` with `stopWork: true`), which
+  stops the router's run and the runs it started that you may stop, and leaves
+  the brief finished.
   Each row has the feature's name (to its project view),
   its set name in grey, the project's stages up to the current one (done and
   current; stages still to come are not drawn), who it is with or waits on in

@@ -144,6 +144,27 @@ describe("Waiting for me's summary", () => {
     expect(host.querySelector(".w-show-all")).toBeNull();
   });
 
+  it("a just-finished brief's row offers Take it back while its router has started no agent (#721 recovery 3)", () => {
+    const takeBack = vi.fn();
+    const host = document.createElement("div");
+    host.append(
+      ...renderSummarySections(
+        summary({ moving: [{ ...feature(1), id: "brief-1", canTakeBack: true }, feature(2)] }),
+        nav,
+        new Set(),
+        () => undefined,
+        takeBack,
+      ),
+    );
+    const buttons = host.querySelectorAll<HTMLButtonElement>("button.w-take-back");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].textContent).toBe("Take it back");
+    buttons[0].click();
+    expect(takeBack).toHaveBeenCalledWith("brief-1");
+    // No handler (an older page): no button.
+    expect(draw(summary({ moving: [{ ...feature(1), canTakeBack: true }] })).querySelector(".w-take-back")).toBeNull();
+  });
+
   it("nothing in either section: no sections at all", () => {
     expect(draw(summary({ moving: [], reviewed: [] })).children).toHaveLength(0);
   });

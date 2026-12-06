@@ -845,7 +845,20 @@ export class WorkIndex {
       // Waiting for me: the top line, the waiting rows, then the quiet sections (#721 X). With nothing waiting and
       // nothing moving, today's empty state stays under the line.
       const summary = tab === "waiting" ? (list.summary ?? null) : null;
-      const sections = summary ? renderSummarySections(summary, this.nav, this.shownAll, () => this.drawPanel()) : [];
+      const sections = summary
+        ? renderSummarySections(
+            summary,
+            this.nav,
+            this.shownAll,
+            () => this.drawPanel(),
+            (documentId) => {
+              void this.api.takeBack(documentId).then(
+                () => this.nav.refresh(),
+                () => this.nav.refresh(),
+              );
+            },
+          )
+        : [];
       // The waiting rows in the viewer's order (core waiting-sort.ts, as list_work sorts them); the line, the count
       // and the quiet sections do not change with it.
       const sort = tab === "waiting" ? this.waitingSort() : null;

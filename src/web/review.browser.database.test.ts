@@ -320,6 +320,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       // The button opens the Review tab's confirm step; nothing is reopened yet.
       await lock(o).getByRole("button", { name: "Reopen for review" }).click();
       await expect.poll(() => o.getByRole("group", { name: "Reopen for review" }).isVisible()).toBe(true);
+      // The confirm step lists what reopening does (#721 recovery 1), naming the reviewer asked again.
+      const preview = o.locator("ul.rv-reopen-preview li");
+      expect((await preview.allTextContents()).join("\n")).toMatch(
+        /^Earlier verdicts no longer count: .+ is asked again\.$/m,
+      );
+      expect(await preview.allTextContents()).toContain("No agent starts.");
       expect(await o.locator("#tray-review").isVisible()).toBe(true);
       expect(await banner(o)).toContain("Closed · Accepted · v1");
       // The reviewer who approved it, without write: their own Request changes unlocks it; no button, no agent.
@@ -598,6 +604,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         expect(await card.getByRole("status").textContent()).toBe(`Loop router ${tag} is choosing the first stage.`);
         // No Submit while the hand-off is in progress.
         expect(await card.textContent()).not.toContain("Want it reviewed?");
+        // Take it back is offered until the router starts an agent (#721 recovery 3).
+        expect(await card.getByRole("button", { name: "Take it back" }).count()).toBe(1);
         // The router's outcome arrives: the card asks again and shows it.
         const event = await server.db.documentReviewEvent.findFirstOrThrow({
           where: { documentId: d.documentId, kind: "finished" },
@@ -618,6 +626,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect
           .poll(() => card.textContent(), { timeout: 15_000 })
           .toContain(`Critic ${tag} is working · started`);
+        // ...and then it is too late: the line names the agent, and Stop the work… takes the button's place.
+        expect(await card.textContent()).toContain(`Too late to take back: Critic ${tag} is already working.`);
+        expect(await card.getByRole("button", { name: "Take it back" }).count()).toBe(0);
+        expect(await card.getByRole("button", { name: "Stop the work…" }).count()).toBe(1);
       } finally {
         await server.db.reviewJob.deleteMany({ where: { documentId: d.documentId } });
         await server.db.run.deleteMany({ where: { agentId: child.id } });

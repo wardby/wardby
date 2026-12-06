@@ -147,6 +147,8 @@ export async function ownBriefs(
       waitingOn: line.sentence ?? line.label,
       open: { stage: BRIEF_STAGE_LABEL, pagePath: d.pagePath },
       nextStage: null,
+      // Take it back (finish.ts takeBackFinish): the owner's, until the router starts an agent.
+      ...(h.agent ? {} : { canTakeBack: true }),
       updatedAt: l.row.updatedAt,
     });
   }
