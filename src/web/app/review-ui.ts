@@ -50,7 +50,7 @@ import { inputChangedFlag } from "./input-changed-popover.js";
 
 /**
  * The state chip: core's badge wording, with an agent's level and tier read after it and shown on hover. It stays on
- * one line (#721 CI): a long one ("Closed · Carried into <title>") is cut with an ellipsis and its whole text is the
+ * one line (#721 CI): a long one ("Carried into <title>") is cut with an ellipsis and its whole text is the
  * title attribute, the same as the visible text, so the accessible name is unchanged. A chip with a detail keeps its
  * CSS tip instead (detail-badge.ts).
  */
@@ -924,7 +924,9 @@ export class ReviewPanel {
       case "draft": {
         // A draft whose set has moved on: what it is part of (core draft-part-of.ts). Finishing it still hands it on
         // when that would route (finishLeadsCard).
-        const partOf = r.partOf ? text(`${draftPartOfText(r.partOf)}. ${DRAFT_PART_OF_NOTE}`) : null;
+        const partOf = r.partOf
+          ? text(`${r.stateLine?.label ?? draftPartOfText(r.partOf)}. ${DRAFT_PART_OF_NOTE}`)
+          : null;
         // A document with a router: Mark finished hands it to the router, which starts what comes next.
         const router = this.finishLeadsCard();
         if (partOf && !router)
@@ -1084,6 +1086,8 @@ export class ReviewPanel {
           r.state === "changes_requested"
             ? "Changes requested. A new version goes back to the reviewers."
             : `${reviewersApprovedText(r.progress.approved, r.progress.total, r.set?.countStage)}.`;
+        // A routed review says it in the one state line's sentence (#721 proposal 2): who owes, what starts.
+        if (r.stateLine?.sentence && r.routing?.router) return card("wait", "Waiting", text(r.stateLine.sentence));
         return card("wait", "Waiting", text(waiting.length ? `${lead} Waiting for ${namesText(waiting)}.` : lead));
       }
     }

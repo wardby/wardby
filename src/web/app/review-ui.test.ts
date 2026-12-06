@@ -1155,11 +1155,11 @@ describe("ReviewPanel: review states", () => {
       reviewers: [],
       replacedBy: { id: "c1", title: "Critique", carried: true },
     });
-    expect(banner.textContent).toContain("Closed · Carried into Critique");
+    expect(banner.textContent).toContain("Carried into Critique");
     expect(panel.textContent).toContain("This stage is closed; its points were carried into Critique.");
     expect(panel.textContent).not.toContain("Replaced by");
     expect(panel.querySelector("a[href='/d/c1']")?.textContent).toBe("Critique");
-    expect(panel.querySelector(".review-chip")?.getAttribute("title")).toBe("Closed · Carried into Critique");
+    expect(panel.querySelector(".review-chip")?.getAttribute("title")).toBe("Carried into Critique");
   });
 
   it("names the replacement and shows an agent's acceptance with its evidence, as text", () => {
@@ -2077,7 +2077,7 @@ describe("ReviewPanel: what a verdict does (#721 AV)", () => {
 });
 
 describe("ReviewPanel: a draft whose set has moved on (#721 AA)", () => {
-  it("reads Draft · part of <title>, and offers no Finish and hand in the card or the top bar", () => {
+  it("reads Part of <title>, and offers no Finish and hand in the card or the top bar", () => {
     document.body.replaceChildren();
     const banner = document.createElement("div");
     const panel = document.createElement("div");
@@ -2104,10 +2104,10 @@ describe("ReviewPanel: a draft whose set has moved on (#721 AA)", () => {
       },
       1,
     );
-    expect(banner.textContent).toContain("Draft · part of Directions overview");
+    expect(banner.textContent).toContain("Part of Directions overview");
     expect(banner.querySelector(".rb-finish")).toBeNull();
     const card = panel.querySelector(".rv-card")!.textContent ?? "";
-    expect(card).toContain("Draft · part of Directions overview. Nothing is being worked on it now.");
+    expect(card).toContain("Part of Directions overview. Nothing is being worked on it now.");
     expect(panel.textContent).not.toContain("Finish and hand");
   });
 
@@ -2138,7 +2138,7 @@ describe("ReviewPanel: a draft whose set has moved on (#721 AA)", () => {
       1,
     );
     const card = panel.querySelector(".rv-card")!.textContent ?? "";
-    expect(card).toContain("Draft · part of Directions overview. Nothing is being worked on it now.");
+    expect(card).toContain("Part of Directions overview. Nothing is being worked on it now.");
     expect(card).toContain("Finish and hand to feature-router");
   });
 
@@ -2172,7 +2172,7 @@ describe("ReviewPanel: a draft whose set has moved on (#721 AA)", () => {
     );
     expect(banner.querySelector(".rb-finish")).toBeNull();
     const card = panel.querySelector(".rv-card")!.textContent ?? "";
-    expect(card).toContain("Draft · part of Directions overview. Nothing is being worked on it now.");
+    expect(card).toContain("Part of Directions overview. Nothing is being worked on it now.");
     expect(panel.textContent).not.toContain("Finish and hand");
     expect([...panel.querySelectorAll("button")].some((b) => b.textContent?.includes("Mark finished"))).toBe(true);
   });

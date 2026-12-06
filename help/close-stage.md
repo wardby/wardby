@@ -30,10 +30,10 @@ A loop moves through stages, one set per stage: a brief, then directions, then a
 
 A **stage close** says the loop has moved on. One call closes every open document of the set:
 
-| `outcome`  | Each open document becomes                                                                      | Use it when                                                                    |
-| ---------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `replaced` | **Closed · Carried into** _a document of another set of the same loop_ (the stage carrying on). | A later stage builds on this one: the critique carries the directions forward. |
-| `declined` | **Closed · Declined**.                                                                          | A pivot: nothing builds on this stage, and the loop goes another way.          |
+| `outcome`  | Each open document becomes                                                             | Use it when                                                                    |
+| ---------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `replaced` | **Carried into** _a document of another set of the same loop_ (the stage carrying on). | A later stage builds on this one: the critique carries the directions forward. |
+| `declined` | **Closed · Declined**.                                                                 | A pivot: nothing builds on this stage, and the loop goes another way.          |
 
 Open means **draft**, **changes requested** and **in review**. Documents already closed (approved, finished, declined, replaced) and archived ones keep their state, label and history. A stage close is the only way a draft becomes declined.
 
@@ -116,7 +116,7 @@ The directions set holds an overview on which every reviewer has spoken, some re
 }
 ```
 
-The overview and the three drafts read **Closed · Carried into Critique — Taken forward** (the title is a link), and their page says "This stage is closed; its points were carried into Critique." (the lock banner too; the save state reads "Read only: carried forward", and History "feature-router carried v1 into Critique"); lists that do not name the later document, such as the Work rows and the Critique's **Inputs** rail, read **Closed · Carried forward**; the set moves to **Done**.
+The overview and the three drafts read **Carried into Critique — Taken forward** (the title is a link), and their page says "This stage is closed; its points were carried into Critique." (the lock banner too; the save state reads "Read only: carried forward", and History "feature-router carried v1 into Critique"); lists that do not name the later document, such as the Work rows and the Critique's **Inputs** rail, read **Carried forward**; the set moves to **Done**.
 
 If the loop later pivots away from a direction entirely, the router closes that stage with `"outcome": "declined"` and no `by`, optionally with a declined label such as "Not taken forward".
 

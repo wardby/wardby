@@ -25,7 +25,7 @@ import { listDocumentsFor } from "../documents/list.js";
 import { agentNote } from "../documents/gate-recommendations.js";
 import { isReviewState, type ReviewState } from "../documents/review-state.js";
 import { acceptedByAgentMany, type Cipher, type ReviewView } from "../documents/review.js";
-import { listedStateMarks } from "../documents/review-round.js";
+import { listedStateMarks } from "../documents/state-facts.js";
 import { isRouterRunFor, runIsOrStartedBy } from "../documents/set-flags.js";
 import { requestBlockWrite } from "./block-writer.js";
 import { issuesOfDocument } from "./issue-links.js";
@@ -54,7 +54,9 @@ export interface PinnedDoc {
   pagePath: string;
   /** Rejected with changes requested and the author's turn (#721 WS): the shared "Changes requested" words. */
   changesWaiting?: true;
-  /** Closed by the loop carrying it into a later stage (#721 FR1): "Closed · Carried forward". */
+  /** The one state line's label (#721 proposal 2, work/state.ts documentStateLine); the loop label included. */
+  stateLabel: string | null;
+  /** Closed by the loop carrying it into a later stage (#721 FR1): "Carried into <stage>". */
   carried?: true;
 }
 
@@ -310,7 +312,13 @@ export async function pinsFor(
   );
   const marks = await listedStateMarks(
     db,
-    shown.map((p) => ({ id: p.documentId, setId: p.document.setId, state: p.document.reviewState })),
+    shown.map((p) => ({
+      id: p.documentId,
+      setId: p.document.setId,
+      state: p.document.reviewState,
+      label: p.document.label,
+      acceptedByAgent: acceptedBy.get(p.documentId) ?? null,
+    })),
   );
   return shown.map((p) => ({
     documentId: p.documentId,
@@ -327,6 +335,7 @@ export async function pinsFor(
     pagePath: `/d/${p.documentId}`,
     ...(marks.changesWaiting.has(p.documentId) ? { changesWaiting: true as const } : {}),
     ...(marks.carried.has(p.documentId) ? { carried: true as const } : {}),
+    stateLabel: marks.labels.get(p.documentId) ?? null,
   }));
 }
 

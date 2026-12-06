@@ -5,10 +5,16 @@
  */
 
 import {
+  CARRIED_FORWARD_TEXT,
+  CARRIED_INTO_TEXT,
   CHANGES_REQUESTED_TEXT,
   CHANGES_WAITING_TEXT,
+  labelledText,
+  outcome,
+  stateBadge,
   superState,
   WORK_STATE_LABELS,
+  type Outcome,
   type ReviewState,
   type SuperState,
 } from "../documents/review-state.js";
@@ -524,3 +530,215 @@ export function afterVerdictText(i: {
   const lead = reviewedApproved(i.pending, i.changes);
   return router && i.pending.length ? `${lead} ${routerDecidesText(router)}` : lead;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// One state line (#721 proposal 2): the single author of every document state label, state sentence and next-step
+// line. The header pill, the banner, the set rail, the Inputs rail, Work rows, Projects chips, the History line, the
+// review panel sentence and MCP (get_document, list_documents, list_work, review_document) all read documentStateLine.
+// Pure: the browser bundle imports it too.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** What the state line is worded from; every field but `state` is optional (a surface passes what it knows). */
+export interface StateFacts {
+  state: DocState;
+  declinedBy?: "person" | "choice" | null;
+  acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
+  /** The loop label set on it (stored redacted text), shown last unless the label already says it. */
+  label?: string | null;
+  /** A draft whose set has moved on (draft-part-of.ts): the document in review it is part of, or its set's name. */
+  partOf?: string | null;
+  /** Sent back with its round undecided and nobody working on it (review-round.ts changesWaitingDocs). */
+  changesWaiting?: boolean;
+  /** A replaced document the loop carried into a later stage (carried.ts). */
+  carried?: boolean;
+  /** The later stage's label (or, without one, the carrying document's title), when the surface knows it. */
+  carriedInto?: string | null;
+  /** A real replacement's title, where the surface names it (the document page). */
+  replacedByTitle?: string | null;
+  /**
+   * A routed review on the current version: the router acting once every verdict is in, the verdicts given and
+   * owed (names as the surface shows them), who asked for changes, and whether the completing verdict's router waits
+   * out its settle window. Absent for an unrouted document: its states keep their own wording.
+   */
+  review?: {
+    router: string;
+    given: number;
+    total: number;
+    owed?: readonly string[];
+    changesBy?: readonly string[];
+    settling?: boolean;
+  } | null;
+  /** An agent's live run writing or revising this very document (never the run writing a later stage). */
+  withAgent?: { name: string; startedAt: Date } | null;
+  /** The live run the router started from this document for the next stage: the reviewed document keeps its label. */
+  nextAgent?: { name: string; stage: string | null; startedAt: Date } | null;
+  /** What the router decided after its run on this document (decisionText), for the sentence when nothing is live. */
+  decision?: string | null;
+  /** The router's declared stage after this document's own (loopStages): "Usually next in this loop: <stage>." */
+  usuallyNext?: string | null;
+  /**
+   * A finished brief handed to its router (#721 proposal 1): `started` is the first stage's label once a stage was
+   * started from it; `nothing` when the router ran and started no agent.
+   */
+  handoff?: { router: string; started: string | null; nothing?: boolean } | null;
+  /** A person's hold on the work (work-state.ts). */
+  workState?: "parked" | "stopped" | "completed" | null;
+  /** The clock "started N min ago" is measured against. */
+  now?: Date;
+}
+
+export interface StateLine {
+  /** The one short label every surface shows. */
+  label: string;
+  /** One sentence, by priority: what is happening now, else what comes next. Null when there is nothing to add. */
+  sentence: string | null;
+  super: SuperState;
+  /** The closed outcome; `carried` for a stage the loop carried on (never `replaced`). Null while open. */
+  outcome: Outcome | "carried" | null;
+}
+
+const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+const countWord = (n: number): string => NUMBER_WORDS[n] ?? String(n);
+
+/** "In review · 1 of 3 verdicts in" / "In review · all verdicts in" (#721 critique: "verdict", never "answered"). */
+export const IN_REVIEW_LEAD = "In review · ";
+export const verdictsInLabel = (given: number, total: number): string =>
+  given >= total ? `${IN_REVIEW_LEAD}all verdicts in` : `${IN_REVIEW_LEAD}${given} of ${total} verdicts in`;
+/** The agent writing (or, after a send-back, revising) this document. */
+export const withAgentLabel = (agent: string, revising = false): string =>
+  `With ${agent}${revising ? " · revising" : ""}`;
+/** A stage the loop closed and carried on: the stage it continues in, never "Closed ·" first. */
+export const carriedLabel = (into: string | null | undefined): string =>
+  into ? `${CARRIED_INTO_TEXT} ${into}` : CARRIED_FORWARD_TEXT;
+/** A finished brief handed to its router, before and after the first stage starts. */
+export const handedToLabel = (router: string): string => `Handed to ${router}`;
+export const startedStageLabel = (stage: string): string => `Started ${stage}`;
+/** Work a person marked done (#721 recovery 4): distinct from Stopped. */
+export const COMPLETED_LABEL = "Completed";
+
+/** "started 2 min ago" / "started just now" / "started 3 h ago". */
+export function startedAgoText(startedAt: Date, now: Date = new Date()): string {
+  const min = Math.max(0, Math.floor((now.getTime() - startedAt.getTime()) / 60_000));
+  if (min < 1) return "started just now";
+  if (min < 60) return `started ${min} min ago`;
+  return `started ${Math.floor(min / 60)} h ago`;
+}
+
+/** "Nothing starts until all three have given a verdict." */
+export const nothingStartsText = (total: number): string =>
+  total === 1
+    ? "Nothing starts until the reviewer has given a verdict."
+    : `Nothing starts until all ${countWord(total)} have given a verdict.`;
+/** "<router> is deciding what comes next." */
+export const routerDecidingText = (router: string): string => `${router} is deciding what comes next.`;
+/** "loop-critic is writing the Critique · started 2 min ago." (the next stage's agent, on the reviewed document) */
+export const nextAgentText = (a: { name: string; stage: string | null; startedAt: Date }, now?: Date): string =>
+  `${a.name} is writing ${a.stage ? `the ${a.stage}` : "the next stage"} · ${startedAgoText(a.startedAt, now)}.`;
+/** "loop-explorer is working · started 1 min ago." */
+export const agentWorkingText = (a: { name: string; startedAt: Date }, now?: Date): string =>
+  `${a.name} is working · ${startedAgoText(a.startedAt, now)}.`;
+/** A carried stage's sentence. */
+export const carriedSentence = (into: string | null | undefined): string =>
+  `Its points continue in ${into ? `the ${into}` : "a later stage"}. This document will not be revised.`;
+/** A draft reviewed through another document. */
+export const partOfSentence = (title: string): string => `Reviewed through ${title}.`;
+/** The brief's line while its router chooses the first stage. */
+export const choosingFirstStageText = (router: string): string => `${router} is choosing the first stage.`;
+/** A finish handoff whose router run ended having started no agent (#721 proposal 1). */
+export const ranStartedNothingText = (router: string): string => `${router} ran and started no agent.`;
+/**
+ * What usually follows in the router's declared loop (#721 change 7 item 7). Never a promise: the router may send it
+ * back, which its decision line then says.
+ */
+export const usuallyNextText = (stage: string): string => `Usually next in this loop: ${stage}.`;
+
+/** The state line: one label, one sentence, from one set of facts. */
+export function documentStateLine(f: StateFacts): StateLine {
+  const sup = superState(f.state);
+  const out = outcomeOf(f);
+  const labelled = (label: string) => labelledText(label, f.label);
+  const line = (label: string, sentence: string | null): StateLine => ({
+    label: labelled(label),
+    sentence,
+    super: sup,
+    outcome: out,
+  });
+  const next = f.usuallyNext ? usuallyNextText(f.usuallyNext) : null;
+
+  if (f.workState === "completed") return line(COMPLETED_LABEL, null);
+  if (f.workState) return line(WORK_STATE_LABELS[f.workState], null);
+
+  if (f.state === "replaced" && f.carried) return line(carriedLabel(f.carriedInto), carriedSentence(f.carriedInto));
+
+  // A finished brief handed to its router: what the handoff did, never "Nothing waits on it".
+  if (f.state === "finished" && f.handoff) {
+    if (f.handoff.started) return line(startedStageLabel(f.handoff.started), null);
+    if (f.handoff.nothing) return line(handedToLabel(f.handoff.router), ranStartedNothingText(f.handoff.router));
+    return line(handedToLabel(f.handoff.router), choosingFirstStageText(f.handoff.router));
+  }
+
+  // Someone works on this very document now.
+  if (f.withAgent && (f.state === "draft" || f.state === "changes_requested")) {
+    return line(
+      withAgentLabel(f.withAgent.name, f.state === "changes_requested"),
+      agentWorkingText(f.withAgent, f.now),
+    );
+  }
+
+  if (f.state === "draft" && f.partOf) return line(stateBadge("draft", { partOf: f.partOf }), partOfSentence(f.partOf));
+
+  // A routed review: verdicts are counted until the router acts. A send-back is a state only once someone is
+  // expected to revise (the round is decided: changesWaiting false).
+  const r = f.review;
+  const routedOpen = r && (f.state === "in_review" || (f.state === "changes_requested" && f.changesWaiting));
+  if (r && routedOpen && r.total > 0) {
+    const label = verdictsInLabel(r.given, r.total);
+    if (r.given < r.total) {
+      const changes = r.changesBy?.length ? `${namesText(r.changesBy)} asked for changes. ` : "";
+      const owed = r.owed?.length ? `Waiting for ${namesText(r.owed)}. ` : "";
+      return line(label, `${changes}${owed}${nothingStartsText(r.total)}`);
+    }
+    if (f.nextAgent) return line(label, nextAgentText(f.nextAgent, f.now));
+    return line(label, r.settling ? routerStartsSoonText(r.router) : routerDecidingText(r.router));
+  }
+
+  const label = stateBadge(f.state, {
+    declinedBy: f.declinedBy ?? null,
+    acceptedByAgent: f.acceptedByAgent ?? null,
+    changesWaiting: f.changesWaiting === true,
+  });
+  const replaced = f.state === "replaced" && f.replacedByTitle ? `${label} by ${f.replacedByTitle}` : label;
+  // Closed by its reviewers while the router's next-stage agent works: say that, else what was decided, else next.
+  const now = f.nextAgent ? nextAgentText(f.nextAgent, f.now) : null;
+  return line(replaced, now ?? f.decision ?? (sup === "closed" || sup === "archived" ? null : next));
+}
+
+function outcomeOf(f: StateFacts): StateLine["outcome"] {
+  if (f.state === "replaced" && f.carried) return "carried";
+  return outcome(f.state);
+}
+
+/**
+ * Late verdict notes (#721 change 2): a note a reviewer of an input added to their verdict after this document was
+ * started from it (late-notes.ts). The words are shared by the page, MCP and the core.
+ */
+export const verdictWord = (verdict: "approved" | "changes_requested"): string =>
+  verdict === "approved" ? "Approved" : "Requested changes";
+
+/** A late note's entry under Comments on inputs, before the note itself. */
+export const lateNoteEntryText = (reviewer: string, verdict: "approved" | "changes_requested"): string =>
+  `${reviewer} added a note to their verdict (${verdictWord(verdict)}) after this was written:`;
+
+/** The first line of the thread a late note becomes on this document when it is sent (then the note, then Original). */
+export const lateNoteBodyHead = (reviewer: string, inputTitle: string): string =>
+  `${reviewer}'s note on their verdict on ${JSON.stringify(inputTitle)}, added after this was written:`;
+
+/**
+ * The notice every reader of a document with a late note sees at the top (names only), until a version written after
+ * the note was sent in exists: so the document's own "no note" is never left standing unexplained.
+ */
+export const lateNoteNoticeText = (reviewer: string): string =>
+  `${reviewer} added a note to their verdict after this was written. It isn't reflected below.`;
+
+/** The notice's link to the note (under Comments on inputs, or the thread it was sent in as). */
+export const LATE_NOTE_READ = "Read it →";

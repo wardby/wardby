@@ -269,7 +269,7 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
       ? d.reviewState === "rejected"
         ? stateLabel("rejected")
         : "Removed"
-      : d.partOf && d.reviewState === "draft"
+      : d.partOf && d.reviewState === "draft" && !d.stateLabel
         ? draftPartOfText(d.partOf)
         : stateLabel(d.reviewState, d);
     const state = h(

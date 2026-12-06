@@ -350,7 +350,7 @@ describe.skipIf(!process.env.DATABASE_URL)("pinned documents and status pages (d
       ["Old notes", false],
     ]);
     const model = await buildModel(db, owner, item, ORIGIN);
-    expect(model.pinned?.map((p) => p.state)).toEqual(["Closed · Carried forward", "Closed · Replaced"]);
+    expect(model.pinned?.map((p) => p.state)).toEqual(["Carried forward", "Closed · Replaced"]);
   });
 
   it("pin_note_redacted_and_lifted", async () => {

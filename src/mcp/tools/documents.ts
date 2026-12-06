@@ -92,7 +92,7 @@ import {
   type LateNoteNotice,
   type LateNoteView,
 } from "../../core/documents/input-threads.js";
-import { lateNoteEntryText, lateNoteNoticeText } from "../../core/documents/input-thread-words.js";
+import { documentStateLine, lateNoteEntryText, lateNoteNoticeText } from "../../core/work/state.js";
 import { authorize } from "../auth/resource-server.js";
 import { linkOrigin, NO_ORIGIN_NOTE, pageLink, viewerOf } from "./document-context.js";
 import { isLocalRepository } from "../../coding/protocol.js";
@@ -118,6 +118,7 @@ import {
   reviewCandidates,
   reviewDocument,
   routerStatusText,
+  reviewStateFacts,
   ReviewVersionConflictError,
   setArchived,
   submitForReview,
@@ -144,7 +145,6 @@ import { completeSpotCheck } from "../../core/documents/spot-checks.js";
 import {
   agentAcceptedDetail,
   agentAcceptedText,
-  CHANGES_WAITING_TEXT,
   replacedCommentsText,
   carriedEventText,
   carriedIntoText,
@@ -303,6 +303,10 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
   const lines: string[] = [];
   // The router's name is an agent's: text, so the line is in reviewText (the page's words, routerStatusText).
   const routerLine = routerStatusText(view, opts);
+  // The one state line (#721 proposal 2): the page's label and sentence, first. Agent names, titles and loop labels
+  // are text: reviewText only.
+  const line = view.stateLine ?? documentStateLine(reviewStateFacts(view));
+  lines.push(`State: ${line.label}.${line.sentence ? ` ${line.sentence}` : ""}`);
   for (const r of view.reviewers) {
     const verdict =
       r.verdict === "none"
@@ -329,8 +333,6 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
         ? `${carriedIntoText(JSON.stringify(view.replacedBy.title))}.`
         : `${stateText("replaced", null)} by ${JSON.stringify(view.replacedBy.title)}.`,
     );
-  // A send-back nobody works on yet (#721 WS): the page's state words.
-  if (view.changesWaiting) lines.push(`${CHANGES_WAITING_TEXT}.`);
   if (view.forced)
     lines.push(`${stateText("approved", null)} (forced by ${view.forced.byName}) · ${view.forced.notes.join(" · ")}`);
   // An agent's close: its name is text (reviewText only); level and tier are numbers (also structured).
@@ -363,7 +365,7 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
     // person | choice while declined; the id of the newer document while replaced (its title is text, not here).
     declinedBy: view.declinedBy,
     replacedBy: view.replacedBy ? view.replacedBy.id : null,
-    // The loop closed this stage and carried its points into replacedBy (Closed · Carried into), not a replacement.
+    // The loop closed this stage and carried its points into replacedBy (Carried into), not a replacement.
     replacedByCarried: view.replacedBy ? view.replacedBy.carried : null,
     currentVersion: view.currentVersion,
     progress: view.progress,

@@ -865,7 +865,7 @@ describe("review states on a row", () => {
     const d = (over: object) => docBadgeText({ state: "draft", label: null, statusPage: false, ...over });
     expect(d({})).toBe("Working");
     // A draft whose set has moved on (#721 AA): what it is part of, not "Working".
-    expect(d({ partOf: "Directions overview" })).toBe("Draft · part of Directions overview");
+    expect(d({ partOf: "Directions overview" })).toBe("Part of Directions overview");
     expect(d({ state: "finished", label: "QA: Fail" })).toBe("Finished by author — QA: Fail");
     expect(d({ state: "in_review" })).toBe("Waiting");
     expect(d({ state: "changes_requested", label: "Needs work" })).toBe(`${CHANGES_REQUESTED_TEXT} — Needs work`);
@@ -873,7 +873,7 @@ describe("review states on a row", () => {
     expect(d({ state: "changes_requested", changesWaiting: true })).toBe("Waiting · changes requested");
     expect(d({ state: "replaced" })).toBe("Closed · Replaced");
     // A stage the loop carried into a later one (#721 FR1): the list words, never "Replaced".
-    expect(d({ state: "replaced", carried: true })).toBe("Closed · Carried forward");
+    expect(d({ state: "replaced", carried: true })).toBe("Carried forward");
     expect(d({ statusPage: true, state: "draft" })).toBe("Status");
     // An agent's close reads as the agent's (core's agentAcceptedText), never a plain "Accepted".
     expect(d({ state: "approved", acceptedByAgent: { agentName: "judge", level: 3, tier: 2 } })).toBe(

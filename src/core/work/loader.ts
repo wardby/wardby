@@ -22,6 +22,7 @@ import { nextStageOf, type ReviewedByMe } from "./waiting-summary-text.js";
 import { runFailed, type FailedRun } from "./run-failed.js";
 import {
   optionDecision,
+  documentStateLine,
   setState,
   waitingOnText,
   WAITING_FOR_YOUR_REVIEW_TEXT,
@@ -34,6 +35,7 @@ import {
 } from "./state.js";
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
+import { listedStateFacts } from "../documents/state-facts.js";
 import { undecidedRounds } from "../documents/review-round.js";
 import { carriedIds } from "../documents/carried.js";
 import { openSpotChecks } from "../documents/spot-checks.js";
@@ -158,8 +160,10 @@ export interface WorkRow {
     partOf?: string;
     /** Sent back, with nobody working on it yet: it reads "Waiting · changes requested" (#721 WS). Absent otherwise. */
     changesWaiting?: true;
-    /** Closed by the loop carrying it into a later stage: it reads "Closed · Carried forward" (#721 FR1, carried.ts). */
+    /** Closed by the loop carrying it into a later stage: it reads "Carried into <stage>" (#721 FR1, carried.ts). */
     carried?: true;
+    /** The one state line's label (#721 proposal 2, work/state.ts documentStateLine): what every surface shows. */
+    stateLabel: string;
   }[];
   rejectedCount: number;
   /**
@@ -910,6 +914,20 @@ export async function loadWork(
     db,
     loadedDocs.filter((d) => d.state === "replaced").map((d) => d.id),
   );
+  // The one state line's label for every listed document (#721 proposal 2, work/state.ts documentStateLine).
+  const facts = await listedStateFacts(
+    db,
+    loadedDocs.map((d) => ({ id: d.id, setId: d.setId, state: d.state })),
+    { changesWaiting, working },
+  );
+  const stateLabelOf = (d: LoadedDoc) =>
+    documentStateLine({
+      ...facts.get(d.id),
+      state: d.state,
+      label: d.label,
+      partOf: partOf.get(d.id) ?? null,
+      acceptedByAgent: acceptedBy.get(d.id) ?? null,
+    }).label;
   const out: LoadedRow[] = [];
   for (const [k, members] of groups) {
     const setId = k.startsWith("set:") ? k.slice(4) : null;
@@ -1098,6 +1116,7 @@ export async function loadWork(
           ...(partOf.has(d.id) ? { partOf: partOf.get(d.id)! } : {}),
           ...(changesWaiting.has(d.id) ? { changesWaiting: true } : {}),
           ...(carried.has(d.id) ? { carried: true } : {}),
+          stateLabel: stateLabelOf(d),
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),

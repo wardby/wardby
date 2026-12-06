@@ -176,7 +176,7 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
         toState: "replaced",
         declinedBy: "stage",
       });
-      expect((await getReviewView(db, id, asOwner)).replacedBy).toEqual({
+      expect((await getReviewView(db, id, asOwner)).replacedBy).toMatchObject({
         id: d.critique,
         title: "Critique",
         carried: true,

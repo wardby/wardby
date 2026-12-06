@@ -1464,7 +1464,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("stage_close: a set its router closed as replaced leaves Active for Done, its documents badged Closed · Carried forward", async () => {
+  it("stage_close: a set its router closed as replaced leaves Active for Done, its documents badged Carried forward", async () => {
     const me = await person("Cleo Closer");
     const writer = await agent(me.principalId);
     const router = await server.db.agent.create({
@@ -1523,7 +1523,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await row.getByRole("button", { name: "Directions closed" }).click();
     await expect
       .poll(() => row.locator(".w-doc-state").allTextContents())
-      .toEqual(["Closed · Carried forward", "Closed · Carried forward"]);
+      .toEqual(["Carried forward", "Carried forward"]);
     await p.context().close();
   }, 90_000);
 

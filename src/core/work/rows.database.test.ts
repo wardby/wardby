@@ -1169,10 +1169,11 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
         );
       expect((await reviewedH())?.router).toBe(router);
       expect(looked).toContain(hDoc);
-      // Other tabs never resolve it (nor read Waiting on others at all).
+      // Other tabs never read Waiting on others; the state line (#721 proposal 2) resolves its router once for the
+      // label ("In review · …"), not per verdict.
       looked.length = 0;
       for (const tab of ["active", "approved"] as const) await listWork(spied, viewerId, { tab });
-      expect(looked).not.toContain(hDoc);
+      expect(looked.filter((id) => id === hDoc).length).toBeLessThanOrEqual(2);
       expect((await loadWork(db, viewerId)).rows.find((r) => r.setId === hSet)?.reviewedByMe).toEqual([]);
       // Once the router has acted on the last verdict (a routing job for it), it is no longer named.
       const event = await db.documentReviewEvent.create({

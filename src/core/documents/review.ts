@@ -40,7 +40,16 @@ import {
   SETTLING,
   SUPERSEDED,
 } from "../review-routing/settle.js";
-import { afterVerdictText, noteAfterStartText, noteQueuedText, type WrittenFrom } from "../work/state.js";
+import {
+  afterVerdictText,
+  documentStateLine,
+  noteAfterStartText,
+  noteQueuedText,
+  type StateFacts,
+  type StateLine,
+  type WrittenFrom,
+} from "../work/state.js";
+import { listedStateFacts } from "./state-facts.js";
 import { writtenFrom } from "./late-notes.js";
 import { notifyThreadDependents } from "./dependents.js";
 import { earlierSetsOf } from "../work/earlier-sets.js";
@@ -196,7 +205,7 @@ export interface ReviewView {
    * The newer document that replaced this one, while the state is replaced; else null. `carried`: the loop closed this
    * stage and carried its points into that document (a stage close), not a replacement of the same document.
    */
-  replacedBy: { id: string; title: string; carried: boolean } | null;
+  replacedBy: { id: string; title: string; carried: boolean; stage?: string | null } | null;
   /** The loop label set on it (labels.ts), stored redacted; null when none. */
   label: string | null;
   /** The labels its router declares that fit the document's state now: what a person with write access may pick. */
@@ -206,6 +215,11 @@ export interface ReviewView {
    * and agent names, for the late-note wording (state.ts noteAfterStartText). Null for a share-link visitor or none.
    */
   writtenFrom: WrittenFrom | null;
+  /**
+   * The one state line (#721 proposal 2, work/state.ts documentStateLine): the label every surface shows and the review
+   * panel's one sentence.
+   */
+  stateLine: StateLine;
   /** The state's super state and, once closed, its outcome (review-state.ts). */
   superState: SuperState;
   outcome: Outcome | null;
@@ -1899,13 +1913,13 @@ export async function replacedByOf(
   db: PrismaClient,
   documentId: string,
   viewer: Viewer,
-): Promise<{ id: string; title: string; carried: boolean } | null> {
+): Promise<{ id: string; title: string; carried: boolean; stage: string | null } | null> {
   const row = await db.document.findUnique({
     where: { id: documentId },
     select: {
       setId: true,
       agentId: true,
-      replacedBy: { select: { id: true, title: true, setId: true, agentId: true } },
+      replacedBy: { select: { id: true, title: true, setId: true, agentId: true, set: { select: { stage: true } } } },
     },
   });
   const by = row?.replacedBy;
@@ -1915,7 +1929,12 @@ export async function replacedByOf(
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { declinedBy: true },
   });
-  return { id: by.id, title: by.title, carried: isCarried(row, by, event?.declinedBy) };
+  return {
+    id: by.id,
+    title: by.title,
+    carried: isCarried(row, by, event?.declinedBy),
+    stage: by.set?.stage ?? null,
+  };
 }
 
 /**
@@ -2079,7 +2098,7 @@ export async function getReviewView(
     if (written && at > written.startedAt) r.noteLate = { title: written.title, router: null };
     else if (routerStart && at > routerStart) r.noteLate = { title: null, router: routing!.router!.name };
   }
-  return {
+  const view: Omit<ReviewView, "stateLine"> = {
     documentId,
     state,
     currentVersion: rule.currentVersion,
@@ -2170,6 +2189,58 @@ export async function getReviewView(
         // A report set is never made a gate (setGate: document_review_state_invalid).
         (!doc.planReport || doc.set.gate),
     },
+  };
+  // The one state line (#721 proposal 2): live work on the set (agent names and times only), never for a visitor.
+  const live =
+    visitor || !doc.set
+      ? undefined
+      : (
+          await listedStateFacts(db, [{ id: documentId, setId: doc.set.id, state }], {
+            changesWaiting: new Set(view.changesWaiting ? [documentId] : []),
+          })
+        ).get(documentId);
+  return { ...view, stateLine: documentStateLine(reviewStateFacts(view, live)) };
+}
+
+/**
+ * The state line's facts from a review view (#721 proposal 2), plus the live work `live` found on its set. The
+ * review panel, the banner and MCP get_document/review_document read the line this makes.
+ */
+export function reviewStateFacts(
+  view: Omit<ReviewView, "stateLine">,
+  live?: Pick<StateFacts, "withAgent" | "nextAgent"> & Partial<StateFacts>,
+): StateFacts {
+  const router = view.routing?.router?.name ?? null;
+  const open = view.state === "in_review" || view.state === "changes_requested";
+  const counting = view.reviewers.filter((r) => r.current && r.verdict !== "none");
+  return {
+    state: view.state,
+    declinedBy: view.declinedBy,
+    acceptedByAgent: view.acceptedByAgent,
+    label: view.label,
+    partOf: view.partOf,
+    changesWaiting: view.changesWaiting,
+    carried: view.replacedBy?.carried === true,
+    // The stage it continues in; a later document outside a staged loop is named by its title.
+    carriedInto: view.replacedBy?.carried ? (view.replacedBy.stage ?? view.replacedBy.title) : null,
+    replacedByTitle: view.replacedBy && !view.replacedBy.carried ? view.replacedBy.title : null,
+    review:
+      router && open && !view.forced
+        ? {
+            router,
+            given: counting.length,
+            total: view.reviewers.length,
+            owed: view.reviewers.filter((r) => !(r.current && r.verdict !== "none")).map((r) => r.name),
+            changesBy: counting.filter((r) => r.verdict === "changes_requested").map((r) => r.name),
+            settling: view.routing?.lastVerdict?.settling === true,
+          }
+        : null,
+    withAgent: live?.withAgent ?? null,
+    nextAgent: live?.nextAgent ? { ...live.nextAgent, stage: live.nextAgent.stage ?? null } : null,
+    decision: live?.decision ?? null,
+    usuallyNext: live?.usuallyNext ?? null,
+    handoff: live?.handoff ?? null,
+    now: view.routing?.now,
   };
 }
 

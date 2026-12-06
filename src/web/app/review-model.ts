@@ -1,5 +1,5 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
-import { namesText } from "../../core/work/state.js";
+import { IN_REVIEW_LEAD, namesText } from "../../core/work/state.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
 import type { SetKind } from "../../core/documents/choose-candidates.js";
 
@@ -51,7 +51,12 @@ export const EVENT_LABEL: Record<string, string> = {
 
 /** What the viewer sees of a state: the fixed wording of core (Working / Waiting / Finished by author …), the label last. */
 type Badged = Pick<ReviewPayload, "state"> &
-  Partial<Pick<ReviewPayload, "declinedBy" | "replacedBy" | "acceptedByAgent" | "label" | "partOf" | "changesWaiting">>;
+  Partial<
+    Pick<
+      ReviewPayload,
+      "declinedBy" | "replacedBy" | "acceptedByAgent" | "label" | "partOf" | "changesWaiting" | "stateLine"
+    >
+  >;
 
 /**
  * The state badge ("Finished by author — QA: Fail"): core's stateText, then the loop's label. A send-back reads
@@ -60,6 +65,8 @@ type Badged = Pick<ReviewPayload, "state"> &
  * the agent, its level and tier, and never reads as a person's approval.
  */
 export function badgeText(r: Badged): string {
+  // The one state line (#721 proposal 2): the server's label, the loop label already in it.
+  if (r.stateLine) return r.stateLine.label;
   const text =
     r.state === "replaced" && r.replacedBy
       ? replacedByText(r.replacedBy)
@@ -73,8 +80,11 @@ export function badgeText(r: Badged): string {
 }
 
 /** A stored state in the words people see, for lists that only know the state (plan bar, choose step). */
-export const docStateText = (state: string, o: { changesWaiting?: boolean; carried?: boolean } = {}): string =>
-  docStateWords(state, { changesWaiting: o.changesWaiting === true, carried: o.carried === true });
+export const docStateText = (
+  state: string,
+  o: { changesWaiting?: boolean; carried?: boolean; stateLabel?: string } = {},
+): string =>
+  o.stateLabel ?? docStateWords(state, { changesWaiting: o.changesWaiting === true, carried: o.carried === true });
 
 /** States that no longer wait on reviewers: the banner shows no "n of m approved" for them. */
 const NO_PROGRESS = new Set<ReviewState>(["draft", "archived", "rejected", "finished", "replaced"]);
@@ -83,6 +93,8 @@ const NO_PROGRESS = new Set<ReviewState>(["draft", "archived", "rejected", "fini
 export function bannerTail(r: ReviewPayload): string {
   const head = `v${r.currentVersion}`;
   if (NO_PROGRESS.has(r.state) || r.progress.total === 0) return head;
+  // The state line already counts the verdicts (#721 proposal 2): one count, not two.
+  if (r.stateLine?.label.startsWith(IN_REVIEW_LEAD)) return head;
   // In a loop's set (it has a stage), the count names this document by its stage: other documents' reviews are near.
   return `${head} · ${reviewersApprovedText(r.progress.approved, r.progress.total, r.set?.countStage)}`;
 }

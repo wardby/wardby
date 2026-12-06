@@ -439,9 +439,9 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
       data: { documentId: b, kind: "replaced", fromState: "draft", toState: "replaced", versionNumber: 1 },
     });
     const card = (await call("get_document", { documentId: a })).card!;
-    expect(card.stateText).toBe("Closed · Carried into Critique");
+    expect(card.stateText).toBe("Carried into Critique");
     expect(card.set!.members.map((m) => [m.title, m.stateText])).toEqual([
-      ["Direction A", "Closed · Carried forward"],
+      ["Direction A", "Carried forward"],
       ["Direction B", "Closed · Replaced"],
     ]);
     expect((await call("get_document", { documentId: b })).card!.stateText).toBe("Closed · Replaced by Critique");

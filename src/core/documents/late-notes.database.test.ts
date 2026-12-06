@@ -22,7 +22,7 @@ import { attachSecret, createSecret } from "../secrets.js";
 import type { Viewer } from "./access.js";
 import { createThread, principalNames } from "./comments.js";
 import { lateNoteBody, lateNoteNotices, listInputThreads, sendWithInputThreads } from "./input-threads.js";
-import { lateNoteNoticeText } from "./input-thread-words.js";
+import { lateNoteNoticeText } from "../work/state.js";
 import { writeStartOf } from "./late-notes.js";
 import { getReviewView, reviewDocument, submitForReview } from "./review.js";
 import { createDocument, publishVersion } from "./service.js";

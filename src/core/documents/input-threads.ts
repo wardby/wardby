@@ -48,7 +48,8 @@ import { outsideCode } from "./link-check.js";
 import { MAX_COMMENT_CHARS, MAX_QUOTE_CHARS } from "./limits.js";
 import { markdownToPlainText } from "./plain-text.js";
 import { getDocument } from "./service.js";
-import { lateNoteBodyHead, SENT_ON_REPLY } from "./input-thread-words.js";
+import { SENT_ON_REPLY } from "./input-thread-words.js";
+import { lateNoteBodyHead } from "../work/state.js";
 import { lateNotes, type LateNoteNotice, type LateNoteView } from "./late-notes.js";
 
 export { broughtIntoText, SENT_ON_REPLY } from "./input-thread-words.js";

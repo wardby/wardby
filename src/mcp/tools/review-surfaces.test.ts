@@ -112,7 +112,7 @@ describe("reviewPayload", () => {
     expect(replaced.reviewText).toContain(`Closed · Replaced by "newer ${SECRET}".`);
     const carried = reviewPayload({ ...view, replacedBy: { id: "d2", title: "Critique", carried: true } });
     expect(carried.replacedByCarried).toBe(true);
-    expect(carried.reviewText).toContain('Closed · Carried into "Critique".');
+    expect(carried.reviewText).toContain('Carried into "Critique".');
     expect(carried.reviewText).not.toContain("Replaced by");
   });
 });

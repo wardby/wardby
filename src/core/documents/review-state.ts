@@ -147,9 +147,9 @@ export const replacedCommentsText = (title: string, carried = false): string =>
  * replaced by, or a newer document in the same set). The title goes after the badge text (a link on the page,
  * quoted text in MCP); CARRIED_BANNER_LEAD and the title, then ".", are the state card's line.
  */
-export const CARRIED_INTO_TEXT = "Closed · Carried into";
+export const CARRIED_INTO_TEXT = "Carried into";
 /** The same on a list that does not name the later document (Work rows, the project page, list_work, the cards). */
-export const CARRIED_FORWARD_TEXT = "Closed · Carried forward";
+export const CARRIED_FORWARD_TEXT = "Carried forward";
 export const carriedIntoText = (title: string): string => `${CARRIED_INTO_TEXT} ${title}`;
 /** A stage close in a document's history: "<actor> carried v1 into Critique" (#721 FR1), never "replaced v1". */
 export const carriedEventText = (version: number, into: string | null): string =>
@@ -199,13 +199,13 @@ export function stateBadge(
     partOf?: string | null;
     /** A send-back that waits (review-round.ts changesWaitingDocs): "Waiting · changes requested". */
     changesWaiting?: boolean;
-    /** A replaced document the loop carried into a later stage (carried.ts): "Closed · Carried forward". */
+    /** A replaced document the loop carried into a later stage (carried.ts): "Carried forward". */
     carried?: boolean;
   } = {},
 ): string {
   if (state === "replaced" && opts.carried) return CARRIED_FORWARD_TEXT;
   if (state === "changes_requested") return opts.changesWaiting ? CHANGES_WAITING_TEXT : CHANGES_REQUESTED_TEXT;
-  if (state === "draft" && opts.partOf) return `Draft · part of ${opts.partOf}`;
+  if (state === "draft" && opts.partOf) return `Part of ${opts.partOf}`;
   if (state === "approved" && opts.acceptedByAgent) {
     return `${SUPER_STATE_LABELS.closed} · ${agentAcceptedText(opts.acceptedByAgent.agentName)}`;
   }
@@ -214,7 +214,7 @@ export function stateBadge(
 
 /**
  * A badge with its loop label last ("Finished by author — QA: Fail"), the label left out when the badge already says
- * it (a stage close labelled "Carried into critique" under "Closed · Carried into Critique: …", #721 FR1). The label is
+ * it (a stage close labelled "Carried into critique" under "Carried into Critique: …", #721 FR1). The label is
  * text the caller keeps as text.
  */
 export const labelledText = (text: string, label: string | null | undefined): string =>

@@ -366,9 +366,11 @@ export function docBadgeText(
   d: Pick<
     WorkRowView["documents"][number],
     "state" | "label" | "statusPage" | "acceptedByAgent" | "partOf" | "changesWaiting" | "carried"
-  >,
+  > & { stateLabel?: string | null },
 ): string {
   if (d.statusPage) return "Status";
+  // The one state line's label (#721 proposal 2), its loop label included; older payloads are worded here.
+  if (d.stateLabel) return d.stateLabel;
   const text = stateBadge(d.state, {
     acceptedByAgent: d.acceptedByAgent ?? null,
     partOf: d.partOf ?? null,
@@ -401,7 +403,7 @@ export function docBadge(
   d: Pick<
     WorkRowView["documents"][number],
     "state" | "label" | "statusPage" | "acceptedByAgent" | "partOf" | "changesWaiting" | "carried"
-  >,
+  > & { stateLabel?: string | null },
   className: string,
 ): HTMLSpanElement {
   const detail = d.statusPage ? null : stateBadgeDetail(d.state, d.acceptedByAgent);

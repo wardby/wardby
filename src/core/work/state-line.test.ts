@@ -1,0 +1,158 @@
+/**
+ * The one state line (#721 proposal 2, state.ts documentStateLine): each situation of the naming table gives one
+ * label and one sentence. Every surface reads this function (state-line.database.test.ts asserts they agree).
+ */
+import { describe, expect, it } from "vitest";
+import { documentStateLine, type StateFacts } from "./state.js";
+
+const now = new Date("2026-12-06T10:00:00Z");
+const ago = (min: number) => new Date(now.getTime() - min * 60_000);
+const router = "feature-router";
+
+/** The naming table: situation, facts, label, sentence. help/document-states.md publishes the same rows. */
+const TABLE: [string, StateFacts, string, string | null][] = [
+  [
+    "routed, some verdicts in",
+    {
+      state: "changes_requested",
+      changesWaiting: true,
+      review: { router, given: 2, total: 3, owed: ["Priya"], changesBy: ["Lee"] },
+    },
+    "In review · 2 of 3 verdicts in",
+    "Lee asked for changes. Waiting for Priya. Nothing starts until all three have given a verdict.",
+  ],
+  [
+    "routed, none in yet",
+    { state: "in_review", review: { router, given: 0, total: 3, owed: ["Sam", "Lee", "Priya"] } },
+    "In review · 0 of 3 verdicts in",
+    "Waiting for Sam, Lee and Priya. Nothing starts until all three have given a verdict.",
+  ],
+  [
+    "routed, all in, settle window",
+    { state: "changes_requested", changesWaiting: true, review: { router, given: 3, total: 3, settling: true } },
+    "In review · all verdicts in",
+    "feature-router starts in about a minute.",
+  ],
+  [
+    "routed, all in, router deciding",
+    { state: "changes_requested", changesWaiting: true, review: { router, given: 3, total: 3 } },
+    "In review · all verdicts in",
+    "feature-router is deciding what comes next.",
+  ],
+  [
+    "routed, all in, next stage's agent writing (the reviewed document keeps its label)",
+    {
+      state: "changes_requested",
+      changesWaiting: true,
+      review: { router, given: 3, total: 3 },
+      nextAgent: { name: "loop-critic", stage: "Critique", startedAt: ago(2) },
+      now,
+    },
+    "In review · all verdicts in",
+    "loop-critic is writing the Critique · started 2 min ago.",
+  ],
+  [
+    "routed send-back, the agent revising it",
+    {
+      state: "changes_requested",
+      review: { router, given: 3, total: 3 },
+      withAgent: { name: "loop-explorer", startedAt: ago(1) },
+      now,
+    },
+    "With loop-explorer · revising",
+    "loop-explorer is working · started 1 min ago.",
+  ],
+  [
+    "draft an agent is writing",
+    { state: "draft", withAgent: { name: "loop-critic", startedAt: ago(0) }, now },
+    "With loop-critic",
+    "loop-critic is working · started just now.",
+  ],
+  [
+    "stage carried",
+    { state: "replaced", carried: true, carriedInto: "Critique" },
+    "Carried into Critique",
+    "Its points continue in the Critique. This document will not be revised.",
+  ],
+  [
+    "carried, stage unknown to the list",
+    { state: "replaced", carried: true },
+    "Carried forward",
+    "Its points continue in a later stage. This document will not be revised.",
+  ],
+  [
+    "draft beside the document in review",
+    { state: "draft", partOf: "Directions overview" },
+    "Part of Directions overview",
+    "Reviewed through Directions overview.",
+  ],
+  [
+    "brief handed to its router",
+    { state: "finished", handoff: { router, started: null } },
+    "Handed to feature-router",
+    "feature-router is choosing the first stage.",
+  ],
+  [
+    "brief, first stage started",
+    { state: "finished", handoff: { router, started: "Directions" } },
+    "Started Directions",
+    null,
+  ],
+  [
+    "brief, router started nothing",
+    { state: "finished", handoff: { router, started: null, nothing: true } },
+    "Handed to feature-router",
+    "feature-router ran and started no agent.",
+  ],
+  // Unrouted documents keep their states and wording.
+  ["unrouted in review", { state: "in_review" }, "Waiting", null],
+  ["unrouted send-back", { state: "changes_requested" }, "Working · changes requested", null],
+  [
+    "routed send-back nobody works on, round decided",
+    { state: "changes_requested" },
+    "Working · changes requested",
+    null,
+  ],
+  ["finished without a router", { state: "finished" }, "Finished by author", null],
+  ["real replacement", { state: "replaced", replacedByTitle: "v2 doc" }, "Closed · Replaced by v2 doc", null],
+  ["accepted", { state: "approved" }, "Closed · Accepted", null],
+  ["parked", { state: "in_review", workState: "parked" }, "Parked", null],
+  ["completed", { state: "approved", workState: "completed" }, "Completed", null],
+  [
+    "with a next stage declared, nothing happening",
+    { state: "draft", usuallyNext: "Critique" },
+    "Working",
+    "Usually next in this loop: Critique.",
+  ],
+];
+
+describe("documentStateLine: the naming table (#721 proposal 2)", () => {
+  it.each(TABLE)("%s", (_situation, facts, label, sentence) => {
+    const line = documentStateLine(facts);
+    expect(line.label).toBe(label);
+    expect(line.sentence).toBe(sentence);
+  });
+
+  it("never says Working or started nothing while verdicts are owed", () => {
+    for (const [, facts] of TABLE.filter(([, f]) => f.review && f.review.given < f.review.total)) {
+      const line = documentStateLine(facts);
+      expect(line.label).not.toMatch(/Working|started nothing/);
+      expect(line.sentence ?? "").not.toMatch(/started nothing|started no agent/);
+    }
+  });
+
+  it("never puts With <agent> on a reviewed document whose agent writes the next stage", () => {
+    const line = documentStateLine(TABLE[4][1]);
+    expect(line.label).not.toMatch(/^With /);
+  });
+
+  it("a carried stage's outcome is carried, never replaced; the loop label goes last", () => {
+    expect(documentStateLine({ state: "replaced", carried: true, carriedInto: "Critique" }).outcome).toBe("carried");
+    expect(documentStateLine({ state: "replaced" }).outcome).toBe("replaced");
+    expect(documentStateLine({ state: "finished", label: "QA: Fail" }).label).toBe("Finished by author — QA: Fail");
+    expect(
+      documentStateLine({ state: "replaced", carried: true, carriedInto: "Critique", label: "carried into critique" })
+        .label,
+    ).toBe("Carried into Critique");
+  });
+});

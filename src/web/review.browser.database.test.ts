@@ -624,7 +624,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       }
     }, 90_000);
 
-    it("a draft whose set has moved on reads Draft · part of <document in review>, with no Finish and hand", async () => {
+    it("a draft whose set has moved on reads Part of <document in review>, with no Finish and hand", async () => {
       const d = await server.design({
         title: "Direction A",
         kind: "document",
@@ -670,7 +670,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await server.db.document.update({ where: { id: overview.id }, data: { reviewState: "in_review" } });
         const o = await open(d.ownerCookie, d.documentId);
         const status = o.locator(".topbar .rb-status");
-        await expect.poll(() => status.textContent()).toContain(`Draft · part of Directions overview ${tag}`);
+        await expect.poll(() => status.textContent()).toContain(`Part of Directions overview ${tag}`);
         expect(await o.locator(".topbar .rb-finish").count()).toBe(0);
         // A narrow one-row top bar (#721 AA): the trail and title give way, and the version pill never runs under the
         // status (it did between about 940 and 1060 px wide).
@@ -690,12 +690,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         const card = o.locator(".rv-panel .rv-card");
         await expect
           .poll(() => card.textContent())
-          .toContain(`Draft · part of Directions overview ${tag}. Nothing is being worked on it now.`);
+          .toContain(`Part of Directions overview ${tag}. Nothing is being worked on it now.`);
         expect(await card.textContent()).not.toContain("Finish and hand");
         // The set's rail says the same of the draft.
-        await expect
-          .poll(() => o.locator(".plan-rail").textContent())
-          .toContain(`Draft · part of Directions overview ${tag}`);
+        await expect.poll(() => o.locator(".plan-rail").textContent()).toContain(`Part of Directions overview ${tag}`);
       } finally {
         await server.db.document.updateMany({
           where: { id: { in: [d.documentId, overview.id] } },
@@ -831,7 +829,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect
           .poll(() => panel.locator(".rv-set-note").textContent())
           .toBe(
-            "Not closed yet in this set: Cards (Working) and List (Working). Approving approves only this document.",
+            "Not closed yet in this set: Cards (Part of Loyalty epic) and List (Part of Loyalty epic). Approving approves only this document.",
           );
         // The epic is no one's alternative: no Choose.
         expect(await panel.getByRole("button", { name: "Choose this option" }).count()).toBe(0);

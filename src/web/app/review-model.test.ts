@@ -467,7 +467,7 @@ describe("lockBannerText", () => {
         replacedBy: { id: "c", title: "Critique: gift", carried: true },
         label: "Carried into critique",
       }),
-    ).toBe("Closed · Carried into Critique: gift");
+    ).toBe("Carried into Critique: gift");
     expect(badgeText({ state: "finished", label: "QA: Fail" })).toBe("Finished by author — QA: Fail");
   });
 
@@ -560,7 +560,7 @@ describe("review states wording", () => {
     );
     // The loop carried a stage on (#721 CI): its own words, never "Replaced by".
     expect(badge({ state: "replaced", replacedBy: { id: "d2", title: "Critique", carried: true } })).toBe(
-      "Closed · Carried into Critique",
+      "Carried into Critique",
     );
     expect(badge({ state: "archived" })).toBe("Archived");
     // The label comes last, after the state.

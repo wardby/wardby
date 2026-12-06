@@ -41,11 +41,9 @@ import {
   inputSendText,
   inputSendWhoText,
   inputThreadsCapText,
-  LATE_NOTE_READ,
-  lateNoteEntryText,
-  lateNoteNoticeText,
   NO_OWN_COMMENTS,
 } from "../../core/documents/input-thread-words.js";
+import { LATE_NOTE_READ, lateNoteEntryText, lateNoteNoticeText } from "../../core/work/state.js";
 import { append, clear, h, placeAt, renderBody, trapFocus } from "./dom.js";
 import { timeEl } from "./time.js";
 import type { AnchorSurface, DraftStart } from "./surface.js";

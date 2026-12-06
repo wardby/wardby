@@ -11,7 +11,7 @@
  * any viewer, member or guest is ever part of a response. Review names and notes are stored redacted (review.ts).
  */
 import { draftPartOf, partOfTitle } from "../core/documents/draft-part-of.js";
-import { listedStateMarks } from "../core/documents/review-round.js";
+import { listedStateMarks } from "../core/documents/state-facts.js";
 import { planSetIsReport } from "../core/plans/report.js";
 import type { ServerResponse } from "node:http";
 import { atLeast } from "../core/grants.js";
@@ -279,7 +279,6 @@ async function optionSetPayload(
   const set = await readableOptionSet(deps.db, setId, viewer);
   if (!set) return null;
   const bar = setBar(set.documents, documentId, viewer);
-  bar.documents = await markChangesWaiting(deps, bar.documents, setId);
   // A draft whose set has moved on reads "Draft · part of …" (draft-part-of.ts): the document named is one of the
   // bar's (readable) members, else the set. None for a guest, whose view of the set is partial.
   if (viewer.kind !== "guest") {
@@ -293,6 +292,8 @@ async function optionSetPayload(
       return p ? { ...d, partOf: partOfTitle(p, (id) => readable.has(id)) } : d;
     });
   }
+  // After partOf: the one state line's label reads it (#721 proposal 2).
+  bar.documents = await markChangesWaiting(deps, bar.documents, setId);
   return {
     planSet: {
       kind: "options",
@@ -367,13 +368,14 @@ async function barInputs(
       pagePath: `/d/${d.id}`,
       ...(marks.changesWaiting.has(d.id) ? { changesWaiting: true as const } : {}),
       ...(marks.carried.has(d.id) ? { carried: true as const } : {}),
+      ...(marks.labels.has(d.id) ? { stateLabel: marks.labels.get(d.id)! } : {}),
     })),
   };
 }
 
 /**
  * The bar's sent-back documents that nobody works on yet read "Waiting · changes requested" (#721 WS), and replaced
- * ones the loop carried on "Closed · Carried forward" (#721 CI): review-round.ts listedStateMarks. `setId` is the set
+ * ones the loop carried on "Carried forward" (#721 CI): review-round.ts listedStateMarks. `setId` is the set
  * whose working agent counts (null for a plan's bar).
  */
 async function markChangesWaiting(
@@ -383,12 +385,18 @@ async function markChangesWaiting(
 ): Promise<PlanSetPayload["documents"]> {
   const marks = await listedStateMarks(
     deps.db,
-    documents.map((d) => ({ id: d.id, setId, state: d.removed ? "removed" : d.reviewState })),
+    documents.map((d) => ({
+      id: d.id,
+      setId,
+      state: d.removed ? "removed" : d.reviewState,
+      partOf: d.partOf ?? null,
+    })),
   );
   return documents.map((d) => ({
     ...d,
     ...(marks.changesWaiting.has(d.id) ? { changesWaiting: true as const } : {}),
     ...(marks.carried.has(d.id) ? { carried: true as const } : {}),
+    ...(marks.labels.has(d.id) ? { stateLabel: marks.labels.get(d.id)! } : {}),
   }));
 }
 
@@ -451,6 +459,8 @@ export function reviewJson(view: ReviewView) {
     })),
     // The document written from this one (late-note wording): title, owner and agent names, readers of it only.
     writtenFrom: view.writtenFrom,
+    // The one state line (#721 proposal 2): the label every surface shows and the review panel's sentence.
+    stateLine: view.stateLine,
     finalApprover: view.finalApprover
       ? {
           name: view.finalApprover.name,

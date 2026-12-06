@@ -10,7 +10,7 @@
 import type { PrismaClient } from "#prisma";
 import { showOnIssueAccess } from "./block-access.js";
 import { memberOption, optionGroup } from "../documents/option-family.js";
-import { isReviewState, outcome, superState } from "../documents/review-state.js";
+import { isReviewState, outcome, stateBadge, superState } from "../documents/review-state.js";
 import { inputsOfSets, rootPaths, walkChains, workHref, type ChainResult, type SetInfo } from "./chains.js";
 import {
   canArchiveAll,
@@ -628,6 +628,8 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         ...(listed?.partOf ? { partOf: listed.partOf } : {}),
         ...(listed?.changesWaiting ? { changesWaiting: true as const } : {}),
         ...(listed?.carried ? { carried: true as const } : {}),
+        // The set row's label for it (the one state line); a rejected document the set row leaves out reads its own.
+        stateLabel: listed?.stateLabel ?? stateBadge(d.state, { acceptedByAgent: listed?.acceptedByAgent ?? null }),
       },
     ],
     rejectedCount: 0,

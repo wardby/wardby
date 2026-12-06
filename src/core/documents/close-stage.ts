@@ -298,7 +298,7 @@ export async function closeStage(
             at: await actionTime(tx, lastEventAt),
             note,
             // Not a quality judgement: agent levels skip it (and the badge reads Closed · Declined). On a replaced
-            // close it marks the loop's carry ("Closed · Carried into <title>"), never a person's Mark replaced by.
+            // close it marks the loop's carry ("Carried into <title>"), never a person's Mark replaced by.
             declinedBy: "stage" as const,
             // As a reject: a declined document leaves its set's count; reopen puts it back.
             extra: input.byDocumentId

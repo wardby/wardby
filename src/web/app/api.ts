@@ -202,8 +202,13 @@ export interface ReviewPayload {
   /** Who declined it (while rejected): "Declined" for a person, "Not chosen" for a choice. Older servers leave it out. */
   declinedBy?: "person" | "choice" | null;
   /** The newer document that replaced this one (while replaced). */
-  /** carried: the loop closed this stage and carried its points into that document ("Closed · Carried into"). */
-  replacedBy?: { id: string; title: string; carried?: boolean } | null;
+  /** carried: the loop closed this stage and carried its points into that document ("Carried into"). */
+  replacedBy?: { id: string; title: string; carried?: boolean; stage?: string | null } | null;
+  /**
+   * The one state line (#721 proposal 2, core work/state.ts documentStateLine): the label the pill, the banner and
+   * every list show, and the review panel's one sentence. Older servers leave it out.
+   */
+  stateLine?: { label: string; sentence: string | null; super: string; outcome: string | null };
   /** While an agent's close decides the state: who, at which level and tier. */
   acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
   /** A draft whose set has moved on: what it is part of ("Draft · part of <this>"). */

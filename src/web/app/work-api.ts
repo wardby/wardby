@@ -83,8 +83,10 @@ export interface WorkRowView {
     partOf?: string;
     /** Sent back, with nobody working on it yet: "Waiting · changes requested" (#721 WS). */
     changesWaiting?: true;
-    /** Closed by the loop carrying it into a later stage: "Closed · Carried forward" (#721 FR1). */
+    /** Closed by the loop carrying it into a later stage: "Carried into <stage>" (#721 FR1). */
     carried?: true;
+    /** The one state line's label (#721 proposal 2, core work/state.ts documentStateLine): shown as it is. */
+    stateLabel?: string;
   }[];
   rejectedCount: number;
   /** Archive: the viewer owns every member not archived yet (a rejected option included). */
@@ -249,6 +251,8 @@ export interface PinnedView {
   changesWaiting?: true;
   /** Closed by the loop carrying it into a later stage (#721 FR1). */
   carried?: true;
+  /** The one state line's label (#721 proposal 2). */
+  stateLabel?: string | null;
 }
 
 /** A status page with the excerpt of its current version (core/work/pins.ts StatusDoc): document text. */

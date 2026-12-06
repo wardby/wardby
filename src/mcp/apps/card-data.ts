@@ -11,11 +11,9 @@ import type { VersionContent } from "../../core/documents/content.js";
 import type { ReviewView } from "../../core/documents/review.js";
 import {
   docStateWords,
-  replacedByText,
   reviewersApprovedText,
-  stateBadge,
 } from "../../core/documents/review-state.js";
-import { listedStateMarks } from "../../core/documents/review-round.js";
+import { listedStateMarks } from "../../core/documents/state-facts.js";
 import { chooseCandidates, type SetKind } from "../../core/documents/choose-candidates.js";
 import { reviewerChip } from "../../core/documents/reviewer-chip.js";
 import { markdownToSafeHtml } from "../../core/documents/markdown-export.js";
@@ -126,23 +124,15 @@ export async function documentCard(
   const marks =
     members.length >= 2
       ? await membersMarks(ctx, members)
-      : { changesWaiting: new Set<string>(), carried: new Set<string>() };
+      : { changesWaiting: new Set<string>(), carried: new Set<string>(), labels: new Map<string, string>() };
   const mine = review.reviewers.find((r) => r.me && r.current && r.verdict !== "none")?.verdict;
   const card: DocumentCard = {
     documentId: doc.id,
     title: doc.title,
     kind: content.format === "boards-v1" ? "design" : "document",
     state: review.state,
-    // The page's badge: a replaced document names its replacement (review-model.ts badgeText).
-    stateText:
-      review.state === "replaced" && review.replacedBy
-        ? replacedByText(review.replacedBy)
-        : stateBadge(review.state, {
-            declinedBy: review.declinedBy,
-            acceptedByAgent: review.acceptedByAgent,
-            partOf: review.partOf,
-            changesWaiting: review.changesWaiting,
-          }),
+    // The page's badge: the one state line (#721 proposal 2, work/state.ts documentStateLine).
+    stateText: review.stateLine.label,
     versionNumber: number,
     currentVersion: review.currentVersion,
     progress: { approved: review.progress.approved, total: review.progress.total },
@@ -168,10 +158,12 @@ export async function documentCard(
               label: d.path,
               title: d.title,
               state: d.reviewState,
-              stateText: docStateWords(d.reviewState, {
-                changesWaiting: marks.changesWaiting.has(d.id),
-                carried: marks.carried.has(d.id),
-              }),
+              stateText:
+                marks.labels.get(d.id) ??
+                docStateWords(d.reviewState, {
+                  changesWaiting: marks.changesWaiting.has(d.id),
+                  carried: marks.carried.has(d.id),
+                }),
               current: d.id === doc.id,
             })),
           }
@@ -245,7 +237,9 @@ const workCardRow = (r: WorkRow): WorkCardRow => ({
     title: d.title,
     kind: d.kind,
     state: d.state,
-    stateText: docStateWords(d.state, {
+    stateText:
+      d.stateLabel ??
+      docStateWords(d.state, {
       acceptedByAgent: d.acceptedByAgent ?? null,
       partOf: d.partOf ?? null,
       changesWaiting: d.changesWaiting === true,

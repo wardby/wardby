@@ -1,6 +1,6 @@
 /**
  * A draft whose set has moved on (draft-part-of.ts, #721 AA) against real PostgreSQL: another document of its set in
- * review names it ("Draft · part of <title>"), a finish that routed the set's group names the set, and the review
+ * review names it ("Part of <title>"), a finish that routed the set's group names the set, and the review
  * view, Work rows and MCP's reviewText say the same; a viewer who cannot read the document in review gets the set's
  * name. Skipped without DATABASE_URL.
  */
@@ -57,15 +57,15 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
     expect(parts.get(a)).toEqual({ documentId: overview, title: "Directions overview", setName: `Directions ${s}` });
     // A viewer who cannot read the overview is told the set.
     expect(partOfTitle(parts.get(a)!, () => false)).toBe(`Directions ${s}`);
-    expect(draftPartOfText("Directions overview")).toBe("Draft · part of Directions overview");
-    expect(stateBadge("draft", { partOf: "X" })).toBe("Draft · part of X");
+    expect(draftPartOfText("Directions overview")).toBe("Part of Directions overview");
+    expect(stateBadge("draft", { partOf: "X" })).toBe("Part of X");
     expect(stateBadge("in_review", { partOf: "X" })).toBe("Waiting");
 
     // The review view (page and MCP) for the owner, who reads the overview.
     const view = await getReviewView(db, a, { kind: "principal", principalId: owner });
     expect(view.partOf).toBe("Directions overview");
     expect(reviewPayload(view).reviewText).toContain(
-      'Draft · part of "Directions overview". Nothing is being worked on it now',
+      'Part of "Directions overview". Nothing is being worked on it now',
     );
 
     // Another set: an alternative of the draft's own group finished after the draft's current version, and its

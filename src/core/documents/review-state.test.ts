@@ -144,12 +144,12 @@ describe("list words (#721 WS, FR1)", () => {
     expect(docStateWords("changes_requested")).toBe("Working · changes requested");
     expect(docStateWords("changes_requested", { changesWaiting: true })).toBe("Waiting · changes requested");
     expect(docStateWords("replaced")).toBe("Closed · Replaced");
-    expect(docStateWords("replaced", { carried: true })).toBe("Closed · Carried forward");
+    expect(docStateWords("replaced", { carried: true })).toBe("Carried forward");
     expect(stateBadge("approved", { carried: true })).toBe("Closed · Accepted");
     expect(docStateWords("mystery")).toBe("mystery");
   });
   it("name the replacement where it is known", () => {
-    expect(replacedByText({ title: "Critique", carried: true })).toBe("Closed · Carried into Critique");
+    expect(replacedByText({ title: "Critique", carried: true })).toBe("Carried into Critique");
     expect(replacedByText({ title: "Plan v2", carried: false })).toBe("Closed · Replaced by Plan v2");
   });
 });

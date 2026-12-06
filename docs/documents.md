@@ -1295,31 +1295,52 @@ stateDiagram-v2
 
 Each stored state and the badge people see:
 
-| State (`reviewState`) | Badge                                                                                                                         |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `draft`               | Working (Draft · part of _the document in review_ when its set has moved on)                                                  |
-| `in_review`           | Waiting                                                                                                                       |
-| `changes_requested`   | Working · changes requested (Waiting · changes requested while nobody works on it)                                            |
-| `approved`            | Closed · Accepted (Closed · Accepted by agent _name_ when an agent closed a gate)                                             |
-| `rejected`            | Closed · Declined (Not chosen when another option was chosen)                                                                 |
-| `finished`            | Finished by author                                                                                                            |
-| `replaced`            | Closed · Replaced by _the newer document_ (Closed · Carried into _it_ after a stage close; Closed · Carried forward in lists) |
-| `archived`            | Archived                                                                                                                      |
+| State (`reviewState`) | Badge                                                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `draft`               | Working (Part of _the document in review_ when its set has moved on)                                                   |
+| `in_review`           | Waiting (In review · _n_ of _m_ verdicts in on a routed document)                                                      |
+| `changes_requested`   | Working · changes requested (In review · _n_ of _m_ verdicts in while a routed round is open; With _agent_ · revising) |
+| `approved`            | Closed · Accepted (Closed · Accepted by agent _name_ when an agent closed a gate)                                      |
+| `rejected`            | Closed · Declined (Not chosen when another option was chosen)                                                          |
+| `finished`            | Finished by author                                                                                                     |
+| `replaced`            | Closed · Replaced by _the newer document_ (Carried into _it_ after a stage close; Carried forward in lists)            |
+| `archived`            | Archived                                                                                                               |
 
 A loop label is shown after the badge ("Finished by author — QA: Fail").
 
-A document sent back (changes requested) reads "Working · changes requested"
-only when it is its author's turn. On a document with a review router, while a
-reviewer still owes a verdict on the current version, or every verdict is in
-but the router has not acted yet (its minute to settle, or a run queued or
-starting), and no agent is working on its set, it reads "Waiting · changes
-requested" instead: nothing is being worked on it yet. The same words appear in
-the page's header, the set bar and rail, the Work rows, project strip and pins,
-the choose step, the issue's tracker block, the MCP App cards, `list_work`
-(`changesWaiting: true` on the document) and `get_document`
-(`changesWaiting: true`, and the line in `reviewText`). Once an
-agent works on it, or the router has acted, it reads "Working · changes
-requested" again. Without a router a send-back is the author's at once.
+Every surface shows one label, written by one function: the page's header
+pill and banner, the set rail, the Inputs rail, the Work rows, the project
+strip and pins, the choose step, the MCP App cards, `list_work` and
+`get_project` (each document's `stateLabel`, given in `titlesText` because it
+can hold a title or an agent's name) and `get_document` / `review_document`
+(the `State:` line in `reviewText`). The review panel adds one sentence from the
+same function. The naming table:
+
+| Situation                                               | Label                          | Sentence                                                                                       |
+| ------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Routed, some verdicts owed                              | In review · 1 of 3 verdicts in | Lee asked for changes. Waiting for Priya. Nothing starts until all three have given a verdict. |
+| Routed, every verdict in, settle window                 | In review · all verdicts in    | _router_ starts in about a minute.                                                             |
+| Routed, every verdict in, router deciding               | In review · all verdicts in    | _router_ is deciding what comes next.                                                          |
+| Routed, the router started the next stage's agent       | In review · all verdicts in    | loop-critic is writing the Critique · started 2 min ago.                                       |
+| Sent back by the router, its agent revising             | With loop-explorer · revising  | loop-explorer is working · started 1 min ago.                                                  |
+| A draft an agent is writing                             | With _agent_                   | _agent_ is working · started _n_ min ago.                                                      |
+| Stage closed and carried                                | Carried into Critique          | Its points continue in the Critique. This document will not be revised.                        |
+| A draft beside the document its set is reviewed through | Part of Directions overview    | Reviewed through Directions overview.                                                          |
+| A finished brief handed to its router                   | Handed to _router_             | _router_ is choosing the first stage.                                                          |
+| The brief once its first stage started                  | Started Directions             |                                                                                                |
+| The brief's router ran and started no agent             | Handed to _router_             | _router_ ran and started no agent.                                                             |
+| Work a person marked done                               | Completed                      |                                                                                                |
+| Nothing happening, the router declares a later stage    | (the state's own label)        | Usually next in this loop: Critique.                                                           |
+
+"With _agent_" is only ever on the document that agent is writing or
+revising: the reviewed document keeps "In review · all verdicts in" while the
+next stage's agent writes the next document. "Working" means an agent's run or
+the author's own work is in progress; "changes requested" is a state only when
+someone is expected to revise (an unrouted document, or after the router sends
+it back and nobody works on it yet). Lists that cannot name the later stage
+read "Carried forward". Unrouted documents keep their own labels ("Waiting",
+"Working · changes requested"). Without a router a send-back is the author's at
+once.
 
 A draft whose set has moved on is not being worked: when another document of
 its set has an open review round (it is in review, or changes were requested on
@@ -1328,7 +1349,7 @@ current version, or its router has not acted on the last verdict; one in review
 is named first), or another
 alternative of its own group (`option-a`, `option-b`, …) was finished and
 handed the group to its router after the draft's current version, the draft
-reads "Draft · part of <that document's title>" (the set's name when the viewer
+reads "Part of <that document's title>" (the set's name when the viewer
 cannot read that document, or when it was a finish) instead of "Working". A
 draft a run is still writing (its run is pending or running), one in a set an
 agent is working on now, or one reworked since the group was handed on, stays
