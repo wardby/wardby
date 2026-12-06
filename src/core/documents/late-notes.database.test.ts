@@ -142,19 +142,14 @@ describe.skipIf(!process.env.DATABASE_URL)("late verdict notes (database)", { ti
   const reviewerOf = (documentId: string) =>
     db.documentReviewer.findFirstOrThrow({ where: { documentId, principalId: priya.id } });
 
-  it("the page's pointers (#721 E5, E6): my verdicts on its inputs; a closed input's next stage", async () => {
+  it("the page's pointers (#721 E6, R7-4): never my verdicts on its inputs; a closed input's next stage", async () => {
     const x = await input("Directions pointers");
     await verdict(x);
     const d = await target([x]);
     await submitForReview(db, cipher, { documentId: d, viewer: as(docOwner), reviewers: [priya.id] });
     const web = { db, cipher } as unknown as WebDeps;
-    // Priya has no verdict on the new document yet: her approval of its input is pointed to.
-    const mine = await documentPayload(web, d, as(priya), false);
-    expect(mine.earlierVerdicts).toEqual([
-      { documentId: x, title: "Directions pointers", verdict: "approved", version: 1 },
-    ]);
-    // Someone who is not a reviewer of it gets none.
-    expect((await documentPayload(web, d, as(reader), false)).earlierVerdicts).toBeUndefined();
+    // Priya has no verdict on the new document yet: her approval of its input is not carried over (#721 R7-4).
+    expect("earlierVerdicts" in (await documentPayload(web, d, as(priya), false))).toBe(false);
     // The approved input is closed: its next stage is the document written from it, for a member who reads it.
     expect((await documentPayload(web, x, as(docOwner), false)).nextStage).toEqual({
       id: d,

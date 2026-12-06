@@ -157,7 +157,6 @@ async function mount(
   notOpened.set(payload.inputsNotOpened);
   const newVersionSlot = h("span", { class: "new-version-slot" });
   /** The viewer's verdicts on the inputs (#721 E5), from the latest payload. */
-  let earlierVerdicts = payload.earlierVerdicts ?? [];
   // Late verdict notes on its inputs (#721 change 2): one line per reviewer, drawn by the comments panel.
   const lateNotice = h("div", { class: "banner late-notes", hidden: true, role: "note" });
   let agentName = payload.document.agentName ?? null;
@@ -676,7 +675,6 @@ async function mount(
     workingBar.set(next.working ?? null);
     basedOn.set(next.basedOn);
     notOpened.set(next.inputsNotOpened);
-    earlierVerdicts = next.earlierVerdicts ?? [];
     agentName = next.document.agentName ?? null;
     const act = versionAction({
       shown: baseNumber,
@@ -747,7 +745,6 @@ async function mount(
       onLock: applyLock,
       lockBanner,
       agentName: () => agentName,
-      earlierVerdicts: () => earlierVerdicts,
       // Add to the brief (#721 R6-8): the cursor at the end of the text, where an edit makes the next version.
       editDocument: () => {
         if (!canEditNow()) return;

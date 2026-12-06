@@ -206,10 +206,6 @@ export async function documentPayload(
   // A closed document's next stage (#721 E6): where its open comments can be sent from (that document's Comments on
   // inputs). The stage it was carried into, else the newest document written from it the viewer reads.
   const nextStage = member && isLocked(review.state) ? await nextStageOf(deps, documentId, viewer, review) : null;
-  // A reviewer with no verdict here yet: their verdicts on its inputs, as a pointer (#721 E5).
-  const earlierVerdicts = review.reviewers.some((r) => r.me && r.verdict === "none")
-    ? await earlierVerdictsOf(deps, documentId, viewer)
-    : [];
   return {
     document: {
       id: document.id,
@@ -241,44 +237,8 @@ export async function documentPayload(
     working,
     ...(basedOn ? { basedOn } : {}),
     ...(nextStage ? { nextStage } : {}),
-    ...(earlierVerdicts.length ? { earlierVerdicts } : {}),
     ...(plan ? plan : {}),
   };
-}
-
-/** How many of the viewer's verdicts on inputs the page gets (the first is shown). */
-const EARLIER_VERDICTS_MAX = 3;
-
-/**
- * The viewer's own verdicts on the documents this one links to as inputs (set-inputs.ts), the inputs they read only,
- * newest first (#721 E5). A person's own verdicts, titles and versions: nothing anyone else wrote.
- */
-async function earlierVerdictsOf(
-  deps: WebDeps,
-  documentId: string,
-  viewer: Viewer,
-): Promise<{ documentId: string; title: string; verdict: "approved" | "changes_requested"; version: number }[]> {
-  if (viewer.kind !== "principal" || viewer.shareLinkId !== undefined) return [];
-  const inputs = await readableSetInputs(deps.db, [documentId], viewer);
-  if (inputs.length === 0) return [];
-  const rows = await deps.db.documentReviewer.findMany({
-    where: {
-      documentId: { in: inputs.map((d) => d.id) },
-      principalId: viewer.principalId,
-      verdict: { in: ["approved", "changes_requested"] },
-      versionNumber: { not: null },
-    },
-    orderBy: [{ verdictAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
-    take: EARLIER_VERDICTS_MAX,
-    select: { documentId: true, verdict: true, versionNumber: true },
-  });
-  const titles = new Map(inputs.map((d) => [d.id, d.title]));
-  return rows.map((r) => ({
-    documentId: r.documentId,
-    title: titles.get(r.documentId) ?? "",
-    verdict: r.verdict === "approved" ? "approved" : "changes_requested",
-    version: r.versionNumber ?? 0,
-  }));
 }
 
 /**

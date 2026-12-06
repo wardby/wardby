@@ -164,13 +164,6 @@ export interface DocumentPayload {
    * written from it. Its open comments are sent from there (Comments on inputs).
    */
   nextStage?: { id: string; title: string };
-  /** The viewer's verdicts on the document's inputs, while they have none here (#721 E5): "You approved v1 of …". */
-  earlierVerdicts?: {
-    documentId: string;
-    title: string;
-    verdict: "approved" | "changes_requested";
-    version: number;
-  }[];
 }
 
 import type { ReviewState } from "../../core/documents/review-state.js";

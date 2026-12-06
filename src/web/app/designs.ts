@@ -411,7 +411,6 @@ async function mount(
   notOpened.set(payload.inputsNotOpened);
   const newVersionSlot = h("span", { class: "new-version-slot" });
   /** The viewer's verdicts on the inputs (#721 E5), from the latest payload. */
-  let earlierVerdicts = payload.earlierVerdicts ?? [];
   let agentName = payload.document.agentName ?? null;
   const reviewBanner = h("div", { class: "review-banner", role: "status" });
   const planBar = planBarHost();
@@ -1550,7 +1549,6 @@ async function mount(
     workingBar.set(next.working ?? null);
     basedOn.set(next.basedOn);
     notOpened.set(next.inputsNotOpened);
-    earlierVerdicts = next.earlierVerdicts ?? [];
     const act = versionAction({
       shown: baseNumber,
       latest: next.version.number,
@@ -1669,7 +1667,6 @@ async function mount(
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
       lockBanner,
       agentName: () => agentName,
-      earlierVerdicts: () => earlierVerdicts,
     },
     payload.review,
     payload.version.number,

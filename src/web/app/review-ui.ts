@@ -253,23 +253,10 @@ export interface ReviewHost {
    */
   inputChanges?: { documentId: string; load(): Promise<InputChangesView> };
   /**
-   * The viewer's verdicts on this document's inputs (#721 E5), shown as a pointer ("You approved v1 of <input>")
-   * where they have no verdict here yet. Absent or empty: none.
-   */
-  earlierVerdicts?(): readonly EarlierVerdict[];
-  /**
    * Puts the cursor at the end of the document's text, ready to edit (#721 R6-8, Add to the brief). Absent where the
    * page has no text editor: the button is then left out and the line alone says how.
    */
   editDocument?(): void;
-}
-
-/** The viewer's verdict on one of the document's inputs (DocumentPayload.earlierVerdicts). */
-export interface EarlierVerdict {
-  documentId: string;
-  title: string;
-  verdict: "approved" | "changes_requested";
-  version: number;
 }
 
 type Form =
@@ -583,7 +570,6 @@ export class ReviewPanel {
           h("span", { class: "rv-name" }, x.name),
           h("span", { class: `chip verdict-${x.verdict}${x.current ? "" : " older"}` }, reviewerChip(x)),
           // No verdict here yet, but one on an input (#721 E5): where it is, never a bare "No verdict yet".
-          x.me && x.verdict === "none" ? this.earlierPointer("rv-earlier muted") : null,
           x.note ? h("div", { class: "rv-note" }, x.note) : null,
           // A note saved after the document written from this one was started (#721 change 2): it did not reach it.
           x.note && x.noteLate ? h("div", { class: "rv-note-late muted" }, noteAddedAfterText(x.noteLate)) : null,
@@ -1328,20 +1314,8 @@ export class ReviewPanel {
     if (reopen && mine && reopen.versionNumber > mine.version)
       return h("p", { class: "rv-reopened", role: "note" }, reopenedByText(reopen.actorName, mine));
     if (mine) return h("p", { class: "rv-earlier muted" }, `${earlierVerdictText(mine.verdict, mine.version)}.`);
-    return this.earlierPointer("rv-earlier muted");
-  }
-
-  /** The viewer's verdict on an input of this document, linked (#721 E5): "You approved v1 of <input>". */
-  private earlierPointer(cls: string): HTMLElement | null {
-    const e = this.host.earlierVerdicts?.()[0];
-    if (!e) return null;
-    return h(
-      "p",
-      { class: cls },
-      `${earlierVerdictText(e.verdict, e.version)} of `,
-      h("a", { attrs: { href: `/d/${encodeURIComponent(e.documentId)}?tab=review` } }, e.title),
-      ".",
-    );
+    // Never the viewer's verdict on another document (#721 R7-4): it read as a verdict here.
+    return null;
   }
 
   /**

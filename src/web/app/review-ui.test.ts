@@ -9,7 +9,6 @@ import { ApiError, errorMessage, type Api, type ReviewPayload } from "./api.js";
 import { ARCHIVE_EXPLAIN, FORCE_EXPLAIN, GATE_MAKE_EXPLAIN, ReviewPanel, type ReviewHost } from "./review-ui.js";
 import {
   EDIT_REVIEWERS_EXPLAIN_TEXT,
-  earlierVerdictText,
   forceExplainText,
   MARK_REPLACED_EXPLAIN_TEXT,
   reopenedByText,
@@ -1693,17 +1692,10 @@ describe("ReviewPanel: review states", () => {
     expect(panel.querySelector(".rv-reopened")).toBeNull();
   });
 
-  it("a reviewer with no verdict here sees their verdict on an input as a pointer, not a bare No verdict yet (#721 E5)", () => {
-    const { panel } = mountPanel({ can: { ...payload(2).can, review: true } }, vi.fn(), {
-      earlierVerdicts: () => [{ documentId: "in1", title: "Directions overview", verdict: "approved", version: 1 }],
-    });
-    const pointers = [...panel.querySelectorAll(".rv-earlier")];
-    expect(pointers.map((p) => p.textContent)).toEqual([
-      `${earlierVerdictText("approved", 1)} of Directions overview.`,
-      `${earlierVerdictText("approved", 1)} of Directions overview.`,
-    ]);
-    expect(pointers[0].querySelector("a")?.getAttribute("href")).toBe("/d/in1?tab=review");
-    // The card's pointer and the reviewers list's, under "No verdict yet".
+  it("a reviewer with no verdict here sees a plain No verdict yet, never a verdict on another document (#721 R7-4)", () => {
+    const { panel } = mountPanel({ can: { ...payload(2).can, review: true } });
+    expect(panel.querySelector(".rv-earlier")).toBeNull();
+    expect(panel.textContent).not.toContain("of Directions overview");
     expect(panel.querySelector(".rv-reviewers li")?.textContent).toContain("No verdict yet");
   });
 
