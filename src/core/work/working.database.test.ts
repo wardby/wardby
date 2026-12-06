@@ -79,7 +79,33 @@ describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout:
     await doc(runId, setId);
     const marks = await workingOnSets(db, [setId]);
     const started = (await db.run.findUniqueOrThrow({ where: { id: runId } })).startedAt;
-    expect(marks.get(setId)).toEqual({ agentName: writer, startedAt: started, status: "working" });
+    expect(marks.get(setId)).toEqual({
+      agentName: writer,
+      startedAt: started,
+      status: "working",
+      stage: { kind: "revising", agentName: writer, startedAt: started, published: false },
+    });
+  });
+
+  it("the stage comes from the run tree, not names: router deciding, the agent it started (never a subagent), gone once it published (#721 CG)", async () => {
+    // A set with no recorded router: routing used another router; its run is the set's review job's.
+    const setId = (await db.documentSet.create({ data: { agentId: writer, ownerId }, select: { id: true } })).id;
+    await doc(await run(writer, "succeeded", { finishedAt: new Date() }), setId);
+    const routerRun = await run(router, "running");
+    await db.reviewJob.create({
+      data: { reviewEventId: `ev-${randomUUID()}`, setId, routerAgentId: router, routerRunId: routerRun },
+    });
+    expect((await workingOnSets(db, [setId])).get(setId)?.stage).toMatchObject({ kind: "deciding", agentName: router });
+    // The router started the writer (the next stage); the writer's own subagent is the newest live run.
+    const started = await run(writer, "running", { parentRunId: routerRun, startedAt: new Date(Date.now() - 120_000) });
+    const startedAt = (await db.run.findUniqueOrThrow({ where: { id: started } })).startedAt;
+    await run(router, "running", { parentRunId: started });
+    const mark = (await workingOnSets(db, [setId])).get(setId);
+    expect(mark?.agentName).toBe(router);
+    expect(mark?.stage).toEqual({ kind: "next", agentName: writer, startedAt, published: false });
+    // The started agent publishes the next document (in another set): the next document exists.
+    await doc(started, await newSet());
+    expect((await workingOnSets(db, [setId])).get(setId)?.stage).toMatchObject({ kind: "next", published: true });
   });
 
   it("a router run for the set's review, and a run two levels below it, mark the set", async () => {

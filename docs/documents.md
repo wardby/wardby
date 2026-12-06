@@ -308,8 +308,11 @@ shown only when it has rows, newest first, five at a time with **Show all
   its sets (a live run, as the working marker shows it), the row says who and
   since when in place of who it is with: "<router> is deciding what starts
   next", "<agent> is writing the next stage · started 3m ago" for an agent the
-  router started, or "<writer> is working · started 3m ago" for the set's own
-  writer. A feature whose sets are all done is still listed while such an agent
+  router started (until that agent has written the next document), or "<writer>
+  is working · started 3m ago" for the set's own writer. Which one is read from
+  the runs themselves: a run of the set's review job is the router deciding, a
+  run it started is the next stage, and work an agent hands to its own
+  subagents is named by that agent with its own start time. A feature whose sets are all done is still listed while such an agent
   works, so a brief just finished shows up at once, its finished brief as the
   first stage. Only the agent's name and start time are said, never what it
   will produce.

@@ -111,22 +111,33 @@ describe("Waiting on others: the router line", () => {
 });
 
 describe("an agent at work on the next stage (#721 CG)", () => {
-  const mark = (agentName: string, status: "starting" | "working" | "failed" = "working") => ({
-    agentName,
-    startedAt: ago(3 * 60_000),
-    status,
+  const mark = (
+    kind: "deciding" | "next" | "revising",
+    agentName: string,
+    over: { status?: "starting" | "working" | "failed"; published?: boolean; startedAt?: Date } = {},
+  ) => ({
+    // The live run (a subagent, say) has its own name and time: the line names the top-level run's (stage).
+    agentName: "some-subagent",
+    startedAt: ago(10_000),
+    status: over.status ?? ("working" as const),
+    stage: { kind, agentName, startedAt: over.startedAt ?? ago(3 * 60_000), published: over.published ?? false },
   });
-  const names = { router: "feature-router", writer: "pm-writer" };
-  it("names the router deciding, the agent it started (with when), or the writer revising; nothing for a failed run", () => {
-    expect(nextStageText(nextStageOf(mark("feature-router"), names)!, now)).toBe(
+  it("names the router deciding, the agent it started (with when), or the writer revising, from the run tree", () => {
+    expect(nextStageText(nextStageOf(mark("deciding", "feature-router"))!, now)).toBe(
       "feature-router is deciding what starts next",
     );
-    expect(nextStageText(nextStageOf(mark("loop-critic", "starting"), names)!, now)).toBe(
+    expect(nextStageText(nextStageOf(mark("next", "loop-critic", { status: "starting" }))!, now)).toBe(
       "loop-critic is writing the next stage · started 3m ago",
     );
-    expect(nextStageText(nextStageOf(mark("pm-writer"), names)!, now)).toBe("pm-writer is working · started 3m ago");
-    expect(nextStageOf(mark("loop-critic", "failed"), names)).toBeNull();
-    expect(nextStageOf(null, names)).toBeNull();
+    expect(nextStageText(nextStageOf(mark("revising", "pm-writer"))!, now)).toBe(
+      "pm-writer is working · started 3m ago",
+    );
+  });
+  it("is gone once the next document exists, for a failed run, and with no mark", () => {
+    expect(nextStageOf(mark("next", "loop-critic", { published: true }))).toBeNull();
+    expect(nextStageOf(mark("next", "loop-critic", { status: "failed" }))).toBeNull();
+    expect(nextStageOf(null)).toBeNull();
+    expect(nextStageOf({ agentName: "x", startedAt: now, status: "working" })).toBeNull();
     expect(nextStageText({ agentName: "loop-critic", startedAt: now.toISOString(), kind: "next" }, now)).toBe(
       "loop-critic is writing the next stage · started just now",
     );

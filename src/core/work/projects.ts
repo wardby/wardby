@@ -732,18 +732,6 @@ export async function movingFeatures(
   // be one, and no chain needs walking (most viewers on most loads).
   if (!rows.some((r) => r.row.ask === null && r.docs.some((d) => d.ownerId === principalId))) return [];
   const bySet = new Map(rows.flatMap((r) => (r.setId ? [[r.setId, r] as const] : [])));
-  // The routers' names, to tell a router deciding from the agent it started (#721 CG).
-  const routerIds = [...new Set(rows.flatMap((r) => (r.routerAgentId && r.row.working ? [r.routerAgentId] : [])))];
-  const routerNames = new Map(
-    routerIds.length
-      ? (
-          await db.agent.findMany({
-            where: liveAgentWhere({ id: { in: routerIds } }),
-            select: { id: true, name: true },
-          })
-        ).map((a) => [a.id, a.name] as const)
-      : [],
-  );
   const out: MovingFeature[] = [];
   for (const p of await allProjects(db, rows)) {
     if (p.sets.some((r) => r.ask !== null)) continue;
@@ -752,13 +740,8 @@ export async function movingFeatures(
     const liveSet = p.sets
       .filter((r) => r.working !== null && r.working.status !== "failed")
       .sort((a, b) => b.working!.startedAt.getTime() - a.working!.startedAt.getTime())[0];
-    const liveRow = liveSet ? bySet.get(liveSet.id) : undefined;
-    const nextStage = liveSet
-      ? nextStageOf(liveSet.working, {
-          router: routerNames.get(liveRow?.routerAgentId ?? "") ?? null,
-          writer: liveSet.agentName,
-        })
-      : null;
+    // The run tree says whether it is the router deciding or the agent it started (working.ts stage, #721 CG).
+    const nextStage = liveSet ? nextStageOf(liveSet.working) : null;
     if (!nextStage && p.strip.done) continue;
     // Nothing left moving: every set ended, stopped or parked (parked work waits on a person, not on the chain).
     if (!nextStage && p.sets.every((r) => r.state.archived || r.state.done || r.workState !== null)) continue;

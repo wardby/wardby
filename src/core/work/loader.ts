@@ -1151,10 +1151,7 @@ export async function loadWork(
         router: waitingFor.length === 0 && !routedVerdict.has(d.id) ? docRouterName(d) : null,
         routerStartsSoon: settlingVerdict.has(d.id),
         // An agent at work on its set now (#721 CG): its router deciding, or the agent it started.
-        nextStage: nextStageOf(row.working, {
-          router: ageAgents.get(set?.routerAgentId ?? "")?.name ?? null,
-          writer: rowAgent?.name ?? null,
-        }),
+        nextStage: nextStageOf(row.working),
         updatedAt: d.updatedAt,
       });
     }

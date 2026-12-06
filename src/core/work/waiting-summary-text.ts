@@ -38,14 +38,16 @@ export interface NextStageWork {
   kind: "deciding" | "next" | "revising";
 }
 
-/** The live mark as NextStageWork: null when no agent is working now (none, or the newest run failed). */
-export function nextStageOf(
-  mark: WorkingMark | null | undefined,
-  names: { router: string | null; writer: string | null },
-): NextStageWork | null {
-  if (!mark || mark.status === "failed") return null;
-  const kind = mark.agentName === names.router ? "deciding" : mark.agentName === names.writer ? "revising" : "next";
-  return { agentName: mark.agentName, startedAt: mark.startedAt, kind };
+/**
+ * The live mark as NextStageWork (working.ts `stage`: what the run tree says, never a name match): null when no agent
+ * is working now (none, or the newest run failed), and null once the agent the router started has written the next
+ * document (the line is for the wait until it exists). The agent named is the top-level run's, with its start time.
+ */
+export function nextStageOf(mark: WorkingMark | null | undefined): NextStageWork | null {
+  if (!mark || mark.status === "failed" || !mark.stage) return null;
+  const { kind, agentName, startedAt, published } = mark.stage;
+  if (kind === "next" && published) return null;
+  return { agentName, startedAt, kind };
 }
 
 /** "started 3m ago" ("started just now"; a week or older, "started <date>"). */

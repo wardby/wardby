@@ -6,6 +6,14 @@ export interface WorkingMark {
   agentName: string;
   startedAt: Date;
   status: "starting" | "working" | "failed";
+  /**
+   * What the live work is, read from the run tree rather than names (#721 CG), on a live set mark only. `deciding`:
+   * the live run is a router run of the set's review jobs itself. `next`: a run below a router run, named by the agent
+   * the router started (its top-level run below the router, never a subagent of it, with that run's start time);
+   * `published` once that run or one below it has written a document version (the next document exists). `revising`:
+   * work below a run that wrote the set's own documents, named by that top-level run.
+   */
+  stage?: { kind: "deciding" | "next" | "revising"; agentName: string; startedAt: Date; published: boolean };
 }
 
 const MAX_DEPTH = 32;
@@ -82,6 +90,10 @@ export async function workingOnSets(db: PrismaClient, setIds: string[]): Promise
     if (j.documentId) add(j.routerRunId, setOfDoc.get(j.documentId));
   }
 
+  // The router runs of the sets' review jobs (a live one is the router deciding), and each run's parent in the tree.
+  const routerRuns = new Set(jobs.flatMap((j) => (j.routerRunId ? [j.routerRunId] : [])));
+  const seeds = new Set(setsOfRun.keys());
+  const parentOf = new Map<string, string>();
   // One query per level, walking down the run tree.
   let frontier = [...setsOfRun.keys()];
   for (let depth = 0; depth < MAX_DEPTH && frontier.length > 0; depth++) {
@@ -91,6 +103,7 @@ export async function workingOnSets(db: PrismaClient, setIds: string[]): Promise
     });
     const next: string[] = [];
     for (const c of children) {
+      if (!seeds.has(c.id) && c.parentRunId) parentOf.set(c.id, c.parentRunId);
       const before = setsOfRun.get(c.id)?.size ?? 0;
       for (const s of setsOfRun.get(c.parentRunId as string) ?? []) add(c.id, s);
       if ((setsOfRun.get(c.id)?.size ?? 0) > before) next.push(c.id);
@@ -104,20 +117,66 @@ export async function workingOnSets(db: PrismaClient, setIds: string[]): Promise
     where: { id: { in: [...setsOfRun.keys()] }, agent: LIVE_AGENT },
     select: { id: true, status: true, startedAt: true, finishedAt: true, agent: { select: { name: true } } },
   });
+  const runById = new Map(runs.map((r) => [r.id, r]));
+  /** The path from the live run's seed (a set's writer run or a router run) down to it: [seed, …, live]. */
+  const pathTo = (id: string): string[] => {
+    const path = [id];
+    for (let at = parentOf.get(id); at && path.length <= MAX_DEPTH && !path.includes(at); at = parentOf.get(at))
+      path.unshift(at);
+    return path;
+  };
+  const stageOf = (live: RunRow): { named: RunRow; kind: "deciding" | "next" | "revising" } => {
+    const path = pathTo(live.id);
+    const seed = path[0];
+    if (routerRuns.has(seed) && path.length === 1) return { named: live, kind: "deciding" };
+    // Below a router: the agent it started (the top-level run below it); below a writer: that writer's run.
+    const namedId = routerRuns.has(seed) ? path[1] : seed;
+    return { named: runById.get(namedId) ?? live, kind: routerRuns.has(seed) ? "next" : "revising" };
+  };
+  const childrenOf = new Map<string, string[]>();
+  for (const [child, parent] of parentOf) childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), child]);
+  const subtree = (id: string): string[] => {
+    const out = [id];
+    for (let i = 0; i < out.length && out.length < 10_000; i++) out.push(...(childrenOf.get(out[i]) ?? []));
+    return out;
+  };
   const bySet = new Map<string, RunRow[]>();
   for (const r of runs) {
     for (const s of setsOfRun.get(r.id) ?? []) bySet.set(s, [...(bySet.get(s) ?? []), r]);
   }
+  const nextRuns = new Map<string, string[]>();
   for (const [setId, rows] of bySet) {
     const live = newest(rows.filter(isLive));
     if (live) {
-      out.set(setId, liveMark(live));
+      const { named, kind } = stageOf(live);
+      out.set(setId, {
+        ...liveMark(live),
+        stage: { kind, agentName: named.agent.name, startedAt: named.startedAt, published: false },
+      });
+      if (kind === "next") nextRuns.set(setId, subtree(named.id));
       continue;
     }
     const last = newest(rows);
     const changed = lastChange.get(setId);
     if (last && last.status === "failed" && (!changed || (last.finishedAt ?? last.startedAt) > changed)) {
       out.set(setId, { agentName: last.agent.name, startedAt: last.startedAt, status: "failed" });
+    }
+  }
+  // The next document exists once the started agent (or a run below it) has written a document version.
+  const allNext = [...new Set([...nextRuns.values()].flat())];
+  if (allNext.length) {
+    const wrote = new Set(
+      (
+        await db.documentVersion.findMany({
+          where: { runId: { in: allNext } },
+          distinct: ["runId"],
+          select: { runId: true },
+        })
+      ).map((v) => v.runId),
+    );
+    for (const [setId, ids] of nextRuns) {
+      const mark = out.get(setId);
+      if (mark?.stage && ids.some((id) => wrote.has(id))) mark.stage.published = true;
     }
   }
   return out;

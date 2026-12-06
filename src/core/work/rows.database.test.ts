@@ -1081,7 +1081,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
           `${critic} is writing the next stage · started just now`,
         );
         // The reviewer's "Waiting on others" row says the same while an agent works on its set.
-        const eRun = await db.run.create({ data: { agentId: critic, status: "running" } });
+        // The router's run of E's job (it ended) started the critic: the critic's run is below it.
+        const eRun = await db.run.create({ data: { agentId: router, status: "succeeded", finishedAt: new Date() } });
+        await db.run.create({ data: { agentId: critic, status: "running", parentRunId: eRun.id } });
         const eEvent = await db.documentReviewEvent.create({
           data: {
             documentId: eBrief,
