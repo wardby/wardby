@@ -1,7 +1,8 @@
 /**
  * Opening links in a document. While editing, a click places the cursor (the editor's openOnClick is off), so
  * Cmd/Ctrl-click opens a link, and a small card under a link with the cursor in it shows where it goes, with
- * an Open link. Read-only, a plain click opens it. A Wardby page (a same-origin path such as /d/<id>) opens
+ * an Open link; a link to another Wardby document opens on a plain click all the same (#721 E14). Read-only, a
+ * plain click opens it. A Wardby page (a same-origin path such as /d/<id>) opens
  * in this tab; anything else opens in a new tab, without an opener. Only paths, #fragments, http(s) and
  * mailto links open; any other scheme does nothing.
  */
@@ -57,6 +58,11 @@ function pageTarget(href: string, targets: PlanLinkTargets | null, origin: strin
   return `${out.pathname}${out.search}${out.hash}`;
 }
 
+/** A link to a Wardby document page (/d/<id>, opened in this tab): it opens on a plain click even while editing. */
+export function opensOnPlainClick(d: LinkDestination): boolean {
+  return !d.newTab && /^(?:https?:\/\/[^/]+)?\/d\/(?!api(?:[/?#]|$))[A-Za-z0-9_-]+(?:[/?#]|$)/i.test(d.href);
+}
+
 export function openDestination(d: LinkDestination): void {
   if (d.newTab) window.open(d.href, "_blank", "noopener,noreferrer");
   else location.assign(d.href);
@@ -96,13 +102,20 @@ export function linkOpening(targets: () => PlanLinkTargets | null) {
               click(view, event) {
                 const a = (event.target as Element | null)?.closest?.("a[href]");
                 if (!a || !view.dom.contains(a)) return false;
-                if (view.editable && !(event.metaKey || event.ctrlKey)) return false;
-                event.preventDefault();
                 // A rendered plan link's href is already its page; any other is the href as written.
                 const d = linkDestination(
                   a.getAttribute("href") ?? "",
                   a.classList.contains("plan-link") ? null : targets(),
                 );
+                // While editing, a plain click places the cursor, except on a link to another document, which opens
+                // it (#721 E14), unless the click selected text (a drag across the link).
+                if (
+                  view.editable &&
+                  !(event.metaKey || event.ctrlKey) &&
+                  !(d && opensOnPlainClick(d) && view.state.selection.empty)
+                )
+                  return false;
+                event.preventDefault();
                 if (d) openDestination(d);
                 return true;
               },

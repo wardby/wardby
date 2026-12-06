@@ -40,6 +40,8 @@ import { startDesignSession, type DesignSession } from "./live-board/session.js"
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
 import { renderCrumbs, workingBarHost } from "./crumbs.js";
+import { helpLink } from "./help-link.js";
+import { basedOnHost, newVersionNote } from "./page-extras.js";
 import { measureFidelity } from "./fidelity.js";
 import { DesignSurface } from "./design-surface.js";
 import { DesignHistory } from "./design-history.js";
@@ -399,6 +401,14 @@ async function mount(
   const lateNotice = h("div", { class: "banner late-notes", hidden: true, role: "note" });
   // A design opened read-only and reopened while open: Reload to edit it.
   const reopenBanner = h("div", { class: "banner reopen-banner", hidden: true, role: "note" });
+  // A closed page's open comments: where to send them from (#721 E6), drawn by the comments panel.
+  const closedNote = h("div", { class: "banner closed-note", hidden: true, role: "note" });
+  // "Based on: <brief>" beside the title (#721 E2), and "v<n> is new: show what changed" (#721 D4, once History is there).
+  const basedOn = basedOnHost();
+  basedOn.set(payload.basedOn);
+  const newVersionSlot = h("span", { class: "new-version-slot" });
+  /** The viewer's verdicts on the inputs (#721 E5), from the latest payload. */
+  let earlierVerdicts = payload.earlierVerdicts ?? [];
   let agentName = payload.document.agentName ?? null;
   const reviewBanner = h("div", { class: "review-banner", role: "status" });
   const planBar = planBarHost();
@@ -586,9 +596,21 @@ async function mount(
         "header",
         { class: "topbar" },
         renderCrumbs(payload.crumbs ?? [], title, version),
+        basedOn.el,
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
-        h("div", { class: "group page-actions" }, overviewBtn, playBtn, exportBtn, share.el, commentBtn),
+        newVersionSlot,
+        h(
+          "div",
+          { class: "group page-actions" },
+          overviewBtn,
+          playBtn,
+          exportBtn,
+          share.el,
+          commentBtn,
+          // What the page and its states mean (#721 D1): the help article, in a new tab.
+          helpLink("designs", "designs"),
+        ),
         saveState,
         liveNote,
         who,
@@ -605,6 +627,7 @@ async function mount(
       banner,
       changedBanner,
       lockBanner,
+      closedNote,
       lateNotice,
       reopenBanner,
       saveBanner,
@@ -955,6 +978,7 @@ async function mount(
       count,
       returnToLatest: () => designHistory.back(),
       lateNotice,
+      closedNote,
       showPanel: () => showTab("comments"),
       onViewer: (v) => {
         viewer = v;
@@ -990,6 +1014,14 @@ async function mount(
     },
     onRestored: () => void refresh(),
   });
+  // A newer version than the one the viewer last saw (#721 D4): its compare in History.
+  newVersionSlot.append(
+    newVersionNote(boot.seenVersion, payload.version.number, (from, to) => {
+      showTab("history");
+      void designHistory.open();
+      void designHistory.view(to, from);
+    }),
+  );
   /**
    * The canvas, its comment pins and others' outlines take input only when the canvas shows the board the list marks:
    * not under the preview, during a fidelity pass, or under an older version (#692).
@@ -1512,6 +1544,8 @@ async function mount(
     renderPlanBar(planBar, next.planSet);
     syncLeft();
     workingBar.set(next.working ?? null);
+    basedOn.set(next.basedOn);
+    earlierVerdicts = next.earlierVerdicts ?? [];
     const act = versionAction({
       shown: baseNumber,
       latest: next.version.number,
@@ -1630,6 +1664,7 @@ async function mount(
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
       lockBanner,
       agentName: () => agentName,
+      earlierVerdicts: () => earlierVerdicts,
     },
     payload.review,
     payload.version.number,

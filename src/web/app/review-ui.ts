@@ -67,7 +67,14 @@ import {
   TAKE_BACK_TEXT,
   takeBackHintText,
   tooLateToTakeBackText,
+  EDIT_REVIEWERS_EXPLAIN_TEXT,
+  earlierVerdictText,
+  forceExplainText,
+  MARK_REPLACED_EXPLAIN_TEXT,
+  reopenedByText,
+  verdictChangeText,
 } from "../../core/work/state.js";
+import { helpLink } from "./help-link.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
 
 /**
@@ -147,8 +154,8 @@ export const routingWaitingText = (router: string, names: readonly string[]): st
 export { allVerdictsInText };
 /** The review panel's owner section (#721 S): everyday actions first, then the weightier ones, each explained. */
 export const OWNER_ACTIONS = "Owner actions";
-export const FORCE_EXPLAIN =
-  "Approves the current version now, over the reviewers who have not approved; needs a note.";
+/** Force approve's line on a document without a router; with one, forceExplainText names it (#721 D3). */
+export const FORCE_EXPLAIN = forceExplainText(null);
 export const ARCHIVE_EXPLAIN = "Makes it read-only and takes it out of the document lists; you can unarchive it later.";
 export const GATE_MAKE_EXPLAIN = "Makes the whole set a gate: a person closes it, or an agent at or above its tier.";
 export const GATE_REMOVE_EXPLAIN =
@@ -236,6 +243,19 @@ export interface ReviewHost {
    * chip and popover, with Dismiss flag in its footer. Absent: the flag is a line of text.
    */
   inputChanges?: { documentId: string; load(): Promise<InputChangesView> };
+  /**
+   * The viewer's verdicts on this document's inputs (#721 E5), shown as a pointer ("You approved v1 of <input>")
+   * where they have no verdict here yet. Absent or empty: none.
+   */
+  earlierVerdicts?(): readonly EarlierVerdict[];
+}
+
+/** The viewer's verdict on one of the document's inputs (DocumentPayload.earlierVerdicts). */
+export interface EarlierVerdict {
+  documentId: string;
+  title: string;
+  verdict: "approved" | "changes_requested";
+  version: number;
 }
 
 type Form =
@@ -492,6 +512,8 @@ export class ReviewPanel {
         badgeChip(r),
         " ",
         r.state === "approved" && r.forced ? bannerText(r) : bannerTail(r),
+        // What each state and action means (#721 D1): the help article, in a new tab.
+        helpLink("document-review", "reviewing documents", "rv-help"),
       ),
     );
     if (this.error) panel.append(h("div", { class: "err tp-err", role: "alert" }, this.error));
@@ -526,6 +548,8 @@ export class ReviewPanel {
           {},
           h("span", { class: "rv-name" }, x.name),
           h("span", { class: `chip verdict-${x.verdict}${x.current ? "" : " older"}` }, reviewerChip(x)),
+          // No verdict here yet, but one on an input (#721 E5): where it is, never a bare "No verdict yet".
+          x.me && x.verdict === "none" ? this.earlierPointer("rv-earlier muted") : null,
           x.note ? h("div", { class: "rv-note" }, x.note) : null,
           // A note saved after the document written from this one was started (#721 change 2): it did not reach it.
           x.note && x.noteLate ? h("div", { class: "rv-note-late muted" }, noteAddedAfterText(x.noteLate)) : null,
@@ -668,6 +692,19 @@ export class ReviewPanel {
       earlier: myVerdictVersion(r),
     });
     if (c.status) box.append(h("div", { class: "rv-mine", role: "status" }, c.status));
+    // How long the verdict can still change (#721 D2), true to the rule; once its router started, the late line below.
+    const mineNow = myCurrentVerdict(r);
+    if (c.status && (mineNow === "approved" || mineNow === "changes_requested")) {
+      const until = verdictChangeText({
+        router: r.routing?.router?.name ?? null,
+        // Started, queued, or a closed document whose router is not waiting to start: no "until" to promise.
+        started:
+          !!(r.routing?.lastVerdict?.started || r.routing?.lastVerdict?.queued) ||
+          (isLockedState(r.state) && r.routing?.lastVerdict?.settling !== true),
+        forced: r.forced !== null,
+      });
+      if (until) box.append(h("p", { class: "rv-change-until muted" }, until));
+    }
     if (!c.review && !c.approve && !c.changes) return box;
     // Once the viewer's verdict on this version is in, the box edits that verdict's note (Save note); a note typed
     // and not saved stays in the box, marked "Not saved", until it is saved or used with the other verdict.
@@ -1195,7 +1232,14 @@ export class ReviewPanel {
             : this.options()
               ? "Pick this option, or give your review."
               : "Pick this option for the plan, or give your review.";
-          return card("todo", "Your next step", text(prompt), this.verdictBox(choosable));
+          return card(
+            "todo",
+            "Your next step",
+            // Back on the viewer's list because it was reopened, or with a verdict elsewhere (#721 E5): say so.
+            this.reopenNotice(),
+            text(prompt),
+            this.verdictBox(choosable),
+          );
         }
         const waiting = r.reviewers.filter((x) => !(x.verdict === "approved" && x.current)).map((x) => x.name);
         const lead =
@@ -1209,6 +1253,37 @@ export class ReviewPanel {
         return card("wait", heading, text(waiting.length ? `${lead} Waiting for ${namesText(waiting)}.` : lead));
       }
     }
+  }
+
+  /**
+   * Why a reviewer with no verdict on the current version sees it again (#721 E5): "Reopened by <name>. Your approval
+   * is on v<n>." when a reopen since their verdict brought it back; else their earlier verdict here ("You approved
+   * v1"), or on one of its inputs; null when there is none.
+   */
+  private reopenNotice(): HTMLElement | null {
+    const r = this.review;
+    const me = r.reviewers.find((x) => x.me);
+    if (!me || (me.current && me.verdict !== "none")) return null;
+    const mine =
+      me.verdict !== "none" && me.versionNumber !== null ? { verdict: me.verdict, version: me.versionNumber } : null;
+    const reopen = r.events.find((e) => e.kind === "reopened");
+    if (reopen && (mine === null || reopen.versionNumber > mine.version))
+      return h("p", { class: "rv-reopened", role: "note" }, reopenedByText(reopen.actorName, mine));
+    if (mine) return h("p", { class: "rv-earlier muted" }, `${earlierVerdictText(mine.verdict, mine.version)}.`);
+    return this.earlierPointer("rv-earlier muted");
+  }
+
+  /** The viewer's verdict on an input of this document, linked (#721 E5): "You approved v1 of <input>". */
+  private earlierPointer(cls: string): HTMLElement | null {
+    const e = this.host.earlierVerdicts?.()[0];
+    if (!e) return null;
+    return h(
+      "p",
+      { class: cls },
+      `${earlierVerdictText(e.verdict, e.version)} of `,
+      h("a", { attrs: { href: `/d/${encodeURIComponent(e.documentId)}?tab=review` } }, e.title),
+      ".",
+    );
   }
 
   /**
@@ -1387,13 +1462,27 @@ export class ReviewPanel {
     // What Reject does, where Reject is (the same words as under the verdict buttons).
     if (can.reject) out.at(-1)?.append(h("p", { class: "rv-verdict-help rv-reject-note muted" }, REJECT_MEANING_TEXT));
     const manage: HTMLElement[] = [];
+    // Each with one line saying what happens: who is asked, what starts or stops (#721 D3).
+    const withLine = (button: HTMLElement, what: string) =>
+      h("div", { class: "rv-explained" }, button, h("p", { class: "rv-explain muted" }, what));
     if (can.submit && !startsReview(r.state))
-      manage.push(this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"));
+      manage.push(
+        withLine(
+          this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"),
+          EDIT_REVIEWERS_EXPLAIN_TEXT,
+        ),
+      );
     const more = stateControls(r);
     // When Mark finished leads the draft card (finishLeadsCard), it is there instead.
     if (more.finish && !this.finishLeadsCard())
       manage.push(this.button("Mark finished", () => this.open("finish"), "neutral", "finish"));
-    if (more.replace) manage.push(this.button("Mark replaced by…", () => this.open("replace"), "neutral", "replace"));
+    if (more.replace)
+      manage.push(
+        withLine(
+          this.button("Mark replaced by…", () => this.open("replace"), "neutral", "replace"),
+          MARK_REPLACED_EXPLAIN_TEXT,
+        ),
+      );
     if (can.reopen)
       manage.push(
         h(
@@ -1410,7 +1499,7 @@ export class ReviewPanel {
     if (can.force)
       explained(
         this.button("Force approve", () => this.open("force"), "neutral", "force"),
-        FORCE_EXPLAIN,
+        forceExplainText(r.routing?.router?.name ?? null),
       );
     if (can.archive)
       explained(

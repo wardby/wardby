@@ -2,6 +2,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, errorMessage, type Api, type ReviewPayload } from "./api.js";
 import { ARCHIVE_EXPLAIN, FORCE_EXPLAIN, GATE_MAKE_EXPLAIN, ReviewPanel, type ReviewHost } from "./review-ui.js";
+import {
+  EDIT_REVIEWERS_EXPLAIN_TEXT,
+  earlierVerdictText,
+  forceExplainText,
+  MARK_REPLACED_EXPLAIN_TEXT,
+  reopenedByText,
+  verdictChangeUntilText,
+  VERDICT_FINAL_TEXT,
+} from "../../core/work/state.js";
 
 const payload = (currentVersion: number): ReviewPayload => ({
   state: "in_review",
@@ -1441,12 +1450,110 @@ describe("ReviewPanel: review states", () => {
       e.querySelector(".rv-explain")?.textContent,
     ]);
     expect(explained).toEqual([
+      // Each owner action says what happens (#721 D3): who is asked, what starts or stops.
+      ["Edit reviewers", EDIT_REVIEWERS_EXPLAIN_TEXT],
+      ["Mark replaced by…", MARK_REPLACED_EXPLAIN_TEXT],
       ["Force approve", FORCE_EXPLAIN],
       ["Archive", ARCHIVE_EXPLAIN],
       ["Make this set a gate", GATE_MAKE_EXPLAIN],
     ]);
     // No "Manage" heading any more.
     expect([...panel.querySelectorAll("h4")].map((x) => x.textContent)).not.toContain("Manage");
+  });
+
+  it("links the review help article beside the state, in a new tab (#721 D1)", () => {
+    const { panel } = mountPanel({});
+    const help = panel.querySelector<HTMLAnchorElement>(".rv-state a.rv-help")!;
+    expect(help.textContent).toBe("Help");
+    expect(help.getAttribute("href")).toBe("/web/help/document-review");
+    expect(help.getAttribute("target")).toBe("_blank");
+    expect(help.getAttribute("aria-label")).toBe("Help: reviewing documents");
+  });
+
+  it("names the router in Force approve's line on a routed document (#721 D3)", () => {
+    const { panel } = mountPanel({
+      routing: { router: { id: "a1", name: "feature-router" }, jobs: [] },
+      can: { ...payload(2).can, review: false, force: true },
+    });
+    const line = panel.querySelector(".rv-owner .rv-explained .rv-explain")?.textContent;
+    expect(line).toBe(forceExplainText("feature-router"));
+    expect(line).toContain("feature-router then decides what comes next.");
+  });
+
+  it("after a verdict, says how long it can change: until the router starts, else its owner; nothing once started (#721 D2)", () => {
+    const approved = (routing: ReviewPayload["routing"]) =>
+      mountPanel({
+        routing,
+        reviewers: [{ ...payload(2).reviewers[0], verdict: "approved", versionNumber: 2, current: true }],
+        progress: { approved: 1, total: 2 },
+        can: { ...payload(2).can, review: true },
+      }).panel;
+    const line = (panel: HTMLElement) => panel.querySelector(".rv-change-until")?.textContent ?? null;
+    expect(line(approved({ router: { id: "a1", name: "feature-router" }, jobs: [] }))).toBe(
+      verdictChangeUntilText("feature-router"),
+    );
+    expect(line(approved({ router: null, jobs: [] }))).toBe(verdictChangeUntilText(null));
+    expect(line(approved({ router: null, jobs: [] }))).toBe(
+      "You can change this until its owner starts the next stage.",
+    );
+    // Its router started: the late line says it instead (verdictChangeLateText), never "until".
+    expect(
+      line(
+        approved({
+          router: { id: "a1", name: "feature-router" },
+          jobs: [],
+          lastVerdict: { settling: false, mine: true, started: true },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("a reviewer back on a reopened document is told who reopened it and where their verdict is (#721 E5)", () => {
+    const { panel } = mountPanel({
+      currentVersion: 2,
+      reviewers: [{ ...payload(2).reviewers[0], verdict: "approved", versionNumber: 1, current: false }],
+      events: [
+        {
+          id: "e2",
+          kind: "reopened",
+          actorName: "Dana Owner",
+          fromState: "approved",
+          toState: "in_review",
+          versionNumber: 2,
+          note: null,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+      can: { ...payload(2).can, review: true },
+    });
+    expect(panel.querySelector(".rv-reopened")?.textContent).toBe(
+      reopenedByText("Dana Owner", { verdict: "approved", version: 1 }),
+    );
+    expect(panel.querySelector(".rv-reopened")?.textContent).toBe("Reopened by Dana Owner. Your approval is on v1.");
+  });
+
+  it("a reviewer with no verdict here sees their verdict on an input as a pointer, not a bare No verdict yet (#721 E5)", () => {
+    const { panel } = mountPanel({ can: { ...payload(2).can, review: true } }, vi.fn(), {
+      earlierVerdicts: () => [{ documentId: "in1", title: "Directions overview", verdict: "approved", version: 1 }],
+    });
+    const pointers = [...panel.querySelectorAll(".rv-earlier")];
+    expect(pointers.map((p) => p.textContent)).toEqual([
+      `${earlierVerdictText("approved", 1)} of Directions overview.`,
+      `${earlierVerdictText("approved", 1)} of Directions overview.`,
+    ]);
+    expect(pointers[0].querySelector("a")?.getAttribute("href")).toBe("/d/in1?tab=review");
+    // The card's pointer and the reviewers list's, under "No verdict yet".
+    expect(panel.querySelector(".rv-reviewers li")?.textContent).toContain("No verdict yet");
+  });
+
+  it("a forced approval says the verdict can no longer change (#721 D2)", () => {
+    const { panel } = mountPanel({
+      state: "approved",
+      forced: { byName: "Dana Owner", versionNumber: 2, notes: ["Ship it"] },
+      reviewers: [{ ...payload(2).reviewers[0], verdict: "approved", versionNumber: 2, current: true }],
+      can: { ...payload(2).can, review: true },
+    });
+    expect(panel.querySelector(".rv-change-until")?.textContent).toBe(VERDICT_FINAL_TEXT);
   });
 
   it("offers a label picker, the gate toggle and the tier from the server's say-so", async () => {

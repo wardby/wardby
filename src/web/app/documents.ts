@@ -57,6 +57,8 @@ import { ReviewPanel } from "./review-ui.js";
 import { unresolvedLinksText } from "../../core/plans/page-payload.js";
 import { hasUnkeepableSyntax, isLosslessRoundTrip, LOSSY_NOTICE } from "./roundtrip.js";
 import { TextSurface } from "./text-surface.js";
+import { helpLink } from "./help-link.js";
+import { basedOnHost, newVersionNote } from "./page-extras.js";
 
 const SAVE_DELAY_MS = 1500;
 
@@ -145,6 +147,14 @@ async function mount(
   const banner = h("div", { class: "banner", hidden: true, role: "note" });
   // Why a locked document can't be edited, and Reopen for review or Unarchive when the viewer may (review-ui.ts).
   const lockBanner = h("div", { class: "banner lock-banner", hidden: true, role: "note" });
+  // A closed page's open comments: where to send them from (#721 E6), drawn by the comments panel.
+  const closedNote = h("div", { class: "banner closed-note", hidden: true, role: "note" });
+  // "Based on: <brief>" beside the title (#721 E2), and "v<n> is new: show what changed" (#721 D4, once History is there).
+  const basedOn = basedOnHost();
+  basedOn.set(payload.basedOn);
+  const newVersionSlot = h("span", { class: "new-version-slot" });
+  /** The viewer's verdicts on the inputs (#721 E5), from the latest payload. */
+  let earlierVerdicts = payload.earlierVerdicts ?? [];
   // Late verdict notes on its inputs (#721 change 2): one line per reviewer, drawn by the comments panel.
   const lateNotice = h("div", { class: "banner late-notes", hidden: true, role: "note" });
   let agentName = payload.document.agentName ?? null;
@@ -264,9 +274,20 @@ async function mount(
         "header",
         { class: "topbar" },
         renderCrumbs(payload.crumbs ?? [], title, version),
+        basedOn.el,
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
-        h("div", { class: "group page-actions" }, widthBtn, exportPdfBtn, share.el, commentBtn),
+        newVersionSlot,
+        h(
+          "div",
+          { class: "group page-actions" },
+          widthBtn,
+          exportPdfBtn,
+          share.el,
+          commentBtn,
+          // What the page and its states mean (#721 D1): the help article, in a new tab.
+          helpLink("documents", "documents"),
+        ),
         exportNote,
         saveState,
         liveNote,
@@ -275,6 +296,7 @@ async function mount(
       ),
       workingBar.el,
       lockBanner,
+      closedNote,
       lateNotice,
       banner,
       changedBanner,
@@ -442,6 +464,7 @@ async function mount(
       },
       returnToLatest: () => edits.back(),
       lateNotice,
+      closedNote,
       showPanel: () => showTray("comments"),
     },
     viewer,
@@ -487,6 +510,13 @@ async function mount(
     },
   });
   openHistory = () => void edits.open();
+  // A newer version than the one the viewer last saw (#721 D4): its compare in History.
+  newVersionSlot.append(
+    newVersionNote(boot.seenVersion, payload.version.number, (from, to) => {
+      showTray("history");
+      void edits.viewChanges(from, to);
+    }),
+  );
   // History asked for on arrival (or picked while the editor was on its way): load it now.
   if (!editsPanel.hidden) openHistory();
   comments.apply(payload);
@@ -640,6 +670,8 @@ async function mount(
     // The plan bar follows every refetch, also while a newer version waits for unsaved edits.
     renderPlan(next);
     workingBar.set(next.working ?? null);
+    basedOn.set(next.basedOn);
+    earlierVerdicts = next.earlierVerdicts ?? [];
     agentName = next.document.agentName ?? null;
     const act = versionAction({
       shown: baseNumber,
@@ -710,6 +742,7 @@ async function mount(
       onLock: applyLock,
       lockBanner,
       agentName: () => agentName,
+      earlierVerdicts: () => earlierVerdicts,
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
     },
     payload.review,

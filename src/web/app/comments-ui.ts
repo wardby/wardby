@@ -35,7 +35,18 @@ import {
   REPLACED_COMMENTS_TAIL,
 } from "../../core/documents/review-state.js";
 import {
+  alreadyInText,
   broughtIntoText,
+  CLOSED_OPEN_COMMENTS_TEXT,
+  quotesComment,
+  RESOLVE_HELP_TEXT,
+  SEND_AGAIN_TEXT,
+  sendAgainConfirmText,
+  SEND_FROM_NEXT_LEAD,
+  SEND_FROM_NEXT_TAIL,
+  SEND_INSTRUCTION_LABEL,
+  sendSelectedTitleText,
+  sentToAgentText,
   INPUT_THREADS_HEADING,
   INPUT_THREADS_LEAD,
   inputSendText,
@@ -114,6 +125,11 @@ export interface CommentsHost {
   lateNotice?: HTMLElement;
   /** Opens the Comments tray (the notice's "Read it" shows the note there). */
   showPanel?(): void;
+  /**
+   * The closed page's note under the lock banner (#721 E6): its open comments go to no agent from here, and where to
+   * send them from. Drawn here on every payload. Absent: no note.
+   */
+  closedNote?: HTMLElement;
 }
 
 interface Pop {
@@ -160,6 +176,19 @@ export class CommentsUI {
   private sendingInput: string | null = null;
   /** The newer document that replaced this one, when the viewer can read it (the server says so): the panel's note. */
   private replacedBy: { id: string; title: string; carried?: boolean } | null = null;
+  /** A closed document's next stage (#721 E6): where its open comments are sent from. */
+  private nextStage: { id: string; title: string } | null = null;
+  /** This document's title and text (#721 E13): an input comment it already quotes is marked "Already in <title>". */
+  private docTitle = "";
+  private docText: string | null = null;
+  /** The input thread whose send waits for "Send again" (it is already quoted here, #721 E13). */
+  private confirmAgain: string | null = null;
+  /** Send selected's confirm is open (#721 E1), with the note typed for the agent. */
+  private sendConfirm = false;
+  private sendNote = "";
+  private sendingSelected = false;
+  /** What the last send did ("Sent 2 comments to <agent>. It will reply here."), until the next action. */
+  private sentNote = "";
 
   constructor(
     private readonly host: CommentsHost,
@@ -221,12 +250,38 @@ export class CommentsUI {
     this.agentName = payload.document.agentName ?? null;
     // Closed · Replaced (#721 RC): the server sends replacedBy only when the viewer can read the newer document.
     this.replacedBy = payload.review?.state === "replaced" ? (payload.review.replacedBy ?? null) : null;
+    this.nextStage = payload.nextStage ?? null;
+    this.docTitle = payload.document?.title ?? "";
+    this.docText = payload.version?.format === "markdown" ? payload.version.markdown : null;
     this.threads = payload.threads;
     this.inputThreads = payload.inputThreads ?? null;
     this.renderLateNotice(payload.lateNotes ?? []);
     for (const g of payload.mentionedGuests ?? []) this.names.set(`guest:${g.guestId}`, `${g.name} (guest)`);
     for (const id of [...this.checked]) if (!this.threads.some((t) => t.id === id)) this.checked.delete(id);
+    this.renderClosedNote();
     this.render();
+  }
+
+  /** A closed document with open comments, whose next stage the viewer reads (#721 E6): where to send them from. */
+  private renderClosedNote(): void {
+    const el = this.host.closedNote;
+    if (!el) return;
+    clear(el);
+    const next = this.nextStage;
+    // A carried stage's own note (tp-replaced) already says where they are listed, in the panel.
+    const open = this.threads.some((t) => t.status !== "resolved");
+    el.hidden = !next || !open;
+    if (!next || !open) return;
+    el.append(`${CLOSED_OPEN_COMMENTS_TEXT} `, ...this.sendFromNext(next));
+  }
+
+  /** "Send it from <next>'s Comments on inputs." with the title a link to that document's Comments (#721 E6). */
+  private sendFromNext(next: { id: string; title: string }): Array<Node | string> {
+    return [
+      SEND_FROM_NEXT_LEAD,
+      h("a", { attrs: { href: `/d/${encodeURIComponent(next.id)}?tab=comments#comments-on-inputs` } }, next.title),
+      SEND_FROM_NEXT_TAIL,
+    ];
   }
 
   async loadMentions(): Promise<void> {
@@ -469,6 +524,10 @@ export class CommentsUI {
                 type: "button",
                 class: "resolvebtn",
                 data: { act: t.status === "resolved" ? "reopen" : "resolve" },
+                // What resolving does and who sees it (#721 D6): its tooltip and accessible description.
+                ...(t.status === "resolved"
+                  ? {}
+                  : { title: RESOLVE_HELP_TEXT, aria: { describedby: `resolve-help-${t.id}` } }),
                 onClick: (e) => {
                   e.stopPropagation();
                   void this.menuAction(t.status === "resolved" ? "reopen" : "resolve");
@@ -478,7 +537,10 @@ export class CommentsUI {
             )
           : null,
         menuItems.length
-          ? this.iconButton("menu", "More actions", "⋯", { haspopup: "menu", expanded: String(!!pop.menuOpen) })
+          ? this.iconButton("menu", t ? `More actions for comment #${t.number}` : "More actions", "⋯", {
+              haspopup: "menu",
+              expanded: String(!!pop.menuOpen),
+            })
           : null,
         this.iconButton("close", "Close", "✕"),
       ),
@@ -510,6 +572,9 @@ export class CommentsUI {
         pop.el.append(h("p", { class: "muted tp-sent-on" }, before, link, after));
       }
     }
+    // A closed document's open comment goes to no agent from here: where to send it from (#721 E6).
+    if (t && t.status !== "resolved" && this.nextStage)
+      pop.el.append(h("p", { class: "muted tp-send-from" }, ...this.sendFromNext(this.nextStage)));
     if (t?.comments.length) {
       const msgs = h("div", { class: "msgs" });
       for (const c of t.comments) {
@@ -589,6 +654,11 @@ export class CommentsUI {
     } else if (this.canComment) {
       pop.el.append(this.composer(isDraft, keptSend));
     }
+    // The Resolve control's line (#721 D6): what resolving does and who sees it.
+    if (t && t.status !== "resolved" && this.canResolve(t))
+      pop.el.append(
+        h("p", { class: "muted tp-resolve-help", attrs: { id: `resolve-help-${t.id}` } }, RESOLVE_HELP_TEXT),
+      );
     if (pop.error) pop.el.append(h("div", { class: "err", role: "alert" }, pop.error));
 
     const ta = pop.el.querySelector("textarea");
@@ -1010,16 +1080,69 @@ export class CommentsUI {
 
   private async sendSelected(): Promise<void> {
     const ids = [...this.checked];
-    if (ids.length === 0) return;
+    if (ids.length === 0 || this.sendingSelected) return;
     this.panelError = "";
+    this.sendingSelected = true;
+    this.renderPanel();
     try {
-      await this.host.api.send(ids);
+      await this.host.api.send(ids, this.sendNote);
+      this.sendingSelected = false;
       this.checked.clear();
+      this.sendConfirm = false;
+      this.sendNote = "";
+      this.sentNote = sentToAgentText(ids.length, this.agentLabel);
       await this.reload();
     } catch (err) {
+      this.sendingSelected = false;
       this.panelError = errorMessage(err);
       this.renderPanel();
     }
+  }
+
+  /**
+   * Send selected's confirm, in place (#721 E1): how many and which, an optional note for the agent (it goes in the
+   * run's task after the threads, redacted like comment text), then Send and Cancel. The note is kept across redraws.
+   */
+  private sendConfirmBox(): HTMLElement {
+    const picked = this.threads.filter((t) => this.checked.has(t.id));
+    const title = sendSelectedTitleText(picked.length, this.agentLabel);
+    const note = h("textarea", {
+      attrs: { rows: "3", maxlength: "2000" },
+      aria: { label: SEND_INSTRUCTION_LABEL },
+      onInput: () => (this.sendNote = note.value),
+    });
+    note.value = this.sendNote;
+    const close = () => {
+      this.sendConfirm = false;
+      this.renderPanel();
+    };
+    return h(
+      "div",
+      {
+        class: "tp-send-confirm",
+        role: "group",
+        aria: { label: title },
+        onKeyDown: (e: KeyboardEvent) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        },
+      },
+      h("h4", {}, `${title}:`),
+      h("ul", { class: "tp-send-list" }, ...picked.map((t) => h("li", {}, `#${t.number} `, this.surface.label(t, 40)))),
+      h("label", { class: "muted" }, SEND_INSTRUCTION_LABEL, note),
+      h(
+        "div",
+        { class: "tp-bulk" },
+        h(
+          "button",
+          { type: "button", class: "primary", disabled: this.sendingSelected, onClick: () => void this.sendSelected() },
+          this.sendingSelected ? "Sending…" : "Send",
+        ),
+        h("button", { type: "button", class: "link", onClick: close }, "Cancel"),
+      ),
+    );
   }
 
   /** The document's agent by name where the page may show it (members), else "agent". */
@@ -1140,6 +1263,12 @@ export class CommentsUI {
 
   /** Opens the thread a #thread-<n> link points at. */
   openFromHash(): void {
+    // "Send it from <title>'s Comments on inputs" lands on that section (#721 E6).
+    if (location.hash === "#comments-on-inputs") {
+      this.host.showPanel?.();
+      document.getElementById("comments-on-inputs")?.scrollIntoView({ block: "start" });
+      return;
+    }
     const m = /^#thread-(\d+)$/.exec(location.hash);
     const t = m ? this.threads.find((x) => x.number === Number(m[1])) : undefined;
     if (t) this.reveal(t);
@@ -1221,22 +1350,31 @@ export class CommentsUI {
     const sendable = (t: ThreadView) => this.canSend && t.status !== "resolved" && !this.working(t);
     if (this.canSend && list.some(sendable)) {
       panel.append(
-        h(
-          "div",
-          { class: "tp-bulk" },
-          h(
-            "button",
-            {
-              type: "button",
-              class: "primary",
-              disabled: this.checked.size === 0,
-              onClick: () => void this.sendSelected(),
-            },
-            `✦ Send selected to ${this.agentLabel}${this.checked.size ? ` (${this.checked.size})` : ""}`,
-          ),
-        ),
+        this.sendConfirm && this.checked.size > 0
+          ? this.sendConfirmBox()
+          : h(
+              "div",
+              { class: "tp-bulk" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  class: "primary",
+                  disabled: this.checked.size === 0,
+                  onClick: () => {
+                    // A short confirm in place (#721 E1): what goes, and anything else the agent should know.
+                    this.sendConfirm = true;
+                    this.sentNote = "";
+                    this.renderPanel();
+                    this.host.panel.querySelector<HTMLTextAreaElement>(".tp-send-confirm textarea")?.focus();
+                  },
+                },
+                `✦ Send selected to ${this.agentLabel}${this.checked.size ? ` (${this.checked.size})` : ""}`,
+              ),
+            ),
       );
     }
+    if (this.sentNote) panel.append(h("div", { class: "tp-sent-note", role: "status" }, this.sentNote));
     if (this.panelError) panel.append(h("div", { class: "err tp-err", role: "alert" }, this.panelError));
 
     const rows = h("div", { class: "tp-list" });
@@ -1288,6 +1426,7 @@ export class CommentsUI {
                 onChange: (e) => {
                   if ((e.target as HTMLInputElement).checked) this.checked.add(t.id);
                   else this.checked.delete(t.id);
+                  this.sentNote = "";
                   this.renderPanel();
                 },
               })
@@ -1344,7 +1483,8 @@ export class CommentsUI {
     const refused = list.sendRefused;
     const section = h(
       "section",
-      { class: "tp-inputs", aria: { label: INPUT_THREADS_HEADING } },
+      // The id is what a "Send it from <title>'s Comments on inputs" link lands on (#721 E6).
+      { class: "tp-inputs", attrs: { id: "comments-on-inputs" }, aria: { label: INPUT_THREADS_HEADING } },
       h("h3", { class: "tp-inputs-h" }, `${INPUT_THREADS_HEADING} (${list.total})`),
       h("p", { class: "muted tp-inputs-note" }, INPUT_THREADS_LEAD),
     );
@@ -1367,6 +1507,10 @@ export class CommentsUI {
     const rows = h("div", { class: "tp-list" });
     for (const t of list.threads) {
       const sending = this.sendingInput === t.id;
+      // Already quoted in this document (#721 E13): marked as carried, and sending it again asks first.
+      const quoted =
+        this.docText !== null && t.comments.some((c) => !c.deleted && quotesComment(this.docText ?? "", c.body));
+      const asking = this.confirmAgain === t.id;
       rows.append(
         h(
           "div",
@@ -1377,7 +1521,12 @@ export class CommentsUI {
             kindIcon(t.input.kind),
             h("span", { attrs: { title: kindTitle(t.input.kind, t.input.title) } }, t.input.title),
           ),
-          h("div", { class: "m" }, t.place),
+          h(
+            "div",
+            { class: "m" },
+            t.place,
+            quoted ? h("span", { class: "chip carried tp-already-in" }, alreadyInText(this.docTitle)) : null,
+          ),
           ...t.comments.map((c) =>
             c.deleted
               ? h("div", { class: "t muted" }, "Comment deleted")
@@ -1396,19 +1545,55 @@ export class CommentsUI {
               { attrs: { href: `/d/${encodeURIComponent(t.input.id)}#thread-${t.number}` } },
               `Open in ${t.input.title}`,
             ),
-            refused
+            refused || asking
               ? null
               : h(
                   "button",
                   {
                     type: "button",
-                    class: "primary",
+                    class: quoted ? "neutral" : "primary",
                     disabled: this.sendingInput !== null,
-                    onClick: () => void this.sendInputThread(t),
+                    onClick: () => {
+                      if (!quoted) return void this.sendInputThread(t);
+                      this.confirmAgain = t.id;
+                      this.renderPanel();
+                    },
                   },
                   sending ? "Sending…" : `✦ Send to ${agent}`,
                 ),
           ),
+          asking && !refused
+            ? h(
+                "div",
+                { class: "tp-send-again", role: "group", aria: { label: SEND_AGAIN_TEXT } },
+                h("p", {}, sendAgainConfirmText(this.docTitle, agent)),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    class: "primary",
+                    disabled: this.sendingInput !== null,
+                    onClick: () => {
+                      this.confirmAgain = null;
+                      void this.sendInputThread(t);
+                    },
+                  },
+                  SEND_AGAIN_TEXT,
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    class: "link",
+                    onClick: () => {
+                      this.confirmAgain = null;
+                      this.renderPanel();
+                    },
+                  },
+                  "Cancel",
+                ),
+              )
+            : null,
         ),
       );
     }
