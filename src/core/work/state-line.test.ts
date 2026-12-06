@@ -37,7 +37,7 @@ const TABLE: [string, StateFacts, string, string | null][] = [
     "routed, all in, router deciding",
     { state: "changes_requested", changesWaiting: true, review: { router, given: 3, total: 3 } },
     "In review · all verdicts in",
-    "feature-router is deciding what comes next.",
+    "feature-router is deciding what starts next…",
   ],
   [
     "routed, all in, next stage's agent writing (the reviewed document keeps its label)",
@@ -90,13 +90,13 @@ const TABLE: [string, StateFacts, string, string | null][] = [
     "brief handed to its router",
     { state: "finished", handoff: { router, started: null } },
     "Handed to feature-router",
-    "feature-router is choosing the first stage.",
+    "feature-router is deciding what starts next…",
   ],
   [
     "brief, first stage started",
     { state: "finished", handoff: { router, started: "Directions" } },
     "Started Directions",
-    null,
+    "feature-router started the Directions.",
   ],
   [
     "brief, router started nothing",

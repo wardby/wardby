@@ -330,7 +330,7 @@ describe("waitingOnText: sent back while reviewers still owe a verdict", () => {
 describe("list wording added in #721's fix round (E-3, E-5, E6)", () => {
   it("a brief's hand-off as its badge detail, never Finished's 'didn't go through review'", () => {
     const h = { router: "feature-router", started: null };
-    expect(handoffDetailText(h)).toBe("Handed to feature-router: it is deciding what starts next…");
+    expect(handoffDetailText(h)).toBe("feature-router is deciding what starts next…");
     expect(handoffDetailText({ ...h, agent: { name: "loop-explorer", startedAt: new Date() } })).toBe(
       "feature-router started loop-explorer.",
     );

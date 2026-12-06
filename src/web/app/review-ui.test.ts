@@ -856,7 +856,7 @@ describe("ReviewPanel: review states", () => {
       reviewers: [],
       stateLine: {
         label: "Handed to feature-router",
-        sentence: "feature-router is choosing the first stage.",
+        sentence: "feature-router is deciding what starts next…",
         super: "closed",
         outcome: "finished",
       },
@@ -868,7 +868,7 @@ describe("ReviewPanel: review states", () => {
       can: { ...payload(2).can, review: false, submit: true, handAgain: false },
     });
     expect(panel.querySelector(".rv-card [role=status]")?.textContent).toBe(
-      "feature-router is choosing the first stage.",
+      "feature-router is deciding what starts next…",
     );
     expect(button(panel, "Hand to feature-router again")).toBeUndefined();
     expect(button(panel, "See what feature-router did")).toBeUndefined();
@@ -905,7 +905,7 @@ describe("ReviewPanel: review states", () => {
       reviewers: [],
       stateLine: {
         label: "Handed to feature-router",
-        sentence: "feature-router is choosing the first stage.",
+        sentence: "feature-router is deciding what starts next…",
         super: "closed" as const,
         outcome: "finished" as const,
       },

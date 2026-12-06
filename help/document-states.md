@@ -109,14 +109,15 @@ same function. The naming table:
 | ------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------- |
 | Routed, some verdicts owed                              | In review · 1 of 3 verdicts in | Lee asked for changes. Waiting for Priya. Nothing starts until all three have given a verdict. |
 | Routed, every verdict in, settle window                 | In review · all verdicts in    | _router_ starts in about a minute.                                                             |
-| Routed, every verdict in, router deciding               | In review · all verdicts in    | _router_ is deciding what comes next.                                                          |
+| Routed, every verdict in, router deciding               | In review · all verdicts in    | _router_ is deciding what starts next…                                                         |
 | Routed, the router started the next stage's agent       | In review · all verdicts in    | loop-critic is writing the Critique · started 2 min ago.                                       |
 | Sent back by the router, its agent revising             | With loop-explorer · revising  | loop-explorer is working · started 1 min ago.                                                  |
 | A draft an agent is writing                             | With _agent_                   | _agent_ is working · started _n_ min ago.                                                      |
 | Stage closed and carried                                | Carried into Critique          | Its points continue in the Critique. This document will not be revised.                        |
 | A draft beside the document its set is reviewed through | Part of Directions overview    | Reviewed through Directions overview.                                                          |
-| A finished brief handed to its router                   | Handed to _router_             | _router_ is choosing the first stage.                                                          |
-| The brief once its first stage started                  | Started Directions             |                                                                                                |
+| A finished brief handed to its router                   | Handed to _router_             | _router_ is deciding what starts next…                                                         |
+| The brief's router started an agent                     | Handed to _router_             | _router_ started loop-explorer.                                                                |
+| The brief once its first stage started                  | Started Directions             | _router_ started the Directions.                                                               |
 | The brief's router ran and started no agent             | Handed to _router_             | _router_ ran and started no agent.                                                             |
 | In review, an input changed after it was written        | On hold · input changed        | On hold: Directions overview changed after this was written (v2 → v3).                         |
 | On hold, its agent rewriting it                         | With loop-critic · rewriting   | loop-critic is rewriting this from Directions overview v3 · started 2 min ago.                 |
