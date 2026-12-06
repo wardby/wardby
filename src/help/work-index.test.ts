@@ -24,6 +24,7 @@ describe("work index help articles", () => {
     ["your features", "work-index"],
     ["features in progress", "work-index"],
     ["your features in progress", "work-index"],
+    ["your projects in progress", "work-index"],
     ["nothing needed from you", "work-index"],
     ["waiting for others", "work-index"],
     ["issueDocumentsBlock", "issue-documents-block"],

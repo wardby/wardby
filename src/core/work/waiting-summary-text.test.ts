@@ -25,25 +25,25 @@ describe("Waiting for me's top line", () => {
     expect(waitingSummaryText(summary(3, 0, 0), now)).toBe("3 things need you. Newest: Proposal, 3h.");
   });
 
-  it("nothing waiting: says so, and still counts your features in progress", () => {
+  it("nothing waiting: says so, and still counts your projects in progress", () => {
     expect(waitingSummaryText(summary(0, 0, 0), now)).toBe("Nothing needs you right now.");
     expect(waitingSummaryText(summary(0, 2, 0), now)).toBe(
-      "Nothing needs you right now. 2 of your features are in progress.",
+      "Nothing needs you right now. 2 of your projects are in progress.",
     );
   });
 
   it("counts both sections in plain words, leaving out a part that is 0", () => {
     expect(waitingSummaryText(summary(2, 1, 0), now)).toBe(
-      "2 things need you. Newest: Proposal, 3h. 1 of your features is in progress.",
+      "2 things need you. Newest: Proposal, 3h. 1 of your projects is in progress.",
     );
     expect(waitingSummaryText(summary(2, 0, 1), now)).toBe(
       "2 things need you. Newest: Proposal, 3h. 1 document you reviewed is waiting for others.",
     );
     expect(waitingSummaryText(summary(2, 2, 1), now)).toBe(
-      "2 things need you. Newest: Proposal, 3h. 2 of your features are in progress; 1 document you reviewed is waiting for others.",
+      "2 things need you. Newest: Proposal, 3h. 2 of your projects are in progress; 1 document you reviewed is waiting for others.",
     );
     expect(waitingSummaryText(summary(1, 1, 3), now)).toBe(
-      "1 thing needs you. Newest: Proposal, 3h. 1 of your features is in progress; 3 documents you reviewed are waiting for others.",
+      "1 thing needs you. Newest: Proposal, 3h. 1 of your projects is in progress; 3 documents you reviewed are waiting for others.",
     );
   });
 
@@ -53,7 +53,7 @@ describe("Waiting for me's top line", () => {
       "1 thing needs you: your brief to finish.",
     );
     expect(waitingSummaryText({ ...summary(1, 1, 0), briefs: [brief("finish")] }, now)).toBe(
-      "2 things need you: your brief to finish and 1 more. Newest: Proposal, 3h. 1 of your features is in progress.",
+      "2 things need you: your brief to finish and 1 more. Newest: Proposal, 3h. 1 of your projects is in progress.",
     );
     expect(waitingSummaryText({ ...summary(0, 0, 0), briefs: [brief("nothing")] }, now)).toBe(
       "1 thing needs you: your brief to hand again.",

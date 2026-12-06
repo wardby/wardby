@@ -723,7 +723,7 @@ export const partOfSentence = (title: string): string => `Reviewed through ${tit
 export const ranStartedNothingText = (router: string): string => `${router} ran and started no agent.`;
 /**
  * What a finished brief's hand-off did (#721 E-3, E5): the one wording on every surface, the page's state sentence and
- * badge tooltip, the Work row's badge (stateDetail), Your features in progress and MCP. Never "Its author closed it.
+ * badge tooltip, the Work row's badge (stateDetail), Your projects in progress and MCP. Never "Its author closed it.
  * It didn't go through review.", which reads as a failure. While its router decides: routerDecidingNowText.
  */
 export function handoffDetailText(h: NonNullable<StateFacts["handoff"]>): string {
@@ -771,7 +771,7 @@ export const YOUR_BRIEF_LEAD = "Your brief: ";
  * The section of Waiting for me with the viewer's own features (#721 critique: never "Moving on without you"; E8: "in
  * progress", with NOTHING_NEEDED_FROM_YOU_TEXT beside it on the same line).
  */
-export const YOUR_FEATURES_HEADING = "Your features in progress";
+export const YOUR_FEATURES_HEADING = "Your projects in progress";
 /** Beside YOUR_FEATURES_HEADING, in quieter text: why the section asks nothing (#721 E8). */
 export const NOTHING_NEEDED_FROM_YOU_TEXT = "Nothing needed from you";
 /** A finish whose router started nothing: where to see what it did, and how to hand it again (#721 proposal 1). */

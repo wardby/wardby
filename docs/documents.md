@@ -313,8 +313,8 @@ Each row carries `othersWaitOnYou`; with `others_waiting` and no such row,
 
 Waiting for me opens with one line: how many things need the viewer and the
 newest of them (**2 things need you. Newest: Proposal, 3h.**, or **Nothing
-needs you right now.**), then their features in progress and the documents
-they reviewed (**2 of your features are in progress; 1 document you reviewed is
+needs you right now.**), then their projects in progress and the documents
+they reviewed (**2 of your projects are in progress; 1 document you reviewed is
 waiting for others.**; a part that is 0 is left out). The viewer's own briefs
 are counted and named first (**2 things need you: your brief to finish and 1
 more.**). The count of rows is the tab's count and the rows' own: all three
@@ -334,7 +334,7 @@ at a time with **Show all (n)**:
   owns it only; `finish_document` with `handAgain: true`, refused with
   `document_finish_refused` `not_needed` otherwise). Other people's drafts and
   a set's drafts are never listed.
-- **Your features in progress** (heading), with **Nothing needed from you**
+- **Your projects in progress** (heading), with **Nothing needed from you**
   beside it on the same line in quieter text: the viewer's features (projects,
   as the Projects tab groups work) that are in progress and ask nothing of
   them. (The section was called "Moving on without you" before.) A feature is
@@ -389,7 +389,7 @@ at a time with **Show all (n)**:
   on a document with a review router and until the router has acted on the
   last one, **<router> decides what comes next.** While an agent is at work on
   its set, the row says so instead of the other reviewers' state, in the same
-  words as **Your features in progress**. A row leaves when the
+  words as **Your projects in progress**. A row leaves when the
   document gets an outcome; whatever the router starts next arrives in Waiting
   for me as usual.
 
@@ -567,9 +567,9 @@ asked for changes); it is empty for parked or stopped work. A document on hold
 waits on its owner, not its reviewers: `On hold · input changed · waiting for
 <owner>` (`· waiting for you` to the owner; `waitingFor` in `list_work` names
 the owner too), and a feature with the viewer's own document on hold is never
-under Your features in progress. While its agent rewrites it, it waits on that
+under Your projects in progress. While its agent rewrites it, it waits on that
 agent instead: `With <agent> · rewriting`, and the feature is back under Your
-features in progress until the run ends. The input's own page shows that hold
+projects in progress until the run ends. The input's own page shows that hold
 at the end of its status line, to people who can read the held document:
 `<title>: On hold · input changed · waiting for <owner>` (or `<title>: With
 <agent> · rewriting`; also in `reviewText`). On Waiting for me, an item written from another listed item
@@ -1369,7 +1369,7 @@ finished hands it to <router>, which decides what starts next." and leads with
 the top bar shows the same button beside the review status (it opens the finish
 step, whose heading and confirm have the same name; it says first "This hands
 this document to <router>, which decides what happens next (for example
-starting an agent to work on it). You'll see it under Your features in progress.";
+starting an agent to work on it). You'll see it under Your projects in progress.";
 never that nothing waits on it), and the finished card says "Handed to
 <router>." with "<router> is deciding what starts next…" and then what the
 router started,

@@ -189,7 +189,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const line = p.locator(".work-panel .w-summary");
     await expect
       .poll(() => line.textContent())
-      .toBe("1 thing needs you. Newest: Proposal, just now. 2 of your features are in progress.");
+      .toBe("1 thing needs you. Newest: Proposal, just now. 2 of your projects are in progress.");
     expect(await rowTitles(p)).toHaveLength(1);
     // The line, then the waiting row, then the quieter section; no reviewer section (no rows).
     const order = await p
@@ -199,7 +199,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(order.findIndex((c) => c.includes("w-moving"))).toBeGreaterThan(order.findIndex((c) => c === "rows"));
     expect(await p.locator(".w-reviewed").count()).toBe(0);
     const moving = p.locator("section.w-moving");
-    expect(await moving.locator("h3").textContent()).toBe("Your features in progress");
+    expect(await moving.locator("h3").textContent()).toBe("Your projects in progress");
     const rows = moving.locator("li.w-moving-row");
     expect(await rows.locator("a.p-name").allTextContents()).toEqual(["ux-reorder", "ux1-order-notes"]);
     const notes = rows.nth(1);

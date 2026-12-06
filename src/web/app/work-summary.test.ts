@@ -59,14 +59,14 @@ const draw = (s: WaitingSummaryView, shown: ShownAll = new Set(), redraw = () =>
 describe("Waiting for me's summary", () => {
   it("the top line counts what needs you, names the newest, and counts both sections", () => {
     expect(renderSummaryLine(summary(), NOW).textContent).toBe(
-      "1 thing needs you. Newest: Proposal, 3h. 2 of your features are in progress; 1 document you reviewed is waiting for others.",
+      "1 thing needs you. Newest: Proposal, 3h. 2 of your projects are in progress; 1 document you reviewed is waiting for others.",
     );
   });
 
   it("a feature row: the name to the project, its set name, chips up to the current stage, who it is with, nothing for you, Open <stage>", () => {
     const host = draw(summary({ reviewed: [] }));
     const section = host.querySelector<HTMLElement>("section.w-moving")!;
-    expect(section.querySelector("h3")?.textContent).toBe("Your features in progress");
+    expect(section.querySelector("h3")?.textContent).toBe("Your projects in progress");
     // "Nothing needed from you" on the heading's own line, to its right (#721 E8).
     expect(section.querySelector(".w-quiet-headline .w-quiet-note")?.textContent).toBe("Nothing needed from you");
     const row = section.querySelector("li")!;

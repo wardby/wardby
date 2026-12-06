@@ -1,6 +1,6 @@
 /**
  * Waiting for me's summary (#721 X): the top line, the viewer's own briefs (proposal 1: one to finish, or one whose
- * router started nothing), "Your features in progress" (features the viewer owns that need nothing from them) and
+ * router started nothing), "Your projects in progress" (features the viewer owns that need nothing from them) and
  * "Waiting for others" (documents the viewer gave a verdict on, with no outcome yet). Shapes and wording only, shared by the web
  * page and list_work, so both say the same. No database access, nothing logged.
  */
@@ -276,9 +276,9 @@ export function waitingCount(s: {
 }
 
 /**
- * The top line: "2 things need you: your brief to finish and 1 more. Newest: Proposal, 3h. 2 of your features are in
+ * The top line: "2 things need you: your brief to finish and 1 more. Newest: Proposal, 3h. 2 of your projects are in
  * progress; 1 document you reviewed is waiting for others." Each part is left out when it is 0; with nothing waiting,
- * "Nothing needs you right now." The second sentence never says the features are the things that need the viewer.
+ * "Nothing needs you right now." The second sentence never says the projects are the things that need the viewer.
  */
 export function waitingSummaryText(
   s: {
@@ -315,7 +315,7 @@ export function waitingSummaryText(
         : `${count(total, "thing needs", "things need")} you.${newest}`;
   const parts = [
     ...(s.moving.length
-      ? [`${count(s.moving.length, "of your features is", "of your features are")} in progress`]
+      ? [`${count(s.moving.length, "of your projects is", "of your projects are")} in progress`]
       : []),
     ...(s.reviewed.length
       ? [`${count(s.reviewed.length, "document you reviewed is", "documents you reviewed are")} waiting for others`]

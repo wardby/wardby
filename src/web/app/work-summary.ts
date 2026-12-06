@@ -42,7 +42,7 @@ import { navClick, type WorkNav } from "./work-rows.js";
 const dotted = (...parts: (HTMLElement | null)[]): (HTMLElement | string)[] =>
   parts.filter((p): p is HTMLElement => p !== null).flatMap((p, i) => (i ? [" · ", p] : [p]));
 
-/** The top line: what needs the viewer (their own briefs too), the newest of it, and their features in progress. */
+/** The top line: what needs the viewer (their own briefs too), the newest of it, and their projects in progress. */
 export function renderSummaryLine(s: WaitingSummaryView, now: number): HTMLElement {
   const newest = s.newest ? { title: s.newest.title, askedAt: new Date(s.newest.askedAt) } : null;
   return h(

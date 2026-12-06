@@ -1073,7 +1073,7 @@ describe("ReviewPanel: review states", () => {
       finish.click();
       // What starts comes first (#721 FH), then that it skips review.
       expect(panel.querySelector(".rv-form p")?.textContent).toMatch(
-        /^This hands this document to Loop router, which decides what happens next \(for example starting an agent to work on it\)\. You'll see it under Your features in progress\. A new version/,
+        /^This hands this document to Loop router, which decides what happens next \(for example starting an agent to work on it\)\. You'll see it under Your projects in progress\. A new version/,
       );
       // The finish step's heading, name and confirm say where it goes too.
       expect(panel.querySelector(".rv-form h3")?.textContent).toBe("Finish and hand to Loop router");
