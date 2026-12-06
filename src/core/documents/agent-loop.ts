@@ -508,6 +508,56 @@ async function startDocumentRun(
 }
 
 /**
+ * The threads a send names, checked as the send checks them (before it reads the document): 1 to
+ * MAX_THREADS_PER_SEND threads of this document with a live comment (else comment_not_found), none in a run still
+ * going (comment_thread_already_sent: an earlier run whose answer is still due is answered first), all open
+ * (comment_thread_closed).
+ */
+export async function checkThreadsSendable(
+  db: PrismaClient,
+  deps: DocumentAgentDeps,
+  documentId: string,
+  ids: readonly string[],
+): Promise<void> {
+  if (ids.length === 0 || ids.length > MAX_THREADS_PER_SEND) throw new Error("comment_not_found");
+  const select = { id: true, status: true, sentRunId: true, answeredRunId: true } as const;
+  // A thread whose comments were all deleted is not found, like an unknown one.
+  const where = { id: { in: [...ids] }, documentId, ...HAS_LIVE_COMMENT };
+  let rows = await db.commentThread.findMany({ where, select });
+  if (rows.length !== ids.length) throw new Error("comment_not_found");
+  const previous = await stillSent(db, rows);
+  if (previous.running) throw new Error("comment_thread_already_sent");
+  if (previous.unanswered.length > 0) {
+    // An earlier run ended but its answer is still due: give it now, so this send cannot replace it.
+    for (const runId of previous.unanswered) await onDocumentRunFinished(db, deps, runId);
+    rows = await db.commentThread.findMany({ where, select });
+    // Answering it may have started a reconcile run for these threads.
+    if ((await stillSent(db, rows)).running) throw new Error("comment_thread_already_sent");
+  }
+  if (rows.some((r) => r.status !== "open")) throw new Error("comment_thread_closed");
+}
+
+/**
+ * Refuses with comment_send_rate_limited when the document's hourly sends are used up, counting nothing (the
+ * limiter's peek; a limiter without one is only consulted when the send counts).
+ */
+export async function assertSendAllowance(
+  db: PrismaClient,
+  deps: DocumentAgentDeps,
+  documentId: string,
+): Promise<void> {
+  try {
+    await (deps.rateLimiter ?? defaultLimiter(db)).peek?.(SEND_RATE_BUCKET, documentId, MAX_SENDS_PER_DOCUMENT_HOUR);
+  } catch (err) {
+    if (err instanceof RateLimitError) throw new Error("comment_send_rate_limited", { cause: err });
+    throw err;
+  }
+}
+
+/** Whether a run status is final (the run is over: refused, failed, succeeded, …). */
+export const isTerminalRunStatus = (status: string): boolean => TERMINAL.has(status);
+
+/**
  * Refuses, with the same code a send would, when `viewer` may not send this document's threads to its agent now
  * (sendableLink: write access, not locked, a sendable agent link). Reads nothing else and starts nothing.
  */
@@ -524,22 +574,7 @@ export async function sendThreadsToAgent(
   const { doc } = link;
 
   const ids = [...new Set(input.threadIds)];
-  if (ids.length === 0 || ids.length > MAX_THREADS_PER_SEND) throw new Error("comment_not_found");
-  const select = { id: true, status: true, sentRunId: true, answeredRunId: true } as const;
-  // A thread whose comments were all deleted is not found, like an unknown one.
-  const where = { id: { in: ids }, documentId: doc.id, ...HAS_LIVE_COMMENT };
-  let rows = await db.commentThread.findMany({ where, select });
-  if (rows.length !== ids.length) throw new Error("comment_not_found");
-  const previous = await stillSent(db, rows);
-  if (previous.running) throw new Error("comment_thread_already_sent");
-  if (previous.unanswered.length > 0) {
-    // An earlier run ended but its answer is still due: give it now, so this send cannot replace it.
-    for (const runId of previous.unanswered) await onDocumentRunFinished(db, deps, runId);
-    rows = await db.commentThread.findMany({ where, select });
-    // Answering it may have started a reconcile run for these threads.
-    if ((await stillSent(db, rows)).running) throw new Error("comment_thread_already_sent");
-  }
-  if (rows.some((r) => r.status !== "open")) throw new Error("comment_thread_closed");
+  await checkThreadsSendable(db, deps, doc.id, ids);
 
   const { version, content } = await getDocument(db, doc.id);
 

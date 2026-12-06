@@ -15,12 +15,16 @@ const top3 = (query: string) =>
     .map((r) => r.page.id);
 
 describe("comments on a document's inputs help", () => {
-  it.each(["input comments", "send comment from input", "From inputs", "inputThreadIds", "inputThreads"])(
-    "finds the article for %s",
-    (query) => {
-      expect(top3(query)).toContain("input-comments");
-    },
-  );
+  it.each([
+    "input comments",
+    "send comment from input",
+    "Comments on inputs",
+    "From inputs",
+    "inputThreadIds",
+    "inputThreads",
+  ])("finds the article for %s", (query) => {
+    expect(top3(query)).toContain("input-comments");
+  });
 
   it("finds the error article for input_thread_target_unsupported", () => {
     expect(top3("input_thread_target_unsupported")).toContain("errors/input-thread-target-unsupported");

@@ -175,7 +175,7 @@ export async function documentPayload(
   // The breadcrumb trail (crumbsFor gives a guest the plain title), and the agent working on the document's set:
   // members only, as the lock banner withholds agent names from guests.
   const crumbs = await crumbsFor(deps.db, documentId, viewer, contextSetId);
-  // Open comments on the document's inputs (input-threads.ts): the Comments panel's "From inputs" section, with why
+  // Open comments on the document's inputs (input-threads.ts): the Comments panel's "Comments on inputs" section, with why
   // they can't be sent from here when they can't (the send's own check). None for a guest.
   const fromInputs = viewer.kind === "guest" ? null : await listInputThreads(deps.db, { documentId, viewer });
   const inputThreads =

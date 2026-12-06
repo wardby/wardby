@@ -4,27 +4,27 @@
  * fromThreadId, one run, a reply on the input's thread), refusals that leave nothing behind, secret values kept out,
  * and MCP parity. The executor is a fake. Skipped without DATABASE_URL.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import type { Principal } from "#prisma";
 import type { Executor } from "../../providers/executor/types.js";
-import type { RateLimiter } from "../../mcp/auth/self-hosted/rate-limit.js";
+import { RateLimitError, type RateLimiter } from "../../mcp/auth/self-hosted/rate-limit.js";
 import type { McpProviders, McpRequestContext } from "../../mcp/context.js";
 import { buildMcpServer } from "../../mcp/server.js";
 import { registerDocumentTools } from "../../mcp/tools/documents.js";
 import { createPrismaClient } from "../db.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import type { Viewer } from "./access.js";
-import { createThread, deleteComment, setThreadStatus } from "./comments.js";
+import { createThread, deleteComment, listThreads, setThreadStatus } from "./comments.js";
 import {
   inputThreadAnchor,
   inputThreadBody,
   inputThreadsSendRefusal,
   listInputThreads,
   sendWithInputThreads,
-  sentInputReply,
+  SENT_ON_REPLY,
 } from "./input-threads.js";
 import { createDocument } from "./service.js";
 import { threadDependentsOf } from "./dependents.js";
@@ -45,6 +45,7 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
   let reader: Principal;
   let stranger: Principal;
   let agentId: string;
+  const extraPrincipals: string[] = [];
   const agentName = `it-native-${s}`;
   const as = (p: Principal): Viewer => ({ kind: "principal", principalId: p.id });
 
@@ -94,13 +95,13 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
     await db.runModelUsage.deleteMany({ where: { run: { agentId } } });
     await db.run.deleteMany({ where: { agentId } });
     await db.resourceGrant.deleteMany({
-      where: { granteePrincipalId: { in: [docOwner.id, writer.id, reader.id, stranger.id] } },
+      where: { granteePrincipalId: { in: [docOwner.id, writer.id, reader.id, stranger.id, ...extraPrincipals] } },
     });
     await db.agentSecret.deleteMany({ where: { agentId } });
     await db.secret.deleteMany({ where: { ownerId: agentOwner.id } });
     await db.agent.delete({ where: { id: agentId } });
     await db.principal.deleteMany({
-      where: { id: { in: [agentOwner.id, docOwner.id, writer.id, reader.id, stranger.id] } },
+      where: { id: { in: [agentOwner.id, docOwner.id, writer.id, reader.id, stranger.id, ...extraPrincipals] } },
     });
     await db.$disconnect();
   });
@@ -236,8 +237,37 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
     // The input has no agent, so its own comment kept the value: only this document's copy is redacted.
     expect(original.comments[0].body).toContain(SECRET);
     expect(original.comments.at(-1)!.body).not.toContain(SECRET);
-    expect(original.comments.map((c) => c.body).at(-1)).toBe(sentInputReply(agentName, "Critique", 2));
-    expect(sentInputReply(agentName, "Critique", 2)).toBe(`Sent to ${agentName} on "Critique" as #2.`);
+    // The stored reply names no document or agent (readers of the input may not read the target).
+    expect(original.comments.map((c) => c.body).at(-1)).toBe(SENT_ON_REPLY);
+    expect(SENT_ON_REPLY).toBe("Sent on to another document's agent.");
+    // A reader of the target sees where it went on the input's thread; nobody else does.
+    const seen = async (viewer: Viewer) =>
+      (await listThreads(db, { documentId: a.id, viewer, filter: "all" })).find((t) => t.id === a.thread.threadId)
+        ?.broughtInto;
+    expect(await seen(as(writer))).toEqual([{ documentId: docId, title: "Critique", number: 2, agentName }]);
+    const inputOnly = await db.principal.create({ data: { subject: `it-inputonly-${s}` } });
+    extraPrincipals.push(inputOnly.id);
+    await grant("document", a.id, inputOnly, "read");
+    expect(await seen(as(inputOnly))).toBeUndefined();
+    const link = await db.documentShareLink.create({
+      data: {
+        documentId: a.id,
+        tokenHash: createHash("sha256").update(randomUUID()).digest("hex"),
+        permission: "view",
+        expiresAt: new Date(Date.now() + 86_400_000),
+        createdById: docOwner.id,
+      },
+    });
+    const guest = await db.documentGuest.create({ data: { shareLinkId: link.id, name: "Gus" } });
+    const guestViewer: Viewer = { kind: "guest", guestId: guest.id, shareLinkId: link.id, permission: "view" };
+    expect(await seen(guestViewer)).toBeUndefined();
+    // MCP says the same per viewer: the input's threadsText names the target only for its readers.
+    const mine = await (await connect(writer))("list_comment_threads", { documentId: a.id, filter: "all" });
+    expect(mine.json.threadsText).toContain(`Sent to ${agentName} on "Critique" as #2.`);
+    const theirs = await (await connect(inputOnly))("list_comment_threads", { documentId: a.id, filter: "all" });
+    expect(theirs.json.threadsText).not.toContain("Critique");
+    expect(theirs.json.threadsText).not.toContain(agentName);
+    expect(theirs.json.threads.every((t: object) => !("broughtInto" in t))).toBe(true);
     expect(original.comments.at(-1)!.authorId).toBe(writer.id);
 
     // Brought in once: no longer listed, and a second send is refused.
@@ -285,6 +315,113 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
     expect(await db.commentThread.count({ where: { fromThreadId: a.thread.threadId } })).toBe(0);
   });
 
+  it("two sends of the same input thread at once: one brings it in, the other is comment_thread_already_sent", async () => {
+    const a = await input("Directions", "Race me");
+    const docId = await target([a.id]);
+    const send = () =>
+      sendWithInputThreads(db, deps, {
+        documentId: docId,
+        viewer: as(writer),
+        threadIds: [],
+        inputThreadIds: [a.thread.threadId],
+      });
+    const results = await Promise.allSettled([send(), send()]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect((refused.reason as Error).message).toBe("comment_thread_already_sent");
+    expect(await db.commentThread.count({ where: { fromThreadId: a.thread.threadId } })).toBe(1);
+    expect(await db.commentThread.count({ where: { documentId: docId } })).toBe(1);
+    const sent = await db.commentThread.findFirstOrThrow({ where: { documentId: docId } });
+    expect(await db.run.count({ where: { id: sent.sentRunId! } })).toBe(1);
+    expect(await db.comment.count({ where: { threadId: a.thread.threadId, body: SENT_ON_REPLY } })).toBe(1);
+    // The database backs it whatever the timing: a second thread from the same input thread is refused by the key.
+    await expect(
+      createThread(db, cipher, {
+        documentId: docId,
+        viewer: as(writer),
+        anchor: anchor("Opening"),
+        body: "again",
+        fromThreadId: a.thread.threadId,
+      }),
+    ).rejects.toThrow("comment_thread_already_sent");
+  });
+
+  it("refusals known before writing leave nothing: the hourly limit (counting nothing), an own thread still with the agent", async () => {
+    const a = await input("Directions", "Please change");
+    const docId = await target([a.id]);
+    const counted = vi.fn(async () => {});
+    const limited = {
+      check: counted,
+      peek: async () => {
+        throw new RateLimitError("Rate limited.");
+      },
+    };
+    await expect(
+      sendWithInputThreads(
+        db,
+        { ...deps, rateLimiter: limited },
+        { documentId: docId, viewer: as(writer), threadIds: [], inputThreadIds: [a.thread.threadId] },
+      ),
+    ).rejects.toThrow("comment_send_rate_limited");
+    expect(counted).not.toHaveBeenCalled();
+
+    // An own thread already sent, its run still going.
+    const own = await createThread(db, cipher, {
+      documentId: docId,
+      viewer: as(writer),
+      anchor: anchor("Opening"),
+      body: "First",
+    });
+    await sendWithInputThreads(db, deps, { documentId: docId, viewer: as(writer), threadIds: [own.threadId] });
+    await expect(
+      sendWithInputThreads(db, deps, {
+        documentId: docId,
+        viewer: as(writer),
+        threadIds: [own.threadId],
+        inputThreadIds: [a.thread.threadId],
+      }),
+    ).rejects.toThrow("comment_thread_already_sent");
+
+    expect(await db.commentThread.count({ where: { fromThreadId: a.thread.threadId } })).toBe(0);
+    expect(await db.comment.count({ where: { threadId: a.thread.threadId } })).toBe(1);
+    expect((await listInputThreads(db, { documentId: docId, viewer: as(writer) })).total).toBe(1);
+  });
+
+  it("a send that starts no run after the threads were made removes them again (the limit counted at the send)", async () => {
+    const a = await input("Directions", "Please change");
+    const docId = await target([a.id]);
+    // No peek: only the send's own count refuses, after the thread exists.
+    const late = {
+      check: async () => {
+        throw new RateLimitError("Rate limited.");
+      },
+    };
+    await expect(
+      sendWithInputThreads(
+        db,
+        { ...deps, rateLimiter: late },
+        { documentId: docId, viewer: as(writer), threadIds: [], inputThreadIds: [a.thread.threadId] },
+      ),
+    ).rejects.toThrow("comment_send_rate_limited");
+    expect(await db.commentThread.count({ where: { documentId: docId } })).toBe(0);
+    expect(await db.comment.count({ where: { threadId: a.thread.threadId } })).toBe(1);
+    expect((await listInputThreads(db, { documentId: docId, viewer: as(writer) })).total).toBe(1);
+  });
+
+  it("mentions in an input's comments are quoted as names, never as tokens", async () => {
+    const a = await input("Directions", `Ask @[${reader.id}] about it`);
+    const docId = await target([a.id]);
+    const out = await sendWithInputThreads(db, deps, {
+      documentId: docId,
+      viewer: as(writer),
+      threadIds: [],
+      inputThreadIds: [a.thread.threadId],
+    });
+    const c = await db.comment.findFirstOrThrow({ where: { threadId: out.broughtIn[0].threadId } });
+    expect(c.body).not.toContain("@[");
+    expect(c.body).toMatch(/Ask @\S.* about it/);
+  });
+
   it("the body and anchor helpers: the link's text, else the first line; a long thread is cut to fit", () => {
     expect(
       inputThreadAnchor(
@@ -297,6 +434,13 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
       prefix: "Title\nRead ",
       suffix: ".",
     });
+    // An earlier mention of the same words is not the link.
+    expect(
+      inputThreadAnchor(
+        "the brief was late.\n\nRead [the brief](/d/cabc12345678901234567890).",
+        "cabc12345678901234567890",
+      ),
+    ).toEqual({ type: "text", quote: "the brief", prefix: "the brief was late.\nRead ", suffix: "." });
     expect(inputThreadAnchor("\n\nFirst line\n\nmore", "cnone12345678901234567890")?.quote).toBe("First line");
     expect(inputThreadAnchor("", "cnone12345678901234567890")).toBeNull();
     const long = inputThreadBody({

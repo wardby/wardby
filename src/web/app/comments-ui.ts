@@ -29,9 +29,19 @@ import {
 } from "./comments.js";
 import {
   CARRIED_COMMENTS_LEAD,
+  CARRIED_COMMENTS_TAIL,
   REPLACED_COMMENTS_LEAD,
   REPLACED_COMMENTS_TAIL,
 } from "../../core/documents/review-state.js";
+import {
+  broughtIntoText,
+  INPUT_THREADS_HEADING,
+  INPUT_THREADS_LEAD,
+  inputSendText,
+  inputSendWhoText,
+  inputThreadsCapText,
+  NO_OWN_COMMENTS,
+} from "../../core/documents/input-thread-words.js";
 import { append, clear, h, placeAt, renderBody, trapFocus } from "./dom.js";
 import { timeEl } from "./time.js";
 import type { AnchorSurface, DraftStart } from "./surface.js";
@@ -46,19 +56,6 @@ export const commentsByText = (name: string, shown?: number, total?: number): st
   shown !== undefined && total !== undefined && total > shown
     ? `Comments by ${name} on this version (the newest ${shown} of ${total})`
     : `Comments by ${name} on this version`;
-
-/** The Comments panel's section of open comments on the document's inputs. */
-export const INPUT_THREADS_HEADING = "From inputs";
-/** Past the cap (only the newest reach the page): says so rather than seem complete. */
-export const inputThreadsCapText = (shown: number, total: number): string => `The newest ${shown} of ${total}.`;
-/**
- * Why the input comments can't be sent from here (the send's own refusal code): the error's own words, and for a
- * reader without write access who can't send at all, who can.
- */
-export const inputSendRefusedText = (code: string): string =>
-  code === "document_access_denied"
-    ? "Only an editor of this document can send these to its agent."
-    : codeMessage(code);
 
 const isMine = (t: ThreadView) => t.startedByMe || liveComments(t).some((c) => c.mine);
 
@@ -142,7 +139,7 @@ export class CommentsUI {
   private panelError = "";
   /** True while the Edits tray shows an earlier version: no comment button, badges or new comments. */
   private suspended = false;
-  /** Open comments on the document's inputs (the "From inputs" section), from the page payload. */
+  /** Open comments on the document's inputs (the "Comments on inputs" section), from the page payload. */
   private inputThreads: NonNullable<DocumentPayload["inputThreads"]> | null = null;
   /** The input thread being sent now (its button waits). */
   private sendingInput: string | null = null;
@@ -489,6 +486,14 @@ export class CommentsUI {
       pop.el.append(menu);
     }
 
+    if (t?.broughtInto?.length) {
+      // Where this thread was sent on: only documents this viewer can read reach the page (comments.ts).
+      for (const b of t.broughtInto) {
+        const link = h("a", { attrs: { href: `/d/${encodeURIComponent(b.documentId)}#thread-${b.number}` } }, b.title);
+        const [before, after] = broughtIntoText(b, "\u0000").split("\u0000");
+        pop.el.append(h("p", { class: "muted tp-sent-on" }, before, link, after));
+      }
+    }
     if (t?.comments.length) {
       const msgs = h("div", { class: "msgs" });
       for (const c of t.comments) {
@@ -1001,6 +1006,11 @@ export class CommentsUI {
     }
   }
 
+  /** The document's agent by name where the page may show it (members), else "agent". */
+  private get agentLabel(): string {
+    return this.agentName ?? "agent";
+  }
+
   /** Brings one input thread in as a thread here and sends it to the document's agent (one run). */
   private async sendInputThread(t: InputThreadView): Promise<void> {
     if (this.sendingInput) return;
@@ -1098,7 +1108,9 @@ export class CommentsUI {
   private renderPanel(): void {
     const { panel, count } = this.host;
     const c = this.counts();
-    count.textContent = c.open ? `(${c.open})` : "";
+    // Comments on the inputs count too (#721 C): the tab says so, so a document with none of its own still shows them.
+    const fromInputs = this.inputThreads?.total ?? 0;
+    count.textContent = fromInputs ? `(${c.open} · ${fromInputs} from inputs)` : c.open ? `(${c.open})` : "";
     clear(panel);
     // A replaced document's comments go nowhere: once, at the top, where to comment instead (#721 RC). Text only.
     const next = this.replacedBy;
@@ -1109,7 +1121,7 @@ export class CommentsUI {
           { class: "tp-replaced muted", role: "note" },
           next.carried ? CARRIED_COMMENTS_LEAD : REPLACED_COMMENTS_LEAD,
           h("a", { attrs: { href: `/d/${encodeURIComponent(next.id)}` } }, next.title),
-          REPLACED_COMMENTS_TAIL,
+          next.carried ? CARRIED_COMMENTS_TAIL : REPLACED_COMMENTS_TAIL,
         ),
       );
     const filters = h("div", { class: "tp-filters", role: "tablist", aria: { label: "Filter comments" } });
@@ -1170,7 +1182,7 @@ export class CommentsUI {
               disabled: this.checked.size === 0,
               onClick: () => void this.sendSelected(),
             },
-            `✦ Send selected to agent${this.checked.size ? ` (${this.checked.size})` : ""}`,
+            `✦ Send selected to ${this.agentLabel}${this.checked.size ? ` (${this.checked.size})` : ""}`,
           ),
         ),
       );
@@ -1184,9 +1196,11 @@ export class CommentsUI {
           "div",
           { class: "tp-empty" },
           this.filter === "open"
-            ? this.canComment
-              ? `No open comments. ${this.surface.emptyHint()}`
-              : "No open comments."
+            ? fromInputs
+              ? NO_OWN_COMMENTS
+              : this.canComment
+                ? `No open comments. ${this.surface.emptyHint()}`
+                : "No open comments."
             : "Nothing here.",
         ),
       );
@@ -1244,6 +1258,7 @@ export class CommentsUI {
                 this.working(t) ? "✦ working" : this.replied(t) ? "✦ replied" : "✦ sent",
               )
             : null,
+          t.broughtInto?.length ? h("span", { class: "chip sent" }, "✦ sent on") : null,
           t.status === "outdated" || (t.status === "open" && !located)
             ? h("span", { class: "chip out" }, "outdated")
             : null,
@@ -1254,8 +1269,8 @@ export class CommentsUI {
       rows.append(row);
     }
     panel.append(rows);
-    const fromInputs = this.renderInputThreads();
-    if (fromInputs) panel.append(fromInputs);
+    const inputSection = this.renderInputThreads();
+    if (inputSection) panel.append(inputSection);
     panel.append(
       h(
         "div",
@@ -1268,24 +1283,35 @@ export class CommentsUI {
   }
 
   /**
-   * "From inputs (N)": the open comments on the document's inputs, each with its input, place and comments, a link to
+   * "Comments on inputs (N)": the open comments on the document's inputs, each with its input, place and comments, a link to
    * it on the input, and Send to the agent when this document can be sent to (else one line saying why). None when
    * there are none.
    */
   private renderInputThreads(): HTMLElement | null {
     const list = this.inputThreads;
     if (!list || list.total === 0) return null;
-    const agent = this.agentName ?? "agent";
+    const agent = this.agentLabel;
     const refused = list.sendRefused;
     const section = h(
       "section",
-      { class: "tp-inputs", aria: { label: "Comments from inputs" } },
+      { class: "tp-inputs", aria: { label: INPUT_THREADS_HEADING } },
       h("h3", { class: "tp-inputs-h" }, `${INPUT_THREADS_HEADING} (${list.total})`),
+      h("p", { class: "muted tp-inputs-note" }, INPUT_THREADS_LEAD),
     );
     if (list.total > list.threads.length) {
       section.append(h("p", { class: "muted tp-inputs-note" }, inputThreadsCapText(list.threads.length, list.total)));
     }
-    if (refused) section.append(h("p", { class: "muted tp-inputs-note", role: "note" }, inputSendRefusedText(refused)));
+    section.append(
+      h(
+        "p",
+        { class: "muted tp-inputs-note", ...(refused ? { role: "note" } : {}) },
+        refused
+          ? refused === "document_access_denied"
+            ? inputSendWhoText(agent)
+            : codeMessage(refused)
+          : inputSendText(agent),
+      ),
+    );
     const rows = h("div", { class: "tp-list" });
     for (const t of list.threads) {
       const sending = this.sendingInput === t.id;

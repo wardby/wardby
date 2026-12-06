@@ -1411,8 +1411,10 @@ Comment there: comments here stay on this document and are not sent to anyone
 working on it." (with a link to the newer document). `list_comment_threads`
 returns `replacedBy` (the newer document's id) and starts `threadsText` with
 the same line. Both appear only when the viewer can read the newer document.
-After a stage close the line starts "This stage's points were carried into
-<title>." instead. A long state badge stays on one line, cut with an ellipsis;
+After a stage close the line reads instead "This stage was carried into
+<title>. While it links here, open comments on this document, new ones too, are
+listed there under Comments on inputs, where its owner or a writer can send them
+to its agent." (see [Comments on a document's inputs](#comments-on-a-documents-inputs)). A long state badge stays on one line, cut with an ellipsis;
 hover it for the whole text.
 
 ### Closing a stage
@@ -2306,34 +2308,55 @@ published.
 
 ### Comments on a document's inputs
 
-A document's Comments panel also lists, under **From inputs (N)**, the open
-comments on its inputs: exactly the documents its set's Inputs rail lists (what
-the set's open documents link to by page path, outside the set), or, for a
-document in no set, what its own current version links to. Only inputs the
-viewer can read count, and a share-link guest sees none. Listed are threads
-that are open, have a comment that is not deleted, and were not already brought
-into this document; the newest 50, with the total. Each entry names the input,
-the place on it (the quoted text, or a design's board and element) and its
-comments, links to the thread on the input (`/d/<input id>#thread-<number>`),
-and offers **Send to _agent_** when a send of this document's own threads would
-be allowed (otherwise one line says why). The section updates live on thread
-and comment changes of the inputs.
+A document's Comments panel also lists, under **Comments on inputs (N)** ("Open
+comments on the documents this one is built on."), the open comments on its
+inputs: exactly the documents its set's Inputs rail lists (what the set's open
+documents link to by page path, outside the set), or, for a document in no set,
+what its own current version links to. Only inputs the viewer can read count,
+and a share-link guest sees none. Listed are threads that are open, have a
+comment that is not deleted, and were not already brought into this document;
+the newest 50, with the total. The Comments tab counts them ("(0 · 2 from
+inputs)"), and when the document has no open comments of its own the panel says
+"This document has no open comments of its own." instead of its usual empty
+state. Each entry names the input, the place on it (the quoted text, or a
+design's board and element) and its comments, links to the thread on the input
+(`/d/<input id>#thread-<number>`), and offers **✦ Send to _agent_** when a send
+of this document's own threads would be allowed. One line under the heading
+says what a send does: "Send starts _agent_ on this document with that comment.
+If _agent_ publishes a new version while this document is in review, verdicts
+given so far stay on the current version and the new one needs review again."
+When it can't be sent from here the line says why instead ("Only the owner or a
+writer can send these to _agent_." for a reader, otherwise the send's own
+refusal). The section updates live on thread and comment changes of the inputs.
 
-A send is checked first like any send, so a refused one creates nothing. Then a
-new thread is started on this document by the sender, quoting the input's
-comments (`From <author>'s comment on "<input title>" (<place>):`, each comment
-as `<author>: <text>`, then `Original: /d/<input id>`), anchored on the text of
-the first link to the input (else the document's first line) and redacted
-against this document's agent's secret values like any comment. The new
-threads and any of the document's own threads go to the agent in one run, and
-the sender replies on the input's thread `Sent to <agent> on "<title>" as #<n>.`
-without resolving it. If the send is refused after the thread exists, the
-thread stays open on this document and can be sent again. Over MCP,
-`list_comment_threads` returns `inputThreads`, `inputThreadsTotal` and the
-wrapped `inputThreadsText`, and `send_threads_to_agent` takes `inputThreadIds`
-(1 to 50 ids together with `threadIds`) and answers `broughtIn`. Only a text
-document takes threads from its inputs; a design answers
-`input_thread_target_unsupported`. See the help article `input-comments`.
+Every refusal that can be known beforehand is checked first: the send's own
+checks, an own thread still with the agent, and the hourly limit (counting
+nothing). Then a new thread is started on this document by the sender, quoting
+the input's comments (`From <author>'s comment on "<input title>" (<place>):`,
+each comment as `<author>: <text>` with mentions written as names, then
+`Original: /d/<input id>`), anchored on the text of the first link to the input
+(else the document's first line) and redacted against this document's agent's
+secret values like any comment. A send copies the input's comments to everyone
+who can read this document, guests of its share links included. An input thread
+is brought into a document once: a second send of it, even at the same moment,
+is refused with `comment_thread_already_sent`. The new threads and any of the
+document's own threads go to the agent in one run. If no run starts (for example
+the task is too large for the agent), the new threads are removed again and
+nothing is left behind.
+
+Once the run has started, the sender replies on the input's thread "Sent on to
+another document's agent." without resolving it. The reply names no document,
+since readers of the input may not read this one. A reader of this document
+sees, on the input's thread, where it went: "Sent to _agent_ on _title_ as #_n_." with a link, and a **✦ sent on** chip in the input's Comments panel.
+
+Over MCP, `list_comment_threads` returns `inputThreads`, `inputThreadsTotal`
+and the wrapped `inputThreadsText`; on the input, a thread that was sent on
+carries `broughtInto` (`documentId`, `number`) and the same "Sent to …" line in
+`threadsText`, both only for a caller who can read that document.
+`send_threads_to_agent` takes `inputThreadIds` (1 to 50 ids together with
+`threadIds`) and answers `broughtIn`. Only a text document takes threads from
+its inputs; a design answers `input_thread_target_unsupported`. See the help
+article `input-comments`.
 
 ### Sending design threads
 

@@ -3240,6 +3240,7 @@ model CommentThread {
 
   @@unique([documentId, number])
   @@index([documentId, status])
+  @@unique([documentId, fromThreadId])
   @@index([sentRunId])
   @@index([fromThreadId])
 }

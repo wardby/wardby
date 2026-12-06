@@ -128,10 +128,18 @@ export const FINISHED_TEXT = "Finished by author";
 export const REPLACED_COMMENTS_LEAD = "This document was replaced by ";
 export const REPLACED_COMMENTS_TAIL =
   ". Comment there: comments here stay on this document and are not sent to anyone working on it.";
-/** The lead for a document whose points the loop carried into a later stage (#721 CI); the same tail. */
-export const CARRIED_COMMENTS_LEAD = "This stage's points were carried into ";
+/**
+ * The lead and tail for a document whose points the loop carried into a later stage (#721 CI). The later stage is
+ * built on this one, so this document's open comments are listed there under Comments on inputs (input-threads.ts),
+ * where its editors can send them to its agent.
+ */
+export const CARRIED_COMMENTS_LEAD = "This stage was carried into ";
+export const CARRIED_COMMENTS_TAIL =
+  ". While it links here, open comments on this document, new ones too, are listed there under Comments on inputs, where its owner or a writer can send them to its agent.";
 export const replacedCommentsText = (title: string, carried = false): string =>
-  `${carried ? CARRIED_COMMENTS_LEAD : REPLACED_COMMENTS_LEAD}${title}${REPLACED_COMMENTS_TAIL}`;
+  carried
+    ? `${CARRIED_COMMENTS_LEAD}${title}${CARRIED_COMMENTS_TAIL}`
+    : `${REPLACED_COMMENTS_LEAD}${title}${REPLACED_COMMENTS_TAIL}`;
 
 /**
  * A document the loop closed and carried into a later stage (#721 CI: a stage close with outcome replaced, so the

@@ -1,6 +1,6 @@
 /**
  * Comments on a document's inputs in headless Chromium (#721, option C), against the real server and bundle (run
- * `npm run build` first): a Critique-like page whose input carries an open comment lists it under "From inputs",
+ * `npm run build` first): a Critique-like page whose input carries an open comment lists it under "Comments on inputs",
  * live, with Send to the document's agent; after the send the entry leaves the section and the page's own list
  * shows the new thread sent. The executor is a fake. Skipped without DATABASE_URL or a Playwright Chromium.
  */
@@ -90,7 +90,20 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         anchor: { type: "text", quote: "north", prefix: "", suffix: "" },
         body: "Go further north",
       });
-      await expect.poll(() => section(page).locator("h3").textContent(), { timeout: 20_000 }).toBe("From inputs (1)");
+      await expect
+        .poll(() => section(page).locator("h3").textContent(), { timeout: 20_000 })
+        .toBe("Comments on inputs (1)");
+      // The tab counts them, and the empty state says the document has none of its own (not "No open comments").
+      expect(await page.locator(".tp-empty").textContent()).toBe("This document has no open comments of its own.");
+      expect(
+        await page
+          .getByRole("tab", { name: /Comments/ })
+          .first()
+          .textContent(),
+      ).toContain("(0 · 1 from inputs)");
+      expect(await section(page).textContent()).toContain(
+        `Send starts ${agent.name} on this document with that comment.`,
+      );
       const entry = section(page).locator(".tp-input");
       expect(await entry.textContent()).toContain("Directions");
       expect(await entry.textContent()).toContain('the text "north"');
@@ -139,9 +152,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.addCookies([input.cookie]);
       const page = await context.newPage();
       await page.goto(`${server.origin}/d/${doc.id}`);
-      await expect.poll(() => section(page).locator("h3").textContent(), { timeout: 20_000 }).toBe("From inputs (1)");
+      await expect
+        .poll(() => section(page).locator("h3").textContent(), { timeout: 20_000 })
+        .toBe("Comments on inputs (1)");
       expect(await section(page).getByRole("note").textContent()).toBe(
-        "Only an editor of this document can send these to its agent.",
+        "Only the owner or a writer can send these to agent.",
       );
       expect(await section(page).getByRole("button").count()).toBe(0);
       await server.db.document.delete({ where: { id: doc.id } });

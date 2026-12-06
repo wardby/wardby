@@ -12,20 +12,43 @@
  *
  * Output: the listing returns stored thread text of documents the viewer can read (redacted when it was stored,
  * against the input's agent); the viewer could read the same text on the input itself, so no new exposure. Nothing
- * here logs. Errors are codes.
+ * here logs a body: a failed reply on an input thread is logged by error name only. Errors are codes.
  */
 import type { PrismaClient } from "#prisma";
 import { readableOptionSet, readablePlanSet, readableSetInputs, type SetInputView } from "../plans/set-view.js";
-import { liveAgentWhere } from "../live-agent.js";
 import { requireDocumentAccess, type Viewer } from "./access.js";
-import { assertSendable, MAX_THREADS_PER_SEND, sendThreadsToAgent, type DocumentAgentDeps } from "./agent-loop.js";
-import { createThread, HAS_LIVE_COMMENT, listThreads, liveComments, reply, type CommentView } from "./comments.js";
+import {
+  assertSendable,
+  assertSendAllowance,
+  checkThreadsSendable,
+  isTerminalRunStatus,
+  MAX_THREADS_PER_SEND,
+  sendThreadsToAgent,
+  type DocumentAgentDeps,
+} from "./agent-loop.js";
+import { notifyThreadChange } from "./dependents.js";
+import { parseMentionRefs } from "./mentions.js";
+import { logger } from "../logger.js";
+import {
+  createThread,
+  HAS_LIVE_COMMENT,
+  listThreads,
+  liveComments,
+  principalNames,
+  reply,
+  type CommentView,
+} from "./comments.js";
 import type { ThreadCommentView } from "./comments.js";
 import { formatFor } from "./formats/index.js";
 import { outsideCode } from "./link-check.js";
 import { MAX_COMMENT_CHARS, MAX_QUOTE_CHARS } from "./limits.js";
 import { markdownToPlainText } from "./plain-text.js";
 import { getDocument } from "./service.js";
+import { SENT_ON_REPLY } from "./input-thread-words.js";
+
+export { broughtIntoText, SENT_ON_REPLY } from "./input-thread-words.js";
+
+const log = logger.child({ module: "documents-input-threads" });
 
 /** At most this many input threads are listed (the newest); `total` says how many there are. */
 export const INPUT_THREADS_MAX = 50;
@@ -137,24 +160,41 @@ function authorName(author: CommentView["author"]): string {
 
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
+/** An `@[id]` or `@[guest:id]` mention as stored in a comment body. */
+const MENTION_TOKEN = /@\[(guest:)?([A-Za-z0-9_-]{1,64})\]/g;
+
 /**
- * The first comment of a thread brought in from an input (the same words on the web and over MCP): who wrote the
- * input's first comment, on which input and where, then each live comment, then the input's page path. Cut to fit
- * MAX_COMMENT_CHARS, the first and last lines kept whole.
+ * A body with its mention tokens as plain names (`@Ada`), so a quote on another document neither shows raw tokens
+ * nor mentions anyone anew there. `names` is keyed `principal:<id>` / `guest:<id>`; an unknown one reads `@unknown`.
  */
-export function inputThreadBody(thread: Pick<InputThreadView, "input" | "place" | "comments">): string {
-  const live = liveComments(thread);
-  const first = live[0];
-  const head = `From ${first ? authorName(first.author) : "someone"}'s comment on ${JSON.stringify(thread.input.title)} (${cut(thread.place, PLACE_CHARS)}):`;
-  const tail = `Original: /d/${thread.input.id}`;
-  const lines = live.map((c) => `${authorName(c.author)}: ${c.body}`).join("\n");
-  const room = MAX_COMMENT_CHARS - head.length - tail.length - 2;
-  return [cut(head, MAX_COMMENT_CHARS / 2), cut(lines, Math.max(room, 1)), tail].join("\n");
+export function mentionsAsNames(body: string, names: ReadonlyMap<string, string>): string {
+  return body.replace(
+    MENTION_TOKEN,
+    (_, guest: string | undefined, id: string) =>
+      `@${names.get(`${guest ? "guest" : "principal"}:${id}`) ?? "unknown"}`,
+  );
 }
 
-/** The reply on the input's thread once it was sent (fixed words, the same on the web and over MCP). */
-export function sentInputReply(agentName: string, title: string, number: number): string {
-  return `Sent to ${agentName} on ${JSON.stringify(title)} as #${number}.`;
+/**
+ * The first comment of a thread brought in from an input (the same words on the web and over MCP): who wrote the
+ * input's first comment, on which input and where, then each live comment (mentions as names), then the input's page
+ * path. Cut to fit MAX_COMMENT_CHARS: the first line at most half of it, the comments cut to the rest, the last line
+ * always whole.
+ */
+export function inputThreadBody(
+  thread: Pick<InputThreadView, "input" | "place" | "comments">,
+  names: ReadonlyMap<string, string> = new Map(),
+): string {
+  const live = liveComments(thread);
+  const first = live[0];
+  const head = cut(
+    `From ${first ? authorName(first.author) : "someone"}'s comment on ${JSON.stringify(thread.input.title)} (${cut(thread.place, PLACE_CHARS)}):`,
+    MAX_COMMENT_CHARS / 2,
+  );
+  const tail = `Original: /d/${thread.input.id}`;
+  const lines = live.map((c) => `${authorName(c.author)}: ${mentionsAsNames(c.body, names)}`).join("\n");
+  const room = MAX_COMMENT_CHARS - head.length - tail.length - 2;
+  return [head, cut(lines, Math.max(room, 1)), tail].join("\n");
 }
 
 /**
@@ -167,10 +207,20 @@ export function inputThreadAnchor(
   inputId: string,
 ): { type: "text"; quote: string; prefix: string; suffix: string } | null {
   const plain = markdownToPlainText(markdown);
-  const link = new RegExp(String.raw`\[([^\]\n]+)\]\(\s*<?(?:https?://[^\s/()<>]+)?/d/${inputId}(?=[/)?#>\s])`);
-  const m = link.exec(outsideCode(markdown));
-  const text = m ? markdownToPlainText(m[1]).trim() : "";
-  let at = text ? plain.indexOf(text) : -1;
+  const link = new RegExp(String.raw`\[([^\]\n]+)\]\(\s*<?(?:https?://[^\s/()<>]+)?/d/${inputId}(?=[/)?#>\s])`, "g");
+  // The first link outside code; its place in the plain text is its link text's occurrence counted from the text
+  // before the link (an earlier mention of the same words is not the link).
+  const inCode = !link.test(outsideCode(markdown));
+  link.lastIndex = 0;
+  let text = "";
+  let at = -1;
+  for (const m of inCode ? [] : markdown.matchAll(link)) {
+    text = markdownToPlainText(m[1]).trim();
+    if (!text) continue;
+    const before = occurrences(markdownToPlainText(markdown.slice(0, m.index)), text);
+    at = nthIndex(plain, text, before);
+    if (at >= 0) break;
+  }
   let quote = text;
   if (at < 0) {
     quote = plain.split("\n").find((l) => l.trim() !== "") ?? "";
@@ -184,6 +234,23 @@ export function inputThreadAnchor(
     prefix: plain.slice(Math.max(0, at - CONTEXT_CHARS_FOR_ANCHORS), at),
     suffix: plain.slice(at + quote.length, at + quote.length + CONTEXT_CHARS_FOR_ANCHORS),
   };
+}
+
+/** How many times `needle` occurs in `text` (not overlapping). */
+function occurrences(text: string, needle: string): number {
+  let n = 0;
+  for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + needle.length)) n++;
+  return n;
+}
+
+/** Where the `n`th (0-based) occurrence of `needle` in `text` starts, else the last one's, or -1 when none. */
+function nthIndex(text: string, needle: string, n: number): number {
+  let last = -1;
+  for (let i = text.indexOf(needle), k = 0; i >= 0; i = text.indexOf(needle, i + needle.length), k++) {
+    last = i;
+    if (k === n) return i;
+  }
+  return last;
 }
 
 /**
@@ -206,13 +273,16 @@ export async function inputThreadsSendRefusal(
 
 /**
  * Sends this document's own threads (`threadIds`) and threads brought in from its inputs (`inputThreadIds`) to its
- * agent in one run. Everything is checked before anything is written: the send itself (assertSendable), a design
- * target (input_thread_target_unsupported), each input thread (on a readable input of this document, open, with a
- * live comment, not brought in before) and each own thread (here, open, with a live comment). Then one thread per
- * input thread is started on this document by the sender, linked by fromThreadId, and all are sent in one
- * sendThreadsToAgent call. A send refused after the threads exist keeps them (normal open threads the person can
- * send again) and throws its code. After the send, the sender replies on each input thread (sentInputReply) where
- * they may comment; its status is left as it is.
+ * agent in one run. Every refusal knowable beforehand is checked before anything is written: the send itself
+ * (assertSendable), a design target (input_thread_target_unsupported), each input thread (on a readable input of
+ * this document, open, with a live comment, not brought in before), the own threads as a send checks them
+ * (checkThreadsSendable: none still with a running agent), and the hourly limit (assertSendAllowance, counting
+ * nothing). Then one thread per input thread is started on this document by the sender, linked by fromThreadId
+ * (unique per document: a concurrent send of the same input thread is comment_thread_already_sent), and all are sent
+ * in one sendThreadsToAgent call. When no run starts (a refusal only the send itself can make, such as a task too
+ * large for the agent, or a race), the threads this call made are removed again, so nothing is left behind, and the
+ * code is thrown. After a run started, the sender replies SENT_ON_REPLY on each input thread where they may comment
+ * (not when the run was over at once: it never reached the agent); its status is left as it is.
  */
 export async function sendWithInputThreads(
   db: PrismaClient,
@@ -231,7 +301,8 @@ export async function sendWithInputThreads(
   }
   if (own.length + fromIds.length > MAX_THREADS_PER_SEND) throw new Error("comment_not_found");
   await assertSendable(db, documentId, viewer);
-  const { document, content } = await getDocument(db, documentId);
+  const { content } = await getDocument(db, documentId);
+  const document = await db.document.findUniqueOrThrow({ where: { id: documentId }, select: { kind: true } });
   if (document.kind !== "document" || content.format !== "markdown") throw new Error("input_thread_target_unsupported");
 
   const inputs = await readableInputs(db, documentId, viewer);
@@ -245,14 +316,8 @@ export async function sendWithInputThreads(
   }
   if (rows.some((r) => r.status !== "open")) throw new Error("comment_thread_closed");
   if (rows.some((r) => r.broughtInto.length > 0)) throw new Error("comment_thread_already_sent");
-  if (own.length) {
-    const mine = await db.commentThread.findMany({
-      where: { id: { in: own }, documentId, ...HAS_LIVE_COMMENT },
-      select: { status: true },
-    });
-    if (mine.length !== own.length) throw new Error("comment_not_found");
-    if (mine.some((r) => r.status !== "open")) throw new Error("comment_thread_closed");
-  }
+  if (own.length) await checkThreadsSendable(db, deps, documentId, own);
+  await assertSendAllowance(db, deps, documentId);
   const views = new Map(
     (
       await threadViews(
@@ -264,42 +329,101 @@ export async function sendWithInputThreads(
     ).map((v) => [v.id, v]),
   );
   if (views.size !== fromIds.length) throw new Error("comment_not_found");
+  const names = await mentionNames(db, [...views.values()]);
 
   const broughtIn: { inputThreadId: string; threadId: string; number: number }[] = [];
-  for (const id of fromIds) {
-    const view = views.get(id)!;
-    const anchor = inputThreadAnchor(content.markdown, view.input.id);
-    if (!anchor) throw new Error("comment_anchor_invalid");
-    const made = await createThread(db, deps.cipher, {
+  let run: { runId: string; status: string };
+  try {
+    for (const id of fromIds) {
+      const view = views.get(id)!;
+      const anchor = inputThreadAnchor(content.markdown, view.input.id);
+      if (!anchor) throw new Error("comment_anchor_invalid");
+      const made = await createThread(db, deps.cipher, {
+        documentId,
+        viewer,
+        anchor,
+        body: inputThreadBody(view, names),
+        fromThreadId: id,
+      });
+      broughtIn.push({ inputThreadId: id, threadId: made.threadId, number: made.number });
+    }
+    run = await sendThreadsToAgent(db, deps, {
       documentId,
       viewer,
-      anchor,
-      body: inputThreadBody(view),
-      fromThreadId: id,
+      threadIds: [...own, ...broughtIn.map((b) => b.threadId)],
     });
-    broughtIn.push({ inputThreadId: id, threadId: made.threadId, number: made.number });
+  } catch (err) {
+    await removeUnsent(
+      db,
+      documentId,
+      broughtIn.map((b) => b.threadId),
+    );
+    throw err;
   }
 
-  const run = await sendThreadsToAgent(db, deps, {
-    documentId,
-    viewer,
-    threadIds: [...own, ...broughtIn.map((b) => b.threadId)],
-  });
-
-  const agent = document.agentId
-    ? await db.agent.findUnique({ where: liveAgentWhere({ id: document.agentId }), select: { name: true } })
-    : null;
-  for (const b of broughtIn) {
-    try {
-      await reply(db, deps.cipher, {
-        threadId: b.inputThreadId,
-        viewer,
-        body: sentInputReply(agent?.name ?? "the agent", document.title, b.number),
-      });
-    } catch {
-      // A sender who may read the input but not comment on it, or a thread resolved or deleted meanwhile: no reply.
-      // The run has started, so the send stands either way.
+  // A run refused or failed at dispatch is over already: its threads got the failure reply; the input is not told
+  // its comment went on to an agent that never saw it.
+  if (!isTerminalRunStatus(run.status)) {
+    for (const b of broughtIn) {
+      try {
+        await reply(db, deps.cipher, { threadId: b.inputThreadId, viewer, body: SENT_ON_REPLY });
+      } catch (err) {
+        // A sender who may read the input but not comment on it, or a thread resolved or deleted meanwhile: no reply.
+        // The run has started, so the send stands either way. Anything else is logged by error name only.
+        const code = err instanceof Error ? err.message : "";
+        if (!QUIET_REPLY_CODES.has(code)) {
+          log.warn({ errorName: err instanceof Error ? err.name : typeof err }, "could not reply on an input thread");
+        }
+      }
     }
   }
   return { ...run, broughtIn };
+}
+
+/** Why a reply on the input thread may be refused in the normal course of things (no log). */
+const QUIET_REPLY_CODES = new Set([
+  "document_access_denied",
+  "document_not_found",
+  "comment_thread_closed",
+  "comment_not_found",
+]);
+
+/**
+ * Removes threads this send made that no run took (sentRunId still null) and nobody else wrote on since (still one
+ * comment), then tells open pages. Leaves nothing behind for a send that did not start.
+ */
+async function removeUnsent(db: PrismaClient, documentId: string, threadIds: string[]): Promise<void> {
+  if (threadIds.length === 0) return;
+  const rows = await db.commentThread.findMany({
+    where: { id: { in: threadIds }, documentId, sentRunId: null },
+    select: { id: true, _count: { select: { comments: true } } },
+  });
+  const ids = rows.filter((r) => r._count.comments === 1).map((r) => r.id);
+  if (ids.length === 0) return;
+  await db.commentThread.deleteMany({ where: { id: { in: ids }, sentRunId: null } });
+  await notifyThreadChange(db, documentId, "thread");
+}
+
+/**
+ * Display names for the mention tokens in these threads' comments, keyed as mentionsAsNames reads them: members by
+ * principal id; guests only of each thread's own input's share links (a guest id of another document stays unknown).
+ */
+async function mentionNames(db: PrismaClient, views: InputThreadView[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const bodies = views.flatMap((v) => liveComments(v).map((c) => ({ inputId: v.input.id, body: c.body })));
+  const refs = bodies.flatMap((b) => parseMentionRefs(b.body).map((r) => ({ ...r, inputId: b.inputId })));
+  const principals = await principalNames(
+    db,
+    refs.flatMap((r) => (r.kind === "principal" ? [r.id] : [])),
+  );
+  for (const [id, name] of principals) out.set(`principal:${id}`, name);
+  for (const r of refs) {
+    if (r.kind !== "guest" || out.has(`guest:${r.id}`)) continue;
+    const guest = await db.documentGuest.findFirst({
+      where: { id: r.id, shareLink: { documentId: r.inputId } },
+      select: { name: true },
+    });
+    if (guest) out.set(`guest:${r.id}`, `${guest.name} (guest)`);
+  }
+  return out;
 }

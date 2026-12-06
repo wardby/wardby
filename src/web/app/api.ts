@@ -61,6 +61,8 @@ export interface ThreadView {
   /** Whether the viewer wrote the thread's first comment, deleted or not. */
   startedByMe: boolean;
   comments: ThreadCommentView[];
+  /** Where it was sent on as a comment on an input: documents the viewer can read only (server side). */
+  broughtInto?: { documentId: string; title: string; number: number; agentName: string | null }[];
 }
 
 /** A thread's live comments (no placeholders). */
@@ -68,7 +70,7 @@ export function liveComments(t: Pick<ThreadView, "comments">): CommentView[] {
   return t.comments.filter((c): c is CommentView => !c.deleted);
 }
 
-/** An open thread on one of the document's inputs (the Comments panel's "From inputs" section). */
+/** An open thread on one of the document's inputs (the Comments panel's "Comments on inputs" section). */
 export interface InputThreadView {
   id: string;
   number: number;
