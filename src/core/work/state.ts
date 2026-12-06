@@ -762,6 +762,20 @@ export const TAKE_BACK_REFUSED_TEXT =
 export const stopTheWorkConfirmText = (agent: string): string =>
   `Stop ${agent} and the rest of what its router started from this brief? The brief stays finished.`;
 /** What "Stop the work…" did: counts only. */
+/**
+ * What a stop of work did (#721 E9), one wording for the web's Stop dialog and stop_work's `stoppedText`: "Stopped."
+ * first, then the runs: "Stopped. Nothing was running.", "Stopped. 2 runs stopped.", or with runs the person may not
+ * stop, "Stopped. 1 run stopped; 1 you can't stop is still running, and it can no longer write into this work."
+ * Counts only.
+ */
+export function stopWorkResultText(runsStopped: number, runsNotStopped: number): string {
+  const runs = (n: number) => `${n} ${n === 1 ? "run" : "runs"}`;
+  if (runsStopped === 0 && runsNotStopped === 0) return "Stopped. Nothing was running.";
+  const stopped = runsStopped === 0 ? "No run stopped" : `${runs(runsStopped)} stopped`;
+  if (runsNotStopped === 0) return `Stopped. ${stopped}.`;
+  return `Stopped. ${stopped}; ${runsNotStopped} you can't stop ${runsNotStopped === 1 ? "is" : "are"} still running, and ${runsNotStopped === 1 ? "it" : "they"} can no longer write into this work.`;
+}
+
 export const handoffStoppedText = (stopped: number, notStopped: number): string =>
   `Stopped ${stopped} ${stopped === 1 ? "run" : "runs"}` +
   (notStopped > 0

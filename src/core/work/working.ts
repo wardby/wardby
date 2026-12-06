@@ -43,8 +43,20 @@ const liveMark = (r: RunRow): WorkingMark => ({
  * absent. A soft-deleted agent's runs count for nothing. Only the agent's name, the start time and the status leave
  * here.
  */
-export async function workingOnSets(db: PrismaClient, setIds: string[]): Promise<Map<string, WorkingMark>> {
+export async function workingOnSets(db: PrismaClient, asked: string[]): Promise<Map<string, WorkingMark>> {
   const out = new Map<string, WorkingMark>();
+  if (asked.length === 0) return out;
+  // Stopped or done work has no agent at work (#721): the router told of the stop, or a run that could not be
+  // stopped, can start and write nothing there (work-state.ts), so it never reads "<router> working" or "writing".
+  const ended = new Set(
+    (
+      await db.documentSet.findMany({
+        where: { id: { in: asked }, workState: { in: ["stopped", "completed"] } },
+        select: { id: true },
+      })
+    ).map((x) => x.id),
+  );
+  const setIds = asked.filter((id) => !ended.has(id));
   if (setIds.length === 0) return out;
 
   const docs = await db.document.findMany({

@@ -642,8 +642,11 @@ runs given access to a document of the set), through the same core stop as
 `stop_run` and only those the person could stop with `stop_run`. Each records
 the fixed reason "Stopped with its work", never the person's reason. A run that
 cannot be stopped never undoes the stop. `stop_work` and
-`/web/api/work/work-state` return `runsStopped` and `runsNotStopped`, and the
-web dialog shows them. Parked work stays in Active; stopped work leaves Waiting
+`/web/api/work/work-state` return `runsStopped` and `runsNotStopped`
+(`stop_work` also `stoppedText`), and the web dialog says the same words:
+"Stopped. Nothing was running." when nothing was. A stopped set shows no agent
+at work (no "router working" or "writing"): a run there that could not be
+stopped can no longer write into it. Parked work stays in Active; stopped work leaves Waiting
 for me and Active for **Stopped** on the Done tab (`list_work` with tab
 `approved` returns it as `stopped`, and `counts.stopped`), and a project whose
 every set is done or stopped is finished. Reopening brings stopped work back;

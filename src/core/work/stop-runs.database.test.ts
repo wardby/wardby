@@ -19,6 +19,7 @@ import { buildMcpServer } from "../../mcp/server.js";
 import { registerWorkTools } from "../../mcp/tools/work.js";
 import { linkWork } from "./issue-links.js";
 import { listWork, type WorkList } from "./rows.js";
+import { stopWorkResultText } from "./state.js";
 import { STOPPED_WITH_WORK_REASON, type RunStopper } from "./stop-runs.js";
 import { setWorkState } from "./work-state.js";
 
@@ -308,7 +309,20 @@ describe.skipIf(!process.env.DATABASE_URL)("stopping work stops its runs (databa
       workState: "stopped",
       runsStopped: 1,
       runsNotStopped: 0,
+      // The app's words for what the stop did (#721 E9).
+      stoppedText: "Stopped. 1 run stopped.",
     });
     expect(await statusOf(granted)).toBe("cancelled");
+  });
+
+  it("stop_result_says_what_it_stopped (E9): one wording for the web dialog and stop_work", () => {
+    expect(stopWorkResultText(0, 0)).toBe("Stopped. Nothing was running.");
+    expect(stopWorkResultText(2, 0)).toBe("Stopped. 2 runs stopped.");
+    expect(stopWorkResultText(1, 1)).toBe(
+      "Stopped. 1 run stopped; 1 you can't stop is still running, and it can no longer write into this work.",
+    );
+    expect(stopWorkResultText(0, 2)).toBe(
+      "Stopped. No run stopped; 2 you can't stop are still running, and they can no longer write into this work.",
+    );
   });
 });
