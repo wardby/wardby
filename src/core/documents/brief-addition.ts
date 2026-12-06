@@ -1,0 +1,63 @@
+/**
+ * Adding to a finished brief once Take it back is too late (#721 R6-8): the facts behind the words in
+ * brief-addition-words.ts, read for the review view (review.ts getReviewView) and so for the page and MCP alike.
+ *
+ * - addToBrief: a finished brief whose newest hand-off started an agent, to the person who owns it.
+ * - handAgainAfterEdit: a brief back in draft after such a hand-off (its owner's edit, "reworked"), to that person:
+ *   finishing it hands it to the router again.
+ *
+ * Both name the router, the first agent its run started and the version that hand-off was for. Agent names and version
+ * numbers only: no run or task text is read. Nothing here logs.
+ */
+import type { PrismaClient } from "#prisma";
+import { briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
+import { addToBriefText, handAgainAfterEditText } from "./brief-addition-words.js";
+
+export interface BriefAddition {
+  addToBrief: string | null;
+  handAgainAfterEdit: string | null;
+}
+
+const NONE: BriefAddition = { addToBrief: null, handAgainAfterEdit: null };
+
+export async function briefAdditionOf(
+  db: PrismaClient,
+  input: {
+    documentId: string;
+    state: string;
+    /** The viewer is a person who owns the document. */
+    owner: boolean;
+    /** A brief's shape: outside any set and plan, with a router (brief-handoff.ts isBriefShape). */
+    brief: boolean;
+    /** The finished brief's hand-off, as the view already read it. */
+    handoff: BriefHandoff | null;
+  },
+): Promise<BriefAddition> {
+  if (!input.owner || !input.brief) return NONE;
+  if (input.state === "finished") {
+    const h = input.handoff;
+    if (!h?.firstAgent) return NONE;
+    const version = await finishVersion(db, h.finishedEventId);
+    return version === null
+      ? NONE
+      : { addToBrief: addToBriefText({ router: h.router, agent: h.firstAgent, version }), handAgainAfterEdit: null };
+  }
+  if (input.state !== "draft") return NONE;
+  // A draft brief: the hand-off of its newest finish, read as if it were still finished.
+  const h = (
+    await briefHandoffs(db, [{ id: input.documentId, reviewState: "finished", setId: null, planSetId: null }])
+  ).get(input.documentId);
+  if (!h?.firstAgent) return NONE;
+  const version = await finishVersion(db, h.finishedEventId);
+  return version === null
+    ? NONE
+    : {
+        addToBrief: null,
+        handAgainAfterEdit: handAgainAfterEditText({ router: h.router, agent: h.firstAgent, version }),
+      };
+}
+
+async function finishVersion(db: PrismaClient, eventId: string): Promise<number | null> {
+  const e = await db.documentReviewEvent.findUnique({ where: { id: eventId }, select: { versionNumber: true } });
+  return e?.versionNumber ?? null;
+}

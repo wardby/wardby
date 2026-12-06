@@ -748,6 +748,11 @@ async function mount(
       lockBanner,
       agentName: () => agentName,
       earlierVerdicts: () => earlierVerdicts,
+      // Add to the brief (#721 R6-8): the cursor at the end of the text, where an edit makes the next version.
+      editDocument: () => {
+        if (!canEditNow()) return;
+        editor.chain().focus("end").scrollIntoView().run();
+      },
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
     },
     payload.review,

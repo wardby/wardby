@@ -370,6 +370,17 @@ at a time with **Show all (n)**:
   going, and leaves the brief finished. Once that agent has written the first
   stage, the Review tab (and `reviewText`) says "Too late: <router> already
   started <agent>." and the work is stopped from its project.
+  Once it is too late to take back, the owner is also offered **Add to the
+  brief**, with what an edit does ("To add to the brief, edit it: your edit
+  makes v<n+1> and puts it back to Working. <agent> started from v<n>; your
+  edit does not reach it or stop it. Finish v<n+1> to hand it to <router>
+  again: …"); the button puts the cursor in the brief. The edit is the brief's
+  own new version (a draft again, no router told); the draft then says
+  "<router> already started <agent> from v<n>. Finishing this version hands it
+  to <router> again: it is told what it already started and decides what
+  happens next. Nothing already started is stopped.", and finishing it hands it
+  to the router again. Over MCP, `get_document`'s `handoff.canAddToBrief` and
+  the same lines in `reviewText`.
   Each row has the feature's name (to its project view),
   its set name in grey, the project's stages up to the current one (done and
   current; stages still to come are not drawn), who it is with or waits on in

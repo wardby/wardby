@@ -235,6 +235,10 @@ export interface ReviewPayload {
   state: ReviewState;
   /** Why a finished brief can no longer be taken back (core takeBackTooLate, #721 X3); absent otherwise. */
   takeBackTooLate?: string | null;
+  /** How to add to a finished brief once too late to take back, and what an edit does (#721 R6-8); absent otherwise. */
+  addToBrief?: string | null;
+  /** A brief edited after its hand-off started an agent: what finishing it again does (#721 R6-8); absent otherwise. */
+  handAgainAfterEdit?: string | null;
   /** Who declined it (while rejected): "Declined" for a person, "Not chosen" for a choice. Older servers leave it out. */
   declinedBy?: "person" | "choice" | null;
   /** The newer document that replaced this one (while replaced). */
@@ -361,6 +365,8 @@ export interface ReviewPayload {
     /** Take a finished brief back to a draft, and Stop the work its router started (#721 recovery 3). */
     takeBack?: boolean;
     stopHandoff?: boolean;
+    /** Add to the brief (#721 R6-8): the owner of a finished brief once Take it back is too late. */
+    addToBrief?: boolean;
     clearInputChange?: boolean;
     replace?: boolean;
     gate?: boolean;

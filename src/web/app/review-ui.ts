@@ -76,6 +76,7 @@ import {
   verdictChangeText,
   doThisAfterText,
 } from "../../core/work/state.js";
+import { ADD_TO_BRIEF_TEXT } from "../../core/documents/brief-addition-words.js";
 import { helpLink } from "./help-link.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
 
@@ -254,6 +255,11 @@ export interface ReviewHost {
    * where they have no verdict here yet. Absent or empty: none.
    */
   earlierVerdicts?(): readonly EarlierVerdict[];
+  /**
+   * Puts the cursor at the end of the document's text, ready to edit (#721 R6-8, Add to the brief). Absent where the
+   * page has no text editor: the button is then left out and the line alone says how.
+   */
+  editDocument?(): void;
 }
 
 /** The viewer's verdict on one of the document's inputs (DocumentPayload.earlierVerdicts). */
@@ -1079,6 +1085,8 @@ export class ReviewPanel {
             "Not in review yet",
             partOf,
             text(finishHandoffText(router.name)),
+            // Edited after a hand-off that started an agent (#721 R6-8): what finishing it again does.
+            r.handAgainAfterEdit ? text(r.handAgainAfterEdit) : null,
             this.button(finishAndHandText(router.name), () => this.open("finish"), "primary", "finish"),
             can.submit ? this.button(PICKER.start, () => void this.openSubmit(), "tonal", "send") : null,
           );
@@ -1158,6 +1166,11 @@ export class ReviewPanel {
             // Once an agent started: why it can't be taken back (core takeBackTooLate, #721 X3), then Stop the work…
             // (core can.stopHandoff) while that agent still writes.
             r.takeBackTooLate ? text(r.takeBackTooLate) : null,
+            // Add to the brief (#721 R6-8): the brief's own new version is the way; the button puts the cursor in it.
+            can.addToBrief && r.addToBrief ? text(r.addToBrief) : null,
+            can.addToBrief && r.addToBrief && this.host.editDocument
+              ? this.button(ADD_TO_BRIEF_TEXT, () => this.host.editDocument?.(), "tonal")
+              : null,
             can.stopHandoff
               ? this.button(STOP_THE_WORK_TEXT, () => this.open("stop_handoff"), "neutral", "stop")
               : null,
@@ -1675,7 +1688,8 @@ export class ReviewPanel {
       onInput: () => (this.finishNote = note.value),
     });
     note.value = this.finishNote;
-    form.append(
+    append(
+      form,
       h("h3", {}, title),
       h(
         "p",
@@ -1690,6 +1704,8 @@ export class ReviewPanel {
                 : ", and the loop is told"
             }. ${finishedRepublishText(this.review.set?.report === true)}`,
       ),
+      // Edited after a hand-off that started an agent (#721 R6-8): what finishing it again does.
+      this.review.handAgainAfterEdit ? h("p", {}, this.review.handAgainAfterEdit) : null,
       note,
       h(
         "div",

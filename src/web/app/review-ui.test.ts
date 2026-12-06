@@ -1,4 +1,9 @@
 // @vitest-environment jsdom
+import {
+  ADD_TO_BRIEF_TEXT,
+  addToBriefText,
+  handAgainAfterEditText,
+} from "../../core/documents/brief-addition-words.js";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, errorMessage, type Api, type ReviewPayload } from "./api.js";
 import { ARCHIVE_EXPLAIN, FORCE_EXPLAIN, GATE_MAKE_EXPLAIN, ReviewPanel, type ReviewHost } from "./review-ui.js";
@@ -1012,6 +1017,64 @@ describe("ReviewPanel: review states", () => {
     expect(button(panel, "Take it back")).toBeUndefined();
     expect(button(panel, "Stop the work…")).toBeUndefined();
     expect(panel.textContent).toContain("Too late: feature-router already started loop-explorer.");
+  });
+
+  it("too late to take back: Add to the brief says what an edit does and puts the cursor in the brief (#721 R6-8)", () => {
+    const line = addToBriefText({ router: "feature-router", agent: "loop-explorer", version: 1 });
+    const editDocument = vi.fn();
+    const finished = {
+      ...payload(2),
+      state: "finished" as const,
+      reviewers: [],
+      stateLine: {
+        label: "Started Directions",
+        sentence: null,
+        super: "closed" as const,
+        outcome: "finished" as const,
+      },
+      routing: {
+        router: { id: "rt", name: "feature-router" },
+        jobs: [],
+        handoff: {
+          router: "feature-router",
+          routerRunId: "run-1",
+          started: null,
+          nothing: false,
+          agent: { name: "loop-explorer" },
+        },
+      },
+      can: { ...payload(2).can, review: false, takeBack: false, stopHandoff: true, addToBrief: true },
+      takeBackTooLate: "Too late to take back: loop-explorer is already working.",
+      addToBrief: line,
+    };
+    const { panel } = mountPanel(finished, vi.fn(), { editDocument });
+    expect(panel.textContent).toContain(line);
+    // Beside Stop the work…, not instead of it.
+    expect(button(panel, "Stop the work…")).toBeDefined();
+    button(panel, ADD_TO_BRIEF_TEXT)!.click();
+    expect(editDocument).toHaveBeenCalledOnce();
+    // A page with no text editor: the line alone says how.
+    const bare = mountPanel(finished);
+    expect(bare.panel.textContent).toContain(line);
+    expect(button(bare.panel, ADD_TO_BRIEF_TEXT)).toBeUndefined();
+    // Not the owner's: neither.
+    const notMine = mountPanel({ ...finished, can: { ...finished.can, addToBrief: false }, addToBrief: null });
+    expect(button(notMine.panel, ADD_TO_BRIEF_TEXT)).toBeUndefined();
+  });
+
+  it("an edited brief says what finishing it again does, on the card and in the finish step (#721 R6-8)", () => {
+    const again = handAgainAfterEditText({ router: "feature-router", agent: "loop-explorer", version: 1 });
+    const { panel } = mountPanel({
+      ...payload(3),
+      state: "draft" as const,
+      reviewers: [],
+      routing: { router: { id: "rt", name: "feature-router" }, jobs: [] },
+      can: { ...payload(3).can, review: false, submit: true, finish: true },
+      handAgainAfterEdit: again,
+    });
+    expect(panel.textContent).toContain(again);
+    button(panel, "Finish and hand to feature-router")!.click();
+    expect(panel.querySelector(".rv-form")?.textContent).toContain(again);
   });
 
   describe("with a router: Mark finished hands the document to it", () => {

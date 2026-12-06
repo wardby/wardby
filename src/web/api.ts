@@ -595,6 +595,9 @@ export function reviewJson(view: ReviewView) {
     stateLine: view.stateLine,
     // Why a finished brief can no longer be taken back (#721 X3): the owner's, agent names only.
     ...(view.takeBackTooLate ? { takeBackTooLate: view.takeBackTooLate } : {}),
+    // Adding to a finished brief once too late to take back, and what finishing its edit does (#721 R6-8): the owner's.
+    ...(view.addToBrief ? { addToBrief: view.addToBrief } : {}),
+    ...(view.handAgainAfterEdit ? { handAgainAfterEdit: view.handAgainAfterEdit } : {}),
     finalApprover: view.finalApprover
       ? {
           name: view.finalApprover.name,
