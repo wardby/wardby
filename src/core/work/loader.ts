@@ -11,6 +11,7 @@ import { actsForOwner, atLeast, grantedAccessMap, type Acting } from "../grants.
 import { documentAccess, type DocumentAccess } from "../documents/access.js";
 import { principalNames } from "../documents/comments.js";
 import { inputChanged } from "../documents/input-changed.js";
+import { documentHolds } from "../documents/hold.js";
 import { listDocumentsFor } from "../documents/list.js";
 import { memberOption, optionGroup } from "../documents/option-family.js";
 import { acceptedByAgentMany, rejectablePlacement, type ReviewView } from "../documents/review.js";
@@ -158,6 +159,8 @@ export interface WorkRow {
     inputChanged: boolean;
     /** How many of its inputs changed (the Input changed popover's lines and unreadable count together); 0 for none. */
     inputChangeCount: number;
+    /** On hold (#721 hold and rerun, hold.ts): in review, an input changed after it was written; its owner decides. */
+    onHold: boolean;
     /** A status page (#721 §4): never counted, never waiting; the project page badges it "Status". */
     statusPage: boolean;
     /** While an agent's close decides it (#721 §11): who closed it, at which level and tier; else null. */
@@ -233,6 +236,8 @@ export interface WorkRow {
   inputChanged: boolean;
   /** The changed inputs of the row's live documents, summed (each document's inputChangeCount); 0 for none. */
   inputChangeCount: number;
+  /** A document of the row is on hold (#721 hold and rerun). */
+  onHold: boolean;
   /** Run failed (#721): the set's latest run ended badly (ids and a status only); null for none, and for a lone document. */
   runFailed: FailedRun | null;
   /** The viewer may Resume stage (resume-stage.ts): the set's run failed, its work is active and they may execute the agent. */
@@ -533,6 +538,8 @@ export async function loadWork(
   // The flags (#721), each in one batch: documents whose inputs changed, sets whose latest run failed, and which of
   // those runs' agents the viewer may execute (Resume stage), asked once per agent.
   const changedBy = await inputChanged(db, docIds);
+  // On hold (#721 hold and rerun, hold.ts): its reviewers are not asked; it shows On hold instead of Input changed.
+  const holds = await documentHolds(db, docIds);
   const failedBy = await runFailed(db, setIds);
   const failedAgents = [...new Set([...failedBy.values()].flatMap((f) => (f ? [f.agentId] : [])))];
   const executable = new Set<string>();
@@ -985,7 +992,7 @@ export async function loadWork(
       // A reviewer who owes a verdict on the current version is still asked once another reviewer requested changes
       // (the document reads Working · changes requested, but their verdict is still waited on).
       const asks = superState(d.state) === "waiting" || d.state === "changes_requested";
-      if (workState || d.statusPage || !asks) continue;
+      if (workState || d.statusPage || !asks || holds.has(d.id)) continue;
       const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
       if (!mine || (mine.verdict !== "none" && mine.versionNumber === d.version)) continue;
       ask ??= "review";
@@ -1016,7 +1023,8 @@ export async function loadWork(
         waitingFor = { on: "choice", who: [...who].map(nameOfKey) };
       } else if (state.tone === "review") {
         for (const d of members)
-          if (!d.statusPage && superState(d.state) === "waiting") for (const p of owedOn(d)) who.add(p);
+          if (!d.statusPage && superState(d.state) === "waiting" && !holds.has(d.id))
+            for (const p of owedOn(d)) who.add(p);
         waitingFor = { on: "review", who: [...who].map(nameOfKey) };
       } else {
         // The agent working on it now (a live WorkingMark) has it, not the set's first writer (#721 MC4).
@@ -1123,8 +1131,9 @@ export async function loadWork(
           othersWaitOnYou: othersWait.has(d.id),
           waitingDays: daysOf.get(d.id) ?? null,
           waitingSince: sinceOf(d.id),
-          inputChanged: changedBy.has(d.id),
-          inputChangeCount: changedBy.get(d.id)?.length ?? 0,
+          inputChanged: changedBy.has(d.id) && !holds.has(d.id),
+          inputChangeCount: holds.has(d.id) ? 0 : (changedBy.get(d.id)?.length ?? 0),
+          onHold: holds.has(d.id),
           statusPage: d.statusPage,
           acceptedByAgent: acceptedBy.get(d.id) ?? null,
           ...(partOf.has(d.id) ? { partOf: partOf.get(d.id)! } : {}),
@@ -1164,11 +1173,12 @@ export async function loadWork(
       waitingSince,
       waitingThresholdDays,
       overdue: isOverdue(waitingDays, waitingThresholdDays),
-      inputChanged: members.some((d) => d.state !== "archived" && changedBy.has(d.id)),
+      inputChanged: members.some((d) => d.state !== "archived" && changedBy.has(d.id) && !holds.has(d.id)),
       inputChangeCount: members.reduce(
-        (n, d) => n + (d.state !== "archived" ? (changedBy.get(d.id)?.length ?? 0) : 0),
+        (n, d) => n + (d.state !== "archived" && !holds.has(d.id) ? (changedBy.get(d.id)?.length ?? 0) : 0),
         0,
       ),
+      onHold: members.some((d) => holds.has(d.id)),
       runFailed: failed,
       canResume: failed !== null && !workState && executable.has(failed.agentId),
     };

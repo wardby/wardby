@@ -1,5 +1,5 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
-import { IN_REVIEW_LEAD, namesText } from "../../core/work/state.js";
+import { IN_REVIEW_LEAD, namesText, REVIEW_AS_IS_EVENT_TEXT, REWRITE_EVENT_TEXT } from "../../core/work/state.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
 import type { SetKind } from "../../core/documents/choose-candidates.js";
 
@@ -48,6 +48,8 @@ export const EVENT_LABEL: Record<string, string> = {
   work_reopened: "reopened the work",
   agent_accepted: "accepted it as an agent",
   input_change_cleared: "cleared the Input changed flag on",
+  review_as_is: REVIEW_AS_IS_EVENT_TEXT,
+  rewrite_requested: REWRITE_EVENT_TEXT,
 };
 
 /** What the viewer sees of a state: the fixed wording of core (Working / Waiting / Finished by author …), the label last. */

@@ -39,6 +39,8 @@ export type SendThreads = (input: {
   threadIds: string[];
   /** Open threads on the document's inputs to bring in and send in the same run (input-threads.ts). */
   inputThreadIds?: string[];
+  /** Rewrite a document on hold (#721 hold and rerun): refused with document_not_on_hold when it is not. */
+  rewrite?: boolean;
   viewer: Viewer;
 }) => Promise<unknown>;
 
@@ -244,6 +246,8 @@ const STATUS = {
   pin_not_linked: 409,
   work_reason_required: 400,
   work_not_done: 409,
+  document_on_hold: 409,
+  document_not_on_hold: 409,
   resume_nothing_failed: 409,
   resume_in_progress: 409,
   resume_coding_unsupported: 409,

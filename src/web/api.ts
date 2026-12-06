@@ -494,6 +494,9 @@ export function reviewJson(view: ReviewView) {
     label: view.label,
     labelOptions: view.labelOptions,
     flags: view.flags,
+    // On hold (#721 hold and rerun): the state line's facts (titles of inputs this viewer reads, names), versions,
+    // ids and what the viewer may do.
+    hold: view.hold ?? null,
     set: view.set,
     routing: view.routing
       ? {
@@ -959,6 +962,9 @@ export async function postSend(
   const ids = idList(body.threadIds ?? []);
   // Open threads on the document's inputs, brought in and sent in the same run (input-threads.ts).
   const inputIds = idList(body.inputThreadIds ?? []);
+  // Rewrite a document on hold (#721 hold and rerun): its own thread goes with it, so none is needed.
+  if (body.rewrite !== undefined && body.rewrite !== true) invalid();
+  const rewrite = body.rewrite === true;
   if (ids.length + inputIds.length > MAX_THREADS_PER_SEND) invalid();
   await requireDocumentAccess(deps.db, documentId, viewer, "write");
   if (!deps.sendThreads) throw new Error("document_send_not_available");
@@ -966,6 +972,7 @@ export async function postSend(
     documentId,
     threadIds: ids,
     ...(inputIds.length ? { inputThreadIds: inputIds } : {}),
+    ...(rewrite ? { rewrite: true } : {}),
     viewer,
   });
   sendWebJson(res, 200, result ?? { ok: true });

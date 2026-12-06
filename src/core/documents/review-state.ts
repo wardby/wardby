@@ -51,6 +51,10 @@ export const REVIEW_EVENT_KINDS = [
   "completed",
   "work_reopened",
   "input_change_cleared",
+  /** On hold (#721 hold and rerun): a person sent it to review as is (the clear of a hold); never routed. */
+  "review_as_is",
+  /** On hold: a person asked its agent to rewrite it (a send while on hold); never routed. */
+  "rewrite_requested",
 ] as const;
 export type ReviewEventKind = (typeof REVIEW_EVENT_KINDS)[number];
 

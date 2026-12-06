@@ -645,6 +645,8 @@ export interface StateFacts {
   } | null;
   /** A person's hold on the work (work-state.ts). */
   workState?: "parked" | "stopped" | "completed" | null;
+  /** On hold (#721 hold and rerun, documents/hold.ts): an input changed after it was written. In review only. */
+  hold?: HoldFacts | null;
   /** The clock "started N min ago" is measured against. */
   now?: Date;
 }
@@ -778,6 +780,13 @@ export function documentStateLine(f: StateFacts): StateLine {
   if (f.workState === "completed") return line(COMPLETED_LABEL, WORK_ENDED_SENTENCE);
   if (f.workState === "stopped") return line(WORK_STATE_LABELS.stopped, WORK_ENDED_SENTENCE);
   if (f.workState) return line(WORK_STATE_LABELS[f.workState], null);
+
+  // On hold: its owner decides (rewrite, or review as is); while its agent rewrites it, that is what happens now.
+  if (f.hold && f.state === "in_review") {
+    const rw = f.hold.rewriting;
+    if (rw) return line(rewritingLabel(rw.name), rewritingText({ ...f.hold, rewriting: rw }, f.now));
+    return line(ON_HOLD_LABEL, holdSentence(f.hold));
+  }
 
   if (f.state === "replaced" && f.carried) return line(carriedLabel(f.carriedInto), carriedSentence(f.carriedInto));
 
@@ -931,34 +940,178 @@ export const lateNoteNoticeText = (reviewer: string): string =>
  */
 export const verdictChangeWords = (to: "approved" | "changes_requested"): string =>
   to === "approved" ? "approve" : "request changes";
+/**
+ * The one verdict-change clause (#721 hold and rerun): "<Reviewer> changed their verdict[ on <input>] to <words>".
+ * Recovery #2's late item and the hold sentence both say it through this function.
+ */
+export const verdictChangedClause = (
+  reviewer: string,
+  to: "approved" | "changes_requested",
+  input: string | null = null,
+): string => `${reviewer} changed their verdict${input !== null ? ` on ${input}` : ""} to ${verdictChangeWords(to)}`;
 /** Its entry under Comments on inputs (then its note, if they gave one). */
 export const lateVerdictEntryText = (reviewer: string, to: "approved" | "changes_requested", note: boolean): string =>
-  `${reviewer} changed their verdict to ${verdictChangeWords(to)} after this was written${note ? ":" : "."}`;
+  `${verdictChangedClause(reviewer, to)} after this was written${note ? ":" : "."}`;
 /** The top notice every reader sees, as for a late note. */
 export const lateVerdictNoticeText = (reviewer: string, to: "approved" | "changes_requested"): string =>
-  `${reviewer} changed their verdict to ${verdictChangeWords(to)} after this was written. It isn't reflected below.`;
+  `${verdictChangedClause(reviewer, to)} after this was written. It isn't reflected below.`;
 /** The first line of the thread it becomes when sent on (then the note, if any, then Original). */
 export const lateVerdictBodyHead = (
   reviewer: string,
   inputTitle: string,
   to: "approved" | "changes_requested",
-): string =>
-  `${reviewer} changed their verdict on ${JSON.stringify(inputTitle)} to ${verdictChangeWords(to)} after this was written.`;
+): string => `${verdictChangedClause(reviewer, to, JSON.stringify(inputTitle))} after this was written.`;
 /** Waiting for me's ask, to the owners of the input and of the document written from it. */
 export const lateVerdictAskText = (reviewer: string, to: "approved" | "changes_requested", next: string): string =>
-  `${reviewer} changed their verdict to ${verdictChangeWords(to)} after ${next} was started`;
+  `${verdictChangedClause(reviewer, to)} after ${next} was started`;
 /** Beside a reviewer whose verdict changed after the document written from this one was started. */
 export const verdictChangedAfterText = (late: { title: string | null; router: string | null }): string =>
   late.title !== null
     ? `changed after ${late.title} was started: it does not see the change`
     : `changed after ${late.router ?? "the router"} started: its run does not see the change`;
 /** Before a reviewer changes a verdict whose router already started (the same rule as the late-note warning). */
-export const verdictChangeLateText = (router: string, next: WrittenFrom | null = null): string =>
+export const verdictChangeLateText = (router: string, next: WrittenFrom | null = null, toChanges = false): string =>
   next
-    ? `Changing your verdict now is too late for ${next.title} as it's written: the change is recorded, and its owner is asked to send it on.`
+    ? `Changing your verdict now is too late for ${next.title} as it's written: the change is recorded, and its owner is asked to send it on.${toChanges ? ` ${holdWarningText(next.title, next.owner)}` : ""}`
     : `Changing your verdict now is too late for ${router}'s run: the change is recorded, and the next stage's owner is asked to send it on.`;
 /** Send on and Open, on Waiting for me's late-verdict ask. */
 export const SEND_ON_TEXT = "Send on";
 
 /** The notice's link to the note (under Comments on inputs, or the thread it was sent in as). */
 export const LATE_NOTE_READ = "Read it →";
+
+/**
+ * Hold and rerun (#721): a document in review whose input changed after it was written (a new version of the input,
+ * or a reviewer of it changing their verdict to request changes) is on hold. Its reviewers are not asked; its owner
+ * decides: rewrite it with its agent, or send it to review as is (hold.ts). Every word of it is here.
+ */
+export const ON_HOLD_LABEL = "On hold · input changed";
+/** The label while its agent rewrites it (a send while on hold is the rewrite). */
+export const rewritingLabel = (agent: string): string => `${withAgentLabel(agent)} · rewriting`;
+
+/** What the state line knows of a hold: titles and names as the surface may show them (null: not shown). */
+export interface HoldFacts {
+  /** Inputs with a new version since this was written: from → to. */
+  inputs: readonly { title: string | null; from: number; to: number; inReview: boolean }[];
+  /** Reviewers of an input who changed their verdict to request changes after this was written. */
+  verdicts: readonly { reviewer: string | null; input: string | null }[];
+  /** Its agent rewriting it now. */
+  rewriting?: { name: string; startedAt: Date } | null;
+  /** The last rewrite's agent, when that run ended without a new version. */
+  stoppedWithout?: string | null;
+}
+
+const AN_INPUT = "an input";
+const joinClauses = (parts: readonly string[]): string =>
+  parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+const capital = (t: string): string => (t ? t[0].toUpperCase() + t.slice(1) : t);
+
+/** The inputs a hold names, in order: each changed input once (a verdict-only input after the versioned ones). */
+function holdInputNames(h: HoldFacts): (string | null)[] {
+  const out: (string | null)[] = [];
+  for (const i of h.inputs) out.push(i.title);
+  for (const v of h.verdicts)
+    if (!h.inputs.some((i) => i.title === v.input) && !out.includes(v.input)) out.push(v.input);
+  return out;
+}
+
+/** Why it is on hold, with "after this was written": one sentence that joins every cause. */
+export function holdCauseText(h: HoldFacts): string {
+  const names = holdInputNames(h);
+  if (names.length >= 3) return `${names.length} inputs changed after this was written`;
+  const clauses: string[] = [];
+  const versionOnly = h.inputs.length === 1 && h.verdicts.length === 0;
+  for (const i of h.inputs) {
+    const t = i.title ?? AN_INPUT;
+    if (versionOnly) return `${t} changed after this was written (v${i.from} → v${i.to})`;
+    clauses.push(`${t} changed (v${i.from} → v${i.to})`);
+  }
+  for (const v of h.verdicts) {
+    const said = h.inputs.some((i) => i.title !== null && i.title === v.input);
+    const who = v.reviewer ?? "a reviewer";
+    clauses.push(verdictChangedClause(who, "changes_requested", said ? "it" : (v.input ?? AN_INPUT)));
+  }
+  return `${joinClauses(clauses)} after this was written`;
+}
+
+/** "Directions overview v3 is still in review." for each changed input whose new version is not decided yet. */
+const stillInReviewText = (h: HoldFacts): string =>
+  h.inputs
+    .filter((i) => i.inReview && i.title !== null)
+    .map((i) => ` ${i.title} v${i.to} is still in review.`)
+    .join("");
+/** After a rewrite that ended with no new version. */
+export const stoppedWithoutText = (agent: string): string => `${agent} stopped without a new version.`;
+
+/** The hold's sentence at the top of the document, for every reader (and get_document's State line). */
+export function holdSentence(h: HoldFacts): string {
+  return `On hold: ${holdCauseText(h)}.${stillInReviewText(h)}${h.stoppedWithout ? ` ${stoppedWithoutText(h.stoppedWithout)}` : ""}`;
+}
+/** While its agent rewrites it. */
+export const rewritingText = (h: HoldFacts & { rewriting: { name: string; startedAt: Date } }, now?: Date): string => {
+  const names = holdInputNames(h);
+  const one = h.inputs.length === 1 && names.length === 1 ? h.inputs[0] : null;
+  const from = one?.title
+    ? `${one.title} v${one.to}`
+    : names.length === 1 && names[0]
+      ? names[0]
+      : "its changed inputs";
+  return `${h.rewriting.name} is rewriting this from ${from} · ${startedAgoText(h.rewriting.startedAt, now)}.`;
+};
+
+/** Waiting for me's ask to the owner: "<name> is on hold: <input> changed. Rewrite it, or send it to review as is?" */
+export function heldAskText(name: string, h: HoldFacts): string {
+  const names = holdInputNames(h);
+  const what = names.length === 1 ? `${names[0] ?? capital(AN_INPUT)} changed` : `${names.length} inputs changed`;
+  return `${name} is on hold: ${what}. Rewrite it, or send it to review as is?${stillInReviewText(h)}${h.stoppedWithout ? ` ${stoppedWithoutText(h.stoppedWithout)}` : ""}`;
+}
+/** The owner's two actions. */
+export const rewriteWithText = (agent: string): string => `Rewrite with ${agent}`;
+export const REVIEW_AS_IS_TEXT = "Review as is";
+export const REWRITE_CONFIRM_TEXT = "Rewrite";
+/** In place of Rewrite when no agent can rewrite it (none, or not one the viewer may send to). */
+export const noRewriteText = (owner: string, isOwner: boolean): string =>
+  isOwner
+    ? "No agent can rewrite it. Edit it yourself, or send it to review as is."
+    : `Ask ${owner} to rewrite it, or edit it yourself.`;
+/** The rewrite's confirm. */
+export function rewriteConfirmText(a: { agent: string; name: string; h: HoldFacts; version: number }): string {
+  const names = holdInputNames(a.h);
+  const one = a.h.inputs.length === 1 && names.length === 1 ? a.h.inputs[0] : null;
+  const from = one?.title
+    ? `${one.title} v${one.to}`
+    : names.length === 1 && names[0]
+      ? names[0]
+      : "its changed inputs";
+  return `${a.agent} writes a new version of ${a.name} from ${from}. It counts against ${a.agent}'s budget. Verdicts on v${a.version} stay, marked "older version".`;
+}
+/** Review as is's confirm. */
+export const reviewAsIsConfirmText = (version: number): string =>
+  `Reviewers are asked again about v${version} as it is. Verdicts already given still count.`;
+/** A reviewer's line in place of the verdict buttons. */
+export const reviewerHoldText = (owner: string): string =>
+  `On hold until ${owner} rewrites it or sends it to review as is. Nothing for you to do yet.`;
+/** Before a reviewer of an input changes an approval: the document written from it will be held. */
+export const holdWarningText = (title: string, owner: string): string => `${title} will be put on hold for ${owner}.`;
+/** The input's routing line when its router's start was skipped because a document written from it is on hold. */
+export const routerHeldText = (title: string): string => `${title} is on hold; its owner decides.`;
+/** History. */
+export const REVIEW_AS_IS_EVENT_TEXT = "sent it to review as is";
+export const REWRITE_EVENT_TEXT = "asked its agent to rewrite it";
+/** The refusal of a verdict (review_document) while it is on hold. */
+export const DOCUMENT_ON_HOLD_TEXT =
+  "This document is on hold because an input changed after it was written. Its owner decides: rewrite or review as is.";
+/** The thread a rewrite sends to the agent: fixed words, titles and links (the brought-in verdict notes follow as their own threads). */
+export function rewriteThreadBody(h: {
+  inputs: readonly { id: string; title: string; from: number; to: number }[];
+  verdicts: readonly { reviewer: string; inputId: string; input: string }[];
+}): string {
+  const lines = ["Rewrite this document from its inputs as they are now, and publish a new version of it."];
+  for (const i of h.inputs)
+    lines.push(`${JSON.stringify(i.title)} changed after this was written (v${i.from} → v${i.to}): /d/${i.id}`);
+  for (const v of h.verdicts)
+    lines.push(
+      `${verdictChangedClause(v.reviewer, "changes_requested", JSON.stringify(v.input))} after this was written: /d/${v.inputId}`,
+    );
+  return lines.join("\n");
+}

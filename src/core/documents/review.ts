@@ -22,6 +22,7 @@ import { isCarried } from "./carried.js";
 import { optionGroup } from "./option-family.js";
 import { labelFits, labelsForDocument, labelStillFits } from "./labels.js";
 import { inputChanged, notifyDependents, visibleInputChanges, type VisibleInputChange } from "./input-changed.js";
+import { assertNotOnHold, documentHold, holdFacts, routerHeldBy } from "./hold.js";
 import { runFailed, type FailedRun } from "../work/run-failed.js";
 import { markSpotChecksDisagreedIn } from "./spot-checks.js";
 import { Prisma, type PrismaClient } from "#prisma";
@@ -50,6 +51,8 @@ import {
   type StateBlock,
   noteAfterStartText,
   noteQueuedText,
+  routerHeldText,
+  type HoldFacts,
   type StateFacts,
   type StateLine,
   type WrittenFrom,
@@ -219,6 +222,8 @@ export interface ReviewView {
   state: ReviewState;
   /** Its set's work was stopped or marked done (#721 recovery 4): the state line says so. Absent otherwise. */
   workState?: "stopped" | "completed" | null;
+  /** On hold (#721 hold and rerun): null when not (and for a share-link visitor). */
+  hold?: ReviewHoldView | null;
   currentVersion: number;
   progress: { approved: number; total: number };
   reviewers: ReviewerView[];
@@ -297,6 +302,24 @@ export interface ReviewView {
      */
     countStage: string | null;
   } | null;
+}
+
+/** On hold (#721 hold and rerun, hold.ts), as one viewer may see it: the state line's facts and the owner's choices. */
+export interface ReviewHoldView {
+  facts: HoldFacts;
+  /** Who decides: the owner's name. */
+  owner: string;
+  /** The agent a rewrite starts; null when it has none. */
+  agent: string | null;
+  isOwner: boolean;
+  /** Rewrite with <agent>: a writer, while it has a live agent and is a document (not a design), not already rewriting. */
+  canRewrite: boolean;
+  /** Review as is: a writer (clear_input_change). */
+  canReviewAsIs: boolean;
+  rewriting: boolean;
+  inputs: { inputDocumentId: string; from: number; to: number }[];
+  /** The verdict changes, each with its late item's id (what a send of it takes). */
+  verdictChanges: { inputDocumentId: string; lateItemId: string }[];
 }
 
 /** The flags a document carries: the direct inputs edited since it was published, and its set's failed latest run. */
@@ -912,6 +935,8 @@ export async function reviewDocument(
   const viewer = input.viewer;
   if (viewer.kind === "agent") return denyAgent(db, input.documentId, viewer);
   const doc = await requireDocumentAccess(db, input.documentId, viewer, "comment");
+  // On hold (#721 hold and rerun, hold.ts): no verdict until its owner rewrites it or sends it to review as is.
+  await assertNotOnHold(db, input.documentId);
   const note = await storedNote(db, cipher, doc.agentId, input.note);
   const verdict: Verdict = input.verdict === "approve" ? "approved" : "changes_requested";
   const eventIds: string[] = [];
@@ -1829,8 +1854,15 @@ async function routingView(
   const declaredNext = loopStages.length ? nextLoopStage(loopStages, ownStage) : null;
   const routerSecrets = declaredNext && router ? await secrets(router.id) : null;
   const usuallyNext = declaredNext && routerSecrets ? redactExactSecretValues(declaredNext, [...routerSecrets]) : null;
+  // A start skipped because a document written from this one is on hold (hold.ts): that document, when readable.
+  const heldBy = jobs.some((j) => j.outcome === "document_on_hold")
+    ? await routerHeldBy(db, { documentId, setId: null, eventKind: "approved" })
+    : null;
+  const heldTitle =
+    heldBy && (await documentAccess(db, heldBy.id, viewer)) !== "none" ? heldBy.title : "A document written from this";
   const decide = (j: (typeof jobs)[number], waitingFor: string[]): string | null => {
     const name = routers.get(j.routerAgentId)?.name ?? "The router";
+    if (j.outcome === "document_on_hold") return routerHeldText(heldTitle);
     if (j.outcome !== "started" && j.outcome !== "combined") return null;
     const kids = j.routerRunId ? (childrenOf.get(j.routerRunId) ?? []) : [];
     if (kids.length === 0)
@@ -2168,7 +2200,31 @@ export async function getReviewView(
   const canFinish =
     finishRefusal({ viewer, access, doc, submitted }) === null &&
     (viewer.kind !== "agent" || atLeast("document", access, "write"));
+  // On hold (#721 hold and rerun, hold.ts): why, who decides, and what this viewer may do. A share-link visitor is
+  // outside the instance and is not told (titles of inputs it may not read).
+  const visitorNow = viewer.kind === "guest" || (viewer.kind === "principal" && viewer.shareLinkId !== undefined);
+  const held = state === "in_review" && !visitorNow ? await documentHold(db, documentId) : null;
+  const writer = viewer.kind === "principal" && !visitorNow && atLeast("document", access, "write");
+  const holdView: ReviewHoldView | null = held
+    ? {
+        facts: await holdFacts(db, held, viewer),
+        owner: (await principalNames(db, [held.ownerId])).get(held.ownerId) ?? "Its owner",
+        agent: held.agentName,
+        isOwner: owner,
+        // A send to its agent is possible now (the send's own checks; read lazily: input-threads.ts imports this module).
+        canRewrite:
+          writer &&
+          held.agentName !== null &&
+          held.rewriting === null &&
+          (await (await import("./input-threads.js")).inputThreadsSendRefusal(db, documentId, viewer)) === null,
+        canReviewAsIs: writer && held.rewriting === null,
+        rewriting: held.rewriting !== null,
+        inputs: held.inputs.map((i) => ({ inputDocumentId: i.id, from: i.from, to: i.to })),
+        verdictChanges: held.verdicts.map((v) => ({ inputDocumentId: v.inputId, lateItemId: v.reviewerId })),
+      }
+    : null;
   const canReview =
+    !held &&
     listed &&
     REVIEWABLE.has(state) &&
     !(state === "approved" && forceCounts(rule)) &&
@@ -2323,6 +2379,7 @@ export async function getReviewView(
     superState: superState(state),
     outcome: outcome(state),
     flags: { inputChanged: inputsChanged, runFailed: failedRun },
+    hold: holdView,
     routing,
     writtenFrom: written ? { title: written.title, owner: written.owner, agent: written.agent } : null,
     workState: endedWork,
@@ -2355,7 +2412,10 @@ export async function getReviewView(
         state === "finished" &&
         !!routing?.handoff?.agent &&
         routing.handoff.routerRunId !== null,
-      clearInputChange: inputsChanged.length > 0 && viewer.kind === "principal" && atLeast("document", access, "write"),
+      clearInputChange:
+        (inputsChanged.length > 0 || holdView?.canReviewAsIs === true) &&
+        viewer.kind === "principal" &&
+        atLeast("document", access, "write"),
       replace:
         viewer.kind === "principal" &&
         !visitor &&
@@ -2438,6 +2498,7 @@ export function reviewStateFacts(
     usuallyNext: live?.usuallyNext ?? view.routing?.usuallyNext ?? null,
     handoff: live?.handoff ?? (view.routing?.handoff ? handoffFacts(view.routing.handoff) : null),
     workState: view.workState ?? null,
+    hold: view.hold?.facts ?? null,
     now: view.routing?.now,
   };
 }

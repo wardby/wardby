@@ -34,6 +34,8 @@ tags:
     Sent back,
     Usually next in this loop,
     Completed,
+    On hold,
+    rewriting,
     Stopped,
     No one is being asked any more,
   ]
@@ -93,6 +95,8 @@ Each stored state and the badge people see:
 
 A loop label is shown after the badge ("Finished by author — QA: Fail").
 
+A document in review whose input changed after it was written is **On hold** until its owner rewrites it or sends it to review as is: see [On hold](hold-and-rerun.md).
+
 Every surface shows one label, written by one function: the page's header
 pill and banner, the set rail, the Inputs rail, the Work rows, the project
 strip and pins, the choose step, the MCP App cards, `list_work` and
@@ -114,6 +118,8 @@ same function. The naming table:
 | A finished brief handed to its router                   | Handed to _router_             | _router_ is choosing the first stage.                                                          |
 | The brief once its first stage started                  | Started Directions             |                                                                                                |
 | The brief's router ran and started no agent             | Handed to _router_             | _router_ ran and started no agent.                                                             |
+| In review, an input changed after it was written        | On hold · input changed        | On hold: Directions overview changed after this was written (v2 → v3).                         |
+| On hold, its agent rewriting it                         | With loop-critic · rewriting   | loop-critic is rewriting this from Directions overview v3 · started 2 min ago.                 |
 | Work a person marked done (Mark project done)           | Completed                      | No one is being asked any more.                                                                |
 | Work a person stopped                                   | Stopped                        | No one is being asked any more.                                                                |
 | Nothing happening, the router declares a later stage    | (the state's own label)        | Usually next in this loop: Critique.                                                           |

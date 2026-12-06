@@ -19,7 +19,9 @@ import type { WorkingMark } from "./working.js";
 import { movingFeatures } from "./projects.js";
 import { ownBriefs } from "./briefs.js";
 import { lateVerdictAsks } from "./late-verdicts.js";
-import { landsOnWaiting, type WaitingSummary } from "./waiting-summary-text.js";
+import { heldAsks } from "./held.js";
+import { documentHolds } from "../documents/hold.js";
+import { landsOnWaiting, type LateVerdictAsk, type WaitingSummary } from "./waiting-summary-text.js";
 import type { Cipher } from "../documents/review.js";
 
 export type { WorkRow } from "./loader.js";
@@ -271,12 +273,23 @@ async function waitingSummary(
           }
         : null,
     briefs: briefs.asks,
-    // Late verdict changes on inputs of documents the viewer owns, or of inputs they own (#721 recovery 2).
-    lateVerdicts: await lateVerdictAsks(db, principalId, now),
+    // Late verdict changes on inputs of documents the viewer owns, or of inputs they own (#721 recovery 2). A change
+    // to request changes that put its document on hold is that hold's cause: one notice, not two.
+    lateVerdicts: await withoutHeld(db, await lateVerdictAsks(db, principalId, now)),
+    // The viewer's documents on hold (#721 hold and rerun): its owner decides.
+    held: await heldAsks(db, shown, principalId),
     // A finished brief still with its router is a feature already, before its first stage's set exists.
     moving: [...briefs.moving, ...(await movingFeatures(db, shown, principalId))].sort(
       (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id),
     ),
     reviewed,
   };
+}
+
+/** Late verdict changes, less those to request changes whose document is on hold (the hold says it). */
+async function withoutHeld(db: PrismaClient, asks: LateVerdictAsk[]): Promise<LateVerdictAsk[]> {
+  const toChanges = asks.filter((a) => a.changedTo === "changes_requested");
+  if (toChanges.length === 0) return asks;
+  const held = await documentHolds(db, [...new Set(toChanges.map((a) => a.documentId))]);
+  return asks.filter((a) => !(a.changedTo === "changes_requested" && held.has(a.documentId)));
 }

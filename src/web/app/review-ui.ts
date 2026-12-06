@@ -51,6 +51,13 @@ import {
   handedToLabel,
   seeWhatDidText,
   verdictChangeLateText,
+  noRewriteText,
+  REVIEW_AS_IS_TEXT,
+  reviewAsIsConfirmText,
+  reviewerHoldText,
+  REWRITE_CONFIRM_TEXT,
+  rewriteConfirmText,
+  rewriteWithText,
   verdictChangedAfterText,
   STOP_THE_WORK_TEXT,
   stopTheWorkConfirmText,
@@ -638,7 +645,9 @@ export class ReviewPanel {
                               j.decision
                               ? ""
                               : ` ${j.waitingFor?.length ? routingWaitingText(j.routerName, j.waitingFor) : routingNothingText(j.routerName)}`
-                            : ` ${ROUTING_REFUSAL[j.outcome] ?? "Not routed."}`,
+                            : j.decision
+                              ? ""
+                              : ` ${ROUTING_REFUSAL[j.outcome] ?? "Not routed."}`,
                 ]),
           ),
         ),
@@ -693,7 +702,12 @@ export class ReviewPanel {
         : null;
     if (changeRouter && (c.approve || c.changes))
       box.append(
-        h("p", { class: "rv-verdict-late muted" }, verdictChangeLateText(changeRouter, r.writtenFrom ?? null)),
+        h(
+          "p",
+          { class: "rv-verdict-late muted" },
+          // An approval changed now puts the document written from it on hold for its owner (#721 hold and rerun).
+          verdictChangeLateText(changeRouter, r.writtenFrom ?? null, myCurrentVerdict(r) === "approved"),
+        ),
       );
     const btn = (label: string, run: () => void, variant: ButtonVariant) =>
       h("button", { type: "button", class: variant, disabled: this.busy, onClick: run }, label);
@@ -981,6 +995,8 @@ export class ReviewPanel {
       h("section", { class: `rv-card tone-${tone}`, aria: { label: title } }, h("h3", {}, title), ...body);
     const text = (t: string) => h("p", {}, t);
     if (this.lastChoice) return card("done", "Choice made", text(this.lastChoice));
+    // On hold (#721 hold and rerun): the owner (or a writer) decides; a reviewer is told there is nothing to do yet.
+    if (r.hold && r.state === "in_review" && !r.hold.rewriting) return this.holdCard(card, text);
     const choosable = can.choose === true && this.chooseOptions().length > 0;
     switch (r.state) {
       case "draft": {
@@ -1261,7 +1277,7 @@ export class ReviewPanel {
           pending: false,
         };
       // A refusal: the router never took it, so nothing was handed to it.
-      return { lines: [ROUTING_REFUSAL[job.outcome] ?? "Not routed."], pending: false };
+      return { lines: [job.decision ?? ROUTING_REFUSAL[job.outcome] ?? "Not routed."], pending: false };
     }
     const name = routing.router.name;
     // Routed with its group, but that job is past the view's newest jobs: no outcome to show.
@@ -1467,7 +1483,8 @@ export class ReviewPanel {
   private flagNotes(): HTMLElement[] {
     const r = this.review;
     const out: HTMLElement[] = [];
-    const input = inputChangedText(r);
+    // On hold, the hold is the one flag (#721 hold and rerun): no Input changed chip or Dismiss flag beside it.
+    const input = r.hold ? null : inputChangedText(r);
     const chip = input ? this.inputChangedChip() : null;
     if (chip) out.push(h("div", { class: "rv-flag rv-flag-input" }, chip, h("span", {}, inputChangedDetail(r))));
     else if (input) {
@@ -2064,6 +2081,109 @@ export class ReviewPanel {
   }
 
   /** Runs one action; never throws. Returns the error code on failure (shown in the panel unless the caller handles it). */
+  /** Which hold action waits for its confirm (#721 hold and rerun): confirmed in place before anything happens. */
+  private holdConfirm: "rewrite" | "as_is" | null = null;
+
+  /**
+   * The hold's card (#721 hold and rerun): for a writer, Rewrite with <agent> and Review as is, each confirmed in place
+   * (or, without an agent to rewrite it, who can act); for anyone else, that there is nothing to do yet.
+   */
+  private holdCard(
+    card: (tone: string, title: string, ...body: Array<Node | string | null>) => HTMLElement,
+    text: (t: string) => HTMLElement,
+  ): HTMLElement {
+    const r = this.review;
+    const hold = r.hold!;
+    const title = "On hold";
+    if (!hold.canRewrite && !hold.canReviewAsIs) return card("wait", title, text(reviewerHoldText(hold.owner)));
+    const name = r.set?.stage ?? "this document";
+    if (this.holdConfirm) {
+      const rewrite = this.holdConfirm === "rewrite";
+      return card(
+        "todo",
+        title,
+        text(
+          rewrite
+            ? rewriteConfirmText({ agent: hold.agent ?? "", name, h: hold.facts, version: r.currentVersion })
+            : reviewAsIsConfirmText(r.currentVersion),
+        ),
+        h(
+          "div",
+          { class: "rv-actions" },
+          this.button(
+            rewrite ? REWRITE_CONFIRM_TEXT : REVIEW_AS_IS_TEXT,
+            () => void (rewrite ? this.rewriteHeld() : this.reviewAsIs()),
+            "primary",
+          ),
+          this.button(
+            "Cancel",
+            () => {
+              this.holdConfirm = null;
+              this.render();
+            },
+            "neutral",
+          ),
+        ),
+      );
+    }
+    return card(
+      "todo",
+      title,
+      text(hold.isOwner ? "Rewrite it, or send it to review as is?" : `${hold.owner} decides; you may too.`),
+      h(
+        "div",
+        { class: "rv-actions" },
+        hold.canRewrite && hold.agent
+          ? this.button(
+              rewriteWithText(hold.agent),
+              () => {
+                this.holdConfirm = "rewrite";
+                this.render();
+              },
+              "primary",
+            )
+          : null,
+        hold.canReviewAsIs
+          ? this.button(
+              REVIEW_AS_IS_TEXT,
+              () => {
+                this.holdConfirm = "as_is";
+                this.render();
+              },
+              "tonal",
+            )
+          : null,
+      ),
+      hold.canRewrite ? null : text(noRewriteText(hold.owner, hold.isOwner)),
+    );
+  }
+
+  /** Review as is: the clear (core clearInputChange), then the review as it is now. */
+  private async reviewAsIs(): Promise<void> {
+    this.holdConfirm = null;
+    await this.act({ action: "clear_input" });
+  }
+
+  /** Rewrite: the send as a rewrite (core input-threads.ts), then the latest review. */
+  private async rewriteHeld(): Promise<void> {
+    if (this.busy) return;
+    this.holdConfirm = null;
+    this.busy = true;
+    this.error = "";
+    this.render();
+    try {
+      await this.host.api.rewrite();
+      this.busy = false;
+      // The page's review and text, as they are now (the run shows the document as rewriting).
+      await this.host.loadLatest();
+      this.render();
+    } catch (err) {
+      this.busy = false;
+      this.error = errorMessage(err);
+      this.render();
+    }
+  }
+
   private async act(body: ReviewAction): Promise<string | null> {
     if (this.busy) return "busy";
     this.lastChoice = null;

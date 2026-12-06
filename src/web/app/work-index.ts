@@ -22,8 +22,10 @@ import {
   type WorkRowView,
 } from "./work-api.js";
 import { landsOnWaiting } from "../../core/work/waiting-summary-text.js";
+import { errorMessage } from "./api.js";
 import {
   renderBriefRows,
+  renderHeldRows,
   renderLateVerdictRows,
   renderSummaryLine,
   renderSummarySections,
@@ -907,10 +909,19 @@ export class WorkIndex {
             );
           })
         : null;
+      // Documents on hold (#721 hold and rerun): their owner decides, confirmed in place.
+      const held = summary
+        ? renderHeldRows(summary, this.nav, {
+            rewrite: (documentId) => this.api.rewrite(documentId),
+            reviewAsIs: (documentId) => this.api.clearInputChange(documentId),
+            message: errorMessage,
+          })
+        : null;
       if (rows.length)
         append(this.content, renderRows(rows, this.rowContext({ archive: tab === "active", mine: tab === "waiting" })));
-      else if (sections.length === 0 && !briefs && !lateVerdicts)
+      else if (sections.length === 0 && !briefs && !lateVerdicts && !held)
         append(this.content, h("p", { class: "empty muted" }, EMPTY[tab]));
+      if (held) append(this.content, held);
       if (briefs) append(this.content, briefs);
       if (lateVerdicts) append(this.content, lateVerdicts);
       append(this.content, ...sections);

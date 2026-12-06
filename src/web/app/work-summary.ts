@@ -7,6 +7,7 @@
 import {
   briefAskText,
   briefRowName,
+  heldRowText,
   lateVerdictRowText,
   MOVING_HEADING,
   MOVING_SHOWN,
@@ -19,7 +20,18 @@ import {
   waitingSummaryText,
 } from "../../core/work/waiting-summary-text.js";
 import { shortLinkText } from "../../core/work/stage-title.js";
-import { handAgainText, seeWhatDidText, SEND_ON_TEXT, TAKE_BACK_TEXT } from "../../core/work/state.js";
+import {
+  handAgainText,
+  noRewriteText,
+  REVIEW_AS_IS_TEXT,
+  reviewAsIsConfirmText,
+  REWRITE_CONFIRM_TEXT,
+  rewriteConfirmText,
+  rewriteWithText,
+  seeWhatDidText,
+  SEND_ON_TEXT,
+  TAKE_BACK_TEXT,
+} from "../../core/work/state.js";
 import { h } from "./dom.js";
 import type { WaitingSummaryView } from "./work-api.js";
 import { renderStrip } from "./work-strip.js";
@@ -145,6 +157,101 @@ export function renderLateVerdictRows(
         ),
       ),
     ),
+  );
+}
+
+/** What a held row's actions do (#721 hold and rerun); each resolves when done, rejecting with a refusal's message. */
+export interface HeldActions {
+  rewrite(documentId: string): Promise<unknown>;
+  reviewAsIs(documentId: string): Promise<unknown>;
+  /** A refusal's words (api.ts errorMessage). */
+  message(err: unknown): string;
+}
+
+/**
+ * The viewer's documents on hold (#721 hold and rerun), after the briefs: "<Critique> is on hold: <input> changed.
+ * Rewrite it, or send it to review as is?", with Rewrite with <agent> (when a send is possible now; otherwise the line
+ * says so) and Review as is, each confirmed in place before anything happens.
+ */
+export function renderHeldRows(s: WaitingSummaryView, nav: WorkNav, actions: HeldActions | null): HTMLElement | null {
+  const asks = s.held ?? [];
+  if (asks.length === 0) return null;
+  return h(
+    "ul",
+    { class: "w-held" },
+    ...asks.map((a) => {
+      const row = h("li", { class: "w-held-row" });
+      const meta = h("div", { class: "w-meta muted" });
+      const status = h("span", { class: "w-held-status", role: "status" });
+      const plain = () => {
+        meta.replaceChildren(
+          ...dotted(
+            h("span", { class: "w-held-text" }, heldRowText(a)),
+            a.canRewrite && a.agent && actions
+              ? h(
+                  "button",
+                  { type: "button", class: "link w-rewrite", onClick: () => confirm("rewrite") },
+                  rewriteWithText(a.agent),
+                )
+              : h("span", { class: "w-no-rewrite" }, noRewriteText("", true)),
+            actions
+              ? h(
+                  "button",
+                  { type: "button", class: "link w-review-as-is", onClick: () => confirm("as_is") },
+                  REVIEW_AS_IS_TEXT,
+                )
+              : null,
+            h("a", { class: "w-open-stage", attrs: { href: a.pagePath }, onClick: navClick(nav, a.pagePath) }, "Open"),
+          ),
+          status,
+        );
+      };
+      const confirm = (what: "rewrite" | "as_is") => {
+        if (!actions) return;
+        const text =
+          what === "rewrite"
+            ? rewriteConfirmText({ agent: a.agent ?? "", name: a.name, h: a.hold, version: a.version })
+            : reviewAsIsConfirmText(a.version);
+        const go = h(
+          "button",
+          {
+            type: "button",
+            class: "primary w-held-go",
+            onClick: () => {
+              go.disabled = true;
+              const done = what === "rewrite" ? actions.rewrite(a.documentId) : actions.reviewAsIs(a.documentId);
+              done.then(
+                () => nav.refresh(),
+                (err: unknown) => {
+                  plain();
+                  status.textContent = actions.message(err);
+                },
+              );
+            },
+          },
+          what === "rewrite" ? REWRITE_CONFIRM_TEXT : REVIEW_AS_IS_TEXT,
+        );
+        meta.replaceChildren(
+          h("span", { class: "w-held-confirm" }, text),
+          " ",
+          go,
+          " ",
+          h("button", { type: "button", class: "link", onClick: () => plain() }, "Cancel"),
+          status,
+        );
+        go.focus();
+      };
+      plain();
+      row.append(
+        h(
+          "div",
+          { class: "w-moving-name" },
+          h("a", { class: "p-name", attrs: { href: a.pagePath }, onClick: navClick(nav, a.pagePath) }, a.name),
+        ),
+        meta,
+      );
+      return row;
+    }),
   );
 }
 

@@ -68,6 +68,8 @@ The section also lists **late verdict notes**: a note a reviewer of an input add
 
 An input thread is brought into a document once: the input's thread then leaves the list, and a second send of it, even at the same moment, is refused with [`comment_thread_already_sent`](errors/comment-thread-already-sent.md). The new thread is a normal thread of this document.
 
+While the document is [on hold](hold-and-rerun.md) (an input changed after it was written), a send is its rewrite: one run carrying what you selected and a comment naming what changed; the document then reads **With _agent_ · rewriting**.
+
 Only a text document takes threads from its inputs: a design refuses the send with [`input_thread_target_unsupported`](errors/input-thread-target-unsupported.md).
 
 ## Over MCP

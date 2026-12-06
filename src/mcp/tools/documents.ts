@@ -95,6 +95,10 @@ import {
 } from "../../core/documents/input-threads.js";
 import { listedStateBlocks } from "../../core/documents/state-facts.js";
 import {
+  DOCUMENT_ON_HOLD_TEXT,
+  noRewriteText,
+  ON_HOLD_LABEL,
+  reviewerHoldText,
   documentStateLine,
   handoffStoppedText,
   lateNoteEntryText,
@@ -219,6 +223,8 @@ const EXACT_STATUS: Record<string, number> = {
   pin_not_linked: 409,
   work_reason_required: 400,
   work_not_done: 409,
+  document_on_hold: 409,
+  document_not_on_hold: 409,
   resume_nothing_failed: 409,
   resume_in_progress: 409,
   resume_coding_unsupported: 409,
@@ -309,6 +315,8 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
     ) {
       throw new McpError(status, `${error.message}: ${error.cause}`);
     }
+    // On hold (#721 hold and rerun): the fixed words say who decides.
+    if (error.message === "document_on_hold") throw new McpError(status, `document_on_hold: ${DOCUMENT_ON_HOLD_TEXT}`);
     throw new McpError(status, error.message);
   }
 }
@@ -327,6 +335,12 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
   // are text: reviewText only.
   const line = view.stateLine ?? documentStateLine(reviewStateFacts(view));
   lines.push(`State: ${line.label}.${line.sentence ? ` ${line.sentence}` : ""}`);
+  // On hold (#721 hold and rerun): who decides, in the page's words (the owner's name is text).
+  if (view.hold && !view.hold.rewriting) {
+    const hold = view.hold;
+    if (!hold.canRewrite && !hold.canReviewAsIs) lines.push(reviewerHoldText(JSON.stringify(hold.owner)));
+    else if (!hold.canRewrite) lines.push(noRewriteText(JSON.stringify(hold.owner), hold.isOwner));
+  }
   // Take it back is too late once its router started an agent (#721 recovery 3): the page's line.
   if (view.can.stopHandoff && view.routing?.handoff?.agent)
     lines.push(tooLateToTakeBackText(view.routing.handoff.agent.name));
@@ -401,6 +415,18 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
             canHandAgain: view.can.handAgain === true,
             canTakeBack: view.can.takeBack === true,
             canStopWork: view.can.stopHandoff === true,
+          },
+        }
+      : {}),
+    // On hold (#721 hold and rerun): ids, versions and what you may do; the words are the state line's.
+    ...(view.hold
+      ? {
+          hold: {
+            inputs: view.hold.inputs,
+            verdictChanges: view.hold.verdictChanges,
+            rewriting: view.hold.rewriting,
+            canRewrite: view.hold.canRewrite,
+            canReviewAsIs: view.hold.canReviewAsIs,
           },
         }
       : {}),
@@ -831,11 +857,13 @@ const sendArgs = z
     documentId: id,
     threadIds: z.array(id).max(MAX_THREADS_PER_SEND).optional(),
     inputThreadIds: z.array(id).max(MAX_THREADS_PER_SEND).optional(),
+    rewrite: z.boolean().optional(),
   })
   .refine((a) => {
     const n = (a.threadIds?.length ?? 0) + (a.inputThreadIds?.length ?? 0);
-    return n >= 1 && n <= MAX_THREADS_PER_SEND;
-  }, `threadIds and inputThreadIds: 1 to ${MAX_THREADS_PER_SEND} ids together`);
+    // A rewrite of a document on hold needs no thread: it sends its own (#721 hold and rerun).
+    return (a.rewrite === true && n === 0) || (n >= 1 && n <= MAX_THREADS_PER_SEND);
+  }, `threadIds and inputThreadIds: 1 to ${MAX_THREADS_PER_SEND} ids together (none needed with rewrite: true)`);
 
 /**
  * A plan document's set for get_document: its number and the documents of the set the viewer can read. Ids,
@@ -1819,13 +1847,15 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     permission: "documents:write",
     description:
       "Sends open comment threads on a repository-linked document to its coding agent (needs write access and the runs:trigger scope). Starts one run (trigger comment); when it ends, the edited file is published as the next version and the agent replies on each thread, resolving those it addressed. At most 30 sends per document per hour. " +
-      `inputThreadIds (from list_comment_threads inputThreads) brings open threads on the document's inputs into the same run: each becomes a new thread on this document, started by you, quoting the input's comments and linking back to the input; you then reply on the input's thread that it was sent on (it is not resolved). A late_note id brings that verdict note in the same way, as a new thread quoting it (no reply is posted anywhere for a note). A text document only (a design is input_thread_target_unsupported); nothing is created when the send is refused before a run is recorded; a run refused or failed at once keeps its threads on this document, marked sent with the refusal reply, and they can be sent again. The reply on the input's thread names no document: readers of the target see where it went (list_comment_threads broughtInto). If the agent publishes a new version while the document is in review, verdicts given so far stay on the version they were given on, and the new one needs review again. threadIds and inputThreadIds: 1 to ${MAX_THREADS_PER_SEND} ids together. Returns broughtIn: each input thread's new thread id and number.`,
+      `inputThreadIds (from list_comment_threads inputThreads) brings open threads on the document's inputs into the same run: each becomes a new thread on this document, started by you, quoting the input's comments and linking back to the input; you then reply on the input's thread that it was sent on (it is not resolved). A late_note id brings that verdict note in the same way, as a new thread quoting it (no reply is posted anywhere for a note). A text document only (a design is input_thread_target_unsupported); nothing is created when the send is refused before a run is recorded; a run refused or failed at once keeps its threads on this document, marked sent with the refusal reply, and they can be sent again. The reply on the input's thread names no document: readers of the target see where it went (list_comment_threads broughtInto). If the agent publishes a new version while the document is in review, verdicts given so far stay on the version they were given on, and the new one needs review again. threadIds and inputThreadIds: 1 to ${MAX_THREADS_PER_SEND} ids together. Returns broughtIn: each input thread's new thread id and number. ` +
+      `On hold (get_document hold, state.label "${ON_HOLD_LABEL}": an input changed after it was written): any send is the rewrite. rewrite: true asks for it with no thread of your own (refused with document_not_on_hold when it is not on hold). The agent gets one thread naming what changed (input titles, versions and links), the hold's verdict changes as their late_note items, and whatever you selected, in one run; the document then reads "With <agent> · rewriting", and a second ask while it runs returns that run (alreadyRewriting: true). Its new version ends the hold; a run that ends without one leaves it on hold, saying so. To keep it as it is instead, use clear_input_change (Review as is).`,
     inputSchema: {
       type: "object",
       properties: {
         documentId: { type: "string" },
         threadIds: { type: "array", items: { type: "string" }, maxItems: MAX_THREADS_PER_SEND },
         inputThreadIds: { type: "array", items: { type: "string" }, maxItems: MAX_THREADS_PER_SEND },
+        rewrite: { type: "boolean" },
       },
       required: ["documentId"],
     },
@@ -1846,6 +1876,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
             viewer: viewerOf(ctx),
             threadIds: input.threadIds ?? [],
             inputThreadIds: input.inputThreadIds ?? [],
+            ...(input.rewrite ? { rewrite: true } : {}),
           },
         ),
       );
@@ -1853,6 +1884,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         runId: out.runId,
         status: out.status,
         ...(out.broughtIn.length ? { broughtIn: out.broughtIn } : {}),
+        ...(out.alreadyRewriting ? { alreadyRewriting: true } : {}),
       });
     },
   });
@@ -1966,7 +1998,8 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "clear_input_change",
     permission: "documents:write",
     description:
-      "Clears a document's Input changed flag without republishing it: the documents it links to were edited since it was published, and you have checked that it still holds. Needs write access to the document; only people clear it (the document's own agent clears it by publishing a new version; a person's save does not). The flag returns when an input is edited again.",
+      "Clears a document's Input changed flag without republishing it: the documents it links to were edited since it was published, and you have checked that it still holds. Needs write access to the document; only people clear it (the document's own agent clears it by publishing a new version; a person's save does not). The flag returns when an input is edited again. " +
+      "On a document on hold (get_document hold: an input changed, or a reviewer of one changed their verdict to request changes, after it was written) this is Review as is: the hold ends, verdicts already given still count, and the reviewers without one are asked again (History: review_as_is). A person's own edit never ends a hold; this or a rewrite (send_threads_to_agent rewrite: true) does.",
     inputSchema: {
       type: "object",
       properties: { documentId: { type: "string" } },

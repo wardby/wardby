@@ -9,6 +9,8 @@ import type { WorkingMark } from "./working.js";
 import {
   agentWorkingText,
   finishToStartText,
+  heldAskText,
+  type HoldFacts,
   lateVerdictAskText,
   namesText,
   nextAgentText,
@@ -156,6 +158,29 @@ export interface LateVerdictAsk {
 export const lateVerdictRowText = (a: Pick<LateVerdictAsk, "reviewer" | "changedTo" | "title">): string =>
   lateVerdictAskText(a.reviewer, a.changedTo, a.title);
 
+/**
+ * A document of the viewer's on hold (#721 hold and rerun, work/held.ts): an input changed after it was written, and
+ * its owner decides. Only the owner is asked; other writers see the actions on its page.
+ */
+export interface HeldAsk {
+  documentId: string;
+  /** Its name in the ask: its set's stage label, else its title. */
+  name: string;
+  pagePath: string;
+  /** The hold as the owner may see it (titles of inputs they read). */
+  hold: HoldFacts;
+  /** The agent a rewrite starts; null when it has none. */
+  agent: string | null;
+  /** Rewrite with <agent>: a send to its agent is possible now. */
+  canRewrite: boolean;
+  /** Its current version (Review as is asks about it). */
+  version: number;
+  updatedAt: Date;
+}
+
+/** Its row: "<name> is on hold: <input> changed. Rewrite it, or send it to review as is?" */
+export const heldRowText = (a: Pick<HeldAsk, "name" | "hold">): string => heldAskText(a.name, a.hold);
+
 export interface WaitingSummary {
   /** What needs the viewer: the Waiting for me rows (the tab's count). */
   needs: number;
@@ -166,6 +191,8 @@ export interface WaitingSummary {
   briefs: OwnBrief[];
   /** Late verdict changes asking the viewer (#721 recovery 2). Counted in the top line beside `needs`. */
   lateVerdicts?: LateVerdictAsk[];
+  /** The viewer's documents on hold (#721 hold and rerun). Counted in the top line beside `needs`. */
+  held?: HeldAsk[];
   /** The newest of them: its title and when it was asked. */
   newest: { title: string; askedAt: Date } | null;
   /** Newest activity first; the page shows MOVING_SHOWN, then "Show all". */
@@ -186,6 +213,7 @@ export function landsOnWaiting(list: {
         reviewed: readonly unknown[];
         briefs?: readonly unknown[];
         lateVerdicts?: readonly unknown[];
+        held?: readonly unknown[];
       }
     | undefined;
 }): boolean {
@@ -193,6 +221,7 @@ export function landsOnWaiting(list: {
     list.counts.waiting > 0 ||
     (list.summary?.briefs?.length ?? 0) > 0 ||
     (list.summary?.lateVerdicts?.length ?? 0) > 0 ||
+    (list.summary?.held?.length ?? 0) > 0 ||
     (list.summary?.moving.length ?? 0) > 0 ||
     (list.summary?.reviewed.length ?? 0) > 0
   );
@@ -231,12 +260,13 @@ export function waitingSummaryText(
     reviewed: readonly unknown[];
     briefs?: readonly Pick<OwnBrief, "briefAsk">[];
     lateVerdicts?: readonly unknown[];
+    held?: readonly unknown[];
   },
   now: Date,
 ): string {
   const briefs = s.briefs ?? [];
   // Late verdict changes (#721 recovery 2) need the viewer as the waiting rows do: counted with them.
-  const others = s.needs + (s.lateVerdicts?.length ?? 0);
+  const others = s.needs + (s.lateVerdicts?.length ?? 0) + (s.held?.length ?? 0);
   const total = others + briefs.length;
   const newest = s.newest ? ` Newest: ${s.newest.title}, ${ageText(s.newest.askedAt, now)}.` : "";
   // The viewer's own briefs are named first (#721 critique: counted, so the landing never says nothing needs them).

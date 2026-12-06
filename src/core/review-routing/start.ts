@@ -8,6 +8,7 @@
 import type { PrismaClient } from "#prisma";
 import { dispatchRun, type DispatchTx } from "../dispatch.js";
 import { logger } from "../logger.js";
+import { routerHeldBy } from "../documents/hold.js";
 import { routedStartRefused } from "../work/work-state.js";
 import { earlierStartsFor } from "./earlier-starts.js";
 import { withEarlierStartsLine } from "./task.js";
@@ -56,6 +57,29 @@ export async function startRouterRun(
       );
     }
   };
+  // A document written from this input is on hold (#721 hold and rerun, hold.ts): its owner decides, so an approval
+  // of the input does not start another copy of it. Codes and ids only; a failed read never blocks the start.
+  if (input.trigger === "review_action") {
+    let held: { id: string; title: string } | null = null;
+    try {
+      const job = await deps.db.reviewJob.findUnique({
+        where: { id: input.jobId },
+        select: { documentId: true, setId: true, reviewEventId: true },
+      });
+      const event = job
+        ? await deps.db.documentReviewEvent.findUnique({ where: { id: job.reviewEventId }, select: { kind: true } })
+        : null;
+      held = job
+        ? await routerHeldBy(deps.db, { documentId: job.documentId, setId: job.setId, eventKind: event?.kind ?? null })
+        : null;
+    } catch (err) {
+      log.warn({ jobId: input.jobId, errorName: err instanceof Error ? err.name : typeof err }, "hold not read");
+    }
+    if (held) {
+      await record("document_on_hold");
+      return { refused: "document_on_hold" };
+    }
+  }
   // What this router's earlier runs on the work already started, read now (not when the action was queued), for a
   // direct start and a drained combined one alike. Never a reason to fail the start: without it, the task as given.
   let task: string;

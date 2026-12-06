@@ -49,8 +49,10 @@ import { MAX_COMMENT_CHARS, MAX_QUOTE_CHARS } from "./limits.js";
 import { markdownToPlainText } from "./plain-text.js";
 import { getDocument } from "./service.js";
 import { SENT_ON_REPLY } from "./input-thread-words.js";
-import { lateNoteBodyHead, lateVerdictBodyHead } from "../work/state.js";
+import { lateNoteBodyHead, lateVerdictBodyHead, rewriteThreadBody } from "../work/state.js";
 import { lateNotes, type LateNoteNotice, type LateNoteView } from "./late-notes.js";
+import { documentHold, type DocumentHold } from "./hold.js";
+import { recordRewriteAsked } from "./input-changed.js";
 
 export { broughtIntoText, SENT_ON_REPLY } from "./input-thread-words.js";
 export type { LateNoteNotice, LateNoteView } from "./late-notes.js";
@@ -129,7 +131,8 @@ export async function listInputThreads(
     threads,
     total: Math.max(total, threads.length) + late.open.length,
     notes,
-    notices: late.notices,
+    // While it is on hold (hold.ts) the hold is its one notice: late items stay in the Comments on inputs count.
+    notices: (await documentHold(db, input.documentId)) ? [] : late.notices,
   };
 }
 
@@ -143,6 +146,8 @@ export async function lateNoteNotices(
 ): Promise<LateNoteNotice[]> {
   await requireDocumentAccess(db, input.documentId, input.viewer, "read");
   const inputs = await readableInputs(db, input.documentId, input.viewer);
+  // While it is on hold (hold.ts) the hold is its one notice.
+  if (inputs.length && (await documentHold(db, input.documentId))) return [];
   return (await lateNotes(db, input.documentId, inputs)).notices;
 }
 
@@ -371,12 +376,81 @@ export async function inputThreadsSendRefusal(
 export async function sendWithInputThreads(
   db: PrismaClient,
   deps: DocumentAgentDeps,
-  input: { documentId: string; viewer: Viewer; threadIds: string[]; inputThreadIds?: string[] },
-): Promise<{
+  input: { documentId: string; viewer: Viewer; threadIds: string[]; inputThreadIds?: string[]; rewrite?: boolean },
+): Promise<SendResult> {
+  // On hold (#721 hold and rerun, hold.ts): any send is the rewrite, one run carrying what was selected.
+  const hold = await documentHold(db, input.documentId);
+  if (hold) return rewriteHeldDocument(db, deps, input, hold);
+  if (input.rewrite) throw new Error("document_not_on_hold");
+  return sendNow(db, deps, input);
+}
+
+type SendResult = {
   runId: string;
   status: string;
   broughtIn: { inputThreadId: string; threadId: string; number: number }[];
-}> {
+  /** On hold: the rewrite asked for already runs; this is that run (nothing new was started). */
+  alreadyRewriting?: true;
+};
+
+/**
+ * The rewrite of a document on hold (#721 hold and rerun): its agent is sent one fixed thread naming what changed
+ * (rewriteThreadBody: fixed words, titles of inputs the sender reads, version numbers and links), the hold's verdict
+ * changes as their late items (their notes go the late-note path: lateNoteBody, redacted by createThread), and
+ * whatever the sender selected, in one run through the send path (sendNow: the same checks, permissions and budget as
+ * send_threads_to_agent). While that run is going the document reads "With <agent> · rewriting", and a second ask is
+ * that run (idempotent). The fixed thread is removed again when the send is refused before a run exists. History
+ * records the ask (rewrite_requested). Nothing is logged.
+ */
+async function rewriteHeldDocument(
+  db: PrismaClient,
+  deps: DocumentAgentDeps,
+  input: { documentId: string; viewer: Viewer; threadIds: string[]; inputThreadIds?: string[] },
+  hold: DocumentHold,
+): Promise<SendResult> {
+  const { documentId, viewer } = input;
+  await assertSendable(db, documentId, viewer);
+  if (hold.rewriting) return { runId: hold.rewriting.runId, status: "running", broughtIn: [], alreadyRewriting: true };
+  const { content } = await getDocument(db, documentId);
+  const document = await db.document.findUniqueOrThrow({ where: { id: documentId }, select: { kind: true } });
+  if (document.kind !== "document" || content.format !== "markdown") throw new Error("input_thread_target_unsupported");
+  const inputs = await readableInputs(db, documentId, viewer);
+  const readable = new Set(inputs.map((d) => d.id));
+  const open = new Set((await lateNotes(db, documentId, inputs)).open.map((n) => n.id));
+  const lateIds = hold.verdicts.filter((v) => open.has(v.reviewerId)).map((v) => v.reviewerId);
+  const body = rewriteThreadBody({
+    inputs: hold.inputs
+      .filter((i) => readable.has(i.id))
+      .map((i) => ({ id: i.id, title: i.title, from: i.from, to: i.to })),
+    verdicts: hold.verdicts
+      .filter((v) => readable.has(v.inputId))
+      .map((v) => ({ reviewer: v.reviewer, inputId: v.inputId, input: v.inputTitle })),
+  });
+  const anchor = inputThreadAnchor(content.markdown, hold.inputs[0]?.id ?? hold.verdicts[0]?.inputId ?? "");
+  if (!anchor) throw new Error("comment_anchor_invalid");
+  const made = await createThread(db, deps.cipher, { documentId, viewer, anchor, body });
+  let out: SendResult;
+  try {
+    out = await sendNow(db, deps, {
+      documentId,
+      viewer,
+      threadIds: [...new Set([...input.threadIds, made.threadId])],
+      inputThreadIds: [...new Set([...(input.inputThreadIds ?? []), ...lateIds])],
+    });
+  } catch (err) {
+    await removeUnsent(db, documentId, [made.threadId]);
+    throw err;
+  }
+  await recordRewriteAsked(db, { documentId, viewer });
+  return out;
+}
+
+/** The send itself (see sendWithInputThreads). */
+async function sendNow(
+  db: PrismaClient,
+  deps: DocumentAgentDeps,
+  input: { documentId: string; viewer: Viewer; threadIds: string[]; inputThreadIds?: string[] },
+): Promise<SendResult> {
   const { documentId, viewer } = input;
   const fromIds = [...new Set(input.inputThreadIds ?? [])];
   const own = [...new Set(input.threadIds)];

@@ -94,7 +94,7 @@ review panel when nothing else is happening). Every tool that takes
 | `finish_document`                                            | `documents:write` | Mark a draft you own as Finished without review (`note`); see Finishing and replacing                                                                                                         |
 | `replace_document`                                           | `documents:write` | Mark older documents replaced by a newer one (`documentIds`, `byDocumentId`)                                                                                                                  |
 | `close_stage`                                                | `documents:write` | Close every open document of a set the loop moved past (`setId`, `outcome` `replaced` with `byDocumentId`, or `declined`; `label`, `note`, `force`); see Closing a stage                      |
-| `clear_input_change`                                         | `documents:write` | Clear a document's Input changed flag without a new version (needs `write`)                                                                                                                   |
+| `clear_input_change`                                         | `documents:write` | Clear a document's Input changed flag without a new version (needs `write`); on a document on hold, Review as is                                                                              |
 | `set_gate`, `set_gate_tier`                                  | `documents:write` | The set's owner marks a set a gate, or sets its tier 1 to 5 (`null` clears); see Gates and status pages                                                                                       |
 | `set_status_page`                                            | `documents:write` | The owner marks a draft a status page, or takes the mark off                                                                                                                                  |
 | `complete_spot_check`                                        | `documents:write` | Mark a spot check assigned to you OK (`agreed: true`); see Agent levels and gate tiers                                                                                                        |
@@ -2518,6 +2518,44 @@ verdict to request changes after <document> was started", **Send on** and
 **Open**), for verdicts from the last 30 days, until it is sent on. Over MCP the
 late item, `lateNotes` and `list_work`'s `summary.lateVerdicts` carry
 `changedTo`; names and titles are in the wrapped text only.
+
+### On hold: an input changed after it was written
+
+A document **in review** is on hold when, after it was written, one of its
+inputs (the ones its Comments on inputs lists: its set's Inputs rail, else its
+own links) got a new version, or a reviewer of an input changed their verdict
+on the version it was written from to request changes, having approved it
+before. "Written" is the start of the run that wrote its newest agent-written
+version (an input that changed while the agent worked counts), else its
+creation. A change to approve, a late note, and a document that is approved,
+declined, replaced or carried never hold. Nothing new is stored for a hold: it
+is computed when read.
+
+While on hold its state reads **On hold · input changed** with one sentence
+naming what changed (`On hold: Directions overview changed after this was
+written (v2 → v3).`; titles of inputs the viewer cannot read are left out), the
+only notice on the page (late items stay under Comments on inputs); its
+reviewers are not asked (it leaves their Waiting for me) and read "On hold until
+<owner> rewrites it or sends it to review as is. Nothing for you to do yet." in
+place of the verdict buttons; a verdict is refused with `document_on_hold`
+(409); and an approval of its input starts no router run for another copy of
+it (the input's Routing log: "<document> is on hold; its owner decides.").
+
+Its owner is asked on Waiting for me (`list_work` `summary.held`), and anyone
+with write access sees the actions on its Review tab, each confirmed in place:
+**Rewrite with <agent>** (`send_threads_to_agent` with `rewrite: true`) sends
+its agent one fixed comment naming the changed inputs, versions and links, with
+the verdict changes as their late items, in one run on the send path (same
+checks, hourly limit and budget); it then reads **With <agent> · rewriting**, a
+second ask returns that run, its new version ends the hold, and a run that ends
+without one puts it back on hold ("<agent> stopped without a new version.").
+While on hold, any send to its agent is the rewrite. **Review as is**
+(`clear_input_change`) ends the hold: verdicts given still count and the other
+reviewers are asked again. A person's own edit does not end a hold. A rewritten
+document's dependents go on hold in turn; nothing reruns by itself.
+`send_threads_to_agent` with `rewrite: true` on a document not on hold is
+refused with `document_not_on_hold` (409). See the help article
+`hold-and-rerun`.
 
 ### Sending design threads
 

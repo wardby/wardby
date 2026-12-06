@@ -11,6 +11,7 @@ import type { PlanLinksPayload, PlanSetPayload } from "../../core/plans/page-pay
 import type { TextAnchor } from "./anchors.js";
 import type { VersionItem } from "./version-rows.js";
 import type { InputChangesView } from "../../core/work/input-changes-view.js";
+import { DOCUMENT_ON_HOLD_TEXT, type HoldFacts } from "../../core/work/state.js";
 
 export type { ElementAnchor, TextAnchor };
 /** A thread's anchor: words in a document's text, or an element on a design board. */
@@ -229,6 +230,18 @@ export interface ReviewPayload {
   /** The labels its router declares that fit its state now (for people with write access). */
   labelOptions?: string[];
   /** Input changed (the inputs edited since it was published) and Run failed (the set's latest run). */
+  /** On hold (#721 hold and rerun, core review.ts ReviewHoldView): null or absent when not. */
+  hold?: {
+    facts: HoldFacts;
+    owner: string;
+    agent: string | null;
+    isOwner: boolean;
+    canRewrite: boolean;
+    canReviewAsIs: boolean;
+    rewriting: boolean;
+    inputs: { inputDocumentId: string; from: number; to: number }[];
+    verdictChanges: { inputDocumentId: string; lateItemId: string }[];
+  } | null;
   flags?: {
     /** An input the viewer cannot read has no versions here (null). */
     inputChanged: { inputId: string; recorded: number | null; current: number | null }[];
@@ -564,6 +577,11 @@ export class Api {
     return this.request("POST", this.doc("/send"), { threadIds: [], inputThreadIds });
   }
 
+  /** Rewrite this document on hold with its agent (#721 hold and rerun): the send, as a rewrite. */
+  rewrite(): Promise<unknown> {
+    return this.request("POST", this.doc("/send"), { threadIds: [], rewrite: true });
+  }
+
   reply(threadId: string, body: string): Promise<unknown> {
     return this.request("POST", `/d/api/threads/${encodeURIComponent(threadId)}/replies`, { body });
   }
@@ -650,6 +668,8 @@ const MESSAGES: Record<string, string> = {
   label_unknown: "That label isn't one this loop declares.",
   label_mismatch: "That label doesn't fit the document's current state.",
   work_parked: "This work is parked or stopped. Unpark or reopen it first.",
+  document_on_hold: DOCUMENT_ON_HOLD_TEXT,
+  document_not_on_hold: "It isn't on hold any more. Reload to see it.",
   document_not_found: "That document isn't there, or you can't see it.",
   network_error: "Can't reach the server. Check your connection.",
 };

@@ -78,6 +78,8 @@ A reviewer can still change their verdict (approve to request changes, or back) 
 - On the document written from it: the notice "_Reviewer_ changed their verdict to request changes after this was written. It isn't reflected below.", and under Comments on inputs "_Reviewer_ changed their verdict to request changes after this was written:" with their note, if any, **Open in _input_** and **✦ Send to _agent_**. A send starts a thread whose first line is `Priya changed their verdict on "Directions" to request changes after this was written.`
 - On **Waiting for me**, the owner of that document and the owner of the input are asked: "_Reviewer_ changed their verdict to request changes after _document_ was started", with **Send on** (the document's owner, when a send is possible now) and **Open**. It counts in the top line and leaves once it is sent on. Verdicts from the last 30 days are looked at.
 
+A change **to request changes** on the version a document in review was written from puts that document [on hold](hold-and-rerun.md): its owner rewrites it or sends it to review as is, and the hold's sentence is its one notice (the item stays listed under Comments on inputs, and its owner is asked about the hold, not about the late item). The warning before the change then adds "_document_ will be put on hold for _owner_." A change back to approve never holds anything.
+
 ## Over MCP
 
 - `list_comment_threads`: a late note is a row of `inputThreads` with `kind: "late_note"`, `id` (the input's reviewer id), `inputDocumentId`, `inputKind`, `verdict`, `noteAt` and, for a verdict changed late, `changedTo`; comment rows have `kind: "comment"`. The words and the note are in `inputThreadsText`, wrapped as untrusted context.
@@ -88,5 +90,6 @@ A reviewer can still change their verdict (approve to request changes, or back) 
 ## Related
 
 - [Comments on a document's inputs](input-comments.md)
+- [On hold](hold-and-rerun.md)
 - [Route work from reviews](route-work-from-reviews.md)
 - [Close a stage the loop moved past](close-stage.md)

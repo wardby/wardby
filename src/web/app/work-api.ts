@@ -7,7 +7,7 @@
  */
 import type { NextStageWork } from "../../core/work/waiting-summary-text.js";
 import type { Outcome, SuperState } from "../../core/documents/review-state.js";
-import type { CoarseChild, DocState, SetState, WaitingOn } from "../../core/work/state.js";
+import type { CoarseChild, DocState, HoldFacts, SetState, WaitingOn } from "../../core/work/state.js";
 import type { StageMark } from "../../core/work/strip.js";
 import type { InputChangesView } from "../../core/work/input-changes-view.js";
 import { ApiError, errorMessage, type Viewer } from "./api.js";
@@ -143,6 +143,17 @@ export interface WaitingSummaryView {
     updatedAt: string;
   }[];
   /** Late verdict changes that ask the viewer (#721 recovery 2); absent from an older server. */
+  /** The viewer's documents on hold (#721 hold and rerun, work/held.ts). */
+  held?: {
+    documentId: string;
+    name: string;
+    pagePath: string;
+    hold: HoldFacts;
+    agent: string | null;
+    canRewrite: boolean;
+    version: number;
+    updatedAt: string;
+  }[];
   lateVerdicts?: {
     id: string;
     documentId: string;
@@ -459,6 +470,11 @@ export class WorkApi {
    */
   sendOn(documentId: string, reviewerId: string): Promise<unknown> {
     return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/send`, { inputThreadIds: [reviewerId] });
+  }
+
+  /** Rewrite a document on hold with its agent (#721 hold and rerun): the document API's send, as a rewrite. */
+  rewrite(documentId: string): Promise<unknown> {
+    return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/send`, { rewrite: true });
   }
 
   /** Take a finished brief back to a draft (#721 recovery 3; the document API's review action). */

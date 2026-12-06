@@ -11,6 +11,7 @@
  * - nextAgent: the live run the router started for the next stage, on the reviewed document's set.
  */
 import type { PrismaClient } from "#prisma";
+import { documentHolds, holdFacts } from "./hold.js";
 import { documentSecretValues } from "./redact.js";
 
 type Cipher = Parameters<typeof documentSecretValues>[1];
@@ -73,8 +74,15 @@ export async function listedStateFacts(
           .map((x) => [x.id, x.workState as "stopped" | "completed"])
       : [],
   );
+  // On hold (#721 hold and rerun, hold.ts): lists know no viewer, so the facts carry no titles or names.
+  const holds = await documentHolds(
+    db,
+    docs.filter((d) => d.state === "in_review").map((d) => d.id),
+  );
   for (const d of docs) {
     const f = out.get(d.id)!;
+    const hold = holds.get(d.id);
+    if (hold) f.hold = await holdFacts(db, hold, null);
     if (changesWaiting.has(d.id)) f.changesWaiting = true;
     if (carried.has(d.id)) {
       f.carried = true;

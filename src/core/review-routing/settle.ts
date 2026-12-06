@@ -116,7 +116,7 @@ export async function stillSettles(
     where: {
       documentId,
       // A cleared input-change flag is no review decision (it is never routed): it ends nothing.
-      kind: { notIn: [...SETTLE_KINDS, "input_change_cleared"] },
+      kind: { notIn: [...SETTLE_KINDS, "input_change_cleared", "review_as_is", "rewrite_requested"] },
       OR: [{ createdAt: { gt: event.createdAt } }, { createdAt: event.createdAt, id: { gt: event.id } }],
     },
     select: { id: true },

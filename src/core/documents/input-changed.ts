@@ -28,6 +28,7 @@ import { actionTime, inReviewTx, readReview, record } from "./review.js";
 import { isReviewState } from "./review-state.js";
 import { linkedDocumentIds, SET_INPUTS_MAX } from "./set-inputs.js";
 import { dependentsOf } from "./dependents.js";
+import { documentHold } from "./hold.js";
 
 export { DEPENDENTS_NOTIFY_MAX, dependentsOf } from "./dependents.js";
 
@@ -195,10 +196,13 @@ export async function clearInputChange(db: PrismaClient, input: { documentId: st
   // Read first: no access at all is document_not_found, as everywhere.
   await requireDocumentAccess(db, documentId, viewer, "read");
   await requireWrite(db, documentId, viewer);
+  // On hold (#721 hold and rerun, hold.ts): this is Review as is. It clears the hold's inputs at their current
+  // versions and every verdict change before now (inputChangeClearedAt); reviewers are asked again.
+  const hold = await documentHold(db, documentId);
   const cleared = await inReviewTx(db, async (tx) => {
     await requireWrite(tx, documentId, viewer);
-    const flagged = (await inputChanged(tx, [documentId])).get(documentId);
-    if (!flagged) return false;
+    const flagged = (await inputChanged(tx, [documentId])).get(documentId) ?? [];
+    if (flagged.length === 0 && !hold) return false;
     const { doc, rule, lastEventAt } = await readReview(tx, documentId);
     if (!isReviewState(doc.reviewState)) return false;
     const at = await actionTime(tx, lastEventAt);
@@ -210,11 +214,12 @@ export async function clearInputChange(db: PrismaClient, input: { documentId: st
     const recorded = snapshot(row.currentVersion?.inputVersions);
     const current: Record<string, number> = {};
     for (const c of flagged) current[c.inputId] = c.current;
+    for (const i of hold?.inputs ?? []) current[i.id] = i.to;
     for (const [id, n] of Object.entries(recorded)) current[id] ??= n;
     await record(tx, {
       documentId,
       viewer,
-      kind: "input_change_cleared",
+      kind: hold ? "review_as_is" : "input_change_cleared",
       from: doc.reviewState,
       to: doc.reviewState,
       versionNumber: rule.currentVersion,
@@ -228,4 +233,28 @@ export async function clearInputChange(db: PrismaClient, input: { documentId: st
     return true;
   });
   if (cleared) await notifyDocumentChange(db, documentId, "review");
+}
+
+/**
+ * On hold (#721 hold and rerun): records that a person asked the document's agent to rewrite it (History). One
+ * `rewrite_requested` event, never routed; the run itself is the send's.
+ */
+export async function recordRewriteAsked(
+  db: PrismaClient,
+  input: { documentId: string; viewer: Viewer },
+): Promise<void> {
+  await inReviewTx(db, async (tx) => {
+    const { doc, rule, lastEventAt } = await readReview(tx, input.documentId);
+    if (!isReviewState(doc.reviewState)) return;
+    await record(tx, {
+      documentId: input.documentId,
+      viewer: input.viewer,
+      kind: "rewrite_requested",
+      from: doc.reviewState,
+      to: doc.reviewState,
+      versionNumber: rule.currentVersion,
+      at: await actionTime(tx, lastEventAt),
+    });
+  });
+  await notifyDocumentChange(db, input.documentId, "review");
 }

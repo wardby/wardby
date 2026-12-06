@@ -1,0 +1,366 @@
+/**
+ * Hold and rerun (#721): work built on something that changed. A document in review is **on hold** when, after it
+ * was written, one of its inputs changed:
+ *
+ * 1. the input got a new version: its current version is newer than the one this document was written from (the
+ *    version its current version records, `inputVersions`, or the input's newest version when the run that wrote
+ *    this document started, whichever is older); or
+ * 2. a reviewer of the input changed their verdict on the version this document was written from to request changes
+ *    after it was written, having approved that version before (recovery #2's late verdict change; the other
+ *    direction is only a late item, never a hold).
+ *
+ * "Written" is when the run that wrote its newest agent-written version started (the rewrite's, after a rewrite), else
+ * when the document was made: a person's own edit never ends a hold, Review as is does. Its inputs are the ones its
+ * Comments on inputs lists (input-threads.ts, option C): its set's Inputs rail, or a lone document's own links.
+ *
+ * Review as is (input-changed.ts clearInputChange) stores the input versions it was cleared against and its time
+ * (`inputVersionsCleared`, `inputChangeClearedAt`): an input at that version, and a verdict change before that time,
+ * no longer hold. No field is added for the hold: it is computed when read.
+ *
+ * While on hold its reviewers are not asked (work/loader.ts), a verdict is refused with document_on_hold (review.ts),
+ * and a router start for an input's approval is skipped while a document written from it is held (routerHeldBy).
+ * Its owner decides: any send to its agent is the rewrite (input-threads.ts rewriteHeldDocument), or Review as is.
+ *
+ * Output: ids, titles, names, version numbers and times. Nothing here logs.
+ */
+import type { PrismaClient } from "#prisma";
+import { documentAccess, type Viewer } from "./access.js";
+import { principalNames } from "./comments.js";
+import { dependentsOf } from "./dependents.js";
+import { setInputIds } from "./set-inputs.js";
+import { liveAgentWhere } from "../live-agent.js";
+import { TERMINAL_RUN_STATUSES } from "../host-status.js";
+import type { HoldFacts } from "../work/state.js";
+
+/** A changed input of a held document. */
+export interface HoldInput {
+  id: string;
+  title: string;
+  from: number;
+  to: number;
+  /** Its new version is still in review (not decided yet). */
+  inReview: boolean;
+}
+
+/** A reviewer of an input who changed their verdict to request changes after the document was written. */
+export interface HoldVerdict {
+  /** The input's reviewer id (DocumentReviewer): what a send of the late item takes. */
+  reviewerId: string;
+  inputId: string;
+  inputTitle: string;
+  reviewer: string;
+}
+
+export interface DocumentHold {
+  documentId: string;
+  ownerId: string;
+  /** The document's agent (who rewrites it); null when it has none. */
+  agentId: string | null;
+  agentName: string | null;
+  inputs: HoldInput[];
+  verdicts: HoldVerdict[];
+  /** The earliest cause: a send after it is the rewrite. */
+  since: Date;
+  /** Its agent's run rewriting it now. */
+  rewriting: { name: string; startedAt: Date; runId: string } | null;
+  /** The last rewrite ended without a new version: its agent's name. */
+  stoppedWithout: string | null;
+}
+
+/** Read when called: a module-level Set could be built before host-status.js has evaluated (an import cycle). */
+const isTerminal = (status: string): boolean => (TERMINAL_RUN_STATUSES as readonly string[]).includes(status);
+const OPEN_INPUT = new Set(["in_review", "changes_requested"]);
+
+function snapshot(value: unknown): Record<string, number> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((e): e is [string, number] => typeof e[1] === "number"));
+}
+
+/** The holds of the documents among `documentIds` that are on hold (the others are absent). */
+export async function documentHolds(
+  db: PrismaClient,
+  documentIds: readonly string[],
+): Promise<Map<string, DocumentHold>> {
+  const out = new Map<string, DocumentHold>();
+  if (documentIds.length === 0) return out;
+  const docs = await db.document.findMany({
+    where: { id: { in: [...new Set(documentIds)] }, reviewState: "in_review" },
+    select: {
+      id: true,
+      ownerId: true,
+      agentId: true,
+      setId: true,
+      planSetId: true,
+      createdAt: true,
+      inputVersionsCleared: true,
+      inputChangeClearedAt: true,
+      currentVersion: { select: { inputVersions: true } },
+    },
+  });
+  if (docs.length === 0) return out;
+
+  // When each was written: the start of the run that wrote its newest agent-written version, else its creation.
+  const runVersions = await db.documentVersion.findMany({
+    where: { documentId: { in: docs.map((d) => d.id) }, runId: { not: null } },
+    orderBy: [{ number: "desc" }],
+    select: { documentId: true, runId: true },
+  });
+  const newestRun = new Map<string, string>();
+  for (const v of runVersions) if (!newestRun.has(v.documentId)) newestRun.set(v.documentId, v.runId!);
+  const writeRuns = newestRun.size
+    ? await db.run.findMany({ where: { id: { in: [...newestRun.values()] } }, select: { id: true, startedAt: true } })
+    : [];
+  const runStart = new Map(writeRuns.map((r) => [r.id, r.startedAt]));
+  const writtenAt = new Map(
+    docs.map((d) => [d.id, (newestRun.has(d.id) ? runStart.get(newestRun.get(d.id)!) : undefined) ?? d.createdAt]),
+  );
+
+  // Each document's inputs: its set's Inputs rail (every member of the set), else its own links.
+  const inputsOf = new Map<string, string[]>();
+  const membersOfSet = new Map<string, string[]>();
+  for (const d of docs) {
+    const key = d.planSetId ? `p:${d.planSetId}` : d.setId ? `s:${d.setId}` : null;
+    let members = [d.id];
+    if (key) {
+      if (!membersOfSet.has(key)) {
+        const rows = await db.document.findMany({
+          where: { ...(d.planSetId ? { planSetId: d.planSetId } : { setId: d.setId }), removedFromPlan: false },
+          select: { id: true },
+        });
+        membersOfSet.set(
+          key,
+          rows.map((r) => r.id),
+        );
+      }
+      members = membersOfSet.get(key)!;
+      if (!members.includes(d.id)) members = [...members, d.id];
+    }
+    inputsOf.set(d.id, await setInputIds(db, members));
+  }
+  const inputIds = [...new Set([...inputsOf.values()].flat())];
+  if (inputIds.length === 0) return out;
+  const inputs = new Map(
+    (
+      await db.document.findMany({
+        where: { id: { in: inputIds }, reviewState: { not: "archived" } },
+        select: {
+          id: true,
+          title: true,
+          reviewState: true,
+          currentVersion: { select: { number: true, createdAt: true } },
+        },
+      })
+    ).map((i) => [i.id, i]),
+  );
+  const versions = await db.documentVersion.findMany({
+    where: { documentId: { in: [...inputs.keys()] } },
+    select: { documentId: true, number: true, createdAt: true },
+  });
+  // The input's newest version at `at` (null: it had none yet).
+  const versionAt = (inputId: string, at: Date): number | null => {
+    let n: number | null = null;
+    for (const v of versions)
+      if (v.documentId === inputId && v.createdAt <= at && (n === null || v.number > n)) n = v.number;
+    return n;
+  };
+  const versionTime = new Map(versions.map((v) => [`${v.documentId}:${v.number}`, v.createdAt]));
+
+  // Verdicts to request changes on the inputs, and the approvals given on the same versions before.
+  const reviewers = await db.documentReviewer.findMany({
+    where: { documentId: { in: [...inputs.keys()] }, verdict: "changes_requested", verdictAt: { not: null } },
+    select: { id: true, documentId: true, principalId: true, guestId: true, versionNumber: true, verdictAt: true },
+  });
+  const approvals = reviewers.length
+    ? await db.documentReviewEvent.findMany({
+        where: { documentId: { in: [...new Set(reviewers.map((r) => r.documentId))] }, kind: "approved" },
+        select: { documentId: true, versionNumber: true, actorPrincipalId: true, actorGuestId: true, createdAt: true },
+      })
+    : [];
+
+  type Draft = {
+    doc: (typeof docs)[number];
+    inputs: HoldInput[];
+    verdicts: (HoldVerdict & { at: Date })[];
+    since: Date;
+  };
+  const drafts: Draft[] = [];
+  for (const d of docs) {
+    const written = writtenAt.get(d.id)!;
+    const recorded = snapshot(d.currentVersion?.inputVersions);
+    const cleared = snapshot(d.inputVersionsCleared);
+    const clearedAt = d.inputChangeClearedAt;
+    const changed: HoldInput[] = [];
+    const verdicts: (HoldVerdict & { at: Date })[] = [];
+    let since: Date | null = null;
+    const earliest = (at: Date) => {
+      if (!since || at < since) since = at;
+    };
+    for (const inputId of inputsOf.get(d.id) ?? []) {
+      const input = inputs.get(inputId);
+      const current = input?.currentVersion?.number;
+      if (!input || current === undefined) continue;
+      const atWrite = versionAt(inputId, written);
+      const candidates = [recorded[inputId], atWrite ?? undefined].filter((n): n is number => n !== undefined);
+      if (candidates.length === 0) continue; // an input newer than this document: it was not written from it
+      // Sent to review as is at a later version: the change is counted from there.
+      const asIs = cleared[inputId];
+      const from = Math.max(Math.min(...candidates), asIs !== undefined && asIs <= current ? asIs : 0);
+      if (current > from && cleared[inputId] !== current) {
+        changed.push({
+          id: inputId,
+          title: input.title,
+          from,
+          to: current,
+          inReview: OPEN_INPUT.has(input.reviewState),
+        });
+        earliest(versionTime.get(`${inputId}:${from + 1}`) ?? input.currentVersion!.createdAt);
+      }
+      for (const r of reviewers) {
+        if (r.documentId !== inputId || r.versionNumber !== from || !r.verdictAt) continue;
+        if (r.verdictAt <= written || (clearedAt && r.verdictAt <= clearedAt)) continue;
+        const approvedBefore = approvals.some(
+          (e) =>
+            e.documentId === inputId &&
+            e.versionNumber === from &&
+            e.createdAt <= written &&
+            ((r.principalId !== null && e.actorPrincipalId === r.principalId) ||
+              (r.guestId !== null && e.actorGuestId === r.guestId)),
+        );
+        if (!approvedBefore) continue;
+        verdicts.push({ reviewerId: r.id, inputId, inputTitle: input.title, reviewer: "", at: r.verdictAt });
+        earliest(r.verdictAt);
+      }
+    }
+    if (since && (changed.length || verdicts.length)) drafts.push({ doc: d, inputs: changed, verdicts, since });
+  }
+  if (drafts.length === 0) return out;
+
+  // Reviewers' names, as the review panel gives them.
+  const reviewerRows = reviewers.filter((r) => drafts.some((x) => x.verdicts.some((v) => v.reviewerId === r.id)));
+  const names = await principalNames(
+    db,
+    reviewerRows.flatMap((r) => (r.principalId ? [r.principalId] : [])),
+  );
+  const guestIds = reviewerRows.flatMap((r) => (r.guestId ? [r.guestId] : []));
+  const guests = new Map(
+    guestIds.length
+      ? (await db.documentGuest.findMany({ where: { id: { in: guestIds } }, select: { id: true, name: true } })).map(
+          (g) => [g.id, `${g.name} (guest)`],
+        )
+      : [],
+  );
+  const nameOf = (id: string): string => {
+    const r = reviewerRows.find((x) => x.id === id);
+    if (r?.principalId) return names.get(r.principalId) ?? "Former member";
+    if (r?.guestId) return guests.get(r.guestId) ?? "Guest";
+    return "Someone";
+  };
+
+  // The rewrite: a send to its agent after the hold began (threads sent with a run), still going or ended.
+  const agentIds = [...new Set(drafts.flatMap((x) => (x.doc.agentId ? [x.doc.agentId] : [])))];
+  const agents = new Map(
+    agentIds.length
+      ? (
+          await db.agent.findMany({ where: liveAgentWhere({ id: { in: agentIds } }), select: { id: true, name: true } })
+        ).map((a) => [a.id, a.name])
+      : [],
+  );
+  const sends = await db.commentThread.findMany({
+    where: { documentId: { in: drafts.map((x) => x.doc.id) }, sentRunId: { not: null } },
+    orderBy: [{ sentAt: "desc" }],
+    select: { documentId: true, sentRunId: true, sentAt: true },
+  });
+  const sendRuns = new Map(
+    sends.length
+      ? (
+          await db.run.findMany({
+            where: { id: { in: [...new Set(sends.map((t) => t.sentRunId!))] } },
+            select: { id: true, status: true, startedAt: true, agent: { select: { name: true } } },
+          })
+        ).map((r) => [r.id, r])
+      : [],
+  );
+  for (const x of drafts) {
+    const agentName = x.doc.agentId ? (agents.get(x.doc.agentId) ?? null) : null;
+    const after = sends.filter((t) => t.documentId === x.doc.id && t.sentAt && t.sentAt >= x.since);
+    const running = after.map((t) => sendRuns.get(t.sentRunId!)).find((r) => r && !isTerminal(r.status)) ?? null;
+    const last = after.length ? (sendRuns.get(after[0].sentRunId!) ?? null) : null;
+    out.set(x.doc.id, {
+      documentId: x.doc.id,
+      ownerId: x.doc.ownerId,
+      agentId: x.doc.agentId,
+      agentName,
+      inputs: x.inputs,
+      verdicts: x.verdicts.map(({ at: _at, ...v }) => ({ ...v, reviewer: nameOf(v.reviewerId) })),
+      since: x.since,
+      rewriting: running ? { name: running.agent.name, startedAt: running.startedAt, runId: running.id } : null,
+      // A rewrite that wrote a version moved "written" past the cause, so a hold still here means it wrote none.
+      stoppedWithout: !running && last && isTerminal(last.status) ? last.agent.name : null,
+    });
+  }
+  return out;
+}
+
+/** One document's hold, or null. */
+export async function documentHold(db: PrismaClient, documentId: string): Promise<DocumentHold | null> {
+  return (await documentHolds(db, [documentId])).get(documentId) ?? null;
+}
+
+/** Refuses a verdict on a held document (review.ts). */
+export async function assertNotOnHold(db: PrismaClient, documentId: string): Promise<void> {
+  if (await documentHold(db, documentId)) throw new Error("document_on_hold");
+}
+
+/**
+ * The hold as `viewer` may see it, for the state line: an input it cannot read has no title (and its reviewers no
+ * names); with no viewer (lists), no titles or names at all.
+ */
+export async function holdFacts(db: PrismaClient, hold: DocumentHold, viewer: Viewer | null): Promise<HoldFacts> {
+  const readable = new Set<string>();
+  if (viewer && viewer.kind !== "guest") {
+    for (const id of new Set([...hold.inputs.map((i) => i.id), ...hold.verdicts.map((v) => v.inputId)]))
+      if ((await documentAccess(db, id, viewer)) !== "none") readable.add(id);
+  }
+  return {
+    inputs: hold.inputs.map((i) => ({
+      title: readable.has(i.id) ? i.title : null,
+      from: i.from,
+      to: i.to,
+      inReview: i.inReview,
+    })),
+    verdicts: hold.verdicts.map((v) => ({
+      reviewer: readable.has(v.inputId) ? v.reviewer : null,
+      input: readable.has(v.inputId) ? v.inputTitle : null,
+    })),
+    rewriting: hold.rewriting ? { name: hold.rewriting.name, startedAt: hold.rewriting.startedAt } : null,
+    stoppedWithout: hold.stoppedWithout,
+  };
+}
+
+/** The review events whose router start would move on from an input (a copy of a held document could follow). */
+const MOVES_ON = new Set(["approved", "force_approved", "agent_accepted"]);
+
+/**
+ * The held (or rewriting) document written from the input a router job is for, when the job's event moves on from
+ * that input (an approval): its router does not start another copy of it; the owner decides. Null otherwise.
+ */
+export async function routerHeldBy(
+  db: PrismaClient,
+  job: { documentId: string | null; setId: string | null; eventKind: string | null },
+): Promise<{ id: string; title: string } | null> {
+  if (!job.eventKind || !MOVES_ON.has(job.eventKind)) return null;
+  const sources = job.documentId
+    ? [job.documentId]
+    : job.setId
+      ? (await db.document.findMany({ where: { setId: job.setId }, select: { id: true } })).map((d) => d.id)
+      : [];
+  const dependents = new Set<string>();
+  for (const id of sources) for (const d of await dependentsOf(db, id)) dependents.add(d);
+  for (const s of sources) dependents.delete(s);
+  if (dependents.size === 0) return null;
+  const holds = await documentHolds(db, [...dependents]);
+  const first = [...holds.keys()][0];
+  if (!first) return null;
+  const doc = await db.document.findUnique({ where: { id: first }, select: { id: true, title: true } });
+  return doc;
+}

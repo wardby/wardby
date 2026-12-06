@@ -10,7 +10,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createThread } from "../core/documents/comments.js";
 import { sendWithInputThreads } from "../core/documents/input-threads.js";
 import { reviewDocument, submitForReview } from "../core/documents/review.js";
-import { createDocument } from "../core/documents/service.js";
+import { createDocument, publishVersion } from "../core/documents/service.js";
+import { principalNames } from "../core/documents/comments.js";
+import {
+  ON_HOLD_LABEL,
+  reviewerHoldText,
+  REWRITE_CONFIRM_TEXT,
+  rewriteWithText,
+  rewritingLabel,
+} from "../core/work/state.js";
 import type { Executor } from "../providers/executor/types.js";
 import { startTestWebServer, TEST_CIPHER, type TestWebServer } from "./test-server.test-support.js";
 
@@ -242,5 +250,93 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await server.db.document.delete({ where: { id: doc.id } });
       await context.close();
     }, 60_000);
+    it("hold and rerun (#721): the owner rewrites a held document with its agent, confirmed in place; its reviewer sees the hold line and no verdict buttons", async () => {
+      const input = await server.design({
+        title: "Directions overview",
+        kind: "document",
+        markdown: "# Directions\n\nGo north.\n",
+        access: "comment",
+      });
+      const owner = input.principalIds.owner;
+      const as = (principalId: string) => ({ kind: "principal" as const, principalId });
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: input.documentId,
+        viewer: as(owner),
+        reviewers: [input.principalIds.first, input.principalIds.second],
+      });
+      const agent = await server.db.agent.create({
+        data: {
+          name: `critic-hold-${input.documentId.slice(-6)}`,
+          systemPrompt: "Edit documents.",
+          model: "claude-haiku-4-5",
+          budgetUsd: 1,
+          ownerId: owner,
+          documentTools: { access: "write", reviewers: [owner] },
+        },
+      });
+      agents.push(agent.id);
+      const critique = await createDocument(server.db, TEST_CIPHER, {
+        ownerId: owner,
+        title: "Critique",
+        markdown: `# Critique\n\nBuilt on [the directions](/d/${input.documentId}).\n`,
+        agentId: agent.id,
+      });
+      await server.db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: critique.id,
+          granteeKind: "principal",
+          granteePrincipalId: input.principalIds.first,
+          granteeKey: `principal:${input.principalIds.first}`,
+          level: "comment",
+        },
+      });
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: critique.id,
+        viewer: as(owner),
+        reviewers: [input.principalIds.first],
+      });
+      // The overview gets a new version after the Critique was written: the Critique is on hold.
+      await publishVersion(server.db, TEST_CIPHER, {
+        documentId: input.documentId,
+        markdown: "# Directions\n\nGo south.\n",
+        via: "editor",
+        createdById: owner,
+      });
+      const ownerName = (await principalNames(server.db, [owner])).get(owner)!;
+
+      // The reviewer: the hold line in place of the verdict buttons.
+      const rc = await browser.newContext();
+      await rc.addCookies([input.cookie]);
+      const r = await rc.newPage();
+      await r.goto(`${server.origin}/d/${critique.id}`);
+      await r.getByRole("tab", { name: "Review" }).click();
+      const rcard = r.locator(".rv-panel .rv-card").first();
+      await expect.poll(() => rcard.textContent(), { timeout: 20_000 }).toContain(reviewerHoldText(ownerName));
+      expect(await r.locator(".rv-panel").getByRole("button", { name: "Approve" }).count()).toBe(0);
+      expect(await r.locator(".rv-panel").textContent()).toContain(ON_HOLD_LABEL);
+      await rc.close();
+
+      // The owner: Rewrite with <agent>, confirmed in place, then the document reads rewriting.
+      const oc = await browser.newContext();
+      await oc.addCookies([input.ownerCookie]);
+      const o = await oc.newPage();
+      await o.goto(`${server.origin}/d/${critique.id}`);
+      await o.getByRole("tab", { name: "Review" }).click();
+      const card = o.locator(".rv-panel .rv-card").first();
+      await expect
+        .poll(() => card.textContent(), { timeout: 20_000 })
+        .toContain("Rewrite it, or send it to review as is?");
+      await card.getByRole("button", { name: rewriteWithText(agent.name) }).click();
+      await expect.poll(() => card.textContent()).toContain(`${agent.name} writes a new version of this document from`);
+      await card.getByRole("button", { name: REWRITE_CONFIRM_TEXT, exact: true }).click();
+      await expect
+        .poll(() => o.locator(".rv-panel").textContent(), { timeout: 20_000 })
+        .toContain(rewritingLabel(agent.name));
+      expect(
+        await server.db.commentThread.count({ where: { documentId: critique.id, sentRunId: { not: null } } }),
+      ).toBe(1);
+      await oc.close();
+    }, 90_000);
   },
 );
