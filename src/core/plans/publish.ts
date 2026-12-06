@@ -14,6 +14,7 @@ import { formatFor } from "../documents/formats/index.js";
 import { documentSecretValues } from "../documents/redact.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { inReviewTx, submitForReview } from "../documents/review.js";
+import { assertRoutedRunWritable, workStateOf } from "../work/work-state.js";
 import type { Viewer } from "../documents/access.js";
 import { notifyDocumentChange } from "../documents/events.js";
 import { recordFinished } from "../documents/finish.js";
@@ -43,7 +44,9 @@ export type PlanPublishError =
   | "plan_files_unsupported"
   | "plan_not_stored"
   | "plan_publish_failed"
-  | "plan_publish_busy";
+  | "plan_publish_busy"
+  /** The work the planner was routed for, or its plan's set, was parked or stopped while it ran (#721 X1). */
+  | "work_parked";
 export type PlanDocumentChange =
   "created" | "updated" | "unchanged" | "removed" | "approved_unchanged" | "rejected_unchanged" | "archived_unchanged";
 
@@ -446,6 +449,12 @@ export async function publishPlanFromRun(
   if (coding.planFilesStatus !== "stored") return { number, error: publishErrorOf(coding.planFilesStatus), ...flag };
   const layout = parsePlanLayout(await loadPlanFiles(db, runId, "output"));
   if (!layout.ok) return { number, error: layout.error, ...flag };
+  // Stopped work never restarts itself (#721 X1): a planner routed for work parked or stopped meanwhile, or whose
+  // plan's set was, publishes and submits nothing, so no reviewer is asked.
+  if (await planWorkHeld(db, runId, planner)) {
+    await markPublish(db, runId, null);
+    return { number, error: "work_parked", ...flag };
+  }
   const given = await givenDocuments(db, runId);
   const clock = deps.clock ?? realClock;
   let set: PlanSetRef | undefined;
@@ -480,6 +489,22 @@ export async function publishPlanFromRun(
       await planSetChanged(db, set.id);
     }
   }
+}
+
+/** Whether the planner's routed work, or its existing plan's set, is parked or stopped (#721 X1). */
+async function planWorkHeld(db: PrismaClient, runId: string, planner: PlannerRun): Promise<boolean> {
+  try {
+    await assertRoutedRunWritable(db, runId);
+  } catch (err) {
+    if (err instanceof Error && err.message === "work_parked") return true;
+    throw err;
+  }
+  const { coding, number } = planner;
+  const plan = await db.planSet.findUnique({
+    where: { agentId_repository_number: { agentId: coding.run.agentId, repository: coding.repository, number } },
+    select: { setId: true },
+  });
+  return plan?.setId ? (await workStateOf(db, { setId: plan.setId })) !== null : false;
 }
 
 /** A revision run whose input files no longer pass the layout: what it was given is unknown. */

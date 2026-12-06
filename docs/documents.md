@@ -646,7 +646,13 @@ cannot be stopped never undoes the stop. `stop_work` and
 (`stop_work` also `stoppedText`), and the web dialog says the same words:
 "Stopped. Nothing was running." when nothing was. A stopped set shows no agent
 at work (no "router working" or "writing"): a run there that could not be
-stopped can no longer write into it. Parked work stays in Active; stopped work leaves Waiting
+stopped can no longer write into it: its `doc_*` writes are refused, a coding
+planner below it publishes no plan (`work_parked`), and a comment send's edit
+that finishes afterwards is not applied (each thread is told so). For work
+started from a brief, a parked or stopped stage holds the brief's whole router
+chain. Marking a stage done refuses writes into that set and router starts from
+it, but not a next stage's writer already running in another set; the Mark done
+dialog says when one is. Parked work stays in Active; stopped work leaves Waiting
 for me and Active for **Stopped** on the Done tab (`list_work` with tab
 `approved` returns it as `stopped`, and `counts.stopped`), and a project whose
 every set is done or stopped is finished. Reopening brings stopped work back;

@@ -117,10 +117,21 @@ export async function assertWorkWritable(
   for (const setId of setIds) await assertWorkActive(db, { setId });
   // An agent's run routed for held work writes nothing, a new set included (#721 X1): a writer a router started
   // before the stop, or the router told of the stop itself, never creates or submits the next stage.
-  if (viewer?.kind === "agent") {
-    const routed = await routedWorkState(db, viewer.runId);
-    if (routed) throw new Error("work_parked", { cause: routed });
-  }
+  if (viewer?.kind === "agent") await assertRoutedRunWritable(db, viewer.runId);
+}
+
+/**
+ * Refuses (work_parked) an agent run's output when the work it was routed for is parked or stopped (#721 X1): native
+ * doc_* writes (assertWorkWritable), a coding planner's plan publish (plans/publish.ts) and a send run's edit
+ * (agent-loop.ts onDocumentRunFinished). Work marked done (completed) blocks writes into its own set and router
+ * starts from it (routedDelegation), but not a next stage's writer already running in another set (#721 I5 ruling).
+ */
+export async function assertRoutedRunWritable(
+  db: RoutedDb & Pick<Prisma.TransactionClient, "reviewJob" | "run">,
+  runId: string,
+): Promise<void> {
+  const routed = await routedWorkState(db, runId);
+  if (routed && routed !== "completed") throw new Error("work_parked", { cause: routed });
 }
 
 /**
@@ -151,13 +162,42 @@ type RoutedDb = Pick<Prisma.TransactionClient, "documentSet" | "workItem" | "doc
  * run carries (routedIssue); null when that work is active, or the job has neither (request_work).
  */
 export async function workStateOfJob(
-  db: RoutedDb & Pick<Prisma.TransactionClient, "reviewJob">,
+  db: RoutedDb & Pick<Prisma.TransactionClient, "reviewJob" | "run">,
   jobId: string,
 ): Promise<WorkState | null> {
-  const job = await db.reviewJob.findUnique({ where: { id: jobId }, select: { setId: true, documentId: true } });
+  const job = await db.reviewJob.findUnique({
+    where: { id: jobId },
+    select: { setId: true, documentId: true, routerRunId: true },
+  });
   if (!job) return null;
   const setId = job.setId ?? (job.documentId ? await setIdOfDocument(db, job.documentId) : null);
-  return workStateOf(db, { setId, workItemId: await routedIssue(db, { setId, documentId: job.documentId }) });
+  const own = await workStateOf(db, {
+    setId,
+    workItemId: await routedIssue(db, { setId, documentId: job.documentId }),
+  });
+  if (own || setId || !job.routerRunId) return own;
+  // A brief's hand-off (no set of its own, #721 I2): the work is the chain its router run started. A set made by
+  // that run or a run below it that was parked or stopped holds the whole chain; one marked done holds only itself.
+  return chainHold(db, job.routerRunId);
+}
+
+/** How deep chainHold looks below a brief's router run (a run's parentRunId chain is short in practice). */
+const CHAIN_DEPTH = 8;
+
+/** Parked or stopped, when a set created by `rootRunId` or a run below it is; else null. */
+async function chainHold(db: RoutedDb & Pick<Prisma.TransactionClient, "run">, rootRunId: string) {
+  let level = [rootRunId];
+  const runs = [rootRunId];
+  for (let i = 0; level.length > 0 && i < CHAIN_DEPTH; i++) {
+    level = (await db.run.findMany({ where: { parentRunId: { in: level } }, select: { id: true } })).map((r) => r.id);
+    runs.push(...level);
+  }
+  const held = await db.documentSet.findFirst({
+    where: { createdByRunId: { in: runs }, workState: { in: ["parked", "stopped"] } },
+    orderBy: { workState: "desc" },
+    select: { workState: true },
+  });
+  return asState(held?.workState);
 }
 
 /**
