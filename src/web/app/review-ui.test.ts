@@ -2061,26 +2061,14 @@ describe("ReviewPanel: a note added after the verdict", () => {
       routing: { router: { id: "fr", name: "feature-router" }, jobs: [] },
     });
 
-    it("Approve opens You're the last reviewer with the typed note; Approve and hand sends note and verdict together", async () => {
+    it("the last reviewer's button reads Approve and hand to <router>: one click sends the typed note and the verdict (#721 R7-3)", async () => {
       const review = vi.fn().mockResolvedValue({ review: view("approved") });
       const panel = mount(routed("approved"), review);
-      type(box(panel), "Watch the totals");
-      buttonOf(panel, /^Approve v2$/)!.click();
-      expect(review).not.toHaveBeenCalled();
-      const step = panel.querySelector<HTMLElement>(".rv-last")!;
-      expect(step.getAttribute("aria-label")).toBe("You're the last reviewer");
-      expect(step.textContent).toContain(
-        "Your approval hands this to feature-router. Add anything it should know first.",
+      expect(buttonOf(panel, /^Approve v2$/)).toBeFalsy();
+      expect(panel.querySelector(".rv-last")!.textContent).toBe(
+        "You're the last reviewer. Your approval hands this to feature-router. Add anything it should know first.",
       );
-      expect(step.querySelector("textarea")!.value).toBe("Watch the totals");
-      expect(document.activeElement).toBe(step.querySelector("textarea"));
-      // Cancel: nothing recorded, the note kept, focus back on Approve.
-      buttonOf(panel, "Cancel")!.click();
-      expect(panel.querySelector(".rv-last")).toBeNull();
-      expect(box(panel).value).toBe("Watch the totals");
-      expect(document.activeElement).toBe(buttonOf(panel, /^Approve v2$/));
-      buttonOf(panel, /^Approve v2$/)!.click();
-      type(panel.querySelector<HTMLTextAreaElement>(".rv-last textarea")!, "Watch the totals line");
+      type(box(panel), "Watch the totals line");
       buttonOf(panel, "Approve and hand to feature-router")!.click();
       await vi.waitFor(() => expect(review).toHaveBeenCalledTimes(1));
       expect(review).toHaveBeenCalledWith({
@@ -2094,7 +2082,6 @@ describe("ReviewPanel: a note added after the verdict", () => {
     it("an empty note is allowed", async () => {
       const review = vi.fn().mockResolvedValue({ review: view("approved") });
       const panel = mount(routed("changes_requested"), review);
-      buttonOf(panel, /^Approve v2$/)!.click();
       buttonOf(panel, "Approve and hand to feature-router")!.click();
       await vi.waitFor(() =>
         expect(review).toHaveBeenCalledWith({ action: "verdict", verdict: "approve", versionNumber: 2 }),

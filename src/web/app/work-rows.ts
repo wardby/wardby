@@ -863,7 +863,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       );
     if (d.canApprove && d.approveHandsTo) {
       // The last verdict owed on a routed document: the note should reach the router with it (#721 LN), so Approve
-      // opens the document's "You're the last reviewer" step instead of approving from the row.
+      // opens the document at its note box, beside "Approve and hand to <router>" (#721 R7-3), instead of approving here.
       out.push(
         h(
           "a",

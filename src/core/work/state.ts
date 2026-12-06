@@ -369,8 +369,8 @@ export function reopenLinesOf(view: ReopenView): string[] {
 }
 
 /**
- * Approve as the last verdict owed on a routed document (#721 LN): Approve opens a step first, so the note reaches the
- * router with the verdict instead of after it starts.
+ * Approve as the last verdict owed on a routed document (#721 LN, R7-3): the button itself reads "Approve and hand to
+ * <router>", one click, the note box going with the verdict, so the note reaches the router before it starts.
  */
 export const LAST_REVIEWER_TITLE = "You're the last reviewer";
 export const lastApproveLineText = (router: string): string =>

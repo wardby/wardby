@@ -275,7 +275,6 @@ export class ReviewPanel {
   /** Opening Request changes cleared the box of the viewer's saved note (nothing typed to carry in). */
   private changesCleared = false;
   /** Approve as the last verdict owed on a routed document is open (#721 LN): nothing recorded until Approve and hand. */
-  private approveOpen = false;
   /** The force note as typed: kept across re-renders (a failed force keeps it). */
   private forceNote = "";
   /** The reject note as typed: kept across re-renders (a failed reject keeps it). */
@@ -428,15 +427,15 @@ export class ReviewPanel {
   }
 
   /**
-   * Opens the Review tab on "You're the last reviewer" (the work index's Approve vN… for the last reviewer on a routed
-   * document, `?step=approve`). False, and nothing opens, when the viewer's Approve would not be the last one owed.
+   * Opens the Review tab on the last reviewer's note box, ready for "Approve and hand to <router>" (the work index's
+   * Approve vN… for the last reviewer on a routed document, `?step=approve`; #721 R7-3: no separate step). False, and
+   * nothing opens, when the viewer's Approve would not be the last one owed.
    */
   startApprove(): boolean {
     if (!this.review.can.review || lastApproveRouter(this.review) === null) return false;
     this.host.showReviewTab();
-    this.approveOpen = true;
     this.render();
-    this.host.panel.querySelector<HTMLTextAreaElement>(".rv-last textarea")?.focus();
+    this.host.panel.querySelector<HTMLTextAreaElement>("#rv-verdict-note")?.focus();
     return true;
   }
 
@@ -836,50 +835,9 @@ export class ReviewPanel {
       );
       return box;
     }
-    // Approve as the last verdict owed on a routed document: its own step, so the note goes with the verdict to the
-    // router (#721 LN). Everyone else's Approve stays one click.
+    // Approve as the last verdict owed on a routed document says what it does on the button itself (#721 R7-3): "Approve
+    // and hand to <router>", one click, the note box above going with it. No second step.
     const lastRouter = c.approve && !given ? lastApproveRouter(r) : null;
-    if (this.approveOpen && lastRouter) {
-      const last = h("textarea", {
-        attrs: { rows: "4" },
-        aria: { label: VERDICT_NOTE_LABEL },
-        onInput: (e) => {
-          this.note = (e.target as HTMLTextAreaElement).value;
-          this.noteTyped = true;
-        },
-      });
-      last.value = this.note;
-      box.append(
-        h(
-          "div",
-          {
-            class: "rv-changes rv-last",
-            role: "group",
-            aria: { label: LAST_REVIEWER_TITLE },
-            onKeyDown: (e: KeyboardEvent) => {
-              if (e.key !== "Escape") return;
-              e.preventDefault();
-              this.closeApprove();
-            },
-          },
-          h("h4", {}, LAST_REVIEWER_TITLE),
-          h("p", { class: "muted" }, lastApproveLineText(lastRouter)),
-          last,
-          h(
-            "div",
-            { class: "rv-actions" },
-            btn(approveAndHandText(lastRouter), () => void this.verdict("approve"), "primary"),
-            h(
-              "button",
-              { type: "button", class: "link", disabled: this.busy, onClick: () => this.closeApprove() },
-              "Cancel",
-            ),
-          ),
-        ),
-      );
-      return box;
-    }
-    this.approveOpen = false;
     // Once the verdict's router has started (or queued the verdict as it was), the box says so before a note is typed
     // (#721 change 2): a note added now goes to the next document's owner to send on.
     const lateRouter = r.routing?.router?.name && this.lateNow() ? r.routing.router.name : null;
@@ -939,13 +897,8 @@ export class ReviewPanel {
     if (choose) row.append(this.button("Choose this option", () => this.open("choose"), "primary", "choose"));
     if (c.approve) {
       const approve = this.button(
-        c.approve,
-        () => {
-          if (!lastRouter) return void this.verdict("approve");
-          this.approveOpen = true;
-          this.render();
-          this.host.panel.querySelector<HTMLTextAreaElement>(".rv-last textarea")?.focus();
-        },
+        lastRouter ? approveAndHandText(lastRouter) : c.approve,
+        () => void this.verdict("approve"),
         choose ? "neutral" : "primary",
         "approve",
       );
@@ -990,6 +943,8 @@ export class ReviewPanel {
         ),
       );
     box.append(row);
+    if (lastRouter)
+      box.append(h("p", { class: "rv-last muted" }, `${LAST_REVIEWER_TITLE}. ${lastApproveLineText(lastRouter)}`));
     if (alone) box.append(h("p", { class: "rv-set-note muted" }, alone));
     // Before the viewer's verdict, what each verdict does, one short line each (shared with review_document's
     // description), and the router's part. Reject's line is said once, by the Reject button (sections).
@@ -1008,13 +963,6 @@ export class ReviewPanel {
   private verdictHelp(): string[] {
     const router = this.review.routing?.router?.name ?? null;
     return [APPROVE_MEANING_TEXT, changesMeaningText(router), ...(router ? [routerNextText(router)] : [])];
-  }
-
-  /** Closes "You're the last reviewer" (Cancel, Escape): nothing recorded, the note kept, focus back on Approve. */
-  private closeApprove(): void {
-    this.approveOpen = false;
-    this.render();
-    this.host.panel.querySelector<HTMLButtonElement>('button[data-verdict="approve"]')?.focus();
   }
 
   /** Closes "What needs to change?" (Cancel, Escape): nothing recorded, focus back on Request changes. */
@@ -2386,7 +2334,6 @@ export class ReviewPanel {
       this.noteTyped = false;
       this.noteSaved = false;
       this.changesOpen = false;
-      this.approveOpen = false;
       this.raced = null;
       this.render();
       return;

@@ -172,8 +172,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           verdict: "approve",
           versionNumber: 1,
         });
-        // The work index's Approve v1… lands on the step (?step=approve): the last reviewer's Approve does not record
-        // on click; it asks for anything the router should know, and sends the note with the verdict (#721 LN).
+        // The work index's Approve v1… lands on the note box (?step=approve): the last reviewer's button says what it
+        // does, Approve and hand to <router>, and one click sends the note with the verdict (#721 LN, R7-3).
         const context = await browser.newContext();
         await context.addCookies([d.cookie]);
         const a = await context.newPage();
@@ -182,13 +182,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect
           .poll(() => panel.locator(".rv-last").textContent(), { timeout: 20_000 })
           .toContain(`Your approval hands this to ${router.name}. Add anything it should know first.`);
-        await a.getByRole("button", { name: "Cancel" }).click();
-        await a.getByRole("textbox", { name: "Your note (optional): sent with your verdict" }).fill("Mind the totals");
-        await a.getByRole("button", { name: "Approve v1", exact: true }).click();
-        const step = a.getByRole("group", { name: "You're the last reviewer" });
-        expect(await step.getByRole("textbox").inputValue()).toBe("Mind the totals");
+        expect(await a.getByRole("button", { name: "Approve v1", exact: true }).count()).toBe(0);
         const before = calls.length;
-        await step.getByRole("textbox").fill("Mind the totals line");
+        await a
+          .getByRole("textbox", { name: "Your note (optional): sent with your verdict" })
+          .fill("Mind the totals line");
         await a.getByRole("button", { name: `Approve and hand to ${router.name}` }).click();
         await expect
           .poll(
