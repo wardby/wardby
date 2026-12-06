@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { Marked } from "marked";
 import { escapeHtml } from "../core/html-escape.js";
+import { slugify } from "../help/catalog.js";
 import { loadBundledHelpCatalog } from "../help/runtime.js";
 import { findHelpPage } from "../help/search.js";
 import { pageHeaders } from "./security.js";
@@ -52,6 +53,10 @@ export function helpArticleHtml(markdown: string, from: string): string {
       },
       image() {
         return "";
+      },
+      // Each heading's id is the slug article links use (#fragment), so a link to a section lands on it.
+      heading({ tokens, depth, text }) {
+        return `<h${depth} id="${escapeHtml(slugify(text))}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
       },
       link({ href, title, tokens }) {
         const inner = this.parser.parseInline(tokens);

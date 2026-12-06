@@ -28,6 +28,11 @@ describe("help pages", () => {
     expect(html).not.toContain("x.ts");
   });
 
+  it("headings carry the slug article links use, so a #fragment lands on its section", () => {
+    const html = helpArticleHtml("## Verdicts wait for every reviewer\n\nx", "route-work-from-reviews");
+    expect(html).toContain('<h2 id="verdicts-wait-for-every-reviewer">Verdicts wait for every reviewer</h2>');
+  });
+
   it("the route takes article ids and error ids only", () => {
     expect(HELP_PAGE.exec("/web/help/document-review")?.[1]).toBe("document-review");
     expect(HELP_PAGE.exec("/web/help/errors/not_found")?.[1]).toBe("errors/not_found");

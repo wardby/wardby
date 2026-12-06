@@ -1211,14 +1211,19 @@ export const helpLinkLabel = (topic: string): string => `Help: ${topic}`;
 export const verdictChangeUntilText = (who: string | null): string =>
   `You can change this until ${who ?? "its owner"} starts the next stage.`;
 export const VERDICT_FINAL_TEXT = "It can no longer change: the document was force-approved.";
+/** Outside a loop (no router, no set) there is no next stage to wait for (#721 D2). */
+export const VERDICT_CHANGE_ANY_TIME_TEXT = "You can change this: give the other verdict on this version.";
 export function verdictChangeText(i: {
   router: string | null;
   /** The verdict's router already started (or queued it): a change now is a late one. */
   started: boolean;
   forced: boolean;
+  /** In a set (a loop's stage): false for a document on its own, which has no next stage. */
+  inLoop?: boolean;
 }): string | null {
   if (i.forced) return VERDICT_FINAL_TEXT;
   if (i.started) return null;
+  if (!i.router && i.inLoop === false) return VERDICT_CHANGE_ANY_TIME_TEXT;
   return verdictChangeUntilText(i.router);
 }
 

@@ -13,6 +13,7 @@ import {
   liveComments,
   type DocumentPayload,
   type InputNoteView,
+  type InputThreadView,
   type LateNoteNotice,
   type ThreadView,
   type Viewer,
@@ -38,7 +39,7 @@ import {
   alreadyInText,
   broughtIntoText,
   CLOSED_OPEN_COMMENTS_TEXT,
-  quotesComment,
+  quoteMatcher,
   RESOLVE_HELP_TEXT,
   SEND_AGAIN_TEXT,
   sendAgainConfirmText,
@@ -180,7 +181,10 @@ export class CommentsUI {
   private nextStage: { id: string; title: string } | null = null;
   /** This document's title and text (#721 E13): an input comment it already quotes is marked "Already in <title>". */
   private docTitle = "";
-  private docText: string | null = null;
+  /** Whether this version's text quotes a comment (#721 E13): normalised once per version, each thread's answer kept. */
+  private quotes: ((comment: string) => boolean) | null = null;
+  private quotedThreads = new Map<string, boolean>();
+  private quotedText: string | null = null;
   /** The input thread whose send waits for "Send again" (it is already quoted here, #721 E13). */
   private confirmAgain: string | null = null;
   /** Send selected's confirm is open (#721 E1), with the note typed for the agent. */
@@ -252,7 +256,12 @@ export class CommentsUI {
     this.replacedBy = payload.review?.state === "replaced" ? (payload.review.replacedBy ?? null) : null;
     this.nextStage = payload.nextStage ?? null;
     this.docTitle = payload.document?.title ?? "";
-    this.docText = payload.version?.format === "markdown" ? payload.version.markdown : null;
+    const text = payload.version?.format === "markdown" ? payload.version.markdown : null;
+    if (text !== this.quotedText) {
+      this.quotedText = text;
+      this.quotes = text === null ? null : quoteMatcher(text);
+      this.quotedThreads.clear();
+    }
     this.threads = payload.threads;
     this.inputThreads = payload.inputThreads ?? null;
     this.renderLateNotice(payload.lateNotes ?? []);
@@ -268,10 +277,11 @@ export class CommentsUI {
     if (!el) return;
     clear(el);
     const next = this.nextStage;
-    // A carried stage's own note (tp-replaced) already says where they are listed, in the panel.
+    // A replaced or carried document's own note (tp-replaced, in the panel) already says where to go: not twice.
     const open = this.threads.some((t) => t.status !== "resolved");
-    el.hidden = !next || !open;
-    if (!next || !open) return;
+    const show = next !== null && open && !this.replacedBy;
+    el.hidden = !show;
+    if (!next || !show) return;
     el.append(`${CLOSED_OPEN_COMMENTS_TEXT} `, ...this.sendFromNext(next));
   }
 
@@ -1284,6 +1294,19 @@ export class CommentsUI {
     this.scheduleLayout();
   }
 
+  /** Whether this version quotes one of an input thread's comments (#721 E13), kept per thread and its comments. */
+  private quotedThread(t: InputThreadView): boolean {
+    const test = this.quotes;
+    if (!test) return false;
+    const key = `${t.id}:${t.comments.map((c) => (c.deleted ? `-${c.id}` : `${c.id}@${c.editedAt ?? ""}`)).join(",")}`;
+    let quoted = this.quotedThreads.get(key);
+    if (quoted === undefined) {
+      quoted = t.comments.some((c) => !c.deleted && test(c.body));
+      this.quotedThreads.set(key, quoted);
+    }
+    return quoted;
+  }
+
   private renderPanel(): void {
     const { panel, count } = this.host;
     const c = this.counts();
@@ -1508,8 +1531,7 @@ export class CommentsUI {
     for (const t of list.threads) {
       const sending = this.sendingInput === t.id;
       // Already quoted in this document (#721 E13): marked as carried, and sending it again asks first.
-      const quoted =
-        this.docText !== null && t.comments.some((c) => !c.deleted && quotesComment(this.docText ?? "", c.body));
+      const quoted = this.quotedThread(t);
       const asking = this.confirmAgain === t.id;
       rows.append(
         h(

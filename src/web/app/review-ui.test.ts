@@ -9,6 +9,7 @@ import {
   MARK_REPLACED_EXPLAIN_TEXT,
   reopenedByText,
   verdictChangeUntilText,
+  VERDICT_CHANGE_ANY_TIME_TEXT,
   VERDICT_FINAL_TEXT,
   stopTheWorkExplainText,
 } from "../../core/work/state.js";
@@ -1484,9 +1485,11 @@ describe("ReviewPanel: review states", () => {
   });
 
   it("after a verdict, says how long it can change: until the router starts, else its owner; nothing once started (#721 D2)", () => {
-    const approved = (routing: ReviewPayload["routing"]) =>
+    const inSet = { id: "s1", gate: false, gateKind: null, gateTier: null };
+    const approved = (routing: ReviewPayload["routing"], set: ReviewPayload["set"] = inSet) =>
       mountPanel({
         routing,
+        set,
         reviewers: [{ ...payload(2).reviewers[0], verdict: "approved", versionNumber: 2, current: true }],
         progress: { approved: 1, total: 2 },
         can: { ...payload(2).can, review: true },
@@ -1499,6 +1502,8 @@ describe("ReviewPanel: review states", () => {
     expect(line(approved({ router: null, jobs: [] }))).toBe(
       "You can change this until its owner starts the next stage.",
     );
+    // A document on its own (no router, no set) has no next stage: no deadline (M-9).
+    expect(line(approved({ router: null, jobs: [] }, null))).toBe(VERDICT_CHANGE_ANY_TIME_TEXT);
     // Its router started: the late line says it instead (verdictChangeLateText), never "until".
     expect(
       line(
@@ -1533,6 +1538,27 @@ describe("ReviewPanel: review states", () => {
       reopenedByText("Dana Owner", { verdict: "approved", version: 1 }),
     );
     expect(panel.querySelector(".rv-reopened")?.textContent).toBe("Reopened by Dana Owner. Your approval is on v1.");
+  });
+
+  it("a reviewer added after a reopen, with no verdict before it, is not told it came back to them (#721 E5)", () => {
+    const { panel } = mountPanel({
+      currentVersion: 2,
+      reviewers: [{ ...payload(2).reviewers[0], verdict: "none", versionNumber: null, current: false }],
+      events: [
+        {
+          id: "e2",
+          kind: "reopened",
+          actorName: "Dana Owner",
+          fromState: "approved",
+          toState: "in_review",
+          versionNumber: 2,
+          note: null,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+      can: { ...payload(2).can, review: true },
+    });
+    expect(panel.querySelector(".rv-reopened")).toBeNull();
   });
 
   it("a reviewer with no verdict here sees their verdict on an input as a pointer, not a bare No verdict yet (#721 E5)", () => {

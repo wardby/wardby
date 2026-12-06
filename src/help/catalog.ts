@@ -41,7 +41,8 @@ function failure(sourcePath: string, message: string): Error {
   return new Error(`Invalid help page ${sourcePath}: ${message}`);
 }
 
-function slugify(value: string): string {
+/** A heading's anchor: the id help links use (`article.md#slug`), and the web page's heading id. */
+export function slugify(value: string): string {
   return value
     .trim()
     .toLowerCase()

@@ -14,6 +14,7 @@ import { RateLimitError, type RateLimiter } from "../../mcp/auth/self-hosted/rat
 import type { McpProviders, McpRequestContext } from "../../mcp/context.js";
 import { buildMcpServer } from "../../mcp/server.js";
 import { registerDocumentTools } from "../../mcp/tools/documents.js";
+import { sentAgainText } from "./input-thread-words.js";
 import { createPrismaClient } from "../db.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import type { Viewer } from "./access.js";
@@ -116,12 +117,12 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
   }
 
   /** The target: linked to the native writer, linking to `inputIds`; the writer may write it, the reader read it. */
-  async function target(inputIds: string[], opts: { agent?: boolean } = {}) {
+  async function target(inputIds: string[], opts: { agent?: boolean; extra?: string } = {}) {
     const links = inputIds.map((id, i) => `See [input ${i + 1}](/d/${id}) here.`).join("\n\n");
     const doc = await createDocument(db, cipher, {
       ownerId: docOwner.id,
       title: "Critique",
-      markdown: `Opening line.\n\n${links}`,
+      markdown: `Opening line.\n\n${links}${opts.extra ? `\n\n${opts.extra}` : ""}`,
       ...(opts.agent === false ? {} : { agentId }),
     });
     await grant("document", doc.id, writer, "write");
@@ -498,6 +499,24 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
 
     const refused = await call("send_threads_to_agent", { documentId: docId });
     expect(refused.isError).toBe(true);
+  });
+
+  it("MCP: an input comment this document already quotes is alreadyIn, and a send of it says it went again (#721 E13)", async () => {
+    const a = await input("Directions", "Please make the second part much shorter.");
+    const b = await input("Overview", "Not quoted anywhere at all, this one.");
+    const docId = await target([a.id, b.id], { extra: "> Please make the **second part** much shorter." });
+    const call = await connect(writer);
+    const listed = await call("list_comment_threads", { documentId: docId });
+    const row = (id: string) => listed.json.inputThreads.find((t: { id: string }) => t.id === id);
+    expect(row(a.thread.threadId).alreadyIn).toBe(true);
+    expect(row(b.thread.threadId)).not.toHaveProperty("alreadyIn");
+    const sent = await call("send_threads_to_agent", {
+      documentId: docId,
+      inputThreadIds: [a.thread.threadId, b.thread.threadId],
+    });
+    expect(sent.isError).toBe(false);
+    expect(sent.json.alreadyIn).toEqual([a.thread.threadId]);
+    expect(sent.json.warnings).toEqual([sentAgainText(1)]);
   });
 
   async function connect(p: Principal) {

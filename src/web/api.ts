@@ -277,16 +277,23 @@ async function earlierVerdictsOf(
   }));
 }
 
-/** The stage a closed document's points went on to (#721 E6), as the viewer reads it: id and title, or null. */
+/**
+ * The stage a closed document's points went on to (#721 E6), as the viewer reads it: id and title, or null. Only one
+ * that links this document as an input, so its Comments on inputs really lists these comments.
+ */
 async function nextStageOf(
   deps: WebDeps,
   documentId: string,
   viewer: Viewer,
   review: { replacedBy: { id: string; title: string } | null },
 ): Promise<{ id: string; title: string } | null> {
-  if (review.replacedBy) return { id: review.replacedBy.id, title: review.replacedBy.title };
-  const next = await writtenFrom(deps.db, documentId, viewer);
-  return next ? { id: next.id, title: next.title } : null;
+  const next = review.replacedBy
+    ? { id: review.replacedBy.id, title: review.replacedBy.title }
+    : await writtenFrom(deps.db, documentId, viewer);
+  if (!next) return null;
+  // Only a stage whose Comments on inputs lists this document's comments: it has this document among its inputs.
+  const inputs = await readableSetInputs(deps.db, [next.id], viewer);
+  return inputs.some((d) => d.id === documentId) ? { id: next.id, title: next.title } : null;
 }
 
 /**

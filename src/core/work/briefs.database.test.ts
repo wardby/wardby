@@ -17,6 +17,12 @@ import { reviewPayload } from "../../mcp/tools/documents.js";
 import { reviewJson } from "../../web/api.js";
 import { crumbsFor } from "./crumbs.js";
 import { briefOfSet } from "./feature-names.js";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
+import { Client } from "@modelcontextprotocol/client";
+import type { McpProviders } from "../../mcp/context.js";
+import { buildMcpServer } from "../../mcp/server.js";
+import { registerDocumentTools } from "../../mcp/tools/documents.js";
+import { basedOnText } from "./state.js";
 import { documentPayload } from "../../web/api.js";
 import type { WebDeps } from "../../web/context.js";
 import { getProject } from "./projects.js";
@@ -523,5 +529,44 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect(inputs[0]).toMatchObject({ id: b, stateLabel: "Started Directions" });
     // Not on the brief itself.
     expect((await documentPayload(web, b, asOwner, false)).basedOn).toBeUndefined();
+    // get_document says the same: basedOn.documentId and a "Based on:" line in the wrapped reviewText.
+    const got = await getDocumentOverMcp(owner, doc);
+    expect(got.basedOn).toEqual({ documentId: b });
+    expect(got.reviewText).toContain(`${basedOnText(JSON.stringify(title))}.`);
+    expect(got).not.toHaveProperty("basedOn.title");
+    expect((await getDocumentOverMcp(other, doc).catch(() => ({}))) as object).not.toHaveProperty("basedOn");
   });
+
+  /** get_document over MCP as `principalId`: the JSON result. */
+  async function getDocumentOverMcp(principalId: string, documentId: string): Promise<Record<string, any>> {
+    const principal = await db.principal.findUniqueOrThrow({ where: { id: principalId } });
+    const providers = {
+      secrets: cipher,
+      executor: { start: async () => {}, stop: async () => {} },
+    } as unknown as McpProviders;
+    const canonicalUri = "https://wardby.example/mcp";
+    const mcp = buildMcpServer({ providers, db, config: { canonicalUri } });
+    mcp.setFixedContext({
+      principal,
+      scopes: new Set(["documents:read"]),
+      roles: [],
+      canonicalUri,
+      providers,
+      db,
+      clientSupportsTasks: false,
+      mcpReq: { requestState: () => undefined },
+    });
+    registerDocumentTools(mcp);
+    const server = (await mcp.factory({ era: "modern" })) as import("@modelcontextprotocol/server").McpServer;
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "1" }, { versionNegotiation: { mode: "auto" } });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const result = (await client.callTool({ name: "get_document", arguments: { documentId, omitContent: true } })) as {
+      isError?: boolean;
+      content: { text: string }[];
+    };
+    if (result.isError) throw new Error(result.content[0].text);
+    return JSON.parse(result.content[0].text) as Record<string, any>;
+  }
 });

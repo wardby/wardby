@@ -9,7 +9,9 @@ import { existsSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getReviewView, reviewDocument, submitForReview } from "../core/documents/review.js";
-import { createDocument } from "../core/documents/service.js";
+import { closeStage } from "../core/documents/close-stage.js";
+import { createDocument, publishVersion } from "../core/documents/service.js";
+import { ON_HOLD_LABEL } from "../core/work/state.js";
 import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
 
 describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath()))(
@@ -36,7 +38,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const text = async (p: Page, selector: string) =>
       ((await p.locator(selector).first().textContent({ timeout: 20_000 })) ?? "").trim();
 
-    it("pill, banner, rail and Work row agree: in review, a send-back owed, all verdicts in", async () => {
+    it("pill, banner, rail and Work row agree: in review, a send-back owed, all verdicts in, on hold, carried", async () => {
       const s = Math.random().toString(36).slice(2, 8);
       const owner = await server.member(`Sol Owner ${s}`);
       const sam = await server.member(`Sam Reviewer ${s}`);
@@ -93,24 +95,32 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         viewer: asOwner,
         reviewers: [sam.principalId, lee.principalId],
       });
-      const expected = async () => (await getReviewView(server.db, overview, asOwner, TEST_CIPHER)).stateLine.label;
+      const expected = async (id = overview) =>
+        (await getReviewView(server.db, id, asOwner, TEST_CIPHER)).stateLine.label;
 
       /** Every surface's label for the overview, read from fresh pages. */
-      const surfaces = async () => {
-        const page = await openAs(owner.cookie, `/d/${overview}?tab=review`);
+      const surfaces = async (id = overview) => {
+        const page = await openAs(owner.cookie, `/d/${id}?tab=review`);
         const banner = await text(page, ".review-banner .rb-text");
         const pill = await text(page, ".rv-state .review-chip");
-        const rail = await text(page, `a.plan-review[href*="${overview}"] .plan-state`);
+        const rail = await text(page, `a.plan-review[href*="${id}"] .plan-state`);
         await page.context().close();
+        // Open work is on Active; a closed stage's work is on Done (approved).
         const work = await openAs(owner.cookie, "/d/?tab=active");
         await work.locator(".work-page").waitFor({ timeout: 20_000 });
-        const row = await text(work, `.w-docs li:has(a[href="/d/${overview}"]) .w-doc-state`);
+        const rowSel = `.w-docs li:has(a[href="/d/${id}"]) .w-doc-state`;
+        await work.locator(".work-panel .w-row, .work-panel .empty").first().waitFor({ timeout: 20_000 });
+        if ((await work.locator(rowSel).count()) === 0) {
+          await work.goto(`${server.origin}/d/?tab=approved`);
+          await work.locator(".work-page").waitFor({ timeout: 20_000 });
+        }
+        const row = await text(work, rowSel);
         await work.context().close();
         return { pill, banner: banner.split(" · v")[0], rail, row };
       };
-      const agree = async () => {
-        const label = await expected();
-        expect(await surfaces()).toEqual({ pill: label, banner: label, rail: label, row: label });
+      const agree = async (id = overview) => {
+        const label = await expected(id);
+        expect(await surfaces(id)).toEqual({ pill: label, banner: label, rail: label, row: label });
         return label;
       };
 
@@ -131,7 +141,72 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         versionNumber: 1,
       });
       await agree();
-    }, 120_000);
+
+      // Carried: the router closes the stage into the next one.
+      const critiqueSet = (
+        await server.db.documentSet.create({
+          data: {
+            agentId: writer,
+            ownerId: owner.principalId,
+            name: `critique-${s}`,
+            createdByRunId: childRun,
+            routerAgentId: router,
+            stage: "Critique",
+          },
+        })
+      ).id;
+      const critique = (
+        await createDocument(server.db, TEST_CIPHER, {
+          ownerId: owner.principalId,
+          title: `Critique ${s}`,
+          markdown: "# C",
+          agentId: writer,
+          setId: critiqueSet,
+        })
+      ).id;
+      await closeStage(server.db, TEST_CIPHER, {
+        setId,
+        outcome: "replaced",
+        byDocumentId: critique,
+        viewer: { kind: "agent", agentId: router, runId: routerRun },
+      });
+      expect(await agree()).toBe("Carried into Critique");
+
+      // On hold: a document of the next stage in review whose input changed after it was written.
+      const input = (
+        await createDocument(server.db, TEST_CIPHER, {
+          ownerId: owner.principalId,
+          title: `Brief input ${s}`,
+          markdown: "Go north.",
+        })
+      ).id;
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: input,
+        viewer: asOwner,
+        reviewers: [sam.principalId],
+      });
+      const held = (
+        await createDocument(server.db, TEST_CIPHER, {
+          ownerId: owner.principalId,
+          title: `Direction B ${s}`,
+          markdown: `From [the brief](/d/${input}).`,
+          agentId: writer,
+          setId: critiqueSet,
+        })
+      ).id;
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: held,
+        viewer: asOwner,
+        reviewers: [lee.principalId],
+      });
+      await publishVersion(server.db, TEST_CIPHER, {
+        documentId: input,
+        markdown: "Go south.",
+        via: "editor",
+        createdById: owner.principalId,
+      });
+      expect(await agree(held)).toBe(ON_HOLD_LABEL);
+    }, 180_000);
 
     it("the Help link opens the bundled article; an unknown article is not found", async () => {
       const page = await openAs(await server.memberCookie(), "/web/help/document-review");
