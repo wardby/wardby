@@ -60,6 +60,13 @@ describe("recovery help (#721 recovery)", () => {
     expect(top3(query)).toContain("document-review");
   });
 
+  it.each(["change my verdict after approving", "late verdict change", "changed their verdict"])(
+    "finds late-notes for %s",
+    (query) => {
+      expect(top3(query)).toContain("late-notes");
+    },
+  );
+
   it("finds the refusal for too_late", () => {
     expect(top3("document_finish_refused too_late")).toContain("errors/document-finish-refused");
   });

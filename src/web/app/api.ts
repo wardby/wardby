@@ -88,8 +88,11 @@ export interface InputNoteView {
   input: { id: string; title: string; kind: "document" | "design" };
   reviewer: string;
   verdict: "approved" | "changes_requested";
-  note: string;
+  /** Null for a late verdict change with no note. */
+  note: string | null;
   noteAt: string;
+  /** A late verdict change (#721 recovery 2): the verdict it was changed to. Older servers leave it out. */
+  changedTo?: "approved" | "changes_requested" | null;
 }
 
 /** A reviewer of an input whose late note the page's top notice names (#721 change 2). */
@@ -99,6 +102,8 @@ export interface LateNoteNotice {
   reviewer: string;
   /** The thread here it was sent in as, while no version written since exists; null until it is sent. */
   sentAs: number | null;
+  /** A late verdict change (#721 recovery 2): the verdict it was changed to. Older servers leave it out. */
+  changedTo?: "approved" | "changes_requested" | null;
 }
 
 export interface DocumentPayload {
@@ -166,6 +171,8 @@ export interface ReviewerPayload {
   commentCount?: number;
   /** The note was saved after the document written from this one (or the router) started: "added after …". */
   noteLate?: { title: string | null; router: string | null };
+  /** A verdict changed after the document written from this one was started (#721 recovery 2). */
+  verdictLate?: { title: string | null; router: string | null };
 }
 
 export interface ReviewEventPayload {

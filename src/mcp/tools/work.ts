@@ -31,6 +31,7 @@ import {
   type WaitingSummary,
   briefAskText,
   briefRowName,
+  lateVerdictRowText,
 } from "../../core/work/waiting-summary-text.js";
 import {
   MAX_WORK_STATE_REASON_CHARS,
@@ -88,6 +89,9 @@ const SAFE_KEYS = new Set([
   "asksYou",
   // A brief's ask on Waiting for me (#721 proposal 1): finish | nothing.
   "briefAsk",
+  // A late verdict change (#721 recovery 2): the input's id and the verdict it was changed to (a fixed enum).
+  "inputDocumentId",
+  "changedTo",
 ]);
 
 /** The id a row is known by in titlesText: its id, setId, workItemId or provider:key; else its place under the parent. */
@@ -211,6 +215,10 @@ function withNextStageText(summary: WaitingSummary, now: Date): WaitingSummary {
     ...summary,
     // Each brief's line as the page says it (waiting-summary-text.ts briefAskText): lifted, as text.
     briefs: summary.briefs.map((b) => ({ ...b, briefText: `${briefRowName(b.name)} · ${briefAskText(b)}` })),
+    // Each late verdict change's line as the page says it (lifted, as text).
+    ...(summary.lateVerdicts
+      ? { lateVerdicts: summary.lateVerdicts.map((a) => ({ ...a, lateVerdictText: lateVerdictRowText(a) })) }
+      : {}),
     moving: summary.moving.map(line),
     reviewed: summary.reviewed.map(line),
   };

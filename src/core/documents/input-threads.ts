@@ -49,7 +49,7 @@ import { MAX_COMMENT_CHARS, MAX_QUOTE_CHARS } from "./limits.js";
 import { markdownToPlainText } from "./plain-text.js";
 import { getDocument } from "./service.js";
 import { SENT_ON_REPLY } from "./input-thread-words.js";
-import { lateNoteBodyHead } from "../work/state.js";
+import { lateNoteBodyHead, lateVerdictBodyHead } from "../work/state.js";
 import { lateNotes, type LateNoteNotice, type LateNoteView } from "./late-notes.js";
 
 export { broughtIntoText, SENT_ON_REPLY } from "./input-thread-words.js";
@@ -192,13 +192,17 @@ async function lateNotesToSend(
     if (listed.has(id)) continue;
     const reviewer = await db.documentReviewer.findUnique({
       where: { id },
-      select: { noteAt: true, documentId: true },
+      select: { noteAt: true, verdictAt: true, documentId: true },
     });
+    // Its newest time: the note's, or the verdict's for a late verdict change (#721 recovery 2).
+    const times = [reviewer?.noteAt, reviewer?.verdictAt].filter((t): t is Date => t instanceof Date);
+    const at = times.length ? new Date(Math.max(...times.map((t) => t.getTime()))) : null;
     const sent =
-      reviewer?.noteAt &&
+      at &&
+      reviewer &&
       inputs.some((d) => d.id === reviewer.documentId) &&
       (await db.commentThread.count({
-        where: { documentId, fromReviewerId: id, fromNoteAt: { gte: reviewer.noteAt } },
+        where: { documentId, fromReviewerId: id, fromNoteAt: { gte: at } },
       })) > 0;
     throw new Error(sent ? "comment_thread_already_sent" : "comment_not_found");
   }
@@ -210,12 +214,20 @@ async function lateNotesToSend(
  * added the note and on which input, then the note, then the input's page path. Cut to fit MAX_COMMENT_CHARS as
  * inputThreadBody is.
  */
-export function lateNoteBody(note: Pick<LateNoteView, "reviewer" | "input" | "note">): string {
-  const head = cut(lateNoteBodyHead(note.reviewer, note.input.title), MAX_COMMENT_CHARS / 2);
+export function lateNoteBody(
+  note: Pick<LateNoteView, "reviewer" | "input" | "note"> & { changedTo?: LateNoteView["changedTo"] },
+): string {
+  // A late verdict change (#721 recovery 2) says what it was changed to; its note, if any, follows as a note's does.
+  const head = cut(
+    note.changedTo
+      ? lateVerdictBodyHead(note.reviewer, note.input.title, note.changedTo)
+      : lateNoteBodyHead(note.reviewer, note.input.title),
+    MAX_COMMENT_CHARS / 2,
+  );
   const tail = `Original: /d/${note.input.id}`;
   const room = MAX_COMMENT_CHARS - head.length - tail.length - 2;
   // A note's text is plain: a mention token in it is quoted as text, never a mention here.
-  return [head, cut(mentionsAsNames(note.note, new Map()), Math.max(room, 1)), tail].join("\n");
+  return [head, ...(note.note ? [cut(mentionsAsNames(note.note, new Map()), Math.max(room, 1))] : []), tail].join("\n");
 }
 
 /** Context kept on each side of a brought-in thread's quote: the page's own (web/app/anchors.ts CONTEXT_CHARS). */

@@ -22,7 +22,9 @@ import { attachSecret, createSecret } from "../secrets.js";
 import type { Viewer } from "./access.js";
 import { createThread, principalNames } from "./comments.js";
 import { lateNoteBody, lateNoteNotices, listInputThreads, sendWithInputThreads } from "./input-threads.js";
-import { lateNoteNoticeText } from "../work/state.js";
+import { lateNoteNoticeText, lateVerdictNoticeText, verdictChangedAfterText } from "../work/state.js";
+import { listWork, type WorkList } from "../work/rows.js";
+import { lateVerdictRowText, waitingSummaryText } from "../work/waiting-summary-text.js";
 import { writeStartOf } from "./late-notes.js";
 import { getReviewView, reviewDocument, submitForReview } from "./review.js";
 import { createDocument, publishVersion } from "./service.js";
@@ -196,7 +198,7 @@ describe.skipIf(!process.env.DATABASE_URL)("late verdict notes (database)", { ti
     // The input has no agent: its stored note keeps the value. Its readers already read it there.
     expect(reviewer.note).toContain(SECRET);
     expect(await lateNoteNotices(db, { documentId: d, viewer: as(reader) })).toEqual([
-      { id: reviewer.id, inputDocumentId: x, reviewer: priyaName, sentAs: null },
+      { id: reviewer.id, inputDocumentId: x, reviewer: priyaName, sentAs: null, changedTo: null },
     ]);
     expect(lateNoteNoticeText(priyaName)).toBe(
       `${priyaName} added a note to their verdict after this was written. It isn't reflected below.`,
@@ -240,7 +242,9 @@ describe.skipIf(!process.env.DATABASE_URL)("late verdict notes (database)", { ti
     // No longer listed; the notice stays (sent in as #2) until a version written after the send exists.
     const after = await listInputThreads(db, { documentId: d, viewer: as(writer) });
     expect(after.notes).toEqual([]);
-    expect(after.notices).toEqual([{ id: reviewer.id, inputDocumentId: x, reviewer: priyaName, sentAs: 2 }]);
+    expect(after.notices).toEqual([
+      { id: reviewer.id, inputDocumentId: x, reviewer: priyaName, sentAs: 2, changedTo: null },
+    ]);
     // A second send of the same note: already sent.
     await expect(
       sendWithInputThreads(db, deps, {
@@ -296,16 +300,20 @@ describe.skipIf(!process.env.DATABASE_URL)("late verdict notes (database)", { ti
         inputDocumentId: x,
         inputKind: "document",
         verdict: "changes_requested",
+        // Approved on time, then changed with the note: a late verdict change too (#721 recovery 2).
+        changedTo: "changes_requested",
         noteAt: reviewer.noteAt!.toISOString(),
       },
     ]);
     expect(listed.json.inputThreadsText).toMatch(/^<untrusted/);
     expect(listed.json.inputThreadsText).toContain(
-      `"${priyaName}" added a note to their verdict (Requested changes) after this was written:`,
+      `"${priyaName}" changed their verdict to request changes after this was written:`,
     );
     const got = await call("get_document", { documentId: d, omitContent: true });
-    expect(got.json.lateNotes).toEqual([{ id: reviewer.id, inputDocumentId: x, sentAsThreadNumber: null }]);
-    expect(got.json.reviewText).toContain(lateNoteNoticeText(JSON.stringify(priyaName)));
+    expect(got.json.lateNotes).toEqual([
+      { id: reviewer.id, inputDocumentId: x, sentAsThreadNumber: null, changedTo: "changes_requested" },
+    ]);
+    expect(got.json.reviewText).toContain(lateVerdictNoticeText(JSON.stringify(priyaName), "changes_requested"));
 
     const sent = await call("send_threads_to_agent", { documentId: d, inputThreadIds: [reviewer.id] });
     expect(sent.isError).toBe(false);
@@ -313,10 +321,85 @@ describe.skipIf(!process.env.DATABASE_URL)("late verdict notes (database)", { ti
     expect(sent.text).not.toContain(SECRET);
     const threads = await call("list_comment_threads", { documentId: d });
     expect(threads.json.inputThreadsTotal).toBe(0);
-    expect(threads.json.threadsText).toContain(`"Directions MCP", added after this was written:`);
+    expect(threads.json.threadsText).toContain(`"Directions MCP" to request changes after this was written.`);
     expect(threads.json.threadsText).not.toContain(SECRET);
     const after = await call("get_document", { documentId: d, omitContent: true });
-    expect(after.json.lateNotes).toEqual([{ id: reviewer.id, inputDocumentId: x, sentAsThreadNumber: 1 }]);
+    expect(after.json.lateNotes).toEqual([
+      { id: reviewer.id, inputDocumentId: x, sentAsThreadNumber: 1, changedTo: "changes_requested" },
+    ]);
+  });
+
+  it("a late verdict change (#721 recovery 2): listed and noticed as a late note, marked on the input, asked on Waiting for me, sent on; secrets kept out", async () => {
+    const x = await input("Directions change");
+    await verdict(x);
+    const d = await target([x]);
+    const title = (await db.document.findUniqueOrThrow({ where: { id: d } })).title;
+    // The same verdict again after the start is no change: nothing is late.
+    expect((await listInputThreads(db, { documentId: d, viewer: as(writer) })).notes).toEqual([]);
+    // Priya changes her mind after the Critique was started, with a note holding the agent's secret value.
+    await verdict(x, `Changed: rotate ${SECRET}`, "request_changes");
+    const reviewer = await reviewerOf(x);
+    const listed = await listInputThreads(db, { documentId: d, viewer: as(writer) });
+    expect(listed.notes).toMatchObject([
+      { id: reviewer.id, changedTo: "changes_requested", verdict: "changes_requested" },
+    ]);
+    expect(listed.notices).toMatchObject([{ id: reviewer.id, changedTo: "changes_requested", sentAs: null }]);
+    expect(lateVerdictNoticeText(priyaName, "changes_requested")).toBe(
+      `${priyaName} changed their verdict to request changes after this was written. It isn't reflected below.`,
+    );
+    // The input's own review says the document written from it does not see the change.
+    const xr = (await getReviewView(db, x, as(docOwner), cipher)).reviewers.find((r) => r.id === reviewer.id)!;
+    expect(xr.verdictLate).toEqual({ title, router: null });
+    expect(verdictChangedAfterText(xr.verdictLate!)).toBe(
+      `changed after ${title} was started: it does not see the change`,
+    );
+
+    // Waiting for me asks the document's owner (who also owns the input): Send on and Open.
+    const waiting = (await listWork(db, docOwner.id, { tab: "waiting", cipher })) as WorkList;
+    const ask = waiting.summary!.lateVerdicts!.find((a) => a.id === reviewer.id)!;
+    expect(ask).toMatchObject({
+      documentId: d,
+      title,
+      reviewer: priyaName,
+      changedTo: "changes_requested",
+      canSend: true,
+    });
+    expect(lateVerdictRowText(ask)).toBe(
+      `${priyaName} changed their verdict to request changes after ${title} was started`,
+    );
+    // Counted in the top line with what else needs them (other tests here change verdicts too).
+    const n = waiting.summary!.lateVerdicts!.length;
+    expect(waitingSummaryText({ ...waiting.summary!, needs: 0, newest: null, briefs: [] }, new Date())).toMatch(
+      new RegExp(`^${n} things? needs? you\\.`),
+    );
+    // Names, titles and ids only: the note (and the secret value in it) never reaches the row.
+    expect(JSON.stringify(waiting)).not.toContain(SECRET);
+    expect(JSON.stringify(waiting)).not.toContain("Changed: rotate");
+    // A stranger (owns neither) is not asked.
+    expect(((await listWork(db, stranger.id, { tab: "waiting", cipher })) as WorkList).summary!.lateVerdicts).toEqual(
+      [],
+    );
+
+    // Sent on: a thread here that says what it was changed to, the secret value redacted; no longer asked.
+    const out = await sendWithInputThreads(db, deps, {
+      documentId: d,
+      viewer: as(docOwner),
+      threadIds: [],
+      inputThreadIds: [reviewer.id],
+    });
+    const made = await db.commentThread.findUniqueOrThrow({
+      where: { id: out.broughtIn[0].threadId },
+      include: { comments: true },
+    });
+    const body = made.comments[0].body;
+    expect(body.split("\n")[0]).toBe(
+      `${priyaName} changed their verdict on "Directions change" to request changes after this was written.`,
+    );
+    expect(body).not.toContain(SECRET);
+    expect((await db.run.findUniqueOrThrow({ where: { id: out.runId } })).taskOverride).not.toContain(SECRET);
+    expect((await listInputThreads(db, { documentId: d, viewer: as(writer) })).notes).toEqual([]);
+    const after = (await listWork(db, docOwner.id, { tab: "waiting", cipher })) as WorkList;
+    expect(after.summary!.lateVerdicts!.some((a) => a.id === reviewer.id)).toBe(false);
   });
 
   it("the body helper: head, note, original; a long note is cut to fit", () => {

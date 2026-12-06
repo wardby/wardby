@@ -10,6 +10,11 @@
  * listed once a thread on D carries it (`CommentThread.fromReviewerId`, with `fromNoteAt` at least its noteAt): a
  * newer edit of the note is listed again.
  *
+ * A **late verdict change** (#721 recovery 2) is the same kind of late item: a reviewer of X whose verdict on X's
+ * current version was given after D was started (`verdictAt`), having given the other verdict on that version before
+ * D was started (a review event by them). It is listed, sent on and noticed exactly as a late note, with or without a
+ * note; its time (what a send records as `fromNoteAt`) is the later of the change and a late note.
+ *
  * Output: names, verdicts and the stored note of inputs the viewer can read. The note was redacted against the
  * input's agent when stored, and the same viewer reads it on the input's Review tab, so listing it here adds no
  * exposure. Nothing here logs.
@@ -22,14 +27,18 @@ import { liveAgentWhere } from "../live-agent.js";
 import type { SetInputView } from "../plans/set-view.js";
 import type { WrittenFrom } from "../work/state.js";
 
-/** One late note, as the viewer may see it. `id` is the input's reviewer id: what a send takes. */
+/** One late note (or late verdict change), as the viewer may see it. `id` is the input's reviewer id: what a send takes. */
 export interface LateNoteView {
   id: string;
   input: { id: string; title: string; kind: "document" | "design" };
   reviewer: string;
   verdict: "approved" | "changes_requested";
-  note: string;
+  /** The verdict's note; null for a verdict change with no note. */
+  note: string | null;
+  /** When it became late: the late note's time, or the verdict change's when later. */
   noteAt: Date;
+  /** The verdict it was changed to after the document was started (#721 recovery 2); null for a late note only. */
+  changedTo: "approved" | "changes_requested" | null;
 }
 
 /**
@@ -41,6 +50,8 @@ export interface LateNoteNotice {
   inputDocumentId: string;
   reviewer: string;
   sentAs: number | null;
+  /** A late verdict change: the verdict it was changed to (#721 recovery 2); null for a late note. */
+  changedTo: "approved" | "changes_requested" | null;
 }
 
 /** When `documentId` was started: its first version's run's start, else its creation. */
@@ -78,13 +89,12 @@ export async function lateNotes(
       })
     ).map((d) => [d.id, d.currentVersion?.number ?? null]),
   );
-  const rows = (
+  const candidates = (
     await db.documentReviewer.findMany({
       where: {
         documentId: { in: inputs.map((d) => d.id) },
         verdict: { in: ["approved", "changes_requested"] },
-        note: { not: null },
-        noteAt: { gt: start },
+        OR: [{ note: { not: null }, noteAt: { gt: start } }, { verdictAt: { gt: start } }],
       },
       orderBy: [{ noteAt: "desc" }, { id: "desc" }],
       select: {
@@ -96,9 +106,41 @@ export async function lateNotes(
         versionNumber: true,
         note: true,
         noteAt: true,
+        verdictAt: true,
       },
     })
   ).filter((r) => r.versionNumber !== null && r.versionNumber === current.get(r.documentId));
+  // A verdict given after the start is a change when the same reviewer gave the other verdict on that version before.
+  const before = candidates.some((r) => r.verdictAt && r.verdictAt > start)
+    ? await db.documentReviewEvent.findMany({
+        where: {
+          documentId: { in: [...new Set(candidates.map((r) => r.documentId))] },
+          kind: { in: ["approved", "changes_requested"] },
+          createdAt: { lte: start },
+        },
+        select: { documentId: true, kind: true, versionNumber: true, actorPrincipalId: true, actorGuestId: true },
+      })
+    : [];
+  const changedOf = (r: (typeof candidates)[number]): boolean =>
+    !!r.verdictAt &&
+    r.verdictAt > start &&
+    before.some(
+      (e) =>
+        e.documentId === r.documentId &&
+        e.versionNumber === r.versionNumber &&
+        e.kind !== r.verdict &&
+        ((r.principalId !== null && e.actorPrincipalId === r.principalId) ||
+          (r.guestId !== null && e.actorGuestId === r.guestId)),
+    );
+  const rows = candidates.flatMap((r) => {
+    const noteLate = r.note !== null && r.noteAt !== null && r.noteAt > start;
+    const changed = changedOf(r);
+    if (!noteLate && !changed) return [];
+    const times = [...(noteLate ? [r.noteAt!] : []), ...(changed ? [r.verdictAt!] : [])];
+    const lateAt = new Date(Math.max(...times.map((t) => t.getTime())));
+    return [{ ...r, lateAt, changed }];
+  });
+  rows.sort((a, b) => b.lateAt.getTime() - a.lateAt.getTime() || (a.id < b.id ? 1 : -1));
   if (rows.length === 0) return { open: [], notices: [] };
   const sent = await db.commentThread.findMany({
     where: { documentId, fromReviewerId: { in: rows.map((r) => r.id) } },
@@ -131,21 +173,24 @@ export async function lateNotes(
       : r.guestId
         ? (guests.get(r.guestId) ?? "Guest")
         : "Someone";
-    const thread = sent.find((t) => t.fromReviewerId === r.id && t.fromNoteAt !== null && t.fromNoteAt >= r.noteAt!);
+    const thread = sent.find((t) => t.fromReviewerId === r.id && t.fromNoteAt !== null && t.fromNoteAt >= r.lateAt);
     const input = inputOf.get(r.documentId)!;
+    const verdict = r.verdict === "approved" ? "approved" : "changes_requested";
+    const changedTo = r.changed ? verdict : null;
     if (!thread) {
       open.push({
         id: r.id,
         input: { id: input.id, title: input.title, kind: input.kind },
         reviewer,
-        verdict: r.verdict === "approved" ? "approved" : "changes_requested",
-        note: r.note!,
-        noteAt: r.noteAt!,
+        verdict,
+        note: r.note,
+        noteAt: r.lateAt,
+        changedTo,
       });
-      notices.push({ id: r.id, inputDocumentId: input.id, reviewer, sentAs: null });
+      notices.push({ id: r.id, inputDocumentId: input.id, reviewer, sentAs: null, changedTo });
     } else if (!versionAt || versionAt <= thread.createdAt) {
       // Sent in, and not yet answered by a new version: the text below still lacks it.
-      notices.push({ id: r.id, inputDocumentId: input.id, reviewer, sentAs: thread.number });
+      notices.push({ id: r.id, inputDocumentId: input.id, reviewer, sentAs: thread.number, changedTo });
     }
   }
   return { open, notices };

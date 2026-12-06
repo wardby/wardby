@@ -22,7 +22,13 @@ import {
   type WorkRowView,
 } from "./work-api.js";
 import { landsOnWaiting } from "../../core/work/waiting-summary-text.js";
-import { renderBriefRows, renderSummaryLine, renderSummarySections, type ShownAll } from "./work-summary.js";
+import {
+  renderBriefRows,
+  renderLateVerdictRows,
+  renderSummaryLine,
+  renderSummarySections,
+  type ShownAll,
+} from "./work-summary.js";
 import { sortNoteText, sortWaiting, type WaitingSort } from "../../core/work/waiting-sort.js";
 import { addressWaitingSort, keepWaitingSort, renderWaitingSort, storedWaitingSort } from "./waiting-sort-control.js";
 import { indexHref, keepExisting, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
@@ -892,10 +898,21 @@ export class WorkIndex {
             );
           })
         : null;
+      // Late verdict changes (#721 recovery 2): needs too, after the briefs.
+      const lateVerdicts = summary
+        ? renderLateVerdictRows(summary, this.nav, (documentId, reviewerId) => {
+            void this.api.sendOn(documentId, reviewerId).then(
+              () => this.nav.refresh(),
+              () => this.nav.refresh(),
+            );
+          })
+        : null;
       if (rows.length)
         append(this.content, renderRows(rows, this.rowContext({ archive: tab === "active", mine: tab === "waiting" })));
-      else if (sections.length === 0 && !briefs) append(this.content, h("p", { class: "empty muted" }, EMPTY[tab]));
+      else if (sections.length === 0 && !briefs && !lateVerdicts)
+        append(this.content, h("p", { class: "empty muted" }, EMPTY[tab]));
       if (briefs) append(this.content, briefs);
+      if (lateVerdicts) append(this.content, lateVerdicts);
       append(this.content, ...sections);
       return;
     }

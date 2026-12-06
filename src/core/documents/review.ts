@@ -133,6 +133,12 @@ export interface ReviewerView {
    * state.ts noteAddedAfterText). Absent otherwise.
    */
   noteLate?: { title: string | null; router: string | null };
+  /**
+   * The verdict was changed (approve ⇄ request changes on the same version) after the document written from this one
+   * was started, or before one exists after the router started (#721 recovery 2; state.ts verdictChangedAfterText):
+   * that document, or the router's run, does not see the change. Absent otherwise.
+   */
+  verdictLate?: { title: string | null; router: string | null };
 }
 
 export interface ReviewEventView {
@@ -2215,10 +2221,40 @@ export async function getReviewView(
   const written = await writtenFrom(db, documentId, viewer);
   const routerStart = routing?.router && !written ? await routerStartedAt(db, documentId, rule.currentVersion) : null;
   for (const r of reviewerViews) {
-    const at = reviewers.find((x) => x.id === r.id)?.noteAt ?? null;
+    const row = reviewers.find((x) => x.id === r.id);
+    const at = row?.noteAt ?? null;
     if (!r.note || !at || !r.current) continue;
     if (written && at > written.startedAt) r.noteLate = { title: written.title, router: null };
     else if (routerStart && at > routerStart) r.noteLate = { title: null, router: routing!.router!.name };
+  }
+  // A verdict changed after that point (#721 recovery 2, late-notes.ts's rule): the other verdict on the same version
+  // by the same reviewer before it, and this one after.
+  const lateFrom = written?.startedAt ?? routerStart ?? null;
+  if (lateFrom) {
+    const verdictEvents = await db.documentReviewEvent.findMany({
+      where: {
+        documentId,
+        kind: { in: ["approved", "changes_requested"] },
+        versionNumber: rule.currentVersion,
+        createdAt: { lte: lateFrom },
+      },
+      select: { kind: true, actorPrincipalId: true, actorGuestId: true },
+    });
+    for (const r of reviewerViews) {
+      const row = reviewers.find((x) => x.id === r.id);
+      if (!row?.verdictAt || row.verdictAt <= lateFrom || !r.current) continue;
+      if (r.verdict !== "approved" && r.verdict !== "changes_requested") continue;
+      const changed = verdictEvents.some(
+        (e) =>
+          e.kind !== r.verdict &&
+          ((row.principalId !== null && e.actorPrincipalId === row.principalId) ||
+            (row.guestId !== null && e.actorGuestId === row.guestId)),
+      );
+      if (changed)
+        r.verdictLate = written
+          ? { title: written.title, router: null }
+          : { title: null, router: routing!.router!.name };
+    }
   }
   const view: Omit<ReviewView, "stateLine" | "stateBlock"> = {
     documentId,

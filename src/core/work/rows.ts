@@ -17,6 +17,7 @@ import {
 import type { WorkingMark } from "./working.js";
 import { movingFeatures } from "./projects.js";
 import { ownBriefs } from "./briefs.js";
+import { lateVerdictAsks } from "./late-verdicts.js";
 import { landsOnWaiting, type WaitingSummary } from "./waiting-summary-text.js";
 import type { Cipher } from "../documents/review.js";
 
@@ -268,6 +269,8 @@ async function waitingSummary(
           }
         : null,
     briefs: briefs.asks,
+    // Late verdict changes on inputs of documents the viewer owns, or of inputs they own (#721 recovery 2).
+    lateVerdicts: await lateVerdictAsks(db, principalId, now),
     // A finished brief still with its router is a feature already, before its first stage's set exists.
     moving: [...briefs.moving, ...(await movingFeatures(db, shown, principalId))].sort(
       (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id),

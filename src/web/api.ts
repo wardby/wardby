@@ -456,6 +456,8 @@ export function reviewJson(view: ReviewView) {
       commentCount: r.commentCount,
       // A note saved after the document written from this one was started (#721 change 2): "added after …".
       ...(r.noteLate ? { noteLate: r.noteLate } : {}),
+      // A verdict changed after it was started (#721 recovery 2): "changed after …".
+      ...(r.verdictLate ? { verdictLate: r.verdictLate } : {}),
     })),
     // The document written from this one (late-note wording): title, owner and agent names, readers of it only.
     writtenFrom: view.writtenFrom,

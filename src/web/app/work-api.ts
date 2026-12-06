@@ -140,6 +140,18 @@ export interface WaitingSummaryView {
     routerRunId: string | null;
     updatedAt: string;
   }[];
+  /** Late verdict changes that ask the viewer (#721 recovery 2); absent from an older server. */
+  lateVerdicts?: {
+    id: string;
+    documentId: string;
+    title: string;
+    pagePath: string;
+    reviewer: string;
+    changedTo: "approved" | "changes_requested";
+    inputDocumentId: string;
+    canSend: boolean;
+    updatedAt: string;
+  }[];
   newest: { title: string; askedAt: string } | null;
   moving: {
     id: string;
@@ -435,6 +447,14 @@ export class WorkApi {
   /** Hand a finished brief to its router again (#721 proposal 1; the document API's review action). */
   handAgain(documentId: string): Promise<unknown> {
     return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, { action: "hand_again" });
+  }
+
+  /**
+   * Send a late verdict change on to the agent of the document written from its input (#721 recovery 2): the
+   * document API's send, with the input's reviewer id as an input item, as its Comments on inputs does.
+   */
+  sendOn(documentId: string, reviewerId: string): Promise<unknown> {
+    return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/send`, { inputThreadIds: [reviewerId] });
   }
 
   /** Take a finished brief back to a draft (#721 recovery 3; the document API's review action). */

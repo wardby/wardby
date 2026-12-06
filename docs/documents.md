@@ -2490,6 +2490,22 @@ Over MCP, a late note is a row of `list_comment_threads` `inputThreads` with
 `sentAsThreadNumber`) and the same notice lines in `reviewText`. See the help
 article `late-notes`.
 
+A **verdict changed late** is handled the same way: a reviewer who gave one
+verdict on the input's current version before a document was started from it,
+and the other verdict after, has changed it late for that document. The input's
+verdict buttons say so before the change ("Changing your verdict now is too late
+for <document> as it's written: …"), its Reviewers list marks it "changed after
+<document> was started: it does not see the change", and the document lists it
+under Comments on inputs ("<reviewer> changed their verdict to request changes
+after this was written", with the note if there is one) and in its top notice,
+sent on as a late note is (`<reviewer> changed their verdict on "<input title>"
+to request changes after this was written.`). The owner of that document and the
+owner of the input are asked on **Waiting for me** ("<reviewer> changed their
+verdict to request changes after <document> was started", **Send on** and
+**Open**), for verdicts from the last 30 days, until it is sent on. Over MCP the
+late item, `lateNotes` and `list_work`'s `summary.lateVerdicts` carry
+`changedTo`; names and titles are in the wrapped text only.
+
 ### Sending design threads
 
 A design links to a repository **directory** holding `manifest.json` (`path`;

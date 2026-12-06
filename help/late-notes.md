@@ -1,7 +1,7 @@
 ---
 id: late-notes
 title: Late verdict notes (a note added after the next document was written)
-summary: A note a reviewer adds to their verdict after the review router started never reaches the document it started. Wardby says so when the note is saved, marks it on the review, lists it on that document beside its input comments, where its owner or a writer sends it to its agent, and tells every reader of that document.
+summary: A note a reviewer adds to their verdict, or a verdict they change, after the review router started never reaches the document it started. Wardby says so before and after, marks it on the review, lists it on that document beside its input comments, where its owner or a writer sends it to its agent, asks the owners on Waiting for me, and tells every reader of that document.
 audience: operator
 tags:
   [
@@ -23,6 +23,12 @@ tags:
     review_document,
     get_document,
     critique,
+    change my verdict after approving,
+    changed their verdict,
+    late verdict change,
+    changedTo,
+    lateVerdicts,
+    send on,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -62,11 +68,22 @@ Original: /d/<input id>
 
 Its text is redacted against this document's agent's secret values like any comment, and everyone who can read this document can read it. Nothing is replied anywhere for a note. The note then leaves the list; a second send is refused with [`comment_thread_already_sent`](errors/comment-thread-already-sent.md). If the reviewer edits the note again, it is listed again.
 
+## A verdict changed late
+
+A reviewer can still change their verdict (approve to request changes, or back) after the router started. The change is recorded and counts for the input's own review, but the run that already started, and the document it wrote, never see it. It is handled as a late note:
+
+- Before the change, under the verdict buttons: "Changing your verdict now is too late for _document_ as it's written: the change is recorded, and its owner is asked to send it on." (before that document exists: "…too late for _router_'s run: … the next stage's owner is asked to send it on.").
+- After it, under **Reviewers** and on the reviewer's line in `reviewText` (also `review_document`'s result): "changed after _document_ was started: it does not see the change".
+- A verdict counts as changed late when the reviewer gave the other verdict on the same version before the document was started, and this one after.
+- On the document written from it: the notice "_Reviewer_ changed their verdict to request changes after this was written. It isn't reflected below.", and under Comments on inputs "_Reviewer_ changed their verdict to request changes after this was written:" with their note, if any, **Open in _input_** and **✦ Send to _agent_**. A send starts a thread whose first line is `Priya changed their verdict on "Directions" to request changes after this was written.`
+- On **Waiting for me**, the owner of that document and the owner of the input are asked: "_Reviewer_ changed their verdict to request changes after _document_ was started", with **Send on** (the document's owner, when a send is possible now) and **Open**. It counts in the top line and leaves once it is sent on. Verdicts from the last 30 days are looked at.
+
 ## Over MCP
 
-- `list_comment_threads`: a late note is a row of `inputThreads` with `kind: "late_note"`, `id` (the input's reviewer id), `inputDocumentId`, `inputKind`, `verdict` and `noteAt`; comment rows have `kind: "comment"`. The words and the note are in `inputThreadsText`, wrapped as untrusted context.
+- `list_comment_threads`: a late note is a row of `inputThreads` with `kind: "late_note"`, `id` (the input's reviewer id), `inputDocumentId`, `inputKind`, `verdict`, `noteAt` and, for a verdict changed late, `changedTo`; comment rows have `kind: "comment"`. The words and the note are in `inputThreadsText`, wrapped as untrusted context.
 - `send_threads_to_agent`: pass the late note's `id` in `inputThreadIds`.
-- `get_document`: `lateNotes` (`id`, `inputDocumentId`, `sentAsThreadNumber`, null until it is sent) and the notice lines in `reviewText`.
+- `get_document`: `lateNotes` (`id`, `inputDocumentId`, `sentAsThreadNumber`, null until it is sent, and `changedTo` for a verdict changed late) and the notice lines in `reviewText`.
+- `list_work` (waiting tab): `summary.lateVerdicts`, the late verdict changes that ask you (`id`, the input's reviewer id for `send_threads_to_agent`'s `inputThreadIds`; `documentId`, `pagePath`, `inputDocumentId`, `changedTo`, `canSend`; names, titles and the row's line, `lateVerdictText`, are in `titlesText`).
 
 ## Related
 

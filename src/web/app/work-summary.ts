@@ -7,6 +7,7 @@
 import {
   briefAskText,
   briefRowName,
+  lateVerdictRowText,
   MOVING_HEADING,
   MOVING_SHOWN,
   myVerdictText,
@@ -18,7 +19,7 @@ import {
   waitingSummaryText,
 } from "../../core/work/waiting-summary-text.js";
 import { shortLinkText } from "../../core/work/stage-title.js";
-import { handAgainText, seeWhatDidText, TAKE_BACK_TEXT } from "../../core/work/state.js";
+import { handAgainText, seeWhatDidText, SEND_ON_TEXT, TAKE_BACK_TEXT } from "../../core/work/state.js";
 import { h } from "./dom.js";
 import type { WaitingSummaryView } from "./work-api.js";
 import { renderStrip } from "./work-strip.js";
@@ -96,6 +97,50 @@ export function renderBriefRows(
                   handAgainText(b.router),
                 )
               : null,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/**
+ * Late verdict changes that ask the viewer (#721 recovery 2), after the briefs: "<Reviewer> changed their verdict to
+ * request changes after <document> was started", with Send on (the document's owner, when a send is possible now)
+ * and Open (the document's Comments on inputs list it).
+ */
+export function renderLateVerdictRows(
+  s: WaitingSummaryView,
+  nav: WorkNav,
+  sendOn: ((documentId: string, reviewerId: string) => void) | null,
+): HTMLElement | null {
+  const asks = s.lateVerdicts ?? [];
+  if (asks.length === 0) return null;
+  return h(
+    "ul",
+    { class: "w-late-verdicts" },
+    ...asks.map((a) =>
+      h(
+        "li",
+        { class: "w-late-verdict-row" },
+        h(
+          "div",
+          { class: "w-moving-name" },
+          h("a", { class: "p-name", attrs: { href: a.pagePath }, onClick: navClick(nav, a.pagePath) }, a.title),
+        ),
+        h(
+          "div",
+          { class: "w-meta muted" },
+          ...dotted(
+            h("span", { class: "w-late-verdict" }, lateVerdictRowText(a)),
+            a.canSend && sendOn
+              ? h(
+                  "button",
+                  { type: "button", class: "link w-send-on", onClick: () => sendOn(a.documentId, a.id) },
+                  SEND_ON_TEXT,
+                )
+              : null,
+            h("a", { class: "w-open-stage", attrs: { href: a.pagePath }, onClick: navClick(nav, a.pagePath) }, "Open"),
           ),
         ),
       ),

@@ -921,5 +921,40 @@ export const lateNoteBodyHead = (reviewer: string, inputTitle: string): string =
 export const lateNoteNoticeText = (reviewer: string): string =>
   `${reviewer} added a note to their verdict after this was written. It isn't reflected below.`;
 
+/**
+ * A late verdict change (#721 recovery 2): a reviewer of an input changed their verdict (approve ⇄ request changes)
+ * after the document written from it was started. A late item like a late note (late-notes.ts), in the same places.
+ */
+export const verdictChangeWords = (to: "approved" | "changes_requested"): string =>
+  to === "approved" ? "approve" : "request changes";
+/** Its entry under Comments on inputs (then its note, if they gave one). */
+export const lateVerdictEntryText = (reviewer: string, to: "approved" | "changes_requested", note: boolean): string =>
+  `${reviewer} changed their verdict to ${verdictChangeWords(to)} after this was written${note ? ":" : "."}`;
+/** The top notice every reader sees, as for a late note. */
+export const lateVerdictNoticeText = (reviewer: string, to: "approved" | "changes_requested"): string =>
+  `${reviewer} changed their verdict to ${verdictChangeWords(to)} after this was written. It isn't reflected below.`;
+/** The first line of the thread it becomes when sent on (then the note, if any, then Original). */
+export const lateVerdictBodyHead = (
+  reviewer: string,
+  inputTitle: string,
+  to: "approved" | "changes_requested",
+): string =>
+  `${reviewer} changed their verdict on ${JSON.stringify(inputTitle)} to ${verdictChangeWords(to)} after this was written.`;
+/** Waiting for me's ask, to the owners of the input and of the document written from it. */
+export const lateVerdictAskText = (reviewer: string, to: "approved" | "changes_requested", next: string): string =>
+  `${reviewer} changed their verdict to ${verdictChangeWords(to)} after ${next} was started`;
+/** Beside a reviewer whose verdict changed after the document written from this one was started. */
+export const verdictChangedAfterText = (late: { title: string | null; router: string | null }): string =>
+  late.title !== null
+    ? `changed after ${late.title} was started: it does not see the change`
+    : `changed after ${late.router ?? "the router"} started: its run does not see the change`;
+/** Before a reviewer changes a verdict whose router already started (the same rule as the late-note warning). */
+export const verdictChangeLateText = (router: string, next: WrittenFrom | null = null): string =>
+  next
+    ? `Changing your verdict now is too late for ${next.title} as it's written: the change is recorded, and its owner is asked to send it on.`
+    : `Changing your verdict now is too late for ${router}'s run: the change is recorded, and the next stage's owner is asked to send it on.`;
+/** Send on and Open, on Waiting for me's late-verdict ask. */
+export const SEND_ON_TEXT = "Send on";
+
 /** The notice's link to the note (under Comments on inputs, or the thread it was sent in as). */
 export const LATE_NOTE_READ = "Read it →";

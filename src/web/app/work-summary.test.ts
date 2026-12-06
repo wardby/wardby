@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type { StageView, WaitingSummaryView } from "./work-api.js";
-import { renderBriefRows, renderSummaryLine, renderSummarySections, type ShownAll } from "./work-summary.js";
+import {
+  renderBriefRows,
+  renderLateVerdictRows,
+  renderSummaryLine,
+  renderSummarySections,
+  type ShownAll,
+} from "./work-summary.js";
 
 const NOW = Date.parse("2026-12-05T12:00:00Z");
 const nav = { go: vi.fn(), refresh: vi.fn(), now: () => NOW };
@@ -163,6 +169,34 @@ describe("Waiting for me's summary", () => {
     expect(takeBack).toHaveBeenCalledWith("brief-1");
     // No handler (an older page): no button.
     expect(draw(summary({ moving: [{ ...feature(1), canTakeBack: true }] })).querySelector(".w-take-back")).toBeNull();
+  });
+
+  it("a late verdict change asks with Send on and Open, and counts in the top line (#721 recovery 2)", () => {
+    const sendOn = vi.fn();
+    const ask = {
+      id: "rev-1",
+      documentId: "crit-1",
+      title: "Critique: gifts",
+      pagePath: "/d/crit-1",
+      reviewer: "Priya",
+      changedTo: "changes_requested" as const,
+      inputDocumentId: "dir-1",
+      canSend: true,
+      updatedAt: new Date(NOW).toISOString(),
+    };
+    const s = summary({ needs: 0, newest: null, moving: [], reviewed: [], lateVerdicts: [ask] });
+    const ul = renderLateVerdictRows(s, nav, sendOn)!;
+    expect(ul.querySelector(".w-late-verdict")?.textContent).toBe(
+      "Priya changed their verdict to request changes after Critique: gifts was started",
+    );
+    ul.querySelector<HTMLButtonElement>("button.w-send-on")!.click();
+    expect(sendOn).toHaveBeenCalledWith("crit-1", "rev-1");
+    expect(ul.querySelector("a.w-open-stage")?.getAttribute("href")).toBe("/d/crit-1");
+    // The input's owner who does not own the document: Open only.
+    const openOnly = renderLateVerdictRows({ ...s, lateVerdicts: [{ ...ask, canSend: false }] }, nav, sendOn)!;
+    expect(openOnly.querySelector("button.w-send-on")).toBeNull();
+    expect(renderSummaryLine(s, NOW).textContent).toBe("1 thing needs you.");
+    expect(renderLateVerdictRows(summary(), nav, sendOn)).toBeNull();
   });
 
   it("nothing in either section: no sections at all", () => {

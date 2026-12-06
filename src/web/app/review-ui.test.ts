@@ -866,6 +866,28 @@ describe("ReviewPanel: review states", () => {
     expect(panel.textContent).not.toContain("Want it reviewed?");
   });
 
+  it("a verdict changed after the document written from it was started is marked under Reviewers (#721 recovery 2)", () => {
+    const { panel } = mountPanel({
+      state: "changes_requested",
+      reviewers: [
+        {
+          id: "r1",
+          kind: "member",
+          name: "Ada",
+          verdict: "changes_requested",
+          versionNumber: 2,
+          note: null,
+          current: true,
+          me: false,
+          verdictLate: { title: "Critique: gifts", router: null },
+        },
+      ],
+    });
+    expect(panel.querySelector(".rv-note-late")?.textContent).toBe(
+      "changed after Critique: gifts was started: it does not see the change",
+    );
+  });
+
   it("Take it back while the router has started no agent; then the too-late line and Stop the work… (#721 recovery 3)", async () => {
     const review = vi.fn().mockResolvedValue({ review: { ...payload(2), state: "draft", reviewers: [] } });
     const handing = {
@@ -2060,6 +2082,16 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       expect(panel.querySelector<HTMLTextAreaElement>("textarea")!.placeholder).toBe(
         "Too late to reach Critique: gifts as it's written. A note added now goes to its owner to send on.",
       );
+    });
+
+    it("changing a verdict after the router started says so before the change, and marks it after (#721 recovery 2)", () => {
+      const { panel } = mountLast({ settling: false, mine: true, started: true });
+      // Ada approved; the router started: the box says a change now is late, before she makes it.
+      expect(panel.querySelector(".rv-verdict-late")?.textContent).toBe(
+        "Changing your verdict now is too late for feature-router's run: the change is recorded, and the next stage's owner is asked to send it on.",
+      );
+      // The router never started: no such line.
+      expect(mountLast({ settling: true, mine: true }).panel.querySelector(".rv-verdict-late")).toBeNull();
     });
   });
 

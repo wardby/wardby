@@ -50,6 +50,8 @@ import {
   reopenLinesOf,
   handedToLabel,
   seeWhatDidText,
+  verdictChangeLateText,
+  verdictChangedAfterText,
   STOP_THE_WORK_TEXT,
   stopTheWorkConfirmText,
   TAKE_BACK_REFUSED_TEXT,
@@ -523,6 +525,8 @@ export class ReviewPanel {
           x.note ? h("div", { class: "rv-note" }, x.note) : null,
           // A note saved after the document written from this one was started (#721 change 2): it did not reach it.
           x.note && x.noteLate ? h("div", { class: "rv-note-late muted" }, noteAddedAfterText(x.noteLate)) : null,
+          // A verdict changed after it was started (#721 recovery 2): that document does not see the change.
+          x.verdictLate ? h("div", { class: "rv-note-late muted" }, verdictChangedAfterText(x.verdictLate)) : null,
           // Their comments beside their verdict: a link to the Comments panel showing only their threads.
           x.commentIds?.length
             ? this.host.showCommentsBy
@@ -680,6 +684,16 @@ export class ReviewPanel {
           " ",
           h("q", {}, earlierNote.note),
         ),
+      );
+    // Changing a verdict whose router already started (#721 recovery 2): said before the change, by the same rule as
+    // the note box's late warning below.
+    const changeRouter =
+      given && r.routing?.router?.name && (r.routing.lastVerdict?.started || r.routing.lastVerdict?.queued)
+        ? r.routing.router.name
+        : null;
+    if (changeRouter && (c.approve || c.changes))
+      box.append(
+        h("p", { class: "rv-verdict-late muted" }, verdictChangeLateText(changeRouter, r.writtenFrom ?? null)),
       );
     const btn = (label: string, run: () => void, variant: ButtonVariant) =>
       h("button", { type: "button", class: variant, disabled: this.busy, onClick: run }, label);

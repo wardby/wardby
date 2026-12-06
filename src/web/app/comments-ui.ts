@@ -43,7 +43,13 @@ import {
   inputThreadsCapText,
   NO_OWN_COMMENTS,
 } from "../../core/documents/input-thread-words.js";
-import { LATE_NOTE_READ, lateNoteEntryText, lateNoteNoticeText } from "../../core/work/state.js";
+import {
+  LATE_NOTE_READ,
+  lateNoteEntryText,
+  lateNoteNoticeText,
+  lateVerdictEntryText,
+  lateVerdictNoticeText,
+} from "../../core/work/state.js";
 import { append, clear, h, placeAt, renderBody, trapFocus } from "./dom.js";
 import { timeEl } from "./time.js";
 import type { AnchorSurface, DraftStart } from "./surface.js";
@@ -1037,7 +1043,7 @@ export class CommentsUI {
         h(
           "p",
           { class: "late-note-line" },
-          `${lateNoteNoticeText(n.reviewer)} `,
+          `${n.changedTo ? lateVerdictNoticeText(n.reviewer, n.changedTo) : lateNoteNoticeText(n.reviewer)} `,
           n.sentAs !== null
             ? h("a", { attrs: { href: `#thread-${n.sentAs}` } }, LATE_NOTE_READ)
             : h("button", { type: "button", class: "link", onClick: () => this.showLateNote(n.id) }, LATE_NOTE_READ),
@@ -1426,8 +1432,19 @@ export class CommentsUI {
         kindIcon(n.input.kind),
         h("span", { attrs: { title: kindTitle(n.input.kind, n.input.title) } }, n.input.title),
       ),
-      h("div", { class: "tp-input-c" }, h("strong", {}, lateNoteEntryText(n.reviewer, n.verdict))),
-      h("div", { class: "tp-input-c tp-input-note" }, n.note),
+      h(
+        "div",
+        { class: "tp-input-c" },
+        h(
+          "strong",
+          {},
+          // A late verdict change (#721 recovery 2) is listed as a late note is, in its own words.
+          n.changedTo
+            ? lateVerdictEntryText(n.reviewer, n.changedTo, n.note !== null)
+            : lateNoteEntryText(n.reviewer, n.verdict),
+        ),
+      ),
+      n.note !== null ? h("div", { class: "tp-input-c tp-input-note" }, n.note) : null,
       h(
         "div",
         { class: "tp-input-acts" },
