@@ -113,6 +113,12 @@ const TABLE: [string, StateFacts, string, string | null][] = [
     "Working · changes requested",
     null,
   ],
+  [
+    "sent back, but its router moved on (#721 R7-8): never Working",
+    { state: "changes_requested", decision: "Moved on: critic is writing the Critique (feature-router decided)." },
+    "Changes requested · moved on",
+    "Moved on: critic is writing the Critique (feature-router decided).",
+  ],
   ["finished without a router", { state: "finished" }, "Finished by author", null],
   ["real replacement", { state: "replaced", replacedByTitle: "v2 doc" }, "Done · Replaced by v2 doc", null],
   ["accepted", { state: "approved" }, "Done · Accepted", null],

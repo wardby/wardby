@@ -925,6 +925,9 @@ export function documentStateLine(f: StateFacts): StateLine {
     changesWaiting: f.changesWaiting === true,
   });
   const replaced = f.state === "replaced" && f.replacedByTitle ? `${label} by ${f.replacedByTitle}` : label;
+  // Sent back, but its router moved on to the next stage (#721 R7-8): nobody revises it, so never "Working".
+  if (f.state === "changes_requested" && (f.nextAgent || f.decision?.startsWith(MOVED_ON_LEAD)))
+    return line(CHANGES_MOVED_ON_TEXT, f.nextAgent ? nextAgentText(f.nextAgent, f.now) : (f.decision ?? null));
   // Closed by its reviewers while the router's next-stage agent works: say that, else what was decided, else next.
   const now = f.nextAgent ? nextAgentText(f.nextAgent, f.now) : null;
   return line(replaced, now ?? f.decision ?? (sup === "closed" || sup === "archived" ? null : next));
@@ -968,6 +971,11 @@ export function stateBlock(
   };
 }
 
+/** A router decision that went on to another stage begins so (decisionText's moved_on). */
+export const MOVED_ON_LEAD = "Moved on: ";
+/** A sent-back document whose router moved on instead of asking for a revision (#721 R7-8). */
+export const CHANGES_MOVED_ON_TEXT = "Changes requested · moved on";
+
 /**
  * What a router run decided (#721 change 7 item 6), from what the run did, never from its text: the agents it
  * started and what they wrote (this document or its set: sent back; another set: moved on), or who it waited for.
@@ -990,7 +998,7 @@ export type RouterDecision =
 export function decisionText(router: string, d: RouterDecision): string {
   switch (d.kind) {
     case "moved_on":
-      return `Moved on: ${d.agent} is writing ${d.stage ? `the ${d.stage}` : "the next stage"} (${router} decided).`;
+      return `${MOVED_ON_LEAD}${d.agent} is writing ${d.stage ? `the ${d.stage}` : "the next stage"} (${router} decided).`;
     case "sent_back":
       return `Sent back: ${d.agent} is revising it (${router} decided).`;
     case "waiting":

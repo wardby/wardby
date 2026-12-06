@@ -2253,7 +2253,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       ]);
       const log = panel.querySelector(".rv-events")!.textContent ?? "";
       expect(log).toContain("feature-router starts in about a minute.");
-      expect(log).toContain("feature-router is waiting for Lee.");
+      expect(log).toContain("feature-router waited for Lee.");
     });
 
     it("routing_log_only_grows: a taken settling job reads Routing…, a replaced one stays with a final line", () => {
@@ -2377,7 +2377,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       jobs: [job("e2", []), job("e1", ["Sam Reviewer", "Priya Reviewer"])],
     });
     const all = [...document.querySelectorAll(".rv-events")].map((e) => e.textContent).join(" ");
-    expect(all).toContain("feature-router is waiting for Sam Reviewer and Priya Reviewer.");
+    expect(all).toContain("feature-router waited for Sam Reviewer and Priya Reviewer.");
     expect(all).toContain("feature-router started nothing.");
   });
 });

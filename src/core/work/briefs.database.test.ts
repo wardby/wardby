@@ -540,7 +540,8 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
       "work_not_done",
     );
     await finishDocument(db, cipher, { documentId: doc, viewer: asOwner });
-    expect((await getProject(db, owner, { work: setId }, cipher))?.canComplete).toBe(true);
+    // Every stage done and nothing at work: the project has ended, so it is no longer offered (#721 R7-1).
+    expect((await getProject(db, owner, { work: setId }, cipher))?.canComplete).toBeUndefined();
     // Someone who may not write it is never offered it, and is refused.
     await expect(
       setWorkState(db, cipher, {

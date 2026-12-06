@@ -14,6 +14,7 @@ import { detailBadge } from "./detail-badge.js";
 import { timeEl } from "./time.js";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
+import { reviewInFlux } from "./settle-watch.js";
 import { icon, type IconName } from "./icons.js";
 import {
   CARRIED_BANNER_LEAD,
@@ -158,8 +159,9 @@ const ROUTING_HEADING_ID = "rv-routing";
 export const routingStartedText = (router: string, agent: string): string => `${router} started ${agent}`;
 export const routingNothingText = (router: string): string => `${router} started nothing.`;
 /** A job that started nothing while reviewers were still to give a verdict on that version. */
+/** A Routing log entry, said as what happened then (#721 R7-8): never "is waiting for" someone who has since answered. */
 export const routingWaitingText = (router: string, names: readonly string[]): string =>
-  `${router} is waiting for ${namesText(names)}.`;
+  `${router} waited for ${namesText(names)}.`;
 export { allVerdictsInText };
 /** The review panel's owner section (#721 S): everyday actions first, then the weightier ones, each explained. */
 export const OWNER_ACTIONS = "Owner actions";
@@ -212,7 +214,8 @@ const ROUTING_FRESH_MS = 60_000;
 const ROUTING_POLL_MS = 3000;
 /** The settle window's asks (watchSettle): every 15 s, for up to 3 minutes. */
 const SETTLE_POLL_MS = 15_000;
-const SETTLE_POLLS = 12;
+/** About ten minutes: the settle window, then the router deciding and starting the next stage (#721 R7-8). */
+const SETTLE_POLLS = 40;
 const ROUTING_POLLS = 20;
 
 /** A job waiting for, or taken by, the work's one router run at a time (review-routing/queue.ts). */
@@ -319,6 +322,7 @@ export class ReviewPanel {
     host.onState(review.state);
     host.onLock(this.wasLocked, review.state);
     this.render();
+    if (reviewInFlux(review)) this.watchSettle();
   }
 
   get locked(): boolean {
@@ -341,6 +345,10 @@ export class ReviewPanel {
       this.host.onLock(this.locked, review.state);
     }
     this.render();
+    // A state that changes elsewhere (a router about to run, deciding, starting the next stage): ask again until it
+    // settles, so the line moves on without a reload (#721 R7-8).
+    if (reviewInFlux(review)) this.watchSettle();
+    else this.settleAsks = 0;
   }
 
   /** The viewer published this version themselves: they have read it. */
@@ -1204,7 +1212,7 @@ export class ReviewPanel {
             const last = r.routing?.lastVerdict;
             const settling = pending.length === 0 && !!router && last?.settling === true;
             if (settling) this.watchSettle();
-            else this.settleAsks = 0;
+            else if (!reviewInFlux(r)) this.settleAsks = 0;
             // One wording with review_document (core afterVerdictText).
             const lead = afterVerdictText({
               mine,
@@ -1435,8 +1443,9 @@ export class ReviewPanel {
   }
 
   /**
-   * While the last verdict's router waits out its settle window (lastVerdict.settling), asks for the review again
-   * every SETTLE_POLL_MS, at most SETTLE_POLLS times, so the card moves on to "decides what comes next" once it starts.
+   * While the last verdict's router waits out its settle window (lastVerdict.settling), or the review shows another
+   * state that changes elsewhere (settle-watch.ts reviewInFlux: deciding, starting, queued), asks for the review again
+   * every SETTLE_POLL_MS, at most SETTLE_POLLS times, so the line moves on once the router has acted.
    */
   private watchSettle(): void {
     if (this.settleTimer !== undefined || this.settleAsks >= SETTLE_POLLS) return;
