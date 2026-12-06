@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DRAFT_PART_OF_NOTE, draftPartOfText } from "../../core/documents/draft-part-of.js";
-import { REJECT_MEANING_TEXT, routerNextText, verdictMeaningText } from "../../core/work/state.js";
+import { finishHandsToText, REJECT_MEANING_TEXT, routerNextText, verdictMeaningText } from "../../core/work/state.js";
 import type { PrismaClient } from "#prisma";
 import type { WardbyMcpServer } from "../server.js";
 import { McpError } from "../errors.js";
@@ -1707,8 +1707,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "finish_document",
     permission: "documents:write",
-    description:
-      "Marks a draft you own as finished, without review: for working material the next stage reads, not work a person should decide. The review router is told, as after a submit. Refused with document_finish_refused and a reason: state (it is not a draft), author (you do not own it), plan (a plan's document; a report's, review none, can be finished) or status_page; an agent is also refused on gate and submitted, a person who owns the document is not. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. Returns the review: reviewState, events; names and notes are in reviewText, wrapped as untrusted tool output.",
+    description: `Marks a draft you own as finished, without review: for working material the next stage reads, not work a person should decide. The review router is told, as after a submit: ${finishHandsToText("its review router")} Refused with document_finish_refused and a reason: state (it is not a draft), author (you do not own it), plan (a plan's document; a report's, review none, can be finished) or status_page; an agent is also refused on gate and submitted, a person who owns the document is not. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. Returns the review: reviewState, events; names and notes are in reviewText, wrapped as untrusted tool output.`,
     inputSchema: {
       type: "object",
       properties: { documentId: { type: "string" }, note: { type: "string", maxLength: MAX_REVIEW_NOTE_CHARS } },

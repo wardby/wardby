@@ -21,6 +21,8 @@ import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL } from "../../core/work/work-stat
 import type { InputChangesView } from "../../core/work/input-changes-view.js";
 import {
   approveAndHandText,
+  FINISHED_WITHOUT_REVIEW_TEXT,
+  finishHandsToText,
   LAST_REVIEWER_TITLE,
   lastApproveLineText,
   lastReviewerText,
@@ -1396,13 +1398,14 @@ export class ReviewPanel {
       h(
         "p",
         {},
-        `This closes the document as finished without a review: nothing waits on it${
-          this.review.routing?.router
-            ? this.review.routing.finishRoutes === false
-              ? `. ${groupWaitText(this.review.routing.router.name)}`
-              : `, and it goes to ${this.review.routing.router.name}, which decides what starts next`
-            : ", and the loop is told"
-        }. ${finishedRepublishText(this.review.set?.report === true)}`,
+        // A finish that reaches the router says first what starts (#721 FH), then that it skips review.
+        handsTo
+          ? `${finishHandsToText(handsTo)} ${FINISHED_WITHOUT_REVIEW_TEXT} ${finishedRepublishText(this.review.set?.report === true)}`
+          : `This closes the document as finished without a review: nothing waits on it${
+              this.review.routing?.router
+                ? `. ${groupWaitText(this.review.routing.router.name)}`
+                : ", and the loop is told"
+            }. ${finishedRepublishText(this.review.set?.report === true)}`,
       ),
       note,
       h(

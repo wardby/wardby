@@ -824,7 +824,10 @@ describe("ReviewPanel: review states", () => {
       ).toHaveLength(1);
       expect(button(panel, "Mark finished")).toBeUndefined();
       finish.click();
-      expect(panel.textContent).toContain("goes to Loop router, which decides what starts next");
+      // What starts comes first (#721 FH), then that it skips review.
+      expect(panel.querySelector(".rv-form p")?.textContent).toMatch(
+        /^This hands this document to Loop router, which decides what happens next \(for example starting an agent to work on it\)\. You'll see it under Moving on without you\. It is finished without a review: nothing waits on it\./,
+      );
       // The finish step's heading, name and confirm say where it goes too.
       expect(panel.querySelector(".rv-form h3")?.textContent).toBe("Finish and hand to Loop router");
       expect(panel.querySelector(".rv-form")?.getAttribute("aria-label")).toBe("Finish and hand to Loop router");

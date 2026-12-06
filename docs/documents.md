@@ -1209,7 +1209,10 @@ author or owner; on a document with a router, the draft card says "Marking it
 finished hands it to <router>, which decides what starts next." and leads with
 **Finish and hand to <router>** as its primary button beside the review button,
 the top bar shows the same button beside the review status (it opens the finish
-step, whose heading and confirm have the same name), and the finished card says "Handed to
+step, whose heading and confirm have the same name; it says first "This hands
+this document to <router>, which decides what happens next (for example
+starting an agent to work on it). You'll see it under Moving on without you.",
+then "It is finished without a review: nothing waits on it."), and the finished card says "Handed to
 <router>." with "<router> is deciding what starts next…" and then what the
 router started,
 that it started nothing, or why it was not routed, as it arrives; if no outcome
