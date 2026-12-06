@@ -138,6 +138,7 @@ calls `submit_for_review`), the set bar
 for switching between the members of a set, and **Ask Claude** with three fixed
 questions (open comments, what changed, what is left to decide); a question names
 only the document id, never its title or any text a person wrote. **Open to review**
+(**Open** for someone who is not a current reviewer)
 opens the document page only when Wardby's page address is `https`; on a plain `http`
 address (a local server) the host refuses the link, so the address is shown as text.
 
@@ -428,9 +429,10 @@ feature.
 person, under the same rules. In an expanded row, **Approve v`n`** appears on a
 document for a reviewer asked on it who has not approved its current version
 (a version published meanwhile makes the approval fail, and the row says so),
-and **Open to review** opens its Review tab for someone who could request
-changes or reject there, only while the document is Waiting or has changes
-requested (a Closed or Archived document's title link is enough). Reading comes
+and **Open to review** opens its Review tab for a current reviewer, only while the document is Waiting or has changes
+requested; anyone else (the owner, a final approver who may only reject, a
+reader) gets no extra button, since the title link opens the document, and a
+Closed or Archived document's title link is enough too. Reading comes
 first: where both appear, **Open to review** is the primary (filled) button and
 comes first, and **Approve v`n`** is the secondary one beside it; the project
 view's rows are the same. For the last reviewer who owes a verdict on a
@@ -553,7 +555,10 @@ by <reviewers>` after a send-back, naming the reviewers whose current verdict
 asked for changes); it is empty for parked or stopped work. A document on hold
 waits on its owner, not its reviewers: `On hold · input changed · waiting for
 <owner>` (`· waiting for you` to the owner), and a feature with the viewer's
-own document on hold is never under Your features in progress. A document a
+own document on hold is never under Your features in progress. On Waiting for me, an item written from another listed item
+(one of its inputs) comes right after it, whatever the sort, with `Do this
+after <input title>.` (`afterText` and `after.documentId` in `list_work`;
+display only). A document a
 person reopened says so under the viewer's row: `Reopened by <name>. Your
 approval is on v<n>.` (`reopenedText` in `list_work`; the second sentence only
 when the viewer approved an earlier version). A finished brief's badge detail

@@ -119,8 +119,8 @@ export function renderBriefRows(
 
 /**
  * Late verdict changes that ask the viewer (#721 recovery 2), after the briefs: "<Reviewer> changed their verdict to
- * request changes after <document> was started", with Send on (the document's owner, when a send is possible now)
- * and Open (the document's Comments on inputs list it).
+ * request changes after <document> was started", with Send on (the document's owner, when a send is possible now);
+ * its title opens the document (its Comments on inputs list it).
  */
 export function renderLateVerdictRows(
   s: WaitingSummaryView,
@@ -153,7 +153,7 @@ export function renderLateVerdictRows(
                   SEND_ON_TEXT,
                 )
               : null,
-            h("a", { class: "w-open-stage", attrs: { href: a.pagePath }, onClick: navClick(nav, a.pagePath) }, "Open"),
+            // No Open beside it: the title link opens the document (#721 E2).
           ),
         ),
       ),
@@ -172,7 +172,7 @@ export interface HeldActions {
 /**
  * The viewer's documents on hold (#721 hold and rerun), after the briefs: "<Critique> is on hold: <input> changed.
  * Rewrite it, or send it to review as is?", with Rewrite with <agent> (when a send is possible now; otherwise the line
- * says so) and Review as is, each confirmed in place before anything happens.
+ * says so) and Review as is, each confirmed in place before anything happens; its title opens the document.
  */
 export function renderHeldRows(s: WaitingSummaryView, nav: WorkNav, actions: HeldActions | null): HTMLElement | null {
   const asks = s.held ?? [];
@@ -202,7 +202,7 @@ export function renderHeldRows(s: WaitingSummaryView, nav: WorkNav, actions: Hel
                   REVIEW_AS_IS_TEXT,
                 )
               : null,
-            h("a", { class: "w-open-stage", attrs: { href: a.pagePath }, onClick: navClick(nav, a.pagePath) }, "Open"),
+            // No Open beside it: the title link opens the document (#721 E2).
           ),
           status,
         );

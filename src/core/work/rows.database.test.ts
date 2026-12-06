@@ -14,7 +14,7 @@ import {
 } from "../documents/review.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { principalNames } from "../documents/comments.js";
-import { reopenedNoticeText } from "./state.js";
+import { doThisAfterText, reopenedNoticeText } from "./state.js";
 import { createShareLink, registerGuest } from "../documents/share-links.js";
 import { loadWork } from "./loader.js";
 import { indexLanding, listWork, type WorkList } from "./rows.js";
@@ -580,7 +580,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       const mine = r.reviewers.find((x) => x.me && x.current)?.verdict ?? "none";
       return {
         canApprove: r.can.review && r.state !== "approved" && mine !== "approved",
-        canOpenReview: (r.can.review && mine !== "changes_requested") || r.can.reject,
+        // A current reviewer only (#721 E2): Reject alone (an owner, a final approver) opens by the title link.
+        canOpenReview: r.can.review,
         canChoose: r.can.choose,
         archive: r.can.archive,
       };
@@ -621,7 +622,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(flagsOf(optA)).toMatchObject({ canApprove: true, canOpenReview: true, canChoose: true, version: 1 });
     expect(flagsOf(approvedByMe)).toMatchObject({ canApprove: false, canOpenReview: true });
     expect(flagsOf(changesByMe)).toMatchObject({ canApprove: true, canOpenReview: true });
-    expect(flagsOf(forced)).toMatchObject({ canApprove: false, canOpenReview: true });
+    // A force approval ended the verdicts: nothing to review, so no Open to review (#721 E2).
+    expect(flagsOf(forced)).toMatchObject({ canApprove: false, canOpenReview: false });
     expect(flagsOf(lone)).toMatchObject({ canApprove: true, canOpenReview: true, canChoose: false });
     expect(viewerRows.find((r) => r.id === mixed)?.canArchive).toBe(false);
     const ownerRows = await rowsOf(ownerId);
@@ -631,16 +633,49 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(viewerRows.find((r) => r.id === mixed)?.canHold).toBe(false);
     expect(viewerRows.find((r) => r.id === lone)?.canHold).toBe(false);
     const ownerFlags = ownerRows.flatMap((r) => r.documents).find((d) => d.id === forced)!;
-    expect(ownerFlags).toMatchObject({ canApprove: false, canOpenReview: true });
+    expect(ownerFlags).toMatchObject({ canApprove: false, canOpenReview: false });
     const outsiderRows = await rowsOf(outsiderId);
     for (const d of outsiderRows.flatMap((r) => r.documents))
       expect(d).toMatchObject({ canApprove: false, canOpenReview: false, canChoose: false });
     expect(outsiderRows.find((r) => r.id === mixed)?.canArchive).toBe(false);
-    // The final approver may reject (Open to review) but gives no verdict; the read-only reviewer gets neither.
+    // The final approver may reject but gives no verdict: no Open to review (#721 E2), the title opens it; the
+    // read-only reviewer gets neither.
     const approverFlags = (await rowsOf(approverId)).flatMap((r) => r.documents).find((d) => d.id === changesByMe)!;
-    expect(approverFlags).toMatchObject({ canApprove: false, canOpenReview: true });
+    expect(approverFlags).toMatchObject({ canApprove: false, canOpenReview: false });
     for (const d of (await rowsOf(readerId)).flatMap((r) => r.documents))
       expect(d).toMatchObject({ canApprove: false, canOpenReview: false, canChoose: false });
+  });
+
+  it("review order: an input in the viewer's list comes before the document written from it, with Do this after (#721 E3)", async () => {
+    const as = (principalId: string) => ({ kind: "principal" as const, principalId });
+    const input = await doc("E3 Directions overview");
+    const later = (
+      await createDocument(db, cipher, {
+        ownerId,
+        title: "E3 Critique",
+        markdown: `# E3 Critique\n\nFrom [the overview](/d/${input}).\n`,
+        agentId: writer,
+      })
+    ).id;
+    const lone = await doc("E3 Unrelated");
+    // Submitted input first, so newest first would list the critique (and the unrelated one) before it.
+    for (const id of [input, later, lone])
+      await submitForReview(db, cipher, { documentId: id, viewer: as(ownerId), reviewers: [viewerId] });
+    const rows = (await list(viewerId, { tab: "waiting" })).rows.filter((r) => [input, later, lone].includes(r.id));
+    const ids = rows.map((r) => r.id);
+    expect(ids.indexOf(input)).toBe(ids.indexOf(later) - 1);
+    const dependent = rows.find((r) => r.id === later)!;
+    expect(dependent.after).toMatchObject({ rowId: input, documentId: input, title: "E3 Directions overview" });
+    expect(doThisAfterText(dependent.after!.title)).toBe("Do this after E3 Directions overview.");
+    expect(rows.find((r) => r.id === input)?.after).toBeUndefined();
+    expect(rows.find((r) => r.id === lone)?.after).toBeUndefined();
+    // Every sort keeps it (the page sorts with the same function).
+    for (const sort of ["oldest", "others_waiting"] as const) {
+      const sorted = (await list(viewerId, { tab: "waiting", sort })).rows
+        .map((r) => r.id)
+        .filter((id) => [input, later].includes(id));
+      expect(sorted).toEqual([input, later]);
+    }
   });
 
   it("a document a person reopened says so in its reviewer's list: who, and the version their approval is on (#721 E-5)", async () => {

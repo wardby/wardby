@@ -518,6 +518,16 @@ describe("Waiting for me: the row leads with the viewer's task", () => {
     expect(more.hidden).toBe(false);
   });
 
+  it("review order: a row written from another waiting row's document links to it, Do this after <it> (#721 E3)", () => {
+    const after = { rowId: "s0", documentId: "in1", title: "Directions overview", pagePath: "/d/in1" };
+    const { host } = mount({ ...waitingRow(), after }, { mine: true });
+    const link = host.querySelector<HTMLAnchorElement>(".w-flag-after a")!;
+    expect(link.textContent).toBe("Do this after Directions overview.");
+    expect(link.getAttribute("href")).toBe("/d/in1");
+    // Elsewhere (not Waiting for me) the line is not drawn.
+    expect(mount({ ...waitingRow(), after }).host.querySelector(".w-flag-after")).toBeNull();
+  });
+
   it("a document back because a person reopened it says who and where the viewer's approval is (#721 E-5)", () => {
     const r = waitingRow();
     const docs = r.documents.map((d) => (d.asksYou ? { ...d, reopened: { by: "Charli", approvedVersion: 1 } } : d));

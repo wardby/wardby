@@ -737,6 +737,12 @@ export function handoffDetailText(h: NonNullable<StateFacts["handoff"]>): string
  */
 export const reopenedNoticeText = (by: string, approvedVersion: number | null): string =>
   `Reopened by ${by}.${approvedVersion !== null ? ` Your approval is on v${approvedVersion}.` : ""}`;
+/**
+ * Review order (#721 E3, option A): a Waiting for me item whose document was written from another item's document
+ * (its input) is listed after it, with this line. Display only. (The "changed since" variant is not used: a changed
+ * input puts the document on hold instead.)
+ */
+export const doThisAfterText = (inputTitle: string): string => `Do this after ${inputTitle}.`;
 /** A reviewer's own note on an earlier version, shown read-only above an empty note box (#721 recovery 2). */
 export const earlierNoteText = (version: number): string => `Your note on v${version}:`;
 

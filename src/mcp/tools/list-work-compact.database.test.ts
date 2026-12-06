@@ -175,6 +175,27 @@ describe.skipIf(!process.env.DATABASE_URL)("list_work compact rows (database)", 
     );
   });
 
+  it("review order: the input's row first, the later one with after and afterText in titlesText (#721 E3)", async () => {
+    const asOwner = { kind: "principal" as const, principalId: people.owner.id };
+    const input = (await createDocument(db, cipher, { ownerId: people.owner.id, title: "E3 input", markdown: "# I" }))
+      .id;
+    const later = (
+      await createDocument(db, cipher, {
+        ownerId: people.owner.id,
+        title: "E3 later",
+        markdown: `# L\n\nFrom [it](/d/${input}).`,
+      })
+    ).id;
+    for (const id of [input, later])
+      await submitForReview(db, cipher, { documentId: id, viewer: asOwner, reviewers: [people.lee.id] });
+    const out = await (await connect(people.lee))("list_work", {});
+    const ids = out.json.rows.map((r: { id: string }) => r.id).filter((id: string) => [input, later].includes(id));
+    expect(ids).toEqual([input, later]);
+    const row = out.json.rows.find((r: { id: string }) => r.id === later);
+    expect(row.after).toMatchObject({ documentId: input });
+    expect(out.json.titlesText).toContain(`${later}.afterText: ${JSON.stringify("Do this after E3 input.")}`);
+  });
+
   it("takes id for documentId; refuses two different ones and an unknown key by name", async () => {
     const call = await connect(people.viewer);
     const byId = await call("get_document", { id: mixed });

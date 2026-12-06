@@ -39,6 +39,8 @@ export interface WaitingSortable {
   waitingSince: Date | string | null;
   askedAt: Date | string | null;
   othersWaitOnYou?: boolean;
+  /** Review order (#721 E3): this row's document was written from another row's (its input), which comes first. */
+  after?: { rowId: string } | null;
 }
 
 /** When the row started asking the viewer, in ms (askedAt; waitingSince only for a row without one); 0 for neither. */
@@ -49,15 +51,41 @@ export function waitingTimeOf(r: WaitingSortable): number {
   return Number.isNaN(ms) ? 0 : ms;
 }
 
-/** The rows in `sort`'s order (a new array; the input is left as it is). */
+/**
+ * The rows in `sort`'s order (a new array; the input is left as it is), then review order (#721 E3): a listed row
+ * that another row's document was written from moves up to just before that row (inputsFirst), whatever the sort.
+ */
 export function sortWaiting<T extends WaitingSortable>(rows: readonly T[], sort: WaitingSort): T[] {
   const byId = (a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const newest = (a: T, b: T) => waitingTimeOf(b) - waitingTimeOf(a) || byId(a, b);
   const oldest = (a: T, b: T) => waitingTimeOf(a) - waitingTimeOf(b) || byId(a, b);
-  if (sort === "oldest") return [...rows].sort(oldest);
+  if (sort === "oldest") return inputsFirst([...rows].sort(oldest));
   if (sort === "others_waiting")
-    return [...rows].sort(
-      (a, b) => Number(b.othersWaitOnYou === true) - Number(a.othersWaitOnYou === true) || newest(a, b),
+    return inputsFirst(
+      [...rows].sort((a, b) => Number(b.othersWaitOnYou === true) - Number(a.othersWaitOnYou === true) || newest(a, b)),
     );
-  return [...rows].sort(newest);
+  return inputsFirst([...rows].sort(newest));
+}
+
+/**
+ * Review order (#721 E3): each row's input row (after.rowId, when it is listed) is placed before it; otherwise the
+ * order is kept. A cycle (two documents written from each other) is broken where it is first met: no row is lost.
+ */
+export function inputsFirst<T extends WaitingSortable>(sorted: readonly T[]): T[] {
+  const byId = new Map(sorted.map((r) => [r.id, r]));
+  if (!sorted.some((r) => r.after && byId.has(r.after.rowId))) return [...sorted];
+  const out: T[] = [];
+  const placed = new Set<string>();
+  const visiting = new Set<string>();
+  const place = (r: T) => {
+    if (placed.has(r.id) || visiting.has(r.id)) return;
+    visiting.add(r.id);
+    const input = r.after ? byId.get(r.after.rowId) : undefined;
+    if (input && input.id !== r.id) place(input);
+    visiting.delete(r.id);
+    placed.add(r.id);
+    out.push(r);
+  };
+  for (const r of sorted) place(r);
+  return out;
 }

@@ -215,7 +215,10 @@ async function tabList(
     .sort((a, b) => Number(isLive(b.working)) - Number(isLive(a.working)) || byNewest(a, b));
   const quiet = open.filter((r) => !fresh(r)).sort(byNewest);
   const waiting = sortWaiting(
-    rows.filter((r) => r.ask !== null && !r.state.archived && !isStopped(r)),
+    await withReviewOrder(
+      db,
+      rows.filter((r) => r.ask !== null && !r.state.archived && !isStopped(r)),
+    ),
     opts.sort ?? DEFAULT_WAITING_SORT,
   );
   const approved = rows.filter(done);
@@ -311,6 +314,37 @@ async function waitingSummary(
     ),
     reviewed,
   };
+}
+
+/**
+ * Review order (#721 E3): a waiting row whose asking document was written from another waiting row's asking document
+ * (that document is one of its current version's inputs) carries `after`, the input, so it is listed after it with
+ * "Do this after <input title>.". Display only: who is asked, and the verdict rules, are unchanged.
+ */
+async function withReviewOrder(db: PrismaClient, waiting: WorkRow[]): Promise<WorkRow[]> {
+  if (waiting.length < 2) return waiting;
+  const rowOfDoc = new Map<string, WorkRow>();
+  for (const r of waiting) for (const d of r.documents) if (d.asksYou) rowOfDoc.set(d.id, r);
+  if (rowOfDoc.size < 2) return waiting;
+  const docs = await db.document.findMany({
+    where: { id: { in: [...rowOfDoc.keys()] } },
+    select: { id: true, currentVersion: { select: { inputVersions: true } } },
+  });
+  const afterOf = new Map<string, NonNullable<WorkRow["after"]>>();
+  for (const d of docs) {
+    const row = rowOfDoc.get(d.id)!;
+    if (afterOf.has(row.id)) continue;
+    const iv = d.currentVersion?.inputVersions;
+    const inputs = iv && typeof iv === "object" && !Array.isArray(iv) ? Object.keys(iv) : [];
+    for (const inputId of inputs) {
+      const inputRow = rowOfDoc.get(inputId);
+      if (!inputRow || inputRow.id === row.id) continue;
+      const input = inputRow.documents.find((x) => x.id === inputId)!;
+      afterOf.set(row.id, { rowId: inputRow.id, documentId: input.id, title: input.title, pagePath: input.pagePath });
+      break;
+    }
+  }
+  return afterOf.size ? waiting.map((r) => (afterOf.has(r.id) ? { ...r, after: afterOf.get(r.id)! } : r)) : waiting;
 }
 
 /** What asks the viewer besides the waiting rows: their own briefs, late verdict changes and documents on hold. */

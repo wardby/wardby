@@ -20,6 +20,7 @@ import {
   carriedEventText,
   REPLACED_BANNER_LEAD,
   reviewersApprovedText,
+  offersSubmit,
   stateBadgeDetail,
 } from "../../core/documents/review-state.js";
 import { DRAFT_PART_OF_NOTE, draftPartOfText } from "../../core/documents/draft-part-of.js";
@@ -1012,7 +1013,8 @@ export class ReviewPanel {
             "draft",
             "Not in review yet",
             partOf,
-            can.submit ? this.button(PICKER.start, () => void this.openSubmit(), "tonal", "send") : null,
+            // Part of a document in review: it is reviewed through that one, no Start review (#721 E2).
+            offersSubmit(r) ? this.button(PICKER.start, () => void this.openSubmit(), "tonal", "send") : null,
           );
         if (router) {
           return card(
@@ -1101,13 +1103,8 @@ export class ReviewPanel {
             can.stopHandoff
               ? this.button(STOP_THE_WORK_TEXT, () => this.open("stop_handoff"), "neutral", "stop")
               : null,
+            // Handed to its router: no "Want it reviewed?" offer (#721 E2: core offersSubmit).
             text(finishedRepublishText(r.set?.report === true)),
-            hand.nothing && can.submit
-              ? text("Want it reviewed? Submit it: reviewers get this version as it is.")
-              : null,
-            hand.nothing && can.submit
-              ? this.button(PICKER.submit, () => void this.openSubmit(), "neutral", "send")
-              : null,
           );
         }
         return card(
@@ -1237,7 +1234,7 @@ export class ReviewPanel {
     const r = this.review;
     const router = r.routing?.router ?? null;
     // While a sibling's review round is open (partOfRound) finishing would start the router mid-review: no hand-off
-    // here (Mark finished stays under Owner actions). A draft of a routed group keeps it when finishing routes (finishRoutes).
+    // here, nor Mark finished (#721 E2: core offersFinish). A draft of a routed group keeps it when finishing routes (finishRoutes).
     if (this.lastChoice || r.state !== "draft" || !router || r.routing?.finishRoutes === false || r.partOfRound)
       return null;
     return stateControls(r).finish ? router : null;

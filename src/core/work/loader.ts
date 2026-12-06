@@ -140,8 +140,8 @@ export interface WorkRow {
     pagePath: string;
     /**
      * The row actions (computed as the document page's Review tab offers them, review.ts reviewView): Approve
-     * v<version> (an asked reviewer who has not approved the current version); Open to review (they could request
-     * changes or reject there); Choose… (an open choice the viewer may make: the Waiting for me rule).
+     * v<version> (an asked reviewer who has not approved the current version); Open to review (a current reviewer, #721
+     * E2; never only for Reject); Choose… (an open choice the viewer may make: the Waiting for me rule).
      */
     canApprove: boolean;
     /**
@@ -266,6 +266,11 @@ export interface WorkRow {
   inputChangeCount: number;
   /** A document of the row is on hold (#721 hold and rerun). */
   onHold: boolean;
+  /**
+   * Review order on Waiting for me (#721 E3, rows.ts withReviewOrder): the row's document was written from another
+   * waiting row's document (its input), listed first; the row reads "Do this after <input title>.". Absent otherwise.
+   */
+  after?: { rowId: string; documentId: string; title: string; pagePath: string } | null;
   /**
    * A finished brief whose router is still deciding (#721 K1): handed to its router, which has started nothing yet and
    * whose run has not ended. Its work is in progress (Active, an open project), never Finished. Absent otherwise.
@@ -802,8 +807,9 @@ export async function loadWork(
     return {
       // review-model.ts verdictControls: Approve while not approved and the viewer's current verdict is not approve.
       canApprove: can.review && d.state !== "approved" && mine !== "approved",
-      // Request changes (unless that is the viewer's current verdict), or Reject.
-      canOpenReview: (can.review && mine !== "changes_requested") || can.reject,
+      // Open to review: a current reviewer only (#721 E2). It lands on the Review tab, which the title link does not;
+      // everyone else opens the document by its title (an owner's or a final approver's Reject included).
+      canOpenReview: can.review,
       canChoose: inOpenChoice.has(d.id) && can.choose,
     };
   };

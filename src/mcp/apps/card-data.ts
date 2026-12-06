@@ -9,10 +9,7 @@
  */
 import type { VersionContent } from "../../core/documents/content.js";
 import type { ReviewView } from "../../core/documents/review.js";
-import {
-  docStateWords,
-  reviewersApprovedText,
-} from "../../core/documents/review-state.js";
+import { docStateWords, offersSubmit, reviewersApprovedText } from "../../core/documents/review-state.js";
 import { listedStateMarks } from "../../core/documents/state-facts.js";
 import { chooseCandidates, type SetKind } from "../../core/documents/choose-candidates.js";
 import { reviewerChip } from "../../core/documents/reviewer-chip.js";
@@ -147,7 +144,8 @@ export async function documentCard(
       older: r.verdict !== "none" && !r.current,
     })),
     finalApprover: review.finalApprover?.name ?? null,
-    canSubmit: review.can.submit,
+    // The page's rule (#721 E2): never for a brief already handed to its router, nor a draft part of one in review.
+    canSubmit: offersSubmit(review),
     pageUrl: pageLink(ctx, `/d/${doc.id}`).url ?? null,
     set:
       set && members.length >= 2

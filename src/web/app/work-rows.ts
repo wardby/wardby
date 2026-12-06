@@ -36,6 +36,7 @@ import {
   doneCountText,
   lastApproveLineText,
   moreInSetText,
+  doThisAfterText,
   NEEDS_YOU_TEXT,
   reopenedNoticeText,
   waitingOnText,
@@ -1118,6 +1119,24 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         icon(row.workState === "stopped" ? "stop" : row.workState === "completed" ? "finish" : "park"),
         h("b", {}, parked.head),
         parked.reason ? h("span", { class: "w-reason" }, ` — ${parked.reason}`) : null,
+      ),
+    );
+  // Review order (#721 E3): its document was written from another waiting row's, listed first: "Do this after <it>.".
+  if (ctx.mine && row.after)
+    append(
+      marks,
+      h(
+        "p",
+        { class: "w-flag w-flag-after" },
+        h(
+          "a",
+          {
+            attrs: { href: row.after.pagePath },
+            data: key("after"),
+            onClick: navClick(ctx.nav, row.after.pagePath),
+          },
+          doThisAfterText(row.after.title),
+        ),
       ),
     );
   // Back in the viewer's list because a person reopened it (#721 E-5): who, and the version their approval is on.

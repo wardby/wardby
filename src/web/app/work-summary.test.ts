@@ -173,7 +173,7 @@ describe("Waiting for me's summary", () => {
     expect(draw(summary({ moving: [{ ...feature(1), canTakeBack: true }] })).querySelector(".w-take-back")).toBeNull();
   });
 
-  it("a late verdict change asks with Send on and Open, and counts in the top line (#721 recovery 2)", () => {
+  it("a late verdict change asks with Send on (its title opens it, no extra Open), and counts in the top line (#721 recovery 2)", () => {
     const sendOn = vi.fn();
     const ask = {
       id: "rev-1",
@@ -193,8 +193,10 @@ describe("Waiting for me's summary", () => {
     );
     ul.querySelector<HTMLButtonElement>("button.w-send-on")!.click();
     expect(sendOn).toHaveBeenCalledWith("crit-1", "rev-1");
-    expect(ul.querySelector("a.w-open-stage")?.getAttribute("href")).toBe("/d/crit-1");
-    // The input's owner who does not own the document: Open only.
+    // No Open beside it: the title link opens the document (#721 E2).
+    expect(ul.querySelector("a.w-open-stage")).toBeNull();
+    expect(ul.querySelector("a.p-name")?.getAttribute("href")).toBe("/d/crit-1");
+    // The input's owner who does not own the document: the title only.
     const openOnly = renderLateVerdictRows({ ...s, lateVerdicts: [{ ...ask, canSend: false }] }, nav, sendOn)!;
     expect(openOnly.querySelector("button.w-send-on")).toBeNull();
     expect(renderSummaryLine(s, NOW).textContent).toBe("1 thing needs you.");

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   docStateWords,
+  offersFinish,
+  offersSubmit,
   replacedByText,
   stateBadge,
   stateBadgeDetail,
@@ -151,5 +153,19 @@ describe("list words (#721 WS, FR1)", () => {
   it("name the replacement where it is known", () => {
     expect(replacedByText({ title: "Critique", carried: true })).toBe("Carried into Critique");
     expect(replacedByText({ title: "Plan v2", carried: false })).toBe("Closed · Replaced by Plan v2");
+  });
+});
+
+describe("actions that don't apply are not offered (#721 E2)", () => {
+  it("no submit for a brief handed to its router, nor for a draft part of a document in review", () => {
+    const can = { submit: true, finish: true };
+    expect(offersSubmit({ state: "draft", can })).toBe(true);
+    expect(offersSubmit({ state: "draft", can, partOfRound: true })).toBe(false);
+    expect(offersSubmit({ state: "finished", can, routing: { handoff: { router: "r" } } })).toBe(false);
+    expect(offersSubmit({ state: "finished", can, routing: { handoff: null } })).toBe(true);
+    expect(offersSubmit({ state: "draft", can: { submit: false } })).toBe(false);
+    expect(offersFinish({ state: "draft", can })).toBe(true);
+    expect(offersFinish({ state: "draft", can, partOfRound: true })).toBe(false);
+    expect(offersFinish({ state: "in_review", can })).toBe(false);
   });
 });

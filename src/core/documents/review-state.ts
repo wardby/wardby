@@ -266,6 +266,26 @@ export function stateBadgeDetail(
  */
 export const hasReviewWork = (state: ReviewState): boolean => state === "in_review" || state === "changes_requested";
 
+/**
+ * Actions that don't apply are not offered (#721 E2), on the page and the MCP App card alike. Submitting for review:
+ * never for a brief already handed to its router (a finished document with a hand-off), nor for a draft that is part
+ * of a document in review (its round is that document's, partOfRound). Otherwise the server's can.submit.
+ */
+export function offersSubmit(r: {
+  state: string;
+  can: { submit: boolean };
+  partOfRound?: boolean | null;
+  routing?: { handoff?: unknown } | null;
+}): boolean {
+  if (!r.can.submit) return false;
+  if (r.state === "finished" && r.routing?.handoff) return false;
+  return !(r.state === "draft" && r.partOfRound === true);
+}
+
+/** Mark finished (#721 E2): a draft the viewer may finish, unless it is part of a document in review. */
+export const offersFinish = (r: { state: string; can: { finish?: boolean }; partOfRound?: boolean | null }): boolean =>
+  r.can.finish === true && r.state === "draft" && r.partOfRound !== true;
+
 export const isReviewState = (v: string): v is ReviewState => (REVIEW_STATES as readonly string[]).includes(v);
 
 /**
