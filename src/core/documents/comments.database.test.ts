@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../db.js";
 import { attachSecret, createSecret } from "../secrets.js";
+import { agentAuthorText } from "./input-thread-words.js";
 import type { Viewer } from "./access.js";
 import {
   createThread,
@@ -237,6 +238,34 @@ describe.skipIf(!process.env.DATABASE_URL)("comment service (database)", () => {
     await expect(
       listThreads(db, { documentId: d, viewer: { kind: "principal", principalId: outsider.id }, filter: "all" }),
     ).rejects.toThrow("document_not_found");
+  });
+
+  it("agent_reply_never_former_member (E4): no sender on record falls back to who started the run; nobody known is plain Agent", async () => {
+    const d = (await createDocument(db, cipher, { ownerId: owner.id, title: "E4", markdown: "hello world" })).id;
+    const t = await createThread(db, cipher, { documentId: d, viewer: asOwner(), anchor, body: "please fix" });
+    const started = await db.run.create({ data: { agentId: agent, triggeredById: member.id } });
+    const unknown = await db.run.create({ data: { agentId: agent } });
+    const gone = await db.principal.create({ data: { subject: `cmt-gone-${s}` } });
+    // The automatic path: no viaId. Then a run nobody started, then a sender since removed.
+    await db.comment.create({ data: { threadId: t.threadId, authorId: owner.id, runId: started.id, body: "a" } });
+    await db.comment.create({ data: { threadId: t.threadId, authorId: owner.id, runId: unknown.id, body: "b" } });
+    await db.comment.create({
+      data: { threadId: t.threadId, authorId: owner.id, runId: unknown.id, viaId: gone.id, body: "c" },
+    });
+    await db.principal.delete({ where: { id: gone.id } });
+    const [thread] = await listThreads(db, { documentId: d, viewer: asOwner(), filter: "all" });
+    const authors = liveComments(thread).map((c) => c.author);
+    expect(authors[1]).toEqual({ kind: "agent", name: "Agent", viaName: `@memb-${s.slice(0, 6)}` });
+    expect(authors[2]).toEqual({ kind: "agent", name: "Agent" });
+    expect(authors[3]).toEqual({ kind: "agent", name: "Agent" });
+    expect(authors.map((a) => (a.kind === "agent" ? agentAuthorText(a.viaName) : a.name))).toEqual([
+      "Olive Owner",
+      `Agent · via @memb-${s.slice(0, 6)}`,
+      "Agent",
+      "Agent",
+    ]);
+    expect(JSON.stringify(authors)).not.toContain("Former member");
+    await db.run.deleteMany({ where: { id: { in: [started.id, unknown.id] } } });
   });
 
   describe("deleted comments", () => {

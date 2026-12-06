@@ -408,12 +408,29 @@ export async function listThreads(
   const bodyOf = new Map(bodies.map((b) => [b.id, b.body]));
   const guestIds = new Set<string>();
   const principalIds: string[] = [];
+  // An agent's comment with no sender on record (its automatic path) is credited to the person who started its run
+  // (#721 E4): never "via Former member" for someone unknown.
+  const unsent = [
+    ...new Set(
+      threads.flatMap((t) => t.comments.flatMap((c) => (bodyOf.has(c.id) && c.runId && !c.viaId ? [c.runId] : []))),
+    ),
+  ];
+  const startedBy = new Map(
+    unsent.length
+      ? (await db.run.findMany({ where: { id: { in: unsent } }, select: { id: true, triggeredById: true } })).flatMap(
+          (r) => (r.triggeredById ? [[r.id, r.triggeredById] as const] : []),
+        )
+      : [],
+  );
+  const viaOf = (c: { runId: string | null; viaId: string | null }) =>
+    c.viaId ?? (c.runId ? (startedBy.get(c.runId) ?? null) : null);
   for (const t of threads) {
     for (const c of t.comments) {
       if (!bodyOf.has(c.id)) continue;
       if (c.guestId) guestIds.add(c.guestId);
       if (c.runId) {
-        if (c.viaId) principalIds.push(c.viaId);
+        const via = viaOf(c);
+        if (via) principalIds.push(via);
       } else if (c.authorId) principalIds.push(c.authorId);
     }
   }
@@ -461,7 +478,10 @@ export async function listThreads(
           let author: CommentView["author"];
           if (c.runId) {
             author = { kind: "agent", name: "Agent" };
-            if (c.viaId) author.viaName = names.get(c.viaId) ?? FORMER_MEMBER;
+            // The sender, else the run's starter; a person no longer known is left out, never "Former member".
+            const via = viaOf(c);
+            const viaName = via ? names.get(via) : undefined;
+            if (viaName) author.viaName = viaName;
           } else if (c.guestId) {
             author = { kind: "guest", name: `${guestName.get(c.guestId) ?? "Guest"} (guest)` };
           } else {

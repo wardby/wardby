@@ -40,3 +40,11 @@ export const SENT_ON_REPLY = "Sent on to another document's agent.";
 export function broughtIntoText(b: { agentName: string | null; number: number }, title: string): string {
   return `Sent to ${b.agentName ?? "its agent"} on ${title} as #${b.number}.`;
 }
+
+/**
+ * An agent's comment or version as its author line says it (#721 E4), one wording for the thread, History and the
+ * version list: "Agent · via <person>" (the sender, else who started its run), or plain "Agent" when nobody known
+ * sent it. Never "via Former member".
+ */
+export const agentAuthorText = (viaName: string | null | undefined): string =>
+  viaName ? `Agent · via ${viaName}` : "Agent";

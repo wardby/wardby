@@ -35,6 +35,7 @@ import {
   REPLACED_COMMENTS_TAIL,
 } from "../../core/documents/review-state.js";
 import {
+  agentAuthorText,
   broughtIntoText,
   INPUT_THREADS_HEADING,
   INPUT_THREADS_LEAD,
@@ -526,7 +527,7 @@ export class CommentsUI {
           continue;
         }
         const agent = c.author.kind === "agent";
-        const who = agent ? `Agent · via ${c.author.viaName ?? "Former member"}` : c.author.name;
+        const who = agent ? agentAuthorText(c.author.viaName) : c.author.name;
         msgs.append(
           h(
             "div",
