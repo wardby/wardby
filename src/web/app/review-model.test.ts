@@ -4,6 +4,7 @@ import {
   bannerText,
   isReopenCopy,
   owesVerdict,
+  opensOnReview,
   myCurrentVerdict,
   myVerdictVersion,
   newerNote,
@@ -511,9 +512,13 @@ describe("lockBannerText", () => {
       agentName: null,
       reviewerMayUnlock: true,
     });
-    expect(b?.text).toBe(
-      "Closed · Accepted (v5) and locked. Request changes on the Review tab to unlock it, or ask someone who can edit it to reopen it.",
-    );
+    // The banner carries the action itself (#721 R6-6): its button opens the Review tab's Request changes step.
+    expect(b?.text).toBe("Closed · Accepted (v5) and locked.");
+    expect(b?.action).toEqual({
+      kind: "changes",
+      label: "Request changes",
+      after: " to unlock it, or ask someone who can edit it to reopen it.",
+    });
     expect(ASK_TO_UNLOCK_BELOW).toBe(
       "Closed · Accepted and locked. Request changes below to unlock it, or ask someone who can edit it to reopen it.",
     );
@@ -762,5 +767,55 @@ describe("owesVerdict (the page opens on Review)", () => {
     expect(r("in_review", [rv(true, "approved", true)])).toBe(false);
     expect(r("in_review", [rv(false, "none", false)])).toBe(false);
     expect(r("approved", [rv(true, "none", false)])).toBe(false);
+  });
+});
+
+describe("opensOnReview (#721 R6-6): a reviewer with a live verdict lands on Review", () => {
+  const me = (verdict: "none" | "approved" | "changes_requested", current = true) => ({
+    id: "r1",
+    kind: "member" as const,
+    name: "Frankie",
+    verdict,
+    versionNumber: verdict === "none" ? null : 1,
+    note: null,
+    current,
+    me: true,
+  });
+  const r = (over: Partial<ReviewPayload>): ReviewPayload => ({
+    state: "in_review",
+    currentVersion: 1,
+    progress: { approved: 0, total: 1 },
+    reviewers: [me("none", false)],
+    finalApprover: null,
+    forced: null,
+    routing: null,
+    events: [],
+    can: { submit: false, review: true, force: false, reopen: false, archive: false, unarchive: false },
+    ...over,
+  });
+  it("owes a verdict, or gave one that can still change while the document is open", () => {
+    expect(opensOnReview(r({}))).toBe(true);
+    expect(opensOnReview(r({ reviewers: [me("approved")] }))).toBe(true);
+    expect(opensOnReview(r({ state: "changes_requested", reviewers: [me("changes_requested")] }))).toBe(true);
+    // Not their review to give.
+    expect(opensOnReview(r({ reviewers: [me("approved")], can: { ...r({}).can, review: false } }))).toBe(false);
+  });
+  it("an accepted document they may unlock, while its router's minute runs", () => {
+    const settling = {
+      router: { id: "a", name: "frank-router" },
+      jobs: [],
+      lastVerdict: { settling: true, mine: true },
+    };
+    expect(opensOnReview(r({ state: "approved", reviewers: [me("approved")], routing: settling }))).toBe(true);
+    // Once its router started, or with no router, the page opens as usual (the banner carries Request changes).
+    const started = { ...settling, lastVerdict: { settling: false, mine: true, started: true as const } };
+    expect(opensOnReview(r({ state: "approved", reviewers: [me("approved")], routing: started }))).toBe(false);
+    expect(opensOnReview(r({ state: "approved", reviewers: [me("approved")] }))).toBe(false);
+    // Someone who may reopen it is not unlocking it with a verdict.
+    expect(
+      opensOnReview(
+        r({ state: "approved", reviewers: [me("approved")], routing: settling, can: { ...r({}).can, reopen: true } }),
+      ),
+    ).toBe(false);
   });
 });

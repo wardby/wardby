@@ -74,6 +74,8 @@ import {
   MARK_REPLACED_EXPLAIN_TEXT,
   reopenedByText,
   verdictChangeText,
+  verdictChangeAnswerText,
+  stageFromText,
   doThisAfterText,
 } from "../../core/work/state.js";
 import { helpLink } from "./help-link.js";
@@ -401,7 +403,11 @@ export class ReviewPanel {
           type: "button",
           disabled: this.busy,
           onClick: () =>
-            action.kind === "reopen" ? this.startReopen() : void this.act({ action: "archive", archived: false }),
+            action.kind === "reopen"
+              ? this.startReopen()
+              : action.kind === "changes"
+                ? this.startChanges()
+                : void this.act({ action: "archive", archived: false }),
         },
         action.label,
       ),
@@ -439,6 +445,22 @@ export class ReviewPanel {
     this.render();
     this.host.panel.querySelector<HTMLTextAreaElement>(".rv-last textarea")?.focus();
     return true;
+  }
+
+  /**
+   * Opens the Review tab on the Request changes step (the lock banner's button for a reviewer whose Request changes
+   * unlocks it, #721 R6-6), as the verdict box's own Request changes does with an empty box: never the saved note.
+   */
+  startChanges(): void {
+    this.host.showReviewTab();
+    if (myCurrentVerdict(this.review) !== "none" && (!this.noteTyped || this.note.trim() === "")) {
+      this.note = "";
+      this.noteTyped = true;
+      this.changesCleared = true;
+    }
+    this.changesOpen = true;
+    this.render();
+    this.host.panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea")?.focus();
   }
 
   /** Opens the Review tab on the Reopen for review confirm step (the lock banner's button). */
@@ -702,17 +724,22 @@ export class ReviewPanel {
     // How long the verdict can still change (#721 D2), true to the rule; once its router started, the late line below.
     const mineNow = myCurrentVerdict(r);
     if (c.status && (mineNow === "approved" || mineNow === "changes_requested")) {
+      // A verdict change answers in one sentence (#721 R6-5): in time, or too late and what goes on hold for whom.
+      const answer = this.changeAnswer();
+      if (answer) box.append(h("p", { class: "rv-change-answer", role: "status" }, answer));
       const until = verdictChangeText({
         router: r.routing?.router?.name ?? null,
-        // Started, queued, or a closed document whose router is not waiting to start: no "until" to promise.
-        started:
-          !!(r.routing?.lastVerdict?.started || r.routing?.lastVerdict?.queued) ||
-          (isLockedState(r.state) && r.routing?.lastVerdict?.settling !== true),
+        // Started, queued, a late change, or a closed document whose router is not waiting to start: no "until".
+        started: this.lateNow() || (isLockedState(r.state) && r.routing?.lastVerdict?.settling !== true),
         forced: r.forced !== null,
         inLoop: !!r.set,
       });
       if (until) box.append(h("p", { class: "rv-change-until muted" }, until));
     }
+    // The next stage written from another version of this one (#721 R6-3): which version it uses, that it does not
+    // wait for this review, and what a verdict here changes.
+    if (r.stageFrom)
+      box.append(h("p", { class: "rv-stage-from", role: "note" }, stageFromText(r.stageFrom, r.currentVersion)));
     if (!c.review && !c.approve && !c.changes) return box;
     // Review order (#721 E3): the input still in review to do first, above the verdict buttons, linked. The server
     // gives it only to a reviewer who still owes a verdict on this version.
@@ -754,10 +781,7 @@ export class ReviewPanel {
       );
     // Changing a verdict whose router already started (#721 recovery 2): said before the change, by the same rule as
     // the note box's late warning below.
-    const changeRouter =
-      given && r.routing?.router?.name && (r.routing.lastVerdict?.started || r.routing.lastVerdict?.queued)
-        ? r.routing.router.name
-        : null;
+    const changeRouter = given && r.routing?.router?.name && this.lateNow() ? r.routing.router.name : null;
     if (changeRouter && (c.approve || c.changes))
       box.append(
         h(
@@ -866,10 +890,7 @@ export class ReviewPanel {
     this.approveOpen = false;
     // Once the verdict's router has started (or queued the verdict as it was), the box says so before a note is typed
     // (#721 change 2): a note added now goes to the next document's owner to send on.
-    const lateRouter =
-      r.routing?.router?.name && (r.routing.lastVerdict?.started || r.routing.lastVerdict?.queued)
-        ? r.routing.router.name
-        : null;
+    const lateRouter = r.routing?.router?.name && this.lateNow() ? r.routing.router.name : null;
     const label = given
       ? lateRouter
         ? lateNotePlaceholderText(lateRouter, r.writtenFrom ?? null)
@@ -886,7 +907,7 @@ export class ReviewPanel {
       unsaved.textContent = dirty
         ? NOTE_NOT_SAVED
         : this.noteSaved && given
-          ? router && last?.started
+          ? router && (last?.started || r.myChange?.late)
             ? noteAfterStartText(router, r.writtenFrom ?? null)
             : router && last?.queued
               ? noteQueuedText(router, r.writtenFrom ?? null)
@@ -1246,6 +1267,8 @@ export class ReviewPanel {
               settling,
               lastMine: last?.mine === true,
             });
+            // A late change: its answer under the verdict is the lead; never "… starts in about a minute" (#721 R6-5).
+            if (r.myChange?.late && !r.forced) return card("wait", "Your review", this.verdictBox(false));
             return card("wait", "Your review", text(lead), this.verdictBox(false));
           }
           const prompt = !choosable
@@ -1319,9 +1342,33 @@ export class ReviewPanel {
     const router = r.routing?.router?.name;
     const last = r.routing?.lastVerdict;
     if (!router || !last?.settling || r.forced) return null;
+    // After the viewer's late change the run that reads this version had already started (#721 R6-5).
+    if (r.myChange?.late) return null;
     if (r.reviewers.length === 0 || r.reviewers.some((x) => !(x.current && x.verdict !== "none"))) return null;
     this.watchSettle();
     return last.mine ? lastReviewerText(router) : allVerdictsInText([], router, true);
+  }
+
+  /**
+   * Whether a change of the viewer's verdict (or a note on it) now is late: the verdict's router started or queued it,
+   * or the viewer's verdict is itself a late change (#721 R6-5), whose own job may still be in its minute.
+   */
+  private lateNow(): boolean {
+    const r = this.review;
+    return !!(r.routing?.lastVerdict?.started || r.routing?.lastVerdict?.queued || r.myChange?.late);
+  }
+
+  /** The one-sentence answer to the viewer's verdict change (#721 R6-5, core verdictChangeAnswerText); null when none. */
+  private changeAnswer(): string | null {
+    const r = this.review;
+    if (!r.myChange || r.forced) return null;
+    return verdictChangeAnswerText({
+      change: r.myChange,
+      version: r.currentVersion,
+      router: r.routing?.router?.name ?? null,
+      next: r.writtenFrom ?? null,
+      inLoop: !!r.set,
+    });
   }
 
   /**

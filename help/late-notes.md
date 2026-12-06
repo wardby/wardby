@@ -29,6 +29,10 @@ tags:
     changedTo,
     lateVerdicts,
     send on,
+    too late,
+    in time,
+    verdictChange,
+    did my change count,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -74,6 +78,7 @@ A reviewer can still change their verdict (approve to request changes, or back) 
 
 - Before the change, under the verdict buttons: "Changing your verdict now is too late for _document_ as it's written: the change is recorded, and its owner is asked to send it on." (before that document exists: "…too late for _router_'s run: … the next stage's owner is asked to send it on.").
 - After it, under **Reviewers** and on the reviewer's line in `reviewText` (also `review_document`'s result): "changed after _document_ was started: it does not see the change".
+- At the moment of the change, under your verdict (and in `review_document`'s and `get_document`'s `reviewText`), one sentence answers whether it came in time: "Too late for the run already started: _document_ was started from vN without your change. Once it's in review it goes on hold for _owner_, who will see your change." (once it is on hold: "Too late for the run already started. _document_ is on hold for _owner_, who will see your change."; a change back to approve: "… _owner_ can send it on from _document_."; before that document exists: "Too late for the run already started: _router_ had already started from vN. The change is recorded, and the next stage's owner is asked to send it on."). A change made before anything started from the version reads "In time: nothing had started from vN yet, so the next stage won't start on your earlier verdict." After a late change the page no longer says "_router_ starts in about a minute" or "You can change this until…", and `review_document` gives `verdictChange` (`to`, `late`) with `routerStartsSoon: false`.
 - A verdict counts as changed late when the reviewer gave the other verdict on the same version before the document was started, and this one after.
 - On the document written from it: the notice "_Reviewer_ changed their verdict to request changes after this was written. It isn't reflected below.", and under Comments on inputs "_Reviewer_ changed their verdict to request changes after this was written:" with their note, if any, **Open in _input_** and **✦ Send to _agent_**. A send starts a thread whose first line is `Priya changed their verdict on "Directions" to request changes after this was written.`
 - On **Waiting for me**, the owner of that document and the owner of the input are asked: "_Reviewer_ changed their verdict to request changes after _document_ was started", with **Send on** (the document's owner, when a send is possible now) and **Open**. It counts in the top line and leaves once it is sent on. Verdicts from the last 30 days are looked at.

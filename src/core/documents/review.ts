@@ -70,7 +70,10 @@ import {
   type StateFacts,
   type StateLine,
   type WrittenFrom,
+  type VerdictChangeFacts,
+  type StageFromFacts,
 } from "../work/state.js";
+import { stageFromOf } from "./stage-from.js";
 import { handoffFacts, listedStateFacts } from "./state-facts.js";
 import { writtenFrom } from "./late-notes.js";
 import { dependentHoldOf, doAfterOf, type DependentHold, type LinkedDocument } from "./review-order.js";
@@ -289,6 +292,19 @@ export interface ReviewView {
    * viewer: the page's banner shows its hold. Null otherwise, and for a share-link visitor.
    */
   dependentHold: DependentHold | null;
+  /**
+   * The viewer's own verdict change on the current version (#721 R6-5): its verdict now, given after the other one on
+   * the same version, in time (before any router run on this version started) or late (the reviewer row's
+   * verdictLate). Null when the viewer's verdict is not a change, or the change is neither (a change back to what the
+   * run already read). The panel and review_document answer it in one sentence (state.ts verdictChangeAnswerText).
+   */
+  myChange?: VerdictChangeFacts | null;
+  /**
+   * To a reviewer of this document while it is open to verdicts (#721 R6-3, stage-from.ts): the next stage written
+   * from another version of it (or from this one before its review ended), what it uses and where it stands. The panel
+   * and review_document / get_document say it (state.ts stageFromText). Null otherwise.
+   */
+  stageFrom?: StageFromFacts | null;
   /**
    * The one state line (#721 proposal 2, work/state.ts documentStateLine): the label every surface shows and the review
    * panel's one sentence.
@@ -2509,6 +2525,7 @@ export async function getReviewView(
           r.verdictLate = { ...r.verdictLate!, heldFor: written.owner };
     }
   }
+  const myChange = await myVerdictChange(db, documentId, rule.currentVersion, reviewerViews, reviewers);
   const view: Omit<ReviewView, "stateLine" | "stateBlock"> = {
     documentId,
     state,
@@ -2577,6 +2594,8 @@ export async function getReviewView(
         ? await doAfterOf(db, documentId, viewer)
         : null,
     dependentHold: visitor ? null : await dependentHoldOf(db, documentId, viewer),
+    myChange,
+    stageFrom: !visitor && reviewerViews.some((r) => r.me) ? await stageFromOf(db, documentId, viewer) : null,
     workState: endedWork,
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
@@ -2739,6 +2758,59 @@ export async function reviewCandidates(
     select: { id: true, name: true },
   });
   return { members, guests: guests.map((g) => ({ guestId: g.id, name: g.name })) };
+}
+
+/**
+ * The viewer's verdict change on `version` (#721 R6-5): their current verdict there, with the other verdict given by
+ * them on the same version before it. Late when the reviewer row says so (verdictLate: changed after the document
+ * written from this one, or the router run, started); in time when no router run on this version had started when it
+ * was given. Neither (a change back to what a run already read): null. Ids and times only; nothing here logs.
+ */
+async function myVerdictChange(
+  db: PrismaClient,
+  documentId: string,
+  version: number,
+  views: readonly ReviewerView[],
+  rows: readonly { id: string; principalId: string | null; guestId: string | null; verdictAt: Date | null }[],
+): Promise<VerdictChangeFacts | null> {
+  const mine = views.find((r) => r.me && r.current);
+  if (!mine || (mine.verdict !== "approved" && mine.verdict !== "changes_requested")) return null;
+  const row = rows.find((x) => x.id === mine.id);
+  if (!row?.verdictAt) return null;
+  const other = mine.verdict === "approved" ? "changes_requested" : "approved";
+  const before = await db.documentReviewEvent.count({
+    where: {
+      documentId,
+      versionNumber: version,
+      kind: other,
+      createdAt: { lt: row.verdictAt },
+      ...(row.principalId !== null ? { actorPrincipalId: row.principalId } : { actorGuestId: row.guestId }),
+    },
+  });
+  if (before === 0) return null;
+  if (mine.verdictLate) return { to: mine.verdict, late: true, heldFor: mine.verdictLate.heldFor ?? null };
+  const firstStart = await firstRouterStartAt(db, documentId, version);
+  return firstStart && row.verdictAt > firstStart ? null : { to: mine.verdict, late: false, heldFor: null };
+}
+
+/** When the first router run of a routed action on `version` started, or null when none has. */
+async function firstRouterStartAt(db: PrismaClient, documentId: string, version: number): Promise<Date | null> {
+  const events = await db.documentReviewEvent.findMany({
+    where: { documentId, versionNumber: version, kind: { in: [...SETTLE_KINDS] } },
+    select: { id: true },
+  });
+  if (events.length === 0) return null;
+  const jobs = await db.reviewJob.findMany({
+    where: { routerRunId: { not: null }, reviewEventId: { in: events.map((e) => e.id) } },
+    select: { routerRunId: true },
+  });
+  if (jobs.length === 0) return null;
+  const run = await db.run.findFirst({
+    where: { id: { in: jobs.map((j) => j.routerRunId!) } },
+    orderBy: { startedAt: "asc" },
+    select: { startedAt: true },
+  });
+  return run?.startedAt ?? null;
 }
 
 /**

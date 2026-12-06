@@ -394,7 +394,7 @@ export function lockBannerText(i: {
   reviewerMayUnlock?: boolean;
   /** A replaced document's replacement: a stage the loop carried on says so, never "Replaced" (#721 FR1). */
   replacedBy?: { title: string; carried?: boolean } | null;
-}): { text: string; action: { kind: "reopen" | "unarchive"; label: string; after: string } | null } | null {
+}): { text: string; action: { kind: "reopen" | "unarchive" | "changes"; label: string; after: string } | null } | null {
   if (!isLockedState(i.state)) return null;
   const archived = i.state === "archived";
   if (i.state === "replaced" && i.replacedBy?.carried) {
@@ -408,15 +408,15 @@ export function lockBannerText(i: {
   }
   const word = stateBadge(i.state, { declinedBy: i.declinedBy ?? null, acceptedByAgent: i.acceptedByAgent ?? null });
   const head = `${word} (v${i.version})`;
+  // A named reviewer's own Request changes unlocks it: the banner carries that action (#721 R6-6).
+  if (!i.canAct && !archived && i.reviewerMayUnlock)
+    return {
+      text: `${head} and locked.`,
+      action: { kind: "changes", label: "Request changes", after: ` to unlock it, ${UNLOCK_TAIL}` },
+    };
   if (!i.canAct)
     return {
-      text: `${head} and locked. ${
-        archived
-          ? "To change it, ask its owner to unarchive it."
-          : i.reviewerMayUnlock
-            ? `Request changes on the Review tab to unlock it, ${UNLOCK_TAIL}`
-            : ASK_TO_REOPEN_TAIL
-      }`,
+      text: `${head} and locked. ${archived ? "To change it, ask its owner to unarchive it." : ASK_TO_REOPEN_TAIL}`,
       action: null,
     };
   return {
@@ -574,6 +574,18 @@ export function pendingLines(r: ReviewPayload): string[] {
 export function owesVerdict(r: Pick<ReviewPayload, "state" | "reviewers">): boolean {
   if (r.state !== "in_review" && r.state !== "changes_requested") return false;
   return r.reviewers.some((x) => x.me && !(x.current && x.verdict !== "none"));
+}
+
+/**
+ * Whether the page opens on the Review tab (#721 R6-6): the viewer owes a verdict on this version, or gave one they
+ * can still change: on a document still open to verdicts, or on an accepted one their Request changes unlocks while
+ * its router's minute runs (the window a change of mind is in time for). An address naming a tab wins over this.
+ */
+export function opensOnReview(r: ReviewPayload): boolean {
+  if (owesVerdict(r)) return true;
+  if (!r.can.review || myCurrentVerdict(r) === "none") return false;
+  if (r.state === "in_review" || r.state === "changes_requested") return true;
+  return reviewerMayUnlock(r) && r.routing?.lastVerdict?.settling === true;
 }
 
 /**

@@ -1007,8 +1007,13 @@ elements, pins) is in [Editing designs](#editing-designs).
 
 The side panel of a document page has the same tabs as a design page's:
 **Comments**, **Review** and **History**. It opens on Comments (a design you
-can edit, on Style), except for a reviewer who still owes a verdict on the
-current version of a document in review: their page opens on Review. A link
+can edit, on Style), except for a reviewer whose verdict is live: one who
+still owes a verdict on the current version of a document in review, or who
+gave one they can still change (on a document still in review or sent back, or
+on an approved document their Request changes would unlock, while its review
+router's minute runs). Their page opens on Review. On an approved document, the
+lock banner of a reviewer whose Request changes unlocks it carries a **Request
+changes** button that opens the Review tab's Request changes step. A link
 that names a tab (`?tab=history`) opens that tab. The History tab lists every version, newest first, with who made it, how and
 when:
 
@@ -1248,7 +1253,19 @@ stage." (or "…until its owner starts…" in a set without a router; "You can
 change this: give the other verdict on this version." for a document outside any
 set), nothing once the router has started or the document closed without a
 router waiting to start, and "It can no longer change: the document was
-force-approved." after a force approval. Repeating a verdict records no
+force-approved." after a force approval. When your verdict is itself a change
+(you gave the other one on the same version before), the Review tab and
+`reviewText` answer it in one sentence under the verdict: in time ("In time:
+nothing had started from vN yet, so the next stage won't start on your earlier
+verdict."), or too late, with what goes on hold and for whom ("Too late for the
+run already started: <document> was started from vN without your change. Once
+it's in review it goes on hold for <owner>, who will see your change.", or, when
+that document is already on hold, "Too late for the run already started.
+<document> is on hold for <owner>, who will see your change."; a change to
+approve ends "<owner> can send it on from <document>."). A late change shows
+neither "<router> starts in about a minute" nor "You can change this until…",
+and `review_document`'s `routerStartsSoon` is false; its `verdictChange` gives
+`to` and `late`. Repeating a verdict records no
 event and starts no review router: without a note it changes nothing; with a
 note (`review_document` with the same verdict and `note`) it sets the note on
 that verdict, in the reviewers list and on the verdict's own history event (an
@@ -2659,6 +2676,20 @@ document's dependents go on hold in turn; nothing reruns by itself.
 `send_threads_to_agent` with `rewrite: true` on a document not on hold is
 refused with `document_not_on_hold` (409). See the help article
 `hold-and-rerun`.
+
+A reviewer of the input asked about a new version of it while the next stage is
+being written, or was written, from another version reads one line above the
+verdict buttons (and in `get_document`'s and `review_document`'s `reviewText`,
+with `stageFrom`: `fromVersion` and `status`, one of `writing`, `held`,
+`rewriting` or `written`): which version the stage uses, that it does not wait
+for this review, and what a verdict on the new version changes, for example
+"frank-critic is writing the next stage from v1, not this v2: it does not wait
+for your review. Once it's in review it goes on hold for its owner, who decides
+whether it is rewritten from v2." or "Critique was written from v1, not this
+v2: it does not wait for your review. It is on hold for Frank, who decides
+whether it is rewritten from v2; until then an approval here starts nothing
+new." Only reviewers see it, while the input is open to verdicts, and only for a
+stage document they can read.
 
 ### Sending design threads
 

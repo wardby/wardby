@@ -301,6 +301,16 @@ export interface ReviewPayload {
     owner: string;
     rewriting: string | null;
   } | null;
+  /** The viewer's own verdict change on this version (#721 R6-5): in time or late. Older servers leave it out. */
+  myChange?: { to: "approved" | "changes_requested"; late: boolean; heldFor: string | null } | null;
+  /** The next stage written from another version of this one (#721 R6-3). Older servers leave it out. */
+  stageFrom?: {
+    title: string | null;
+    agent: string | null;
+    owner: string | null;
+    from: number;
+    status: "writing" | "held" | "rewriting" | "written";
+  } | null;
   finalApprover: { name: string; me: boolean; ref?: string } | null;
   forced: { byName: string; versionNumber: number; notes: string[] } | null;
   events: ReviewEventPayload[];

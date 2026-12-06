@@ -338,12 +338,16 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await preview.allTextContents()).toContain("No agent starts.");
       expect(await o.locator("#tray-review").isVisible()).toBe(true);
       expect(await banner(o)).toContain("Closed · Accepted · v1");
-      // The reviewer who approved it, without write: their own Request changes unlocks it; no button, no agent.
+      // The reviewer who approved it, without write: their own Request changes unlocks it, and the banner carries
+      // that action (#721 R6-6): it opens the Review tab's Request changes step; no agent is named.
       const c = await open(d.cookie, d.documentId);
       expect(await lock(c).textContent()).toBe(
-        "Closed · Accepted (v1) and locked. Request changes on the Review tab to unlock it, or ask someone who can edit it to reopen it.",
+        "Closed · Accepted (v1) and locked. Request changes to unlock it, or ask someone who can edit it to reopen it.",
       );
-      expect(await lock(c).getByRole("button").count()).toBe(0);
+      expect(await lock(c).getByRole("button").allTextContents()).toEqual(["Request changes"]);
+      await lock(c).getByRole("button", { name: "Request changes" }).click();
+      await expect.poll(() => c.locator("#tray-review").isVisible()).toBe(true);
+      await expect.poll(() => c.locator(".rv-changes textarea").isVisible()).toBe(true);
       // Archived: the owner is offered Unarchive, which unarchives it; the banner follows live.
       await setArchived(server.db, { documentId: d.documentId, viewer: owner(d.principalIds), archived: true });
       await expect

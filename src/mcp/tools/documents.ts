@@ -6,6 +6,8 @@ import { briefOfSet } from "../../core/work/feature-names.js";
 import {
   basedOnText,
   verdictChangeText,
+  verdictChangeAnswerText,
+  stageFromText,
   finishHandsToText,
   noteAddedAfterText,
   verdictChangedAfterText,
@@ -337,7 +339,20 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
   const owner = view.can.submit || view.can.archive || view.can.unarchive;
   const lines: string[] = [];
   // The router's name is an agent's: text, so the line is in reviewText (the page's words, routerStatusText).
-  const routerLine = routerStatusText(view, opts);
+  // A verdict change answers in one sentence (#721 R6-5): in time, or too late and what goes on hold for whom. A late
+  // one takes the place of the after-verdict lead ("… starts in about a minute") and of "You can change this until…".
+  const change = view.myChange ?? null;
+  const changeLine = change
+    ? verdictChangeAnswerText({
+        change,
+        version: view.currentVersion,
+        router: view.routing?.router?.name ?? null,
+        next: view.writtenFrom,
+        inLoop: !!view.set,
+      })
+    : null;
+  const lateChange = change?.late === true && !view.forced;
+  const routerLine = lateChange && !opts.noted ? null : routerStatusText(view, opts);
   // The one state line (#721 proposal 2): the page's label and sentence, first. Agent names, titles and loop labels
   // are text: reviewText only.
   const line = view.stateLine ?? documentStateLine(reviewStateFacts(view));
@@ -354,6 +369,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
   if (view.takeBackTooLate) lines.push(view.takeBackTooLate);
   // Review order (#721 E3) and a document written from this one on hold (#721 E6): the page's lines (titles are text).
   if (view.doAfter) lines.push(`${doThisAfterText(view.doAfter.title)} (documentId ${view.doAfter.documentId})`);
+  // The next stage written from another version (#721 R6-3): the panel's line (titles and names are text).
+  if (view.stageFrom) lines.push(stageFromText(view.stageFrom, view.currentVersion));
   if (view.dependentHold) {
     const d = view.dependentHold;
     lines.push(`${dependentHoldText(d.title, d.owner, d.rewriting)} (documentId ${d.documentId})`);
@@ -381,10 +398,12 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
       // Started, queued, or a closed document whose router is not waiting to start: no "until" to promise.
       started:
         !!(view.routing?.lastVerdict?.started || view.routing?.lastVerdict?.queued) ||
-        (isLocked(view.state) && view.routing?.lastVerdict?.settling !== true),
+        (isLocked(view.state) && view.routing?.lastVerdict?.settling !== true) ||
+        lateChange,
       forced: view.forced !== null,
       inLoop: !!view.set,
     });
+    if (changeLine && !view.forced) lines.push(changeLine);
     if (until) lines.push(until);
   }
   if (view.finalApprover)
@@ -517,7 +536,12 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
       createdAt: e.createdAt.toISOString(),
     })),
     // The last verdict is in and the router starts in about a minute: a note saved now still reaches it.
-    routerStartsSoon: view.routing?.lastVerdict?.settling === true,
+    // Never after a late verdict change: the run that reads this version had already started (#721 R6-5).
+    routerStartsSoon: view.routing?.lastVerdict?.settling === true && !lateChange,
+    // The caller's own verdict change on this version (#721 R6-5): in time or late (names are in reviewText).
+    verdictChange: change ? { to: change.to, late: change.late } : null,
+    // The next stage written from another version of this one (#721 R6-3): the version it uses and where it stands.
+    stageFrom: view.stageFrom ? { fromVersion: view.stageFrom.from, status: view.stageFrom.status } : null,
     reviewText: wrapUntrusted(
       UNTRUSTED_TOOL_OUTPUT_TAG,
       [...lines, ...(routerLine ? [routerLine] : []), ...extraLines].join("\n"),
