@@ -28,6 +28,7 @@ import {
 } from "./loader.js";
 import { pinsFor, statusDocsFor, type PinnedDoc, type StatusDoc } from "./pins.js";
 import { issueAgentIds, redactReasons } from "./park-reason.js";
+import { canChangeIssueWork } from "./work-state.js";
 import type { Cipher } from "../documents/review.js";
 import { coarseChild, setState, waitingOnText, withWorkState, type SetState, type WaitingOn } from "./state.js";
 import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
@@ -87,7 +88,13 @@ export type ProjectView = ProjectDetail & {
   pinned: PinnedDoc[];
   status: StatusDoc[];
   /** The issue's own Parked or Stopped mark and its reason (people's text, as written); null for a project with no issue. */
-  park: { workItemId: string; state: "parked" | "stopped" | null; reason: string | null } | null;
+  park: {
+    workItemId: string;
+    state: "parked" | "stopped" | null;
+    reason: string | null;
+    /** Park…, Stop… or Reopen is the viewer's to use: write on every set and document linked (work-state.ts). */
+    canChange: boolean;
+  } | null;
 };
 
 export type ProjectDetail = ProjectRow & { sets: WorkRow[]; children: (StripChild & { strip: StripStage[] })[] };
@@ -618,6 +625,8 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         statusPage: d.statusPage,
         acceptedByAgent: listed?.acceptedByAgent ?? null,
         ...(listed?.partOf ? { partOf: listed.partOf } : {}),
+        ...(listed?.changesWaiting ? { changesWaiting: true as const } : {}),
+        ...(listed?.carried ? { carried: true as const } : {}),
       },
     ],
     rejectedCount: 0,
@@ -859,6 +868,7 @@ async function pageExtras(
         workItemId,
         state,
         reason: state ? await parkReason(db, cipher, workItemId, item?.workStateReason ?? null) : null,
+        canChange: await canChangeIssueWork(db, workItemId, viewer, state !== null),
       }
     : null;
   return { block, pinned, status, park };

@@ -264,13 +264,21 @@ export const FINISHED_WITHOUT_REVIEW_TEXT = "It is finished without a review: no
 
 /**
  * What Reopen for review really does (#721 RO; review.ts reopenDocument): a new version, a copy of this one, goes
- * back to Waiting (in review); verdicts on earlier versions no longer count, so every reviewer gives theirs again;
- * the reopen is a review action, so the document's router (if any) is told at once and decides what starts next,
+ * back to Waiting (in review); verdicts on earlier versions no longer count, so every reviewer (if any) gives theirs
+ * again; the reopen is a review action, so the document's router (if any) is told at once and decides what starts next,
  * and without one nothing starts; a document that replaced this one is not changed, only the link to it is cleared.
  */
-export const reopenMeaningText = (i: { version: number; router: string | null; replacedBy: string | null }): string =>
+export const reopenMeaningText = (i: {
+  version: number;
+  router: string | null;
+  replacedBy: string | null;
+  /** The document's reviewers: with none, no verdict is asked again. */
+  reviewers: number;
+}): string =>
   [
-    `Starts v${i.version + 1}, a copy of v${i.version}, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again.`,
+    i.reviewers > 0
+      ? `Starts v${i.version + 1}, a copy of v${i.version}, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again.`
+      : `Starts v${i.version + 1}, a copy of v${i.version}, back in Waiting.`,
     i.router ? `${i.router} is told at once and decides what starts next.` : "No agent starts.",
     i.replacedBy ? `${i.replacedBy} is not changed; this document is just no longer marked as replaced by it.` : null,
   ]
@@ -297,10 +305,10 @@ export const noteQueuedText = (router: string): string =>
   `Saved. ${router}'s next run already has this verdict queued, so it may not see this note.`;
 
 /**
- * What a verdict does, said once under the verdict buttons and in review_document's description (#721 AV). Request
- * changes names the router when the document has one: the router's task carries every verdict's note.
+ * What each verdict does, said once under the verdict buttons and in review_document's description (#721 AV), one
+ * short line each (#721 VX: the page shows them as lines, MCP joins them). Request changes names the router when the
+ * document has one: the router's task carries every verdict's note.
  */
-/** What each verdict does, one short line each (#721 VX: the page shows them as lines, MCP joins them). */
 export const APPROVE_MEANING_TEXT = "Approve: you're fine with this version.";
 export const changesMeaningText = (router: string | null): string =>
   `Request changes: your note goes to the author${router ? ` and to ${router}` : ""}.`;
@@ -431,3 +439,58 @@ export const needsYouMoreText = (n: number): string => `and ${n} more`;
 
 /** A set's progress, the documents Closed out of those counted: "2 of 3 done". */
 export const doneCountText = (done: number, total: number): string => `${done} of ${total} done`;
+
+/**
+ * After the viewer approved: who has still to give a verdict on this version (`pending`), else who asked for
+ * changes, else nothing. A reviewer who requested changes has spoken: they are never "waited for".
+ */
+export const reviewedApproved = (pending: readonly string[], changes: readonly string[] = []): string =>
+  pending.length
+    ? `Waiting for ${namesText(pending)}.`
+    : changes.length
+      ? `Every reviewer has given a verdict. ${namesText(changes)} requested changes.`
+      : "Nothing else waits on you.";
+export const REVIEWED_CHANGES = "A new version comes back to you for review. You can still approve this one.";
+
+/**
+ * After the verdict that completes the reviewers, on a routed document: "Every reviewer has given a verdict. Lee
+ * requested changes. feature-router decides what comes next." (`changes`: who requested changes, "You" first).
+ */
+export const allVerdictsInText = (changes: readonly string[], router: string, settling = false): string =>
+  `Every reviewer has given a verdict.${changes.length ? ` ${namesText(changes)} requested changes.` : ""} ${
+    settling ? routerStartsSoonText(router) : `${router} decides what comes next.`
+  }`;
+
+/**
+ * What happens next after the viewer's verdict (#721 MC4): the Review tab's lead and review_document's line, one
+ * source. `pending`: the other reviewers still to give a verdict on this version; `changes`: the others who requested
+ * changes; `settling`: the completing verdict's router waits out its settle window; `lastMine`: that verdict is the
+ * viewer's. Callers ask only while the document is open to verdicts (in review or changes requested, not forced).
+ */
+export function afterVerdictText(i: {
+  mine: "approved" | "changes_requested";
+  pending: readonly string[];
+  changes: readonly string[];
+  router: string | null;
+  settling: boolean;
+  lastMine: boolean;
+}): string {
+  const { router } = i;
+  if (router && i.settling && i.lastMine) return lastReviewerText(router);
+  if (router && i.mine === "changes_requested" && i.pending.length) {
+    return waitingOnText({
+      on: "verdicts",
+      who: [...i.pending],
+      requestedBy: [YOU, ...i.changes],
+      approvedBy: [],
+      router,
+    });
+  }
+  if (router && i.pending.length === 0) {
+    return allVerdictsInText(i.mine === "changes_requested" ? ["You", ...i.changes] : i.changes, router, i.settling);
+  }
+  if (i.mine === "changes_requested") return REVIEWED_CHANGES;
+  // Approved while others still owe a verdict: who, and on a routed document what happens once they have given it.
+  const lead = reviewedApproved(i.pending, i.changes);
+  return router && i.pending.length ? `${lead} ${routerDecidesText(router)}` : lead;
+}

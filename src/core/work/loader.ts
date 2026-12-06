@@ -35,6 +35,7 @@ import {
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
 import { undecidedRounds } from "../documents/review-round.js";
+import { carriedIds } from "../documents/carried.js";
 import { openSpotChecks } from "../documents/spot-checks.js";
 import { planNoun } from "../plans/page-payload.js";
 import { PLANNER_REPORT_SELECT, plannerIsReport } from "../plans/report.js";
@@ -157,6 +158,8 @@ export interface WorkRow {
     partOf?: string;
     /** Sent back, with nobody working on it yet: it reads "Waiting · changes requested" (#721 WS). Absent otherwise. */
     changesWaiting?: true;
+    /** Closed by the loop carrying it into a later stage: it reads "Closed · Carried forward" (#721 FR1, carried.ts). */
+    carried?: true;
   }[];
   rejectedCount: number;
   /**
@@ -902,6 +905,11 @@ export async function loadWork(
     return false;
   };
 
+  // Closed by the loop carrying it into a later stage, as against a real replacement (#721 FR1, carried.ts).
+  const carried = await carriedIds(
+    db,
+    loadedDocs.filter((d) => d.state === "replaced").map((d) => d.id),
+  );
   const out: LoadedRow[] = [];
   for (const [k, members] of groups) {
     const setId = k.startsWith("set:") ? k.slice(4) : null;
@@ -1089,6 +1097,7 @@ export async function loadWork(
           acceptedByAgent: acceptedBy.get(d.id) ?? null,
           ...(partOf.has(d.id) ? { partOf: partOf.get(d.id)! } : {}),
           ...(changesWaiting.has(d.id) ? { changesWaiting: true } : {}),
+          ...(carried.has(d.id) ? { carried: true } : {}),
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),

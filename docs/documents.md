@@ -506,7 +506,7 @@ what comes next.` A reviewer who still owes a verdict there is still asked (the
 row stays in their Waiting for me, its state reads **Waiting for your
 review**), with or without a router, and their line says what the others gave:
 `Sam approved · Lee requested changes · you're the last reviewer` (or
-`· waiting for you and Priya`). On a row the line
+`· waiting for you, Ada and Priya`). On a row the line
 leads the meta line and leaves out the row's own agent, which is named once at
 the end (`by <agent>`): a send-back to it reads `Changes requested by Sam ·
 … · by checkout-writer`. Names follow the same readability rules as before. Rows carry the Input changed flag
@@ -558,7 +558,9 @@ documents'). Only people do this; you need
 write access to the set, and for an issue write access to every set and
 document linked to it (a reopen also counts the sets the issue parked that were
 detached since). Lacking it on any of them refuses the whole action with
-`document_access_denied` and changes nothing. Parked and stopped work is left out of Waiting for me
+`document_access_denied` and changes nothing. The web app shows the buttons by
+the same rule: a set's to someone with write on one of its documents, an
+issue's (`get_project`'s `park.canChange`) to someone with write on all of it. Parked and stopped work is left out of Waiting for me
 and has no waiting age; `list_work` rows carry `workState` and the reason in
 `titlesText`. The router is told once per set (`parked`, `stopped`,
 `work_reopened`), and new work is refused with `work_parked` (409) wherever it
@@ -1292,16 +1294,16 @@ stateDiagram-v2
 
 Each stored state and the badge people see:
 
-| State (`reviewState`) | Badge                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------ |
-| `draft`               | Working (Draft · part of _the document in review_ when its set has moved on)               |
-| `in_review`           | Waiting                                                                                    |
-| `changes_requested`   | Working · changes requested (Waiting · changes requested while nobody works on it)         |
-| `approved`            | Closed · Accepted (Closed · Accepted by agent _name_ when an agent closed a gate)          |
-| `rejected`            | Closed · Declined (Not chosen when another option was chosen)                              |
-| `finished`            | Finished by author                                                                         |
-| `replaced`            | Closed · Replaced by _the newer document_ (Closed · Carried into _it_ after a stage close) |
-| `archived`            | Archived                                                                                   |
+| State (`reviewState`) | Badge                                                                                                                         |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `draft`               | Working (Draft · part of _the document in review_ when its set has moved on)                                                  |
+| `in_review`           | Waiting                                                                                                                       |
+| `changes_requested`   | Working · changes requested (Waiting · changes requested while nobody works on it)                                            |
+| `approved`            | Closed · Accepted (Closed · Accepted by agent _name_ when an agent closed a gate)                                             |
+| `rejected`            | Closed · Declined (Not chosen when another option was chosen)                                                                 |
+| `finished`            | Finished by author                                                                                                            |
+| `replaced`            | Closed · Replaced by _the newer document_ (Closed · Carried into _it_ after a stage close; Closed · Carried forward in lists) |
+| `archived`            | Archived                                                                                                                      |
 
 A loop label is shown after the badge ("Finished by author — QA: Fail").
 
@@ -1311,8 +1313,10 @@ reviewer still owes a verdict on the current version, or every verdict is in
 but the router has not acted yet (its minute to settle, or a run queued or
 starting), and no agent is working on its set, it reads "Waiting · changes
 requested" instead: nothing is being worked on it yet. The same words appear in
-the page's header, the set bar and rail, the Work rows and project strip, and
-`get_document` (`changesWaiting: true`, and the line in `reviewText`). Once an
+the page's header, the set bar and rail, the Work rows, project strip and pins,
+the choose step, the issue's tracker block, the MCP App cards, `list_work`
+(`changesWaiting: true` on the document) and `get_document`
+(`changesWaiting: true`, and the line in `reviewText`). Once an
 agent works on it, or the router has acted, it reads "Working · changes
 requested" again. Without a router a send-back is the author's at once.
 
@@ -1421,8 +1425,11 @@ every open document of the set (draft, changes requested, in review) at once:
 - `outcome: "replaced"` with a document of **another** set of the same loop
   (the same router) that carries the work on: each becomes **Closed · Carried
   into** that document, and its page says "This stage is closed; its points
-  were carried into <title>." **Closed · Replaced by** is kept for a real
-  replacement (**Mark replaced by…**, `replace_document`, `replaces`).
+  were carried into <title>." Lists that do not name the later document (Work
+  rows, a project's view and pins, the issue's tracker block, `list_work`'s
+  `carried`, the MCP App cards) read **Closed · Carried forward**. **Closed ·
+  Replaced by** is kept for a real replacement (**Mark replaced by…**,
+  `replace_document`, `replaces`).
 - `outcome: "declined"` (a pivot): each becomes **Closed · Declined**. This is
   the only way a draft becomes declined.
 

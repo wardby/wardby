@@ -79,7 +79,7 @@ export function chooseStep(input: ChooseStepInput): HTMLElement {
         { class: "rv-pick" },
         box,
         h("span", {}, c.path),
-        h("span", { class: "muted" }, ` · ${docStateText(c.reviewState)}`),
+        h("span", { class: "muted" }, ` · ${docStateText(c.reviewState, c)}`),
         keep,
       ),
     );

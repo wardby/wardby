@@ -417,6 +417,36 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     expect((await call("get_document", { documentId: ids[0] })).card!.set).toBeNull();
   });
 
+  it("a carried stage reads as carried on the card and in its set bar (#721 FR1)", async () => {
+    const call = await connect(owner);
+    const set = await db.documentSet.create({ data: { agentId, ownerId: owner.id, name: `Dirs ${s.slice(0, 6)}` } });
+    const next = await db.documentSet.create({ data: { agentId, ownerId: owner.id, name: `Crit ${s.slice(0, 6)}` } });
+    const make = async (title: string, setId: string) => {
+      const docId = (await call("create_document", { title, markdown: `# ${title}\n` })).json.documentId as string;
+      // One agent writes both stages: only the "stage" mark makes a replacement a carry.
+      await db.document.update({ where: { id: docId }, data: { setId, agentId } });
+      return docId;
+    };
+    const [a, b] = [await make("Direction A", set.id), await make("Direction B", set.id)];
+    const critique = await make("Critique", next.id);
+    for (const id of [a, b]) {
+      await db.document.update({ where: { id }, data: { reviewState: "replaced", replacedById: critique } });
+    }
+    await db.documentReviewEvent.create({
+      data: { documentId: a, kind: "replaced", fromState: "draft", toState: "replaced", versionNumber: 1, declinedBy: "stage" },
+    });
+    await db.documentReviewEvent.create({
+      data: { documentId: b, kind: "replaced", fromState: "draft", toState: "replaced", versionNumber: 1 },
+    });
+    const card = (await call("get_document", { documentId: a })).card!;
+    expect(card.stateText).toBe("Closed · Carried into Critique");
+    expect(card.set!.members.map((m) => [m.title, m.stateText])).toEqual([
+      ["Direction A", "Closed · Carried forward"],
+      ["Direction B", "Closed · Replaced"],
+    ]);
+    expect((await call("get_document", { documentId: b })).card!.stateText).toBe("Closed · Replaced by Critique");
+  });
+
   it("secret values never reach the card", async () => {
     const secret = "fake-card-secret-9f3a";
     const secretRow = await db.secret.create({

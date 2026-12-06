@@ -214,6 +214,12 @@ describe("ReviewPanel: reopening", () => {
     expect(plain.panel.querySelector(".rv-explained .rv-explain")?.textContent).toBe(
       "Starts v3, a copy of v2, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again. No agent starts.",
     );
+    // With no reviewers, no verdict is asked again (#721 RO).
+    const none = setup(null);
+    new ReviewPanel(none.host, { ...payload(2), state: "approved", reviewers: [], can: { ...can, reopen: true } }, 2);
+    expect(none.panel.querySelector(".rv-explained .rv-explain")?.textContent).toBe(
+      "Starts v3, a copy of v2, back in Waiting. No agent starts.",
+    );
   });
 
   it("Reopen is a confirm step: one click reopens nothing", async () => {
@@ -1553,10 +1559,15 @@ describe("ReviewPanel: a note added after the verdict", () => {
     expect(save().disabled).toBe(false);
     type(box(panel), "");
     expect(save().disabled).toBe(true);
+    // Spaces alone are no note: nothing to save over an empty one.
+    type(box(panel), "   ");
+    expect(save().disabled).toBe(true);
     save().click();
     expect(review).not.toHaveBeenCalled();
     expect(unsaved(panel)!.textContent).not.toBe("Note saved");
     const noted = mount(view("approved", "Looks good"), review);
+    expect(buttonOf(noted, "Save note")!.disabled).toBe(true);
+    type(box(noted), " Looks good ");
     expect(buttonOf(noted, "Save note")!.disabled).toBe(true);
   });
 

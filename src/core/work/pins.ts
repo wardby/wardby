@@ -25,6 +25,7 @@ import { listDocumentsFor } from "../documents/list.js";
 import { agentNote } from "../documents/gate-recommendations.js";
 import { isReviewState, type ReviewState } from "../documents/review-state.js";
 import { acceptedByAgentMany, type Cipher, type ReviewView } from "../documents/review.js";
+import { listedStateMarks } from "../documents/review-round.js";
 import { isRouterRunFor, runIsOrStartedBy } from "../documents/set-flags.js";
 import { requestBlockWrite } from "./block-writer.js";
 import { issuesOfDocument } from "./issue-links.js";
@@ -51,6 +52,10 @@ export interface PinnedDoc {
   pinnedBy: string;
   note: string | null;
   pagePath: string;
+  /** Rejected with changes requested and the author's turn (#721 WS): the shared "Changes requested" words. */
+  changesWaiting?: true;
+  /** Closed by the loop carrying it into a later stage (#721 FR1): "Closed · Carried forward". */
+  carried?: true;
 }
 
 export interface StatusDoc {
@@ -275,6 +280,7 @@ export async function pinsFor(
           title: true,
           kind: true,
           reviewState: true,
+          setId: true,
           label: true,
           currentVersion: { select: { number: true } },
         },
@@ -302,6 +308,10 @@ export async function pinsFor(
       version: p.document.currentVersion?.number ?? 0,
     })),
   );
+  const marks = await listedStateMarks(
+    db,
+    shown.map((p) => ({ id: p.documentId, setId: p.document.setId, state: p.document.reviewState })),
+  );
   return shown.map((p) => ({
     documentId: p.documentId,
     title: p.document.title,
@@ -315,6 +325,8 @@ export async function pinsFor(
       (p.pinnedByRunId ? "an agent" : "a person"),
     note: p.note,
     pagePath: `/d/${p.documentId}`,
+    ...(marks.changesWaiting.has(p.documentId) ? { changesWaiting: true as const } : {}),
+    ...(marks.carried.has(p.documentId) ? { carried: true as const } : {}),
   }));
 }
 

@@ -40,8 +40,8 @@ import {
   REJECT_MEANING_TEXT,
   routerNextText,
   routerStartsSoonText,
-  waitingOnText,
-  YOU,
+  afterVerdictText,
+  allVerdictsInText,
 } from "../../core/work/state.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
 
@@ -71,8 +71,6 @@ import {
   stateControls,
   ASK_TO_REOPEN,
   ASK_TO_UNLOCK_BELOW,
-  REVIEWED_CHANGES,
-  reviewedApproved,
   reviewerMayUnlock,
   askToReopen,
   REJECT_EXPLAIN,
@@ -117,14 +115,7 @@ export const routingNothingText = (router: string): string => `${router} started
 /** A job that started nothing while reviewers were still to give a verdict on that version. */
 export const routingWaitingText = (router: string, names: readonly string[]): string =>
   `${router} is waiting for ${namesText(names)}.`;
-/**
- * After the verdict that completes the reviewers, on a routed document: "Every reviewer has given a verdict. Lee
- * requested changes. feature-router decides what comes next." (`changes`: who requested changes, "You" first).
- */
-export const allVerdictsInText = (changes: readonly string[], router: string, settling = false): string =>
-  `Every reviewer has given a verdict.${changes.length ? ` ${namesText(changes)} requested changes.` : ""} ${
-    settling ? routerStartsSoonText(router) : `${router} decides what comes next.`
-  }`;
+export { allVerdictsInText };
 /** The review panel's owner section (#721 S): everyday actions first, then the weightier ones, each explained. */
 export const OWNER_ACTIONS = "Owner actions";
 export const FORCE_EXPLAIN =
@@ -370,6 +361,7 @@ export class ReviewPanel {
       version: r.currentVersion,
       router: r.routing?.router?.name ?? null,
       replacedBy: r.state === "replaced" ? (r.replacedBy?.title ?? null) : null,
+      reviewers: r.reviewers.length,
     });
   }
 
@@ -630,6 +622,8 @@ export class ReviewPanel {
     const mine = c.review ? "none" : myCurrentVerdict(r);
     const given = mine === "approved" || mine === "changes_requested" ? mine : null;
     const saved = given ? (r.reviewers.find((x) => x.me && x.current)?.note ?? "") : "";
+    // The box matches the saved note when only surrounding spaces differ: nothing to save (#721 NS).
+    const sameAsSaved = () => this.note.trim() === saved.trim();
     if (given && !this.noteTyped) this.note = saved;
     const btn = (label: string, run: () => void, variant: ButtonVariant) =>
       h("button", { type: "button", class: variant, disabled: this.busy, onClick: run }, label);
@@ -647,6 +641,8 @@ export class ReviewPanel {
       });
       reason.value = this.note;
       reason.rows = Math.max(4, this.note.split("\n").length + 1);
+      // Grown to its text however the step was drawn (a click, a poll, a refresh): wrapped lines too, once it is shown.
+      queueMicrotask(() => fitToText(reason));
       box.append(
         h(
           "div",
@@ -730,7 +726,7 @@ export class ReviewPanel {
     const unsaved = h("span", { class: "rv-unsaved muted", role: "status" });
     let saveButton: HTMLButtonElement | null = null;
     const showUnsaved = () => {
-      const dirty = !!given && this.noteTyped && this.note !== saved;
+      const dirty = !!given && this.noteTyped && !sameAsSaved();
       // A note saved after the verdict's router started (or was queued with the verdict as it was) is kept, and the
       // panel says the run may not have read it. A router that never started says only "Saved".
       const router = r.routing?.router?.name;
@@ -756,7 +752,7 @@ export class ReviewPanel {
         this.noteTyped = true;
         this.noteSaved = false;
         showUnsaved();
-        if (saveButton) saveButton.disabled = this.busy || this.note === saved;
+        if (saveButton) saveButton.disabled = this.busy || sameAsSaved();
       },
     });
     note.value = this.note;
@@ -771,32 +767,32 @@ export class ReviewPanel {
     if (given) {
       // Nothing to save while the box holds the saved note (both empty included): no "Note saved" for a no-op (#721 NS).
       const save = btn(SAVE_NOTE, () => void this.saveNote(given), "neutral");
-      save.disabled = this.busy || this.note === saved;
+      save.disabled = this.busy || sameAsSaved();
       saveButton = save;
       row.append(save, unsaved);
     }
     if (choose) row.append(this.button("Choose this option", () => this.open("choose"), "primary", "choose"));
-    if (c.approve)
-      row.append(
-        this.button(
-          c.approve,
-          () => {
-            if (!lastRouter) return void this.verdict("approve");
-            this.approveOpen = true;
-            this.render();
-            this.host.panel.querySelector<HTMLTextAreaElement>(".rv-last textarea")?.focus();
-          },
-          choose ? "neutral" : "primary",
-          "approve",
-        ),
+    if (c.approve) {
+      const approve = this.button(
+        c.approve,
+        () => {
+          if (!lastRouter) return void this.verdict("approve");
+          this.approveOpen = true;
+          this.render();
+          this.host.panel.querySelector<HTMLTextAreaElement>(".rv-last textarea")?.focus();
+        },
+        choose ? "neutral" : "primary",
+        "approve",
       );
-    row.lastElementChild?.setAttribute("data-verdict", "approve");
+      approve.setAttribute("data-verdict", "approve");
+      row.append(approve);
+    }
     if (c.changes) {
       const changes = this.button(
         c.changes,
         () => {
           // Carry in only text the viewer typed and has not saved: never their saved note on the other verdict.
-          if (given && (!this.noteTyped || this.note === saved)) {
+          if (given && (!this.noteTyped || sameAsSaved())) {
             this.note = "";
             this.noteTyped = true;
             this.changesCleared = true;
@@ -806,9 +802,7 @@ export class ReviewPanel {
           }
           this.changesOpen = true;
           this.render();
-          const reason = this.host.panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea");
-          if (reason) fitToText(reason);
-          reason?.focus();
+          this.host.panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea")?.focus();
         },
         "neutral",
         "changes",
@@ -1049,22 +1043,15 @@ export class ReviewPanel {
             const settling = pending.length === 0 && !!router && last?.settling === true;
             if (settling) this.watchSettle();
             else this.settleAsks = 0;
-            const lead =
-              settling && last?.mine && router
-                ? lastReviewerText(router)
-                : mine === "changes_requested" && pending.length && router
-                  ? waitingOnText({
-                      on: "verdicts",
-                      who: pending,
-                      requestedBy: [YOU, ...changes],
-                      approvedBy: [],
-                      router,
-                    })
-                  : pending.length === 0 && router
-                    ? allVerdictsInText(mine === "changes_requested" ? ["You", ...changes] : changes, router, settling)
-                    : mine === "changes_requested"
-                      ? REVIEWED_CHANGES
-                      : reviewedApproved(pending, changes);
+            // One wording with review_document (core afterVerdictText).
+            const lead = afterVerdictText({
+              mine,
+              pending,
+              changes,
+              router,
+              settling,
+              lastMine: last?.mine === true,
+            });
             return card("wait", "Your review", text(lead), this.verdictBox(false));
           }
           const prompt = !choosable

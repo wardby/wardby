@@ -370,6 +370,26 @@ async function requireIssueWrite(
   return setIds;
 }
 
+/**
+ * Whether `who` may park, stop or reopen the issue: requireIssueWrite's own rule, so the project page shows the
+ * issue's Park…, Stop… and Reopen only to someone the server lets use them (#721; a set row's canHold is the same
+ * rule on one set). `reopening` while the issue is parked or stopped.
+ */
+export async function canChangeIssueWork(
+  db: PrismaClient,
+  issueId: string,
+  who: WorkWho,
+  reopening: boolean,
+): Promise<boolean> {
+  try {
+    await requireIssueWrite(db, issueId, who, reopening);
+    return true;
+  } catch (err) {
+    if (err instanceof Error && (ACCESS_REFUSALS.has(err.message) || err.message === "work_not_found")) return false;
+    throw err;
+  }
+}
+
 /** The sets live-linked to the issue; a reopen also reaches a set the issue parked and that was detached since. */
 async function issueSetIds(db: PrismaClient, issueId: string, reopening: boolean): Promise<string[]> {
   const links = await db.workIssueLink.findMany({

@@ -15,6 +15,8 @@ export interface ChooseInput {
   removed: boolean;
   current: boolean;
   option?: string;
+  /** What the list's state words need (review-state.ts docStateWords): a send-back that waits (#721 WS). */
+  changesWaiting?: boolean;
 }
 
 /** One document the "Choose this option" checklist offers. */
@@ -23,6 +25,8 @@ export interface ChooseCandidate {
   title: string;
   path: string;
   reviewState: string;
+  /** A send-back that waits: "Waiting · changes requested" in the list (#721 WS). */
+  changesWaiting?: boolean;
   /** Ticked at first: named like the chosen one (option-b/ beside option-a/); every other option of an option set. */
   ticked: boolean;
 }
@@ -35,6 +39,14 @@ export const OPEN_FOR_CHOICE: ReadonlySet<string> = new Set(["in_review", "chang
  * option-a-tree/) start ticked; the rest (shared screens, other parts) start unticked. In an option set every
  * other open member is an alternative, so all start ticked (and no member is a plan.md).
  */
+const base = (d: ChooseInput) => ({
+  id: d.id,
+  title: d.title,
+  path: d.path,
+  reviewState: d.reviewState,
+  ...(d.changesWaiting ? { changesWaiting: true } : {}),
+});
+
 export function chooseCandidates(documents: ChooseInput[], kind: SetKind = "plan"): ChooseCandidate[] {
   const chosen = documents.find((d) => d.current);
   if (!chosen) return [];
@@ -52,16 +64,10 @@ export function chooseCandidates(documents: ChooseInput[], kind: SetKind = "plan
           optionGroup(d.option) === group &&
           OPEN_FOR_CHOICE.has(d.reviewState),
       )
-      .map((d) => ({ id: d.id, title: d.title, path: d.path, reviewState: d.reviewState, ticked: true }));
+      .map((d) => ({ ...base(d), ticked: true }));
   }
   const family = optionFamily(chosen.path);
   return documents
     .filter((d) => !d.current && !d.removed && d.path !== "plan.md" && OPEN_FOR_CHOICE.has(d.reviewState))
-    .map((d) => ({
-      id: d.id,
-      title: d.title,
-      path: d.path,
-      reviewState: d.reviewState,
-      ticked: family !== null && optionFamily(d.path) === family,
-    }));
+    .map((d) => ({ ...base(d), ticked: family !== null && optionFamily(d.path) === family }));
 }

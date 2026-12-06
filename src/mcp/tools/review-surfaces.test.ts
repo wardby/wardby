@@ -188,5 +188,9 @@ describe("reviewPayload: the last verdict's settle window (#721)", () => {
     expect(reviewPayload(waiting).reviewText).toContain(
       "Waiting for Lee. When every reviewer has given a verdict, feature-router decides what comes next.",
     );
+    // No "Waiting for…" once the document has an outcome, or on a forced approval (#721 MC4).
+    for (const over of [{ state: "rejected" }, { forced: { byName: "Ann", versionNumber: 2, notes: [] } }]) {
+      expect(reviewPayload({ ...waiting, ...over } as unknown as ReviewView).reviewText).not.toContain("Waiting for");
+    }
   });
 });

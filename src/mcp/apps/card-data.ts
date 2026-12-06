@@ -9,7 +9,13 @@
  */
 import type { VersionContent } from "../../core/documents/content.js";
 import type { ReviewView } from "../../core/documents/review.js";
-import { isReviewState, reviewersApprovedText, stateBadge } from "../../core/documents/review-state.js";
+import {
+  docStateWords,
+  replacedByText,
+  reviewersApprovedText,
+  stateBadge,
+} from "../../core/documents/review-state.js";
+import { listedStateMarks } from "../../core/documents/review-round.js";
 import { chooseCandidates, type SetKind } from "../../core/documents/choose-candidates.js";
 import { reviewerChip } from "../../core/documents/reviewer-chip.js";
 import { markdownToSafeHtml } from "../../core/documents/markdown-export.js";
@@ -63,9 +69,17 @@ export interface DocumentCard {
   boards?: { name: string; width: number; html: string }[];
 }
 
-/** stateBadge for a stored state key; an unknown key is shown as it is. */
-const badgeOf = (state: string, acceptedByAgent?: { agentName: string; level: number; tier: number } | null) =>
-  isReviewState(state) ? stateBadge(state, { acceptedByAgent: acceptedByAgent ?? null }) : state;
+/** listedStateMarks for a set's members, each with its own set (a plan's members can sit in different sets). */
+async function membersMarks(ctx: McpRequestContext, members: readonly PlanSetDocumentView[]) {
+  const rows = await ctx.db.document.findMany({
+    where: { id: { in: members.map((d) => d.id) } },
+    select: { id: true, setId: true, reviewState: true },
+  });
+  return listedStateMarks(
+    ctx.db,
+    rows.map((d) => ({ id: d.id, setId: d.setId, state: d.reviewState })),
+  );
+}
 
 interface CardDocument {
   id: string;
@@ -108,18 +122,27 @@ export async function documentCard(
       : [];
   // The set bar lists members still in the set: removed ones first left out, then at least two needed.
   const members = (set?.documents ?? []).filter((d) => !d.removed);
+  // The words every list uses (#721 WS, FR1): a send-back that waits, a stage carried on.
+  const marks =
+    members.length >= 2
+      ? await membersMarks(ctx, members)
+      : { changesWaiting: new Set<string>(), carried: new Set<string>() };
   const mine = review.reviewers.find((r) => r.me && r.current && r.verdict !== "none")?.verdict;
   const card: DocumentCard = {
     documentId: doc.id,
     title: doc.title,
     kind: content.format === "boards-v1" ? "design" : "document",
     state: review.state,
-    stateText: stateBadge(review.state, {
-      declinedBy: review.declinedBy,
-      acceptedByAgent: review.acceptedByAgent,
-      partOf: review.partOf,
-      changesWaiting: review.changesWaiting,
-    }),
+    // The page's badge: a replaced document names its replacement (review-model.ts badgeText).
+    stateText:
+      review.state === "replaced" && review.replacedBy
+        ? replacedByText(review.replacedBy)
+        : stateBadge(review.state, {
+            declinedBy: review.declinedBy,
+            acceptedByAgent: review.acceptedByAgent,
+            partOf: review.partOf,
+            changesWaiting: review.changesWaiting,
+          }),
     versionNumber: number,
     currentVersion: review.currentVersion,
     progress: { approved: review.progress.approved, total: review.progress.total },
@@ -145,7 +168,10 @@ export async function documentCard(
               label: d.path,
               title: d.title,
               state: d.reviewState,
-              stateText: badgeOf(d.reviewState),
+              stateText: docStateWords(d.reviewState, {
+                changesWaiting: marks.changesWaiting.has(d.id),
+                carried: marks.carried.has(d.id),
+              }),
               current: d.id === doc.id,
             })),
           }
@@ -219,7 +245,12 @@ const workCardRow = (r: WorkRow): WorkCardRow => ({
     title: d.title,
     kind: d.kind,
     state: d.state,
-    stateText: badgeOf(d.state, d.acceptedByAgent),
+    stateText: docStateWords(d.state, {
+      acceptedByAgent: d.acceptedByAgent ?? null,
+      partOf: d.partOf ?? null,
+      changesWaiting: d.changesWaiting === true,
+      carried: d.carried === true,
+    }),
     superState: d.superState,
     outcome: d.outcome,
     option: d.option,

@@ -364,7 +364,7 @@ export function workStateDialog(
 export function docBadgeText(
   d: Pick<
     WorkRowView["documents"][number],
-    "state" | "label" | "statusPage" | "acceptedByAgent" | "partOf" | "changesWaiting"
+    "state" | "label" | "statusPage" | "acceptedByAgent" | "partOf" | "changesWaiting" | "carried"
   >,
 ): string {
   if (d.statusPage) return "Status";
@@ -372,6 +372,7 @@ export function docBadgeText(
     acceptedByAgent: d.acceptedByAgent ?? null,
     partOf: d.partOf ?? null,
     changesWaiting: d.changesWaiting === true,
+    carried: d.carried === true,
   });
   return d.label ? `${text} — ${d.label}` : text;
 }
@@ -396,7 +397,10 @@ export function waitingDays(days: number | null): string | null {
  * after it and shown on hover (detailBadge).
  */
 export function docBadge(
-  d: Pick<WorkRowView["documents"][number], "state" | "label" | "statusPage" | "acceptedByAgent">,
+  d: Pick<
+    WorkRowView["documents"][number],
+    "state" | "label" | "statusPage" | "acceptedByAgent" | "partOf" | "changesWaiting" | "carried"
+  >,
   className: string,
 ): HTMLSpanElement {
   const detail = d.statusPage ? null : stateBadgeDetail(d.state, d.acceptedByAgent);

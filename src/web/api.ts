@@ -11,7 +11,7 @@
  * any viewer, member or guest is ever part of a response. Review names and notes are stored redacted (review.ts).
  */
 import { draftPartOf, partOfTitle } from "../core/documents/draft-part-of.js";
-import { changesWaitingDocs } from "../core/documents/review-round.js";
+import { listedStateMarks } from "../core/documents/review-round.js";
 import { planSetIsReport } from "../core/plans/report.js";
 import type { ServerResponse } from "node:http";
 import { atLeast } from "../core/grants.js";
@@ -337,19 +337,24 @@ async function barInputs(
 }
 
 /**
- * The bar's sent-back documents that nobody works on yet read "Waiting · changes requested" (#721 WS,
- * review-round.ts changesWaitingDocs). `setId` is the set whose working agent counts (null for a plan's bar).
+ * The bar's sent-back documents that nobody works on yet read "Waiting · changes requested" (#721 WS), and replaced
+ * ones the loop carried on "Closed · Carried forward" (#721 CI): review-round.ts listedStateMarks. `setId` is the set
+ * whose working agent counts (null for a plan's bar).
  */
 async function markChangesWaiting(
   deps: WebDeps,
   documents: PlanSetPayload["documents"],
   setId: string | null,
 ): Promise<PlanSetPayload["documents"]> {
-  const waiting = await changesWaitingDocs(
+  const marks = await listedStateMarks(
     deps.db,
-    documents.filter((d) => !d.removed).map((d) => ({ id: d.id, setId, state: d.reviewState })),
+    documents.map((d) => ({ id: d.id, setId, state: d.removed ? "removed" : d.reviewState })),
   );
-  return documents.map((d) => (waiting.has(d.id) ? { ...d, changesWaiting: true as const } : d));
+  return documents.map((d) => ({
+    ...d,
+    ...(marks.changesWaiting.has(d.id) ? { changesWaiting: true as const } : {}),
+    ...(marks.carried.has(d.id) ? { carried: true as const } : {}),
+  }));
 }
 
 /** The bar's documents and count, shared by plans and option sets: removed last; a guest's bar is partial. */

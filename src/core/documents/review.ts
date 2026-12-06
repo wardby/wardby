@@ -18,6 +18,7 @@
  * transaction, as comment bodies are; events carry ids, states, version numbers and notes only.
  * Errors are codes; nothing here logs.
  */
+import { isCarried } from "./carried.js";
 import { optionGroup } from "./option-family.js";
 import { labelFits, labelsForDocument, labelStillFits } from "./labels.js";
 import { inputChanged, notifyDependents, visibleInputChanges, type VisibleInputChange } from "./input-changed.js";
@@ -39,14 +40,7 @@ import {
   SETTLING,
   SUPERSEDED,
 } from "../review-routing/settle.js";
-import {
-  lastReviewerText,
-  namesText,
-  noteAfterStartText,
-  noteQueuedText,
-  routerDecidesText,
-  routerStartsSoonText,
-} from "../work/state.js";
+import { afterVerdictText, noteAfterStartText, noteQueuedText } from "../work/state.js";
 import { earlierSetsOf } from "../work/earlier-sets.js";
 import { draftPartOf, partOfTitle } from "./draft-part-of.js";
 import { notifyDocumentChange } from "./events.js";
@@ -887,9 +881,9 @@ export async function reviewDocument(
 
 /**
  * What the viewer's verdict means for a routed document's router now (#721, settle.ts), in the page's words, for
- * review_document and get_document: who it still waits for and that the router decides once every verdict is in,
- * the last reviewer's settle window, that the router decides now, or a note saved after the router started. Null
- * when there is nothing to say (no router, or the viewer gave no verdict on this version).
+ * review_document and get_document: the Review tab's after-verdict lead (afterVerdictText), or a note saved after
+ * the router started. Null when there is nothing to say (no router, the viewer gave no verdict on this version, or the
+ * document no longer takes verdicts: an outcome or a forced approval).
  */
 export function routerStatusText(view: ReviewView, opts: { noted?: boolean } = {}): string | null {
   const router = view.routing?.router?.name;
@@ -897,15 +891,25 @@ export function routerStatusText(view: ReviewView, opts: { noted?: boolean } = {
   const last = view.routing?.lastVerdict ?? null;
   if (opts.noted && last?.started) return noteAfterStartText(router);
   if (opts.noted && last?.queued) return noteQueuedText(router);
-  const mine = view.reviewers.find((r) => r.me && r.current && r.verdict !== "none");
-  if (!mine) return null;
-  // What happens next, as the Review tab says it after a verdict (#721 MC4): who it still waits for, and that the
-  // router decides once every verdict is in (core work/state.ts routerDecidesText).
-  const pending = view.reviewers.filter((r) => !r.me && !(r.current && r.verdict !== "none")).map((r) => r.name);
-  if (pending.length) return `Waiting for ${namesText(pending)}. ${routerDecidesText(router)}`;
-  if (last?.settling)
-    return last.mine ? lastReviewerText(router) : `Every reviewer has given a verdict. ${routerStartsSoonText(router)}`;
-  return last?.started || last?.queued ? `${router} decides what comes next.` : null;
+  // Never on a forced approval: it is final, and nobody's verdict is waited for.
+  if (view.forced) return null;
+  const mine = view.reviewers.find((r) => r.me && r.current && r.verdict !== "none")?.verdict;
+  if (mine !== "approved" && mine !== "changes_requested") return null;
+  // What happens next, in the Review tab's own words after a verdict (#721 MC4, core work/state.ts afterVerdictText).
+  const others = view.reviewers.filter((r) => !r.me);
+  const pending = others.filter((r) => !(r.current && r.verdict !== "none")).map((r) => r.name);
+  // Once it has an outcome (the last approval made it Accepted, say), only the router's own news: never "Waiting
+  // for…" a reviewer, and nothing once the router has nothing pending.
+  const open = view.state === "in_review" || view.state === "changes_requested";
+  if (!open && (pending.length > 0 || !(last?.settling || last?.started || last?.queued))) return null;
+  return afterVerdictText({
+    mine,
+    pending,
+    changes: others.filter((r) => r.current && r.verdict === "changes_requested").map((r) => r.name),
+    router,
+    settling: pending.length === 0 && last?.settling === true,
+    lastMine: last?.mine === true,
+  });
 }
 
 /** The viewer's "part of" for a draft whose set has moved on (draft-part-of.ts), and whether it is a sibling's round. */
@@ -1825,10 +1829,7 @@ export async function replacedByOf(
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { declinedBy: true },
   });
-  const otherSet = by.setId !== row.setId;
-  const otherAgent = by.agentId === null || by.agentId !== row.agentId;
-  const carried = event?.declinedBy === "stage" || (row.setId !== null && otherSet && otherAgent);
-  return { id: by.id, title: by.title, carried };
+  return { id: by.id, title: by.title, carried: isCarried(row, by, event?.declinedBy) };
 }
 
 /**

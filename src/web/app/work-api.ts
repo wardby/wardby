@@ -83,6 +83,8 @@ export interface WorkRowView {
     partOf?: string;
     /** Sent back, with nobody working on it yet: "Waiting · changes requested" (#721 WS). */
     changesWaiting?: true;
+    /** Closed by the loop carrying it into a later stage: "Closed · Carried forward" (#721 FR1). */
+    carried?: true;
   }[];
   rejectedCount: number;
   /** Archive: the viewer owns every member not archived yet (a rejected option included). */
@@ -243,6 +245,10 @@ export interface PinnedView {
   pinnedBy: string;
   note: string | null;
   pagePath: string;
+  /** Sent back, with nobody working on it yet (#721 WS). */
+  changesWaiting?: true;
+  /** Closed by the loop carrying it into a later stage (#721 FR1). */
+  carried?: true;
 }
 
 /** A status page with the excerpt of its current version (core/work/pins.ts StatusDoc): document text. */
@@ -263,7 +269,13 @@ export interface ProjectDetailView extends ProjectRowView {
   pinned: PinnedView[];
   status: StatusView[];
   /** The issue's own Parked or Stopped mark (null for a project with no issue). */
-  park: { workItemId: string; state: "parked" | "stopped" | null; reason: string | null } | null;
+  park: {
+    workItemId: string;
+    state: "parked" | "stopped" | null;
+    reason: string | null;
+    /** Park…, Stop… or Reopen is the viewer's to use (write on every set and document linked to the issue). */
+    canChange: boolean;
+  } | null;
   sets: WorkRowView[];
   children: (ChildView & { strip: StageView[] })[];
 }

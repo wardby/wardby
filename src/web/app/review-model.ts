@@ -10,12 +10,13 @@ export {
   type SetKind,
 } from "../../core/documents/choose-candidates.js";
 import {
-  carriedIntoText,
+  docStateWords,
   isLocked,
   isReviewState,
   NOT_CHOSEN_TEXT,
   reviewersApprovedText,
   stateBadge,
+  replacedByText,
   stateText,
   superState,
 } from "../../core/documents/review-state.js";
@@ -59,9 +60,7 @@ type Badged = Pick<ReviewPayload, "state"> &
 export function badgeText(r: Badged): string {
   const text =
     r.state === "replaced" && r.replacedBy
-      ? r.replacedBy.carried
-        ? carriedIntoText(r.replacedBy.title)
-        : `${stateText(r.state, null)} by ${r.replacedBy.title}`
+      ? replacedByText(r.replacedBy)
       : stateBadge(r.state, {
           declinedBy: r.declinedBy ?? null,
           acceptedByAgent: r.acceptedByAgent ?? null,
@@ -72,8 +71,8 @@ export function badgeText(r: Badged): string {
 }
 
 /** A stored state in the words people see, for lists that only know the state (plan bar, choose step). */
-export const docStateText = (state: string, changesWaiting = false): string =>
-  isReviewState(state) ? stateBadge(state, { changesWaiting }) : state;
+export const docStateText = (state: string, o: { changesWaiting?: boolean; carried?: boolean } = {}): string =>
+  docStateWords(state, { changesWaiting: o.changesWaiting === true, carried: o.carried === true });
 
 /** States that no longer wait on reviewers: the banner shows no "n of m approved" for them. */
 const NO_PROGRESS = new Set<ReviewState>(["draft", "archived", "rejected", "finished", "replaced"]);
@@ -310,7 +309,15 @@ export function choiceResult(input: {
  * out (choosing settles those). Null when every other document is approved, or outside a native set.
  */
 export function approveAloneNote(
-  documents: Array<{ title: string; reviewState: string; removed: boolean; current: boolean; option?: string }>,
+  documents: Array<{
+    title: string;
+    reviewState: string;
+    removed: boolean;
+    current: boolean;
+    option?: string;
+    changesWaiting?: boolean;
+    carried?: boolean;
+  }>,
   kind: SetKind,
 ): string | null {
   if (kind !== "options") return null;
@@ -324,7 +331,7 @@ export function approveAloneNote(
       !(group !== null && d.option !== undefined && optionGroup(d.option) === group),
   );
   if (open.length === 0) return null;
-  const named = open.map((d) => `${d.title} (${docStateText(d.reviewState)})`);
+  const named = open.map((d) => `${d.title} (${docStateText(d.reviewState, d)})`);
   return `Not closed yet in this set: ${namesText(named)}. Approving approves only this document.`;
 }
 
@@ -338,18 +345,8 @@ export const ASK_TO_UNLOCK_BELOW = `${stateText("approved", null)} and locked. R
 export const reviewerMayUnlock = (r: ReviewPayload): boolean =>
   r.state === "approved" && r.can.review && !r.can.reopen && r.forced === null && !r.acceptedByAgent;
 
-/** The Review tab's card once the viewer has given a verdict on the current version. */
-export const REVIEWED_CHANGES = "A new version comes back to you for review. You can still approve this one.";
-/**
- * After the viewer approved: who has still to give a verdict on this version (`pending`), else who asked for
- * changes, else nothing. A reviewer who requested changes has spoken: they are never "waited for".
- */
-export const reviewedApproved = (pending: string[], changes: string[] = []): string =>
-  pending.length
-    ? `Waiting for ${namesText(pending)}.`
-    : changes.length
-      ? `Every reviewer has given a verdict. ${namesText(changes)} requested changes.`
-      : "Nothing else waits on you.";
+// The Review tab's card once the viewer has given a verdict on the current version: the after-verdict wording lives in core (work/state.ts afterVerdictText), shared with review_document.
+export { REVIEWED_CHANGES, reviewedApproved } from "../../core/work/state.js";
 
 /**
  * The banner at the top of a locked page (closed or archived): why it can't be edited and what to do. The state is

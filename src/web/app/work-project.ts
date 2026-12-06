@@ -307,7 +307,8 @@ export class WorkProject {
     if (!park || !p.issue) return null;
     const state = workStateText({ workState: park.state, workStateReason: park.reason, parkedWith: null });
     const actions: HTMLElement[] = [];
-    if (park.state)
+    // Only for someone the server lets change the issue (write on everything linked): never a button that is refused.
+    if (park.canChange && park.state)
       actions.push(
         openWorkButton(
           park.state,
@@ -315,7 +316,7 @@ export class WorkProject {
           () => void this.workAction(() => this.api.workState({ workItemId: park.workItemId }, "open")),
         ),
       );
-    else
+    else if (park.canChange)
       actions.push(
         ...parkStopButtons(
           (control) => `issue-${control}`,
@@ -426,7 +427,14 @@ export class WorkProject {
                   this.shown(x.title),
                 ),
                 docBadge(
-                  { state: x.state, label: x.label, statusPage: false, acceptedByAgent: x.acceptedByAgent ?? null },
+                  {
+                    state: x.state,
+                    label: x.label,
+                    statusPage: false,
+                    acceptedByAgent: x.acceptedByAgent ?? null,
+                    changesWaiting: x.changesWaiting,
+                    carried: x.carried,
+                  },
                   "w-doc-state",
                 ),
                 h("span", { class: "muted" }, `pinned by ${x.pinnedBy}`),

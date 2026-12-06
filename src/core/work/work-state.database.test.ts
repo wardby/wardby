@@ -847,14 +847,19 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
       // B's runs on the issue are not refused.
       await expect(assertIssueActive(db, { provider: "jira", key })).resolves.toBeUndefined();
     };
+    // The project page shows the issue's Park…, Stop… and Reopen by the same rule (canChange).
+    const canChange = async () =>
+      (await getProject(db, owner.id, { issue: { provider: "jira", key } }, cipher))?.park?.canChange;
     try {
       // A writes set 1 only: parking or stopping the issue is refused, and nothing changes.
+      expect(await canChange()).toBe(false);
       for (const st of ["parked", "stopped"] as const) {
         await expect(issueAs(st)).rejects.toThrow("document_access_denied");
         await unchanged();
       }
       // With write on set 2 as well, A parks the issue and both sets with it.
       await grantWrite(docB);
+      expect(await canChange()).toBe(true);
       await issueAs("parked");
       expect(await workStateOf(db, { workItemId: itemId })).toBe("parked");
       expect(await state(setB)).toMatchObject({ workState: "parked", parkedByIssueId: itemId });
@@ -863,8 +868,10 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
         .id;
       await linkWork(db, { documentId: lone }, itemId, "person");
       await expect(issueAs(null)).rejects.toThrow("document_access_denied");
+      expect(await canChange()).toBe(false);
       expect(await workStateOf(db, { workItemId: itemId })).toBe("parked");
       await grantWrite(lone);
+      expect(await canChange()).toBe(true);
       await issueAs(null);
       expect(await workStateOf(db, { workItemId: itemId })).toBeNull();
       expect((await state(setB)).workState).toBeNull();

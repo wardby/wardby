@@ -6,6 +6,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { undecidedRounds } from "./undecided-rounds.js";
+import { carriedIds } from "./carried.js";
 import { workingOnSets } from "../work/working.js";
 import { documentRouter } from "../review-routing/lineage.js";
 
@@ -38,4 +39,23 @@ export async function changesWaitingDocs(
     return m !== undefined && m.status !== "failed";
   };
   return new Set(sentBack.filter((d) => undecided.has(d.id) && !live(d.setId)).map((d) => d.id));
+}
+
+/**
+ * What a list of documents needs beyond the stored state to word it (review-state.ts docStateWords): which send-backs
+ * wait (changesWaitingDocs) and which replaced documents were carried into a later stage (carried.ts). One call for
+ * the set bar, the MCP App card and the project's pins.
+ */
+export async function listedStateMarks(
+  db: PrismaClient,
+  docs: readonly { id: string; setId: string | null; state: string }[],
+): Promise<{ changesWaiting: Set<string>; carried: Set<string> }> {
+  const [changesWaiting, carried] = await Promise.all([
+    changesWaitingDocs(db, docs),
+    carriedIds(
+      db,
+      docs.filter((d) => d.state === "replaced").map((d) => d.id),
+    ),
+  ]);
+  return { changesWaiting, carried };
 }

@@ -289,7 +289,11 @@ export async function buildModel(
       title: d.title,
       url: `${origin}${d.pagePath}`,
       // Core's wording: an agent's close reads as the agent's, never a plain "Accepted".
-      state: stateBadge(d.state, { acceptedByAgent: d.acceptedByAgent }),
+      state: stateBadge(d.state, {
+        acceptedByAgent: d.acceptedByAgent,
+        changesWaiting: d.changesWaiting === true,
+        carried: d.carried === true,
+      }),
       label: d.label,
       note: d.note,
     })),

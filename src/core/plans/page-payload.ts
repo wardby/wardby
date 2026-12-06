@@ -53,6 +53,8 @@ export interface PlanSetPayload {
     partOf?: string;
     /** Sent back with nobody working on it yet: "Waiting · changes requested" (#721 WS). */
     changesWaiting?: true;
+    /** Replaced, the loop having carried it into a later stage: "Closed · Carried forward" (#721 CI, carried.ts). */
+    carried?: true;
   }>;
   /**
    * What the set's work was based on (set-inputs.ts): documents outside the set that its documents link to by page

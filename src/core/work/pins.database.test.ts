@@ -321,6 +321,38 @@ describe.skipIf(!process.env.DATABASE_URL)("pinned documents and status pages (d
     expect(adf.indexOf("Pinned")).toBeLessThan(adf.indexOf("#stage-"));
   });
 
+  it("block_and_view_mark_a_carried_pin_carried_forward", async () => {
+    // A stage the loop closed into a later one (#721 FR1): the list words, never "Closed · Replaced".
+    const { item, setId, documentId } = await linked("Directions");
+    const critique = await doc("Critique", await newSet(`pn-next-${n}-${s}`));
+    const real = await doc("Old notes", setId);
+    await pin(documentId, null, asOwner);
+    await pin(real, null, asOwner);
+    for (const [id, mark] of [
+      [documentId, "stage"],
+      [real, null],
+    ] as const) {
+      await db.document.update({ where: { id }, data: { reviewState: "replaced", replacedById: critique } });
+      await db.documentReviewEvent.create({
+        data: {
+          documentId: id,
+          kind: "replaced",
+          fromState: "draft",
+          toState: "replaced",
+          versionNumber: 1,
+          declinedBy: mark,
+        },
+      });
+    }
+    const view = await getProject(db, ownerView, { issue: { provider: "jira", key: item.key } });
+    expect(view?.pinned.map((p) => [p.title, p.carried ?? false])).toEqual([
+      ["Directions", true],
+      ["Old notes", false],
+    ]);
+    const model = await buildModel(db, owner, item, ORIGIN);
+    expect(model.pinned?.map((p) => p.state)).toEqual(["Closed · Carried forward", "Closed · Replaced"]);
+  });
+
   it("pin_note_redacted_and_lifted", async () => {
     const { item, documentId } = await linked();
     // The document's agent (writer) holds the secret: the router's note about it is redacted before it is stored.

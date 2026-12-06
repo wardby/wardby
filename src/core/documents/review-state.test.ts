@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  docStateWords,
+  replacedByText,
+  stateBadge,
   stateBadgeDetail,
   approvedCount,
   computeReviewState,
@@ -133,5 +136,20 @@ describe("hasReviewWork", () => {
   it("is true only for Waiting and for Working with changes requested", () => {
     const open = REVIEW_STATES.filter((s) => hasReviewWork(s));
     expect(open).toEqual(["in_review", "changes_requested"]);
+  });
+});
+
+describe("list words (#721 WS, FR1)", () => {
+  it("say Waiting for a send-back nobody works on and Carried forward for a carried stage", () => {
+    expect(docStateWords("changes_requested")).toBe("Working · changes requested");
+    expect(docStateWords("changes_requested", { changesWaiting: true })).toBe("Waiting · changes requested");
+    expect(docStateWords("replaced")).toBe("Closed · Replaced");
+    expect(docStateWords("replaced", { carried: true })).toBe("Closed · Carried forward");
+    expect(stateBadge("approved", { carried: true })).toBe("Closed · Accepted");
+    expect(docStateWords("mystery")).toBe("mystery");
+  });
+  it("name the replacement where it is known", () => {
+    expect(replacedByText({ title: "Critique", carried: true })).toBe("Closed · Carried into Critique");
+    expect(replacedByText({ title: "Plan v2", carried: false })).toBe("Closed · Replaced by Plan v2");
   });
 });

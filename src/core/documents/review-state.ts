@@ -140,6 +140,8 @@ export const replacedCommentsText = (title: string, carried = false): string =>
  * quoted text in MCP); CARRIED_BANNER_LEAD and the title, then ".", are the state card's line.
  */
 export const CARRIED_INTO_TEXT = "Closed · Carried into";
+/** The same on a list that does not name the later document (Work rows, the project page, list_work, the cards). */
+export const CARRIED_FORWARD_TEXT = "Closed · Carried forward";
 export const carriedIntoText = (title: string): string => `${CARRIED_INTO_TEXT} ${title}`;
 export const CARRIED_BANNER_LEAD = "This stage is closed; its points were carried into ";
 export const REPLACED_BANNER_LEAD = "Closed · Replaced by ";
@@ -186,8 +188,11 @@ export function stateBadge(
     partOf?: string | null;
     /** A send-back that waits (review-round.ts changesWaitingDocs): "Waiting · changes requested". */
     changesWaiting?: boolean;
+    /** A replaced document the loop carried into a later stage (carried.ts): "Closed · Carried forward". */
+    carried?: boolean;
   } = {},
 ): string {
+  if (state === "replaced" && opts.carried) return CARRIED_FORWARD_TEXT;
   if (state === "changes_requested") return opts.changesWaiting ? CHANGES_WAITING_TEXT : CHANGES_REQUESTED_TEXT;
   if (state === "draft" && opts.partOf) return `Draft · part of ${opts.partOf}`;
   if (state === "approved" && opts.acceptedByAgent) {
@@ -195,6 +200,14 @@ export function stateBadge(
   }
   return stateText(state, opts.declinedBy ?? null);
 }
+
+/**
+ * A replaced document's badge where its replacement is named (the document page, the MCP App card): "Closed ·
+ * Carried into <title>" for a stage the loop carried on, "Closed · Replaced by <title>" otherwise. The title is text
+ * the caller keeps as text.
+ */
+export const replacedByText = (by: { title: string; carried?: boolean }): string =>
+  by.carried ? carriedIntoText(by.title) : `${stateText("replaced", null)} by ${by.title}`;
 
 /**
  * The badge's detail, for its tooltip and accessible description: an agent's level and tier, or what Finished means;
@@ -217,6 +230,21 @@ export function stateBadgeDetail(
 export const hasReviewWork = (state: ReviewState): boolean => state === "in_review" || state === "changes_requested";
 
 export const isReviewState = (v: string): v is ReviewState => (REVIEW_STATES as readonly string[]).includes(v);
+
+/**
+ * A listed document's state in words, from a stored state key (an unknown key as it is): stateBadge with what the
+ * list knows of it. The one source for every list (#721 WS, CI): a send-back that waits, a carried stage, an agent's
+ * close, a draft part of its set's round.
+ */
+export const docStateWords = (
+  state: string,
+  o: {
+    changesWaiting?: boolean;
+    carried?: boolean;
+    acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
+    partOf?: string | null;
+  } = {},
+): string => (isReviewState(state) ? stateBadge(state, o) : state);
 
 /** Approved, rejected, replaced and archived documents take no new version by any route; finished does. */
 export const isLocked = (state: string): state is LockedState =>

@@ -11,6 +11,7 @@ import { handleDocumentTool } from "../document-tools.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import type { Viewer } from "./access.js";
 import { createReviewRouterHook, type StartRouter } from "../review-routing/hook.js";
+import { carriedIds } from "./carried.js";
 import { closeStage, STAGE_CLOSE_REFUSAL_TEXT, stageCloseRefusalOf } from "./close-stage.js";
 import { documentSecretValues } from "./redact.js";
 import { setReviewActionHook, type ReviewAction } from "./review-hooks.js";
@@ -183,6 +184,8 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
     }
     expect(await row(d.approved)).toMatchObject({ reviewState: "approved", replacedById: null });
     expect(await eventsOf([d.approved], "replaced")).toBe(0);
+    // Every list reads them "Closed · Carried forward" (#721 FR1): the same rule as the page.
+    expect([...(await carriedIds(db, [...out.closed, d.approved]))].sort()).toEqual([...out.closed].sort());
     // Every document closed, one approved: the router's own (deferred) close still claims the set's approval.
     expect((await db.documentSet.findUniqueOrThrow({ where: { id: d.setId } })).approvedAt).not.toBeNull();
   });

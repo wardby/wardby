@@ -16,7 +16,7 @@ const project = (over: Partial<ProjectDetailView> = {}): ProjectDetailView => ({
   block: null,
   pinned: [],
   status: [],
-  park: { workItemId: "w1", state: null, reason: null },
+  park: { workItemId: "w1", state: null, reason: null, canChange: true },
   sets: [],
   children: [],
   ...over,
@@ -140,15 +140,29 @@ describe("the project page's Status and Pinned sections", () => {
 
   it("shows the issue's Parked mark with its reason, and Unpark", async () => {
     const workState = vi.fn().mockResolvedValue({ ok: true });
-    const el = await draw(project({ park: { workItemId: "w1", state: "parked", reason: "Waiting on legal" } }), {
-      workState,
-    });
+    const el = await draw(
+      project({ park: { workItemId: "w1", state: "parked", reason: "Waiting on legal", canChange: true } }),
+      { workState },
+    );
     expect(el.querySelector(".w-flag-parked")?.textContent).toBe("Parked — Waiting on legal");
     const unpark = el.querySelector<HTMLButtonElement>('[data-focus-key="issue-reopen"]')!;
     expect(unpark.textContent).toBe("Unpark");
     expect(unpark.className).toBe("pill neutral");
     unpark.click();
     expect(workState).toHaveBeenCalledWith({ workItemId: "w1" }, "open");
+  });
+
+  it("shows the issue's Park, Stop and Unpark only to someone who may use them (#721)", async () => {
+    const open = await draw(project({ park: { workItemId: "w1", state: null, reason: null, canChange: false } }));
+    expect(open.querySelector('[data-focus-key^="issue-"]')).toBeNull();
+    const parked = await draw(
+      project({ park: { workItemId: "w1", state: "parked", reason: "Waiting on legal", canChange: false } }),
+    );
+    // The mark and its reason stay for every reader; the button does not.
+    expect(parked.querySelector(".w-flag-parked")?.textContent).toBe("Parked — Waiting on legal");
+    expect(parked.querySelector('[data-focus-key="issue-reopen"]')).toBeNull();
+    const writer = await draw(project({}));
+    expect(writer.querySelector('[data-focus-key="issue-park"]')).not.toBeNull();
   });
 });
 
