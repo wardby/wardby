@@ -2120,6 +2120,15 @@ button.ic-chip .icon {
 }
 .rv-changes textarea {
   width: 100%;
+  /* Grows to show the whole reason: no hidden first lines (#721 RQ). */
+  field-sizing: content;
+  min-height: 5.5em;
+  max-height: 60vh;
+}
+/* The note box's visible label before a verdict (#721 RQ). */
+.rv-note-label {
+  flex-basis: 100%;
+  font-size: 13px;
 }
 .tp-by {
   margin: 0.4rem 0;

@@ -73,7 +73,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
       const a = await open(d.cookie, d.documentId);
       await a.getByRole("tab", { name: "Review" }).click();
-      await a.getByRole("textbox", { name: "Review note" }).fill("Looks right");
+      await a.getByRole("textbox", { name: "Your note (optional): sent with your verdict" }).fill("Looks right");
       await a.getByRole("button", { name: "Approve v1", exact: true }).click();
       await expect.poll(() => banner(o)).toContain("1 of 2 reviewers approved");
       await reviewDocument(server.db, TEST_CIPHER, {
@@ -168,7 +168,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           .poll(() => panel.locator(".rv-last").textContent(), { timeout: 20_000 })
           .toContain(`Your approval hands this to ${router.name}. Add anything it should know first.`);
         await a.getByRole("button", { name: "Cancel" }).click();
-        await a.getByRole("textbox", { name: "Review note" }).fill("Mind the totals");
+        await a.getByRole("textbox", { name: "Your note (optional): sent with your verdict" }).fill("Mind the totals");
         await a.getByRole("button", { name: "Approve v1", exact: true }).click();
         const step = a.getByRole("group", { name: "You're the last reviewer" });
         expect(await step.getByRole("textbox").inputValue()).toBe("Mind the totals");
@@ -366,10 +366,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await verdicts.getByRole("button").allTextContents()).toEqual(["Save note", "Request changes on v1"]);
       expect(await verdicts.textContent()).toContain("You approved v1");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
-      // Nothing is recorded until the request is sent from its own step.
-      await verdicts.getByRole("textbox", { name: "What needs to change?" }).fill("Say why");
+      // Nothing is recorded until the request is sent from its own step, which grows to show the whole reason.
+      const reason = verdicts.getByRole("textbox", { name: "What needs to change?" });
+      await reason.fill(Array.from({ length: 12 }, (_, i) => `Point ${i + 1}`).join("\n"));
+      expect(await reason.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(2);
+      await reason.fill("Say why");
       await verdicts.getByRole("button", { name: "Send request for changes" }).click();
-      await expect.poll(() => banner(a)).toContain("Working · changes requested · v1");
+      await expect.poll(() => banner(a)).toContain("changes requested · v1");
       await expect.poll(() => verdicts.getByRole("button").allTextContents()).toEqual(["Save note", "Approve v1"]);
       expect(await verdicts.textContent()).toContain("You requested changes on v1");
     }, 90_000);
@@ -996,11 +999,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const a = await open(d.cookie, d.documentId);
       await a.getByRole("tab", { name: "Review" }).click();
       const verdicts = a.locator(".rv-panel .rv-verdict");
+      // A reason typed in the labelled note box is sent at once with Request changes (#721 RQ).
+      await verdicts.getByLabel("Your note (optional): sent with your verdict").fill("Say why");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
-      // Nothing is recorded until the request is sent from its own step.
-      await verdicts.getByRole("textbox", { name: "What needs to change?" }).fill("Say why");
-      await verdicts.getByRole("button", { name: "Send request for changes" }).click();
-      await expect.poll(() => banner(a)).toContain("Working · changes requested · v1");
+      await expect.poll(() => banner(a)).toContain("changes requested · v1");
+      expect(await verdicts.getByRole("group", { name: "What needs to change?" }).count()).toBe(0);
       await publishVersion(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         markdown: "# N\n\nsecond\n",
@@ -1028,13 +1031,18 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         via: "mcp",
       });
       await a.getByRole("tab", { name: "Review" }).click();
-      await a.getByRole("textbox", { name: "Review note" }).first().fill("Keep this note");
+      await a
+        .getByRole("textbox", { name: "Your note (optional): sent with your verdict" })
+        .first()
+        .fill("Keep this note");
       await a.getByRole("button", { name: "Approve v2", exact: true }).click();
       await expect
         .poll(() => banner(a))
         .toContain("v3 was published just before your approval, so it wasn't recorded. Here's what changed.");
       await expect.poll(() => a.locator(".vbar").textContent()).toContain("Viewing v3 (latest) — changes since v2");
-      expect(await a.getByRole("textbox", { name: "Review note" }).first().inputValue()).toBe("Keep this note");
+      expect(
+        await a.getByRole("textbox", { name: "Your note (optional): sent with your verdict" }).first().inputValue(),
+      ).toBe("Keep this note");
       await a.getByRole("button", { name: "Approve v3" }).first().click();
       await expect.poll(() => banner(a)).toContain("Closed · Accepted · v3");
       const row = await server.db.documentReviewer.findFirstOrThrow({ where: { documentId: d.documentId } });

@@ -1383,9 +1383,12 @@ describe("ReviewPanel: a note added after the verdict", () => {
     el.dispatchEvent(new Event("input"));
   };
 
-  it("before a verdict the box is the optional note, with no Save note", () => {
+  it("before a verdict the box is the optional note, labelled above it (not only a placeholder), with no Save note", () => {
     const panel = mount(view("none"), vi.fn());
-    expect(box(panel).placeholder).toBe("Note (optional) — sent with your verdict");
+    const label = panel.querySelector<HTMLLabelElement>(".rv-verdict label.rv-note-label")!;
+    expect(label.textContent).toBe("Your note (optional): sent with your verdict");
+    expect(label.htmlFor).toBe(box(panel).id);
+    expect(label.nextElementSibling).toBe(box(panel));
     expect(buttonOf(panel, "Save note")).toBeUndefined();
   });
 
@@ -1413,22 +1416,37 @@ describe("ReviewPanel: a note added after the verdict", () => {
     expect(box(panel).value).toBe("Ship it");
   });
 
-  it("Request changes asks what needs to change first, with the box's text carried in; nothing is sent until Send", async () => {
+  it("Request changes with a note typed sends it at once as the reason (#721 RQ)", async () => {
     const review = vi.fn().mockResolvedValue({ review: view("changes_requested", "Tighten the intro") });
     const panel = mount(view("none"), review);
-    type(box(panel), "Tighten");
+    type(box(panel), "Tighten the intro");
+    buttonOf(panel, /^Request changes on v2$/)!.click();
+    expect(panel.querySelector(".rv-changes")).toBeNull();
+    await vi.waitFor(() => expect(review).toHaveBeenCalledTimes(1));
+    expect(review).toHaveBeenCalledWith({
+      action: "verdict",
+      verdict: "request_changes",
+      versionNumber: 2,
+      note: "Tighten the intro",
+    });
+  });
+
+  it("Request changes with an empty box asks what needs to change first; nothing is sent until Send", async () => {
+    const review = vi.fn().mockResolvedValue({ review: view("changes_requested", "Tighten the intro") });
+    const panel = mount(view("none"), review);
+    type(box(panel), "   ");
     buttonOf(panel, /^Request changes on v2$/)!.click();
     expect(review).not.toHaveBeenCalled();
     const step = panel.querySelector<HTMLElement>(".rv-changes")!;
     expect(step.getAttribute("aria-label")).toBe("What needs to change?");
     expect(step.textContent).toContain("(the author and the next agent will read it)");
-    const reason = step.querySelector("textarea")!;
-    expect(reason.value).toBe("Tighten");
-    // Cancel goes back to the verdicts, the text still typed.
+    // Cancel goes back to the verdicts.
     buttonOf(panel, "Cancel")!.click();
     expect(panel.querySelector(".rv-changes")).toBeNull();
-    expect(box(panel).value).toBe("Tighten");
     buttonOf(panel, /^Request changes on v2$/)!.click();
+    // The box starts at four rows at least (it then grows with the reason, styles.css field-sizing).
+    const reason = panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea")!;
+    expect(reason.rows).toBeGreaterThanOrEqual(4);
     type(panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea")!, "Tighten the intro");
     buttonOf(panel, "Send request for changes")!.click();
     await vi.waitFor(() => expect(review).toHaveBeenCalledTimes(1));
@@ -1456,8 +1474,9 @@ describe("ReviewPanel: a note added after the verdict", () => {
     expect(document.activeElement).toBe(buttonOf(panel, /^Request changes on v2$/));
   });
 
-  it("after approving with a note, Request changes starts empty: only unsaved typed text is carried in", () => {
-    const panel = mount(view("approved", "Looks good"), vi.fn());
+  it("after approving with a note, Request changes starts empty: only unsaved typed text is sent as the reason", () => {
+    const review = vi.fn().mockResolvedValue({ review: view("changes_requested", "Actually, the intro") });
+    const panel = mount(view("approved", "Looks good"), review);
     expect(box(panel).value).toBe("Looks good");
     buttonOf(panel, /^Request changes on v2$/)!.click();
     expect(panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea")!.value).toBe("");
@@ -1465,10 +1484,16 @@ describe("ReviewPanel: a note added after the verdict", () => {
     buttonOf(panel, "Cancel")!.click();
     expect(box(panel).value).toBe("Looks good");
     expect(unsaved(panel)!.hidden).toBe(true);
-    // Typed and not saved: carried in.
+    // Typed and not saved: it is the reason, sent at once.
     type(box(panel), "Actually, the intro");
     buttonOf(panel, /^Request changes on v2$/)!.click();
-    expect(panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea")!.value).toBe("Actually, the intro");
+    expect(panel.querySelector(".rv-changes")).toBeNull();
+    expect(review).toHaveBeenCalledWith({
+      action: "verdict",
+      verdict: "request_changes",
+      versionNumber: 2,
+      note: "Actually, the intro",
+    });
   });
 
   it("after requesting changes, the box adds to the change request; the other verdict takes the box's note", async () => {

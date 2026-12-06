@@ -129,14 +129,20 @@ export const leftCommentsText = (n: number): string => `Left ${n} ${n === 1 ? "c
 export const SAVE_NOTE = "Save note";
 export const NOTE_NOT_SAVED = "Not saved";
 export const NOTE_SAVED = "Note saved";
-/** The note box before a verdict: Approve sends it, and Request changes carries it into its own step. */
-export const VERDICT_NOTE_PLACEHOLDER = "Note (optional) — sent with your verdict";
-/** The note box's visible label before a verdict (#721 RQ), also the last reviewer's note box. */
+/**
+ * The note box's visible label before a verdict (#721 RQ), also the last reviewer's note box: Approve sends it, and
+ * Request changes sends it as the reason (an empty box opens "What needs to change?" instead).
+ */
 export const VERDICT_NOTE_LABEL = "Your note (optional): sent with your verdict";
 /** Request changes asks what needs to change before anything is recorded. */
 export const CHANGES_TITLE = "What needs to change?";
 export const CHANGES_HINT = "(the author and the next agent will read it)";
 export const SEND_CHANGES = "Send request for changes";
+/** Grows a text box to show all of its text (no hidden first lines); never shrinks below its rows. */
+function fitToText(el: HTMLTextAreaElement): void {
+  el.style.height = "auto";
+  if (el.scrollHeight > el.clientHeight) el.style.height = `${el.scrollHeight + 2}px`;
+}
 export const handedToText = (router: string): string => `Handed to ${router}.`;
 /** A finished alternative whose group went to the router as one, on another member's finish. */
 export const handedWithGroupText = (router: string): string => `Handed to ${router} with the rest of its group.`;
@@ -607,9 +613,11 @@ export class ReviewPanel {
           this.note = (e.target as HTMLTextAreaElement).value;
           this.noteTyped = true;
           this.changesCleared = false;
+          fitToText(reason);
         },
       });
       reason.value = this.note;
+      reason.rows = Math.max(4, this.note.split("\n").length + 1);
       box.append(
         h(
           "div",
@@ -689,7 +697,7 @@ export class ReviewPanel {
       return box;
     }
     this.approveOpen = false;
-    const label = given ? addNoteLabel(given) : VERDICT_NOTE_PLACEHOLDER;
+    const label = given ? addNoteLabel(given) : null;
     const unsaved = h("span", { class: "rv-unsaved muted", role: "status" });
     const showUnsaved = () => {
       const dirty = !!given && this.noteTyped && this.note !== saved;
@@ -708,9 +716,11 @@ export class ReviewPanel {
           : "";
       unsaved.hidden = unsaved.textContent === "";
     };
+    // Before a verdict the box has a visible label (#721 RQ), its accessible name; after, its placeholder names it.
+    const noteId = "rv-verdict-note";
     const note = h("textarea", {
-      attrs: { placeholder: label, rows: "3" },
-      aria: { label: given ? label : "Review note" },
+      attrs: label ? { placeholder: label, rows: "3" } : { id: noteId, rows: "3" },
+      aria: label ? { label } : {},
       onInput: (e) => {
         this.note = (e.target as HTMLTextAreaElement).value;
         this.noteTyped = true;
@@ -720,6 +730,7 @@ export class ReviewPanel {
     });
     note.value = this.note;
     showUnsaved();
+    if (!label) box.append(h("label", { class: "rv-note-label muted", attrs: { for: noteId } }, VERDICT_NOTE_LABEL));
     box.append(note);
     if (c.review) {
       box.append(btn(c.review, () => void this.reviewNewer(), "primary"));
@@ -757,10 +768,15 @@ export class ReviewPanel {
             this.note = "";
             this.noteTyped = true;
             this.changesCleared = true;
+          } else if (this.note.trim()) {
+            // A reason already typed is the reason: sent at once (#721 RQ). Only an empty box asks for one.
+            return void this.verdict("request_changes");
           }
           this.changesOpen = true;
           this.render();
-          this.host.panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea")?.focus();
+          const reason = this.host.panel.querySelector<HTMLTextAreaElement>(".rv-changes textarea");
+          if (reason) fitToText(reason);
+          reason?.focus();
         },
         "neutral",
         "changes",

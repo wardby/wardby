@@ -1096,11 +1096,12 @@ again for the note. On the page, once the reviewer's verdict is in, the note
 box reads "Add a note to your approval" (or "…to your change request") with
 **Save note** ("Note saved" once saved), and says "Not saved" while it holds
 unsaved text; giving the other verdict takes the box's text as its note.
-**Approve vN** is one click and sends the note box's text ("Note (optional) —
-sent with your verdict"); **Request changes on vN** first opens "What needs to
-change? (the author and the next agent will read it)" in place, with the box's
-text carried in, and records the request only on **Send request for
-changes**. A Work row's **Approve** stays one click, without a note.
+The note box has a visible label above it, "Your note (optional): sent with
+your verdict". **Approve vN** is one click and sends the note box's text;
+**Request changes on vN** sends the box's text as the reason at once when you
+have typed one, and with an empty box first opens "What needs to change? (the
+author and the next agent will read it)" in place (a box that grows to show the
+whole reason), recording the request only on **Send request for changes**. A Work row's **Approve** stays one click, without a note.
 When your approval would be the last verdict owed on the current version of a
 document with a review router, **Approve vN** does not record on click: it
 opens "You're the last reviewer" in place, with "Your approval hands this to
