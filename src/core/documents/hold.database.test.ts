@@ -36,7 +36,7 @@ import type { Viewer } from "./access.js";
 import { createThread, principalNames } from "./comments.js";
 import { documentHold, routerHeldBy } from "./hold.js";
 import { clearInputChange } from "./input-changed.js";
-import { listInputThreads, sendWithInputThreads } from "./input-threads.js";
+import { lateNoteNotices, listInputThreads, sendWithInputThreads } from "./input-threads.js";
 import { chooseOption, forceApprove, getReviewView, reviewDocument, submitForReview } from "./review.js";
 import { createDocument, publishVersion } from "./service.js";
 
@@ -669,6 +669,25 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     // Reopened: the hold is back (it still holds), and its owner is asked again.
     await setWorkState(db, cipher, { target: { setId: set.id }, state: null, viewer: as(owner) });
     expect(await documentHold(db, d)).not.toBeNull();
+
+    // Frank's case (C2): the hold came from a reviewer changing their verdict on the input; stopping the Critique
+    // shows no late-verdict item and no late notice in its place.
+    const y = await overview(`Directions overview X2b ${s.slice(0, 4)}`);
+    const e = await critique(y, `Critique X2b ${s.slice(0, 4)}`);
+    const setB = await db.documentSet.create({ data: { agentId, ownerId: owner.id, name: `it-hold-x2b-${s}` } });
+    await db.document.update({ where: { id: e }, data: { setId: setB.id } });
+    await verdict(y, frankie, "approve", 1);
+    await verdict(y, frankie, "request_changes", 1);
+    expect(await documentHold(db, e)).not.toBeNull();
+    await setWorkState(db, cipher, { target: { setId: setB.id }, state: "stopped", reason: "done", viewer: as(owner) });
+    expect(await documentHold(db, e)).toBeNull();
+    for (const who of [owner]) {
+      const list = await waiting(who);
+      expect((list.summary?.lateVerdicts ?? []).some((a) => a.documentId === e)).toBe(false);
+      expect((list.summary?.held ?? []).some((a) => a.documentId === e)).toBe(false);
+    }
+    expect((await listInputThreads(db, { documentId: e, viewer: as(owner) })).notices).toEqual([]);
+    expect(await lateNoteNotices(db, { documentId: e, viewer: as(owner) })).toEqual([]);
   });
 
   it("a choice (choose_plan_option) is refused while the chosen option is on hold (C-7)", async () => {

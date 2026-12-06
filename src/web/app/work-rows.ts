@@ -43,6 +43,7 @@ import {
   waitingOnText,
   yourTaskText,
   stopWorkResultText,
+  nextStageStillWritingText,
 } from "../../core/work/state.js";
 import {
   hasReviewWork,
@@ -592,6 +593,8 @@ export function markDoneDialog(
   name: string,
   scope: MarkDoneScope,
   done: () => void,
+  /** The agent still writing a next stage this set's router started (row.nextStageWriter, #721 I5). */
+  nextStageWriter?: string,
 ): void {
   const inputId = `reason-${Math.random().toString(36).slice(2, 8)}`;
   const reason: HTMLTextAreaElement = h("textarea", {
@@ -603,6 +606,7 @@ export function markDoneDialog(
     body: [
       h("p", { class: "dlg-what" }, name),
       h("p", {}, MARK_DONE_DIALOG_TEXT),
+      ...(nextStageWriter ? [h("p", { class: "dlg-next-stage" }, nextStageStillWritingText(nextStageWriter))] : []),
       h("label", { attrs: { for: inputId } }, MARK_DONE_REASON_LABEL),
       reason,
       h("p", { class: "muted dlg-hint", attrs: { id: `${inputId}-hint` } }, `At most ${MAX_REASON} characters.`),
@@ -1311,7 +1315,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         append(
           actions,
           markDoneButton("set", key("mark-done").focusKey, () =>
-            markDoneDialog(ctx.api, { setId: row.id }, row.title, "set", () => ctx.nav.refresh()),
+            markDoneDialog(ctx.api, { setId: row.id }, row.title, "set", () => ctx.nav.refresh(), row.nextStageWriter),
           ),
         );
     }

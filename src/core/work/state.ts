@@ -1349,3 +1349,10 @@ export const earlierVerdictText = (
  */
 export const stopTheWorkExplainText = (router: string): string =>
   `Stops the runs ${router} started from this brief that are still going and that you may stop, then ${router}'s own run. Nothing starts again by itself; the brief stays finished.`;
+
+/**
+ * The Mark done dialog when a next stage this set's router started is still being written (#721 I5): marking the set
+ * done does not stop that writer.
+ */
+export const nextStageStillWritingText = (agent: string): string =>
+  `${agent} is still writing the next stage. Marking this done does not stop it: it keeps writing there.`;

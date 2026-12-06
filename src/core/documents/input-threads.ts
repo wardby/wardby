@@ -51,7 +51,7 @@ import { getDocument } from "./service.js";
 import { linkTitle, SENT_ON_REPLY, sentCommentCredit } from "./input-thread-words.js";
 import { lateNoteBodyHead, lateVerdictBodyHead, rewriteThreadBody } from "../work/state.js";
 import { lateNotes, type LateNoteNotice, type LateNoteView } from "./late-notes.js";
-import { documentHold, type DocumentHold } from "./hold.js";
+import { documentHold, documentsOfHeldWork, type DocumentHold } from "./hold.js";
 import { recordRewriteAsked } from "./input-changed.js";
 import { assertWorkWritable } from "../work/work-state.js";
 
@@ -132,8 +132,9 @@ export async function listInputThreads(
     threads,
     total: Math.max(total, threads.length) + late.open.length,
     notes,
-    // While it is on hold (hold.ts) the hold is its one notice: late items stay in the Comments on inputs count.
-    notices: (await documentHold(db, input.documentId)) ? [] : late.notices,
+    // While it is on hold (hold.ts) the hold is its one notice: late items stay in the Comments on inputs count. Work
+    // parked, stopped or marked done shows none (#721 X2).
+    notices: (await lateNoticesQuiet(db, input.documentId)) ? [] : late.notices,
   };
 }
 
@@ -148,8 +149,13 @@ export async function lateNoteNotices(
   await requireDocumentAccess(db, input.documentId, input.viewer, "read");
   const inputs = await readableInputs(db, input.documentId, input.viewer);
   // While it is on hold (hold.ts) the hold is its one notice.
-  if (inputs.length && (await documentHold(db, input.documentId))) return [];
+  if (inputs.length && (await lateNoticesQuiet(db, input.documentId))) return [];
   return (await lateNotes(db, input.documentId, inputs)).notices;
+}
+
+/** Whether a document's late notices are left out: it is on hold, or its work is parked, stopped or done (#721 X2). */
+async function lateNoticesQuiet(db: PrismaClient, documentId: string): Promise<boolean> {
+  return (await documentsOfHeldWork(db, [documentId])).has(documentId) || (await documentHold(db, documentId)) !== null;
 }
 
 /** The views of these input threads, in the order given (listThreads per input: names, deleted placeholders). */

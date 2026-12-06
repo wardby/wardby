@@ -414,6 +414,8 @@ export interface ReviewRoutingView {
 export type LastVerdict = { settling: boolean; mine: boolean; pending?: true; started?: true; queued?: true };
 
 const MAX_ROUTING_JOBS = 20;
+/** The most superseded entries the Routing log shows beside them (they do not count toward MAX_ROUTING_JOBS). */
+const MAX_SUPERSEDED_JOBS = 50;
 const MAX_ROUTING_CHILDREN_PER_JOB = 10;
 const MAX_TASK_LINE_CHARS = 200;
 
@@ -1750,21 +1752,34 @@ async function routingView(
   const router = routerId
     ? await db.agent.findUnique({ where: liveAgentWhere({ id: routerId }), select: { id: true, name: true } })
     : null;
-  const jobs = await db.reviewJob.findMany({
-    // A superseded verdict's job never started anything (a later action on the document took its place), but it stays
-    // in the log (#721 E8): the log only grows, so an entry that read "starts in about a minute" never vanishes.
-    where: set ? { OR: [{ documentId }, { setId: set.id }] } : { documentId },
+  // A superseded verdict's job never started anything (a later action on the document took its place), but it stays
+  // in the log (#721 E8): the log only grows, so an entry that read "starts in about a minute" never vanishes. Only
+  // the other jobs count toward MAX_ROUTING_JOBS (#721 I3): verdict flips never push an older start out of the log.
+  const jobSelect = {
+    createdAt: true,
+    reviewEventId: true,
+    outcome: true,
+    routerRunId: true,
+    routerAgentId: true,
+    queuedDocumentIds: true,
+  } as const;
+  const jobScope = set ? { OR: [{ documentId }, { setId: set.id }] } : { documentId };
+  const counted = await db.reviewJob.findMany({
+    where: { AND: [jobScope, { OR: [{ outcome: null }, { outcome: { not: SUPERSEDED } }] }] },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: MAX_ROUTING_JOBS,
-    select: {
-      createdAt: true,
-      reviewEventId: true,
-      outcome: true,
-      routerRunId: true,
-      routerAgentId: true,
-      queuedDocumentIds: true,
-    },
+    select: jobSelect,
   });
+  const oldest = counted.length === MAX_ROUTING_JOBS ? counted[counted.length - 1].createdAt : null;
+  const superseded = await db.reviewJob.findMany({
+    where: { AND: [jobScope, { outcome: SUPERSEDED }, ...(oldest ? [{ createdAt: { gte: oldest } }] : [])] },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: MAX_SUPERSEDED_JOBS,
+    select: jobSelect,
+  });
+  const jobs = [...counted, ...superseded].sort(
+    (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.reviewEventId.localeCompare(a.reviewEventId),
+  );
   // Who each verdict (or submit) on this document was still waiting for: the reviewers already on the document then, with no
   // verdict event on its version at or before it (a router acts once every verdict is in; until then it starts
   // nothing). A reviewer added later was not waited for by that verdict.

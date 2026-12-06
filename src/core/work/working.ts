@@ -56,6 +56,25 @@ export async function workingOnSets(db: PrismaClient, asked: string[]): Promise<
       })
     ).map((x) => x.id),
   );
+  // A set with no state of its own whose issue was stopped or marked done (one the stopper could not write, #721 M4)
+  // reads as its issue does (work-state.ts workStateOf: the set's own state, else its issue's).
+  const ownState = new Set(
+    (
+      await db.documentSet.findMany({
+        where: { id: { in: asked.filter((id) => !ended.has(id)) }, workState: { not: null } },
+        select: { id: true },
+      })
+    ).map((x) => x.id),
+  );
+  const byIssue = await db.workIssueLink.findMany({
+    where: {
+      setId: { in: asked.filter((id) => !ended.has(id) && !ownState.has(id)) },
+      detachedAt: null,
+      workItem: { workState: { in: ["stopped", "completed"] } },
+    },
+    select: { setId: true },
+  });
+  for (const l of byIssue) if (l.setId) ended.add(l.setId);
   const setIds = asked.filter((id) => !ended.has(id));
   if (setIds.length === 0) return out;
 
@@ -262,4 +281,30 @@ export async function workingOnItems(db: PrismaClient, workItemIds: string[]): P
   }
   for (const [id, run] of best) out.set(id, liveMark(run));
   return out;
+}
+
+/**
+ * The agent still writing a next stage that this set's router started (#721 I5): a run below one of the set's review
+ * jobs' router runs, still going, that has written into another set or nothing yet. Marking the set done does not stop
+ * it, so the Mark done dialog names it. Its agent's name, or null.
+ */
+export async function nextStageWriter(
+  db: Pick<PrismaClient, "reviewJob" | "run">,
+  setId: string,
+): Promise<string | null> {
+  const jobs = await db.reviewJob.findMany({
+    where: { setId, routerRunId: { not: null } },
+    select: { routerRunId: true },
+  });
+  let level = jobs.map((j) => j.routerRunId as string);
+  for (let i = 0; level.length > 0 && i < 4; i++) {
+    const rows = await db.run.findMany({
+      where: { parentRunId: { in: level } },
+      select: { id: true, status: true, agent: { select: { name: true } } },
+    });
+    const going = rows.find((r) => r.status === "pending" || r.status === "running");
+    if (going) return going.agent.name;
+    level = rows.map((r) => r.id);
+  }
+  return null;
 }

@@ -30,6 +30,8 @@ import { getProject } from "./projects.js";
 import { listWork } from "./rows.js";
 import { assertIssueActive } from "./issue-state.js";
 import { assertWorkActive, completionBlockers, setWorkState, workStateOf } from "./work-state.js";
+import { nextStageWriter } from "./working.js";
+import { nextStageStillWritingText } from "./state.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -210,6 +212,84 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     // A person reopens the Directions: its routed runs may write again.
     await setWorkState(db, cipher, { target: { setId: directions }, state: null, viewer: person() });
     expect(await call("doc_submit_for_review", { documentId: draft.id })).not.toHaveProperty("error");
+  });
+
+  it("stopped_brief_chain_starts_nothing (I2): a brief's router chain writes no new set once a stage it made is stopped", async () => {
+    // A finished brief (no set of its own) handed to the router: its job names the brief only.
+    const brief = (
+      await createDocument(db, cipher, { ownerId: owner.id, title: "Brief", markdown: "# b\n", agentId: writer })
+    ).id;
+    const routerRun = await db.run.create({ data: { agentId: router, status: "running", triggeredById: owner.id } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: `ws-i2-${randomUUID()}`,
+        documentId: brief,
+        routerAgentId: router,
+        routerRunId: routerRun.id,
+      },
+    });
+    const w = await db.run.create({ data: { agentId: writer, parentRunId: routerRun.id, status: "running" } });
+    const call = (name: string, args: unknown) =>
+      handleDocumentTool(name, JSON.stringify(args), { db, cipher, agentId: writer, runId: w.id }).then((r) =>
+        JSON.parse(r),
+      );
+    // The writer drafts the first stage (Directions) in a set it creates.
+    const first = await call("doc_create", { title: "Directions", markdown: "# d\n", set: `ws-i2-dir-${s}` });
+    const dirSet = (await db.document.findUniqueOrThrow({ where: { id: first.id } })).setId!;
+    sets.push(dirSet);
+    await setWorkState(db, cipher, {
+      target: { setId: dirSet },
+      state: "stopped",
+      reason: "done here",
+      viewer: person(),
+    });
+    // The run that cannot be stopped writes no second stage.
+    expect(await call("doc_create", { title: "Critique", markdown: "# c\n", set: `ws-i2-crit-${s}` })).toMatchObject({
+      error: "work_parked",
+    });
+    expect(await db.documentSet.count({ where: { name: `ws-i2-crit-${s}` } })).toBe(0);
+    await setWorkState(db, cipher, { target: { setId: dirSet }, state: null, viewer: person() });
+    const again = await call("doc_create", { title: "Critique", markdown: "# c\n", set: `ws-i2-crit-${s}` });
+    expect(again.id).toEqual(expect.any(String));
+    sets.push((await db.document.findUniqueOrThrow({ where: { id: again.id } })).setId!);
+  });
+
+  it("completed_stage_keeps_next_writer (I5): Mark done blocks its own set, not a next stage already being written", async () => {
+    const directions = await nativeSet();
+    const dirDoc = await doc(directions, "Directions");
+    const routerRun = await db.run.create({ data: { agentId: router, status: "running", triggeredById: owner.id } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: `ws-i5-${randomUUID()}`,
+        setId: directions,
+        routerAgentId: router,
+        routerRunId: routerRun.id,
+      },
+    });
+    const w = await db.run.create({ data: { agentId: writer, parentRunId: routerRun.id, status: "running" } });
+    const call = (name: string, args: unknown) =>
+      handleDocumentTool(name, JSON.stringify(args), { db, cipher, agentId: writer, runId: w.id }).then((r) =>
+        JSON.parse(r),
+      );
+    const draft = await call("doc_create", { title: "Critique", markdown: "# c\n", set: `ws-i5-crit-${s}` });
+    sets.push((await db.document.findUniqueOrThrow({ where: { id: draft.id } })).setId!);
+    // The Mark done dialog names the next stage's writer still going (it is not stopped by Mark done).
+    const writerName = (await db.agent.findUniqueOrThrow({ where: { id: writer } })).name;
+    expect(await nextStageWriter(db, directions)).toBe(writerName);
+    expect(nextStageStillWritingText(writerName)).toBe(
+      `${writerName} is still writing the next stage. Marking this done does not stop it: it keeps writing there.`,
+    );
+    await db.documentSet.update({ where: { id: directions }, data: { workState: "completed" } });
+    expect(
+      await call("doc_publish_version", { documentId: draft.id, markdown: "# c2\n", baseNumber: 1 }),
+    ).toMatchObject({ number: 2 });
+    expect(await call("doc_publish_version", { documentId: dirDoc, markdown: "# d2\n", baseNumber: 1 })).toMatchObject({
+      error: "work_parked",
+    });
+    expect(await db.document.count({ where: { setId: directions } })).toBe(1);
+    // Once the writer ends, the dialog says nothing more.
+    await db.run.update({ where: { id: w.id }, data: { status: "succeeded" } });
+    expect(await nextStageWriter(db, directions)).toBeNull();
   });
 
   it("reopen_issue_leaves_set_parked_on_its_own", async () => {

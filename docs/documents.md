@@ -676,7 +676,13 @@ cannot be stopped never undoes the stop. `stop_work` and
 (`stop_work` also `stoppedText`), and the web dialog says the same words:
 "Stopped. Nothing was running." when nothing was. A stopped set shows no agent
 at work (no "router working" or "writing"): a run there that could not be
-stopped can no longer write into it. Parked work stays in Active; stopped work leaves Waiting
+stopped can no longer write into it: its `doc_*` writes are refused, a coding
+planner below it publishes no plan (`work_parked`), and a comment send's edit
+that finishes afterwards is not applied (each thread is told so). For work
+started from a brief, a parked or stopped stage holds the brief's whole router
+chain. Marking a stage done refuses writes into that set and router starts from
+it, but not a next stage's writer already running in another set; the Mark done
+dialog says when one is. Parked work stays in Active; stopped work leaves Waiting
 for me and Active for **Stopped** on the Done tab (`list_work` with tab
 `approved` returns it as `stopped`, and `counts.stopped`), and a project whose
 every set is done or stopped is finished. Reopening brings stopped work back;
@@ -2366,10 +2372,12 @@ verdict is the last one on a routed document, the Review tab's card says
 "Every reviewer has given a verdict." (and who requested changes) followed by
 "<router> starts in about a minute." (to the reviewer who gave it, "You're the
 last reviewer. …"), then "<router> decides what comes next." once it has
-started (see **Verdicts wait for every reviewer** above). The Routing log only
-grows: an action whose minute is up reads "Routing…" until its router run
-starts, and a waiting action replaced by a later one before its minute was up
-stays as "Not started: a later action on this document took its place."
+started (see **Verdicts wait for every reviewer** above). The Routing log
+keeps every action: an action whose minute is up reads "Routing…" until its
+router run starts, and a waiting action replaced by a later one before its
+minute was up stays as "Not started: a later action on this document took its
+place." Replaced actions do not count toward the log's 20 newest entries. An
+entry's decision line can still move on while the agents it started work.
 
 ## Agent levels and gate tiers
 

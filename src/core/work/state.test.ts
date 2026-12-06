@@ -349,3 +349,29 @@ describe("list wording added in #721's fix round (E-3, E-5, E6)", () => {
     expect(heldWaitingText("Frank")).toBe(waitingOnText({ on: "hold", owner: "Frank" }));
   });
 });
+
+describe("#721 fix-round wording", () => {
+  it("stopWorkResultText says what Stop stopped", async () => {
+    const { stopWorkResultText } = await import("./state.js");
+    expect(stopWorkResultText(0, 0)).toBe("Stopped. Nothing was running.");
+    expect(stopWorkResultText(1, 0)).toBe("Stopped. 1 run stopped.");
+    expect(stopWorkResultText(2, 1)).toBe(
+      "Stopped. 2 runs stopped; 1 you can't stop is still running, and it can no longer write into this work.",
+    );
+    expect(stopWorkResultText(0, 2)).toBe(
+      "Stopped. No run stopped; 2 you can't stop are still running, and they can no longer write into this work.",
+    );
+  });
+
+  it("take-back, verdict-change, routing and Mark done lines", async () => {
+    const s = await import("./state.js");
+    expect(s.tooLateRouterStartedText("router", "critic")).toBe("Too late: router already started critic.");
+    expect(s.verdictChangeHeldText("Critique", "Frank")).toBe(
+      "Too late for the run already started. Critique is on hold for Frank, who will see your change.",
+    );
+    expect(s.ROUTING_SUPERSEDED).toBe("Not started: a later action on this document took its place.");
+    expect(s.nextStageStillWritingText("critic")).toBe(
+      "critic is still writing the next stage. Marking this done does not stop it: it keeps writing there.",
+    );
+  });
+});

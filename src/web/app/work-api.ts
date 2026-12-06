@@ -112,6 +112,8 @@ export interface WorkRowView {
   workState: "parked" | "stopped" | "completed" | null;
   /** Mark done is the viewer's to use: nothing in it waits on anyone (#721 recovery 4); absent from an older server. */
   canComplete?: boolean;
+  /** With canComplete: the agent still writing a next stage this set's router started (#721 I5). */
+  nextStageWriter?: string;
   workStateReason: string | null;
   /** Parked through its issue: the issue and the reason as redacted for this set (null for a set linked later). */
   parkedWith: { workItemId: string; provider: string; key: string; reason: string | null } | null;

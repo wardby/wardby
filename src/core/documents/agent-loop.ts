@@ -80,7 +80,7 @@ import { getDocument, publishVersion } from "./service.js";
 import { withHtmlEscapedForms } from "./formats/boards.js";
 import { formatFor, type DocumentFormat } from "./formats/index.js";
 import { liveAgentWhere } from "../live-agent.js";
-import { assertWorkWritable } from "../work/work-state.js";
+import { assertRoutedRunWritable, assertWorkWritable } from "../work/work-state.js";
 import { notifyThreadChange } from "./dependents.js";
 
 export { currentDocumentHeading, MAX_SEND_MARKDOWN_CHARS, REPLIES_FENCE } from "./agent-formats.js";
@@ -101,6 +101,21 @@ export const MAX_SEND_INSTRUCTION_CHARS = 2000;
 export const SENDER_NOTE_HEADING = "Note from the person who sent these threads:";
 
 export const AGENT_RUN_FAILED_REPLY = "The agent run failed; the document was not changed.";
+/** The reply when a send's run finished after its work was parked or stopped (#721 X1): nothing is published. */
+export const WORK_HELD_EDIT_REPLY =
+  "The work was parked, stopped or marked done while the agent worked, so its edit was not applied; the document was not changed.";
+
+/** Whether a send run's edit lands in work parked or stopped meanwhile (the document's own, or the run's routed work). */
+async function sendWorkHeld(db: PrismaClient, runId: string, documentId: string): Promise<boolean> {
+  try {
+    await assertWorkWritable(db, { documentId });
+    await assertRoutedRunWritable(db, runId);
+    return false;
+  } catch (err) {
+    if (err instanceof Error && err.message === "work_parked") return true;
+    throw err;
+  }
+}
 export const AGENT_NO_REPLY = "The agent did not reply to this thread.";
 /** The reply when the agent's edit was published but its summary had no reply for the thread (it stays open). */
 export const AGENT_EDITED_NO_REPLY = "The agent edited the document but did not reply to this thread.";
@@ -876,6 +891,13 @@ export async function onDocumentRunFinished(db: PrismaClient, deps: DocumentAgen
       return;
     }
 
+    // Stopped work never restarts itself (#721 X1): an edit that finishes after its work was parked or stopped (the
+    // document's set or issue, or the work the run was routed for) is not published, merged or reconciled, and the
+    // rest of a revised plan is not published either.
+    if (await sendWorkHeld(db, runId, threads[0].documentId)) {
+      for (const t of threads) await reply(t, WORK_HELD_EDIT_REPLY);
+      return;
+    }
     const planSetId = await revisedPlanSet(db, threads[0].documentId);
     let edit: RunEdit | undefined;
     try {

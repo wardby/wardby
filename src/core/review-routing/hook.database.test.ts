@@ -364,6 +364,21 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       expect(firstRead?.map((j) => j[0])).toEqual(["settling", "superseded", "started"]);
       expect(firstRead?.[1]?.[1]).toBeNull();
       expect(await log()).toEqual(firstRead);
+      // Superseded entries do not count toward the log's 20 (#721 I3): many verdict flips keep the start in view.
+      for (let i = 0; i < 25; i++) {
+        await db.reviewJob.create({
+          data: {
+            reviewEventId: `flip-${first.id}-${i}`,
+            documentId: id,
+            routerAgentId: first.routerAgentId,
+            outcome: "superseded",
+          },
+        });
+      }
+      const flipped = (await log())!;
+      expect(flipped.filter((j) => j[0] === "superseded")).toHaveLength(26);
+      expect(flipped.map((j) => j[0])).toContain("started");
+      await db.reviewJob.deleteMany({ where: { reviewEventId: { startsWith: `flip-${first.id}-` } } });
       // A new version before the window ends: the verdict no longer decides anything, and nothing starts.
       await publishVersion(db, cipher, { documentId: id, markdown: "# Spec\n\nv2", via: "mcp" });
       await routed_();

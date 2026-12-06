@@ -341,6 +341,39 @@ describe.skipIf(!process.env.DATABASE_URL)("publishing a plan set (database)", (
     expect(await db.documentSet.count({ where: { agentId } })).toBe(1);
   });
 
+  it("stopped_work_inflight_planner_publishes_nothing: a planner routed for work stopped meanwhile asks nobody (#721 X1)", async () => {
+    const router = await makeAgent("native");
+    await db.agent.update({ where: { id: router }, data: { router: true, description: "routes" } });
+    const routerRun = await db.run.create({ data: { agentId: router, status: "running", trigger: "manual" } });
+    // The work the router was told about (an approval of its set), stopped while the planner it started still ran.
+    const stopped = await db.documentSet.create({ data: { agentId: router, ownerId: owner.id, workState: "stopped" } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: `evt-${randomUUID()}`,
+        setId: stopped.id,
+        routerAgentId: router,
+        routerRunId: routerRun.id,
+      },
+    });
+    const agentId = await planner([owner.id, reviewer.id]);
+    await grantRead(agentId, reviewer.id);
+    const runId = await makeRun(agentId, [{ path: "plan.md", content: "# P" }], { parentRunId: routerRun.id });
+    expect(await publishPlanFromRun(db, deps, runId)).toEqual({ number: 12, error: "work_parked" });
+    expect(await db.planSet.count({ where: { agentId } })).toBe(0);
+    expect(await db.document.count({ where: { agentId } })).toBe(0);
+    expect(await db.documentReviewer.count({ where: { principalId: reviewer.id } })).toBe(0);
+    // Marked done instead: the planner writes into a new set of its own, so it still publishes (#721 I5 ruling).
+    await db.documentSet.update({ where: { id: stopped.id }, data: { workState: "completed" } });
+    published(await publishPlanFromRun(db, deps, runId));
+    // Its own plan's set stopped: a later run publishes nothing into it.
+    const plan = await db.planSet.findFirstOrThrow({ where: { agentId } });
+    await db.documentSet.update({ where: { id: plan.setId! }, data: { workState: "stopped" } });
+    const later = await makeRun(agentId, [{ path: "plan.md", content: "# P2" }]);
+    expect(await publishPlanFromRun(db, deps, later)).toEqual({ number: 12, error: "work_parked" });
+    await db.reviewJob.deleteMany({ where: { routerRunId: routerRun.id } });
+    await db.documentSet.delete({ where: { id: stopped.id } });
+  });
+
   it("work index rule 1: a new plan's shared set links to the issue the plan answers, once", async () => {
     const agentId = await planner();
     const runId = await makeRun(agentId, [{ path: "plan.md", content: "# P" }]);
