@@ -10,6 +10,7 @@ import { createReviewRouterHook, drainSettledRouting, type StartRouter } from ".
 import { setReviewActionHook } from "./review-hooks.js";
 import { getReviewView, reviewDocument, submitForReview } from "./review.js";
 import { changesWaitingDocs, undecidedRounds } from "./review-round.js";
+import { draftPartOf } from "./draft-part-of.js";
 import { createDocument } from "./service.js";
 
 describe.skipIf(!process.env.DATABASE_URL)(
@@ -60,10 +61,21 @@ describe.skipIf(!process.env.DATABASE_URL)(
     };
     const person = (principalId: string) => ({ kind: "principal" as const, principalId });
     /** A document in review by Lee and Sam, in a set with (or without) the router. */
-    const inReview = async (title: string, routed: boolean) => {
+    const inReview = async (title: string, routed: boolean, drafts: string[] = []) => {
       const set = await db.documentSet.create({
         data: { agentId: writer, ownerId: owner, name: title, ...(routed ? { routerAgentId: router } : {}) },
       });
+      const draftIds: string[] = [];
+      for (const t of drafts) {
+        const draft = await createDocument(db, cipher, {
+          ownerId: owner,
+          title: t,
+          markdown: `# ${t}\n`,
+          agentId: writer,
+        });
+        await db.document.update({ where: { id: draft.id }, data: { setId: set.id } });
+        draftIds.push(draft.id);
+      }
       const doc = await createDocument(db, cipher, {
         ownerId: owner,
         title,
@@ -84,7 +96,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         });
       await submitForReview(db, cipher, { documentId: doc.id, viewer: person(owner), reviewers: [lee, sam] });
       await settle();
-      return { id: doc.id, setId: set.id };
+      return { id: doc.id, setId: set.id, draftIds };
     };
     const verdict = async (id: string, who: string, v: "approve" | "request_changes") => {
       await reviewDocument(db, cipher, { documentId: id, viewer: person(who), verdict: v, versionNumber: 1 });
@@ -114,6 +126,35 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect((await undecidedRounds(db, [d.id])).has(d.id)).toBe(false);
       expect(await waits(d)).toBe(false);
       expect((await getReviewView(db, d.id, person(owner))).changesWaiting).toBe(false);
+    });
+
+    it("a draft is part of its sent-back overview only while that round is undecided; once the router acted, Finish is back (#721 PO)", async () => {
+      const d = await inReview(`Overview ${s}`, true, [`Direction A ${s}`]);
+      const [a] = d.draftIds;
+      const asOwner = person(owner);
+      // In review: part of it, no Finish and hand.
+      expect((await draftPartOf(db, [a])).get(a)?.documentId).toBe(d.id);
+      // Lee sends it back while Sam still owes a verdict: the round is undecided, so still part of it.
+      await verdict(d.id, lee, "request_changes");
+      expect((await draftPartOf(db, [a])).get(a)?.documentId).toBe(d.id);
+      expect(await getReviewView(db, a, asOwner)).toMatchObject({ partOf: `Overview ${s}`, partOfRound: true });
+      // Sam's verdict is in; the router has not acted yet (its settle window): still part of it.
+      await verdict(d.id, sam, "approve");
+      expect((await undecidedRounds(db, [d.id])).get(d.id)).toBe("router");
+      expect((await draftPartOf(db, [a])).has(a)).toBe(true);
+      // The router acts and starts nothing (its run ended): the round is over. The draft is Working again, with
+      // Finish and hand back (partOfRound false).
+      await db.reviewJob.updateMany({
+        where: { routerAgentId: router, outcome: "settling" },
+        data: { settleUntil: new Date(Date.now() - 1000) },
+      });
+      await drainSettledRouting(db, deps);
+      const job = (await getReviewView(db, d.id, asOwner)).routing?.jobs.at(-1);
+      expect(job).toMatchObject({ outcome: "started", started: [] });
+      expect((await draftPartOf(db, [a])).has(a)).toBe(false);
+      const after = await getReviewView(db, a, asOwner);
+      expect(after).toMatchObject({ state: "draft", partOf: null, partOfRound: false });
+      expect(after.can.finish).toBe(true);
     });
 
     it("without a router a send-back is the author's at once, even with a reviewer still owing", async () => {

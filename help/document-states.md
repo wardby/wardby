@@ -93,7 +93,9 @@ requested" again. Without a router a send-back is the author's at once.
 
 A draft whose set has moved on is not being worked: when another document of
 its set has an open review round (it is in review, or changes were requested on
-it and it has not been revised yet; one in review is named first), or another
+it and that round is not decided yet: a reviewer still owes a verdict on its
+current version, or its router has not acted on the last verdict; one in review
+is named first), or another
 alternative of its own group (`option-a`, `option-b`, …) was finished and
 handed the group to its router after the draft's current version, the draft
 reads "Draft · part of <that document's title>" (the set's name when the viewer
@@ -108,7 +110,9 @@ offers no **Finish and hand to <router>** (finishing it would start the router
 in the middle of that review); **Mark finished** stays under **Owner
 actions**. In the routed-group case, **Finish and hand to <router>** stays only
 when finishing the draft would hand it to the router (for example, the last
-open alternative of its group); otherwise it is not offered.
+open alternative of its group); otherwise it is not offered. Once the round is
+decided (every verdict is in and the router acted, even if it started nothing),
+the drafts read **Working** again and **Finish and hand to <router>** is back.
 
 | From                                                              | Action                                           | To                            | Who                                                                                          | Notes                                                                                                                                                                                                                                                                                                                                                            |
 | ----------------------------------------------------------------- | ------------------------------------------------ | ----------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

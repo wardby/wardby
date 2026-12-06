@@ -1103,13 +1103,13 @@ export class ReviewPanel {
   /**
    * The router Mark finished hands a draft to, when Mark finished leads the draft card; null when it does not (no
    * router, a choice just made, not a draft, or an alternative whose group is still open, which the router does not
-   * hear of yet). Manage shows Mark finished exactly when this is null, so it is never in neither place.
+   * hear of yet). Owner actions shows Mark finished exactly when this is null, so it is never in neither place.
    */
   private finishLeadsCard(): { id: string; name: string } | null {
     const r = this.review;
     const router = r.routing?.router ?? null;
     // While a sibling's review round is open (partOfRound) finishing would start the router mid-review: no hand-off
-    // here (Mark finished stays under Manage). A draft of a routed group keeps it when finishing routes (finishRoutes).
+    // here (Mark finished stays under Owner actions). A draft of a routed group keeps it when finishing routes (finishRoutes).
     if (this.lastChoice || r.state !== "draft" || !router || r.routing?.finishRoutes === false || r.partOfRound)
       return null;
     return stateControls(r).finish ? router : null;

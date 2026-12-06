@@ -191,17 +191,17 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
     }
   });
 
-  it("an overview sent back (changes requested, a verdict still owed) is an open review round its drafts are part of; one in review is preferred", async () => {
+  it("an overview sent back whose round is over (nobody owes, no router job open) is not a round its drafts are part of; one in review is", async () => {
     const { ids } = await setWith(`Sent back ${s}`, ["Directions overview", "Direction A", "Other overview"]);
     const [overview, a, other] = ids;
+    // Sent back with no reviewer owing and no router job open (#721 PO): the round is over, the drafts are Working.
+    // The owed and router-pending cases are driven through real verdicts in review-round.database.test.ts.
     await db.document.update({ where: { id: overview }, data: { reviewState: "changes_requested" } });
-    const parts = await draftPartOf(db, [a, other]);
-    expect(parts.get(a)).toEqual({ documentId: overview, title: "Directions overview", setName: `Sent back ${s}` });
-    // The page's view: part of the overview, and its review round is open (no Finish and hand on the page).
+    expect((await draftPartOf(db, [a, other])).has(a)).toBe(false);
     const view = await getReviewView(db, a, { kind: "principal", principalId: owner });
-    expect(view.partOf).toBe("Directions overview");
-    expect(view.partOfRound).toBe(true);
-    // A sibling in review wins over one sent back.
+    expect(view.partOf).toBeNull();
+    expect(view.partOfRound).toBe(false);
+    // A sibling in review is an open round.
     await db.document.update({ where: { id: other }, data: { reviewState: "in_review" } });
     expect((await draftPartOf(db, [a])).get(a)?.documentId).toBe(other);
   });

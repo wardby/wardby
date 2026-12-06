@@ -211,8 +211,9 @@ export interface ReviewView {
    */
   partOf: string | null;
   /**
-   * partOf names a sibling whose review round is open (in review or changes requested), not a routed group: the page
-   * offers no "Finish and hand to <router>" then (finishing would start the router mid-review). False otherwise.
+   * partOf names a sibling whose review round is open (in review, or changes requested while its round is undecided:
+   * draft-part-of.ts), not a routed group: the page offers no "Finish and hand to <router>" then (finishing would start
+   * the router mid-review; Mark finished stays under Owner actions). False otherwise.
    */
   partOfRound: boolean;
   /**
