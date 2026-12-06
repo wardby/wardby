@@ -1812,3 +1812,60 @@ describe("ReviewPanel: a reviewer's comments beside their verdict", () => {
     expect(showCommentsBy).toHaveBeenCalledWith({ name: "Lee", commentIds: ["a", "b"], total: 250 });
   });
 });
+
+describe("ReviewPanel: what a verdict does (#721 AV)", () => {
+  const mount = (over: Partial<ReviewPayload>) => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    new ReviewPanel(
+      {
+        api: { review: vi.fn() } as unknown as Api,
+        banner,
+        panel,
+        showReviewTab: vi.fn(),
+        showChanges: vi.fn(),
+        loadLatest: vi.fn(() => Promise.resolve()),
+        onLock: vi.fn(),
+        onState: vi.fn(),
+      },
+      { ...payload(2), ...over },
+      2,
+    );
+    return panel;
+  };
+  const help = (panel: HTMLElement) => panel.querySelector(".rv-verdict .rv-verdict-help")?.textContent ?? null;
+
+  it("says once, under the buttons, what Approve and Request changes do", () => {
+    expect(help(mount({}))).toBe(
+      "Approve: you're fine with this version. Request changes: your note goes to the author.",
+    );
+  });
+
+  it("on a routed set document it adds Reject and the router's part, and Reject's line stays under Options", () => {
+    const panel = mount({
+      routing: { router: { id: "fr", name: "feature-router" }, jobs: [] },
+      can: { ...payload(2).can, reject: true },
+    });
+    expect(help(panel)).toBe(
+      "Approve: you're fine with this version. Request changes: your note goes to the author and to feature-router. " +
+        "Reject: takes this document out of its set; it stays as a read-only record until someone reopens it. " +
+        "When every reviewer has given a verdict, feature-router decides what comes next: it may ask the author to revise or carry the points into the next stage.",
+    );
+    const options = [...panel.querySelectorAll(".rv-section")].find(
+      (s) => s.querySelector("h4")?.textContent === "Options" || s.querySelector("h4")?.textContent === "Plan",
+    )!;
+    expect(options.textContent).toContain("Reject: takes this document out of its set");
+  });
+
+  it("is not repeated once the viewer's verdict is in", () => {
+    const given = payload(2);
+    const panel = mount({
+      reviewers: [{ ...given.reviewers[0], verdict: "approved", versionNumber: 2 }],
+      progress: { approved: 1, total: 1 },
+      state: "approved",
+    });
+    expect(help(panel)).toBeNull();
+  });
+});

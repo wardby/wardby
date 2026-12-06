@@ -1046,6 +1046,15 @@ sent with your verdict"); **Request changes on vN** first opens "What needs to
 change? (the author and the next agent will read it)" in place, with the box's
 text carried in, and records the request only on **Send request for
 changes**. A Work row's **Approve** stays one click, without a note.
+Until the reviewer has given a verdict on the version, one quiet line under the
+buttons says what each does: "Approve: you're fine with this version. Request
+changes: your note goes to the author." (on a routed document "…and to
+<router>."), then, to someone who may reject the document, "Reject: takes this
+document out of its set; it stays as a read-only record until someone reopens
+it." (the same line stands under **Options**, beside **Reject**), and on a
+routed document "When every reviewer has given a verdict, <router> decides what
+comes next: it may ask the author to revise or carry the points into the next
+stage." `review_document`'s description says the same.
 After requesting changes on a document with a review router while other
 reviewers still owe a verdict, the Review tab's card says "Changes requested by
 you. Waiting for <reviewers>. When every reviewer has given a verdict,

@@ -23,7 +23,10 @@ import {
   namesText,
   noteAfterStartText,
   noteQueuedText,
+  REJECT_MEANING_TEXT,
+  routerNextText,
   routerStartsSoonText,
+  verdictMeaningText,
   waitingOnText,
   YOU,
 } from "../../core/work/state.js";
@@ -697,7 +700,23 @@ export class ReviewPanel {
       );
     box.append(row);
     if (alone) box.append(h("p", { class: "rv-set-note muted" }, alone));
+    // Before the viewer's verdict, one quiet line on what each verdict does (shared with review_document's
+    // description), Reject's when the viewer may reject this document (it is under Options), and the router's part.
+    if (!given && (c.approve || c.changes)) box.append(h("p", { class: "rv-verdict-help muted" }, this.verdictHelp()));
     return box;
+  }
+
+  /** The verdict box's quiet line (core work/state.ts verdictMeaningText, REJECT_MEANING_TEXT, routerNextText). */
+  private verdictHelp(): string {
+    const r = this.review;
+    const router = r.routing?.router?.name ?? null;
+    return [
+      verdictMeaningText(router),
+      r.can.reject ? REJECT_MEANING_TEXT : null,
+      router ? routerNextText(router) : null,
+    ]
+      .filter((x): x is string => x !== null)
+      .join(" ");
   }
 
   /** Closes "What needs to change?" (Cancel, Escape): nothing recorded, focus back on Request changes. */
@@ -1082,6 +1101,8 @@ export class ReviewPanel {
       plan.push(this.button("Choose this option", () => this.open("choose"), "neutral", "choose"));
     if (can.reject) plan.push(this.button("Reject", () => this.open("reject"), "neutral", "reject"));
     section(this.options() ? "Options" : "Plan", plan);
+    // What Reject does, where Reject is (the same words as under the verdict buttons).
+    if (can.reject) out.at(-1)?.append(h("p", { class: "rv-verdict-help rv-reject-note muted" }, REJECT_MEANING_TEXT));
     const manage: HTMLElement[] = [];
     if (can.submit && !startsReview(r.state))
       manage.push(this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"));

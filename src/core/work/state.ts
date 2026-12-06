@@ -231,6 +231,19 @@ export const noteAfterStartText = (router: string): string =>
 export const noteQueuedText = (router: string): string =>
   `Saved. ${router}'s next run already has this verdict queued, so it may not see this note.`;
 
+/**
+ * What a verdict does, said once under the verdict buttons and in review_document's description (#721 AV). Request
+ * changes names the router when the document has one: the router's task carries every verdict's note.
+ */
+export const verdictMeaningText = (router: string | null): string =>
+  `Approve: you're fine with this version. Request changes: your note goes to the author${router ? ` and to ${router}` : ""}.`;
+/** What Reject does (review.ts rejectDocument): a set's document leaves its set, kept read-only until reopened. */
+export const REJECT_MEANING_TEXT =
+  "Reject: takes this document out of its set; it stays as a read-only record until someone reopens it.";
+/** On a routed document, what happens once every verdict is in, without promising a specific agent. */
+export const routerNextText = (router: string): string =>
+  `When every reviewer has given a verdict, ${router} decides what comes next: it may ask the author to revise or carry the points into the next stage.`;
+
 /** What the router does once the verdicts are in, without promising what it will start. */
 export const routerDecidesText = (router: string): string =>
   `When every reviewer has given a verdict, ${router} decides what comes next.`;

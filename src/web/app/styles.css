@@ -1804,6 +1804,12 @@ button.bubble .icon {
   font-size: 0.82rem;
 }
 
+/* Under the verdict buttons: what each verdict does (review-ui.ts verdictHelp). */
+.rv-verdict-help {
+  margin: 0.4rem 0 0;
+  font-size: 0.82rem;
+}
+
 /* ---- breadcrumbs and the working bar (spec §2b, §2c) ---- */
 .crumbs a.crumb {
   color: var(--muted);
