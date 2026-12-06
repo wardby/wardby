@@ -1441,6 +1441,8 @@ export const MARK_REPLACED_EXPLAIN_TEXT =
 
 /** "Based on: <brief>" beside the title of every document whose chain starts at a brief (#721 E2). */
 export const BASED_ON_LEAD = "Based on: ";
+/** A closed document's next stage, beside its title (#721 R7-9): "Next: <title>", linked. */
+export const NEXT_STAGE_LEAD = "Next: ";
 export const basedOnText = (title: string): string => `${BASED_ON_LEAD}${title}`;
 
 /** A newer version than the one the viewer last saw (#721 D4): "v3 is new: show what changed". */

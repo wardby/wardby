@@ -41,7 +41,7 @@ import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
 import { renderCrumbs, workingBarHost } from "./crumbs.js";
 import { helpLink } from "./help-link.js";
-import { basedOnHost, inputsNotOpenedHost, newVersionNote } from "./page-extras.js";
+import { basedOnHost, inputsNotOpenedHost, newVersionNote, nextStageHost } from "./page-extras.js";
 import { measureFidelity } from "./fidelity.js";
 import { DesignSurface } from "./design-surface.js";
 import { DesignHistory } from "./design-history.js";
@@ -406,6 +406,8 @@ async function mount(
   // "Based on: <brief>" beside the title (#721 E2), and "v<n> is new: show what changed" (#721 D4, once History is there).
   const basedOn = basedOnHost();
   basedOn.set(payload.basedOn);
+  const nextStageEl = nextStageHost();
+  nextStageEl.set(payload.nextStage);
   // Inputs its agent could not open (#721 R6-7): a banner naming them.
   const notOpened = inputsNotOpenedHost();
   notOpened.set(payload.inputsNotOpened);
@@ -599,6 +601,7 @@ async function mount(
         { class: "topbar" },
         renderCrumbs(payload.crumbs ?? [], title, version),
         basedOn.el,
+        nextStageEl.el,
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
         newVersionSlot,
@@ -1548,6 +1551,7 @@ async function mount(
     syncLeft();
     workingBar.set(next.working ?? null);
     basedOn.set(next.basedOn);
+    nextStageEl.set(next.nextStage);
     notOpened.set(next.inputsNotOpened);
     const act = versionAction({
       shown: baseNumber,

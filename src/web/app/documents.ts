@@ -58,7 +58,7 @@ import { unresolvedLinksText } from "../../core/plans/page-payload.js";
 import { hasUnkeepableSyntax, isLosslessRoundTrip, LOSSY_NOTICE } from "./roundtrip.js";
 import { TextSurface } from "./text-surface.js";
 import { helpLink } from "./help-link.js";
-import { basedOnHost, inputsNotOpenedHost, newVersionNote } from "./page-extras.js";
+import { basedOnHost, inputsNotOpenedHost, newVersionNote, nextStageHost } from "./page-extras.js";
 
 const SAVE_DELAY_MS = 1500;
 
@@ -152,6 +152,8 @@ async function mount(
   // "Based on: <brief>" beside the title (#721 E2), and "v<n> is new: show what changed" (#721 D4, once History is there).
   const basedOn = basedOnHost();
   basedOn.set(payload.basedOn);
+  const nextStageEl = nextStageHost();
+  nextStageEl.set(payload.nextStage);
   // Inputs its agent could not open (#721 R6-7): a banner naming them.
   const notOpened = inputsNotOpenedHost();
   notOpened.set(payload.inputsNotOpened);
@@ -277,6 +279,7 @@ async function mount(
         { class: "topbar" },
         renderCrumbs(payload.crumbs ?? [], title, version),
         basedOn.el,
+        nextStageEl.el,
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
         newVersionSlot,
@@ -674,6 +677,7 @@ async function mount(
     renderPlan(next);
     workingBar.set(next.working ?? null);
     basedOn.set(next.basedOn);
+    nextStageEl.set(next.nextStage);
     notOpened.set(next.inputsNotOpened);
     agentName = next.document.agentName ?? null;
     const act = versionAction({

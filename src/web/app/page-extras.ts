@@ -3,23 +3,38 @@
  * and "v<n> is new: show what changed" when a newer version exists than the one the viewer last saw (D4). One source
  * for both pages; the words are core's (work/state.ts).
  */
-import { BASED_ON_LEAD, newVersionLead, SHOW_WHAT_CHANGED_TEXT } from "../../core/work/state.js";
+import { BASED_ON_LEAD, NEXT_STAGE_LEAD, newVersionLead, SHOW_WHAT_CHANGED_TEXT } from "../../core/work/state.js";
 import { inputsNotOpenedLead, inputsNotOpenedTail } from "../../core/documents/agent-input-words.js";
 import { clear, h } from "./dom.js";
 
 /** "Based on: <brief>" with the brief's title a link to it; empty and hidden without one. Kept current with set(). */
 export function basedOnHost(): { el: HTMLElement; set(brief: { id: string; title: string } | null | undefined): void } {
-  const el = h("span", { class: "based-on", hidden: true });
+  return linkedDocHost(BASED_ON_LEAD, "based-on");
+}
+
+/**
+ * "Next: <title>" for a closed document whose points went on to a later stage the viewer reads (#721 R7-9): the page
+ * names where the work is now, linked, instead of only in the Comments panel. Hidden without one.
+ */
+export function nextStageHost(): {
+  el: HTMLElement;
+  set(next: { id: string; title: string } | null | undefined): void;
+} {
+  return linkedDocHost(NEXT_STAGE_LEAD, "next-stage");
+}
+
+function linkedDocHost(
+  lead: string,
+  cls: string,
+): { el: HTMLElement; set(doc: { id: string; title: string } | null | undefined): void } {
+  const el = h("span", { class: `${cls} based-on`, hidden: true });
   return {
     el,
-    set(brief) {
+    set(doc) {
       clear(el);
-      el.hidden = !brief;
-      if (!brief) return;
-      el.append(
-        BASED_ON_LEAD,
-        h("a", { attrs: { href: `/d/${encodeURIComponent(brief.id)}`, title: brief.title } }, brief.title),
-      );
+      el.hidden = !doc;
+      if (!doc) return;
+      el.append(lead, h("a", { attrs: { href: `/d/${encodeURIComponent(doc.id)}`, title: doc.title } }, doc.title));
     },
   };
 }
