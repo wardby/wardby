@@ -42,6 +42,7 @@ import type { Executor } from "../../providers/executor/types.js";
 import { loadPlanFiles } from "../../coding/plan-files/store.js";
 import { RepositoryChoiceRefusedError } from "../coding-repository.js";
 import { dispatchRun, type DispatchRunOptions } from "../dispatch.js";
+import { runInputGrantIds } from "./input-reach.js";
 import { atLeast, accessFor } from "../grants.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import { logger } from "../logger.js";
@@ -423,7 +424,15 @@ async function taskSecretValues(db: PrismaClient, cipher: Cipher, agentId: strin
 async function startDocumentRun(
   db: PrismaClient,
   deps: DocumentAgentDeps,
-  input: { link: SendableLink; ids: string[]; versionNumber: number; task: string; reconcileOf: string | null },
+  input: {
+    link: SendableLink;
+    ids: string[];
+    versionNumber: number;
+    task: string;
+    reconcileOf: string | null;
+    /** The person sending, as their viewer (teams included); the link's sender id alone when absent. */
+    sender?: Viewer;
+  },
 ): Promise<{ id: string; status: string }> {
   const { link, ids, versionNumber, reconcileOf } = input;
   const { doc, senderId } = link;
@@ -453,6 +462,17 @@ async function startDocumentRun(
     throw err;
   }
 
+  // A native writer reads its document's Inputs with its doc_* tools (#721 R6-7): a run started here has no parent run
+  // to inherit a router's grant from, so it is granted read on exactly the Inputs its owner and its sender both read.
+  const inputGrants =
+    link.kind === "native"
+      ? await runInputGrantIds(db, {
+          documentId: doc.id,
+          ownerId: doc.ownerId,
+          sender: input.sender ?? { kind: "principal", principalId: senderId },
+        })
+      : [];
+
   let dispatched: Awaited<ReturnType<typeof dispatchRun>>;
   try {
     dispatched = await dispatchRun({
@@ -472,8 +492,14 @@ async function startDocumentRun(
             codingRepository: link.doc.repository,
             ...(link.baseRef ? { codingBaseRef: link.baseRef } : {}),
           }),
-      // In the run's own transaction: the threads are marked sent only with the run.
+      // In the run's own transaction: the threads are marked sent only with the run, and its Inputs granted with it.
       afterPersist: async (tx, run) => {
+        if (inputGrants.length > 0) {
+          await tx.runDocumentGrant.createMany({
+            data: inputGrants.map((documentId) => ({ runId: run.id, documentId })),
+            skipDuplicates: true,
+          });
+        }
         let marked: { count: number };
         if (reconcileOf === null) {
           // Only while still open, and only when no earlier run of theirs is still going or still to be answered.
@@ -627,7 +653,14 @@ export async function sendThreadsToAgent(
       ? await nativeTaskWithNote(db, deps, doc.agentId, nativeSendTask(doc.id, version.number, ids), note)
       : await codingSendTask(db, deps, link, { number: version.number, content }, threads, note);
 
-  const run = await startDocumentRun(db, deps, { link, ids, versionNumber: version.number, task, reconcileOf: null });
+  const run = await startDocumentRun(db, deps, {
+    link,
+    ids,
+    versionNumber: version.number,
+    task,
+    reconcileOf: null,
+    sender: input.viewer,
+  });
   // Refused or failed at dispatch: the run is already over, so the threads get their reply now.
   if (TERMINAL.has(run.status)) await onDocumentRunFinished(db, deps, run.id);
   return { runId: run.id, status: run.status };

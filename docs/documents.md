@@ -223,7 +223,15 @@ state, only those the viewer can read (none for a share-link guest), at most 20.
 They count toward no approval, and a document of the set is never one, even
 once rejected (it stays under **Out of the set**). A review router's task lists them too, and the
 router and the agents it starts may read them, only when the set's owner can
-read them. Inputs come from each document's current version and are never
+read them. A later run of a document's own agent started from the page or MCP
+(**Send to _agent_**, a rewrite, a reconcile) may read that document's inputs
+too: those both the document's owner and the person who sent it can read, and
+nothing else. When the document's agent could not open one of its inputs the
+last time it worked on it, the page shows "_agent_ could not open _inputs_ the
+last time it worked on this document, so what it wrote leaves them out." above
+the document (only inputs the viewer can read are named), and `get_document`
+returns `inputsNotOpened` (`agent`, `documentIds`) with the same line in
+`reviewText`. Inputs come from each document's current version and are never
 stored; they refresh with the rail. An input opened from the rail, or from a
 link to it in a set document's text, opens as `/d/<id>?set=<setId>` and keeps
 the set's rail, read-only, with the input marked. The page shows that rail only

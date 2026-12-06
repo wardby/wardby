@@ -141,6 +141,11 @@ export interface DocumentPayload {
   };
   /** The top notice's reviewers (late verdict notes on the inputs). Absent when there are none. */
   lateNotes?: LateNoteNotice[];
+  /**
+   * Inputs the document's agent could not open the last time it worked on it (#721 R6-7, core input-reach.ts), the
+   * viewer's readable ones only. Absent when there are none.
+   */
+  inputsNotOpened?: { agent: string; inputs: { id: string; title: string }[] };
   /** Names for @[guest:id] mentions in these threads (this document's own guests only). */
   mentionedGuests?: { guestId: string; name: string }[];
   review: ReviewPayload;
