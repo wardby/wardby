@@ -30,6 +30,8 @@ import { getProject } from "./projects.js";
 import { listWork } from "./rows.js";
 import { assertIssueActive } from "./issue-state.js";
 import { assertWorkActive, completionBlockers, setWorkState, workStateOf } from "./work-state.js";
+import { nextStageWriter } from "./working.js";
+import { nextStageStillWritingText } from "./state.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -271,6 +273,12 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
       );
     const draft = await call("doc_create", { title: "Critique", markdown: "# c\n", set: `ws-i5-crit-${s}` });
     sets.push((await db.document.findUniqueOrThrow({ where: { id: draft.id } })).setId!);
+    // The Mark done dialog names the next stage's writer still going (it is not stopped by Mark done).
+    const writerName = (await db.agent.findUniqueOrThrow({ where: { id: writer } })).name;
+    expect(await nextStageWriter(db, directions)).toBe(writerName);
+    expect(nextStageStillWritingText(writerName)).toBe(
+      `${writerName} is still writing the next stage. Marking this done does not stop it: it keeps writing there.`,
+    );
     await db.documentSet.update({ where: { id: directions }, data: { workState: "completed" } });
     expect(
       await call("doc_publish_version", { documentId: draft.id, markdown: "# c2\n", baseNumber: 1 }),
@@ -279,6 +287,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
       error: "work_parked",
     });
     expect(await db.document.count({ where: { setId: directions } })).toBe(1);
+    // Once the writer ends, the dialog says nothing more.
+    await db.run.update({ where: { id: w.id }, data: { status: "succeeded" } });
+    expect(await nextStageWriter(db, directions)).toBeNull();
   });
 
   it("reopen_issue_leaves_set_parked_on_its_own", async () => {

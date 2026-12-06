@@ -1230,3 +1230,10 @@ export function rewriteThreadBody(h: {
  * reject, a new version) took its place before the router started (#721 E8): the entry stays, with this final line.
  */
 export const ROUTING_SUPERSEDED = "Not started: a later action on this document took its place.";
+
+/**
+ * The Mark done dialog when a next stage this set's router started is still being written (#721 I5): marking the set
+ * done does not stop that writer.
+ */
+export const nextStageStillWritingText = (agent: string): string =>
+  `${agent} is still writing the next stage. Marking this done does not stop it: it keeps writing there.`;

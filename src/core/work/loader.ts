@@ -46,7 +46,7 @@ import {
   type WorkDoc,
 } from "./state.js";
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
-import { workingOnSets, type WorkingMark } from "./working.js";
+import { nextStageWriter, workingOnSets, type WorkingMark } from "./working.js";
 import { listedStateFacts } from "../documents/state-facts.js";
 import { undecidedRounds } from "../documents/review-round.js";
 import { carriedIds } from "../documents/carried.js";
@@ -197,6 +197,8 @@ export interface WorkRow {
    * completionBlockers, the rule setWorkState checks). Shown with canHold.
    */
   canComplete: boolean;
+  /** With canComplete: the agent still writing a next stage this set's router started (#721 I5); Mark done says so. */
+  nextStageWriter?: string;
   working: WorkingMark | null;
   /** spot_check (#721 §11): an agent's close of one of its documents waits for the viewer's spot check. */
   ask: "review" | "choose" | "spot_check" | null;
@@ -1126,6 +1128,15 @@ export async function loadWork(
     const failed = setId ? (failedBy.get(setId) ?? null) : null;
     const visible = members.filter((d) => d.state !== "rejected");
     const rowAgent = set ? liveAgent(set.agentId) : liveAgent(first.agentId);
+    const completable =
+      setId !== null &&
+      workState === null &&
+      members.every((d) => d.state !== "draft" && d.state !== "in_review" && d.state !== "changes_requested") &&
+      !(working.get(setId) && working.get(setId)!.status !== "failed");
+    const nextWriterOf = async (id: string) => {
+      const name = await nextStageWriter(db, id);
+      return name ? { nextStageWriter: name } : {};
+    };
     const row: WorkRow = {
       id: setId ?? first.id,
       kind: setId ? "set" : "document",
@@ -1186,11 +1197,8 @@ export async function loadWork(
       canArchive: canArchiveAll(members, viewer.actsFor),
       archiveIds: members.filter((d) => d.state !== "archived").map((d) => d.id),
       canHold: setId !== null && (await canHoldSet(members)),
-      canComplete:
-        setId !== null &&
-        workState === null &&
-        members.every((d) => d.state !== "draft" && d.state !== "in_review" && d.state !== "changes_requested") &&
-        !(working.get(setId) && working.get(setId)!.status !== "failed"),
+      canComplete: completable,
+      ...(completable && setId ? await nextWriterOf(setId) : {}),
       working: setId ? (working.get(setId) ?? null) : null,
       ask,
       askedAt,

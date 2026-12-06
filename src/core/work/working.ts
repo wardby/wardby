@@ -263,3 +263,29 @@ export async function workingOnItems(db: PrismaClient, workItemIds: string[]): P
   for (const [id, run] of best) out.set(id, liveMark(run));
   return out;
 }
+
+/**
+ * The agent still writing a next stage that this set's router started (#721 I5): a run below one of the set's review
+ * jobs' router runs, still going, that has written into another set or nothing yet. Marking the set done does not stop
+ * it, so the Mark done dialog names it. Its agent's name, or null.
+ */
+export async function nextStageWriter(
+  db: Pick<PrismaClient, "reviewJob" | "run">,
+  setId: string,
+): Promise<string | null> {
+  const jobs = await db.reviewJob.findMany({
+    where: { setId, routerRunId: { not: null } },
+    select: { routerRunId: true },
+  });
+  let level = jobs.map((j) => j.routerRunId as string);
+  for (let i = 0; level.length > 0 && i < 4; i++) {
+    const rows = await db.run.findMany({
+      where: { parentRunId: { in: level } },
+      select: { id: true, status: true, agent: { select: { name: true } } },
+    });
+    const going = rows.find((r) => r.status === "pending" || r.status === "running");
+    if (going) return going.agent.name;
+    level = rows.map((r) => r.id);
+  }
+  return null;
+}
