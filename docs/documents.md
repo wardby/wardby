@@ -1094,7 +1094,7 @@ that verdict, in the reviewers list and on the verdict's own history event (an
 empty note clears it). A router that already acted on the verdict is not run
 again for the note. On the page, once the reviewer's verdict is in, the note
 box reads "Add a note to your approval" (or "…to your change request") with
-**Save note** ("Note saved" once saved), and says "Not saved" while it holds
+**Save note** ("Note saved" once saved; greyed out while the box holds the saved note, empty included), and says "Not saved" while it holds
 unsaved text; giving the other verdict takes the box's text as its note.
 The note box has a visible label above it, "Your note (optional): sent with
 your verdict". **Approve vN** is one click and sends the note box's text;

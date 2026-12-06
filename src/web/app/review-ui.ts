@@ -699,6 +699,7 @@ export class ReviewPanel {
     this.approveOpen = false;
     const label = given ? addNoteLabel(given) : null;
     const unsaved = h("span", { class: "rv-unsaved muted", role: "status" });
+    let saveButton: HTMLButtonElement | null = null;
     const showUnsaved = () => {
       const dirty = !!given && this.noteTyped && this.note !== saved;
       // A note saved after the verdict's router started (or was queued with the verdict as it was) is kept, and the
@@ -726,6 +727,7 @@ export class ReviewPanel {
         this.noteTyped = true;
         this.noteSaved = false;
         showUnsaved();
+        if (saveButton) saveButton.disabled = this.busy || this.note === saved;
       },
     });
     note.value = this.note;
@@ -738,10 +740,11 @@ export class ReviewPanel {
     }
     const row = h("div", { class: "rv-actions" });
     if (given) {
-      row.append(
-        btn(SAVE_NOTE, () => void this.saveNote(given), "neutral"),
-        unsaved,
-      );
+      // Nothing to save while the box holds the saved note (both empty included): no "Note saved" for a no-op (#721 NS).
+      const save = btn(SAVE_NOTE, () => void this.saveNote(given), "neutral");
+      save.disabled = this.busy || this.note === saved;
+      saveButton = save;
+      row.append(save, unsaved);
     }
     if (choose) row.append(this.button("Choose this option", () => this.open("choose"), "primary", "choose"));
     if (c.approve)

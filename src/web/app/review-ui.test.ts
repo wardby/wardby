@@ -1496,6 +1496,23 @@ describe("ReviewPanel: a note added after the verdict", () => {
     });
   });
 
+  it("Save note is disabled while the box holds the saved note, both empty included: no Note saved for a no-op (#721 NS)", () => {
+    const review = vi.fn();
+    const panel = mount(view("approved"), review);
+    const save = () => buttonOf(panel, "Save note")!;
+    expect(box(panel).value).toBe("");
+    expect(save().disabled).toBe(true);
+    type(box(panel), "Ship it");
+    expect(save().disabled).toBe(false);
+    type(box(panel), "");
+    expect(save().disabled).toBe(true);
+    save().click();
+    expect(review).not.toHaveBeenCalled();
+    expect(unsaved(panel)!.textContent).not.toBe("Note saved");
+    const noted = mount(view("approved", "Looks good"), review);
+    expect(buttonOf(noted, "Save note")!.disabled).toBe(true);
+  });
+
   it("after requesting changes, the box adds to the change request; the other verdict takes the box's note", async () => {
     const review = vi.fn().mockResolvedValue({ review: view("approved") });
     const panel = mount(view("changes_requested", "Fix the intro"), review);
