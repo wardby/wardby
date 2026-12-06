@@ -130,23 +130,41 @@ export const SEND_INSTRUCTION_LABEL = "Anything else it should know? (optional)"
 export const sentToAgentText = (n: number, agent: string): string =>
   `Sent ${n} ${n === 1 ? "comment" : "comments"} to ${agent}. It will reply here.`;
 
-/** Whether a comment's text already appears in a document's text (#721 E13): a sentence of it, or all of it. */
-export function quotesComment(documentText: string, comment: string): boolean {
-  const norm = (t: string) =>
-    t
-      .toLowerCase()
-      .replace(/[‘’]/g, "'")
-      .replace(/[“”]/g, '"')
-      .replace(/[*_`>#~[\]]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-  const doc = norm(documentText);
-  const body = norm(comment.replace(/@\[[^\]]*\]/g, " "));
-  if (body.length < 12) return false;
-  if (doc.includes(body)) return true;
-  // A sentence of 24 characters or more, quoted on its own.
-  return body
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.replace(/^["']+|["'.!?]+$/g, "").trim())
-    .some((s) => s.length >= 24 && doc.includes(s));
+const normQuoteText = (t: string): string =>
+  t
+    .toLowerCase()
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[*_`>#~[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Whether a comment's text already appears in a document's text (#721 E13): a sentence of it, or all of it. The
+ * document is normalised once, here: keep the returned test for as long as the document text does not change.
+ */
+export function quoteMatcher(documentText: string): (comment: string) => boolean {
+  const doc = normQuoteText(documentText);
+  return (comment) => {
+    const body = normQuoteText(comment.replace(/@\[[^\]]*\]/g, " "));
+    if (body.length < 12) return false;
+    if (doc.includes(body)) return true;
+    // A sentence of 24 characters or more, quoted on its own.
+    return body
+      .split(/(?<=[.!?])\s+/)
+      .map((x) => x.replace(/^["']+|["'.!?]+$/g, "").trim())
+      .some((x) => x.length >= 24 && doc.includes(x));
+  };
 }
+
+/** quoteMatcher for one comment. */
+export const quotesComment = (documentText: string, comment: string): boolean => quoteMatcher(documentText)(comment);
+
+/**
+ * send_threads_to_agent's result when some of the input comments it brought in were already quoted in the document
+ * (#721 E13): MCP has no confirm step, so it says what happened.
+ */
+export const sentAgainText = (n: number): string =>
+  `${n} of the input comments sent ${n === 1 ? "was" : "were"} already quoted in this document; ${
+    n === 1 ? "it was" : "they were"
+  } sent again.`;

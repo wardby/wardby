@@ -86,11 +86,16 @@ function linkAtCursor(view: EditorView): { href: string; from: number; to: numbe
   return href ? { href, ...range } : null;
 }
 
+/** How far a press may move and still be a click, not a drag that selects text. */
+const CLICK_SLOP_PX = 4;
+
 export function linkOpening(targets: () => PlanLinkTargets | null) {
   return Extension.create({
     name: "wardbyLinkOpening",
     addProseMirrorPlugins() {
       let card: HTMLDivElement | null = null;
+      /** Where the last press in the editor went down: a click that ends elsewhere was a drag (#721 E14). */
+      let down: { x: number; y: number } | null = null;
       const hide = () => {
         if (card) card.hidden = true;
       };
@@ -99,6 +104,10 @@ export function linkOpening(targets: () => PlanLinkTargets | null) {
           key: new PluginKey("wardby-link-opening"),
           props: {
             handleDOMEvents: {
+              mousedown(_view, event) {
+                down = { x: event.clientX, y: event.clientY };
+                return false;
+              },
               click(view, event) {
                 const a = (event.target as Element | null)?.closest?.("a[href]");
                 if (!a || !view.dom.contains(a)) return false;
@@ -108,12 +117,15 @@ export function linkOpening(targets: () => PlanLinkTargets | null) {
                   a.classList.contains("plan-link") ? null : targets(),
                 );
                 // While editing, a plain click places the cursor, except on a link to another document, which opens
-                // it (#721 E14), unless the click selected text (a drag across the link).
-                if (
-                  view.editable &&
-                  !(event.metaKey || event.ctrlKey) &&
-                  !(d && opensOnPlainClick(d) && view.state.selection.empty)
-                )
+                // it (#721 E14), unless the click selected text. That is read from the click itself (a single click
+                // that went down where it came up), never from the editor's selection: a Cmd/Ctrl-click just before
+                // leaves a node selection there that a plain click does not always clear.
+                const from = down;
+                down = null;
+                const plain =
+                  event.detail <= 1 &&
+                  (from === null || Math.hypot(event.clientX - from.x, event.clientY - from.y) <= CLICK_SLOP_PX);
+                if (view.editable && !(event.metaKey || event.ctrlKey) && !(d && opensOnPlainClick(d) && plain))
                   return false;
                 event.preventDefault();
                 if (d) openDestination(d);

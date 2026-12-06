@@ -86,7 +86,7 @@ review panel when nothing else is happening). Every tool that takes
 | `create_share_link`, `list_share_links`, `revoke_share_link` | write / read      | Manage share links (owner, or writer: own links)                                                                                                                                              |
 | `send_threads_to_agent`                                      | `documents:write` | Start a coding run from threads (`threadIds`, and threads on its inputs with `inputThreadIds`, an optional `instruction` note); also needs `runs:trigger`                                     |
 | `submit_for_review`                                          | `documents:write` | Submit a document you own for review, or replace its reviewers (`reviewers`, `finalApproverId`, `note`)                                                                                       |
-| `review_document`                                            | `documents:write` | Give a verdict as a named reviewer (`approve` or `request_changes`, on `versionNumber`)                                                                                                       |
+| `review_document`                                            | `documents:write` | Give a verdict as a named reviewer (`approve` or `request_changes`, on `versionNumber`); `reviewText` says how long it can still change                                                       |
 | `force_approve_document`                                     | `documents:write` | Owner or final approver approves the current version over missing verdicts (`note` required)                                                                                                  |
 | `reject_document`                                            | `documents:write` | Reject a document in a set (not a plan's `plan.md`): it leaves the set; owner, final approver, reviewers (`note`)                                                                             |
 | `choose_plan_option`                                         | `documents:write` | Approve one option of a plan and reject the listed others, in one transaction (`versionNumber`, `reject`)                                                                                     |
@@ -1229,7 +1229,14 @@ the current version (on a document every reviewer approved, only **Request
 changes on vN**; on a force approval, nothing). To change a verdict, give the
 other one on the same version (`review_document` with the other verdict and the
 same `versionNumber`, as its description says): it replaces the earlier one,
-which stays in the history. Repeating a verdict records no
+which stays in the history. After your verdict on the current version, the
+Review tab and the `reviewText` of `review_document` and `get_document` say how
+long it can still change: "You can change this until <router> starts the next
+stage." (or "…until its owner starts…" in a set without a router; "You can
+change this: give the other verdict on this version." for a document outside any
+set), nothing once the router has started or the document closed without a
+router waiting to start, and "It can no longer change: the document was
+force-approved." after a force approval. Repeating a verdict records no
 event and starts no review router: without a note it changes nothing; with a
 note (`review_document` with the same verdict and `note`) it sets the note on
 that verdict, in the reviewers list and on the verdict's own history event (an

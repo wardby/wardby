@@ -64,6 +64,7 @@ import {
   verdictChangedAfterText,
   STOP_THE_WORK_TEXT,
   stopTheWorkConfirmText,
+  stopTheWorkExplainText,
   TAKE_BACK_REFUSED_TEXT,
   TAKE_BACK_TEXT,
   takeBackHintText,
@@ -707,6 +708,7 @@ export class ReviewPanel {
           !!(r.routing?.lastVerdict?.started || r.routing?.lastVerdict?.queued) ||
           (isLockedState(r.state) && r.routing?.lastVerdict?.settling !== true),
         forced: r.forced !== null,
+        inLoop: !!r.set,
       });
       if (until) box.append(h("p", { class: "rv-change-until muted" }, until));
     }
@@ -1144,6 +1146,8 @@ export class ReviewPanel {
             can.stopHandoff
               ? this.button(STOP_THE_WORK_TEXT, () => this.open("stop_handoff"), "neutral", "stop")
               : null,
+            // What it stops (#721 D3), under the button.
+            can.stopHandoff ? h("p", { class: "rv-explain muted" }, stopTheWorkExplainText(hand.router)) : null,
             // Handed to its router: no "Want it reviewed?" offer (#721 E2: core offersSubmit).
             text(finishedRepublishText(r.set?.report === true)),
           );
@@ -1269,7 +1273,8 @@ export class ReviewPanel {
     const mine =
       me.verdict !== "none" && me.versionNumber !== null ? { verdict: me.verdict, version: me.versionNumber } : null;
     const reopen = r.events.find((e) => e.kind === "reopened");
-    if (reopen && (mine === null || reopen.versionNumber > mine.version))
+    // Only to someone who had a verdict before the reopen: a reviewer added since never had it back (#721 E5).
+    if (reopen && mine && reopen.versionNumber > mine.version)
       return h("p", { class: "rv-reopened", role: "note" }, reopenedByText(reopen.actorName, mine));
     if (mine) return h("p", { class: "rv-earlier muted" }, `${earlierVerdictText(mine.verdict, mine.version)}.`);
     return this.earlierPointer("rv-earlier muted");

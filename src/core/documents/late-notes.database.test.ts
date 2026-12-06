@@ -29,6 +29,7 @@ import { writeStartOf } from "./late-notes.js";
 import { getReviewView, reviewDocument, submitForReview } from "./review.js";
 import { createDocument, publishVersion } from "./service.js";
 import { documentPayload } from "../../web/api.js";
+import { replaceDocuments } from "./replace.js";
 import type { WebDeps } from "../../web/context.js";
 
 const SECRET = "s3cret-late-notes-7212";
@@ -161,6 +162,13 @@ describe.skipIf(!process.env.DATABASE_URL)("late verdict notes (database)", { ti
     });
     // The open document has none.
     expect((await documentPayload(web, d, as(docOwner), false)).nextStage).toBeUndefined();
+    // Replaced by a document that does not link it: its Comments on inputs would not list these, so no pointer.
+    const mk = async (title: string) =>
+      (await createDocument(db, cipher, { ownerId: docOwner.id, title, markdown: "x", agentId })).id;
+    const y = await mk("Directions unlinked");
+    const other = await mk("Unrelated");
+    await replaceDocuments(db, cipher, { byDocumentId: other, replacedIds: [y], viewer: as(docOwner) });
+    expect((await documentPayload(web, y, as(docOwner), false)).nextStage).toBeUndefined();
   });
 
   it("noteAt is set with a verdict's note, moved by Save note, and cleared with the note", async () => {

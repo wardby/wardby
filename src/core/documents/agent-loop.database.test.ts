@@ -283,6 +283,23 @@ describe.skipIf(!process.env.DATABASE_URL)("send threads to a coding agent (data
     expect(JSON.stringify(comments)).not.toContain("British spelling");
   });
 
+  it("threads too long for the task are cut, never the note: its room is kept first", async () => {
+    const docId = await linkedDoc();
+    const ids: string[] = [];
+    for (let i = 0; i < 8; i++)
+      ids.push((await thread(docId, "hello", `Thread ${i} ${"long words ".repeat(900)}`)).threadId);
+    const { runId } = await sendThreadsToAgent(db, deps, {
+      documentId: docId,
+      viewer: asWriter(),
+      threadIds: ids,
+      instruction: `Keep the British spelling. ${"x".repeat(1900)}`,
+    });
+    const task = (await db.codingRun.findUniqueOrThrow({ where: { runId } })).request!;
+    expect(task).toContain("[comment threads cut to fit the task]");
+    expect(task).toContain(`${SENDER_NOTE_HEADING}\nKeep the British spelling. ${"x".repeat(1900)}`);
+    expect(task.indexOf(SENDER_NOTE_HEADING)).toBeGreaterThan(task.indexOf("[comment threads cut to fit the task]"));
+  });
+
   it("a blank note adds nothing to the task", async () => {
     const docId = await linkedDoc();
     const t1 = await thread(docId, "hello", "Warmer please");

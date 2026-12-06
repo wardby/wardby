@@ -5,6 +5,7 @@ import type { WorkList, WorkRow } from "../../core/work/rows.js";
 import { workListCard } from "../apps/card-data.js";
 import { reviewPayload } from "./documents.js";
 import { liftText } from "./work.js";
+import { VERDICT_FINAL_TEXT, verdictChangeUntilText } from "../../core/work/state.js";
 
 const SECRET = "fake-secret-label-7c1e";
 
@@ -218,6 +219,29 @@ describe("reviewPayload: the last verdict's settle window (#721)", () => {
     const plain = reviewPayload(started);
     expect(plain.routerStartsSoon).toBe(false);
     expect(plain.reviewText).toContain("feature-router decides what comes next.");
+  });
+
+  it("says how long the caller's verdict can still change, as the Review tab (#721 D2)", () => {
+    const until = verdictChangeUntilText("feature-router");
+    // In review, others still owe one: until the router starts.
+    const open = { ...routed(null), state: "in_review", forced: null } as unknown as ReviewView;
+    expect(reviewPayload(open).reviewText).toContain(until);
+    // Every verdict in, settling: still until it starts.
+    expect(reviewPayload(routed({ settling: true, mine: true })).reviewText).toContain(until);
+    // Started or queued: nothing (the late line says it instead).
+    for (const last of [
+      { settling: false, mine: true, started: true as const },
+      { settling: false, mine: true, queued: true as const },
+    ])
+      expect(reviewPayload(routed(last)).reviewText).not.toContain("You can change this");
+    // Closed, its router never started: no "until" that won't come.
+    expect(reviewPayload(routed({ settling: false, mine: true })).reviewText).not.toContain("You can change this");
+    // Force-approved: final.
+    const forced = {
+      ...routed(null),
+      forced: { byName: "Dana", versionNumber: 2, notes: [] },
+    } as unknown as ReviewView;
+    expect(reviewPayload(forced).reviewText).toContain(VERDICT_FINAL_TEXT);
   });
 
   it("while others still owe a verdict, who it waits for and that the router decides then, as the Review tab (#721 MC4)", () => {
