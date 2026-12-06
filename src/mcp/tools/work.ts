@@ -21,6 +21,9 @@ import { workViewerOf, type WorkViewer } from "../../core/work/loader.js";
 import { getProject, listProjects } from "../../core/work/projects.js";
 import { MAX_PIN_NOTE_CHARS, pinDocument } from "../../core/work/pins.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
+import { listedStateBlocks, usuallyNextOfSets } from "../../core/documents/state-facts.js";
+import { usuallyNextText, type StateBlock } from "../../core/work/state.js";
+import type { PrismaClient } from "#prisma";
 import {
   nextStageText,
   waitingSummaryText,
@@ -79,6 +82,8 @@ const SAFE_KEYS = new Set([
   "declinedBy",
   "access",
   "here",
+  // A compact row's ask (#721 change 7): review | choose | spot_check.
+  "asksYou",
 ]);
 
 /** The id a row is known by in titlesText: its id, setId, workItemId or provider:key; else its place under the parent. */
@@ -117,6 +122,10 @@ export function liftText(value: unknown, lines: Map<string, string>, owner = "re
       if (typeof v === "string") {
         if (SAFE_KEYS.has(k)) out[k] = v;
         else lift(lines, `${here}.${k}`, v);
+      } else if (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string") && !SAFE_KEYS.has(k)) {
+        // A list of names (approvedBy, requestedBy, waitingFor): every name goes to titlesText as <id>.<field>[i].
+        // The key is left out rather than kept as [], which read as "nobody" (#721 change 7 item 4).
+        liftText(v, lines, here, k);
       } else out[k] = liftText(v, lines, here, k);
     }
     return out;
@@ -158,6 +167,8 @@ const listWorkArgs = z.object({
   label: z.string().min(1).max(60).optional(),
   q: z.string().min(1).max(200).optional(),
   cursor: z.string().min(1).max(200).optional(),
+  // Today's full rows; the default is the compact row (#721 change 7 item 3).
+  detail: z.boolean().optional(),
 });
 const listProjectsArgs = z.object({ done: z.boolean().optional(), cursor: z.string().min(1).max(200).optional() });
 const getProjectArgs = z.object({ issue: z.string().min(1).max(200).optional(), work: id.optional() });
@@ -220,6 +231,92 @@ function listedRow(row: WorkRow) {
   return { ...out, documents: out.documents.map((d) => ({ ...d, linkText: docLinkText(feature, d.title) })) };
 }
 
+/** What the compact rows and the state blocks need beyond the rows: each document's state, each set's next stage. */
+async function rowExtras(
+  db: PrismaClient,
+  cipher: Parameters<typeof usuallyNextOfSets>[2],
+  rows: readonly WorkRow[],
+  alsoIds: readonly string[] = [],
+) {
+  const docs: { id: string; setId: string | null; state: string; partOf: string | null }[] = rows.flatMap((r) =>
+    r.documents.map((d) => ({
+      id: d.id,
+      setId: r.kind === "set" ? r.id : null,
+      state: d.state,
+      partOf: d.partOf ?? null,
+    })),
+  );
+  // Documents named outside the rows (Waiting on others): their state too.
+  const listed = new Set(docs.map((d) => d.id));
+  const more = alsoIds.filter((id) => !listed.has(id));
+  if (more.length)
+    for (const d of await db.document.findMany({
+      where: { id: { in: more } },
+      select: { id: true, setId: true, reviewState: true },
+    }))
+      docs.push({ id: d.id, setId: d.setId, state: d.reviewState, partOf: null });
+  const [blocks, next] = await Promise.all([
+    listedStateBlocks(db, docs),
+    usuallyNextOfSets(
+      db,
+      rows.filter((r) => r.kind === "set").map((r) => r.id),
+      cipher,
+    ),
+  ]);
+  return { blocks, next };
+}
+
+/**
+ * A compact list_work row (#721 change 7 item 3): what an assistant needs to say what waits on whom. Names, titles and
+ * lines are text (lifted into titlesText); `state` (ids, enums and the label) goes in after lifting (attachStates).
+ */
+function compactRow(r: WorkRow, x: Awaited<ReturnType<typeof rowExtras>>) {
+  const nextStage = r.kind === "set" ? (x.next.get(r.id) ?? null) : null;
+  const counted = r.documents.filter((d) => !d.statusPage && d.state !== "archived");
+  const who = r.waitingFor && "who" in r.waitingFor ? r.waitingFor.who : [];
+  return {
+    id: r.id,
+    ...(r.kind === "set" ? { setId: r.id } : { documentId: r.id }),
+    title: r.title,
+    // The row's state: its one document's label when it has one, else the set's summary (fixed words).
+    rowState: counted.length === 1 ? { documentId: counted[0].id } : { summary: r.state.summary },
+    asksYou: r.ask,
+    waitingFor: typeof who === "string" ? [who] : [...who],
+    waitingOn: r.waitingOn,
+    ...(nextStage ? { nextStage: { stageLabel: nextStage }, nextStageText: usuallyNextText(nextStage) } : {}),
+    href: r.kind === "set" ? `/work?set=${r.id}` : `/d/${r.id}`,
+    // A lone document's row is the document itself; a set lists its documents (their pages are /d/<documentId>).
+    ...(r.kind === "set"
+      ? { documents: r.documents.map((d) => ({ documentId: d.id, ...(d.asksYou ? { asksYou: true } : {}) })) }
+      : {}),
+  };
+}
+
+/**
+ * After lifting: each document (an object with documentId, or an id with a pagePath) gets its `state` block, and a
+ * compact row's rowState becomes its `state` (its one document's block, else the set's summary words).
+ */
+function attachStates(value: unknown, blocks: Map<string, StateBlock>): void {
+  if (Array.isArray(value)) return value.forEach((v) => attachStates(v, blocks));
+  if (!value || typeof value !== "object") return;
+  const o = value as Record<string, unknown>;
+  for (const [k, v] of Object.entries(o)) if (k !== "state") attachStates(v, blocks);
+  const rs = o.rowState as { documentId?: string; summary?: string } | undefined;
+  if (rs) {
+    const b = rs.documentId ? blocks.get(rs.documentId) : undefined;
+    o.state = b ? { label: b.label, super: b.super, outcome: b.outcome } : { label: rs.summary ?? null };
+    delete o.rowState;
+    return;
+  }
+  const id =
+    typeof o.documentId === "string"
+      ? o.documentId
+      : typeof o.id === "string" && typeof o.pagePath === "string"
+        ? o.id
+        : null;
+  if (id && o.state === undefined && blocks.has(id)) o.state = blocks.get(id);
+}
+
 /** The caller as the index reads them: the person and every principal they act for (as list_documents does). */
 const viewerOf = (ctx: Pick<McpRequestContext, "principal" | "actsFor">): WorkViewer =>
   workViewerOf(ctx.principal.id, ctx.actsFor);
@@ -235,6 +332,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       "Filters: issue (a ref), agentId, repository, label (a loop label set on one of its documents), q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
       "On the waiting tab (the default) it also returns summaryText first, the page's top line wrapped as untrusted tool output, and summary, as the page's Waiting for me shows them: summary.needs (the rows that need you, equal to counts.waiting) and summary.newest (the newest of them and when it was asked); summary.moving, your features moving on without you (open projects whose first stage has a document you own and that ask nothing of you, newest activity first: name, setName, href to the project, stages up to the current one, waitingOn, and open, the current stage's document); and summary.reviewed, documents waiting on others (your verdict on the current version, still in review or with changes requested, asking nothing of you: title, setName, linkText, pagePath, verdict (yours), version, approvedBy, requestedBy and waitingFor (the other reviewers: you are never among them) and router, named once every verdict is in and until it has acted on the last one, with routerStartsSoon true while the router waits out the minute after the last verdict, when a note saved on a verdict still reaches it). A moving or reviewed item with an agent at work on it now carries nextStage (agentName, startedAt, kind: deciding, next or revising) and nextStageText (lifted to titlesText). " +
       'Each row document\'s linkText is how the page links it: "<feature> · <title>" unless the title already holds the feature (text, in titlesText). ' +
+      'Rows are compact by default: id, setId or documentId, state (label, super, outcome: read state.label first), asksYou (review, choose, spot_check or null), waitingFor (names, in titlesText), nextStage.stageLabel and nextStageText ("Usually next in this loop: …", never a promise), href, and a set\'s documents with their state. Pass detail: true for the full rows described below. Lists of names (approvedBy, requestedBy, waitingFor) are given in titlesText as <id>.<field>[i] and left out of the structure. ' +
       'A row document can carry changesWaiting true (sent back, nobody working on it yet) and carried true (a replaced document the loop carried into a later stage, not a replacement); its stateLabel (in titlesText) is the label the page shows, from one function on every surface (e.g. "In review · 1 of 3 verdicts in", "Carried into Critique"). ' +
       `Returns rows, quiet, stopped, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
     inputSchema: {
@@ -257,6 +355,11 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
         label: { type: "string", maxLength: 60, description: "A loop label name, matched ignoring case." },
         q: { type: "string" },
         cursor: { type: "string" },
+        detail: {
+          type: "boolean",
+          description:
+            "true returns the full rows (every field the page reads). Left out, each row is compact: title, setId or documentId, state, asksYou, waitingFor, nextStage, nextStageText, href and its documents' state.",
+        },
       },
     },
     handler: async (args: unknown, ctx) => {
@@ -288,23 +391,40 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
             }
           : text;
       }
+      const extras = await rowExtras(
+        ctx.db,
+        ctx.providers.secrets,
+        [...result.rows, ...(result.quiet ?? []), ...(result.stopped ?? [])],
+        result.summary?.reviewed.map((r) => r.documentId) ?? [],
+      );
       // Waiting for me's top line, in the page's words (waiting-summary-text.ts), first in the result so a reader meets
       // it before the rows (#721 MC4). It names a title, so it is wrapped as untrusted tool output.
       const summaryLine = result.summary ? waitingSummaryText(result.summary, new Date()) : null;
       // The page's line beside the sort when "Others waiting on you first" puts nothing first (fixed words).
       const sortNote = input.tab === "waiting" && input.sort ? sortNoteText(input.sort, result.rows) : null;
-      const text = textResult({
+      const body = {
         ...(summaryLine !== null ? { summaryText: wrapUntrusted(UNTRUSTED_TOOL_OUTPUT_TAG, summaryLine) } : {}),
         ...(sortNote !== null ? { sortNote } : {}),
         ...present({
           ...result,
           // An agent at work now on a feature or a reviewed document's set (#721 CG): the page's line, as text.
           ...(result.summary ? { summary: withNextStageText(result.summary, new Date()) } : {}),
-          rows: result.rows.map(listedRow),
-          ...(result.quiet ? { quiet: result.quiet.map(listedRow) } : {}),
-          ...(result.stopped ? { stopped: result.stopped.map(listedRow) } : {}),
+          rows: input.detail ? result.rows.map(listedRow) : result.rows.map((r) => compactRow(r, extras)),
+          ...(result.quiet
+            ? { quiet: input.detail ? result.quiet.map(listedRow) : result.quiet.map((r) => compactRow(r, extras)) }
+            : {}),
+          ...(result.stopped
+            ? {
+                stopped: input.detail
+                  ? result.stopped.map(listedRow)
+                  : result.stopped.map((r) => compactRow(r, extras)),
+              }
+            : {}),
         }),
-      });
+      };
+      // The state blocks go in after the text is lifted: their labels hold no title or loop label (stateBlock).
+      attachStates(body, extras.blocks);
+      const text = textResult(body);
       return ctx.clientSupportsApps
         ? { ...text, _meta: { "wardby/list": workListCard({ tab: input.tab, q, result }) } }
         : text;

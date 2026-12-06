@@ -302,7 +302,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       expect(stored).not.toBeNull();
       expect(stored).not.toContain(SECRET);
 
-      const listed = await asOwner("list_work", { tab: "active", label: stored!.toUpperCase() });
+      const listed = await asOwner("list_work", { tab: "active", detail: true, label: stored!.toUpperCase() });
       expect(listed.text).not.toContain(SECRET);
       const row = listed.json.rows.find((r: any) => r.documents.some((d: any) => d.id === doc));
       expect(row).toBeDefined();
@@ -346,9 +346,11 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
 
   it("list_work card data: only for a client that declared MCP Apps, same rows as the text", async () => {
     const apps = { extensions: { [MCP_APPS_EXTENSION_ID]: { mimeTypes: [MCP_APP_MIME] } } };
-    const plain = await (await connect(owner))("list_work", { tab: "active" });
+    const plain = await (await connect(owner))("list_work", { tab: "active", detail: true });
     expect(plain.meta?.["wardby/list"]).toBeUndefined();
-    const withApps = await (await connect(owner, undefined, undefined, apps))("list_work", { tab: "active" });
+    const withApps = await (
+      await connect(owner, undefined, undefined, apps)
+    )("list_work", { tab: "active", detail: true });
     expect(withApps.text).toBe(plain.text);
     expect(withApps.structured).toBeUndefined();
     const card = withApps.meta?.["wardby/list"] as WorkListCard;
@@ -490,7 +492,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
 
   it("list_work returns only what the caller can read, with titles inside the untrusted block", async () => {
     const asOwner = await connect(owner);
-    const mine = await asOwner("list_work", { tab: "active" });
+    const mine = await asOwner("list_work", { tab: "active", detail: true });
     expect(mine.isError).toBe(false);
     const row = mine.json.rows.find((r: any) => r.id === setId);
     expect(row).toMatchObject({ kind: "set", agentId: writer, issue: { provider: "jira", key: `${project}-1` } });
@@ -516,7 +518,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
 
     // The reader reads one document of the set; the stranger reads nothing.
     const theirs = await (await connect(reader))("list_work", { tab: "active" });
-    expect(theirs.json.rows.find((r: any) => r.id === setId).documents.map((d: any) => d.id)).toEqual([docId]);
+    expect(theirs.json.rows.find((r: any) => r.id === setId).documents.map((d: any) => d.documentId)).toEqual([docId]);
     expect(theirs.text).not.toContain("Wm lone");
     expect(theirs.json.titlesText).not.toContain("Wm lone");
     const none = await (await connect(stranger))("list_work", { tab: "active" });
@@ -672,6 +674,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       ["get_project", { work: secretSet }],
       ["attach_issue", { setId: secretSet, issue: ref(3) }],
       ["list_work", { tab: "active" }],
+      ["list_work", { tab: "active", detail: true }],
       ["detach_issue", { setId: secretSet, issue: ref(3) }],
       ["list_documents", { issue: ref(1) }],
       ["list_documents", {}],
@@ -690,7 +693,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       }
     }
     expect(sawBlock).toBe(true);
-    const active = await asOwner("list_work", { tab: "active" });
+    const active = await asOwner("list_work", { tab: "active", detail: true });
     expect(active.json.titlesText).toContain("Wm secret set");
     expect(active.json.titlesText).toContain("Wm issue title");
     const read = await asOwner("get_document", { documentId: created.id, omitContent: true });

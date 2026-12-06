@@ -509,6 +509,7 @@ export function reviewJson(view: ReviewView) {
             routerName: j.routerName,
             started: j.started.map((c) => ({ agentName: c.agentName, task: c.task })),
             waitingFor: j.waitingFor,
+            decision: j.decision,
           })),
         }
       : null,

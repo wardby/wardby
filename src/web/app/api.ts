@@ -266,6 +266,8 @@ export interface ReviewPayload {
       started: { agentName: string; task: string | null }[];
       /** For a verdict: the reviewers who had not given theirs yet when it was made. */
       waitingFor?: string[];
+      /** What the run decided (#721 change 7): "Moved on: …", "Sent back: …". Older servers leave it out. */
+      decision?: string | null;
     }[];
   } | null;
   can: {

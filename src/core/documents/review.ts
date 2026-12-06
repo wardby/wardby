@@ -42,7 +42,11 @@ import {
 } from "../review-routing/settle.js";
 import {
   afterVerdictText,
+  decisionText,
   documentStateLine,
+  nextLoopStage,
+  stateBlock,
+  type StateBlock,
   noteAfterStartText,
   noteQueuedText,
   type StateFacts,
@@ -220,6 +224,8 @@ export interface ReviewView {
    * panel's one sentence.
    */
   stateLine: StateLine;
+  /** The same state in structure, for MCP (#721 change 7 item 1): no title or loop label in its label. */
+  stateBlock: StateBlock;
   /** The state's super state and, once closed, its outcome (review-state.ts). */
   superState: SuperState;
   outcome: Outcome | null;
@@ -304,7 +310,11 @@ export interface ReviewRoutingView {
      * (names, as the reviewers list shows them). A router that started nothing then was waiting for them.
      */
     waitingFor: string[];
+    /** What the run decided, in one line (work/state.ts decisionText); null while it has not run or was refused. */
+    decision: string | null;
   }[];
+  /** The stage after this document's own in its router's declared loop (loopStages); null when none. */
+  usuallyNext: string | null;
   /**
    * The verdict (or change of reviewers) on the current version that completed the reviewers (#721, settle.ts):
    * `settling` while its router has not started yet (a note saved now still reaches it), `mine` when the viewer gave
@@ -1577,7 +1587,15 @@ async function routingView(
     },
   });
   if (!doc)
-    return { router: null, finishRoutes: false, finishJobEventId: null, now: new Date(), jobs: [], lastVerdict: null };
+    return {
+      router: null,
+      finishRoutes: false,
+      finishJobEventId: null,
+      now: new Date(),
+      jobs: [],
+      lastVerdict: null,
+      usuallyNext: null,
+    };
   // A plan set's shared set carries its router; a native option set is its own home (as the hook reads it).
   const set = doc.planSet ? doc.planSet.set : doc.set;
   const routerId = await resolveRouter(
@@ -1730,8 +1748,58 @@ async function routingView(
         })
       : null;
   const lastVerdict = router ? await completingVerdict(db, doc, documentId, viewer) : null;
+  // What each run decided (#721 change 7 item 6), from what its started agents wrote (ids and stages only).
+  const childIds = [...childrenOf.values()].flat().map((c) => c.id);
+  const grandchildren = childIds.length
+    ? await db.run.findMany({ where: { parentRunId: { in: childIds } }, select: { id: true, parentRunId: true } })
+    : [];
+  const topOf = new Map<string, string>([
+    ...childIds.map((id) => [id, id] as const),
+    ...grandchildren.map((g) => [g.id, g.parentRunId!] as const),
+  ]);
+  const wrote = topOf.size
+    ? await db.documentVersion.findMany({
+        where: { runId: { in: [...topOf.keys()] } },
+        select: { runId: true, document: { select: { id: true, setId: true, set: { select: { stage: true } } } } },
+      })
+    : [];
+  const loop = router ? await db.agent.findUnique({ where: { id: router.id }, select: { loopStages: true } }) : null;
+  const loopStages = Array.isArray(loop?.loopStages)
+    ? (loop.loopStages as unknown[]).filter((x): x is string => typeof x === "string")
+    : [];
+  const ownStage = set
+    ? ((await db.documentSet.findUnique({ where: { id: set.id }, select: { stage: true } }))?.stage ?? null)
+    : null;
+  // The declared next stage is the router's configured text, not a stored (already redacted) stage: redacted by exact
+  // value against the router's secret values, and none without them (fail closed).
+  const declaredNext = loopStages.length ? nextLoopStage(loopStages, ownStage) : null;
+  const routerSecrets = declaredNext && router ? await secrets(router.id) : null;
+  const usuallyNext = declaredNext && routerSecrets ? redactExactSecretValues(declaredNext, [...routerSecrets]) : null;
+  const decide = (j: (typeof jobs)[number], waitingFor: string[]): string | null => {
+    const name = routers.get(j.routerAgentId)?.name ?? "The router";
+    if (j.outcome !== "started" && j.outcome !== "combined") return null;
+    const kids = j.routerRunId ? (childrenOf.get(j.routerRunId) ?? []) : [];
+    if (kids.length === 0)
+      return decisionText(name, waitingFor.length ? { kind: "waiting", who: waitingFor } : { kind: "nothing" });
+    const k = kids[0];
+    const own = wrote.filter((w) => w.runId && topOf.get(w.runId) === k.id);
+    const here = own.some((w) => w.document.id === documentId || (set !== null && w.document.setId === set.id));
+    if (here) return decisionText(name, { kind: "sent_back", agent: k.agent.name });
+    const elsewhere = own.find((w) => w.document.setId !== (set?.id ?? null));
+    if (elsewhere)
+      return decisionText(name, {
+        kind: "moved_on",
+        agent: k.agent.name,
+        stage: elsewhere.document.set?.stage ?? null,
+      });
+    // Nothing written yet: the agent that writes this stage revises it; any other agent works on the next stage.
+    if (k.agentId === doc.agentId || (set !== null && k.agentId === set.agentId))
+      return decisionText(name, { kind: "sent_back", agent: k.agent.name });
+    return decisionText(name, { kind: "moved_on", agent: k.agent.name, stage: usuallyNext });
+  };
   return {
     router,
+    usuallyNext,
     finishRoutes,
     finishJobEventId,
     lastVerdict,
@@ -1755,6 +1823,7 @@ async function routingView(
             })),
           ),
           waitingFor: waitingAt.get(j.reviewEventId) ?? [],
+          decision: decide(j, waitingAt.get(j.reviewEventId) ?? []),
         })),
     ),
   };
@@ -2098,7 +2167,7 @@ export async function getReviewView(
     if (written && at > written.startedAt) r.noteLate = { title: written.title, router: null };
     else if (routerStart && at > routerStart) r.noteLate = { title: null, router: routing!.router!.name };
   }
-  const view: Omit<ReviewView, "stateLine"> = {
+  const view: Omit<ReviewView, "stateLine" | "stateBlock"> = {
     documentId,
     state,
     currentVersion: rule.currentVersion,
@@ -2199,7 +2268,21 @@ export async function getReviewView(
             changesWaiting: new Set(view.changesWaiting ? [documentId] : []),
           })
         ).get(documentId);
-  return { ...view, stateLine: documentStateLine(reviewStateFacts(view, live)) };
+  const facts = reviewStateFacts(view, live);
+  const carriedBy =
+    view.replacedBy?.carried === true
+      ? await db.document.findUnique({ where: { id: view.replacedBy.id }, select: { setId: true } })
+      : null;
+  return {
+    ...view,
+    stateLine: documentStateLine(facts),
+    stateBlock: stateBlock(
+      facts,
+      view.replacedBy?.carried
+        ? { documentId: view.replacedBy.id, setId: carriedBy?.setId ?? null, stageLabel: view.replacedBy.stage ?? null }
+        : null,
+    ),
+  };
 }
 
 /**
@@ -2207,7 +2290,7 @@ export async function getReviewView(
  * review panel, the banner and MCP get_document/review_document read the line this makes.
  */
 export function reviewStateFacts(
-  view: Omit<ReviewView, "stateLine">,
+  view: Omit<ReviewView, "stateLine" | "stateBlock">,
   live?: Pick<StateFacts, "withAgent" | "nextAgent"> & Partial<StateFacts>,
 ): StateFacts {
   const router = view.routing?.router?.name ?? null;
@@ -2237,8 +2320,8 @@ export function reviewStateFacts(
         : null,
     withAgent: live?.withAgent ?? null,
     nextAgent: live?.nextAgent ? { ...live.nextAgent, stage: live.nextAgent.stage ?? null } : null,
-    decision: live?.decision ?? null,
-    usuallyNext: live?.usuallyNext ?? null,
+    decision: live?.decision ?? view.routing?.jobs.find((j) => j.decision)?.decision ?? null,
+    usuallyNext: live?.usuallyNext ?? view.routing?.usuallyNext ?? null,
     handoff: live?.handoff ?? null,
     now: view.routing?.now,
   };

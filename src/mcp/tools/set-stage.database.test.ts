@@ -258,7 +258,7 @@ describe.skipIf(!process.env.DATABASE_URL)("set stage labels (database)", { time
     }
 
     const call = await connect(owner);
-    const listed = await call("list_work", { tab: "active" });
+    const listed = await call("list_work", { tab: "active", detail: true });
     expect(listed.isError).toBe(false);
     expect(listed.text).not.toContain(SECRET);
     const listedRow = listed.json.rows.find((r: any) => r.id === design.setId);
@@ -267,6 +267,11 @@ describe.skipIf(!process.env.DATABASE_URL)("set stage labels (database)", { time
     expect(listed.json.titlesText).toContain(`${design.setId}.stage: "Design"`);
     expect(listed.json.rows.find((r: any) => r.id === plain.setId).stage).toBeNull();
     expect(listed.json.titlesText).toContain(`${dropped.setId}.stage`);
+    // The compact rows' "Usually next in this loop" is the router's declared text: redacted against its values.
+    const compact = await call("list_work", { tab: "active" });
+    expect(compact.isError).toBe(false);
+    expect(compact.text).not.toContain(SECRET);
+    expect(compact.json.titlesText).toContain(`${design.setId}.nextStageText: "Usually next in this loop: QA."`);
 
     const got = await call("get_project", { issue: `jira:${project}-1` });
     expect(got.isError).toBe(false);

@@ -573,6 +573,8 @@ export class ReviewPanel {
             "li",
             {},
             timeEl(j.at, relativeTime(j.at), { class: "rv-when" }),
+            // What the run decided, in one line from what it did (#721 change 7, core decisionText).
+            j.decision ? h("div", { class: "rv-decision" }, ` ${j.decision}`) : null,
             ...(j.outcome === "started" && j.started.length
               ? j.started.map((c) =>
                   h(
@@ -601,7 +603,10 @@ export class ReviewPanel {
                           ? ` ${ROUTING_WAIT[j.outcome]}`
                           : j.outcome === "started"
                             ? // Started nothing while reviewers were still to give a verdict: it was waiting for them.
-                              ` ${j.waitingFor?.length ? routingWaitingText(j.routerName, j.waitingFor) : routingNothingText(j.routerName)}`
+                              // The decision line above says it when the server sent one.
+                              j.decision
+                              ? ""
+                              : ` ${j.waitingFor?.length ? routingWaitingText(j.routerName, j.waitingFor) : routingNothingText(j.routerName)}`
                             : ` ${ROUTING_REFUSAL[j.outcome] ?? "Not routed."}`,
                 ]),
           ),

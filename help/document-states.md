@@ -23,6 +23,16 @@ tags:
     Finished by author,
     badge,
     reviewState,
+    state line,
+    naming table,
+    verdicts in,
+    In review,
+    Carried into,
+    With agent,
+    Part of,
+    Moved on,
+    Sent back,
+    Usually next in this loop,
   ]
 appliesTo: ">=0.12.0"
 ---

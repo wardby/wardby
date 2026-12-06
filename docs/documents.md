@@ -55,6 +55,22 @@ directory.
 
 ## Tools
 
+MCP results carry each document's state in structure: `state.label` (the
+label the page shows, from the same function; no title or loop label in it),
+`state.super`, `state.outcome` (`carried` for a stage the loop carried on,
+with `state.carriedInto` giving the document, set and stage it continues in)
+on `get_document`, `review_document`, `list_documents` and `list_work`.
+`get_document`'s `reviewText` starts with `State: <label>. <sentence>` and a
+`Routing:` line saying what the router's newest run decided ("Moved on:
+loop-critic is writing the Critique (feature-router decided).", "Sent back:
+loop-explorer is revising it (feature-router decided)."), worked out from what
+the run's started agents wrote, never from the run's text; the Routing log on
+the page shows the same line. `nextStage.stageLabel` is the stage after this
+one in the router's `loopStages` ("Usually next in this loop: Critique." in the
+review panel when nothing else is happening). Every tool that takes
+`documentId` also accepts `id`; `list_work` rows are compact unless you pass
+`detail: true`.
+
 | Tool                                                         | Scope             | Purpose                                                                                                                                                                                       |
 | ------------------------------------------------------------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `create_document`                                            | `documents:write` | Create a document or a design (`kind`); optionally link it to a repository and coding agent                                                                                                   |

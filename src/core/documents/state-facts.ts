@@ -11,6 +11,10 @@
  * - nextAgent: the live run the router started for the next stage, on the reviewed document's set.
  */
 import type { PrismaClient } from "#prisma";
+import { documentSecretValues } from "./redact.js";
+
+type Cipher = Parameters<typeof documentSecretValues>[1];
+import { redactExactSecretValues } from "../secret-spans.js";
 import { carriedInto } from "./carried.js";
 import { draftPartOf, partOfTitle } from "./draft-part-of.js";
 import { changesWaitingDocs } from "./review-round.js";
@@ -18,7 +22,7 @@ import { isReviewState, reviewerCounts } from "./review-state.js";
 import { documentRouter } from "../review-routing/lineage.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { workingOnSets, type WorkingMark } from "../work/working.js";
-import { documentStateLine, type StateFacts } from "../work/state.js";
+import { documentStateLine, nextLoopStage, stateBlock, type StateBlock, type StateFacts } from "../work/state.js";
 
 export type ListedFacts = Omit<StateFacts, "state" | "label" | "partOf" | "acceptedByAgent" | "declinedBy">;
 
@@ -195,4 +199,94 @@ export async function listedStateMarks(
     listedStateLabels(db, docs, { changesWaiting }),
   ]);
   return { changesWaiting, carried: new Set(carried.keys()), labels };
+}
+
+/**
+ * Each listed document's state in structure (#721 change 7 item 1, work/state.ts stateBlock): label, super state,
+ * outcome, and for a carried stage the document, set and stage it continues in. Ids, enums, agent names and stage
+ * labels only.
+ */
+export async function listedStateBlocks(
+  db: PrismaClient,
+  docs: readonly (Doc & Pick<StateFacts, "partOf" | "acceptedByAgent" | "declinedBy">)[],
+  opts: Parameters<typeof listedStateFacts>[2] = {},
+): Promise<Map<string, StateBlock>> {
+  const open = docs.filter((d) => isReviewState(d.state));
+  const facts = await listedStateFacts(db, open, opts);
+  const carried = open.filter((d) => facts.get(d.id)?.carried);
+  const targets = carried.length
+    ? await db.document.findMany({
+        where: { id: { in: carried.map((d) => d.id) } },
+        select: { id: true, replacedBy: { select: { id: true, setId: true, set: { select: { stage: true } } } } },
+      })
+    : [];
+  const target = new Map(targets.map((t) => [t.id, t.replacedBy]));
+  const partOf = await draftPartOf(
+    db,
+    open.filter((d) => d.state === "draft" && d.partOf === undefined).map((d) => d.id),
+  );
+  const out = new Map<string, StateBlock>();
+  for (const d of open) {
+    const by = target.get(d.id);
+    out.set(
+      d.id,
+      stateBlock(
+        {
+          ...facts.get(d.id),
+          state: d.state as StateFacts["state"],
+          partOf: d.partOf !== undefined ? d.partOf : partOf.has(d.id) ? "x" : null,
+          acceptedByAgent: d.acceptedByAgent ?? null,
+          declinedBy: d.declinedBy ?? null,
+        },
+        by ? { documentId: by.id, setId: by.setId, stageLabel: by.set?.stage ?? null } : null,
+      ),
+    );
+  }
+  return out;
+}
+
+/**
+ * The stage after each set's own in its router's declared loop (#721 change 7 item 7: "Usually next in this loop"),
+ * by set id; null when the router declares none or this is the last stage. Stage labels only. A declared stage is the
+ * router's configured text, so it is redacted by exact value against the router's secret values; without a cipher, or
+ * when those values cannot be read, every entry is null (fail closed).
+ */
+export async function usuallyNextOfSets(
+  db: PrismaClient,
+  setIds: readonly string[],
+  cipher: Cipher | undefined,
+): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  if (setIds.length === 0 || !cipher) return out;
+  const sets = await db.documentSet.findMany({
+    where: { id: { in: [...setIds] } },
+    select: { id: true, stage: true, routerAgentId: true },
+  });
+  const routerIds = [...new Set(sets.flatMap((s) => (s.routerAgentId ? [s.routerAgentId] : [])))];
+  const routers = new Map(
+    (routerIds.length
+      ? await db.agent.findMany({
+          where: liveAgentWhere({ id: { in: routerIds } }),
+          select: { id: true, loopStages: true },
+        })
+      : []
+    ).map((a) => [
+      a.id,
+      Array.isArray(a.loopStages) ? (a.loopStages as unknown[]).filter((x): x is string => typeof x === "string") : [],
+    ]),
+  );
+  const values = new Map<string, readonly string[] | null>(
+    await Promise.all(
+      [...routers.keys()].map(
+        async (id) => [id, await documentSecretValues(db, cipher, id).catch(() => null)] as const,
+      ),
+    ),
+  );
+  for (const s of sets) {
+    const stages = s.routerAgentId ? (routers.get(s.routerAgentId) ?? []) : [];
+    const next = s.stage && stages.length ? nextLoopStage(stages, s.stage) : null;
+    const secret = s.routerAgentId ? values.get(s.routerAgentId) : null;
+    out.set(s.id, next && secret ? redactExactSecretValues(next, [...secret]) : null);
+  }
+  return out;
 }

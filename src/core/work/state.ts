@@ -713,6 +713,77 @@ export function documentStateLine(f: StateFacts): StateLine {
   return line(replaced, now ?? f.decision ?? (sup === "closed" || sup === "archived" ? null : next));
 }
 
+/**
+ * The state as MCP gives it in structure (#721 change 7 item 1): the label, super state and outcome, and where a
+ * carried stage went. The structured label never holds text a person or agent wrote beyond names the tools already
+ * give as names: no loop label (that stays in reviewText/titlesText, as before), no title (a draft's "Part of …"
+ * names the document generically; a carried stage names its stage, else "Carried forward").
+ */
+export interface StateBlock {
+  label: string;
+  super: SuperState;
+  outcome: StateLine["outcome"];
+  /** A carried stage: the document it continues in, its set and that set's stage label (ids and a stage only). */
+  carriedInto?: { documentId: string; setId: string | null; stageLabel: string | null };
+}
+
+/** What a draft is part of, in structure: never its title. */
+export const PART_OF_REVIEW_TEXT = "the document in review";
+
+export function stateBlock(
+  f: StateFacts,
+  carried?: { documentId: string; setId: string | null; stageLabel: string | null } | null,
+): StateBlock {
+  const line = documentStateLine({
+    ...f,
+    label: null,
+    partOf: f.partOf ? PART_OF_REVIEW_TEXT : null,
+    replacedByTitle: null,
+    carriedInto: f.carried ? (carried?.stageLabel ?? null) : null,
+  });
+  return {
+    label: line.label,
+    super: line.super,
+    outcome: line.outcome,
+    ...(f.carried && carried ? { carriedInto: carried } : {}),
+  };
+}
+
+/**
+ * What a router run decided (#721 change 7 item 6), from what the run did, never from its text: the agents it
+ * started and what they wrote (this document or its set: sent back; another set: moved on), or who it waited for.
+ */
+export type RouterDecision =
+  | { kind: "moved_on"; agent: string; stage: string | null }
+  | { kind: "sent_back"; agent: string }
+  | { kind: "waiting"; who: readonly string[] }
+  | { kind: "nothing" };
+
+/**
+ * The decision in one line, outcome first (the critique: reviewers read the outcome, not the router):
+ * "Moved on: loop-critic is writing the Critique (feature-router decided).", "Sent back: loop-explorer is revising
+ * it (feature-router decided).", "feature-router is waiting for Sam and Priya.", "feature-router started nothing.".
+ */
+export function decisionText(router: string, d: RouterDecision): string {
+  switch (d.kind) {
+    case "moved_on":
+      return `Moved on: ${d.agent} is writing ${d.stage ? `the ${d.stage}` : "the next stage"} (${router} decided).`;
+    case "sent_back":
+      return `Sent back: ${d.agent} is revising it (${router} decided).`;
+    case "waiting":
+      return `${router} is waiting for ${namesText(d.who)}.`;
+    case "nothing":
+      return `${router} started nothing.`;
+  }
+}
+
+/** The stage after `stage` in the router's declared loop; the first stage for a document outside any stage. */
+export function nextLoopStage(loopStages: readonly string[], stage: string | null): string | null {
+  if (stage === null) return loopStages[0] ?? null;
+  const at = loopStages.findIndex((s) => s.toLowerCase() === stage.toLowerCase());
+  return at >= 0 ? (loopStages[at + 1] ?? null) : null;
+}
+
 function outcomeOf(f: StateFacts): StateLine["outcome"] {
   if (f.state === "replaced" && f.carried) return "carried";
   return outcome(f.state);

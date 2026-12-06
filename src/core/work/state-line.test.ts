@@ -156,3 +156,43 @@ describe("documentStateLine: the naming table (#721 proposal 2)", () => {
     ).toBe("Carried into Critique");
   });
 });
+
+describe("what the router decided, the next stage, and the state in structure (#721 change 7)", () => {
+  it("says each decision outcome first", async () => {
+    const { decisionText } = await import("./state.js");
+    expect(decisionText(router, { kind: "moved_on", agent: "loop-critic", stage: "Critique" })).toBe(
+      "Moved on: loop-critic is writing the Critique (feature-router decided).",
+    );
+    expect(decisionText(router, { kind: "sent_back", agent: "loop-explorer" })).toBe(
+      "Sent back: loop-explorer is revising it (feature-router decided).",
+    );
+    expect(decisionText(router, { kind: "waiting", who: ["Sam", "Priya"] })).toBe(
+      "feature-router is waiting for Sam and Priya.",
+    );
+    expect(decisionText(router, { kind: "nothing" })).toBe("feature-router started nothing.");
+  });
+
+  it("names the stage after this one, the first for a brief, and none after the last", async () => {
+    const { nextLoopStage } = await import("./state.js");
+    expect(nextLoopStage(["Directions", "Critique"], "directions")).toBe("Critique");
+    expect(nextLoopStage(["Directions", "Critique"], null)).toBe("Directions");
+    expect(nextLoopStage(["Directions", "Critique"], "Critique")).toBeNull();
+  });
+
+  it("keeps titles and loop labels out of the structured label", async () => {
+    const { stateBlock } = await import("./state.js");
+    expect(stateBlock({ state: "draft", partOf: "Secret title" }).label).toBe("Part of the document in review");
+    expect(stateBlock({ state: "finished", label: "QA: Fail" }).label).toBe("Finished by author");
+    expect(
+      stateBlock(
+        { state: "replaced", carried: true, carriedInto: "Critique: some title" },
+        { documentId: "d2", setId: "s2", stageLabel: "Critique" },
+      ),
+    ).toEqual({
+      label: "Carried into Critique",
+      super: "closed",
+      outcome: "carried",
+      carriedInto: { documentId: "d2", setId: "s2", stageLabel: "Critique" },
+    });
+  });
+});

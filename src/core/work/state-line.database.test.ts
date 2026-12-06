@@ -57,13 +57,14 @@ describe.skipIf(!process.env.DATABASE_URL)("one state line on every surface (dat
     await db.$disconnect();
   });
 
+  let n = 0;
   const set = async (stage: string) =>
     (
       await db.documentSet.create({
         data: {
           agentId: writer,
           ownerId: owner,
-          name: `${stage}-${s}`,
+          name: `${stage}-${s}-${n++}`,
           createdByRunId: childRun,
           routerAgentId: router,
           stage,
@@ -140,5 +141,45 @@ describe.skipIf(!process.env.DATABASE_URL)("one state line on every surface (dat
     expect(await labels(overview, directions)).toEqual(everywhere("Carried into Critique"));
     // The drafts the stage close carried read the same.
     expect(await labels(draft, directions)).toEqual(everywhere("Carried into Critique"));
+  });
+
+  it("the Routing log and get_document say what the router decided, from what its run did (#721 change 7 item 6)", async () => {
+    const directions = await set("Directions");
+    const critiqueSet = await set("Critique");
+    const overview = await doc(directions, "Overview to decide");
+    await submitForReview(db, cipher, { documentId: overview, viewer: asOwner, reviewers: [sam] });
+    await verdict(overview, sam, "approve");
+    const event = await db.documentReviewEvent.findFirstOrThrow({
+      where: { documentId: overview, kind: "approved" },
+      orderBy: { createdAt: "desc" },
+    });
+    const run = (await db.run.create({ data: { agentId: router, status: "succeeded" } })).id;
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: event.id,
+        documentId: overview,
+        routerAgentId: router,
+        routerRunId: run,
+        outcome: "started",
+      },
+    });
+    const decision = async () =>
+      (await getReviewView(db, overview, asOwner, cipher)).routing?.jobs.find((j) => j.decision)?.decision ?? null;
+    // Nothing started, nobody owed: "started nothing".
+    expect(await decision()).toBe(`${router} started nothing.`);
+    // Its child wrote the next stage's document: moved on, named by that stage.
+    const child = (await db.run.create({ data: { agentId: writer, parentRunId: run, status: "running" } })).id;
+    const next = await doc(critiqueSet, "Critique written by the child");
+    await db.documentVersion.updateMany({ where: { documentId: next }, data: { runId: child } });
+    expect(await decision()).toBe(`Moved on: ${writer} is writing the Critique (${router} decided).`);
+    const view = await getReviewView(db, overview, asOwner, cipher);
+    expect(reviewPayload(view).reviewText).toContain(`Routing: Moved on: ${writer} is writing the Critique`);
+    // Had it written this document instead: sent back.
+    await db.documentVersion.updateMany({ where: { documentId: next }, data: { runId: null } });
+    await db.documentVersion.updateMany({ where: { documentId: overview }, data: { runId: child } });
+    expect(await decision()).toBe(`Sent back: ${writer} is revising it (${router} decided).`);
+    // The next stage in the router's declared loop, never a promise.
+    expect(view.routing?.usuallyNext).toBe("Critique");
+    expect(reviewPayload(view).nextStage).toEqual({ stageLabel: "Critique" });
   });
 });
