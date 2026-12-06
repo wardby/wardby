@@ -157,6 +157,61 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     await expect(assertWorkActive(db, { setId: c })).rejects.toThrow("work_parked");
   });
 
+  it("stopped_work_in_flight_run_submits_nothing (X1): stop, then a run already going finishes: nothing submitted, nobody asked", async () => {
+    // The Directions set and its router's run (for an approval of it), which started a writer for the next stage.
+    const directions = await nativeSet();
+    await doc(directions, "Directions overview");
+    const routerRun = await db.run.create({ data: { agentId: router, status: "running", triggeredById: owner.id } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: `ws-x1-${randomUUID()}`,
+        setId: directions,
+        routerAgentId: router,
+        routerRunId: routerRun.id,
+        outcome: "started",
+      },
+    });
+    const critic = await db.run.create({ data: { agentId: writer, parentRunId: routerRun.id, status: "running" } });
+    const call = (name: string, args: unknown, run = critic.id) =>
+      handleDocumentTool(name, JSON.stringify(args), { db, cipher, agentId: writer, runId: run }).then((r) =>
+        JSON.parse(r),
+      );
+    // Before the stop, the writer drafts the next stage in a new set of its own.
+    const draft = await call("doc_create", { title: "Critique", markdown: "# c\n", set: `ws-x1-critique-${s}` });
+    expect(draft.id).toEqual(expect.any(String));
+
+    // The person stops the Directions; nothing here may stop runs, so the router's run and the writer keep going.
+    const stopped = await setWorkState(db, cipher, {
+      target: { setId: directions },
+      state: "stopped",
+      reason: "wrapping up",
+      viewer: person(),
+    });
+    expect(stopped.runsStopped).toBe(0);
+
+    // The run already going finishes its work: every write is refused, a new set included.
+    expect(await call("doc_submit_for_review", { documentId: draft.id })).toMatchObject({ error: "work_parked" });
+    expect(
+      await call("doc_publish_version", { documentId: draft.id, markdown: "# c2\n", baseNumber: 1 }),
+    ).toMatchObject({ error: "work_parked" });
+    expect(
+      await call("doc_create", { title: "Critique again", markdown: "# c\n", set: `ws-x1-again-${s}` }),
+    ).toMatchObject({ error: "work_parked" });
+    expect(await db.documentSet.count({ where: { name: `ws-x1-again-${s}` } })).toBe(0);
+    // Nothing submitted, nobody asked.
+    expect((await db.document.findUniqueOrThrow({ where: { id: draft.id } })).reviewState).toBe("draft");
+    expect(await db.documentReviewer.count({ where: { documentId: draft.id } })).toBe(0);
+    expect((await rowsOf(owner.id, "waiting")).some((r) => r.documents.some((d) => d.id === draft.id))).toBe(false);
+    // A run outside the stopped work's routing is not held by it.
+    expect(
+      await call("doc_publish_version", { documentId: draft.id, markdown: "# c2\n", baseNumber: 1 }, runId),
+    ).toMatchObject({ number: 2 });
+
+    // A person reopens the Directions: its routed runs may write again.
+    await setWorkState(db, cipher, { target: { setId: directions }, state: null, viewer: person() });
+    expect(await call("doc_submit_for_review", { documentId: draft.id })).not.toHaveProperty("error");
+  });
+
   it("reopen_issue_leaves_set_parked_on_its_own", async () => {
     const itemId = await issue(2);
     const own = await nativeSet();

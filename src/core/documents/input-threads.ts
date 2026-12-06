@@ -53,6 +53,7 @@ import { lateNoteBodyHead, lateVerdictBodyHead, rewriteThreadBody } from "../wor
 import { lateNotes, type LateNoteNotice, type LateNoteView } from "./late-notes.js";
 import { documentHold, type DocumentHold } from "./hold.js";
 import { recordRewriteAsked } from "./input-changed.js";
+import { assertWorkWritable } from "../work/work-state.js";
 
 export { broughtIntoText, SENT_ON_REPLY } from "./input-thread-words.js";
 export type { LateNoteNotice, LateNoteView } from "./late-notes.js";
@@ -381,7 +382,11 @@ export async function sendWithInputThreads(
   // On hold (#721 hold and rerun, hold.ts): any send is the rewrite, one run carrying what was selected.
   const hold = await documentHold(db, input.documentId);
   if (hold) return claimRewrite(db, deps, input);
-  if (input.rewrite) throw new Error("document_not_on_hold");
+  // Parked, stopped or done work is never on hold and starts no run: work_parked says why, not "not on hold" (#721).
+  if (input.rewrite) {
+    await assertWorkWritable(db, { documentId: input.documentId }, input.viewer);
+    throw new Error("document_not_on_hold");
+  }
   return sendNow(db, deps, input);
 }
 

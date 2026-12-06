@@ -749,6 +749,12 @@ export const TAKE_BACK_TEXT = "Take it back";
 export const takeBackHintText = (router: string): string =>
   `Taking it back makes it a draft again: ${router} does not start anything from this finish.`;
 export const tooLateToTakeBackText = (agent: string): string => `Too late to take back: ${agent} is already working.`;
+/**
+ * Take it back, no longer offered once the router's agent has written the first stage (#721 X3): the reason, so the
+ * button never just disappears.
+ */
+export const tooLateRouterStartedText = (router: string, agent: string): string =>
+  `Too late: ${router} already started ${agent}.`;
 export const STOP_THE_WORK_TEXT = "Stop the work…";
 /** Take it back, refused by the server: the hand-off moved on (or its router's run is one they may not stop). */
 export const TAKE_BACK_REFUSED_TEXT =

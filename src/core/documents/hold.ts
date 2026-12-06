@@ -26,6 +26,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "./access.js";
+import { asWorkHold } from "./review-state.js";
 import { principalNames } from "./comments.js";
 import { dependentsOfAny } from "./dependents.js";
 import { changesWaitingDocs } from "./review-round.js";
@@ -95,6 +96,7 @@ export async function documentHolds(
       agentId: true,
       setId: true,
       planSetId: true,
+      planSet: { select: { setId: true } },
       reviewState: true,
       createdAt: true,
       inputVersionsCleared: true,
@@ -111,7 +113,11 @@ export async function documentHolds(
         sentBack.map((d) => ({ id: d.id, setId: d.setId, state: d.reviewState })),
       )
     : new Set<string>();
-  const docs = found.filter((d) => d.reviewState === "in_review" || openRound.has(d.id));
+  const inRound = found.filter((d) => d.reviewState === "in_review" || openRound.has(d.id));
+  // Parked, stopped or done work asks no one (#721 X2): its documents are never on hold, so a stopped document shows
+  // no hold line, no Rewrite / Review as is and no owner item. A reopen brings the hold back if it still holds.
+  const held = await heldWorkDocuments(db, inRound);
+  const docs = inRound.filter((d) => !held.has(d.id));
   if (docs.length === 0) return out;
 
   // When each was written: the start of the run that wrote its newest agent-written version, else its creation.
@@ -321,6 +327,40 @@ export async function documentHolds(
       // A rewrite that wrote a version moved "written" past the cause, so a hold still here means it wrote none.
       stoppedWithout: !running && last && isTerminal(last.status) ? last.agent.name : null,
     });
+  }
+  return out;
+}
+
+/**
+ * The documents among `docs` whose work a person parked, stopped or marked done (work-state.ts): the state of the
+ * document's set (its own, or its plan's shared set), else of an issue a document outside a set is live-linked to.
+ */
+async function heldWorkDocuments(
+  db: PrismaClient,
+  docs: readonly { id: string; setId: string | null; planSet: { setId: string | null } | null }[],
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (docs.length === 0) return out;
+  const setOf = (d: (typeof docs)[number]) => d.setId ?? d.planSet?.setId ?? null;
+  const setIds = [...new Set(docs.flatMap((d) => (setOf(d) ? [setOf(d)!] : [])))];
+  const heldSets = new Set(
+    setIds.length
+      ? (await db.documentSet.findMany({ where: { id: { in: setIds } }, select: { id: true, workState: true } }))
+          .filter((x) => asWorkHold(x.workState))
+          .map((x) => x.id)
+      : [],
+  );
+  const lone = docs.filter((d) => !setOf(d)).map((d) => d.id);
+  const links = lone.length
+    ? await db.workIssueLink.findMany({
+        where: { documentId: { in: lone }, detachedAt: null },
+        select: { documentId: true, workItem: { select: { workState: true } } },
+      })
+    : [];
+  for (const d of docs) {
+    const setId = setOf(d);
+    if (setId ? heldSets.has(setId) : links.some((l) => l.documentId === d.id && asWorkHold(l.workItem.workState)))
+      out.add(d.id);
   }
   return out;
 }

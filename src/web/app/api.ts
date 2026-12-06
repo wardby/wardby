@@ -209,6 +209,8 @@ export interface GateEvidencePayload {
 
 export interface ReviewPayload {
   state: ReviewState;
+  /** Why a finished brief can no longer be taken back (core takeBackTooLate, #721 X3); absent otherwise. */
+  takeBackTooLate?: string | null;
   /** Who declined it (while rejected): "Declined" for a person, "Not chosen" for a choice. Older servers leave it out. */
   declinedBy?: "person" | "choice" | null;
   /** The newer document that replaced this one (while replaced). */

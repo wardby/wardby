@@ -347,7 +347,9 @@ at a time with **Show all (n)**:
   stops the runs the router started that you may stop, then the router's run
   if you may stop it (which also stops anything it started that is still
   going, as `stop_run` does), says how many it stopped and how many are still
-  going, and leaves the brief finished.
+  going, and leaves the brief finished. Once that agent has written the first
+  stage, the Review tab (and `reviewText`) says "Too late: <router> already
+  started <agent>." and the work is stopped from its project.
   Each row has the feature's name (to its project view),
   its set name in grey, the project's stages up to the current one (done and
   current; stages still to come are not drawn), who it is with or waits on in
@@ -627,7 +629,13 @@ says, and a plan ticket build, which posts "did not start (`work_parked`)");
 `doc_submit_for_review`, `doc_reply_to_thread`, `doc_resolve_thread`,
 `doc_pin`, `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` on
 the set's documents, and a stage close of the set (`doc_close_stage`, or a
-person's `close_stage`). `request_work` always starts new work. Park stops no run
+person's `close_stage`). A run routed for the work (the router run told of the
+park or stop, or any run below a router run of the work still going, such as a
+writer started before the stop) starts no sub-agent and writes nothing
+anywhere, a new set included, so stopped work never starts its next stage by
+itself; a send of a document's comments to its agent is refused too. A document
+of parked, stopped or completed work is never on hold: no Rewrite or Review as
+is, and no owner item. `request_work` always starts new work. Park stops no run
 already going; Stop does: it stops the work's runs still pending or running
 (runs attributed to the issue, the set's router runs for review actions, and
 runs given access to a document of the set), through the same core stop as

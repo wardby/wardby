@@ -66,7 +66,6 @@ import {
   TAKE_BACK_REFUSED_TEXT,
   TAKE_BACK_TEXT,
   takeBackHintText,
-  tooLateToTakeBackText,
 } from "../../core/work/state.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
 
@@ -1095,8 +1094,9 @@ export class ReviewPanel {
             // Take it back (#721 recovery 3): while the hand-off has started no agent (core can.takeBack).
             can.takeBack ? text(takeBackHintText(hand.router)) : null,
             can.takeBack ? this.button(TAKE_BACK_TEXT, () => void this.takeBack(), "neutral", "undo") : null,
-            // Once an agent started: the too-late line and Stop the work… (core can.stopHandoff).
-            can.stopHandoff && hand.agent ? text(tooLateToTakeBackText(hand.agent.name)) : null,
+            // Once an agent started: why it can't be taken back (core takeBackTooLate, #721 X3), then Stop the work…
+            // (core can.stopHandoff) while that agent still writes.
+            r.takeBackTooLate ? text(r.takeBackTooLate) : null,
             can.stopHandoff
               ? this.button(STOP_THE_WORK_TEXT, () => this.open("stop_handoff"), "neutral", "stop")
               : null,

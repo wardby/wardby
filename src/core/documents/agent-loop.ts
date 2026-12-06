@@ -79,6 +79,7 @@ import { getDocument, publishVersion } from "./service.js";
 import { withHtmlEscapedForms } from "./formats/boards.js";
 import { formatFor, type DocumentFormat } from "./formats/index.js";
 import { liveAgentWhere } from "../live-agent.js";
+import { assertWorkWritable } from "../work/work-state.js";
 import { notifyThreadChange } from "./dependents.js";
 
 export { currentDocumentHeading, MAX_SEND_MARKDOWN_CHARS, REPLIES_FENCE } from "./agent-formats.js";
@@ -563,6 +564,7 @@ export const isTerminalRunStatus = (status: string): boolean => TERMINAL.has(sta
  */
 export async function assertSendable(db: PrismaClient, documentId: string, viewer: Viewer): Promise<void> {
   await sendableLink(db, documentId, viewer);
+  await assertWorkWritable(db, { documentId });
 }
 
 export async function sendThreadsToAgent(
@@ -572,6 +574,9 @@ export async function sendThreadsToAgent(
 ): Promise<{ runId: string; status: string }> {
   const link = await sendableLink(db, input.documentId, input.viewer);
   const { doc } = link;
+  // Parked, stopped or done work starts no agent run (#721 X1: stopped work never restarts itself), after the access
+  // check above so a refusal confirms nothing.
+  await assertWorkWritable(db, { documentId: doc.id });
 
   const ids = [...new Set(input.threadIds)];
   await checkThreadsSendable(db, deps, doc.id, ids);

@@ -31,6 +31,11 @@ export interface BriefHandoff {
   started: { setId: string; stage: string | null } | null;
   /** An agent the router started, before it has written anything (or into a set with no stage label). */
   agent: { name: string; startedAt: Date } | null;
+  /**
+   * The first agent the router's run started, whatever it has written since (#721 X3): who the too-late line names
+   * once the hand-off can no longer be taken back. Null while the router has started none.
+   */
+  firstAgent: string | null;
   /** The router's run ended having started no agent: something the brief's owner is asked about. */
   nothing: boolean;
   /** The finish event this hand-off is for. */
@@ -162,6 +167,7 @@ export async function briefHandoffs(
     const h = base(name, job.routerAgentId, job.runId, finish.id);
     const kids = job.runId ? children.filter((c) => c.parentRunId === job.runId) : [];
     if (job.runId && kids.length > 0) {
+      h.firstAgent = kids[0].agent.name;
       h.started = firstSetOf.get(job.runId) ?? null;
       if (!h.started || h.started.stage === null) h.agent = { name: kids[0].agent.name, startedAt: kids[0].startedAt };
     } else if (!pending && job.runId && !RUNNING.has(statusOf.get(job.runId) ?? "")) {
@@ -179,6 +185,7 @@ const base = (router: string, routerAgentId: string, routerRunId: string | null,
     routerRunId,
     started: null,
     agent: null,
+    firstAgent: null,
     nothing: false,
     finishedEventId,
   }) as BriefHandoff;

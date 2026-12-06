@@ -18,6 +18,7 @@ import { createPrismaClient } from "../db.js";
 import { startRouterRun } from "../review-routing/start.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import { listWork, type WorkList } from "../work/rows.js";
+import { setWorkState } from "../work/work-state.js";
 import { heldRowText } from "../work/waiting-summary-text.js";
 import { DOCUMENT_ON_HOLD_TEXT, heldAskText, holdSentence, ON_HOLD_LABEL, rewritingLabel } from "../work/state.js";
 import type { Viewer } from "./access.js";
@@ -98,6 +99,7 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     });
     await db.reviewJob.deleteMany({ where: { routerAgentId: agentId } });
     await db.document.deleteMany({ where: { ownerId: { in: owners } } });
+    await db.documentSet.deleteMany({ where: { agentId } });
     await db.runModelUsage.deleteMany({ where: { run: { agentId } } });
     await db.run.deleteMany({ where: { agentId } });
     const people = [agentOwner.id, owner.id, frankie.id, rev.id, editor.id, reader.id];
@@ -499,6 +501,64 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
       "Rewrite this document from its inputs as they are now",
     );
     expect(await db.documentReviewEvent.count({ where: { documentId: e, kind: "rewrite_requested" } })).toBe(1);
+  });
+
+  it("stopped_document_never_on_hold (X2): Stop clears the hold, its buttons and the owner item; a send to its agent starts nothing (X1)", async () => {
+    const x = await overview(`Directions overview X2 ${s.slice(0, 4)}`);
+    const set = await db.documentSet.create({ data: { agentId, ownerId: owner.id, name: `it-hold-x2-${s}` } });
+    const d = (
+      await createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: `Critique X2 ${s.slice(0, 4)}`,
+        markdown: `Opening line.\n\nSee [the overview](/d/${x}) here.`,
+        agentId,
+        setId: set.id,
+      })
+    ).id;
+    await submitForReview(db, cipher, { documentId: d, viewer: as(owner), reviewers: [rev.id, owner.id] });
+    await newVersion(x, "Go south.");
+    expect(await documentHold(db, d)).not.toBeNull();
+    expect(((await waiting(owner)).summary?.held ?? []).some((a) => a.documentId === d)).toBe(true);
+    const thread = await createThread(db, cipher, {
+      documentId: d,
+      viewer: as(owner),
+      anchor: { type: "text", quote: "Opening line.", prefix: "", suffix: "\n\nSee" },
+      body: "Tighten the opening.",
+    });
+
+    await setWorkState(db, cipher, {
+      target: { setId: set.id },
+      state: "stopped",
+      reason: "wrapping up",
+      viewer: as(owner),
+    });
+
+    // Never on hold once stopped: no hold line, no Rewrite / Review as is, no owner item, nobody asked.
+    expect(await documentHold(db, d)).toBeNull();
+    const view = await getReviewView(db, d, as(owner), cipher);
+    expect(view.hold ?? null).toBeNull();
+    expect(view.stateLine?.label).not.toBe(ON_HOLD_LABEL);
+    const text = reviewPayload(view).reviewText;
+    expect(text).not.toContain(ON_HOLD_LABEL);
+    expect(text).not.toContain("rewrites it or sends it to review as is");
+    expect(reviewPayload(view)).not.toHaveProperty("hold");
+    expect(((await waiting(owner)).summary?.held ?? []).some((a) => a.documentId === d)).toBe(false);
+    expect((await waiting(rev)).rows.some((r) => r.documents.some((doc) => doc.id === d && doc.asksYou))).toBe(false);
+
+    // The rewrite, and any send to its agent, starts nothing: work_parked says why.
+    start.mockClear();
+    await expect(
+      sendWithInputThreads(db, deps, { documentId: d, viewer: as(owner), threadIds: [], rewrite: true }),
+    ).rejects.toThrow("work_parked");
+    await expect(
+      sendWithInputThreads(db, deps, { documentId: d, viewer: as(owner), threadIds: [thread.threadId] }),
+    ).rejects.toThrow("work_parked");
+    expect(start).not.toHaveBeenCalled();
+    expect(await db.commentThread.count({ where: { documentId: d, sentRunId: { not: null } } })).toBe(0);
+
+    // Reopened: the hold is back (it still holds), and its owner is asked again.
+    await setWorkState(db, cipher, { target: { setId: set.id }, state: null, viewer: as(owner) });
+    expect(await documentHold(db, d)).not.toBeNull();
   });
 
   it("a choice (choose_plan_option) is refused while the chosen option is on hold (C-7)", async () => {

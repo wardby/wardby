@@ -64,6 +64,8 @@ import {
   routerHeldText,
   reviewAsIsEventText,
   rewriteEventText,
+  tooLateRouterStartedText,
+  tooLateToTakeBackText,
   type HoldFacts,
   type StateFacts,
   type StateLine,
@@ -239,6 +241,12 @@ export interface ReviewView {
   state: ReviewState;
   /** Its set's work was stopped or marked done (#721 recovery 4): the state line says so. Absent otherwise. */
   workState?: "stopped" | "completed" | null;
+  /**
+   * A finished brief its owner can no longer take back (#721 X3): why, in the page's words ("Too late: <router> already
+   * started <agent>.", or "Too late to take back: <agent> is already working." while it writes). Absent or null
+   * otherwise. Agent names only.
+   */
+  takeBackTooLate?: string | null;
   /** On hold (#721 hold and rerun): null when not (and for a share-link visitor). */
   hold?: ReviewHoldView | null;
   currentVersion: number;
@@ -2581,6 +2589,22 @@ export async function getReviewView(
         // A report set is never made a gate (setGate: document_review_state_invalid).
         (!doc.planReport || doc.set.gate),
     },
+    // Why Take it back is no longer offered (#721 X3): to the person who could have taken it back, never a silent
+    // disappearance. While the agent is still writing, the recovery 3 line beside Stop the work…; once it has written
+    // the first stage, who started what.
+    takeBackTooLate:
+      viewer.kind === "principal" &&
+      access === "owner" &&
+      state === "finished" &&
+      doc.setId === null &&
+      doc.planSetId === null &&
+      routing?.handoff
+        ? routing.handoff.agent
+          ? tooLateToTakeBackText(routing.handoff.agent.name)
+          : routing.handoff.started && routing.handoff.firstAgent
+            ? tooLateRouterStartedText(routing.handoff.router, routing.handoff.firstAgent)
+            : null
+        : null,
   };
   // The one state line (#721 proposal 2): live work on the set (agent names and times only), never for a visitor.
   const live =

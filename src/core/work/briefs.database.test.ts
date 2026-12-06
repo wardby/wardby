@@ -20,7 +20,7 @@ import { getProject } from "./projects.js";
 import { setWorkState } from "./work-state.js";
 import { listWork, type WorkList } from "./rows.js";
 import { waitingSummaryText } from "./waiting-summary-text.js";
-import { tooLateToTakeBackText } from "./state.js";
+import { tooLateRouterStartedText, tooLateToTakeBackText } from "./state.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -392,6 +392,66 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect(flipped).toBe(true);
     expect((await getReviewView(db, f, asOwner, cipher)).state).toBe("finished");
     expect((await db.reviewJob.findUniqueOrThrow({ where: { id: job.id } })).outcome).toBe("started");
+  });
+
+  it("take_back_gone_says_why (X3): once the first stage is written, the owner reads who started what, never a silent gap", async () => {
+    const x = await brief(owner, `Brief: take back gone ${s}`);
+    await finishDocument(db, cipher, { documentId: x, viewer: asOwner });
+    // While nothing has started: the button, and no too-late line.
+    let view = await getReviewView(db, x, asOwner, cipher);
+    expect(view.can.takeBack).toBe(true);
+    expect(view.takeBackTooLate ?? null).toBeNull();
+    const runX = await db.run.create({ data: { agentId: router, status: "succeeded", triggeredById: owner } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: (await newestFinish(x)).id,
+        documentId: x,
+        routerAgentId: router,
+        routerRunId: runX.id,
+        outcome: "started",
+      },
+    });
+    const childX = await db.run.create({
+      data: { agentId: writer, parentRunId: runX.id, status: "running", triggeredById: owner },
+    });
+    // The agent works and has written nothing yet: the recovery 3 line, beside Stop the work….
+    view = await getReviewView(db, x, asOwner, cipher);
+    expect(view.can.takeBack).toBe(false);
+    expect(view.takeBackTooLate).toBe(tooLateToTakeBackText(writer));
+    // It wrote the first stage (a set with a stage label): no button and no Stop the work…, but the reason stays.
+    const setX = (
+      await db.documentSet.create({
+        data: {
+          agentId: writer,
+          ownerId: owner,
+          name: `gone-directions-${s}`,
+          createdByRunId: childX.id,
+          routerAgentId: router,
+          stage: "Directions",
+        },
+      })
+    ).id;
+    await createDocument(db, cipher, {
+      ownerId: owner,
+      title: "Directions overview",
+      markdown: "# o",
+      agentId: writer,
+      setId: setX,
+      runId: childX.id,
+    });
+    view = await getReviewView(db, x, asOwner, cipher);
+    expect(view.stateLine.label).toBe("Started Directions");
+    expect(view.can.takeBack).toBe(false);
+    expect(view.can.stopHandoff).toBe(false);
+    const line = tooLateRouterStartedText(router, writer);
+    expect(line).toBe(`Too late: ${router} already started ${writer}.`);
+    expect(view.takeBackTooLate).toBe(line);
+    // The same words on the web and in MCP's reviewText.
+    expect(reviewJson(view).takeBackTooLate).toBe(line);
+    expect(reviewPayload(view).reviewText).toContain(line);
+    // Only the person who could have taken it back reads it.
+    const otherView = await getReviewView(db, x, { kind: "principal", principalId: other }, cipher).catch(() => null);
+    expect(otherView?.takeBackTooLate ?? null).toBeNull();
   });
 
   it("Stop the work… when the owner may stop the router but not a run it started: counts what was really stopped (C-6)", async () => {

@@ -107,7 +107,6 @@ import {
   lateVerdictEntryText,
   lateVerdictNoticeText,
   stateBlock,
-  tooLateToTakeBackText,
 } from "../../core/work/state.js";
 import { authorize } from "../auth/resource-server.js";
 import { linkOrigin, NO_ORIGIN_NOTE, pageLink, viewerOf } from "./document-context.js";
@@ -344,9 +343,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
     // The owner's Force approve is a deliberate override: the page's confirm line.
     if (view.can.force) lines.push(`Force approve: ${forceOnHoldText(hold.facts)}`);
   }
-  // Take it back is too late once its router started an agent (#721 recovery 3): the page's line.
-  if (view.can.stopHandoff && view.routing?.handoff?.agent)
-    lines.push(tooLateToTakeBackText(view.routing.handoff.agent.name));
+  // Take it back is too late once its router started an agent (#721 recovery 3, X3): the page's line, with why.
+  if (view.takeBackTooLate) lines.push(view.takeBackTooLate);
   for (const r of view.reviewers) {
     const verdict =
       r.verdict === "none"
