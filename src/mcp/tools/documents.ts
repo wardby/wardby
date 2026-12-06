@@ -129,6 +129,7 @@ import {
   agentAcceptedText,
   CHANGES_WAITING_TEXT,
   replacedCommentsText,
+  carriedIntoText,
   REVIEW_STATES,
   stateText,
   type ReviewState,
@@ -299,6 +300,13 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
   if (view.label) lines.push(`Label: ${JSON.stringify(view.label)}`);
   // A draft whose set has moved on (draft-part-of.ts): the page's state words; the title is text.
   if (view.partOf) lines.push(`${draftPartOfText(JSON.stringify(view.partOf))}. ${DRAFT_PART_OF_NOTE}`);
+  // Replaced (#721 CI): the page's state words; the title is text. "Carried into" where the loop carried a stage on.
+  if (view.replacedBy)
+    lines.push(
+      view.replacedBy.carried
+        ? `${carriedIntoText(JSON.stringify(view.replacedBy.title))}.`
+        : `${stateText("replaced", null)} by ${JSON.stringify(view.replacedBy.title)}.`,
+    );
   // A send-back nobody works on yet (#721 WS): the page's state words.
   if (view.changesWaiting) lines.push(`${CHANGES_WAITING_TEXT}.`);
   if (view.forced)
@@ -328,6 +336,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
     // person | choice while declined; the id of the newer document while replaced (its title is text, not here).
     declinedBy: view.declinedBy,
     replacedBy: view.replacedBy ? view.replacedBy.id : null,
+    // The loop closed this stage and carried its points into replacedBy (Closed · Carried into), not a replacement.
+    replacedByCarried: view.replacedBy ? view.replacedBy.carried : null,
     currentVersion: view.currentVersion,
     progress: view.progress,
     reviewers: view.reviewers.map((r) => ({
@@ -1553,7 +1563,10 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       // structured; its title is text, so the line is only in the wrapped threadsText.
       const doc = await ctx.db.document.findUnique({ where: { id: input.documentId }, select: { reviewState: true } });
       const next = doc?.reviewState === "replaced" ? await replacedByOf(ctx.db, input.documentId, viewerOf(ctx)) : null;
-      const payload = threadsPayload(threads, next ? [replacedCommentsText(JSON.stringify(next.title))] : []);
+      const payload = threadsPayload(
+        threads,
+        next ? [replacedCommentsText(JSON.stringify(next.title), next.carried)] : [],
+      );
       return textResult(next ? { replacedBy: next.id, ...payload } : payload);
     },
   });

@@ -9,6 +9,7 @@ export {
   type SetKind,
 } from "../../core/documents/choose-candidates.js";
 import {
+  carriedIntoText,
   isLocked,
   isReviewState,
   NOT_CHOSEN_TEXT,
@@ -50,13 +51,16 @@ type Badged = Pick<ReviewPayload, "state"> &
 
 /**
  * The state badge ("Finished by author — QA: Fail"): core's stateText, then the loop's label. A send-back reads
- * "Working · changes requested" (the author's turn), or "Waiting · changes requested" while nobody works on it; a replaced document names its replacement; an agent's close names
+ * "Working · changes requested" (the author's turn), or "Waiting · changes requested" while nobody works on it; a replaced document names its replacement ("Closed ·
+ * Carried into <title>" where the loop carried a stage on); an agent's close names
  * the agent, its level and tier, and never reads as a person's approval.
  */
 export function badgeText(r: Badged): string {
   const text =
     r.state === "replaced" && r.replacedBy
-      ? `${stateText(r.state, null)} by ${r.replacedBy.title}`
+      ? r.replacedBy.carried
+        ? carriedIntoText(r.replacedBy.title)
+        : `${stateText(r.state, null)} by ${r.replacedBy.title}`
       : stateBadge(r.state, {
           declinedBy: r.declinedBy ?? null,
           acceptedByAgent: r.acceptedByAgent ?? null,

@@ -1118,6 +1118,19 @@ describe("ReviewPanel: review states", () => {
     expect(button(panel, "Mark finished")).toBeUndefined();
   });
 
+  it("says a stage the loop carried on was carried into the later document, not replaced (#721 CI)", () => {
+    const { banner, panel } = mountPanel({
+      state: "replaced",
+      reviewers: [],
+      replacedBy: { id: "c1", title: "Critique", carried: true },
+    });
+    expect(banner.textContent).toContain("Closed · Carried into Critique");
+    expect(panel.textContent).toContain("This stage is closed; its points were carried into Critique.");
+    expect(panel.textContent).not.toContain("Replaced by");
+    expect(panel.querySelector("a[href='/d/c1']")?.textContent).toBe("Critique");
+    expect(panel.querySelector(".review-chip")?.getAttribute("title")).toBe("Closed · Carried into Critique");
+  });
+
   it("names the replacement and shows an agent's acceptance with its evidence, as text", () => {
     const { banner, panel } = mountPanel({
       state: "replaced",
@@ -1127,6 +1140,8 @@ describe("ReviewPanel: review states", () => {
     expect(banner.textContent).toContain("Closed · Replaced by <b>Round 3</b>");
     expect(panel.querySelector("a[href='/d/d9']")?.textContent).toBe("<b>Round 3</b>");
     expect(panel.querySelector("b")).toBeNull();
+    // The chip stays on one line: its whole text is its title (#721 CI).
+    expect(panel.querySelector(".review-chip")?.getAttribute("title")).toBe("Closed · Replaced by <b>Round 3</b>");
     const accepted = mountPanel({
       state: "approved",
       acceptedByAgent: { agentName: "gate-keeper", level: 2, tier: 1 },

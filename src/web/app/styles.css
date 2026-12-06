@@ -1117,6 +1117,16 @@ img.ProseMirror-separator {
   flex-basis: 100%;
   margin: 0 0 0.3rem;
 }
+/* The review panel's state chip stays on one line (#721 CI): a long one is cut, its whole text in the title. */
+.review-chip:not(.has-tip) {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 .review-chip.state-in_review {
   color: var(--accent);
   border-color: var(--accent);

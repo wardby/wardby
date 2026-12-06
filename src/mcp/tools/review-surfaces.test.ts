@@ -50,7 +50,7 @@ const view = {
   routing: null,
   can: { submit: false, archive: false, unarchive: false },
   declinedBy: "choice",
-  replacedBy: { id: "d2", title: `newer ${SECRET}` },
+  replacedBy: { id: "d2", title: `newer ${SECRET}`, carried: false },
   label: `QA ${SECRET}`,
   labelOptions: [],
   superState: "closed",
@@ -77,6 +77,16 @@ describe("reviewPayload", () => {
     });
     expect(JSON.stringify(structure)).not.toContain(SECRET);
     expect(reviewText).toContain("QA");
+  });
+
+  it("says Replaced by, or Carried into where the loop carried a stage on, in the wrapped text only (#721 CI)", () => {
+    const replaced = reviewPayload(view);
+    expect(replaced.replacedByCarried).toBe(false);
+    expect(replaced.reviewText).toContain(`Closed · Replaced by "newer ${SECRET}".`);
+    const carried = reviewPayload({ ...view, replacedBy: { id: "d2", title: "Critique", carried: true } });
+    expect(carried.replacedByCarried).toBe(true);
+    expect(carried.reviewText).toContain('Closed · Carried into "Critique".');
+    expect(carried.reviewText).not.toContain("Replaced by");
   });
 });
 

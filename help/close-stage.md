@@ -30,10 +30,10 @@ A loop moves through stages, one set per stage: a brief, then directions, then a
 
 A **stage close** says the loop has moved on. One call closes every open document of the set:
 
-| `outcome`  | Each open document becomes                                                                     | Use it when                                                                    |
-| ---------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `replaced` | **Closed · Replaced by** _a document of another set of the same loop_ (the stage carrying on). | A later stage builds on this one: the critique carries the directions forward. |
-| `declined` | **Closed · Declined**.                                                                         | A pivot: nothing builds on this stage, and the loop goes another way.          |
+| `outcome`  | Each open document becomes                                                                      | Use it when                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `replaced` | **Closed · Carried into** _a document of another set of the same loop_ (the stage carrying on). | A later stage builds on this one: the critique carries the directions forward. |
+| `declined` | **Closed · Declined**.                                                                          | A pivot: nothing builds on this stage, and the loop goes another way.          |
 
 Open means **draft**, **changes requested** and **in review**. Documents already closed (approved, finished, declined, replaced) and archived ones keep their state, label and history. A stage close is the only way a draft becomes declined.
 
@@ -100,7 +100,7 @@ Refused with [`stage_close_refused`](errors/stage-close-refused.md) (HTTP 409) a
 A feature loop runs brief → directions → critique → proposal. The router's owner declares a closed label for the hand-off on the router (`update_agent` `loopLabels`):
 
 ```json
-[{ "name": "Carried into critique", "superState": "closed", "outcome": "replaced" }]
+[{ "name": "Taken forward", "superState": "closed", "outcome": "replaced" }]
 ```
 
 The directions set holds an overview on which every reviewer has spoken, some requesting changes (their points are meant for the critic), and three draft alternatives. When the critic's run returns the critique document, the router closes the directions stage in its own run:
@@ -110,12 +110,12 @@ The directions set holds an overview on which every reviewer has spoken, some re
   "set": "checkout-directions",
   "outcome": "replaced",
   "by": "<the critique's document id>",
-  "label": "Carried into critique",
+  "label": "Taken forward",
   "note": "The critique takes the reviewers' points forward."
 }
 ```
 
-The overview and the three drafts read **Closed · Replaced by Critique — Carried into critique**; the set moves to **Done**.
+The overview and the three drafts read **Closed · Carried into Critique — Taken forward** (the title is a link), and their page says "This stage is closed; its points were carried into Critique."; the set moves to **Done**.
 
 If the loop later pivots away from a direction entirely, the router closes that stage with `"outcome": "declined"` and no `by`, optionally with a declined label such as "Not taken forward".
 

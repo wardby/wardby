@@ -84,7 +84,8 @@ describe.skipIf(!process.env.DATABASE_URL)("replaceDocuments (database)", { time
       expect(row).toMatchObject({ reviewState: "replaced", replacedById: newer });
       const view = await getReviewView(db, id, asOwner);
       expect(view.state).toBe("replaced");
-      expect(view.replacedBy).toEqual({ id: newer, title: "QA round 3" });
+      // Mark replaced by is a real replacement: "Replaced by", never "Carried into" (#721 CI).
+      expect(view.replacedBy).toEqual({ id: newer, title: "QA round 3", carried: false });
       expect(view.events[0]).toMatchObject({ kind: "replaced", fromState: "draft", toState: "replaced" });
     }
     expect((await getReviewView(db, newer, asOwner)).replacedBy).toBeNull();

@@ -168,8 +168,18 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
       expect(await row(id)).toMatchObject({ reviewState: "replaced", replacedById: d.critique });
       const events = await db.documentReviewEvent.findMany({ where: { documentId: id, kind: "replaced" } });
       expect(events).toHaveLength(1);
-      expect(events[0]).toMatchObject({ actorRunId: routerRun, actorPrincipalId: null, toState: "replaced" });
-      expect((await getReviewView(db, id, asOwner)).replacedBy).toEqual({ id: d.critique, title: "Critique" });
+      // Marked "stage": the loop carried these points into the critique (#721 CI), not a replacement.
+      expect(events[0]).toMatchObject({
+        actorRunId: routerRun,
+        actorPrincipalId: null,
+        toState: "replaced",
+        declinedBy: "stage",
+      });
+      expect((await getReviewView(db, id, asOwner)).replacedBy).toEqual({
+        id: d.critique,
+        title: "Critique",
+        carried: true,
+      });
     }
     expect(await row(d.approved)).toMatchObject({ reviewState: "approved", replacedById: null });
     expect(await eventsOf([d.approved], "replaced")).toBe(0);

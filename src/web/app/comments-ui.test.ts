@@ -124,6 +124,14 @@ describe("CommentsUI with a surface", () => {
     );
     expect(note.querySelector("a")?.getAttribute("href")).toBe("/d/n1");
     expect(note.querySelector("b")).toBeNull();
+    // Carried into a later stage by the loop (#721 CI): its own lead, the same tail.
+    ui.apply({
+      ...payload,
+      review: { state: "replaced", replacedBy: { id: "n1", title: "Critique", carried: true } },
+    } as unknown as DocumentPayload);
+    expect(panelText()[0].textContent).toBe(
+      "This stage's points were carried into Critique. Comment there: comments here stay on this document and are not sent to anyone working on it.",
+    );
     // Reopened (no longer replaced): gone.
     ui.apply({ ...payload, review: { state: "in_review", replacedBy: null } } as unknown as DocumentPayload);
     expect(panelText()).toHaveLength(0);

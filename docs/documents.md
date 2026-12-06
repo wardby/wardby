@@ -1281,16 +1281,16 @@ stateDiagram-v2
 
 Each stored state and the badge people see:
 
-| State (`reviewState`) | Badge                                                                              |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| `draft`               | Working (Draft · part of _the document in review_ when its set has moved on)       |
-| `in_review`           | Waiting                                                                            |
-| `changes_requested`   | Working · changes requested (Waiting · changes requested while nobody works on it) |
-| `approved`            | Closed · Accepted (Closed · Accepted by agent _name_ when an agent closed a gate)  |
-| `rejected`            | Closed · Declined (Not chosen when another option was chosen)                      |
-| `finished`            | Finished by author                                                                 |
-| `replaced`            | Closed · Replaced by _the newer document_                                          |
-| `archived`            | Archived                                                                           |
+| State (`reviewState`) | Badge                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------ |
+| `draft`               | Working (Draft · part of _the document in review_ when its set has moved on)               |
+| `in_review`           | Waiting                                                                                    |
+| `changes_requested`   | Working · changes requested (Waiting · changes requested while nobody works on it)         |
+| `approved`            | Closed · Accepted (Closed · Accepted by agent _name_ when an agent closed a gate)          |
+| `rejected`            | Closed · Declined (Not chosen when another option was chosen)                              |
+| `finished`            | Finished by author                                                                         |
+| `replaced`            | Closed · Replaced by _the newer document_ (Closed · Carried into _it_ after a stage close) |
+| `archived`            | Archived                                                                                   |
 
 A loop label is shown after the badge ("Finished by author — QA: Fail").
 
@@ -1392,6 +1392,9 @@ Comment there: comments here stay on this document and are not sent to anyone
 working on it." (with a link to the newer document). `list_comment_threads`
 returns `replacedBy` (the newer document's id) and starts `threadsText` with
 the same line. Both appear only when the viewer can read the newer document.
+After a stage close the line starts "This stage's points were carried into
+<title>." instead. A long state badge stays on one line, cut with an ellipsis;
+hover it for the whole text.
 
 ### Closing a stage
 
@@ -1401,8 +1404,10 @@ whose changes requested were input for the next agent. A **stage close** closes
 every open document of the set (draft, changes requested, in review) at once:
 
 - `outcome: "replaced"` with a document of **another** set of the same loop
-  (the same router) that carries the work on: each becomes **Closed · Replaced
-  by** that document.
+  (the same router) that carries the work on: each becomes **Closed · Carried
+  into** that document, and its page says "This stage is closed; its points
+  were carried into <title>." **Closed · Replaced by** is kept for a real
+  replacement (**Mark replaced by…**, `replace_document`, `replaces`).
 - `outcome: "declined"` (a pivot): each becomes **Closed · Declined**. This is
   the only way a draft becomes declined.
 

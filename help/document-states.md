@@ -67,16 +67,16 @@ stateDiagram-v2
 
 Each stored state and the badge people see:
 
-| State (`reviewState`) | Badge                                                                              |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| `draft`               | Working (Draft · part of _the document in review_ when its set has moved on)       |
-| `in_review`           | Waiting                                                                            |
-| `changes_requested`   | Working · changes requested (Waiting · changes requested while nobody works on it) |
-| `approved`            | Closed · Accepted (Closed · Accepted by agent _name_ when an agent closed a gate)  |
-| `rejected`            | Closed · Declined (Not chosen when another option was chosen)                      |
-| `finished`            | Finished by author                                                                 |
-| `replaced`            | Closed · Replaced by _the newer document_                                          |
-| `archived`            | Archived                                                                           |
+| State (`reviewState`) | Badge                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------ |
+| `draft`               | Working (Draft · part of _the document in review_ when its set has moved on)               |
+| `in_review`           | Waiting                                                                                    |
+| `changes_requested`   | Working · changes requested (Waiting · changes requested while nobody works on it)         |
+| `approved`            | Closed · Accepted (Closed · Accepted by agent _name_ when an agent closed a gate)          |
+| `rejected`            | Closed · Declined (Not chosen when another option was chosen)                              |
+| `finished`            | Finished by author                                                                         |
+| `replaced`            | Closed · Replaced by _the newer document_ (Closed · Carried into _it_ after a stage close) |
+| `archived`            | Archived                                                                                   |
 
 A loop label is shown after the badge ("Finished by author — QA: Fail").
 

@@ -128,8 +128,21 @@ export const FINISHED_TEXT = "Finished by author";
 export const REPLACED_COMMENTS_LEAD = "This document was replaced by ";
 export const REPLACED_COMMENTS_TAIL =
   ". Comment there: comments here stay on this document and are not sent to anyone working on it.";
-export const replacedCommentsText = (title: string): string =>
-  `${REPLACED_COMMENTS_LEAD}${title}${REPLACED_COMMENTS_TAIL}`;
+/** The lead for a document whose points the loop carried into a later stage (#721 CI); the same tail. */
+export const CARRIED_COMMENTS_LEAD = "This stage's points were carried into ";
+export const replacedCommentsText = (title: string, carried = false): string =>
+  `${carried ? CARRIED_COMMENTS_LEAD : REPLACED_COMMENTS_LEAD}${title}${REPLACED_COMMENTS_TAIL}`;
+
+/**
+ * A document the loop closed and carried into a later stage (#721 CI: a stage close with outcome replaced, so the
+ * Critique carries the directions' points on), as against a real replacement ("Closed · Replaced by <title>": Mark
+ * replaced by, or a newer document in the same set). The title goes after the badge text (a link on the page,
+ * quoted text in MCP); CARRIED_BANNER_LEAD and the title, then ".", are the state card's line.
+ */
+export const CARRIED_INTO_TEXT = "Closed · Carried into";
+export const carriedIntoText = (title: string): string => `${CARRIED_INTO_TEXT} ${title}`;
+export const CARRIED_BANNER_LEAD = "This stage is closed; its points were carried into ";
+export const REPLACED_BANNER_LEAD = "Closed · Replaced by ";
 export const FINISHED_DETAIL = "Its author closed it. It didn't go through review.";
 
 /** The outcome's wording for a decline made by a choice. */

@@ -524,6 +524,10 @@ describe("review states wording", () => {
     expect(badge({ state: "replaced", replacedBy: { id: "d2", title: "Round 3" } })).toBe(
       "Closed · Replaced by Round 3",
     );
+    // The loop carried a stage on (#721 CI): its own words, never "Replaced by".
+    expect(badge({ state: "replaced", replacedBy: { id: "d2", title: "Critique", carried: true } })).toBe(
+      "Closed · Carried into Critique",
+    );
     expect(badge({ state: "archived" })).toBe("Archived");
     // The label comes last, after the state.
     expect(badge({ state: "finished", label: "QA: Fail" })).toBe("Finished by author — QA: Fail");

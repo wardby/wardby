@@ -3333,7 +3333,7 @@ model DocumentReviewEvent {
   note             String?
   /// force_approved only: DocumentReviewer ids that had not approved the current version
   overridden       Json?
-  /// rejected events only: "person" (someone declined it) | "choice" (declined because another option was chosen) | "stage" (a stage close declined it: never a judgement of the document) (#721).
+  /// rejected events: "person" (someone declined it) | "choice" (declined because another option was chosen) | "stage" (a stage close declined it: never a judgement of the document) (#721). replaced events: "stage" when a stage close carried the document's points into the replacing one (#721 CI); null for Mark replaced by.
   declinedBy       String?
   /// agent_accepted events only (#721 §11): { gateKind, level, tier, calls, agreement, seriousMisses, windowDays, rulesVersion }.
   evidence         Json?

@@ -152,7 +152,8 @@ export interface ReviewPayload {
   /** Who declined it (while rejected): "Declined" for a person, "Not chosen" for a choice. Older servers leave it out. */
   declinedBy?: "person" | "choice" | null;
   /** The newer document that replaced this one (while replaced). */
-  replacedBy?: { id: string; title: string } | null;
+  /** carried: the loop closed this stage and carried its points into that document ("Closed · Carried into"). */
+  replacedBy?: { id: string; title: string; carried?: boolean } | null;
   /** While an agent's close decides the state: who, at which level and tier. */
   acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
   /** A draft whose set has moved on: what it is part of ("Draft · part of <this>"). */

@@ -24,7 +24,11 @@ import {
   relativeTime,
   type MentionCandidate,
 } from "./comments.js";
-import { REPLACED_COMMENTS_LEAD, REPLACED_COMMENTS_TAIL } from "../../core/documents/review-state.js";
+import {
+  CARRIED_COMMENTS_LEAD,
+  REPLACED_COMMENTS_LEAD,
+  REPLACED_COMMENTS_TAIL,
+} from "../../core/documents/review-state.js";
 import { append, clear, h, placeAt, renderBody, trapFocus } from "./dom.js";
 import { timeEl } from "./time.js";
 import type { AnchorSurface, DraftStart } from "./surface.js";
@@ -123,7 +127,7 @@ export class CommentsUI {
   /** True while the Edits tray shows an earlier version: no comment button, badges or new comments. */
   private suspended = false;
   /** The newer document that replaced this one, when the viewer can read it (the server says so): the panel's note. */
-  private replacedBy: { id: string; title: string } | null = null;
+  private replacedBy: { id: string; title: string; carried?: boolean } | null = null;
 
   constructor(
     private readonly host: CommentsHost,
@@ -1064,7 +1068,7 @@ export class CommentsUI {
         h(
           "p",
           { class: "tp-replaced muted", role: "note" },
-          REPLACED_COMMENTS_LEAD,
+          next.carried ? CARRIED_COMMENTS_LEAD : REPLACED_COMMENTS_LEAD,
           h("a", { attrs: { href: `/d/${encodeURIComponent(next.id)}` } }, next.title),
           REPLACED_COMMENTS_TAIL,
         ),

@@ -15,7 +15,12 @@ import { timeEl } from "./time.js";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon, type IconName } from "./icons.js";
-import { reviewersApprovedText, stateBadgeDetail } from "../../core/documents/review-state.js";
+import {
+  CARRIED_BANNER_LEAD,
+  REPLACED_BANNER_LEAD,
+  reviewersApprovedText,
+  stateBadgeDetail,
+} from "../../core/documents/review-state.js";
 import { DRAFT_PART_OF_NOTE, draftPartOfText } from "../../core/documents/draft-part-of.js";
 import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL } from "../../core/work/work-state-wording.js";
 import type { InputChangesView } from "../../core/work/input-changes-view.js";
@@ -39,10 +44,18 @@ import {
 } from "../../core/work/state.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
 
-/** The state chip: core's badge wording, with an agent's level and tier read after it and shown on hover. */
+/**
+ * The state chip: core's badge wording, with an agent's level and tier read after it and shown on hover. It stays on
+ * one line (#721 CI): a long one ("Closed · Carried into <title>") is cut with an ellipsis and its whole text is the
+ * title attribute, the same as the visible text, so the accessible name is unchanged. A chip with a detail keeps its
+ * CSS tip instead (detail-badge.ts).
+ */
 function badgeChip(r: ReviewPayload): HTMLSpanElement {
   const detail = stateBadgeDetail(r.state, r.acceptedByAgent);
-  return detailBadge(`chip review-chip state-${r.state}`, badgeText(r), detail);
+  const text = badgeText(r);
+  const chip = detailBadge(`chip review-chip state-${r.state}`, text, detail);
+  if (!detail) chip.title = text;
+  return chip;
 }
 import {
   badgeText,
@@ -979,13 +992,14 @@ export class ReviewPanel {
       }
       case "replaced": {
         const next = r.replacedBy;
+        const carried = next?.carried === true;
         return card(
           "out",
-          "Replaced",
+          carried ? "Carried into a later stage" : "Replaced",
           h(
             "p",
             {},
-            "Closed · Replaced by ",
+            carried ? CARRIED_BANNER_LEAD : REPLACED_BANNER_LEAD,
             next ? h("a", { attrs: { href: `/d/${encodeURIComponent(next.id)}` } }, next.title) : "a newer document",
             ".",
           ),

@@ -188,8 +188,11 @@ export interface ReviewView {
   can: ReviewCan;
   /** Who declined it now: from the latest `rejected` event on the current version, only while the state is rejected; else null. */
   declinedBy: "person" | "choice" | null;
-  /** The newer document that replaced this one, while the state is replaced; else null. */
-  replacedBy: { id: string; title: string } | null;
+  /**
+   * The newer document that replaced this one, while the state is replaced; else null. `carried`: the loop closed this
+   * stage and carried its points into that document (a stage close), not a replacement of the same document.
+   */
+  replacedBy: { id: string; title: string; carried: boolean } | null;
   /** The loop label set on it (labels.ts), stored redacted; null when none. */
   label: string | null;
   /** The labels its router declares that fit the document's state now: what a person with write access may pick. */
@@ -1794,15 +1797,37 @@ export async function acceptedByAgentMany(
   return out;
 }
 
-/** The document that replaced this one, when the viewer can read it (its title is redacted when written); else null. */
-export async function replacedByOf(db: PrismaClient, documentId: string, viewer: Viewer) {
+/**
+ * The document that replaced this one, when the viewer can read it (its title is redacted when written); else null.
+ * `carried` (#721 CI): a stage close carried this stage's points into it (its `replaced` event is marked "stage"), or,
+ * for a close recorded before that mark, it is in another set and by another agent, which Mark replaced by never
+ * allows (replace.ts: same set or same agent). A real replacement (Mark replaced by, a new document in the same set)
+ * reads "Replaced by".
+ */
+export async function replacedByOf(
+  db: PrismaClient,
+  documentId: string,
+  viewer: Viewer,
+): Promise<{ id: string; title: string; carried: boolean } | null> {
   const row = await db.document.findUnique({
     where: { id: documentId },
-    select: { replacedBy: { select: { id: true, title: true } } },
+    select: {
+      setId: true,
+      agentId: true,
+      replacedBy: { select: { id: true, title: true, setId: true, agentId: true } },
+    },
   });
   const by = row?.replacedBy;
-  if (!by || (await documentAccess(db, by.id, viewer)) === "none") return null;
-  return { id: by.id, title: by.title };
+  if (!row || !by || (await documentAccess(db, by.id, viewer)) === "none") return null;
+  const event = await db.documentReviewEvent.findFirst({
+    where: { documentId, kind: "replaced" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { declinedBy: true },
+  });
+  const otherSet = by.setId !== row.setId;
+  const otherAgent = by.agentId === null || by.agentId !== row.agentId;
+  const carried = event?.declinedBy === "stage" || (row.setId !== null && otherSet && otherAgent);
+  return { id: by.id, title: by.title, carried };
 }
 
 /**
