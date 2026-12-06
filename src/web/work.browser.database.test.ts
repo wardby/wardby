@@ -1566,7 +1566,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // It leaves Active (and Gone quiet) for the Done tab, open there for a day (#721 R6-4), not in the Stopped fold.
     await expect.poll(() => rowTitles(p)).toEqual([]);
     await p.getByRole("tab", { name: /^Done/ }).click();
-    await expect.poll(() => rowTitles(p)).toEqual(["Stopped set"]);
+    // Done lists its rows under month headings.
+    await expect
+      .poll(() => p.locator(".work-panel .panel-content .month-group .w-row .w-title").allTextContents())
+      .toEqual(["Stopped set"]);
     expect(await p.locator(".stopped-group").isHidden()).toBe(true);
     expect(await p.locator(".w-row .w-flag-stopped").count()).toBe(1);
     // Stopped work keeps Reopen, the primary pill.
