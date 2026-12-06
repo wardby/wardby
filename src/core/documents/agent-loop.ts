@@ -222,14 +222,17 @@ function buildTask(
   const task = redact(instructions);
   const documentPart = redact(`${documentText}\n\n${THREADS_HEADING}\n`);
   const used = byteLength(composeTaskOverride(task, documentPart)) + byteLength(agentInstructions.trim());
-  const room = MAX_CODING_TASK_BYTES - TASK_RESERVE_BYTES - used;
+  // The note's room is kept first (#721 E1): long threads are cut, never the note the page said was sent.
+  const notePart = note ? redact(`\n\n${SENDER_NOTE_HEADING}\n${note}`) : "";
+  const room = MAX_CODING_TASK_BYTES - TASK_RESERVE_BYTES - used - byteLength(notePart);
   if (room < MIN_THREADS_BYTES) throw new Error("document_too_large_for_agent");
-  const text = redact(`${threadsText(threads, formatFor(kind))}${note ? `\n\n${SENDER_NOTE_HEADING}\n${note}` : ""}`);
-  const byChars = text.length > MAX_UNTRUSTED_BODY_CHARS ? text.slice(0, MAX_UNTRUSTED_BODY_CHARS) : text;
+  const text = redact(threadsText(threads, formatFor(kind)));
+  const maxChars = MAX_UNTRUSTED_BODY_CHARS - notePart.length;
+  const byChars = text.length > maxChars ? text.slice(0, maxChars) : text;
   const fitted = truncateText(byChars, room, byteLength, THREADS_CUT_MARKER);
   const threadsPart =
     fitted === text ? text : fitted.endsWith(THREADS_CUT_MARKER) ? fitted : `${fitted}${THREADS_CUT_MARKER}`;
-  return composeTaskOverride(task, `${documentPart}${threadsPart}`);
+  return composeTaskOverride(task, `${documentPart}${threadsPart}${notePart}`);
 }
 
 /** composeCodingTask's refusal (dispatch): the agent's own instructions plus this task do not fit. */
@@ -720,6 +723,8 @@ export async function startReconcileRun(
       { number: version.number, content },
     );
     const secretValues = await taskSecretValues(db, deps.cipher, doc.agentId);
+    // The re-apply run carries no sender's note (#721 E1): the note is not stored with the send (it lives only in the
+    // first run's task), and the earlier edit already followed it. help/comment-threads-and-agents.md says so.
     const taskWith = (form: EarlierEditForm) => {
       const earlier = ef.earlierEdit({ path }, input.base, input.ours, input.sentVersion, form);
       return buildTask(

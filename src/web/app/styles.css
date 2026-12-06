@@ -349,9 +349,14 @@ a {
   white-space: nowrap;
   min-width: 0;
 }
+/* The card lies over the next line of text: only its Open link takes clicks, so a link under it still opens (#721 E14). */
+.link-card {
+  pointer-events: none;
+}
 .link-card-open {
   font-weight: 600;
   flex: none;
+  pointer-events: auto;
 }
 .link-card .muted {
   flex: none;

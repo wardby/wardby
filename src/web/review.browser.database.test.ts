@@ -1709,7 +1709,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const d = await server.design({
         title: "Links",
         kind: "document",
-        markdown: "# L\n\nSee [the wireframes](/d/elsewhere) and [the site](https://example.com/x).\n",
+        markdown:
+          "# L\n\n[the site](https://example.com/x) is first,  \n[the wireframes](/d/elsewhere) is on the line under it.\n",
         access: "write",
       });
       const context = await browser.newContext();
@@ -1745,10 +1746,15 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         .poll(() => page.evaluate(() => (globalThis as unknown as { opened: string[] }).opened))
         .toEqual(["https://example.com/x"]);
 
-      // A link to another document opens on a plain click even while editing (#721 E14), in this tab.
-      await page.goto(`${server.origin}/d/${d.documentId}`);
-      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
-      await local.click();
+      // A link to another document opens on a plain click even while editing (#721 E14), in this tab: right after a
+      // Cmd/Ctrl-click (which leaves a node selection), and with the card shown over it.
+      await site.click();
+      await expect.poll(() => card.isVisible()).toBe(true);
+      const [cardBox, localBox] = [await card.boundingBox(), await local.boundingBox()];
+      expect(cardBox!.y + cardBox!.height).toBeGreaterThan(localBox!.y);
+      expect(cardBox!.y).toBeLessThan(localBox!.y + localBox!.height);
+      await site.click({ modifiers: [mod] });
+      await local.click({ position: { x: 4, y: localBox!.height / 2 } });
       await expect.poll(() => new URL(page.url()).pathname).toBe("/d/elsewhere");
       await context.close();
     }, 90_000);

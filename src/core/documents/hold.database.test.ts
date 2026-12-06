@@ -292,6 +292,8 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
       viewer: as(owner),
       threadIds: [],
       rewrite: true,
+      // The sender's note (#721 E1) goes with the rewrite too, redacted.
+      instruction: `Mind the tone; key ${SECRET}`,
     });
     expect(start).toHaveBeenCalledTimes(1);
     const asked = (await getReviewView(db, d, as(owner), cipher)).events.find((e) => e.kind === "rewrite_requested");
@@ -313,8 +315,10 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
       `${frankieName} changed their verdict on "Directions overview E ${s.slice(0, 4)}" to request changes`,
     );
     expect(bodies).not.toContain(SECRET);
-    const run = await db.run.findUniqueOrThrow({ where: { id: out.runId } });
+    const run = await db.run.findUniqueOrThrow({ where: { id: out.runId }, include: { codingRun: true } });
     expect(JSON.stringify(run)).not.toContain(SECRET);
+    expect(JSON.stringify(run)).toContain("Mind the tone; key ");
+    expect(bodies).not.toContain("Mind the tone");
     expect(
       (await db.documentReviewEvent.findFirst({ where: { documentId: d, kind: "rewrite_requested" } }))
         ?.actorPrincipalId,

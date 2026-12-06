@@ -10,6 +10,7 @@ import {
   reopenedByText,
   verdictChangeUntilText,
   VERDICT_FINAL_TEXT,
+  stopTheWorkExplainText,
 } from "../../core/work/state.js";
 
 const payload = (currentVersion: number): ReviewPayload => ({
@@ -935,6 +936,8 @@ describe("ReviewPanel: review states", () => {
     );
     expect(button(late.panel, "Take it back")).toBeUndefined();
     expect(late.panel.textContent).toContain("Too late to take back: loop-explorer is already working.");
+    // What it stops, under the button (#721 D3).
+    expect(late.panel.textContent).toContain(stopTheWorkExplainText(handing.routing.handoff.router));
     button(late.panel, "Stop the work…")!.click();
     expect(late.panel.textContent).toContain("Stop loop-explorer and the rest of what its router started");
     button(late.panel, "Stop")!.click();

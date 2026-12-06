@@ -63,6 +63,7 @@ import {
   verdictChangedAfterText,
   STOP_THE_WORK_TEXT,
   stopTheWorkConfirmText,
+  stopTheWorkExplainText,
   TAKE_BACK_REFUSED_TEXT,
   TAKE_BACK_TEXT,
   takeBackHintText,
@@ -1137,6 +1138,8 @@ export class ReviewPanel {
             can.stopHandoff
               ? this.button(STOP_THE_WORK_TEXT, () => this.open("stop_handoff"), "neutral", "stop")
               : null,
+            // What it stops (#721 D3), under the button.
+            can.stopHandoff ? h("p", { class: "rv-explain muted" }, stopTheWorkExplainText(hand.router)) : null,
             text(finishedRepublishText(r.set?.report === true)),
             hand.nothing && can.submit
               ? text("Want it reviewed? Submit it: reviewers get this version as it is.")

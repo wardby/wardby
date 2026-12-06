@@ -1258,3 +1258,10 @@ export const earlierVerdictText = (
   title: string | null = null,
 ): string =>
   `You ${verdict === "approved" ? "approved" : "requested changes on"} v${version}${title ? ` of ${title}` : ""}`;
+
+/**
+ * Under "Stop the work…" on a finished brief (#721 D3): what it stops, and that nothing starts again by itself.
+ * (Parking work on a Work row only sets it aside; this stops runs.)
+ */
+export const stopTheWorkExplainText = (router: string): string =>
+  `Stops the runs ${router} started from this brief that are still going and that you may stop, then ${router}'s own run. Nothing starts again by itself; the brief stays finished.`;
