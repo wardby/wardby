@@ -10,6 +10,7 @@ import {
   outcome,
   superState,
 } from "../documents/review-state.js";
+import { cutUntrustedText } from "../untrusted-content.js";
 
 export interface RouterTaskInput {
   /** A ReviewEventKind, "option_chosen", or "stage_closed" (a person closed a stage, close-stage.ts). */
@@ -47,12 +48,20 @@ export interface RouterTaskInput {
   agentAccepted?: { agentName: string; level: number; tier: number };
   /**
    * A settled last verdict (#721, settle.ts): every reviewer's verdict on the version, each with its stored (redacted)
-   * note as it was when the router started. Replaces the single note line.
+   * note as it was when the router started. `note` is then only the action's own (a change of reviewers' note).
    */
   verdicts?: { name: string; verdict: "approved" | "changes_requested"; note: string | null }[];
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** The most of one verdict's note, and of the whole verdicts line, a settled verdict's task carries (#721). */
+export const VERDICT_NOTE_CHARS = 2_000;
+export const VERDICTS_LINE_CHARS = 16_000;
+const capped = (text: string, limit: number) => {
+  const cut = cutUntrustedText(text, limit - 1);
+  return cut.cut ? `${cut.text}…` : cut.text;
+};
 
 /** The task's last line: what the router is asked to do. */
 export const ROUTER_TASK_INSTRUCTION =
@@ -201,16 +210,17 @@ export function routerTask(input: RouterTaskInput): string {
   }
   lines.push(`By: ${who}.`);
   if (input.verdicts?.length) {
-    // One line: a multi-line note cannot imitate the task's own lines.
+    // One line: a multi-line note cannot imitate the task's own lines. Each note, and the line, is capped as other
+    // untrusted text in a task is (a cut ends with "…").
     const each = input.verdicts.map((v) => {
       const said = `${oneLine(v.name)} ${v.verdict === "approved" ? "approved" : "requested changes"}`;
-      return v.note ? `${said} — note: "${oneLine(v.note)}"` : `${said} (no note)`;
+      return v.note ? `${said} — note: "${capped(oneLine(v.note), VERDICT_NOTE_CHARS)}"` : `${said} (no note)`;
     });
-    lines.push(`Every reviewer has given a verdict: ${each.join("; ")}.`);
-  } else if (input.note) {
-    // One line: a multi-line note cannot imitate the task's own lines.
-    lines.push(`Note from ${who}: "${oneLine(input.note)}"`);
+    lines.push(capped(`Every reviewer has given a verdict: ${each.join("; ")}.`, VERDICTS_LINE_CHARS));
   }
+  // One line: a multi-line note cannot imitate the task's own lines. With the verdicts listed, this is the action's
+  // own note (a change of reviewers' note): a verdict's note is already in the list.
+  if (input.note) lines.push(`Note from ${who}: "${oneLine(input.note)}"`);
   if (input.builderStarted) lines.push("The builder for this plan was already started.");
   lines.push(ROUTER_TASK_INSTRUCTION);
   return lines.join("\n");

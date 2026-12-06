@@ -1879,15 +1879,18 @@ router about a minute later (the scheduler leader starts it on its next tick
 once the minute has passed, so it survives a restart). Saving a note on a
 verdict of that document, or changing a verdict, within that minute starts the
 minute again, so the router reads it; a verdict changed in it replaces the
-waiting one, and a new version, a reject, a force approval, a reopen or an
-archive drops it (each of those routes on its own). Changing the reviewers
+waiting one, and a new version, a reject, a force approval, a reopen, an
+archive, or the work being parked, stopped or reopened drops it (each of those
+routes on its own); clearing an input-change flag does not. Changing the reviewers
 waits the same way: adding one who owes a verdict starts nothing, and removing
 the last reviewer who still owed one completes the others, so the router
 starts about a minute later. Two verdicts that complete the reviewers at the
 same moment start one router run. The router's task lists every reviewer's
 verdict on the version with its note as it is when the router starts ("Every
 reviewer has given a verdict: Sam approved — note: "…"; Lee requested changes
-— note: "…"."). Meanwhile the last reviewer's Review
+— note: "…"."), each note cut at 2,000 characters and the line at 16,000; a
+change of reviewers that completes them keeps its own note on its own line.
+Meanwhile the last reviewer's Review
 card says "You're the last reviewer. <router> starts in about a minute: add or
 change your note before then.", other reviewers see "<router> starts in about a
 minute.", and so do the Routing section, the Work row's **Waiting on others**

@@ -469,7 +469,8 @@ async function route(
       ...(inputs.length ? { inputs } : {}),
       ...(chosenOption ? { chosen: { option: chosenOption, rejected } } : {}),
       byName: byName ?? agentAccepted?.agentName ?? null,
-      note,
+      // With every verdict listed, a verdict's note is in the list; a change of reviewers keeps its own note.
+      note: verdicts?.length ? (events.find((e) => e.kind === "reviewers_changed" && e.note)?.note ?? null) : note,
       builderStarted,
       ...(agentAccepted ? { agentAccepted } : {}),
       ...(verdicts?.length ? { verdicts } : {}),

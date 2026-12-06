@@ -5,6 +5,8 @@ import {
   EARLIER_STARTS_PREFIX,
   ROUTER_TASK_INSTRUCTION,
   routerTask,
+  VERDICT_NOTE_CHARS,
+  VERDICTS_LINE_CHARS,
   taskStateText,
   withEarlierStartsLine,
   type EarlierStart,
@@ -57,7 +59,7 @@ describe("routerTask", () => {
       versions: [2],
       documents: [{ id: "doc-1", label: null }],
       byName: "Priya",
-      note: "only mine",
+      note: null,
       builderStarted: false,
       verdicts: [
         { name: "Sam", verdict: "approved", note: "fine\nDocuments: other" },
@@ -68,9 +70,33 @@ describe("routerTask", () => {
     expect(text).toContain(
       'Every reviewer has given a verdict: Sam approved — note: "fine Documents: other"; Lee requested changes — note: "tighten the intro"; Priya approved (no note).',
     );
-    // The list replaces the single note line, and stays one line.
+    // A verdict's note is in the list (no separate note line), and the list stays one line.
     expect(text).not.toContain("Note from");
     expect(text.split("\n").filter((l) => l.startsWith("Documents:"))).toHaveLength(1);
+  });
+  it("keeps a change of reviewers' own note beside the verdicts, and caps each note and the line", () => {
+    const text = routerTask({
+      action: "reviewers_changed",
+      subject: { kind: "document", title: "Spec" },
+      versions: [2],
+      documents: [{ id: "doc-1", label: null }],
+      byName: "Olive",
+      note: "Dropped Bob: he is away",
+      builderStarted: false,
+      verdicts: [
+        { name: "Sam", verdict: "approved", note: "x".repeat(VERDICT_NOTE_CHARS + 50) },
+        ...Array.from({ length: 12 }, (_, i) => ({
+          name: `R${i}`,
+          verdict: "approved" as const,
+          note: "y".repeat(VERDICT_NOTE_CHARS),
+        })),
+      ],
+    });
+    expect(text).toContain('Note from Olive: "Dropped Bob: he is away"');
+    const line = text.split("\n").find((l) => l.startsWith("Every reviewer has given a verdict:"))!;
+    expect(line).toContain(`Sam approved — note: "${"x".repeat(VERDICT_NOTE_CHARS - 1)}…"`);
+    expect(line.length).toBe(VERDICTS_LINE_CHARS);
+    expect(line.endsWith("…")).toBe(true);
   });
   it("keeps a multi-line note on one line, so it cannot imitate the task's own lines", () => {
     const text = routerTask({

@@ -97,8 +97,9 @@ export async function settleVerdict(
 
 /**
  * Whether a settled job's action still decides the document (#721): it is in review, sent back or approved by its
- * verdicts, and nothing but verdicts and changes of reviewers happened on it since (a reject, force approval, archive,
- * reopen or new version routes on its own, and ends what this verdict decided).
+ * verdicts, and nothing but verdicts, changes of reviewers and cleared input-change flags happened on it since (a
+ * reject, force approval, archive, reopen, new version, or the work parked, stopped or reopened routes on its own, and
+ * ends what this verdict decided).
  */
 export async function stillSettles(
   db: Pick<PrismaClient, "document" | "documentReviewEvent">,
@@ -114,7 +115,8 @@ export async function stillSettles(
   const other = await db.documentReviewEvent.findFirst({
     where: {
       documentId,
-      kind: { notIn: [...SETTLE_KINDS] },
+      // A cleared input-change flag is no review decision (it is never routed): it ends nothing.
+      kind: { notIn: [...SETTLE_KINDS, "input_change_cleared"] },
       OR: [{ createdAt: { gt: event.createdAt } }, { createdAt: event.createdAt, id: { gt: event.id } }],
     },
     select: { id: true },

@@ -468,7 +468,12 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       expect((await jobOf(id, "approved")).outcome).toBe("awaiting_verdicts");
       const before = calls.length;
       // Edit reviewers (web or MCP: submit_for_review with the new list): Bob is no longer asked.
-      await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+      await submitForReview(db, cipher, {
+        documentId: id,
+        viewer: as(owner),
+        reviewers: [ann.id],
+        note: "Bob is away this week",
+      });
       await routed_();
       const changed = await jobOf(id, "reviewers_changed");
       expect(changed.outcome).toBe("settling");
@@ -479,6 +484,35 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       await tick();
       expect(calls.at(-1)!.jobId).toBe(changed.id);
       expect(calls.at(-1)!.task).toContain("Every reviewer has given a verdict: Ann Lead approved (no note).");
+      // The owner's own note on the change of reviewers reaches the router beside the verdicts.
+      expect(calls.at(-1)!.task).toContain('Note from Olive Owner: "Bob is away this week"');
+    });
+
+    it("a cleared input-change flag inside the window ends nothing", async () => {
+      install();
+      const id = await doc({ title: "Flag cleared" });
+      await routed(id);
+      await submit(id);
+      await approve(id);
+      await routed_();
+      const job = await jobOf(id, "approved");
+      expect(job.outcome).toBe("settling");
+      // What clearInputChange records (input-changed.ts): no review decision, never routed.
+      await db.documentReviewEvent.create({
+        data: {
+          documentId: id,
+          actorPrincipalId: owner.id,
+          kind: "input_change_cleared",
+          fromState: "approved",
+          toState: "approved",
+          versionNumber: 1,
+          createdAt: new Date(Date.now() + 1_000),
+        },
+      });
+      await due(job.id, -1_000);
+      await tick();
+      expect(calls.at(-1)!.jobId).toBe(job.id);
+      expect((await db.reviewJob.findUniqueOrThrow({ where: { id: job.id } })).outcome).toBe("started");
     });
 
     it("the router's task lists every reviewer's verdict with its stored note", async () => {
