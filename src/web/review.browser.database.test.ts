@@ -2115,10 +2115,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => banner(o)).toContain("Finished by author · v1");
       // Visible text, then the detail a screen reader reads after it; the same detail is the hover tip.
       expect(await o.locator(".review-chip").textContent()).toBe(
-        "Finished by author, Its author closed it. It didn't go through review.",
+        "Finished by author, Its author finished it without asking for review.",
       );
       expect(await o.locator(".review-chip").getAttribute("data-tip")).toBe(
-        "Its author closed it. It didn't go through review.",
+        "Its author finished it without asking for review.",
       );
       // Finished is not locked: the owner may still edit, and the note is shown as text.
       expect(await o.locator(".lock-banner").isVisible()).toBe(false);

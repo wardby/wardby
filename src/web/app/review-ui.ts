@@ -310,6 +310,8 @@ export class ReviewPanel {
   /** Asks again while the last verdict's router waits out its settle window, so the card says when it started. */
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private settleAsks = 0;
+  /** Take it back was pressed on this page: its "too late" reason is then an answer (#721 R7-6). */
+  private takeBackTried = false;
 
   constructor(
     private readonly host: ReviewHost,
@@ -1128,7 +1130,9 @@ export class ReviewPanel {
             can.takeBack ? this.button(TAKE_BACK_TEXT, () => void this.takeBack(), "neutral", "undo") : null,
             // Once an agent started: why it can't be taken back (core takeBackTooLate, #721 X3), then Stop the work…
             // (core can.stopHandoff) while that agent still writes.
-            r.takeBackTooLate ? text(r.takeBackTooLate) : null,
+            // Said only where it answers something (#721 R7-6): after a Take it back was tried, or beside Stop the work…
+            // while that agent still writes. Never on a brief the owner opens later, unasked.
+            r.takeBackTooLate && (this.takeBackTried || can.stopHandoff) ? text(r.takeBackTooLate) : null,
             // Add to the brief (#721 R6-8): the brief's own new version is the way; the button puts the cursor in it.
             can.addToBrief && r.addToBrief ? text(r.addToBrief) : null,
             can.addToBrief && r.addToBrief && this.host.editDocument
@@ -1818,6 +1822,7 @@ export class ReviewPanel {
 
   /** Take it back: refused when the hand-off moved on since the page was read (or its run is not theirs to stop). */
   private async takeBack(): Promise<void> {
+    this.takeBackTried = true;
     const code = await this.act({ action: "take_back" });
     if (code === "document_finish_refused") {
       // Refused: the block shows what is true now, in place (#721 R7-10): no "deciding…" and no Take it back left

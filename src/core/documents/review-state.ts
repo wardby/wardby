@@ -177,7 +177,7 @@ export const carriedEventText = (version: number, into: string | null): string =
   `carried v${version} into ${into ?? "a later stage"}`;
 export const CARRIED_BANNER_LEAD = "This stage is closed; its points were carried into ";
 export const REPLACED_BANNER_LEAD = `${SUPER_STATE_LABELS.closed} · Replaced by `;
-export const FINISHED_DETAIL = "Its author closed it. It didn't go through review.";
+export const FINISHED_DETAIL = "Its author finished it without asking for review.";
 
 /** The outcome's wording for a decline made by a choice. */
 export const NOT_CHOSEN_TEXT = "Not chosen";

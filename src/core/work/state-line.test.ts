@@ -95,7 +95,7 @@ const TABLE: [string, StateFacts, string, string | null][] = [
   [
     "brief, first stage started",
     { state: "finished", handoff: { router, started: "Directions" } },
-    "Started Directions",
+    "Handed off · Directions started",
     "feature-router started the Directions.",
   ],
   [
@@ -184,6 +184,8 @@ describe("what the router decided, the next stage, and the state in structure (#
     expect(nextLoopStage(["Directions", "Critique"], "directions")).toBe("Critique");
     expect(nextLoopStage(["Directions", "Critique"], null)).toBe("Directions");
     expect(nextLoopStage(["Directions", "Critique"], "Critique")).toBeNull();
+    // A brief never reads "Usually next: Brief" (#721 R7-6): the stage after Brief when the loop declares it.
+    expect(nextLoopStage(["Brief", "Directions", "Critique"], null)).toBe("Directions");
   });
 
   it("keeps titles and loop labels out of the structured label", async () => {

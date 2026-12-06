@@ -498,12 +498,15 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
     if (!briefId) return null;
     const row = briefRows.find((b) => b.id === briefId);
     const hand = briefHand.get(briefId);
-    const sub = row
-      ? documentStateLine({
-          state: isReviewState(row.reviewState) ? row.reviewState : "draft",
-          handoff: hand ? handoffFacts(hand) : null,
-        }).label
-      : "";
+    // Once its hand-off started a stage, the brief is simply done (#721 R7-6): "✓ Brief", the next stage beside it
+    // says what started. Before that, what the hand-off is doing.
+    const sub =
+      row && !hand?.started
+        ? documentStateLine({
+            state: isReviewState(row.reviewState) ? row.reviewState : "draft",
+            handoff: hand ? handoffFacts(hand) : null,
+          }).label
+        : "";
     const seen = readableDoc.get(briefId);
     // A brief the viewer cannot read keeps its place and mark, not its link or its title.
     return { stage: briefStage(seen ? seen.d.pagePath : null, seen ? sub : ""), name: seen ? seen.d.title : null };

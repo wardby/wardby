@@ -179,7 +179,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
       cause: "not_needed",
     });
 
-    // The router's run started the writer, which wrote the Directions stage: "Started Directions", and the feature
+    // The router's run started the writer, which wrote the Directions stage: "Handed off · Directions started", and the feature
     // is the project, named after the brief, with the brief first on its strip.
     const finish2 = await db.documentReviewEvent.findFirstOrThrow({
       where: { documentId: id, kind: "finished" },
@@ -219,9 +219,9 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
       })
     ).id;
     view = await getReviewView(db, id, asOwner, cipher);
-    expect(view.stateLine.label).toBe("Started Directions");
+    expect(view.stateLine.label).toBe("Handed off · Directions started");
     const marks = await listedStateMarks(db, [{ id, setId: null, state: "finished" }]);
-    expect(marks.labels.get(id)).toBe("Started Directions");
+    expect(marks.labels.get(id)).toBe("Handed off · Directions started");
 
     const project = await getProject(db, owner, { work: setId }, cipher);
     expect(project?.name).toBe(`loyalty ${s}`);
@@ -229,7 +229,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
       label: "Brief",
       mark: "done",
       setId: null,
-      sub: "Started Directions",
+      sub: "",
     });
     expect(project?.strip.stages.some((st) => st.setId === setId)).toBe(true);
     list = await waiting();
@@ -458,7 +458,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
       runId: childX.id,
     });
     view = await getReviewView(db, x, asOwner, cipher);
-    expect(view.stateLine.label).toBe("Started Directions");
+    expect(view.stateLine.label).toBe("Handed off · Directions started");
     expect(view.can.takeBack).toBe(false);
     expect(view.can.stopHandoff).toBe(false);
     const line = tooLateRouterStartedText(router, writer);
@@ -596,7 +596,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     const page = await documentPayload(web, doc, asOwner, false);
     expect(page.basedOn).toEqual({ id: b, title });
     const inputs = (page as { planSet?: { inputs?: { id: string; stateLabel?: string }[] } }).planSet?.inputs ?? [];
-    expect(inputs[0]).toMatchObject({ id: b, stateLabel: "Started Directions" });
+    expect(inputs[0]).toMatchObject({ id: b, stateLabel: "Handed off · Directions started" });
     // Not on the brief itself.
     expect((await documentPayload(web, b, asOwner, false)).basedOn).toBeUndefined();
     // get_document says the same: basedOn.documentId and a "Based on:" line in the wrapped reviewText.

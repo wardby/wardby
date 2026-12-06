@@ -66,7 +66,7 @@ describe("review state rule", () => {
     expect(stateText("rejected", "choice")).toBe("Done · Not chosen");
     expect(stateText("rejected", "person")).toBe("Done · Declined");
     expect(stateText("finished", null)).toBe("Finished by author");
-    expect(stateBadgeDetail("finished", null)).toBe("Its author closed it. It didn't go through review.");
+    expect(stateBadgeDetail("finished", null)).toBe("Its author finished it without asking for review.");
     expect(stateBadgeDetail("approved", null)).toBeNull();
     expect(stateText("in_review", null)).toBe("Waiting");
     expect(stateText("draft", null)).toBe("Working");

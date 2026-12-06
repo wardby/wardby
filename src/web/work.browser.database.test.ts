@@ -1996,10 +1996,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await pin.textContent()).toContain("Card-on-file checkout: code audit");
       expect(await pin.textContent()).toContain(`pinned by ${reporter.name}`);
       expect(await pin.locator(".w-doc-state").textContent()).toBe(
-        "Finished by author, Its author closed it. It didn't go through review.",
+        "Finished by author, Its author finished it without asking for review.",
       );
       expect(await pin.locator(".w-doc-state").getAttribute("data-tip")).toBe(
-        "Its author closed it. It didn't go through review.",
+        "Its author finished it without asking for review.",
       );
       await p.context().close();
 

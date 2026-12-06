@@ -1026,13 +1026,13 @@ describe("ReviewPanel: review states", () => {
     expect(mounted.panel.textContent).not.toContain("its run is one you may not stop");
   });
 
-  it("once the first stage is written, the too-late line says who started what; no button vanishes silently (#721 X3)", () => {
+  it("once the first stage is written, the owner is not greeted with Too late unasked (#721 R7-6)", () => {
     const { panel } = mountPanel({
       ...payload(2),
       state: "finished" as const,
       reviewers: [],
       stateLine: {
-        label: "Started Directions",
+        label: "Handed off · Directions started",
         sentence: null,
         super: "closed" as const,
         outcome: "finished" as const,
@@ -1053,7 +1053,9 @@ describe("ReviewPanel: review states", () => {
     });
     expect(button(panel, "Take it back")).toBeUndefined();
     expect(button(panel, "Stop the work…")).toBeUndefined();
-    expect(panel.textContent).toContain("Too late: feature-router already started loop-explorer.");
+    expect(panel.textContent).not.toContain("Too late");
+    // The strip and the badge say what happened ("Handed off · Directions started").
+    expect(panel.textContent).toContain("Handed off · Directions started");
   });
 
   it("too late to take back: Add to the brief says what an edit does and puts the cursor in the brief (#721 R6-8)", () => {
@@ -1064,7 +1066,7 @@ describe("ReviewPanel: review states", () => {
       state: "finished" as const,
       reviewers: [],
       stateLine: {
-        label: "Started Directions",
+        label: "Handed off · Directions started",
         sentence: null,
         super: "closed" as const,
         outcome: "finished" as const,

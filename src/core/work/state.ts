@@ -699,7 +699,7 @@ export const carriedLabel = (into: string | null | undefined): string =>
   into ? `${CARRIED_INTO_TEXT} ${into}` : CARRIED_FORWARD_TEXT;
 /** A finished brief handed to its router, before and after the first stage starts. */
 export const handedToLabel = (router: string): string => `Handed to ${router}`;
-export const startedStageLabel = (stage: string): string => `Started ${stage}`;
+export const startedStageLabel = (stage: string): string => `Handed off · ${stage} started`;
 /** Work a person marked done (#721 recovery 4): distinct from Stopped; Done, the one word for ended work (#721 R7-7). */
 export const COMPLETED_LABEL = WORK_STATE_LABELS.completed;
 /** The sentence of a document whose work was stopped or marked done (#721 recovery 4). */
@@ -1047,9 +1047,15 @@ export function routerDecisionOf(input: {
   return k.writesThis ? { kind: "sent_back", agent: k.agent } : { kind: "started", agent: k.agent };
 }
 
-/** The stage after `stage` in the router's declared loop; the first stage for a document outside any stage. */
+/**
+ * The stage after `stage` in the router's declared loop. A document outside any stage (a brief) goes on to the stage
+ * after "Brief" when the loop declares it, else the first: never "Usually next: Brief" on the brief itself (#721 R7-6).
+ */
 export function nextLoopStage(loopStages: readonly string[], stage: string | null): string | null {
-  if (stage === null) return loopStages[0] ?? null;
+  if (stage === null) {
+    const brief = loopStages.findIndex((s) => s.toLowerCase() === BRIEF_STAGE_LABEL.toLowerCase());
+    return brief >= 0 ? (loopStages[brief + 1] ?? null) : (loopStages[0] ?? null);
+  }
   const at = loopStages.findIndex((s) => s.toLowerCase() === stage.toLowerCase());
   return at >= 0 ? (loopStages[at + 1] ?? null) : null;
 }
