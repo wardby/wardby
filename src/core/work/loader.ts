@@ -126,6 +126,11 @@ export interface WorkRow {
      * changes or reject there); Choose… (an open choice the viewer may make: the Waiting for me rule).
      */
     canApprove: boolean;
+    /**
+     * The router the viewer's Approve hands this to when it would be the last verdict owed on the current version
+     * (#721 LN): the row's Approve then opens the document's "You're the last reviewer" step. Null otherwise.
+     */
+    approveHandsTo: string | null;
     canOpenReview: boolean;
     canChoose: boolean;
     /** It asks the viewer (the Waiting for me rule): their review, their choice among its options, their spot check. */
@@ -779,10 +784,15 @@ export async function loadWork(
     (d.state === "in_review" || d.state === "changes_requested") &&
     myVerdict(d) !== "none" &&
     owedOn(d).every((k) => k === principalId);
+  /** The viewer's Approve would be the last verdict owed on its current version (#721 LN). */
+  const lastToApprove = (d: LoadedDoc) => {
+    const owed = owedOn(d);
+    return actionsOf(d).canApprove && myVerdict(d) === "none" && owed.length === 1 && owed[0] === principalId;
+  };
   const needRouter = new Map<string, string>();
   for (const d of loadedDocs) {
     const owed = d.state === "changes_requested" && owedOn(d).length > 0;
-    if ((owed || (opts.reviewed && reviewedCandidate(d))) && !needRouter.has(routerKey(d)))
+    if ((owed || lastToApprove(d) || (opts.reviewed && reviewedCandidate(d))) && !needRouter.has(routerKey(d)))
       needRouter.set(routerKey(d), d.id);
   }
   const routerIdOf = new Map(
@@ -1021,6 +1031,7 @@ export async function loadWork(
           version: d.version,
           pagePath: `/d/${d.id}`,
           ...actionsOf(d),
+          approveHandsTo: lastToApprove(d) ? docRouterName(d) : null,
           asksYou: asking.has(d.id),
           othersWaitOnYou: othersWait.has(d.id),
           waitingDays: daysOf.get(d.id) ?? null,

@@ -355,7 +355,10 @@ changes or reject there, only while the document is Waiting or has changes
 requested (a Closed or Archived document's title link is enough). Reading comes
 first: where both appear, **Open to review** is the primary (filled) button and
 comes first, and **Approve v`n`** is the secondary one beside it; the project
-view's rows are the same. **Choose…** on
+view's rows are the same. For the last reviewer who owes a verdict on a
+document with a review router, the button reads **Approve v`n`…** and opens
+the document's "You're the last reviewer" step, so a note can go to the router
+with the approval. **Choose…** on
 a row that is choosing between options opens the first undecided option with its
 choice step open, for someone who may choose. The rare and destructive actions
 sit in the row's **⋯** (More actions) menu at its far right: **Attach to
@@ -1098,6 +1101,16 @@ sent with your verdict"); **Request changes on vN** first opens "What needs to
 change? (the author and the next agent will read it)" in place, with the box's
 text carried in, and records the request only on **Send request for
 changes**. A Work row's **Approve** stays one click, without a note.
+When your approval would be the last verdict owed on the current version of a
+document with a review router, **Approve vN** does not record on click: it
+opens "You're the last reviewer" in place, with "Your approval hands this to
+<router>. Add anything it should know first.", the note box with anything
+already typed, **Approve and hand to <router>** and **Cancel**. The note may
+be empty; it is recorded with the verdict, so the router reads it. Everyone
+else's **Approve vN** stays one click. On the Work index the same reviewer's
+row button reads **Approve v`n`…** and opens the document's Review tab on that
+step instead of approving from the row. `review_document` is unchanged: it
+sends the note and the verdict together.
 Until the reviewer has given a verdict on the version, one quiet line under the
 buttons says what each does: "Approve: you're fine with this version. Request
 changes: your note goes to the author." (on a routed document "…and to

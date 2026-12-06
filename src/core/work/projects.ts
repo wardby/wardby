@@ -598,6 +598,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         version: d.version,
         pagePath: `/d/${d.id}`,
         canApprove: listed?.canApprove ?? false,
+        approveHandsTo: listed?.approveHandsTo ?? null,
         canOpenReview: listed?.canOpenReview ?? false,
         canChoose: listed?.canChoose ?? false,
         asksYou: listed?.asksYou ?? false,

@@ -1507,6 +1507,67 @@ describe("ReviewPanel: a note added after the verdict", () => {
     expect(box(panel).value).toBe("Typed, not saved");
     expect(unsaved(panel)!.hidden).toBe(false);
   });
+
+  describe("the last verdict owed on a routed document (#721 LN)", () => {
+    const routed = (otherVerdict: "approved" | "changes_requested" | "none"): ReviewPayload => ({
+      ...view("none"),
+      reviewers: [
+        me("none", null),
+        { ...other, verdict: otherVerdict, versionNumber: otherVerdict === "none" ? null : 2 },
+      ],
+      routing: { router: { id: "fr", name: "feature-router" }, jobs: [] },
+    });
+
+    it("Approve opens You're the last reviewer with the typed note; Approve and hand sends note and verdict together", async () => {
+      const review = vi.fn().mockResolvedValue({ review: view("approved") });
+      const panel = mount(routed("approved"), review);
+      type(box(panel), "Watch the totals");
+      buttonOf(panel, /^Approve v2$/)!.click();
+      expect(review).not.toHaveBeenCalled();
+      const step = panel.querySelector<HTMLElement>(".rv-last")!;
+      expect(step.getAttribute("aria-label")).toBe("You're the last reviewer");
+      expect(step.textContent).toContain(
+        "Your approval hands this to feature-router. Add anything it should know first.",
+      );
+      expect(step.querySelector("textarea")!.value).toBe("Watch the totals");
+      expect(document.activeElement).toBe(step.querySelector("textarea"));
+      // Cancel: nothing recorded, the note kept, focus back on Approve.
+      buttonOf(panel, "Cancel")!.click();
+      expect(panel.querySelector(".rv-last")).toBeNull();
+      expect(box(panel).value).toBe("Watch the totals");
+      expect(document.activeElement).toBe(buttonOf(panel, /^Approve v2$/));
+      buttonOf(panel, /^Approve v2$/)!.click();
+      type(panel.querySelector<HTMLTextAreaElement>(".rv-last textarea")!, "Watch the totals line");
+      buttonOf(panel, "Approve and hand to feature-router")!.click();
+      await vi.waitFor(() => expect(review).toHaveBeenCalledTimes(1));
+      expect(review).toHaveBeenCalledWith({
+        action: "verdict",
+        verdict: "approve",
+        versionNumber: 2,
+        note: "Watch the totals line",
+      });
+    });
+
+    it("an empty note is allowed", async () => {
+      const review = vi.fn().mockResolvedValue({ review: view("approved") });
+      const panel = mount(routed("changes_requested"), review);
+      buttonOf(panel, /^Approve v2$/)!.click();
+      buttonOf(panel, "Approve and hand to feature-router")!.click();
+      await vi.waitFor(() =>
+        expect(review).toHaveBeenCalledWith({ action: "verdict", verdict: "approve", versionNumber: 2 }),
+      );
+    });
+
+    it("not the last (another reviewer still owes one), or no router: Approve records at once", async () => {
+      for (const start of [routed("none"), { ...routed("approved"), routing: { router: null, jobs: [] } }]) {
+        const review = vi.fn().mockResolvedValue({ review: view("approved") });
+        const panel = mount(start, review);
+        buttonOf(panel, /^Approve v2$/)!.click();
+        expect(panel.querySelector(".rv-last")).toBeNull();
+        await vi.waitFor(() => expect(review).toHaveBeenCalledTimes(1));
+      }
+    });
+  });
 });
 
 describe("ReviewPanel: changes requested while others still owe a verdict", () => {

@@ -447,16 +447,16 @@ export function requestedTab<T extends string>(tabs: readonly T[], aliases: Reco
 }
 
 /**
- * The step the work index's Choose… asked for (`?step=choose`), dropped from the address bar as `?tab=` is. Anything
- * else is ignored.
+ * The step the work index asked for (`?step=choose` from Choose…, `?step=approve` from the last reviewer's Approve vN…),
+ * dropped from the address bar as `?tab=` is. Anything else is ignored.
  */
-export function requestedStep(): "choose" | undefined {
+export function requestedStep(): "choose" | "approve" | undefined {
   const url = new URL(location.href);
   const asked = url.searchParams.get("step");
   if (asked === null) return undefined;
   url.searchParams.delete("step");
   history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  return asked === "choose" ? "choose" : undefined;
+  return asked === "choose" || asked === "approve" ? asked : undefined;
 }
 
 /**

@@ -308,6 +308,21 @@ describe("row actions: per document", () => {
     expect(texts(host.querySelector(".w-actions")!, "button").some((t) => /approve/i.test(t ?? ""))).toBe(false);
   });
 
+  it("the last reviewer on a routed document: Approve v<n>… opens the document's last-reviewer step (#721 LN)", () => {
+    const approve = vi.fn();
+    const { host } = mount(
+      row({ documents: [docView("a", { canApprove: true, approveHandsTo: "feature-router" })] }),
+      {},
+      { approve },
+    );
+    const link = host.querySelector<HTMLAnchorElement>(".w-docs a.w-approve")!;
+    expect(link.textContent).toBe("Approve v3…");
+    expect(link.getAttribute("href")).toBe("/d/a?step=approve");
+    expect(link.title).toBe("Your approval hands this to feature-router. Add anything it should know first.");
+    expect(host.querySelector(".w-docs button.w-approve")).toBeNull();
+    expect(approve).not.toHaveBeenCalled();
+  });
+
   it("Approve posts the version the row carries, then refreshes", async () => {
     const approve = vi.fn().mockResolvedValue({});
     const { host, refresh } = mount(row({ documents: [docView("a", { canApprove: true })] }), {}, { approve });

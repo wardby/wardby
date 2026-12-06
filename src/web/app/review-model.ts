@@ -445,6 +445,20 @@ type MyVerdict = ReviewerPayload["verdict"];
 export const myCurrentVerdict = (r: ReviewPayload): MyVerdict =>
   r.reviewers.find((x) => x.me && x.current)?.verdict ?? "none";
 
+/**
+ * The router the viewer's Approve hands this document to, when that Approve would be the last verdict owed on the
+ * current version of a routed document (#721 LN): the viewer has no verdict on it yet and every other reviewer has.
+ * Null otherwise (no router, a force, others still owing, or the viewer's verdict already counts).
+ */
+export function lastApproveRouter(r: ReviewPayload): string | null {
+  const router = r.routing?.router?.name;
+  if (!router || r.forced) return null;
+  const counts = (x: ReviewerPayload) => x.current && x.verdict !== "none";
+  const mine = r.reviewers.filter((x) => x.me);
+  if (mine.length === 0 || mine.some(counts)) return null;
+  return r.reviewers.every((x) => x.me || counts(x)) ? router : null;
+}
+
 /** The version the viewer last gave a verdict on, or null when they have given none. */
 export const myVerdictVersion = (r: ReviewPayload): number | null =>
   r.reviewers.find((x) => x.me && x.verdict !== "none")?.versionNumber ?? null;

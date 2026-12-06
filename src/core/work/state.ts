@@ -220,6 +220,14 @@ export const routerStartsSoonText = (router: string): string => `${router} start
 /** To the reviewer whose verdict completed the reviewers, while its router has not started. */
 export const lastReviewerText = (router: string): string =>
   `You're the last reviewer. ${router} starts in about a minute: add or change your note before then.`;
+/**
+ * Approve as the last verdict owed on a routed document (#721 LN): Approve opens a step first, so the note reaches the
+ * router with the verdict instead of after it starts.
+ */
+export const LAST_REVIEWER_TITLE = "You're the last reviewer";
+export const lastApproveLineText = (router: string): string =>
+  `Your approval hands this to ${router}. Add anything it should know first.`;
+export const approveAndHandText = (router: string): string => `Approve and hand to ${router}`;
 /** A note saved on a verdict whose router had already started: recorded, but the run may have read the verdict first. */
 export const noteAfterStartText = (router: string): string =>
   `Saved. ${router} had already started, so it may not see this note.`;

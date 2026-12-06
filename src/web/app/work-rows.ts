@@ -26,6 +26,7 @@ import { WORK_STATE_OPEN_TEXT, workStateControlText, type WorkStateScope } from 
 import {
   byAgentText,
   doneCountText,
+  lastApproveLineText,
   moreInSetText,
   NEEDS_YOU_TEXT,
   waitingOnText,
@@ -751,7 +752,25 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           "Open to review",
         ),
       );
-    if (d.canApprove) {
+    if (d.canApprove && d.approveHandsTo) {
+      // The last verdict owed on a routed document: the note should reach the router with it (#721 LN), so Approve
+      // opens the document's "You're the last reviewer" step instead of approving from the row.
+      out.push(
+        h(
+          "a",
+          {
+            class: `w-approve pill ${openReview ? "neutral" : "primary"}`,
+            attrs: {
+              href: withParam(d.pagePath, "step", "approve"),
+              title: lastApproveLineText(d.approveHandsTo),
+            },
+            data: key(`approve-${d.id}`),
+          },
+          icon("approve"),
+          `${verdictLabels(d.version).approve}…`,
+        ),
+      );
+    } else if (d.canApprove) {
       const btn: HTMLButtonElement = h(
         "button",
         {

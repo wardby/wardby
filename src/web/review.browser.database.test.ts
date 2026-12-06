@@ -157,10 +157,36 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           verdict: "approve",
           versionNumber: 1,
         });
-        const a = await open(d.cookie, d.documentId);
-        await a.getByRole("tab", { name: "Review" }).click();
-        await a.getByRole("button", { name: "Approve v1", exact: true }).click();
+        // The work index's Approve v1… lands on the step (?step=approve): the last reviewer's Approve does not record
+        // on click; it asks for anything the router should know, and sends the note with the verdict (#721 LN).
+        const context = await browser.newContext();
+        await context.addCookies([d.cookie]);
+        const a = await context.newPage();
+        await a.goto(`${server.origin}/d/${d.documentId}?step=approve`);
         const panel = a.locator(".rv-panel");
+        await expect
+          .poll(() => panel.locator(".rv-last").textContent(), { timeout: 20_000 })
+          .toContain(`Your approval hands this to ${router.name}. Add anything it should know first.`);
+        await a.getByRole("button", { name: "Cancel" }).click();
+        await a.getByRole("textbox", { name: "Review note" }).fill("Mind the totals");
+        await a.getByRole("button", { name: "Approve v1", exact: true }).click();
+        const step = a.getByRole("group", { name: "You're the last reviewer" });
+        expect(await step.getByRole("textbox").inputValue()).toBe("Mind the totals");
+        const before = calls.length;
+        await step.getByRole("textbox").fill("Mind the totals line");
+        await a.getByRole("button", { name: `Approve and hand to ${router.name}` }).click();
+        await expect
+          .poll(
+            async () =>
+              (
+                await server.db.documentReviewer.findFirst({
+                  where: { documentId: d.documentId, principalId: d.principalIds.first },
+                  select: { verdict: true, note: true },
+                })
+              )?.note,
+          )
+          .toBe("Mind the totals line");
+        expect(calls).toHaveLength(before);
         await expect
           .poll(() => panel.textContent())
           .toContain(

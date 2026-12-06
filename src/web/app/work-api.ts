@@ -68,6 +68,8 @@ export interface WorkRowView {
     pagePath: string;
     /** Approve v<version> here: the viewer is an asked reviewer who may give a verdict and has not approved it. */
     canApprove: boolean;
+    /** Set when Approve would be the last verdict owed on a routed document: the row opens the panel's step instead. */
+    approveHandsTo?: string | null;
     /** Open to review: the viewer could request changes or reject on the document's Review tab. */
     canOpenReview: boolean;
     /** An option of an open choice the viewer may make (Choose…). */

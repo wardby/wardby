@@ -344,6 +344,12 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       expect(mine?.ask).toBe("review");
       expect(mine?.waitingOn).toBe(`${asked} requested changes · you're the last reviewer`);
       expect(mine?.state.summary).toBe("Waiting for your review");
+      // Their Approve is the last verdict owed on a routed document: the row's Approve opens the step (#721 LN).
+      expect(mine?.documents.find((d) => d.id === changes)?.approveHandsTo).toBe(router);
+      // Not to anyone whose Approve would not be the last (the owner may not approve; pager already gave a verdict).
+      expect(
+        (await list(pagerId, { tab: "active" })).rows.find((r) => r.id === setId)?.documents[0].approveHandsTo,
+      ).toBeNull();
       // The reviewer who requested changes: who it waits for, and what the router does then.
       const theirs = (await list(pagerId, { tab: "active" })).rows.find((r) => r.id === setId);
       expect(theirs?.waitingOn).toBe(
@@ -462,6 +468,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     const w = mine?.waitingFor?.on === "verdicts" ? mine.waitingFor : null;
     expect(w).toMatchObject({ router: null, requestedBy: [] });
     expect(mine?.waitingOn).toBe(`${w!.approvedBy[0]} approved · you're the last reviewer`);
+    // No router: the last reviewer's Approve stays one click from the row.
+    expect(mine?.documents[0]).toMatchObject({ canApprove: true, approveHandsTo: null });
   });
 
   it("a chosen set with an alternative reopened in review is waiting on its reviewer again, not approved", async () => {

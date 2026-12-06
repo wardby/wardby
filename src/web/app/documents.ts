@@ -710,6 +710,8 @@ async function mount(
   ));
   // Arriving from the work index's Choose…: the choice step open (the plan bar's pick, or the Review tab's).
   if (askedStep === "choose") openChoiceStep(planBar, boot.documentId, () => review.startChoose());
+  // Arriving from the work index's Approve vN… as the last reviewer on a routed document: "You're the last reviewer".
+  if (askedStep === "approve") review.startApprove();
 
   let serverHears = true;
   const showLive = (state: "connecting" | "live" | "offline" | "stopped") => {
