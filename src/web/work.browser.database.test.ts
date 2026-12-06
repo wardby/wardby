@@ -1569,19 +1569,19 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
   it("mark_project_done: with nothing waiting, Mark project done ends the issue's work as Completed (not Stopped), and Reopen brings it back (#721 recovery 4)", async () => {
     const me = await person("Dana Done");
     const a = await agent(me.principalId);
-    const epic = await issue(97, "Done project");
+    const epic = await issue(98, "Done project");
     const s = await set(me.principalId, a.id, "Done set");
     const d = await doc(me.principalId, "Done doc", { agentId: a.id, setId: s });
     await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
     // A draft still waits on its writer: no Mark project done, Stop… stays.
-    let p = await open(me.cookie, `/d/?issue=jira:${projectKey}-97`);
+    let p = await open(me.cookie, `/d/?issue=jira:${projectKey}-98`);
     const controls = p.locator(".p-head-actions");
     await controls.getByRole("button", { name: "Stop…" }).waitFor();
     expect(await controls.getByRole("button", { name: "Mark project done" }).count()).toBe(0);
     await p.context().close();
     // Finished: nothing waits on anyone.
     await server.db.document.update({ where: { id: d }, data: { reviewState: "finished" } });
-    p = await open(me.cookie, `/d/?issue=jira:${projectKey}-97`);
+    p = await open(me.cookie, `/d/?issue=jira:${projectKey}-98`);
     const done = p.locator(".p-head-actions").getByRole("button", { name: "Mark project done" });
     await done.waitFor();
     expect(await p.locator(".p-head-actions").getByRole("button", { name: "Stop…" }).count()).toBe(1);
