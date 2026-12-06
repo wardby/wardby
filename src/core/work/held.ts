@@ -34,14 +34,18 @@ export async function heldAsks(db: PrismaClient, shown: readonly LoadedRow[], pr
     const hold = holds.get(d.id);
     // Its agent is rewriting it: nothing to decide now.
     if (!hold || hold.rewriting) continue;
+    const canRewrite =
+      hold.agentName !== null && d.kind === "document" && (await inputThreadsSendRefusal(db, d.id, viewer)) === null;
     out.push({
       documentId: d.id,
       name: l.row.stage ?? d.title,
+      ...(l.row.stage ? { stage: true } : {}),
       pagePath: d.pagePath,
       hold: await holdFacts(db, hold, viewer),
       agent: hold.agentName,
-      canRewrite:
-        hold.agentName !== null && d.kind === "document" && (await inputThreadsSendRefusal(db, d.id, viewer)) === null,
+      canRewrite,
+      // Its agent's budget group, only beside a rewrite the viewer may start (the confirm names it).
+      budgetGroup: canRewrite ? hold.agentBudgetGroup : null,
       version: d.version,
       updatedAt: l.row.updatedAt,
     });

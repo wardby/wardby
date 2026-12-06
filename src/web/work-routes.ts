@@ -259,8 +259,10 @@ async function showOnIssue(deps: WebDeps, m: Member, body: Record<string, unknow
 async function workState(deps: WebDeps, m: Member, body: Record<string, unknown>) {
   const setId = optionalId(body.setId);
   const workItemId = optionalId(body.workItemId);
-  if (!setId === !workItemId) throw new Error("invalid_request");
-  const target = setId ? { setId } : { workItemId: workItemId as string };
+  // `work`: issue-less work by its first set's id, every stage of it (Mark project done, #721).
+  const work = optionalId(body.work);
+  if ([setId, workItemId, work].filter(Boolean).length !== 1) throw new Error("invalid_request");
+  const target = setId ? { setId } : workItemId ? { workItemId } : { work: work as string };
   const state = body.state;
   if (state !== "parked" && state !== "stopped" && state !== "completed" && state !== "open")
     throw new Error("invalid_request");

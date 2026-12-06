@@ -1,0 +1,128 @@
+/**
+ * The router-decision line on Work rows (#721 change 7 item 7): what the newest router run on a set's work did, in the
+ * same words as the document's Routing log (state.ts routerDecisionOf and decisionText, one function for both). From
+ * what the run did (its run status, the agents it started, what they wrote), never from its text.
+ *
+ * Ids, names and stage labels only. A run that has started nothing while it is still going reads
+ * "<router> is deciding what starts next…" (#721 E5), never "started nothing".
+ */
+import type { PrismaClient } from "#prisma";
+import { liveAgentWhere } from "../live-agent.js";
+import { DOCUMENT_ON_HOLD_OUTCOME } from "../documents/hold.js";
+import { decisionText, routerDecisionOf, routerHeldText } from "./state.js";
+
+const GOING = new Set(["pending", "running"]);
+const DECIDED = ["started", "combined", DOCUMENT_ON_HOLD_OUTCOME];
+
+/** A set as the line needs it: its writer and its documents' agents (who "revises" it), and whether it waits on reviewers. */
+export interface DecisionSet {
+  id: string;
+  agentIds: readonly string[];
+  /** Someone is being asked for a verdict on it now: a run that started nothing was waiting for them (the row says so). */
+  inReview: boolean;
+}
+
+/** Each set's newest router decision line, for the sets among `sets` with one. */
+export async function setDecisions(db: PrismaClient, sets: readonly DecisionSet[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (sets.length === 0) return out;
+  const setIds = sets.map((x) => x.id);
+  const docs = await db.document.findMany({ where: { setId: { in: setIds } }, select: { id: true, setId: true } });
+  const setOfDoc = new Map(docs.map((d) => [d.id, d.setId as string]));
+  const jobs = await db.reviewJob.findMany({
+    where: {
+      outcome: { in: DECIDED },
+      OR: [{ setId: { in: setIds } }, { documentId: { in: docs.map((d) => d.id) } }],
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      setId: true,
+      documentId: true,
+      outcome: true,
+      routerRunId: true,
+      routerAgentId: true,
+      combinedIntoId: true,
+    },
+  });
+  const newest = new Map<string, (typeof jobs)[number]>();
+  for (const j of jobs) {
+    const setId = j.setId ?? (j.documentId ? setOfDoc.get(j.documentId) : undefined);
+    if (setId && !newest.has(setId)) newest.set(setId, j);
+  }
+  if (newest.size === 0) return out;
+  const combined = [...new Set([...newest.values()].flatMap((j) => (j.combinedIntoId ? [j.combinedIntoId] : [])))];
+  const intoRun = new Map(
+    combined.length
+      ? (await db.reviewJob.findMany({ where: { id: { in: combined } }, select: { id: true, routerRunId: true } })).map(
+          (j) => [j.id, j.routerRunId],
+        )
+      : [],
+  );
+  const runOf = (j: (typeof jobs)[number]) =>
+    j.routerRunId ?? (j.combinedIntoId ? (intoRun.get(j.combinedIntoId) ?? null) : null);
+  const runIds = [...new Set([...newest.values()].flatMap((j) => (runOf(j) ? [runOf(j)!] : [])))];
+  const [runs, children, routers] = await Promise.all([
+    runIds.length ? db.run.findMany({ where: { id: { in: runIds } }, select: { id: true, status: true } }) : [],
+    runIds.length
+      ? db.run.findMany({
+          where: { parentRunId: { in: runIds } },
+          orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+          select: { id: true, parentRunId: true, agentId: true, agent: { select: { name: true } } },
+        })
+      : [],
+    db.agent.findMany({
+      where: liveAgentWhere({ id: { in: [...new Set([...newest.values()].map((j) => j.routerAgentId))] } }),
+      select: { id: true, name: true },
+    }),
+  ]);
+  const status = new Map(runs.map((r) => [r.id, r.status]));
+  const routerName = new Map(routers.map((a) => [a.id, a.name]));
+  const firstChild = new Map<string, (typeof children)[number]>();
+  for (const c of children) if (c.parentRunId && !firstChild.has(c.parentRunId)) firstChild.set(c.parentRunId, c);
+  const kids = [...firstChild.values()];
+  const grandchildren = kids.length
+    ? await db.run.findMany({
+        where: { parentRunId: { in: kids.map((k) => k.id) } },
+        select: { id: true, parentRunId: true },
+      })
+    : [];
+  const topOf = new Map<string, string>([
+    ...kids.map((k) => [k.id, k.id] as const),
+    ...grandchildren.map((g) => [g.id, g.parentRunId!] as const),
+  ]);
+  const wrote = topOf.size
+    ? await db.documentVersion.findMany({
+        where: { runId: { in: [...topOf.keys()] } },
+        select: { runId: true, document: { select: { setId: true, set: { select: { stage: true } } } } },
+      })
+    : [];
+  for (const x of sets) {
+    const j = newest.get(x.id);
+    if (!j) continue;
+    const router = routerName.get(j.routerAgentId) ?? "The router";
+    if (j.outcome === DOCUMENT_ON_HOLD_OUTCOME) {
+      out.set(x.id, routerHeldText("A document written from this"));
+      continue;
+    }
+    const run = runOf(j);
+    const k = run ? firstChild.get(run) : undefined;
+    const own = k ? wrote.filter((w) => w.runId && topOf.get(w.runId) === k.id) : [];
+    const elsewhere = own.find((w) => w.document.setId !== x.id);
+    const decision = routerDecisionOf({
+      running: run !== null && GOING.has(status.get(run) ?? ""),
+      started: k
+        ? {
+            agent: k.agent.name,
+            writesThis: x.agentIds.includes(k.agentId),
+            wroteHere: own.some((w) => w.document.setId === x.id),
+            wroteStage: elsewhere ? (elsewhere.document.set?.stage ?? null) : undefined,
+          }
+        : null,
+      waitingFor: [],
+    });
+    // A run that started nothing while reviewers are asked was waiting for them: the row's own line says who.
+    if (decision.kind === "nothing" && x.inReview) continue;
+    out.set(x.id, decisionText(router, decision));
+  }
+  return out;
+}

@@ -17,6 +17,7 @@ import {
   ranStartedNothingText,
   routerDecidingText,
   routerStartsSoonText,
+  usuallyNextText,
   YOUR_BRIEF_LEAD,
   YOUR_FEATURES_HEADING,
 } from "./state.js";
@@ -132,6 +133,11 @@ export interface ReviewedByMe {
   routerStartsSoon?: boolean;
   /** An agent working on the document's set now (#721 CG): said instead of the other reviewers' verdicts. */
   nextStage?: NextStageWork | null;
+  /**
+   * What usually follows in its router's declared loop (#721 change 7 item 7; state.ts usuallyNextText), redacted
+   * against the router's secret values; absent without one. Never a promise.
+   */
+  usuallyNext?: string | null;
   updatedAt: Date;
 }
 
@@ -166,6 +172,10 @@ export interface HeldAsk {
   documentId: string;
   /** Its name in the ask: its set's stage label, else its title. */
   name: string;
+  /** `name` is a stage label ("the Critique" in the rewrite's confirm). */
+  stage?: true;
+  /** Its agent's budget group, beside a rewrite the viewer may start; null otherwise. */
+  budgetGroup?: string | null;
   pagePath: string;
   /** The hold as the owner may see it (titles of inputs they read). */
   hold: HoldFacts;
@@ -231,7 +241,7 @@ export function landsOnWaiting(list: {
 export const MOVING_SHOWN = 5;
 /** The sections' headings. */
 export const MOVING_HEADING = YOUR_FEATURES_HEADING;
-export const REVIEWED_HEADING = "Waiting on others";
+export const REVIEWED_HEADING = "Waiting for others";
 /** The muted end of a feature row: nothing is asked of the viewer (no tick: it is not done). */
 export const NOTHING_FOR_YOU_TEXT = "Nothing for you to do";
 
@@ -249,7 +259,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 
 /**
  * The top line: "2 things need you: your brief to finish and 1 more. Newest: Proposal, 3h. 2 of your features are in
- * progress; 1 document you reviewed is waiting on others." Each part is left out when it is 0; with nothing waiting,
+ * progress; 1 document you reviewed is waiting for others." Each part is left out when it is 0; with nothing waiting,
  * "Nothing needs you right now." The second sentence never says the features are the things that need the viewer.
  */
 export function waitingSummaryText(
@@ -276,7 +286,8 @@ export function waitingSummaryText(
       : briefs.length === 1
         ? briefs[0].briefAsk === "finish"
           ? "your brief to finish"
-          : "your brief, which its router started nothing for"
+          : // Its router's run ended without a start (the row says "<router> started nothing"): the ask is its action.
+            "your brief to hand again"
         : `${briefs.length} of your briefs`;
   const head =
     total === 0
@@ -289,7 +300,7 @@ export function waitingSummaryText(
       ? [`${count(s.moving.length, "of your features is", "of your features are")} in progress`]
       : []),
     ...(s.reviewed.length
-      ? [`${count(s.reviewed.length, "document you reviewed is", "documents you reviewed are")} waiting on others`]
+      ? [`${count(s.reviewed.length, "document you reviewed is", "documents you reviewed are")} waiting for others`]
       : []),
   ];
   if (parts.length === 0) return head;
@@ -302,7 +313,10 @@ export const myVerdictText = (verdict: ReviewedByMe["verdict"], version: number)
   verdict === "approved" ? `You approved v${version}` : `You requested changes on v${version}`;
 
 /** The other reviewers' state, in the review panel's words: "Lee requested changes · waiting for Priya". */
-type Others = Pick<ReviewedByMe, "approvedBy" | "requestedBy" | "waitingFor" | "router" | "routerStartsSoon">;
+type Others = Pick<
+  ReviewedByMe,
+  "approvedBy" | "requestedBy" | "waitingFor" | "router" | "routerStartsSoon" | "usuallyNext"
+>;
 
 export function othersStateText(r: Others): string {
   return [
@@ -317,8 +331,14 @@ export function othersStateText(r: Others): string {
  * window, then "<router> decides what comes next." (never a promised agent).
  */
 export const othersNextText = (r: Others): string =>
-  r.router && r.waitingFor.length === 0
-    ? r.routerStartsSoon
-      ? routerStartsSoonText(r.router)
-      : `${r.router} decides what comes next.`
-    : "";
+  [
+    r.router && r.waitingFor.length === 0
+      ? r.routerStartsSoon
+        ? routerStartsSoonText(r.router)
+        : `${r.router} decides what comes next.`
+      : "",
+    // The same line as the review panel and review_document's result (#721 change 7 item 7).
+    r.usuallyNext ? usuallyNextText(r.usuallyNext) : "",
+  ]
+    .filter(Boolean)
+    .join(" ");

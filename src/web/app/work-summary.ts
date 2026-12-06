@@ -1,6 +1,6 @@
 /**
  * Waiting for me's summary (#721 X): the top line, then (after the waiting rows) the quieter "Moving on without you"
- * (the viewer's features that need nothing from them) and "Waiting on others" (documents they gave a verdict on, with
+ * (the viewer's features that need nothing from them) and "Waiting for others" (documents they gave a verdict on, with
  * no outcome yet). Wording is core's (waiting-summary-text.ts), shared with list_work. A section with no rows is not
  * drawn. Every server string is set as text.
  */
@@ -210,7 +210,14 @@ export function renderHeldRows(s: WaitingSummaryView, nav: WorkNav, actions: Hel
         if (!actions) return;
         const text =
           what === "rewrite"
-            ? rewriteConfirmText({ agent: a.agent ?? "", name: a.name, h: a.hold, version: a.version })
+            ? rewriteConfirmText({
+                agent: a.agent ?? "",
+                name: a.name,
+                stage: a.stage === true,
+                budgetGroup: a.budgetGroup ?? null,
+                h: a.hold,
+                version: a.version,
+              })
             : reviewAsIsConfirmText(a.version);
         const go = h(
           "button",

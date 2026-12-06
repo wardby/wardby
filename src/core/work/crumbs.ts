@@ -7,6 +7,7 @@
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "../documents/access.js";
 import { rootPaths, walkChains, workHref } from "./chains.js";
+import { briefFeatureNameOf } from "./feature-names.js";
 import { issueHref, SET_LABEL_PLAN_SELECT, setLabelOf, type LoadedIssue } from "./loader.js";
 
 export interface Crumb {
@@ -34,6 +35,7 @@ async function readableSet(db: PrismaClient, setId: string, viewer: Viewer) {
     select: {
       id: true,
       name: true,
+      stage: true,
       planSet: { select: SET_LABEL_PLAN_SELECT },
       documents: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, title: true } },
       workIssueLinks: {
@@ -57,6 +59,7 @@ async function readableSet(db: PrismaClient, setId: string, viewer: Viewer) {
   return {
     id: set.id,
     label: setLabelOf(set, firstTitle),
+    stage: set.stage,
     issue: w ? toIssue(w) : null,
   };
 }
@@ -125,11 +128,15 @@ export async function crumbsFor(
     else if (set && !ownTrail) trail.push({ label: set.label, href: `${issueHref(root)}#stage-${set.id}` });
   } else if (set && firstSetId) {
     const projectHref = workHref(firstSetId);
-    if (firstSetId !== set.id) {
+    // Work started from a brief the viewer reads is named after it (#721 proposal 1), and its sets by their stage:
+    // never the set's slug.
+    const feature = await briefFeatureNameOf(db, set.id, viewer);
+    if (feature) trail.push({ label: feature, href: projectHref });
+    else if (firstSetId !== set.id) {
       const first = await readableSet(db, firstSetId, viewer);
       if (first) trail.push({ label: first.label, href: projectHref });
     }
-    trail.push({ label: set.label, href: `${projectHref}#stage-${set.id}` });
+    trail.push({ label: feature && set.stage ? set.stage : set.label, href: `${projectHref}#stage-${set.id}` });
   }
   trail.push(title);
   return trail;

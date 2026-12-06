@@ -38,6 +38,7 @@ import {
   stateControls,
   finishedRepublishText,
   startsReview,
+  viewerRoleText,
 } from "./review-model.js";
 
 const rv = (over: Partial<ReviewerPayload>): ReviewerPayload => ({
@@ -218,6 +219,28 @@ describe("review model", () => {
       expect(at("approved", "none", true)).toEqual({ ...none, changes: "Request changes on v4" });
       // Forced over this reviewer's request for changes: repeating it changes nothing, Approve is not offered.
       expect(at("approved", "changes_requested")).toEqual({ ...none, status: "You requested changes on v4" });
+    });
+
+    it("a carried stage (reached only with can.review): the late verdict change is offered (E4)", () => {
+      expect(at("replaced", "approved")).toEqual({
+        ...none,
+        status: "You approved v4",
+        changes: "Request changes on v4",
+      });
+      expect(at("replaced", "changes_requested")).toEqual({
+        ...none,
+        status: "You requested changes on v4",
+        approve: "Approve v4",
+      });
+      const carried = review({
+        state: "replaced",
+        reviewers: [rv({ me: true })],
+        can: { ...review({}).can, review: true },
+      });
+      expect(viewerRoleText({ comment: true }, carried)).toBe("Reviewer");
+      expect(viewerRoleText({ comment: true }, { ...carried, can: { ...carried.can, review: false } })).toBe(
+        "Comment only",
+      );
     });
 
     it("a forced approval is final: no buttons, the status line stays", () => {

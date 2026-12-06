@@ -59,6 +59,8 @@ export interface DocumentHold {
   /** The document's agent (who rewrites it); null when it has none. */
   agentId: string | null;
   agentName: string | null;
+  /** The budget group of its agent, if it has one (the rewrite's confirm names it); null otherwise. */
+  agentBudgetGroup: string | null;
   inputs: HoldInput[];
   verdicts: HoldVerdict[];
   /** The earliest cause: a send after it is the rewrite. */
@@ -278,8 +280,11 @@ export async function documentHolds(
   const agents = new Map(
     agentIds.length
       ? (
-          await db.agent.findMany({ where: liveAgentWhere({ id: { in: agentIds } }), select: { id: true, name: true } })
-        ).map((a) => [a.id, a.name])
+          await db.agent.findMany({
+            where: liveAgentWhere({ id: { in: agentIds } }),
+            select: { id: true, name: true, budgetGroup: { select: { name: true } } },
+          })
+        ).map((a) => [a.id, a])
       : [],
   );
   const sends = await db.commentThread.findMany({
@@ -298,7 +303,8 @@ export async function documentHolds(
       : [],
   );
   for (const x of drafts) {
-    const agentName = x.doc.agentId ? (agents.get(x.doc.agentId) ?? null) : null;
+    const agent = x.doc.agentId ? (agents.get(x.doc.agentId) ?? null) : null;
+    const agentName = agent?.name ?? null;
     const after = sends.filter((t) => t.documentId === x.doc.id && t.sentAt && t.sentAt >= x.since);
     const running = after.map((t) => sendRuns.get(t.sentRunId!)).find((r) => r && !isTerminal(r.status)) ?? null;
     const last = after.length ? (sendRuns.get(after[0].sentRunId!) ?? null) : null;
@@ -307,6 +313,7 @@ export async function documentHolds(
       ownerId: x.doc.ownerId,
       agentId: x.doc.agentId,
       agentName,
+      agentBudgetGroup: agent?.budgetGroup?.name ?? null,
       inputs: x.inputs,
       verdicts: x.verdicts.map(({ at: _at, ...v }) => ({ ...v, reviewer: nameOf(v.reviewerId) })),
       since: x.since,
@@ -330,6 +337,19 @@ export async function documentHold(db: PrismaClient, documentId: string): Promis
 export async function assertNotOnHold(db: PrismaClient, documentId: string): Promise<void> {
   if (await documentHold(db, documentId)) throw new Error("document_on_hold");
 }
+
+/**
+ * Force approve and Reject on a held document (#721 hold and rerun ruling): the owner's deliberate override only,
+ * and nobody's while its agent rewrites it (the rewrite would land on a decided document). document_on_hold otherwise.
+ * Read before the action's transaction, as assertNotOnHold.
+ */
+export async function assertHoldOverride(db: PrismaClient, documentId: string, isOwner: boolean): Promise<void> {
+  const hold = await documentHold(db, documentId);
+  if (hold && (hold.rewriting !== null || !isOwner)) throw new Error("document_on_hold");
+}
+
+/** Who decides, for a reader the owner's name is not shown to (a share-link visitor). */
+export const HOLD_OWNER_UNNAMED = "its owner";
 
 /**
  * The hold as `viewer` may see it, for the state line: an input it cannot read has no title (and its reviewers no

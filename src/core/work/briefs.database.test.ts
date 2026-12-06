@@ -15,7 +15,9 @@ import { listedStateMarks } from "../documents/state-facts.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import { reviewPayload } from "../../mcp/tools/documents.js";
 import { reviewJson } from "../../web/api.js";
+import { crumbsFor } from "./crumbs.js";
 import { getProject } from "./projects.js";
+import { setWorkState } from "./work-state.js";
 import { listWork, type WorkList } from "./rows.js";
 import { waitingSummaryText } from "./waiting-summary-text.js";
 import { tooLateToTakeBackText } from "./state.js";
@@ -217,6 +219,17 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect(moving?.name).toBe(`loyalty ${s}`);
     expect(moving?.stages[0].label).toBe("Brief");
     expect(moving?.open?.pagePath).toContain(overview);
+    // Named after the brief everywhere, never the set's slug (S-4): the row, its link text, the breadcrumb.
+    const active = (await listWork(db, owner, { tab: "active", cipher })) as WorkList;
+    const setRow = active.rows.find((r) => r.id === setId);
+    expect(setRow?.feature).toBe(`loyalty ${s}`);
+    const crumbs = await crumbsFor(db, overview, asOwner, null);
+    expect(crumbs.map((c) => c.label)).toEqual(["Work", `loyalty ${s}`, "Directions", "Directions overview v1"]);
+    expect(JSON.stringify(crumbs)).not.toContain(`loyalty-directions-${s}`);
+    // Someone who cannot read the brief keeps the set's own name.
+    expect((await crumbsFor(db, overview, { kind: "principal", principalId: other }, null)).length).toBeLessThanOrEqual(
+      1,
+    );
     expect(JSON.stringify(list)).not.toContain(TASK_SECRET);
     expect(JSON.stringify(project)).not.toContain(TASK_SECRET);
   });
@@ -407,5 +420,58 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect(r.runsNotStopped).toBe(0);
     for (const id of [runG.id, mine.id, theirs.id])
       expect((await db.run.findUniqueOrThrow({ where: { id } })).status).toBe("cancelled");
+  });
+  it("Mark project done for work started from a brief: every set of its chain, the brief counted (S-5)", async () => {
+    const b = await brief(owner, `Brief: done chain ${s}`);
+    await finishDocument(db, cipher, { documentId: b, viewer: asOwner });
+    const run = await db.run.create({ data: { agentId: router, status: "succeeded" } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: (await newestFinish(b)).id,
+        documentId: b,
+        routerAgentId: router,
+        routerRunId: run.id,
+        outcome: "started",
+      },
+    });
+    const child = await db.run.create({ data: { agentId: writer, parentRunId: run.id, status: "succeeded" } });
+    const setId = (
+      await db.documentSet.create({
+        data: {
+          agentId: writer,
+          ownerId: owner,
+          name: `done-chain-${s}`,
+          createdByRunId: child.id,
+          stage: "Directions",
+        },
+      })
+    ).id;
+    const doc = (
+      await createDocument(db, cipher, {
+        ownerId: owner,
+        title: "Directions",
+        markdown: "# d",
+        agentId: writer,
+        setId,
+        runId: child.id,
+      })
+    ).id;
+    // A draft is open: not yet, and refused.
+    expect((await getProject(db, owner, { work: setId }, cipher))?.canComplete).toBeUndefined();
+    await expect(
+      setWorkState(db, cipher, { target: { work: setId }, state: "completed", viewer: asOwner }),
+    ).rejects.toThrow("work_not_done");
+    await finishDocument(db, cipher, { documentId: doc, viewer: asOwner });
+    expect((await getProject(db, owner, { work: setId }, cipher))?.canComplete).toBe(true);
+    // Someone who may not write it is never offered it, and is refused.
+    await expect(
+      setWorkState(db, cipher, {
+        target: { work: setId },
+        state: "completed",
+        viewer: { kind: "principal", principalId: other },
+      }),
+    ).rejects.toThrow();
+    await setWorkState(db, cipher, { target: { work: setId }, state: "completed", viewer: asOwner });
+    expect((await db.documentSet.findUniqueOrThrow({ where: { id: setId } })).workState).toBe("completed");
   });
 });

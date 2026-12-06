@@ -306,6 +306,18 @@ export class WorkProject {
    */
   private issueWork(p: ProjectDetailView): { flag: HTMLElement | null; actions: HTMLElement } | null {
     const park = p.park;
+    // Work with no issue (a feature started from a brief): Mark project done for every stage of it (#721).
+    if (!p.issue && p.canComplete)
+      return {
+        flag: null,
+        actions: h(
+          "div",
+          { class: "w-actions p-head-actions" },
+          markDoneButton("chain", "chain-mark-done", () =>
+            markDoneDialog(this.api, { work: p.id }, p.name, "chain", () => this.nav.refresh()),
+          ),
+        ),
+      };
     if (!park || !p.issue) return null;
     const state = workStateText({ workState: park.state, workStateReason: park.reason, parkedWith: null });
     const actions: HTMLElement[] = [];

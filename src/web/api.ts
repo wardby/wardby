@@ -10,6 +10,7 @@
  * /frames only rewrites links in stored boards (frames.ts). Names only: no email of
  * any viewer, member or guest is ever part of a response. Review names and notes are stored redacted (review.ts).
  */
+import { briefFeatureNameOf } from "../core/work/feature-names.js";
 import { draftPartOf, partOfTitle } from "../core/documents/draft-part-of.js";
 import { listedStateMarks } from "../core/documents/state-facts.js";
 import { planSetIsReport } from "../core/plans/report.js";
@@ -267,6 +268,22 @@ async function planPayload(
 }
 
 /**
+ * The rail header's name for a native set: work started from a brief the viewer reads is named after it, with the
+ * set's stage ("gift messages · Critique", #721 proposal 1), never the set's slug; else the set's name.
+ */
+async function railSetName(
+  db: WebDeps["db"],
+  setId: string,
+  name: string | null,
+  viewer: Viewer,
+): Promise<string | null> {
+  const feature = await briefFeatureNameOf(db, setId, viewer);
+  if (!feature) return name;
+  const stage = (await db.documentSet.findUnique({ where: { id: setId }, select: { stage: true } }))?.stage ?? null;
+  return stage ? `${feature} · ${stage}` : feature;
+}
+
+/**
  * A native option set's bar (doc_create `set` + `option`): the plan bar's payload with `kind: "options"`,
  * its members' option labels as their paths, and no links (an option set has no plan.md to resolve).
  */
@@ -298,7 +315,7 @@ async function optionSetPayload(
     planSet: {
       kind: "options",
       setId,
-      name: set.name,
+      name: await railSetName(deps.db, setId, set.name, viewer),
       number: 0,
       ...bar,
       ...(await barInputs(deps, set.documents, viewer)),
@@ -481,6 +498,8 @@ export function reviewJson(view: ReviewView) {
       note: e.note,
       declinedBy: e.declinedBy,
       evidence: e.evidence,
+      ...(e.carried ? { carried: e.carried } : {}),
+      ...(e.text ? { text: e.text } : {}),
       createdAt: e.createdAt.toISOString(),
     })),
     declinedBy: view.declinedBy,
@@ -504,6 +523,8 @@ export function reviewJson(view: ReviewView) {
           // Every field the page reads (review-ui.ts): whether a finish reaches the router, which job carried a
           // group's finish, the server's clock, who each verdict waited for, and the last verdict's settle window.
           finishRoutes: view.routing.finishRoutes,
+          // What usually follows in its router's loop (redacted against the router's secret values; null without).
+          usuallyNext: view.routing.usuallyNext,
           finishJobEventId: view.routing.finishJobEventId,
           now: view.routing.now.toISOString(),
           lastVerdict: view.routing.lastVerdict,

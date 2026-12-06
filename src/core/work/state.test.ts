@@ -68,6 +68,15 @@ describe("setState", () => {
     });
     expect(setState([waiting, doc("changes_requested")], optionGroup).summary).toBe("Working · changes requested");
   });
+  it("a routed send-back whose label reads In review counts as in review: the row agrees with its badge (S-15)", () => {
+    const open = doc("changes_requested", null, { changesWaiting: true, label: "In review · 1 of 3 verdicts in" });
+    expect(setState([open], optionGroup)).toMatchObject({
+      summary: "Waiting 1",
+      detail: "1 in review",
+      tone: "review",
+    });
+    expect(setState([doc("approved"), open], optionGroup).summary).toBe("Waiting 1 of 2");
+  });
   it("open option group", () => {
     const s = setState([doc("in_review", "wireframes-a"), doc("in_review", "wireframes-b")], optionGroup);
     expect(s).toMatchObject({ summary: "Choosing A · B", tone: "choose", done: false });

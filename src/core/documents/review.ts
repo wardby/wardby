@@ -18,13 +18,15 @@
  * transaction, as comment bodies are; events carry ids, states, version numbers and notes only.
  * Errors are codes; nothing here logs.
  */
-import { isCarried } from "./carried.js";
+import { carriedIds, isCarried, type CarriedDb } from "./carried.js";
 import { optionGroup } from "./option-family.js";
 import { labelFits, labelsForDocument, labelStillFits } from "./labels.js";
 import { inputChanged, notifyDependents, visibleInputChanges, type VisibleInputChange } from "./input-changed.js";
 import {
+  assertHoldOverride,
   assertNotOnHold,
   DOCUMENT_ON_HOLD_OUTCOME,
+  HOLD_OWNER_UNNAMED,
   documentHold,
   heldDocumentOf,
   holdFacts,
@@ -51,6 +53,7 @@ import {
 import {
   afterVerdictText,
   decisionText,
+  routerDecisionOf,
   documentStateLine,
   nextLoopStage,
   reopenLinesOf,
@@ -59,6 +62,8 @@ import {
   noteAfterStartText,
   noteQueuedText,
   routerHeldText,
+  reviewAsIsEventText,
+  rewriteEventText,
   type HoldFacts,
   type StateFacts,
   type StateLine,
@@ -169,6 +174,11 @@ export interface ReviewEventView {
   evidence: GateEvidence | null;
   /** On a `replaced` event: the loop carried this stage into a later one (a stage close, #721 FR1), not a replacement. */
   carried?: true;
+  /**
+   * On a hold's `review_as_is` or `rewrite_requested` event (#721 hold and rerun): History's words after the actor's
+   * name, naming the inputs and their versions, or the agent (state.ts reviewAsIsEventText, rewriteEventText).
+   */
+  text?: string;
   createdAt: Date;
 }
 
@@ -324,6 +334,10 @@ export interface ReviewHoldView {
   /** Review as is: a writer (clear_input_change). */
   canReviewAsIs: boolean;
   rewriting: boolean;
+  /** Its agent's budget group, for the rewrite's confirm: only to a viewer who may rewrite it; else null. */
+  budgetGroup: string | null;
+  /** A design: its agent cannot rewrite it (the line in place of Rewrite says so). */
+  design: boolean;
   inputs: { inputDocumentId: string; from: number; to: number }[];
   /** The verdict changes, each with its late item's id (what a send of it takes). */
   verdictChanges: { inputDocumentId: string; lateItemId: string }[];
@@ -403,6 +417,15 @@ const SUBMITTABLE = new Set<string>(["draft", "finished", "in_review", "changes_
 /** States a submit starts review from: recorded as `submitted`; from the others it changes the reviewers. */
 const FIRST_SUBMIT = new Set<string>(["draft", "finished"]);
 const REVIEWABLE = new Set<string>(["in_review", "changes_requested", "approved"]);
+/**
+ * A stage the loop carried into a later one (carried.ts) still takes its listed reviewers' verdicts (#721 recovery 2
+ * and hold, P4): a late verdict change. The verdict is recorded on the current version and the document stays
+ * carried; the documents written from it see it as a late verdict change (late-notes.ts) and, to request changes
+ * after an approval, go on hold (hold.ts). Its router has moved on: the verdict routes nothing.
+ */
+async function isCarriedNow(db: CarriedDb, row: { id: string; reviewState: string }): Promise<boolean> {
+  return row.reviewState === "replaced" && (await carriedIds(db, [row.id])).has(row.id);
+}
 const FORCEABLE = new Set<string>(["in_review", "changes_requested"]);
 const REJECTABLE = new Set<string>(["in_review", "changes_requested", "approved"]);
 /** Reopen takes these back to review (a rejected document also back into its plan; a replaced one loses its link). */
@@ -436,6 +459,9 @@ export async function inReviewTx<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>
     { attempts: DOCUMENT_WRITE_ATTEMPTS },
   );
 }
+
+/** Run statuses that mean a run is still going. */
+const RUN_GOING = new Set(["pending", "running"]);
 
 export type Placement = {
   planSetId: string | null;
@@ -799,7 +825,7 @@ async function applyVerdict(
     /** A repeat of the verdict that counts now sets its note to `note` (a note added after the verdict). */
     replaceNote?: boolean;
   },
-): Promise<{ eventId: string } | "noted" | null> {
+): Promise<{ eventId: string; carried?: true } | "noted" | null> {
   // Live access decides inside the transaction: a grant or link revoked since the early check is seen here.
   await requireDocumentAccess(tx, input.documentId, input.viewer, "comment");
   const { doc: row, reviewers, rule, lastEventAt } = await readReview(tx, input.documentId);
@@ -810,7 +836,8 @@ async function applyVerdict(
     viewer.kind === "principal" ? r.principalId === viewer.principalId : r.guestId === viewer.guestId,
   );
   if (!mine) throw new Error("document_review_forbidden");
-  if (!REVIEWABLE.has(row.reviewState)) invalid();
+  const carried = await isCarriedNow(tx, row);
+  if (!REVIEWABLE.has(row.reviewState) && !carried) invalid();
   // A force approval is final: only a writer's reopen takes the document back to review.
   if (row.reviewState === "approved" && forceCounts(rule)) invalid();
   if (input.versionNumber !== rule.currentVersion) throw new ReviewVersionConflictError(rule.currentVersion);
@@ -870,11 +897,13 @@ async function applyVerdict(
       viewer,
       kind: verdict === "approved" ? "approved" : "changes_requested",
       from: row.reviewState,
-      to: computeReviewState(next.rule),
+      // A carried stage stays carried: the verdict is a late change on it, not a new outcome.
+      to: carried ? "replaced" : computeReviewState(next.rule),
       versionNumber: rule.currentVersion,
       at,
       note,
     }),
+    ...(carried ? { carried: true as const } : {}),
   };
 }
 
@@ -948,6 +977,7 @@ export async function reviewDocument(
   const note = await storedNote(db, cipher, doc.agentId, input.note);
   const verdict: Verdict = input.verdict === "approve" ? "approved" : "changes_requested";
   const eventIds: string[] = [];
+  let carried = false;
   const changed = await inReviewTx(
     db,
     async (tx) => {
@@ -962,6 +992,7 @@ export async function reviewDocument(
       if (out === null) return false;
       if (out === "noted") return "noted";
       eventIds.push(out.eventId);
+      carried = out.carried === true;
       return true;
     },
     eventIds,
@@ -983,6 +1014,8 @@ export async function reviewDocument(
       documentId: input.documentId,
       eventIds,
       actorId: input.viewer.kind === "principal" ? input.viewer.principalId : null,
+      // A late verdict on a carried stage: its router moved on (the documents written from it hold or list it).
+      ...(carried ? { deferRouting: true } : {}),
     });
   }
   const view = await getReviewView(db, input.documentId, input.viewer, cipher);
@@ -1166,6 +1199,7 @@ export async function forceApprove(
   if (!docRow) throw new Error("document_not_found");
   const isApprover = docRow.finalApproverId === principalId && atLeast("document", access, "comment");
   if (access !== "owner" && !isApprover) throw new Error("document_review_forbidden");
+  await assertHoldOverride(db, input.documentId, access === "owner");
   if (input.note.trim() === "") invalid();
   const note = await storedNote(db, cipher, docRow.agentId, input.note);
   const eventIds: string[] = [];
@@ -1209,6 +1243,7 @@ export async function rejectDocument(
   if (access === "none") throw new Error("document_not_found");
   const docRow = await db.document.findUnique({ where: { id: input.documentId }, select: { agentId: true } });
   if (!docRow) throw new Error("document_not_found");
+  await assertHoldOverride(db, input.documentId, access === "owner");
   if (input.note.trim() === "") invalid();
   const note = await storedNote(db, cipher, docRow.agentId, input.note);
   const eventIds: string[] = [];
@@ -1285,6 +1320,8 @@ export async function chooseOption(
   // Each rejected document's note is redacted against its own agent's secret values, before the transaction.
   const notes = new Map<string, string | null>();
   for (const r of rows) notes.set(r.id, await storedNote(db, cipher, r.agentId, text));
+  // A held option is rejected by a choice only as Reject would allow it (its owner, not while it is rewritten).
+  for (const id of rejectIds) await assertHoldOverride(db, id, (await documentAccess(db, id, viewer)) === "owner");
   const eventIds: string[] = [];
   await inReviewTx(
     db,
@@ -1787,6 +1824,15 @@ async function routingView(
       childrenOf.set(parentRunId, list);
     }
   }
+  // Whether each router run is still going: a run that has started nothing yet is deciding, not "started nothing".
+  const runStatus = new Map(
+    runIds.length
+      ? (await db.run.findMany({ where: { id: { in: runIds } }, select: { id: true, status: true } })).map((r) => [
+          r.id,
+          r.status,
+        ])
+      : [],
+  );
   const routerIds = [...new Set(jobs.map((j) => j.routerAgentId))];
   const routers = new Map(
     (
@@ -1890,23 +1936,24 @@ async function routingView(
       return routerHeldText(heldTitles.get(heldDocumentOf(j) ?? heldNow?.id ?? "") ?? "A document written from this");
     if (j.outcome !== "started" && j.outcome !== "combined") return null;
     const kids = j.routerRunId ? (childrenOf.get(j.routerRunId) ?? []) : [];
-    if (kids.length === 0)
-      return decisionText(name, waitingFor.length ? { kind: "waiting", who: waitingFor } : { kind: "nothing" });
     const k = kids[0];
-    const own = wrote.filter((w) => w.runId && topOf.get(w.runId) === k.id);
-    const here = own.some((w) => w.document.id === documentId || (set !== null && w.document.setId === set.id));
-    if (here) return decisionText(name, { kind: "sent_back", agent: k.agent.name });
+    const own = k ? wrote.filter((w) => w.runId && topOf.get(w.runId) === k.id) : [];
     const elsewhere = own.find((w) => w.document.setId !== (set?.id ?? null));
-    if (elsewhere)
-      return decisionText(name, {
-        kind: "moved_on",
-        agent: k.agent.name,
-        stage: elsewhere.document.set?.stage ?? null,
-      });
-    // Nothing written yet: the agent that writes this stage revises it; any other agent works on the next stage.
-    if (k.agentId === doc.agentId || (set !== null && k.agentId === set.agentId))
-      return decisionText(name, { kind: "sent_back", agent: k.agent.name });
-    return decisionText(name, { kind: "moved_on", agent: k.agent.name, stage: usuallyNext });
+    return decisionText(
+      name,
+      routerDecisionOf({
+        running: j.routerRunId !== null && RUN_GOING.has(runStatus.get(j.routerRunId) ?? ""),
+        started: k
+          ? {
+              agent: k.agent.name,
+              writesThis: k.agentId === doc.agentId || (set !== null && k.agentId === set.agentId),
+              wroteHere: own.some((w) => w.document.id === documentId || (set !== null && w.document.setId === set.id)),
+              wroteStage: elsewhere ? (elsewhere.document.set?.stage ?? null) : undefined,
+            }
+          : null,
+        waitingFor,
+      }),
+    );
   };
   // A finished brief (outside any set and plan): what its hand-off did, by the one rule (brief-handoff.ts).
   const handoff =
@@ -2091,6 +2138,70 @@ export async function acceptedByAgentMany(
 }
 
 /**
+ * History's words for a hold's events (#721 hold and rerun, critique §3): Review as is names the inputs the version
+ * it was on was written from, each at its version when it was sent (titles the viewer reads only); a rewrite ask
+ * names the document's agent. Titles, names and numbers only.
+ */
+async function holdEventTexts(
+  db: PrismaClient,
+  documentId: string,
+  events: readonly { id: string; kind: string; versionNumber: number; createdAt: Date }[],
+  viewer: Viewer,
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const asIs = events.filter((e) => e.kind === "review_as_is");
+  const rewrites = events.filter((e) => e.kind === "rewrite_requested");
+  if (asIs.length === 0 && rewrites.length === 0) return out;
+  if (rewrites.length) {
+    const doc = await db.document.findUnique({ where: { id: documentId }, select: { agentId: true } });
+    const agent = doc?.agentId
+      ? ((await db.agent.findFirst({ where: liveAgentWhere({ id: doc.agentId }), select: { name: true } }))?.name ??
+        null)
+      : null;
+    for (const e of rewrites) out.set(e.id, rewriteEventText(agent));
+  }
+  if (asIs.length) {
+    const versions = await db.documentVersion.findMany({
+      where: { documentId, number: { in: [...new Set(asIs.map((e) => e.versionNumber))] } },
+      select: { number: true, inputVersions: true },
+    });
+    const inputsOf = new Map(
+      versions.map((v) => [
+        v.number,
+        v.inputVersions && typeof v.inputVersions === "object" && !Array.isArray(v.inputVersions)
+          ? Object.keys(v.inputVersions)
+          : [],
+      ]),
+    );
+    const inputIds = [...new Set([...inputsOf.values()].flat())];
+    const readable = new Map<string, string>();
+    if (inputIds.length)
+      for (const d of await db.document.findMany({
+        where: { id: { in: inputIds } },
+        select: { id: true, title: true },
+      }))
+        if ((await documentAccess(db, d.id, viewer)) !== "none") readable.set(d.id, d.title);
+    const inputVersions = readable.size
+      ? await db.documentVersion.findMany({
+          where: { documentId: { in: [...readable.keys()] } },
+          select: { documentId: true, number: true, createdAt: true },
+        })
+      : [];
+    for (const e of asIs) {
+      const named = (inputsOf.get(e.versionNumber) ?? []).flatMap((id) => {
+        const title = readable.get(id);
+        const at = inputVersions
+          .filter((v) => v.documentId === id && v.createdAt <= e.createdAt)
+          .reduce((n, v) => Math.max(n, v.number), 0);
+        return title && at > 0 ? [{ title, version: at }] : [];
+      });
+      out.set(e.id, reviewAsIsEventText(named));
+    }
+  }
+  return out;
+}
+
+/**
  * The document that replaced this one, when the viewer can read it (its title is redacted when written); else null.
  * `carried` (#721 CI): a stage close carried this stage's points into it (its `replaced` event is marked "stage"), or,
  * for a close recorded before that mark, it is in another set and by another agent, which Mark replaced by never
@@ -2225,15 +2336,18 @@ export async function getReviewView(
   const canFinish =
     finishRefusal({ viewer, access, doc, submitted }) === null &&
     (viewer.kind !== "agent" || atLeast("document", access, "write"));
-  // On hold (#721 hold and rerun, hold.ts): why, who decides, and what this viewer may do. A share-link visitor is
-  // outside the instance and is not told (titles of inputs it may not read).
+  // On hold (#721 hold and rerun, hold.ts): why, who decides, and what this viewer may do. In review, or a routed
+  // send-back whose round is still open (hold.ts computes which). A share-link visitor is told it is on hold and that
+  // there is nothing to do yet, with no titles or names (it is outside the instance).
   const visitorNow = viewer.kind === "guest" || (viewer.kind === "principal" && viewer.shareLinkId !== undefined);
-  const held = state === "in_review" && !visitorNow ? await documentHold(db, documentId) : null;
+  const held = state === "in_review" || state === "changes_requested" ? await documentHold(db, documentId) : null;
   const writer = viewer.kind === "principal" && !visitorNow && atLeast("document", access, "write");
   const holdView: ReviewHoldView | null = held
     ? {
-        facts: await holdFacts(db, held, viewer),
-        owner: (await principalNames(db, [held.ownerId])).get(held.ownerId) ?? "Its owner",
+        facts: await holdFacts(db, held, visitorNow ? null : viewer),
+        owner: visitorNow
+          ? HOLD_OWNER_UNNAMED
+          : ((await principalNames(db, [held.ownerId])).get(held.ownerId) ?? HOLD_OWNER_UNNAMED),
         agent: held.agentName,
         isOwner: owner,
         // A send to its agent is possible now (the send's own checks; read lazily: input-threads.ts imports this module).
@@ -2244,20 +2358,27 @@ export async function getReviewView(
           (await (await import("./input-threads.js")).inputThreadsSendRefusal(db, documentId, viewer)) === null,
         canReviewAsIs: writer && held.rewriting === null,
         rewriting: held.rewriting !== null,
+        budgetGroup: null,
+        design:
+          (await db.document.findUnique({ where: { id: documentId }, select: { kind: true } }))?.kind === "design",
         inputs: held.inputs.map((i) => ({ inputDocumentId: i.id, from: i.from, to: i.to })),
         verdictChanges: held.verdicts.map((v) => ({ inputDocumentId: v.inputId, lateItemId: v.reviewerId })),
       }
     : null;
+  if (holdView?.canRewrite) holdView.budgetGroup = held!.agentBudgetGroup;
   const canReview =
     !held &&
     listed &&
-    REVIEWABLE.has(state) &&
+    (REVIEWABLE.has(state) || (await isCarriedNow(db, { id: documentId, reviewState: state }))) &&
     !(state === "approved" && forceCounts(rule)) &&
     atLeast("document", access, "comment");
+  // On hold: Reject and Force approve are the owner's deliberate override only, and nobody's while it is rewritten.
+  const holdBars = (isOwner: boolean) => held !== null && (held.rewriting !== null || !isOwner);
   const canReject =
     principalId !== null &&
     rejectablePlanDocument &&
     REJECTABLE.has(state) &&
+    !holdBars(owner) &&
     (owner ||
       (((listed && viewer.kind === "principal") || doc.finalApproverId === principalId) &&
         atLeast("document", access, "comment")));
@@ -2287,6 +2408,7 @@ export async function getReviewView(
         ).map((r) => [r.id, r.agent.name] as const)
       : [],
   );
+  const holdEventText = await holdEventTexts(db, documentId, events, viewer);
   const routing = await routingView(
     db,
     documentId,
@@ -2372,6 +2494,7 @@ export async function getReviewView(
       declinedBy: eventDeclinedBy(e),
       evidence: eventEvidence(e),
       ...(e.kind === "replaced" && e.declinedBy === "stage" ? { carried: true as const } : {}),
+      ...(holdEventText.has(e.id) ? { text: holdEventText.get(e.id)! } : {}),
       createdAt: e.createdAt,
     })),
     declinedBy:
@@ -2413,6 +2536,7 @@ export async function getReviewView(
       review: canReview,
       force:
         FORCEABLE.has(state) &&
+        !holdBars(owner) &&
         (owner ||
           (principalId !== null && principalId === doc.finalApproverId && atLeast("document", access, "comment"))),
       reopen: principalId !== null && REOPENABLE.has(state) && atLeast("document", access, "write"),

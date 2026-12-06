@@ -30,6 +30,7 @@ import {
   reopenMeaningText,
   FINISHED_WITHOUT_REVIEW_TEXT,
   finishHandsToText,
+  usuallyNextText,
   LAST_REVIEWER_TITLE,
   lastApproveLineText,
   lastReviewerText,
@@ -57,6 +58,7 @@ import {
   reviewerHoldText,
   REWRITE_CONFIRM_TEXT,
   rewriteConfirmText,
+  forceOnHoldText,
   rewriteWithText,
   verdictChangedAfterText,
   STOP_THE_WORK_TEXT,
@@ -386,12 +388,7 @@ export class ReviewPanel {
   /** Reopen for review's one line (core work/state.ts reopenMeaningText): the banner and Owner actions say it. */
   private reopenMeaning(): string {
     const r = this.review;
-    return reopenMeaningText({
-      version: r.currentVersion,
-      router: r.routing?.router?.name ?? null,
-      replacedBy: r.state === "replaced" ? (r.replacedBy?.title ?? null) : null,
-      reviewers: r.reviewers.length,
-    });
+    return reopenMeaningText(r);
   }
 
   /**
@@ -571,7 +568,9 @@ export class ReviewPanel {
               timeEl(e.createdAt, relativeTime(e.createdAt), { class: "rv-when" }),
               e.carried
                 ? ` ${e.actorName} ${carriedEventText(e.versionNumber, r.replacedBy?.carried ? r.replacedBy.title : null)}`
-                : ` ${e.actorName} ${eventText(e)} v${e.versionNumber}`,
+                : e.text
+                  ? ` ${e.actorName} ${e.text}`
+                  : ` ${e.actorName} ${eventText(e)} v${e.versionNumber}`,
               e.evidence ? h("div", { class: "rv-note rv-evidence" }, evidenceText(e.evidence)) : null,
               e.note ? h("div", { class: "rv-note" }, e.note) : null,
             ),
@@ -996,7 +995,7 @@ export class ReviewPanel {
     const text = (t: string) => h("p", {}, t);
     if (this.lastChoice) return card("done", "Choice made", text(this.lastChoice));
     // On hold (#721 hold and rerun): the owner (or a writer) decides; a reviewer is told there is nothing to do yet.
-    if (r.hold && r.state === "in_review" && !r.hold.rewriting) return this.holdCard(card, text);
+    if (r.hold && !r.hold.rewriting) return this.holdCard(card, text);
     const choosable = can.choose === true && this.chooseOptions().length > 0;
     switch (r.state) {
       case "draft": {
@@ -1204,8 +1203,10 @@ export class ReviewPanel {
             ? "Changes requested. A new version goes back to the reviewers."
             : `${reviewersApprovedText(r.progress.approved, r.progress.total, r.set?.countStage)}.`;
         // A routed review says it in the one state line's sentence (#721 proposal 2): who owes, what starts.
-        if (r.stateLine?.sentence && r.routing?.router) return card("wait", "Waiting", text(r.stateLine.sentence));
-        return card("wait", "Waiting", text(waiting.length ? `${lead} Waiting for ${namesText(waiting)}.` : lead));
+        // The card's heading is the pill's label (one state function, #721 S-15): "In review · 1 of 3 verdicts in".
+        const heading = r.stateLine?.label ?? "Waiting";
+        if (r.stateLine?.sentence && r.routing?.router) return card("wait", heading, text(r.stateLine.sentence));
+        return card("wait", heading, text(waiting.length ? `${lead} Waiting for ${namesText(waiting)}.` : lead));
       }
     }
   }
@@ -1373,8 +1374,10 @@ export class ReviewPanel {
       if (buttons.length)
         out.push(h("div", { class: "rv-section" }, h("h4", {}, title), h("div", { class: "rv-actions" }, ...buttons)));
     };
-    // On an approved document a reviewer may still request changes: their review, below the card.
-    if (r.state === "approved" && can.review) section("Your review", [this.verdictBox(false)]);
+    // On an approved document a reviewer may still request changes: their review, below the card. A stage the loop
+    // carried on takes a listed reviewer's late verdict change the same way (core review.ts isCarriedNow).
+    if ((r.state === "approved" || r.state === "replaced") && can.review)
+      section("Your review", [this.verdictBox(false)]);
     const plan: HTMLElement[] = [];
     // In review, Choose is the card's primary action; once approved it is one of the plan actions.
     if (can.choose && r.state === "approved" && this.chooseOptions().length > 0)
@@ -1563,7 +1566,7 @@ export class ReviewPanel {
         {},
         // A finish that reaches the router says first what starts (#721 FH), then that it skips review.
         handsTo
-          ? `${finishHandsToText(handsTo)} ${FINISHED_WITHOUT_REVIEW_TEXT} ${finishedRepublishText(this.review.set?.report === true)}`
+          ? `${finishHandsToText(handsTo)}${routing?.usuallyNext ? ` ${usuallyNextText(routing.usuallyNext)}` : ""} ${FINISHED_WITHOUT_REVIEW_TEXT} ${finishedRepublishText(this.review.set?.report === true)}`
           : `This closes the document as finished without a review: nothing waits on it${
               this.review.routing?.router
                 ? `. ${groupWaitText(this.review.routing.router.name)}`
@@ -2033,6 +2036,9 @@ export class ReviewPanel {
     const form = h("div", { class: "rv-form", role: "group", aria: { label: "Force approve" } });
     form.append(h("h3", {}, "Force approve"));
     const lines = pendingLines(this.review);
+    // The owner's override of a hold (only the owner is offered it then): say what approving now does.
+    if (this.review.hold && !this.review.hold.rewriting)
+      form.append(h("p", {}, forceOnHoldText(this.review.hold.facts)));
     form.append(
       h("p", {}, "This approves the current version over:"),
       h("ul", { class: "rv-pending" }, ...lines.map((l) => h("li", {}, l))),
@@ -2096,7 +2102,8 @@ export class ReviewPanel {
     const hold = r.hold!;
     const title = "On hold";
     if (!hold.canRewrite && !hold.canReviewAsIs) return card("wait", title, text(reviewerHoldText(hold.owner)));
-    const name = r.set?.stage ?? "this document";
+    const stage = r.set?.stage ?? null;
+    const name = stage ?? "this document";
     if (this.holdConfirm) {
       const rewrite = this.holdConfirm === "rewrite";
       return card(
@@ -2104,7 +2111,14 @@ export class ReviewPanel {
         title,
         text(
           rewrite
-            ? rewriteConfirmText({ agent: hold.agent ?? "", name, h: hold.facts, version: r.currentVersion })
+            ? rewriteConfirmText({
+                agent: hold.agent ?? "",
+                name,
+                stage: stage !== null,
+                budgetGroup: hold.budgetGroup ?? null,
+                h: hold.facts,
+                version: r.currentVersion,
+              })
             : reviewAsIsConfirmText(r.currentVersion),
         ),
         h(
@@ -2154,7 +2168,7 @@ export class ReviewPanel {
             )
           : null,
       ),
-      hold.canRewrite ? null : text(noRewriteText(hold.owner, hold.isOwner)),
+      hold.canRewrite ? null : text(noRewriteText(hold.owner, hold.isOwner, hold.design === true)),
     );
   }
 

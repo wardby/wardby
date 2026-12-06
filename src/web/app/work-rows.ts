@@ -29,6 +29,7 @@ import {
   WORK_STATE_OPEN_TEXT,
   workStateControlText,
   type WorkStateScope,
+  type MarkDoneScope,
 } from "../../core/work/work-state-wording.js";
 import {
   byAgentText,
@@ -557,7 +558,7 @@ export function openWorkButton(
  * Mark done (#721 recovery 4), on a set row ("Mark done") and an issue's page ("Mark project done"): opens its dialog,
  * whose reason is optional. Offered only where the server lets it apply (canComplete).
  */
-export function markDoneButton(scope: WorkStateScope, focusKey: string, onClick: () => void): HTMLButtonElement {
+export function markDoneButton(scope: MarkDoneScope, focusKey: string, onClick: () => void): HTMLButtonElement {
   const { label, help } = MARK_DONE_TEXT[scope];
   return h(
     "button",
@@ -577,9 +578,9 @@ export function markDoneButton(scope: WorkStateScope, focusKey: string, onClick:
 /** The Mark done dialog: an optional reason, then Completed. */
 export function markDoneDialog(
   api: WorkApi,
-  target: { setId: string } | { workItemId: string },
+  target: { setId: string } | { workItemId: string } | { work: string },
   name: string,
-  scope: WorkStateScope,
+  scope: MarkDoneScope,
   done: () => void,
 ): void {
   const inputId = `reason-${Math.random().toString(36).slice(2, 8)}`;
@@ -749,7 +750,13 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   const docsId = `docs-${row.id}`;
   const titled = ctx.stageTitles ? issueViewTitle(row) : { title: row.title, setName: null };
   // The work index tabs: a set with a stage leads with it, then its name without a trailing repeat of the stage.
-  const indexed = ctx.stageTitles ? null : indexStageTitle(row);
+  // Work started from a brief leads with the brief's name (#721 proposal 1), never the set's slug.
+  const staged = ctx.stageTitles ? null : indexStageTitle(row);
+  const indexed = ctx.stageTitles
+    ? null
+    : row.feature
+      ? { stage: staged?.stage ?? row.feature, setName: staged ? row.feature : null }
+      : staged;
   /**
    * The set name shown beside a stage label, less the page's shared prefix; none when it only repeats the label
    * ("Design" beside "design"), compared ignoring case and separators. The full name is in the title's tooltip.
@@ -1396,6 +1403,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       actions,
       status,
     ),
+    // What its router decided last, in the document Routing log's words (core router-decisions.ts, #721 change 7).
+    row.decision ? h("div", { class: "w-decision muted", data: key("decision") }, row.decision) : null,
     marks,
     docs,
   );
@@ -1406,7 +1415,7 @@ export function renderRows(rows: readonly WorkRowView[], ctx: RowContext): HTMLU
 }
 
 /** A Projects row: name (opens the project view), issue key and tracker, the strip, what it waits on, last change. */
-export function renderProjectRow(p: ProjectRowView, nav: WorkNav): HTMLLIElement {
+export function renderProjectRow(p: ProjectRowView, nav: WorkNav, api?: WorkApi): HTMLLIElement {
   const meta = metaLine([p.waitingOn || null], p.updatedAt, nav.now());
   return h(
     "li",
@@ -1435,5 +1444,15 @@ export function renderProjectRow(p: ProjectRowView, nav: WorkNav): HTMLLIElement
     ),
     renderStrip(p.strip.stages, nav.now(), (href, e) => navClick(nav, href)(e)),
     h("div", { class: "w-meta muted" }, ...meta),
+    // Work with no issue, nothing open in any stage (#721): Mark project done, as on its project page.
+    p.canComplete && api
+      ? h(
+          "div",
+          { class: "w-actions" },
+          markDoneButton("chain", `project:${p.id}:mark-done`, () =>
+            markDoneDialog(api, { work: p.id }, p.name, "chain", () => nav.refresh()),
+          ),
+        )
+      : null,
   );
 }

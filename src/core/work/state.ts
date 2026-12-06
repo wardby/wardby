@@ -34,6 +34,11 @@ export interface WorkDoc {
   statusPage: boolean;
   /** Sent back, but nobody works on it yet (review-round.ts changesWaitingDocs, #721 WS). */
   changesWaiting?: boolean;
+  /**
+   * Its own state line's label (documentStateLine), when the caller has it (#721 S-15): a routed send-back whose round
+   * is open reads "In review · n of m verdicts in" there, so the set counts it as in review too, never as sent back.
+   */
+  label?: string;
 }
 
 export interface SetState {
@@ -87,6 +92,10 @@ export function optionDecision<T extends { state: DocState }>(members: T[]): { w
   return { winner: null, candidates: open };
 }
 
+/** A send-back its own label reads as in review (a routed round still open): the set counts it so too. */
+const inReviewByLabel = (d: WorkDoc): boolean =>
+  d.state === "changes_requested" && d.label !== undefined && d.label.startsWith(IN_REVIEW_LEAD);
+
 export function setState(docs: WorkDoc[], optionGroup: (option: string) => string): SetState {
   const counted = docs.filter((d) => d.readable && !d.statusPage);
   const live = counted.filter((d) => d.state !== "archived");
@@ -124,6 +133,10 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
 
   for (const d of plain) {
     total += 1;
+    if (inReviewByLabel(d)) {
+      superCounts.waiting += 1;
+      continue;
+    }
     superCounts[superState(d.state)] += 1;
     if (d.state === "approved") accepted += 1;
     if (d.state === "changes_requested") sentBack(d);
@@ -143,9 +156,9 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
       continue;
     }
     // Undecided (no winner yet, or a winner with an alternative reopened): a choice among the candidates.
-    const waiting = candidates.some((d) => d.state === "in_review");
+    const waiting = candidates.some((d) => d.state === "in_review" || inReviewByLabel(d));
     superCounts[waiting ? "waiting" : "working"] += 1;
-    for (const d of candidates) if (d.state === "changes_requested") sentBack(d);
+    for (const d of candidates) if (d.state === "changes_requested" && !inReviewByLabel(d)) sentBack(d);
     if (candidates.length >= 2 && waiting) {
       choosing.push(...candidates.map((d) => optionSuffix(d.option as string, group)));
     }
@@ -269,33 +282,12 @@ export const finishHandsToText = (router: string): string =>
 export const FINISHED_WITHOUT_REVIEW_TEXT = "It is finished without a review: nothing waits on it.";
 
 /**
- * What Reopen for review really does (#721 RO; review.ts reopenDocument): a new version, a copy of this one, goes
- * back to Waiting (in review); verdicts on earlier versions no longer count, so every reviewer (if any) gives theirs
- * again; the reopen is a review action, so the document's router (if any) is told at once and decides what starts next,
- * and without one nothing starts; a document that replaced this one is not changed, only the link to it is cleared.
- */
-export const reopenMeaningText = (i: {
-  version: number;
-  router: string | null;
-  replacedBy: string | null;
-  /** The document's reviewers: with none, no verdict is asked again. */
-  reviewers: number;
-}): string =>
-  [
-    i.reviewers > 0
-      ? `Starts v${i.version + 1}, a copy of v${i.version}, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again.`
-      : `Starts v${i.version + 1}, a copy of v${i.version}, back in Waiting.`,
-    i.router ? `${i.router} is told at once and decides what starts next.` : "No agent starts.",
-    i.replacedBy ? `${i.replacedBy} is not changed; this document is just no longer marked as replaced by it.` : null,
-  ]
-    .filter((x): x is string => x !== null)
-    .join(" ");
-
-/**
- * Reopen for review's preview (#721 recovery 1), line by line, from what reopenDocument does (review.ts): the state it
- * goes to, who is asked again (earlier verdicts stop counting), whether the router is told, and what happens to a
- * document that replaced or carried this one. The confirm step on the page and reopen_document `preview: true` list
- * these lines; nothing is done until Reopen.
+ * Reopen for review's preview (#721 recovery 1, RO), line by line, from what reopenDocument does (review.ts): a new
+ * version, a copy of this one, back in review; who is asked again (earlier verdicts stop counting); whether the router
+ * is told; what happens to a document that replaced or carried this one ("replaced" only for a real replacement); a
+ * rejected plan document back into its plan; the record in History. One function for the line beside the button, the
+ * banner (reopenMeaningText: the first lines) and the confirm step and reopen_document `preview: true` (all of them)
+ * (#721 S-11). Nothing is done until Reopen.
  */
 export function reopenPreviewLines(i: {
   version: number;
@@ -308,9 +300,16 @@ export function reopenPreviewLines(i: {
   rejected?: boolean;
 }): string[] {
   return [
-    `Starts v${i.version + 1}, a copy of v${i.version}, back in review: ${
-      i.router && i.reviewers.length ? verdictsInLabel(0, i.reviewers.length) : "Waiting"
-    }.`,
+    ...reopenEffectLines(i),
+    ...(i.rejected ? ["It goes back into its plan."] : []),
+    `v${i.version} stays in History as the record.`,
+  ];
+}
+
+/** What a reopen does, the lines the button's line and the banner say too. */
+function reopenEffectLines(i: Parameters<typeof reopenPreviewLines>[0]): string[] {
+  return [
+    `Starts v${i.version + 1}, a copy of v${i.version}, back in review.`,
     i.reviewers.length
       ? `Earlier verdicts no longer count: ${namesText(i.reviewers)} ${i.reviewers.length === 1 ? "is" : "are"} asked again.`
       : "No reviewer is asked: add reviewers to have it reviewed.",
@@ -322,29 +321,35 @@ export function reopenPreviewLines(i: {
             : `${i.replacedBy.title} is not changed; this document is just no longer marked as replaced by it.`,
         ]
       : []),
-    ...(i.rejected ? ["It goes back into its plan."] : []),
-    `v${i.version} stays in History as the record.`,
   ];
 }
 
-/** The preview lines from a review (the core view or the page's payload): the same for the confirm step and MCP. */
-export function reopenLinesOf(view: {
+/** The input of the reopen lines, from a review (the core view or the page's payload). */
+const reopenInput = (view: ReopenView): Parameters<typeof reopenPreviewLines>[0] => ({
+  version: view.currentVersion,
+  router: view.routing?.router?.name ?? null,
+  replacedBy:
+    view.state === "replaced" && view.replacedBy
+      ? { title: view.replacedBy.title, carried: view.replacedBy.carried === true }
+      : null,
+  reviewers: view.reviewers.map((r) => r.name),
+  rejected: view.state === "rejected",
+});
+
+interface ReopenView {
   currentVersion: number;
   state: string;
   reviewers: readonly { name: string }[];
   replacedBy?: { title: string; carried?: boolean } | null;
   routing?: { router: { name: string } | null } | null;
-}): string[] {
-  return reopenPreviewLines({
-    version: view.currentVersion,
-    router: view.routing?.router?.name ?? null,
-    replacedBy:
-      view.state === "replaced" && view.replacedBy
-        ? { title: view.replacedBy.title, carried: view.replacedBy.carried === true }
-        : null,
-    reviewers: view.reviewers.map((r) => r.name),
-    rejected: view.state === "rejected",
-  });
+}
+
+/** Reopen for review's one line beside the button and on the banner: the confirm's own words, without the record. */
+export const reopenMeaningText = (view: ReopenView): string => reopenEffectLines(reopenInput(view)).join(" ");
+
+/** The preview lines from a review (the core view or the page's payload): the same for the confirm step and MCP. */
+export function reopenLinesOf(view: ReopenView): string[] {
+  return reopenPreviewLines(reopenInput(view));
 }
 
 /**
@@ -880,7 +885,11 @@ export function stateBlock(
 export type RouterDecision =
   | { kind: "moved_on"; agent: string; stage: string | null }
   | { kind: "sent_back"; agent: string }
+  /** It started an agent that has written nothing yet, and not the one that writes this stage: only what it did. */
+  | { kind: "started"; agent: string }
   | { kind: "waiting"; who: readonly string[] }
+  /** Its run is still going and has started nothing yet (#721 E5): never "started nothing" before the run ends. */
+  | { kind: "deciding" }
   | { kind: "nothing" };
 
 /**
@@ -898,7 +907,40 @@ export function decisionText(router: string, d: RouterDecision): string {
       return `${router} is waiting for ${namesText(d.who)}.`;
     case "nothing":
       return `${router} started nothing.`;
+    case "started":
+      return `${router} started ${d.agent}.`;
+    case "deciding":
+      return routerDecidingNowText(router);
   }
+}
+
+/**
+ * While a router's run is going and has started nothing yet (#721 E5): one wording on the document, Work and Projects.
+ * "<router> started nothing." only once that run has ended.
+ */
+export const routerDecidingNowText = (router: string): string => `${router} is deciding what starts next…`;
+
+/**
+ * What one router run decided (#721 change 7 item 6), from what it did, for the document's Routing log and the Work
+ * row alike (router-decision.ts): the agents it started (newest first) and what the newest wrote.
+ */
+export function routerDecisionOf(input: {
+  /** The run is still going (pending or running). */
+  running: boolean;
+  /** The newest agent it started, if any: its name, whether it writes this stage, and what it wrote. */
+  started: { agent: string; writesThis: boolean; wroteHere: boolean; wroteStage: string | null | undefined } | null;
+  /** Reviewers the action that ran it was still waiting for. */
+  waitingFor: readonly string[];
+}): RouterDecision {
+  const k = input.started;
+  if (!k) {
+    if (input.running) return { kind: "deciding" };
+    return input.waitingFor.length ? { kind: "waiting", who: input.waitingFor } : { kind: "nothing" };
+  }
+  if (k.wroteHere) return { kind: "sent_back", agent: k.agent };
+  if (k.wroteStage !== undefined) return { kind: "moved_on", agent: k.agent, stage: k.wroteStage };
+  // Nothing written yet: the agent that writes this stage revises it; any other agent is only named as started.
+  return k.writesThis ? { kind: "sent_back", agent: k.agent } : { kind: "started", agent: k.agent };
 }
 
 /** The stage after `stage` in the router's declared loop; the first stage for a document outside any stage. */
@@ -1066,17 +1108,42 @@ export function heldAskText(name: string, h: HoldFacts): string {
   const what = names.length === 1 ? `${names[0] ?? capital(AN_INPUT)} changed` : `${names.length} inputs changed`;
   return `${name} is on hold: ${what}. Rewrite it, or send it to review as is?${stillInReviewText(h)}${h.stoppedWithout ? ` ${stoppedWithoutText(h.stoppedWithout)}` : ""}`;
 }
+/**
+ * The owner's Force approve on a held document (#721 hold ruling: a deliberate override), in its confirm:
+ * "This is on hold because Directions overview changed. Approving now hands the old version on."
+ */
+export function forceOnHoldText(h: HoldFacts): string {
+  const names = holdInputNames(h);
+  const what = names.length === 1 ? `${names[0] ?? AN_INPUT} changed` : `${names.length} inputs changed`;
+  return `This is on hold because ${what}. Approving now hands the old version on.`;
+}
 /** The owner's two actions. */
 export const rewriteWithText = (agent: string): string => `Rewrite with ${agent}`;
 export const REVIEW_AS_IS_TEXT = "Review as is";
 export const REWRITE_CONFIRM_TEXT = "Rewrite";
-/** In place of Rewrite when no agent can rewrite it (none, or not one the viewer may send to). */
-export const noRewriteText = (owner: string, isOwner: boolean): string =>
-  isOwner
-    ? "No agent can rewrite it. Edit it yourself, or send it to review as is."
-    : `Ask ${owner} to rewrite it, or edit it yourself.`;
-/** The rewrite's confirm. */
-export function rewriteConfirmText(a: { agent: string; name: string; h: HoldFacts; version: number }): string {
+/**
+ * In place of Rewrite when no agent can rewrite it (none, or not one the viewer may send to). A design's agent cannot
+ * rewrite it (#721 S-17): said as such, never "No agent".
+ */
+export const noRewriteText = (owner: string, isOwner: boolean, design = false): string =>
+  design
+    ? `Its agent can't rewrite a design. ${isOwner ? "Edit it yourself, or send it to review as is." : `Ask ${owner} to edit it, or edit it yourself.`}`
+    : isOwner
+      ? "No agent can rewrite it. Edit it yourself, or send it to review as is."
+      : `Ask ${owner} to rewrite it, or edit it yourself.`;
+/**
+ * The rewrite's confirm: "loop-critic writes a new version of the Critique from Directions overview v3. It counts
+ * against the Loop budget group." `stage`: `name` is a stage label ("the Critique"), else a title. The budget is the
+ * agent's budget group when it has one, else "its budget".
+ */
+export function rewriteConfirmText(a: {
+  agent: string;
+  name: string;
+  stage?: boolean;
+  budgetGroup?: string | null;
+  h: HoldFacts;
+  version: number;
+}): string {
   const names = holdInputNames(a.h);
   const one = a.h.inputs.length === 1 && names.length === 1 ? a.h.inputs[0] : null;
   const from = one?.title
@@ -1084,7 +1151,8 @@ export function rewriteConfirmText(a: { agent: string; name: string; h: HoldFact
     : names.length === 1 && names[0]
       ? names[0]
       : "its changed inputs";
-  return `${a.agent} writes a new version of ${a.name} from ${from}. It counts against ${a.agent}'s budget. Verdicts on v${a.version} stay, marked "older version".`;
+  const budget = a.budgetGroup ? `the ${a.budgetGroup} budget group` : "its budget";
+  return `${a.agent} writes a new version of ${a.stage ? `the ${a.name}` : a.name} from ${from}. It counts against ${budget}. Verdicts on v${a.version} stay, marked "older version".`;
 }
 /** Review as is's confirm. */
 export const reviewAsIsConfirmText = (version: number): string =>
@@ -1096,9 +1164,17 @@ export const reviewerHoldText = (owner: string): string =>
 export const holdWarningText = (title: string, owner: string): string => `${title} will be put on hold for ${owner}.`;
 /** The input's routing line when its router's start was skipped because a document written from it is on hold. */
 export const routerHeldText = (title: string): string => `${title} is on hold; its owner decides.`;
-/** History. */
+/** History. The bare words, for an event read without its details (an older payload). */
 export const REVIEW_AS_IS_EVENT_TEXT = "sent it to review as is";
 export const REWRITE_EVENT_TEXT = "asked its agent to rewrite it";
+/**
+ * History, after the person's name (critique §3, verbatim): "sent it to review as is (Directions overview v3)." with
+ * the inputs it was sent on as against, each at its version then (only inputs the reader can read).
+ */
+export const reviewAsIsEventText = (inputs: readonly { title: string; version: number }[]): string =>
+  `${REVIEW_AS_IS_EVENT_TEXT}${inputs.length ? ` (${inputs.map((i) => `${i.title} v${i.version}`).join(", ")})` : ""}.`;
+/** History, after the person's name: "asked loop-critic to rewrite it." */
+export const rewriteEventText = (agent: string | null): string => `asked ${agent ?? "its agent"} to rewrite it.`;
 /** The refusal of a verdict (review_document) while it is on hold. */
 export const DOCUMENT_ON_HOLD_TEXT =
   "This document is on hold because an input changed after it was written. Its owner decides: rewrite or review as is.";

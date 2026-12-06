@@ -247,7 +247,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.close();
   }, 90_000);
 
-  it("opens on Waiting for me when only a quiet section has rows: your verdict waiting on others", async () => {
+  it("opens on Waiting for me when only a quiet section has rows: your verdict waiting for others", async () => {
     const asker = await person("Wes Writer");
     const quiet = await person("Quinn Quiet");
     const other = await person("Otto Other");

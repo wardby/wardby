@@ -190,6 +190,8 @@ export interface ReviewEventPayload {
   evidence?: GateEvidencePayload | null;
   /** On a `replaced` event: a stage the loop carried on (#721 FR1), not a replacement. */
   carried?: true;
+  /** A hold's Review as is or rewrite ask: History's words after the actor's name (core state.ts). */
+  text?: string;
   createdAt: string;
 }
 
@@ -238,6 +240,10 @@ export interface ReviewPayload {
     isOwner: boolean;
     canRewrite: boolean;
     canReviewAsIs: boolean;
+    /** Its agent's budget group, for the rewrite's confirm (only beside a rewrite you may start). */
+    budgetGroup?: string | null;
+    /** A design: its agent cannot rewrite it. */
+    design?: boolean;
     rewriting: boolean;
     inputs: { inputDocumentId: string; from: number; to: number }[];
     verdictChanges: { inputDocumentId: string; lateItemId: string }[];
@@ -272,6 +278,8 @@ export interface ReviewPayload {
     router: { id: string; name: string } | null;
     /** False when marking it finished now would not reach the router (an alternative whose group is still open). */
     finishRoutes?: boolean;
+    /** What usually follows in its router's loop (#721 change 7 item 7); null or absent without one. */
+    usuallyNext?: string | null;
     /** A finished alternative's event whose job carried its finish (its own, or the group's completing finish). */
     finishJobEventId?: string | null;
     /** The server's clock when the view was read. */

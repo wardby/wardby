@@ -5,6 +5,8 @@
  * it. Queries are batched per call; nothing here logs.
  */
 import { docFeatureName, docLinkText } from "./stage-title.js";
+import { briefFeatureNames } from "./feature-names.js";
+import { setDecisions } from "./router-decisions.js";
 import { draftPartOf, partOfTitle } from "../documents/draft-part-of.js";
 import type { PrismaClient } from "#prisma";
 import { actsForOwner, atLeast, grantedAccessMap, type Acting } from "../grants.js";
@@ -224,6 +226,18 @@ export interface WorkRow {
    * set name is; text, so MCP lifts it out of the structure. Null for a set without one and for a lone document.
    */
   stage: string | null;
+  /**
+   * The feature the set's work is, named after the brief it started from when the viewer reads that brief
+   * (feature-names.ts; #721 proposal 1): what the row's link text and title lead with in place of the set name.
+   * Text. Absent otherwise.
+   */
+  feature?: string | null;
+  /**
+   * What the newest router run on the set's work decided, in the document Routing log's words (router-decisions.ts,
+   * #721 change 7 item 7): "Moved on: … (feature-router decided).", "feature-router is deciding what starts next…".
+   * Names and stage labels only. Absent when no router acted on it, or it waits for reviewers the row names.
+   */
+  decision?: string;
   /** Whole working days the oldest Waiting document (a status page never counts) has waited; null when none. */
   waitingDays: number | null;
   /** When the oldest Waiting document's wait started (the age slot's hover); null when waitingDays is. */
@@ -288,7 +302,7 @@ export interface LoadedRow {
   docs: LoadedDoc[];
   /** Each document sent back that reviewers still owe a verdict on: its own verdicts line (only when the row has one). */
   verdictsOf: Map<string, WaitingOn>;
-  /** The viewer's verdicts on its documents with no outcome yet, that ask nothing of them (Waiting on others). */
+  /** The viewer's verdicts on its documents with no outcome yet, that ask nothing of them (Waiting for others). */
   reviewedByMe: ReviewedByMe[];
   routerAgentId: string | null;
   /** The set's creation (a lone document's own). */
@@ -389,7 +403,7 @@ export async function loadWork(
   who: WorkWho,
   /** Redacts each set's park reason on read (park-reason.ts); without one every reason is null. */
   cipher?: Cipher,
-  /** `reviewed`: also each row's reviewedByMe (Waiting for me's "Waiting on others"); other callers leave it empty. */
+  /** `reviewed`: also each row's reviewedByMe (Waiting for me's "Waiting for others"); other callers leave it empty. */
   opts: { reviewed?: boolean } = {},
 ): Promise<{ rows: LoadedRow[]; truncated: boolean }> {
   const viewer = workViewer(who);
@@ -427,6 +441,24 @@ export async function loadWork(
   });
   const setIds = [...new Set(docs.map((d) => d.setId).filter((s): s is string => s !== null))];
   const docIds = docs.map((d) => d.id);
+  // Each set's feature, named after the brief its work started from (feature-names.ts), when the viewer reads it.
+  const featureOf = await briefFeatureNames(db, setIds, {
+    kind: "principal",
+    principalId,
+    actsFor: viewer.actsFor,
+  });
+  // Each set's newest router decision (router-decisions.ts): the Work row's line in the Routing log's words.
+  const decisionOf = await setDecisions(
+    db,
+    setIds.map((id) => {
+      const own = docs.filter((d) => d.setId === id);
+      return {
+        id,
+        agentIds: [...new Set(own.flatMap((d) => (d.agentId ? [d.agentId] : [])))],
+        inReview: own.some((d) => d.reviewState === "in_review" || d.reviewState === "changes_requested"),
+      };
+    }),
+  );
 
   const [sets, links, working, reviewers, events, spotChecks] = await Promise.all([
     setIds.length
@@ -960,6 +992,8 @@ export async function loadWork(
       option: memberOption(d),
       readable: true,
       changesWaiting: changesWaiting.has(d.id),
+      // Each document's own label (one state function, #721 S-15): the row's count agrees with its badges.
+      label: stateLabelOf(d),
     }));
     const state = setState(workDocs, optionGroup);
     const issue = setId ? (setIssue.get(setId) ?? null) : (docIssues.get(first.id)?.[0] ?? null);
@@ -1021,6 +1055,13 @@ export async function loadWork(
           for (const d of group) for (const p of owedOn(d)) who.add(p);
         }
         waitingFor = { on: "choice", who: [...who].map(nameOfKey) };
+      } else if (
+        state.tone === "review" &&
+        members.some((d) => d.state === "changes_requested" && changesWaiting.has(d.id)) &&
+        verdictsLine(members) !== null
+      ) {
+        // A routed send-back counted as in review (its label, #721 S-15): it still waits on the verdicts still owed.
+        waitingFor = verdictsLine(members);
       } else if (state.tone === "review") {
         for (const d of members)
           if (!d.statusPage && superState(d.state) === "waiting" && !holds.has(d.id))
@@ -1169,6 +1210,8 @@ export async function loadWork(
       gate: set?.gate ?? false,
       gateTier: set?.gateTier ?? null,
       stage: set?.stage ?? null,
+      ...(set && featureOf.has(set.id) ? { feature: featureOf.get(set.id)! } : {}),
+      ...(set && decisionOf.has(set.id) ? { decision: decisionOf.get(set.id)! } : {}),
       waitingDays,
       waitingSince,
       waitingThresholdDays,
@@ -1182,7 +1225,7 @@ export async function loadWork(
       runFailed: failed,
       canResume: failed !== null && !workState && executable.has(failed.agentId),
     };
-    // The viewer's verdicts with no outcome yet (Waiting for me's "Waiting on others", #721 X): a document in review
+    // The viewer's verdicts with no outcome yet (Waiting for me's "Waiting for others", #721 X): a document in review
     // or sent back, the viewer's verdict on its current version, and nothing on it asking them.
     const reviewedByMe: ReviewedByMe[] = [];
     for (const d of workState || !opts.reviewed ? [] : members) {

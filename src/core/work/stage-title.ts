@@ -69,12 +69,20 @@ export function stageIndex(stage: string | null, loopStages: readonly string[]):
 }
 
 /**
- * The feature a document link on the work index leads with (#721 FN): a set's name less a trailing repeat of its
+ * The feature a document link on the work index leads with (#721 FN): the brief's name when the set's work started
+ * from one the viewer reads (row.feature); else a set's name less a trailing repeat of its
  * stage (indexStageTitle), the whole name for a set without a stage; null for a document outside a set, or a set whose
  * name only repeats its stage.
  */
-export function docFeatureName(row: { kind: string; title: string; stage: string | null }): string | null {
+export function docFeatureName(row: {
+  kind: string;
+  title: string;
+  stage: string | null;
+  feature?: string | null;
+}): string | null {
   if (row.kind !== "set") return null;
+  // Work started from a brief is named after it (#721 proposal 1), never the set's slug.
+  if (row.feature) return row.feature;
   const staged = indexStageTitle(row);
   return staged ? staged.setName : row.title || null;
 }

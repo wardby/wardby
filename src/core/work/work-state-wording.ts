@@ -48,7 +48,8 @@ export const WORK_STATE_OPEN_TEXT: Record<WorkStateControl | "completed", { labe
  * Mark done (#721 recovery 4): ends work that is finished, as Completed (not Stopped). Offered only while nothing in
  * it waits on a person or a writer and no agent works on it (work-state.ts completionBlockers).
  */
-export const MARK_DONE_TEXT: Record<WorkStateScope, { label: string; help: string }> = {
+export type MarkDoneScope = WorkStateScope | "chain";
+export const MARK_DONE_TEXT: Record<MarkDoneScope, { label: string; help: string }> = {
   set: {
     label: "Mark done",
     help: "Nothing in this work waits on anyone. Mark it done: it moves to Done as Completed, and agents can't write to it or start runs. It can be reopened later.",
@@ -56,6 +57,11 @@ export const MARK_DONE_TEXT: Record<WorkStateScope, { label: string; help: strin
   issue: {
     label: "Mark project done",
     help: "Nothing in this project waits on anyone. Mark it and every set linked to it done: it moves to Done as Completed. It can be reopened later.",
+  },
+  // Work with no issue (a feature started from a brief): every stage of it.
+  chain: {
+    label: "Mark project done",
+    help: "Nothing in this project waits on anyone. Mark every stage of it done: it moves to Done as Completed. It can be reopened later.",
   },
 };
 /** The Mark done dialog: what it does, and its reason, which is optional. */

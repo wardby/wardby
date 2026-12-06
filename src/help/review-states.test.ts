@@ -34,6 +34,7 @@ describe("review states help", () => {
     ["doc_close_stage", "close-stage"],
     ["close_stage", "close-stage"],
     ["moved on", "close-stage"],
+    ["change verdict carried stage", "close-stage"],
     ["stage_close_refused", "errors/stage-close-refused"],
     ["park_work", "park-and-stop-work"],
     ["set_document_label", "loop-labels"],

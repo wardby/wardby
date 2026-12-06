@@ -20,6 +20,9 @@ tags:
     changes requested,
     force,
     reviewer unavailable,
+    carried,
+    change verdict,
+    late verdict change,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -116,7 +119,7 @@ The directions set holds an overview on which every reviewer has spoken, some re
 }
 ```
 
-The overview and the three drafts read **Carried into Critique — Taken forward** (the title is a link), and their page says "This stage is closed; its points were carried into Critique." (the lock banner too; the save state reads "Read only: carried forward", and History "feature-router carried v1 into Critique"); lists that do not name the later document, such as the Work rows and the Critique's **Inputs** rail, read **Carried forward**; the set moves to **Done**.
+The overview and the three drafts read **Carried into Critique — Taken forward** (the title is a link), and their page says "This stage is closed; its points were carried into Critique." (the lock banner too; the save state reads "Read only: carried forward", and History "feature-router carried v1 into Critique"); lists that do not name the later document, such as the Work rows and the Critique's **Inputs** rail, read **Carried forward**; the set moves to **Done**. A reviewer of a carried document can still change their verdict on it: see [Changing your verdict on a carried stage](#changing-your-verdict-on-a-carried-stage).
 
 If the loop later pivots away from a direction entirely, the router closes that stage with `"outcome": "declined"` and no `by`, optionally with a declined label such as "Not taken forward".
 
@@ -129,3 +132,7 @@ A router's prompt can say when to do this, for example: "When you start the crit
 - **Close a stage**: the router (or a person) closes a whole set the loop moved past, whatever its documents' authors, including drafts and documents with changes requested.
 
 Related: [Document review states and transitions](document-states.md) · [Route work from reviews](route-work-from-reviews.md) · [Stage labels for sets](loop-stages.md) · [Loop labels](loop-labels.md) · [Document states and outcomes](document-loop-states.md)
+
+## Changing your verdict on a carried stage
+
+A named reviewer of a document whose stage was carried on can still change their verdict on its current version: on the Review tab under **Your review**, or with `review_document`. The change is recorded and shown in its Reviewers list and History; the document stays **Carried into …**, and its router is not started again. The documents written from it list the change as a late verdict change under **Comments on inputs**, and a change to request changes after an approval puts them on hold until their owner rewrites them or sends them to review as is (see [Hold and rerun](hold-and-rerun.md)). A document closed by a real replacement (**Closed · Replaced by**) takes no verdict.

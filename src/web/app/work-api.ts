@@ -113,6 +113,10 @@ export interface WorkRowView {
   gateTier: number | null;
   /** The set's stage label (#721), one its router declared; null for none and for a lone document. */
   stage: string | null;
+  /** The feature named after the brief its work started from (core feature-names.ts); absent otherwise. */
+  feature?: string | null;
+  /** What the newest router run on it decided, in the Routing log's words (core router-decisions.ts); absent otherwise. */
+  decision?: string;
   /** The oldest Waiting document's age in working days, the router's threshold and whether it is past it. */
   waitingDays: number | null;
   /** When the oldest Waiting document's wait started (ISO); null when waitingDays is. */
@@ -151,6 +155,9 @@ export interface WaitingSummaryView {
     hold: HoldFacts;
     agent: string | null;
     canRewrite: boolean;
+    /** `name` is a stage label; the agent's budget group beside a rewrite you may start. */
+    stage?: true;
+    budgetGroup?: string | null;
     version: number;
     updatedAt: string;
   }[];
@@ -197,6 +204,8 @@ export interface WaitingSummaryView {
     routerStartsSoon?: boolean;
     /** An agent working on its set now (#721 CG); absent from an older server. */
     nextStage?: NextStageWork | null;
+    /** "Usually next in this loop" (core waiting-summary-text.ts othersNextText); absent without one. */
+    usuallyNext?: string | null;
     updatedAt: string;
   }[];
 }
@@ -262,6 +271,8 @@ export interface ProjectRowView {
   waitingOn: string;
   updatedAt: string;
   href: string;
+  /** Mark project done for work with no issue (core projects.ts canComplete); absent otherwise. */
+  canComplete?: true;
 }
 
 /** The issue documents block's state on the issue view; `lastError` is a code and HTTP status only. */
@@ -492,7 +503,7 @@ export class WorkApi {
 
   /** Park or Stop (with a reason) or Reopen ("open") a set, or an issue and the sets linked to it. */
   workState(
-    target: { setId: string } | { workItemId: string },
+    target: { setId: string } | { workItemId: string } | { work: string },
     state: "parked" | "stopped" | "completed" | "open",
     reason?: string,
   ): Promise<{ ok: true; runsStopped?: number; runsNotStopped?: number }> {

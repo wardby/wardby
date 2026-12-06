@@ -59,7 +59,7 @@ const draw = (s: WaitingSummaryView, shown: ShownAll = new Set(), redraw = () =>
 describe("Waiting for me's summary", () => {
   it("the top line counts what needs you, names the newest, and counts both sections", () => {
     expect(renderSummaryLine(summary(), NOW).textContent).toBe(
-      "1 thing needs you. Newest: Proposal, 3h. 2 of your features are in progress; 1 document you reviewed is waiting on others.",
+      "1 thing needs you. Newest: Proposal, 3h. 2 of your features are in progress; 1 document you reviewed is waiting for others.",
     );
   });
 
@@ -90,7 +90,7 @@ describe("Waiting for me's summary", () => {
     const host = draw(summary({ moving: [] }));
     expect(host.querySelector("section.w-moving")).toBeNull();
     const row = host.querySelector("section.w-reviewed li")!;
-    expect(host.querySelector("section.w-reviewed h3")?.textContent).toBe("Waiting on others");
+    expect(host.querySelector("section.w-reviewed h3")?.textContent).toBe("Waiting for others");
     expect(row.querySelector<HTMLAnchorElement>("a.w-title-link")?.getAttribute("href")).toBe("/d/d1");
     nav.go.mockClear();
     row

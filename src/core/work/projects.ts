@@ -72,6 +72,12 @@ export interface ProjectRow {
   waitingOn: string;
   updatedAt: Date;
   href: string;
+  /**
+   * Mark project done for issue-less work (#721, work started from a brief): every set of its chain (work-state.ts
+   * chainScope, `complete_work` with `work`) has nothing open and no agent working, and the viewer may write each.
+   * Absent for an issue's project (its page's park.canComplete) and when it does not apply.
+   */
+  canComplete?: true;
 }
 
 /** The issue documents block as the project view shows it (spec §3). `lastError` is a code and HTTP status only. */
@@ -776,6 +782,24 @@ async function documentProject(
 
 const toProjectRow = ({ sets: _s, children: _c, ...row }: ProjectDetail): ProjectRow => row;
 
+/**
+ * Whether issue-less work can be marked done as a whole (#721 Mark project done, chain scope): it has sets, the viewer
+ * may change each (canHold, the rule setWorkState checks), and each is done already or could be marked done now
+ * (canComplete: nothing open, no agent working), at least one of them not done yet. The server checks again
+ * (completionBlockers, the brief counted too).
+ */
+function chainCompletable(p: ProjectDetail, viewerMayAct: boolean): boolean {
+  if (p.issue || !viewerMayAct) return false;
+  const sets = p.sets.filter((r) => r.kind === "set" && !r.state.archived);
+  return (
+    sets.length > 0 &&
+    sets.every((r) => r.canHold && (r.canComplete || r.workState === "completed")) &&
+    sets.some((r) => r.canComplete)
+  );
+}
+const withCompletable = (p: ProjectDetail, viewerMayAct: boolean): ProjectDetail =>
+  chainCompletable(p, viewerMayAct) ? { ...p, canComplete: true } : p;
+
 async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<ProjectDetail[]> {
   return assemble(db, await membership(db, rows), rows);
 }
@@ -868,7 +892,8 @@ export async function countOpenProjects(db: PrismaClient, who: WorkWho): Promise
 export async function listProjects(
   db: PrismaClient,
   who: WorkWho,
-  opts: { done: boolean; cursor?: string; limit?: number },
+  /** `viewerMayAct`: false for a caller who may never change work (an agent, a share link): no canComplete. */
+  opts: { done: boolean; cursor?: string; limit?: number; viewerMayAct?: boolean },
 ): Promise<{ rows: ProjectRow[]; next: string | null; openCount: number }> {
   const { rows } = await loadWork(db, who);
   const all = await allProjects(db, rows);
@@ -881,7 +906,11 @@ export async function listProjects(
     opts.limit ?? PROJECTS_PAGE,
   );
   // The Projects tab's count (open projects the viewer can see), computed only here: the other tabs leave it null.
-  return { rows: page.map(toProjectRow), next, openCount: all.filter((p) => !p.strip.done).length };
+  return {
+    rows: page.map((p) => toProjectRow(withCompletable(p, opts.viewerMayAct !== false))),
+    next,
+    openCount: all.filter((p) => !p.strip.done).length,
+  };
 }
 
 /**
@@ -916,7 +945,10 @@ export async function getProject(
     projects.find((p) => (!p.issue && p.id === ref.work) || p.strip.stages.some((s) => s.setId === ref.work)) ??
     projects.find((p) => p.sets.some((r) => r.id === ref.work)) ??
     null;
-  return chain ? { ...chain, ...(await pageExtras(db, chain, null, viewer, cipher, actor)) } : null;
+  const mayAct = !actor || (actor.kind === "principal" && !actor.shareLinkId);
+  return chain
+    ? { ...withCompletable(chain, mayAct), ...(await pageExtras(db, chain, null, viewer, cipher, actor)) }
+    : null;
 }
 
 /** The block, the pins and the status pages of a project's page: computed for the one project only. */

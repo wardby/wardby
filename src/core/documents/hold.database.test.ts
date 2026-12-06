@@ -8,7 +8,7 @@
  * does not start its router while a document written from it is held; approved documents never hold; edits by hand
  * do not clear it; permissions. The executor is a fake. Skipped without DATABASE_URL.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Principal } from "#prisma";
 import type { Executor } from "../../providers/executor/types.js";
@@ -25,7 +25,7 @@ import { createThread, principalNames } from "./comments.js";
 import { documentHold, routerHeldBy } from "./hold.js";
 import { clearInputChange } from "./input-changed.js";
 import { listInputThreads, sendWithInputThreads } from "./input-threads.js";
-import { chooseOption, getReviewView, reviewDocument, submitForReview } from "./review.js";
+import { chooseOption, forceApprove, getReviewView, reviewDocument, submitForReview } from "./review.js";
 import { createDocument, publishVersion } from "./service.js";
 
 const SECRET = "s3cret-hold-7215";
@@ -252,6 +252,11 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     expect(await documentHold(db, d)).toBeNull();
     const event = await db.documentReviewEvent.findFirst({ where: { documentId: d }, orderBy: { createdAt: "desc" } });
     expect(event).toMatchObject({ kind: "review_as_is", actorPrincipalId: owner.id });
+    // History names the person and the input version it was sent on as against (S-8, critique §3 verbatim).
+    const asIs = (await getReviewView(db, d, as(owner), cipher)).events.find((e) => e.kind === "review_as_is");
+    expect(`${asIs?.actorName} ${asIs?.text}`).toBe(
+      `${ownerName} sent it to review as is (Directions overview D ${s.slice(0, 4)} v2).`,
+    );
     const revList = await waiting(rev);
     expect(revList.rows.some((r) => r.documents.some((doc) => doc.id === d && doc.asksYou))).toBe(true);
     await verdict(d, rev, "approve", 2);
@@ -289,6 +294,8 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
       rewrite: true,
     });
     expect(start).toHaveBeenCalledTimes(1);
+    const asked = (await getReviewView(db, d, as(owner), cipher)).events.find((e) => e.kind === "rewrite_requested");
+    expect(`${asked?.actorName} ${asked?.text}`).toBe(`${ownerName} asked ${agentName} to rewrite it.`);
     const again = await sendWithInputThreads(db, deps, {
       documentId: d,
       viewer: as(owner),
@@ -510,5 +517,114 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
       chooseOption(db, cipher, { documentId: a, viewer: as(owner), versionNumber: 1, reject: [b] }),
     ).rejects.toThrow("document_on_hold");
     expect((await db.document.findUniqueOrThrow({ where: { id: b } })).reviewState).toBe("in_review");
+  });
+  it("a routed send-back whose round is open is held too: Frankie reverses after a first Request changes (S-1)", async () => {
+    const x = await overview(`Directions overview N ${s.slice(0, 4)}`);
+    const d = await critique(x, `Critique N ${s.slice(0, 4)}`);
+    await db.document.update({ where: { id: d }, data: { routerAgentId: agentId } });
+    // A first reviewer asks for changes; the owner still owes a verdict: "In review · 1 of 2".
+    await verdict(d, rev, "request_changes", 1);
+    expect((await db.document.findUniqueOrThrow({ where: { id: d } })).reviewState).toBe("changes_requested");
+    expect(await documentHold(db, d)).toBeNull();
+    // Frankie reverses on the input: the Critique is on hold, and the owner's verdict is refused.
+    await verdict(x, frankie, "request_changes", 1);
+    expect((await documentHold(db, d))?.verdicts.map((v) => v.reviewer)).toEqual([frankieName]);
+    const view = await getReviewView(db, d, as(owner), cipher);
+    expect(view.stateLine?.label).toBe(ON_HOLD_LABEL);
+    await expect(verdict(d, owner, "approve", 1)).rejects.toThrow("document_on_hold");
+  });
+
+  it("on hold: Force approve and Reject are the owner's override only, nobody's while rewriting; a guest reviewer gets the title-free line (S-2, S-3)", async () => {
+    const x = await overview(`Directions overview O ${s.slice(0, 4)}`);
+    const d = await critique(x, `Critique O ${s.slice(0, 4)}`);
+    await db.document.update({ where: { id: d }, data: { finalApproverId: rev.id } });
+    await newVersion(x, "Go south.");
+    // The final approver (not the owner): neither offered nor allowed.
+    const approverView = await getReviewView(db, d, as(rev), cipher);
+    expect(approverView.can.force).toBe(false);
+    await expect(forceApprove(db, cipher, { documentId: d, viewer: as(rev), note: "ship" })).rejects.toThrow(
+      "document_on_hold",
+    );
+    // The owner keeps it, with the override line in MCP's reviewText.
+    const ownerView = await getReviewView(db, d, as(owner), cipher);
+    expect(ownerView.can.force).toBe(true);
+    expect(reviewPayload(ownerView).reviewText).toContain(
+      `Force approve: This is on hold because Directions overview O ${s.slice(0, 4)} changed. Approving now hands the old version on.`,
+    );
+    // A guest reviewer: the hold line with no titles or names, and no verdict buttons.
+    const link = await db.documentShareLink.create({
+      data: {
+        documentId: d,
+        tokenHash: createHash("sha256").update(randomUUID()).digest("hex"),
+        permission: "comment",
+        expiresAt: new Date(Date.now() + 86_400_000),
+        createdById: owner.id,
+      },
+    });
+    const guest = await db.documentGuest.create({ data: { shareLinkId: link.id, name: "Gus" } });
+    await db.documentReviewer.create({ data: { documentId: d, guestId: guest.id } });
+    const guestView = await getReviewView(
+      db,
+      d,
+      { kind: "guest", guestId: guest.id, shareLinkId: link.id, permission: "comment" },
+      cipher,
+    );
+    expect(guestView.can.review).toBe(false);
+    expect(guestView.stateLine?.label).toBe(ON_HOLD_LABEL);
+    expect(guestView.stateLine?.sentence).toBe("On hold: an input changed after this was written (v1 → v2).");
+    expect(guestView.hold?.owner).toBe("its owner");
+    expect(JSON.stringify(guestView.hold)).not.toContain("Directions overview O");
+    // While its agent rewrites it, nobody: not even the owner.
+    await sendWithInputThreads(db, deps, { documentId: d, viewer: as(owner), threadIds: [], rewrite: true });
+    const rewriting = await getReviewView(db, d, as(owner), cipher);
+    expect(rewriting.can.force).toBe(false);
+    await expect(forceApprove(db, cipher, { documentId: d, viewer: as(owner), note: "ship" })).rejects.toThrow(
+      "document_on_hold",
+    );
+  });
+  it("the last reviewer changes their verdict after the router carried the stage on: accepted, the critique is held, its owner is asked (E4)", async () => {
+    const x = await overview(`Directions overview E4 ${s.slice(0, 4)}`);
+    // The last reviewer approves: the overview is accepted and the loop writes the Critique from it.
+    await verdict(x, agentOwner, "approve", 1);
+    const d = await critique(x, `Critique E4 ${s.slice(0, 4)}`);
+    // The router carries the stage into the Critique (a stage close: replaced, marked "stage").
+    await db.$transaction([
+      db.document.update({ where: { id: x }, data: { reviewState: "replaced", replacedById: d } }),
+      db.documentReviewEvent.create({
+        data: {
+          documentId: x,
+          kind: "replaced",
+          fromState: "approved",
+          toState: "replaced",
+          versionNumber: 1,
+          declinedBy: "stage",
+        },
+      }),
+    ]);
+    const before = await getReviewView(db, x, as(frankie), cipher);
+    expect((await getReviewView(db, x, as(owner), cipher)).replacedBy?.carried).toBe(true);
+    // The panel offers the change, and it is recorded.
+    expect(before.can.review).toBe(true);
+    const after = await verdict(x, frankie, "request_changes", 1, "Wrong direction.");
+    expect(after.state).toBe("replaced");
+    expect(after.reviewers.find((r) => r.me)).toMatchObject({ verdict: "changes_requested", current: true });
+    const event = await db.documentReviewEvent.findFirst({
+      where: { documentId: x, kind: "changes_requested" },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(event).toMatchObject({ fromState: "replaced", toState: "replaced" });
+    // The Critique goes on hold, and its owner is asked.
+    const hold = await documentHold(db, d);
+    expect(hold?.verdicts.map((v) => v.reviewer)).toEqual([frankieName]);
+    const list = await waiting(owner);
+    expect((list.summary?.held ?? []).some((a) => a.documentId === d)).toBe(true);
+    // Only a listed reviewer: anyone else is still refused.
+    await expect(verdict(x, reader, "approve", 1)).rejects.toThrow();
+    // A closed stage that was not carried (a real replacement) takes no verdict.
+    const y = await overview(`Directions overview E4b ${s.slice(0, 4)}`);
+    const z = await overview(`Directions overview E4c ${s.slice(0, 4)}`);
+    await db.document.update({ where: { id: y }, data: { reviewState: "replaced", replacedById: z } });
+    expect((await getReviewView(db, y, as(frankie), cipher)).can.review).toBe(false);
+    await expect(verdict(y, frankie, "request_changes", 1)).rejects.toThrow();
   });
 });

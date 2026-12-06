@@ -202,7 +202,7 @@ describe("ReviewPanel: reopening", () => {
       2,
     );
     const line =
-      "Starts v3, a copy of v2, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again. feature-router is told at once and decides what starts next. Newer plan is not changed; this document is just no longer marked as replaced by it.";
+      "Starts v3, a copy of v2, back in review. Earlier verdicts no longer count: Ada is asked again. feature-router is told at once and decides what starts next. Newer plan is not changed; this document is just no longer marked as replaced by it.";
     const owner = [...panel.querySelectorAll(".rv-explained")].find(
       (e) => e.querySelector("button")?.textContent?.trim() === "Reopen for review",
     );
@@ -212,13 +212,13 @@ describe("ReviewPanel: reopening", () => {
     const plain = setup(null);
     new ReviewPanel(plain.host, { ...payload(2), state: "approved", can: { ...can, reopen: true } }, 2);
     expect(plain.panel.querySelector(".rv-explained .rv-explain")?.textContent).toBe(
-      "Starts v3, a copy of v2, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again. No agent starts.",
+      "Starts v3, a copy of v2, back in review. Earlier verdicts no longer count: Ada is asked again. No agent starts.",
     );
     // With no reviewers, no verdict is asked again (#721 RO).
     const none = setup(null);
     new ReviewPanel(none.host, { ...payload(2), state: "approved", reviewers: [], can: { ...can, reopen: true } }, 2);
     expect(none.panel.querySelector(".rv-explained .rv-explain")?.textContent).toBe(
-      "Starts v3, a copy of v2, back in Waiting. No agent starts.",
+      "Starts v3, a copy of v2, back in review. No reviewer is asked: add reviewers to have it reviewed. No agent starts.",
     );
   });
 
@@ -230,7 +230,7 @@ describe("ReviewPanel: reopening", () => {
     expect(panel.querySelector("h3")?.textContent).toBe("Reopen for review");
     // What reopening does, line by line (#721 recovery 1: core reopenPreviewLines), the reviewers named.
     expect([...panel.querySelectorAll(".rv-reopen-preview li")].map((li) => li.textContent)).toEqual([
-      "Starts v3, a copy of v2, back in review: Waiting.",
+      "Starts v3, a copy of v2, back in review.",
       "Earlier verdicts no longer count: Ada is asked again.",
       "No agent starts.",
       "v2 stays in History as the record.",

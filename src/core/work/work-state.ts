@@ -13,7 +13,10 @@
 import type { Prisma, PrismaClient } from "#prisma";
 import { requireWorkWrite, type WorkTarget } from "./issue-links.js";
 import { agentsOfSets, issueAgentIds } from "./park-reason.js";
-import { workViewerOf, type WorkWho } from "./loader.js";
+import { loadWork, workViewerOf, type WorkWho } from "./loader.js";
+import { walkChains } from "./chains.js";
+import { rootRunsOfSets } from "./earlier-sets.js";
+import { briefsOfRootRuns } from "../documents/brief-handoff.js";
 import { documentAccess, requireDocumentAccess, type Viewer } from "../documents/access.js";
 import { notifyDocumentChange } from "../documents/events.js";
 import { redactForDocumentAgent } from "../documents/redact.js";
@@ -24,7 +27,11 @@ import { runReviewHooks } from "../documents/review-hooks.js";
 import { stopRunsOfWork, type RunStopper, type StopRunsResult } from "./stop-runs.js";
 
 /** What a person parks or stops: a set, or an issue (a WorkItem) and every set linked to it. */
-export type WorkStateTarget = { setId: string } | { workItemId: string };
+/**
+ * A set, an issue (and the sets linked to it), or issue-less work by its first set's id (`work`, #721 Mark project
+ * done for work started from a brief: every set of its chain, chainScope, with the brief counted for done).
+ */
+export type WorkStateTarget = { setId: string } | { workItemId: string } | { work: string };
 export type WorkState = WorkHold;
 
 /** The longest reason, in characters. */
@@ -265,9 +272,14 @@ export async function setWorkState(
 
   let setIds: string[];
   let issueId: string | null = null;
+  let loneIds: string[] = [];
   if ("setId" in target) {
     await requireWorkWrite(db, { setId: target.setId }, who);
     setIds = [target.setId];
+  } else if ("work" in target) {
+    const scope = await chainScope(db, who, target.work);
+    setIds = await requireChainWrite(db, scope.setIds, who);
+    loneIds = scope.briefId ? [scope.briefId] : [];
   } else {
     issueId = target.workItemId;
     setIds = await requireIssueWrite(db, issueId, who, state === null);
@@ -282,7 +294,10 @@ export async function setWorkState(
     if (raw === "") raw = null;
   }
   // Done only when nothing in it is waiting on a person or being worked on (completionBlockers).
-  if (state === "completed" && (await completionBlockers(db, setIds, { workItemId: issueId })) > 0)
+  if (
+    state === "completed" &&
+    (await completionBlockers(db, setIds, { workItemId: issueId, documentIds: loneIds })) > 0
+  )
     throw new Error("work_not_done");
 
   // A reason is redacted against the secret values of the set's agent and of its documents' agents.
@@ -351,16 +366,22 @@ const OPEN_STATES = ["draft", "in_review", "changes_requested"];
 export async function completionBlockers(
   db: PrismaClient,
   setIds: readonly string[],
-  opts: { workItemId?: string | null } = {},
+  /** `documentIds`: other documents of the work counted the same way (the brief of work started from one). */
+  opts: { workItemId?: string | null; documentIds?: readonly string[] } = {},
 ): Promise<number> {
-  const lone = opts.workItemId
-    ? (
-        await db.workIssueLink.findMany({
-          where: { workItemId: opts.workItemId, detachedAt: null, documentId: { not: null } },
-          select: { documentId: true },
-        })
-      ).map((l) => l.documentId as string)
-    : [];
+  const lone = [
+    ...new Set([
+      ...(opts.documentIds ?? []),
+      ...(opts.workItemId
+        ? (
+            await db.workIssueLink.findMany({
+              where: { workItemId: opts.workItemId, detachedAt: null, documentId: { not: null } },
+              select: { documentId: true },
+            })
+          ).map((l) => l.documentId as string)
+        : []),
+    ]),
+  ];
   if (setIds.length === 0 && lone.length === 0) return 0;
   const [open, openLone, working] = await Promise.all([
     setIds.length
@@ -376,6 +397,36 @@ export async function completionBlockers(
     setIds.length ? workingOnSets(db, [...setIds]) : new Map<string, { status: string }>(),
   ]);
   return open + openLone + [...working.values()].filter((m) => m.status !== "failed").length;
+}
+
+/**
+ * Issue-less work by its first set (#721 Mark project done for work started from a brief): every set the viewer's
+ * work reaches whose chain (chains.ts walkChains, no issue) starts at `firstSetId`, as the project view groups them,
+ * and the brief it started from (brief-handoff.ts), if any. Ids only.
+ */
+export async function chainScope(
+  db: PrismaClient,
+  who: WorkWho,
+  firstSetId: string,
+): Promise<{ setIds: string[]; briefId: string | null }> {
+  const { rows } = await loadWork(db, who);
+  const ids = [...new Set(rows.flatMap((r) => (r.setId ? [r.setId] : [])))];
+  const chains = await walkChains(db, ids);
+  const setIds = ids.filter((id) => {
+    const c = chains.get(id);
+    return c !== undefined && c.issue === null && c.firstSetId === firstSetId;
+  });
+  const briefId = (await briefsOfRootRuns(db, await rootRunsOfSets(db, [firstSetId]))).get(firstSetId) ?? null;
+  return { setIds, briefId };
+}
+
+/** Write on every set of a chain: none is work_not_found, some but not all document_access_denied (as an issue). */
+async function requireChainWrite(db: PrismaClient, setIds: readonly string[], who: WorkWho): Promise<string[]> {
+  let writable = 0;
+  for (const setId of setIds) if (await canWrite(db, { setId }, who)) writable++;
+  if (writable === 0) throw new Error("work_not_found");
+  if (writable < setIds.length) throw new Error("document_access_denied");
+  return [...setIds];
 }
 
 /** Whether `who` has write on the set or document: requireWorkWrite's rule, with its access refusals as false. */

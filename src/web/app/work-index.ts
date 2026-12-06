@@ -839,7 +839,10 @@ export class WorkIndex {
       if (!this.done) append(body, h("p", { class: "muted loading" }, "Loading…"));
       else if (this.done.rows.length === 0) append(body, h("p", { class: "muted empty" }, "No finished projects yet."));
       else {
-        append(body, h("ul", { class: "rows projects" }, ...this.done.rows.map((p) => renderProjectRow(p, this.nav))));
+        append(
+          body,
+          h("ul", { class: "rows projects" }, ...this.done.rows.map((p) => renderProjectRow(p, this.nav, this.api))),
+        );
         if (this.done.next) append(body, this.sentinel("done"));
       }
     });
@@ -947,7 +950,7 @@ export class WorkIndex {
     append(
       this.content,
       projects.rows.length
-        ? h("ul", { class: "rows projects" }, ...projects.rows.map((p) => renderProjectRow(p, this.nav)))
+        ? h("ul", { class: "rows projects" }, ...projects.rows.map((p) => renderProjectRow(p, this.nav, this.api)))
         : h("p", { class: "empty muted" }, EMPTY.projects),
     );
     if (projects.next) append(this.content, this.sentinel("projects"));

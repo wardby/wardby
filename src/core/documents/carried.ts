@@ -21,7 +21,7 @@ export function isCarried(
   return doc.setId !== null && otherSet && otherAgent;
 }
 
-type CarriedDb = Pick<PrismaClient, "document" | "documentReviewEvent">;
+export type CarriedDb = Pick<PrismaClient, "document" | "documentReviewEvent">;
 
 /** The carried documents among `ids` (replaced ones only; ids only come out). */
 export async function carriedIds(db: CarriedDb, ids: readonly string[]): Promise<Set<string>> {

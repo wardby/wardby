@@ -22,7 +22,7 @@ describe("work index help articles", () => {
     ["attach_issue", "work-index"],
     ["moving on without you", "work-index"],
     ["your features", "work-index"],
-    ["waiting on others", "work-index"],
+    ["waiting for others", "work-index"],
     ["issueDocumentsBlock", "issue-documents-block"],
     ["Wardby documents", "issue-documents-block"],
     ["issue block", "issue-documents-block"],

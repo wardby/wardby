@@ -21,6 +21,7 @@ import { ownBriefs } from "./briefs.js";
 import { lateVerdictAsks } from "./late-verdicts.js";
 import { heldAsks } from "./held.js";
 import { documentHolds } from "../documents/hold.js";
+import { usuallyNextOfSets } from "../documents/state-facts.js";
 import { landsOnWaiting, type LateVerdictAsk, type WaitingSummary } from "./waiting-summary-text.js";
 import type { Cipher } from "../documents/review.js";
 
@@ -131,7 +132,7 @@ export async function listWork(
     const redirect = issueRedirectFor(opts.q);
     if (redirect) return { redirect };
   }
-  // Waiting on others is read only for Waiting for me (its router lookups cost; no other tab shows it).
+  // Waiting for others is read only for Waiting for me (its router lookups cost; no other tab shows it).
   const loaded = await loadWork(db, who, opts.cipher, { reviewed: opts.tab === "waiting" });
   return tabList(db, who, loaded.rows, opts, now);
 }
@@ -242,7 +243,7 @@ async function tabList(
 
 /**
  * Waiting for me's summary (#721 X) from the tab's own rows: what needs the viewer (the list itself), the newest of it,
- * the viewer's features moving on without them, and their verdicts waiting on others (stopped and archived work left
+ * the viewer's features moving on without them, and their verdicts waiting for others (stopped and archived work left
  * out). Newest first in both sections.
  */
 async function waitingSummary(
@@ -258,9 +259,21 @@ async function waitingSummary(
     null,
   );
   const briefs = await ownBriefs(db, shown, principalId, cipher, now);
-  const reviewed = shown
-    .filter((l) => !l.row.state.archived && !isEndedWork(l.row.workState))
-    .flatMap((l) => l.reviewedByMe)
+  const reviewedRows = shown.filter(
+    (l) => !l.row.state.archived && !isEndedWork(l.row.workState) && l.reviewedByMe.length > 0,
+  );
+  // "Usually next in this loop: X." on each, as the review panel and review_document say it (#721 change 7 item 7):
+  // redacted against the router's secret values, none without a cipher (state-facts.ts usuallyNextOfSets).
+  const usuallyNext = await usuallyNextOfSets(
+    db,
+    reviewedRows.flatMap((l) => (l.setId ? [l.setId] : [])),
+    cipher,
+  );
+  const reviewed = reviewedRows
+    .flatMap((l) => {
+      const next = l.setId ? (usuallyNext.get(l.setId) ?? null) : null;
+      return l.reviewedByMe.map((r) => (next ? { ...r, usuallyNext: next } : r));
+    })
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.documentId.localeCompare(b.documentId));
   return {
     needs: waiting.length,

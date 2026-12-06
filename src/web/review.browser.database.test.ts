@@ -7,7 +7,14 @@ import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createThread, reply } from "../core/documents/comments.js";
 import { createDocument, publishVersion } from "../core/documents/service.js";
-import { reopenDocument, reviewDocument, setArchived, submitForReview } from "../core/documents/review.js";
+import {
+  getReviewView,
+  reopenDocument,
+  reviewDocument,
+  setArchived,
+  submitForReview,
+} from "../core/documents/review.js";
+import { reopenMeaningText } from "../core/work/state.js";
 import { setReviewActionHook } from "../core/documents/review-hooks.js";
 import { createReviewRouterHook, drainSettledRouting, type StartRouter } from "../core/review-routing/hook.js";
 import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
@@ -50,6 +57,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     /** The Markdown page's version badge ("v3"). */
     const shownVersion = (p: Page) => p.locator(".badge", { hasText: /^v\d+$/ }).textContent();
     const owner = (ids: { owner: string }) => ({ kind: "principal" as const, principalId: ids.owner });
+    /** Reopen for review's line beside the button, from the core function the page uses (#721 S-11). */
+    const reopenLine = async (documentId: string, ids: { owner: string }) =>
+      reopenMeaningText(await getReviewView(server.db, documentId, owner(ids), TEST_CIPHER));
 
     it("the owner submits from the page; reviewers approve; the editor locks and reopens", async () => {
       const d = await server.design({
@@ -314,8 +324,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const o = await open(d.ownerCookie, d.documentId);
       expect(await lock(o).textContent()).toBe(
         `Closed · Accepted (v1). It's locked, so it can't be edited or sent to ${writer.name}. Reopen for review to make changes.` +
-          // What reopening does (#721 RO), on its own line beside the button.
-          `Starts v2, a copy of v1, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again. No agent starts.`,
+          // What reopening does (#721 RO, S-11: the confirm's own words), on its own line beside the button.
+          (await reopenLine(d.documentId, d.principalIds)),
       );
       // The button opens the Review tab's confirm step; nothing is reopened yet.
       await lock(o).getByRole("button", { name: "Reopen for review" }).click();
@@ -1280,7 +1290,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await page.locator(".lock-banner").textContent()).toBe(
         "Closed · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes." +
           // What Reopen does (#721 RO), on its own line.
-          "Starts v2, a copy of v1, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again. No agent starts.",
+          (await reopenLine(d.documentId, d.principalIds)),
       );
       expect(await page.locator(".reopen-banner").isVisible()).toBe(false);
       expect(await page.locator("[data-tab=style]").isVisible()).toBe(false);
@@ -1629,7 +1639,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         .poll(() => page.locator(".lock-banner").textContent())
         .toBe(
           "Closed · Accepted (v1). It's locked, so it can't be edited. Reopen for review to make changes." +
-            "Starts v2, a copy of v1, back in Waiting: earlier verdicts no longer count, so every reviewer gives theirs again. No agent starts.",
+            (await reopenLine(d.documentId, d.principalIds)),
         );
       expect(await page.locator(".lock-banner button").allTextContents()).toEqual(["Reopen for review"]);
       expect(await page.locator(".reopen-banner").isVisible()).toBe(false);

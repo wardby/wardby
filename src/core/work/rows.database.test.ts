@@ -361,8 +361,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       await reviewer(changes, viewerId);
       const row = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId);
       expect(row?.waitingFor).toMatchObject({ on: "verdicts", router, approvedBy: [] });
-      // Nobody works on it while a reviewer still owes a verdict: Waiting, never Working (#721 WS).
-      expect(row?.state.summary).toBe("Waiting · changes requested");
+      // Nobody works on it while a reviewer still owes a verdict: Waiting, never Working (#721 WS); counted as in
+      // review, as its badge reads (#721 S-15).
+      expect(row?.state.summary).toBe("Waiting 1");
       expect(row?.documents[0].changesWaiting).toBe(true);
       const w = row?.waitingFor?.on === "verdicts" ? row.waitingFor : null;
       const [owes, asked] = [w!.who[0], w!.requestedBy[0]];
@@ -933,7 +934,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       redirect: `/d/?issue=jira:${project}-8`,
     });
   });
-  it("Waiting for me's summary: your features moving on without you, your verdicts waiting on others, one count", async () => {
+  it("Waiting for me's summary: your features moving on without you, your verdicts waiting for others, one count", async () => {
     const danaId = (await db.principal.create({ data: { subject: `wr-dana-${s}` } })).id;
     principals.push(danaId);
     const router = `wr-router5-${s}`;
@@ -984,7 +985,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       const d1 = await routedSet(`feat-d-${s}`, danaId, "Brief");
       const dBrief = await staged("D brief", d1, danaId);
       await setReview(dBrief, "approved");
-      // E: someone else's; Dana approved its document, Pager still owes a verdict: waiting on others, not hers.
+      // E: someone else's; Dana approved its document, Pager still owes a verdict: waiting for others, not hers.
       const e1 = await routedSet(`feat-e-${s}`, ownerId, "Brief");
       const eBrief = await staged("E brief", e1, ownerId);
       await setReview(eBrief, "in_review");
@@ -1026,7 +1027,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       expect(reviewed[0].requestedBy).toHaveLength(1);
       expect(reviewed[0].waitingFor).toHaveLength(1);
       // A reviewer who owns none of these has none of them moving; Pager (changes requested) waits on others too; the
-      // viewer still owes E a verdict: it asks them, so it is not "waiting on others" to them.
+      // viewer still owes E a verdict: it asks them, so it is not "waiting for others" to them.
       const pager = (await list(pagerId, { tab: "waiting" })).summary!;
       expect(pager.moving.some((m) => [a1, b1, c1, d1, e1].includes(m.id))).toBe(false);
       expect(pager.reviewed.some((r) => r.documentId === eBrief)).toBe(true);
@@ -1080,7 +1081,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
         expect(nextStageText(next!.nextStage!, new Date())).toBe(
           `${critic} is writing the next stage · started just now`,
         );
-        // The reviewer's "Waiting on others" row says the same while an agent works on its set.
+        // The reviewer's "Waiting for others" row says the same while an agent works on its set.
         // The router's run of E's job (it ended) started the critic: the critic's run is below it.
         const eRun = await db.run.create({ data: { agentId: router, status: "succeeded", finishedAt: new Date() } });
         await db.run.create({ data: { agentId: critic, status: "running", parentRunId: eRun.id } });
@@ -1169,7 +1170,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
         );
       expect((await reviewedH())?.router).toBe(router);
       expect(looked).toContain(hDoc);
-      // Other tabs never read Waiting on others; the state line (#721 proposal 2) resolves its router once for the
+      // Other tabs never read Waiting for others; the state line (#721 proposal 2) resolves its router once for the
       // label ("In review · …"), not per verdict.
       looked.length = 0;
       for (const tab of ["active", "approved"] as const) await listWork(spied, viewerId, { tab });

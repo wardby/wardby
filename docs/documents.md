@@ -65,7 +65,7 @@ on `get_document`, `review_document`, `list_documents` and `list_work`.
 loop-critic is writing the Critique (feature-router decided).", "Sent back:
 loop-explorer is revising it (feature-router decided)."), worked out from what
 the run's started agents wrote, never from the run's text; the Routing log on
-the page shows the same line. `nextStage.stageLabel` is the stage after this
+the page shows the same line. `usuallyNext.stageLabel` is the stage after this
 one in the router's `loopStages` ("Usually next in this loop: Critique." in the
 review panel when nothing else is happening). Every tool that takes
 `documentId` also accepts `id`; `list_work` rows are compact unless you pass
@@ -306,7 +306,7 @@ Waiting for me opens with one line: how many things need the viewer and the
 newest of them (**2 things need you. Newest: Proposal, 3h.**, or **Nothing
 needs you right now.**), then their features in progress and the documents
 they reviewed (**2 of your features are in progress; 1 document you reviewed is
-waiting on others.**; a part that is 0 is left out). The viewer's own briefs
+waiting for others.**; a part that is 0 is left out). The viewer's own briefs
 are counted and named first (**2 things need you: your brief to finish and 1
 more.**). The count of rows is the tab's count and the rows' own: all three
 come from one query. Right after the waiting rows come the viewer's own briefs,
@@ -366,7 +366,7 @@ at a time with **Show all (n)**:
   run it started is the next stage, and work an agent hands to its own
   subagents is named by that agent with its own start time. Only the agent's
   name and start time are said, never what it will produce.
-- **Waiting on others**: documents in review or with changes requested on
+- **Waiting for others**: documents in review or with changes requested on
   which the viewer gave a verdict on the current version and which ask nothing
   of them. Each row has the document's title (to the document), its set name,
   **You approved vN** or **You requested changes on vN**, the other reviewers'
@@ -414,11 +414,11 @@ never shortened), and a document page in a set shows `<agent> is working on
 this set · started <n> min ago`.
 
 **Document links.** On the work index (every tab, and Waiting for me's
-**Waiting on others**), a document's link in a set reads "<feature> · <document
+**Waiting for others**), a document's link in a set reads "<feature> · <document
 title>" ("ux1-order-notes · Critique"): the feature is the set's name less a
 trailing repeat of its stage, and it is left out when the title already holds
 its words or the name is only the stage. `list_work` gives the same text as
-each document's `linkText` (and each **Waiting on others** row's), in
+each document's `linkText` (and each **Waiting for others** row's), in
 `titlesText`. A project's own view keeps the plain titles: its rows share the
 feature.
 
@@ -655,8 +655,13 @@ reason and the same write access as Stop, and is refused with `work_not_done`
 linked documents outside a set too) is a draft, in review or sent back with
 changes requested, or an agent is working on it now. A set linked to the issue
 while it is being marked done is marked done with it only when nothing in it is
-open either. `list_work`
-rows carry `canComplete` and `get_project` has `park.canComplete`. Completed
+open either. Work started from a brief with no issue is one project: its
+project view and its Projects tab row offer **Mark project done** for every
+stage of it, its brief counted with its documents (`complete_work`,
+`park_work`, `stop_work` and `reopen_work` take `work`, the project's id, as
+the third choice beside `setId` and `issue`). `list_work`
+rows carry `canComplete`, `get_project` has `park.canComplete`, and a
+`list_projects` row of issue-less work has `canComplete`. Completed
 work is held like stopped work (left out of Waiting for me and Active, listed
 on the Done tab, new work refused with `work_parked`, the
 router told once per set with a `completed` event) but stops no run; its strip
@@ -1532,7 +1537,13 @@ every open document of the set (draft, changes requested, in review) at once:
   into <title>" (`get_document` marks that event `carried: true`). A label
   that repeats the badge ("Carried into critique") is not shown twice. **Closed ·
   Replaced by** is kept for a real replacement (**Mark replaced by…**,
-  `replace_document`, `replaces`).
+  `replace_document`, `replaces`). A named reviewer of a carried document can
+  still change their verdict on its current version (the Review tab's **Your
+  review**, or `review_document`): the change is recorded, the document stays
+  carried, and its router is not started again. The documents written from it
+  list the change as a late verdict change; a change to request changes after
+  an approval puts them on hold for their owner. A real replacement takes no
+  verdict.
 - On a document of the set, the Routing log leaves out the router runs for
   another document of the set that started nothing while that document's
   reviewers still owed a verdict (that document's own log says who it was
@@ -2158,7 +2169,7 @@ in the router's task.
 Meanwhile the last reviewer's Review
 card says "You're the last reviewer. <router> starts in about a minute: add or
 change your note before then.", other reviewers see "<router> starts in about a
-minute.", and so do the Routing section, the Work row's **Waiting on others**
+minute.", and so do the Routing section, the Work row's **Waiting for others**
 line, `list_work` (`routerStartsSoon`) and `review_document`/`get_document`
 (`routerStartsSoon`, and the line in `reviewText`). While other reviewers still
 owe a verdict, `reviewText` says what the Review tab says after a verdict:
@@ -2556,7 +2567,11 @@ second ask returns that run, its new version ends the hold, and a run that ends
 without one puts it back on hold ("<agent> stopped without a new version.").
 While on hold, any send to its agent is the rewrite. **Review as is**
 (`clear_input_change`) ends the hold: verdicts given still count and the other
-reviewers are asked again. A person's own edit does not end a hold. A rewritten
+reviewers are asked again. History names who acted and on what: "<owner>
+sent it to review as is (Directions overview v3)." and "<owner> asked
+loop-critic to rewrite it.". The rewrite's confirm names the agent's budget
+group (or "its budget" when it has none); a design's agent cannot rewrite it,
+and the card says so. A person's own edit does not end a hold. A rewritten
 document's dependents go on hold in turn; nothing reruns by itself.
 `send_threads_to_agent` with `rewrite: true` on a document not on hold is
 refused with `document_not_on_hold` (409). See the help article

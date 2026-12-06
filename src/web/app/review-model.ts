@@ -531,7 +531,8 @@ export function verdictControls(i: {
   earlier?: number | null;
 }): VerdictControls {
   const out: VerdictControls = { review: null, status: null, approve: null, changes: null, since: null };
-  if (i.state !== "in_review" && i.state !== "changes_requested" && i.state !== "approved") return out;
+  // A carried stage (replaced) is only reached with the server's can.review: a listed reviewer's late verdict change.
+  if (!["in_review", "changes_requested", "approved", "replaced"].includes(i.state)) return out;
   if (i.current !== i.read && !i.raced) return { ...out, review: `Review v${i.current}` };
   if (i.mine === "approved") out.status = `You approved v${i.current}`;
   if (i.mine === "changes_requested") out.status = `You requested changes on v${i.current}`;
@@ -570,15 +571,23 @@ export function owesVerdict(r: Pick<ReviewPayload, "state" | "reviewers">): bool
  */
 export const REVIEWER_ROLE_TEXT = "Reviewer";
 
-/** Whether the viewer is a requested reviewer of the document now (in review, sent back or approved). */
-export const isRequestedReviewer = (r: Pick<ReviewPayload, "state" | "reviewers">): boolean =>
-  (r.state === "in_review" || r.state === "changes_requested" || r.state === "approved") &&
+/**
+ * Whether the viewer is a requested reviewer of the document now (in review, sent back or approved, or a carried
+ * stage that still takes their verdict: `can.review`).
+ */
+export const isRequestedReviewer = (
+  r: Pick<ReviewPayload, "state" | "reviewers"> & { can?: { review: boolean } },
+): boolean =>
+  (r.state === "in_review" ||
+    r.state === "changes_requested" ||
+    r.state === "approved" ||
+    (r.state === "replaced" && r.can?.review === true)) &&
   r.reviewers.some((x) => x.me);
 
 /** The resting role words of a viewer who cannot edit: Reviewer, Comment only or Read only. */
 export function viewerRoleText(
   access: { comment: boolean },
-  review: Pick<ReviewPayload, "state" | "reviewers"> | null,
+  review: (Pick<ReviewPayload, "state" | "reviewers"> & { can?: { review: boolean } }) | null,
 ): string {
   if (access.comment && review && isRequestedReviewer(review)) return REVIEWER_ROLE_TEXT;
   return access.comment ? "Comment only" : "Read only";

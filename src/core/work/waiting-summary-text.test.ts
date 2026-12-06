@@ -37,13 +37,13 @@ describe("Waiting for me's top line", () => {
       "2 things need you. Newest: Proposal, 3h. 1 of your features is in progress.",
     );
     expect(waitingSummaryText(summary(2, 0, 1), now)).toBe(
-      "2 things need you. Newest: Proposal, 3h. 1 document you reviewed is waiting on others.",
+      "2 things need you. Newest: Proposal, 3h. 1 document you reviewed is waiting for others.",
     );
     expect(waitingSummaryText(summary(2, 2, 1), now)).toBe(
-      "2 things need you. Newest: Proposal, 3h. 2 of your features are in progress; 1 document you reviewed is waiting on others.",
+      "2 things need you. Newest: Proposal, 3h. 2 of your features are in progress; 1 document you reviewed is waiting for others.",
     );
     expect(waitingSummaryText(summary(1, 1, 3), now)).toBe(
-      "1 thing needs you. Newest: Proposal, 3h. 1 of your features is in progress; 3 documents you reviewed are waiting on others.",
+      "1 thing needs you. Newest: Proposal, 3h. 1 of your features is in progress; 3 documents you reviewed are waiting for others.",
     );
   });
 
@@ -56,7 +56,7 @@ describe("Waiting for me's top line", () => {
       "2 things need you: your brief to finish and 1 more. Newest: Proposal, 3h. 1 of your features is in progress.",
     );
     expect(waitingSummaryText({ ...summary(0, 0, 0), briefs: [brief("nothing")] }, now)).toBe(
-      "1 thing needs you: your brief, which its router started nothing for.",
+      "1 thing needs you: your brief to hand again.",
     );
     expect(waitingSummaryText({ ...summary(0, 0, 0), briefs: [brief("finish"), brief("nothing")] }, now)).toBe(
       "2 things need you: 2 of your briefs.",
@@ -72,7 +72,7 @@ describe("Waiting for me's top line", () => {
   });
 });
 
-describe("Waiting on others' rows", () => {
+describe("Waiting for others' rows", () => {
   const row = (over: Partial<Parameters<typeof othersStateText>[0]> = {}) => ({
     approvedBy: [],
     requestedBy: [],
@@ -117,7 +117,7 @@ describe("the index's landing tab", () => {
   });
 });
 
-describe("Waiting on others: the router line", () => {
+describe("Waiting for others: the router line", () => {
   const r = { approvedBy: [], requestedBy: [], waitingFor: [], router: "feature-router" };
   it("starts soon during the last verdict's settle window, then decides what comes next", () => {
     expect(othersNextText({ ...r, routerStartsSoon: true })).toBe("feature-router starts in about a minute.");
