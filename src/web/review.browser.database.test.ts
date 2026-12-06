@@ -635,7 +635,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         });
         await expect
           .poll(() => card.textContent(), { timeout: 15_000 })
-          .toContain(`Critic ${tag} is working · started`);
+          .toContain(`Loop router ${tag} started Critic ${tag}.`);
         // ...and then it is too late: the line names the agent, and Stop the work… takes the button's place.
         expect(await card.textContent()).toContain(`Too late to take back: Critic ${tag} is already working.`);
         expect(await card.getByRole("button", { name: "Take it back" }).count()).toBe(0);
