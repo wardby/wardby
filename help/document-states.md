@@ -33,6 +33,9 @@ tags:
     Moved on,
     Sent back,
     Usually next in this loop,
+    Completed,
+    Stopped,
+    No one is being asked any more,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -111,7 +114,8 @@ same function. The naming table:
 | A finished brief handed to its router                   | Handed to _router_             | _router_ is choosing the first stage.                                                          |
 | The brief once its first stage started                  | Started Directions             |                                                                                                |
 | The brief's router ran and started no agent             | Handed to _router_             | _router_ ran and started no agent.                                                             |
-| Work a person marked done                               | Completed                      |                                                                                                |
+| Work a person marked done (Mark project done)           | Completed                      | No one is being asked any more.                                                                |
+| Work a person stopped                                   | Stopped                        | No one is being asked any more.                                                                |
 | Nothing happening, the router declares a later stage    | (the state's own label)        | Usually next in this loop: Critique.                                                           |
 
 "With _agent_" is only ever on the document that agent is writing or

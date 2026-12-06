@@ -34,7 +34,7 @@ export interface StripInputStage {
   readable: boolean;
   state: SetState;
   /** Parked or stopped by a person: the stage's mark says so. Null (or absent) when active. */
-  workState?: "parked" | "stopped" | null;
+  workState?: "parked" | "stopped" | "completed" | null;
   createdAt: Date;
   inputs: string[];
   /**
@@ -78,7 +78,9 @@ function byLinks(byTime: StripInputStage[]): StripInputStage[] {
   return out;
 }
 
-function stageMark(state: SetState, workState: "parked" | "stopped" | null | undefined): StageMark {
+function stageMark(state: SetState, workState: "parked" | "stopped" | "completed" | null | undefined): StageMark {
+  // Marked done (#721 recovery 4) reads as a done stage.
+  if (workState === "completed") return "done";
   if (workState) return workState;
   if (state.done) return "done";
   if (state.progress.approved > 0) return "partial";

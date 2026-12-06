@@ -35,6 +35,8 @@ import {
   startRefresh,
   trackerLink,
   trackerName,
+  markDoneButton,
+  markDoneDialog,
   openWorkButton,
   parkStopButtons,
   workStateDialog,
@@ -316,7 +318,16 @@ export class WorkProject {
           () => void this.workAction(() => this.api.workState({ workItemId: park.workItemId }, "open")),
         ),
       );
-    else if (park.canChange)
+    else if (park.canChange) {
+      // Nothing in the project waits on anyone: Mark project done (#721 recovery 4) comes first; Stop stays.
+      if (park.canComplete)
+        actions.push(
+          markDoneButton("issue", "issue-mark-done", () =>
+            markDoneDialog(this.api, { workItemId: park.workItemId }, p.issue?.key ?? p.name, "issue", () =>
+              this.nav.refresh(),
+            ),
+          ),
+        );
       actions.push(
         ...parkStopButtons(
           (control) => `issue-${control}`,
@@ -327,6 +338,7 @@ export class WorkProject {
           "issue",
         ),
       );
+    }
     return {
       flag: state
         ? h(
@@ -335,7 +347,7 @@ export class WorkProject {
             h(
               "p",
               { class: `w-flag w-flag-${park.state}`, data: { workState: park.state ?? "" } },
-              icon(park.state === "stopped" ? "stop" : "park"),
+              icon(park.state === "stopped" ? "stop" : park.state === "completed" ? "finish" : "park"),
               h("b", {}, state.head),
               state.reason ? h("span", { class: "w-reason" }, ` — ${state.reason}`) : null,
             ),

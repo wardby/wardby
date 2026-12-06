@@ -195,8 +195,8 @@ export interface WorkCardRow {
   /** The issue key only (never the tracker's title or url). */
   issue: string | null;
   agent: string | null;
-  /** Parked or stopped by a person (#721); the reason is text and is not here. */
-  workState: "parked" | "stopped" | null;
+  /** Parked, stopped or marked done by a person (#721); the reason is text and is not here. */
+  workState: "parked" | "stopped" | "completed" | null;
   documents: {
     id: string;
     title: string;

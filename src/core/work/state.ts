@@ -192,7 +192,7 @@ const closedCountText = (closed: number, total: number): string => `${closed} of
  * A parked or stopped set's state as people see it: "Parked" or "Stopped" in place of its documents' summary (its
  * counts and tone stay). Active work (null) comes back as it is.
  */
-export function withWorkState(state: SetState, workState: "parked" | "stopped" | null): SetState {
+export function withWorkState(state: SetState, workState: "parked" | "stopped" | "completed" | null): SetState {
   return workState ? { ...state, summary: WORK_STATE_LABELS[workState], detail: undefined } : state;
 }
 
@@ -677,6 +677,8 @@ export const handedToLabel = (router: string): string => `Handed to ${router}`;
 export const startedStageLabel = (stage: string): string => `Started ${stage}`;
 /** Work a person marked done (#721 recovery 4): distinct from Stopped. */
 export const COMPLETED_LABEL = "Completed";
+/** The sentence of a document whose work was stopped or marked done (#721 recovery 4). */
+export const WORK_ENDED_SENTENCE = "No one is being asked any more.";
 
 /** "started 2 min ago" / "started just now" / "started 3 h ago". */
 export function startedAgoText(startedAt: Date, now: Date = new Date()): string {
@@ -772,7 +774,9 @@ export function documentStateLine(f: StateFacts): StateLine {
   });
   const next = f.usuallyNext ? usuallyNextText(f.usuallyNext) : null;
 
-  if (f.workState === "completed") return line(COMPLETED_LABEL, null);
+  // Ended work (#721 recovery 4): its documents say so, and that no one is asked any more.
+  if (f.workState === "completed") return line(COMPLETED_LABEL, WORK_ENDED_SENTENCE);
+  if (f.workState === "stopped") return line(WORK_STATE_LABELS.stopped, WORK_ENDED_SENTENCE);
   if (f.workState) return line(WORK_STATE_LABELS[f.workState], null);
 
   if (f.state === "replaced" && f.carried) return line(carriedLabel(f.carriedInto), carriedSentence(f.carriedInto));

@@ -22,7 +22,14 @@ import { icon } from "./icons.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
 import { kindIcon, kindTitle } from "./kind-icon.js";
 import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
-import { WORK_STATE_OPEN_TEXT, workStateControlText, type WorkStateScope } from "../../core/work/work-state-wording.js";
+import {
+  MARK_DONE_DIALOG_TEXT,
+  MARK_DONE_REASON_LABEL,
+  MARK_DONE_TEXT,
+  WORK_STATE_OPEN_TEXT,
+  workStateControlText,
+  type WorkStateScope,
+} from "../../core/work/work-state-wording.js";
 import {
   byAgentText,
   doneCountText,
@@ -526,7 +533,11 @@ export function parkStopButtons(
  * Unpark (secondary, a play icon, with what it does as its tooltip and accessible description) for parked work,
  * Reopen (primary) for stopped work. Its words come from core work-state-wording.ts.
  */
-export function openWorkButton(state: "parked" | "stopped", focusKey: string, onClick: () => void): HTMLButtonElement {
+export function openWorkButton(
+  state: "parked" | "stopped" | "completed",
+  focusKey: string,
+  onClick: () => void,
+): HTMLButtonElement {
   const { label, help } = WORK_STATE_OPEN_TEXT[state];
   return h(
     "button",
@@ -540,6 +551,58 @@ export function openWorkButton(state: "parked" | "stopped", focusKey: string, on
     icon(state === "parked" ? "play" : "reopen"),
     label,
   );
+}
+
+/**
+ * Mark done (#721 recovery 4), on a set row ("Mark done") and an issue's page ("Mark project done"): opens its dialog,
+ * whose reason is optional. Offered only where the server lets it apply (canComplete).
+ */
+export function markDoneButton(scope: WorkStateScope, focusKey: string, onClick: () => void): HTMLButtonElement {
+  const { label, help } = MARK_DONE_TEXT[scope];
+  return h(
+    "button",
+    {
+      type: "button",
+      class: "w-icon-btn w-labeled-btn w-mark-done",
+      title: help,
+      aria: { label, description: help },
+      data: { focusKey },
+      onClick,
+    },
+    icon("finish"),
+    h("span", { class: "w-btn-label" }, label),
+  );
+}
+
+/** The Mark done dialog: an optional reason, then Completed. */
+export function markDoneDialog(
+  api: WorkApi,
+  target: { setId: string } | { workItemId: string },
+  name: string,
+  scope: WorkStateScope,
+  done: () => void,
+): void {
+  const inputId = `reason-${Math.random().toString(36).slice(2, 8)}`;
+  const reason: HTMLTextAreaElement = h("textarea", {
+    attrs: { id: inputId, rows: "3", maxlength: String(MAX_REASON) },
+    aria: { describedby: `${inputId}-hint` },
+  });
+  openDialog({
+    title: MARK_DONE_TEXT[scope].label,
+    body: [
+      h("p", { class: "dlg-what" }, name),
+      h("p", {}, MARK_DONE_DIALOG_TEXT),
+      h("label", { attrs: { for: inputId } }, MARK_DONE_REASON_LABEL),
+      reason,
+      h("p", { class: "muted dlg-hint", attrs: { id: `${inputId}-hint` } }, `At most ${MAX_REASON} characters.`),
+    ],
+    submitLabel: MARK_DONE_TEXT[scope].label,
+    onSubmit: async () => {
+      const why = reason.value.trim();
+      await api.workState(target, "completed", why ? why : undefined);
+      done();
+    },
+  });
 }
 
 /** A meta line: its texts, then the last change as a `<time>` (relativeTime, the exact time on hover), " · " between. */
@@ -1043,7 +1106,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       h(
         "p",
         { class: `w-flag w-flag-${row.workState}`, data: { workState: row.workState ?? "" } },
-        icon(row.workState === "stopped" ? "stop" : "park"),
+        icon(row.workState === "stopped" ? "stop" : row.workState === "completed" ? "finish" : "park"),
         h("b", {}, parked.head),
         parked.reason ? h("span", { class: "w-reason" }, ` — ${parked.reason}`) : null,
       ),
@@ -1198,6 +1261,14 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           ...parkStopButtons(
             (control) => key(control).focusKey,
             (state) => workStateDialog(ctx.api, { setId: row.id }, state, row.title, () => ctx.nav.refresh()),
+          ),
+        );
+      // Nothing in it waits on anyone: it can be marked done (#721 recovery 4), as Completed.
+      if (!row.workState && row.canComplete && !row.state.archived)
+        append(
+          actions,
+          markDoneButton("set", key("mark-done").focusKey, () =>
+            markDoneDialog(ctx.api, { setId: row.id }, row.title, "set", () => ctx.nav.refresh()),
           ),
         );
     }

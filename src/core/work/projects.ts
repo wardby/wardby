@@ -10,7 +10,7 @@
 import type { PrismaClient } from "#prisma";
 import { showOnIssueAccess } from "./block-access.js";
 import { memberOption, optionGroup } from "../documents/option-family.js";
-import { isReviewState, outcome, stateBadge, superState } from "../documents/review-state.js";
+import { asWorkHold, isReviewState, outcome, stateBadge, superState } from "../documents/review-state.js";
 import { inputsOfSets, rootPaths, walkChains, workHref, type ChainResult, type SetInfo } from "./chains.js";
 import {
   canArchiveAll,
@@ -28,7 +28,7 @@ import {
 } from "./loader.js";
 import { pinsFor, statusDocsFor, type PinnedDoc, type StatusDoc } from "./pins.js";
 import { issueAgentIds, redactReasons } from "./park-reason.js";
-import { canChangeIssueWork } from "./work-state.js";
+import { canChangeIssueWork, completionBlockers } from "./work-state.js";
 import type { Viewer } from "../documents/access.js";
 import type { Cipher } from "../documents/review.js";
 import { coarseChild, setState, waitingOnText, withWorkState, type SetState, type WaitingOn } from "./state.js";
@@ -96,10 +96,15 @@ export type ProjectView = ProjectDetail & {
   /** The issue's own Parked or Stopped mark and its reason (people's text, as written); null for a project with no issue. */
   park: {
     workItemId: string;
-    state: "parked" | "stopped" | null;
+    state: "parked" | "stopped" | "completed" | null;
     reason: string | null;
     /** Park…, Stop… or Reopen is the viewer's to use: write on every set and document linked (work-state.ts). */
     canChange: boolean;
+    /**
+     * Mark project done (#721 recovery 4): canChange, the issue not parked, stopped or done, and nothing in its sets
+     * waiting on a person or worked on by an agent (work-state.ts completionBlockers).
+     */
+    canComplete: boolean;
   } | null;
 };
 
@@ -341,7 +346,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
       state: SetState;
       createdAt: Date;
       readable: boolean;
-      workState: "parked" | "stopped" | null;
+      workState: "parked" | "stopped" | "completed" | null;
       stageOrder: number | null;
       /** The set's own name (or a plan's number), for a project named after its first set. */
       setName: string;
@@ -371,7 +376,7 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
       })),
       optionGroup,
     );
-    const workState = s.workState === "parked" || s.workState === "stopped" ? s.workState : null;
+    const workState = asWorkHold(s.workState);
     const state = row ? { ...whole, summary: row.row.state.summary } : withWorkState(whole, workState);
     const setName = row?.row.title ?? setLabelOf(s, "");
     stageInfo.set(s.id, {
@@ -681,6 +686,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     canArchive: canArchiveAll([d], viewer.actsFor),
     archiveIds: d.state === "archived" ? [] : [d.id],
     canHold: false,
+    canComplete: false,
     working: null,
     ...(() => {
       // A review or choice the row asks of a Waiting document; else this document's own spot checks (#721 §11).
@@ -934,15 +940,17 @@ async function pageExtras(
       ? db.workItem.findUnique({ where: { id: workItemId }, select: { workState: true, workStateReason: true } })
       : null,
   ]);
-  const state = item?.workState === "parked" || item?.workState === "stopped" ? item.workState : null;
+  const state = asWorkHold(item?.workState);
   const park: ProjectView["park"] = workItemId
     ? {
         workItemId,
         state,
         reason: state ? await parkReason(db, cipher, workItemId, item?.workStateReason ?? null) : null,
         canChange: await canChangeIssueWork(db, workItemId, viewer, state !== null, actor),
+        canComplete: false,
       }
     : null;
+  if (park && state === null && park.canChange) park.canComplete = (await completionBlockers(db, setIds)) === 0;
   return { block, pinned, status, park };
 }
 

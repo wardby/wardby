@@ -75,6 +75,7 @@ import {
   computeReviewState,
   countsNow,
   forceCounts,
+  isEndedWork,
   isLocked,
   isReviewState,
   overriddenReviewerIds,
@@ -216,6 +217,8 @@ export interface ReviewCan {
 export interface ReviewView {
   documentId: string;
   state: ReviewState;
+  /** Its set's work was stopped or marked done (#721 recovery 4): the state line says so. Absent otherwise. */
+  workState?: "stopped" | "completed" | null;
   currentVersion: number;
   progress: { approved: number; total: number };
   reviewers: ReviewerView[];
@@ -2219,6 +2222,11 @@ export async function getReviewView(
   // Late notes (#721 change 2): the document written from this one, and each current verdict's note saved after it
   // was started (or, before one exists, after the router started) is marked so.
   const written = await writtenFrom(db, documentId, viewer);
+  // Its set's work, when a person ended it (#721 recovery 4).
+  const setWork = doc.set
+    ? await db.documentSet.findUnique({ where: { id: doc.set.id }, select: { workState: true } })
+    : null;
+  const endedWork = isEndedWork(setWork?.workState) ? setWork.workState : null;
   const routerStart = routing?.router && !written ? await routerStartedAt(db, documentId, rule.currentVersion) : null;
   for (const r of reviewerViews) {
     const row = reviewers.find((x) => x.id === r.id);
@@ -2317,6 +2325,7 @@ export async function getReviewView(
     flags: { inputChanged: inputsChanged, runFailed: failedRun },
     routing,
     writtenFrom: written ? { title: written.title, owner: written.owner, agent: written.agent } : null,
+    workState: endedWork,
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
       review: canReview,
@@ -2428,6 +2437,7 @@ export function reviewStateFacts(
     decision: live?.decision ?? view.routing?.jobs.find((j) => j.decision)?.decision ?? null,
     usuallyNext: live?.usuallyNext ?? view.routing?.usuallyNext ?? null,
     handoff: live?.handoff ?? (view.routing?.handoff ? handoffFacts(view.routing.handoff) : null),
+    workState: view.workState ?? null,
     now: view.routing?.now,
   };
 }

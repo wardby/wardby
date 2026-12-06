@@ -14,7 +14,16 @@ import { inputChanged } from "../documents/input-changed.js";
 import { listDocumentsFor } from "../documents/list.js";
 import { memberOption, optionGroup } from "../documents/option-family.js";
 import { acceptedByAgentMany, rejectablePlacement, type ReviewView } from "../documents/review.js";
-import { isReviewState, outcome, superState, type Outcome, type SuperState } from "../documents/review-state.js";
+import {
+  asWorkHold,
+  isEndedWork,
+  isReviewState,
+  outcome,
+  superState,
+  type Outcome,
+  type SuperState,
+  type WorkHold,
+} from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { documentRouter } from "../review-routing/lineage.js";
 import { AWAITING_VERDICTS, SETTLE_KINDS, SETTLING, SUPERSEDED } from "../review-routing/settle.js";
@@ -177,6 +186,12 @@ export interface WorkRow {
    * (issue-links.ts requireWorkWrite). A reviewer with comment access is never offered them. False on a lone document.
    */
   canHold: boolean;
+  /**
+   * Mark done (#721 recovery 4): a set not parked, stopped or done, with nothing in it waiting on a person or a
+   * writer (no draft, document in review or sent back) and no agent working on it now (work-state.ts
+   * completionBlockers, the rule setWorkState checks). Shown with canHold.
+   */
+  canComplete: boolean;
   working: WorkingMark | null;
   /** spot_check (#721 §11): an agent's close of one of its documents waits for the viewer's spot check. */
   ask: "review" | "choose" | "spot_check" | null;
@@ -189,7 +204,7 @@ export interface WorkRow {
   /** The viewer's open spot checks on the row's documents (ids only), oldest first; empty when parked or none. */
   spotChecks: { id: string; documentId: string }[];
   /** Parked or stopped by a person (#721): nothing in it counts as Waiting, so it asks no one. Null when active. */
-  workState: "parked" | "stopped" | null;
+  workState: WorkHold | null;
   /** The person's reason, as written (stored redacted): text, so MCP lifts it out of the structure. */
   workStateReason: string | null;
   /**
@@ -582,14 +597,14 @@ export async function loadWork(
   const setIssue = new Map<string, LoadedIssue>();
   const docIssues = new Map<string, LoadedIssue[]>();
   // A document outside any set is parked with the issue it is linked to (#721): stopped outranks parked.
-  const docParkedBy = new Map<string, (typeof links)[number]["workItem"] & { workState: "parked" | "stopped" }>();
+  const docParkedBy = new Map<string, (typeof links)[number]["workItem"] & { workState: WorkHold }>();
   for (const l of links) {
     if (l.setId) {
       if (!setIssue.has(l.setId)) setIssue.set(l.setId, toIssue(l.workItem));
     } else if (l.documentId) {
       docIssues.set(l.documentId, [...(docIssues.get(l.documentId) ?? []), toIssue(l.workItem)]);
-      const ws = l.workItem.workState;
-      if ((ws === "parked" || ws === "stopped") && docParkedBy.get(l.documentId)?.workState !== "stopped") {
+      const ws = asWorkHold(l.workItem.workState);
+      if (ws && !isEndedWork(docParkedBy.get(l.documentId)?.workState)) {
         docParkedBy.set(l.documentId, { ...l.workItem, workState: ws });
       }
     }
@@ -945,8 +960,7 @@ export async function loadWork(
     // Parked or stopped work asks no one and waits on no one (#721): it is left out of Waiting, with its ages. A
     // document outside any set takes the state of the issue it is linked to.
     const parkingIssue = setId ? undefined : docParkedBy.get(first.id);
-    const workState =
-      set?.workState === "parked" || set?.workState === "stopped" ? set.workState : (parkingIssue?.workState ?? null);
+    const workState = asWorkHold(set?.workState) ?? parkingIssue?.workState ?? null;
     // What the viewer is asked.
     let ask: WorkRow["ask"] = null;
     let askedAt: Date | null = null;
@@ -1122,6 +1136,11 @@ export async function loadWork(
       canArchive: canArchiveAll(members, viewer.actsFor),
       archiveIds: members.filter((d) => d.state !== "archived").map((d) => d.id),
       canHold: setId !== null && (await canHoldSet(members)),
+      canComplete:
+        setId !== null &&
+        workState === null &&
+        members.every((d) => d.state !== "draft" && d.state !== "in_review" && d.state !== "changes_requested") &&
+        !(working.get(setId) && working.get(setId)!.status !== "failed"),
       working: setId ? (working.get(setId) ?? null) : null,
       ask,
       askedAt,

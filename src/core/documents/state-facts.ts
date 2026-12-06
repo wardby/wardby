@@ -19,7 +19,7 @@ import { briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
 import { carriedInto } from "./carried.js";
 import { draftPartOf, partOfTitle } from "./draft-part-of.js";
 import { changesWaitingDocs } from "./review-round.js";
-import { isReviewState, reviewerCounts } from "./review-state.js";
+import { isEndedWork, isReviewState, reviewerCounts } from "./review-state.js";
 import { documentRouter } from "../review-routing/lineage.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { workingOnSets, type WorkingMark } from "../work/working.js";
@@ -64,6 +64,15 @@ export async function listedStateFacts(
       docs.map((d) => ({ id: d.id, reviewState: d.state, setId: d.setId })),
     ),
   ]);
+  // Work a person ended (#721 recovery 4): every document of a stopped or done set says so.
+  const setIds = [...new Set(docs.flatMap((d) => (d.setId ? [d.setId] : [])))];
+  const ended = new Map(
+    setIds.length
+      ? (await db.documentSet.findMany({ where: { id: { in: setIds } }, select: { id: true, workState: true } }))
+          .filter((x) => isEndedWork(x.workState))
+          .map((x) => [x.id, x.workState as "stopped" | "completed"])
+      : [],
+  );
   for (const d of docs) {
     const f = out.get(d.id)!;
     if (changesWaiting.has(d.id)) f.changesWaiting = true;
@@ -75,6 +84,8 @@ export async function listedStateFacts(
     if (review) f.review = review;
     const handoff = handoffs.get(d.id);
     if (handoff) f.handoff = handoffFacts(handoff);
+    const end = d.setId ? ended.get(d.setId) : undefined;
+    if (end) f.workState = end;
     const mark = d.setId ? working.get(d.setId) : undefined;
     if (mark && mark.status !== "failed") {
       const kind = mark.stage?.kind;

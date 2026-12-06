@@ -47,6 +47,8 @@ export const REVIEW_EVENT_KINDS = [
   "taken_back",
   "parked",
   "stopped",
+  /** A person marked the work done (#721 recovery 4): ended like a stop, as Completed. */
+  "completed",
   "work_reopened",
   "input_change_cleared",
 ] as const;
@@ -57,7 +59,16 @@ export type ReviewEventKind = (typeof REVIEW_EVENT_KINDS)[number];
  * routed once for the set, as the set, and never combined with other queued actions.
  */
 export const isWorkLevel = (kind: string): boolean =>
-  kind === "parked" || kind === "stopped" || kind === "work_reopened";
+  kind === "parked" || kind === "stopped" || kind === "completed" || kind === "work_reopened";
+
+/** A person's hold on work (work-state.ts): paused, ended by a stop, or ended as done (#721 recovery 4). */
+export type WorkHold = "parked" | "stopped" | "completed";
+/** Work a person ended: stopped, or marked done. It leaves the active lists for Done. */
+export const isEndedWork = (s: string | null | undefined): s is "stopped" | "completed" =>
+  s === "stopped" || s === "completed";
+/** Any of the holds, from a stored value. */
+export const asWorkHold = (s: string | null | undefined): WorkHold | null =>
+  s === "parked" || s === "stopped" || s === "completed" ? s : null;
 
 /** The fixed state model: every stored state maps to one super state and, once closed, one outcome. */
 export type SuperState = "working" | "waiting" | "closed" | "archived";
@@ -110,9 +121,10 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
 };
 
 /** Work a person parked or stopped (#721): its state's wording wherever the work's state is shown. */
-export const WORK_STATE_LABELS: Record<"parked" | "stopped", string> = {
+export const WORK_STATE_LABELS: Record<WorkHold, string> = {
   parked: "Parked",
   stopped: "Stopped",
+  completed: "Completed",
 };
 
 /**

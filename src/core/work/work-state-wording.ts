@@ -38,10 +38,30 @@ export function workStateControlText(scope: WorkStateScope, state: WorkStateCont
  * The control that clears a park or a stop (the same "open" work-state action either way), on a set row and on an
  * issue's project page: parked work is unparked (a secondary control), stopped work is reopened (the primary one).
  */
-export const WORK_STATE_OPEN_TEXT: Record<WorkStateControl, { label: string; help: string | null }> = {
+export const WORK_STATE_OPEN_TEXT: Record<WorkStateControl | "completed", { label: string; help: string | null }> = {
   parked: { label: "Unpark", help: "Let this work run again. Writes and runs are allowed from now on." },
   stopped: { label: "Reopen", help: null },
+  completed: { label: "Reopen", help: null },
 };
+
+/**
+ * Mark done (#721 recovery 4): ends work that is finished, as Completed (not Stopped). Offered only while nothing in
+ * it waits on a person or a writer and no agent works on it (work-state.ts completionBlockers).
+ */
+export const MARK_DONE_TEXT: Record<WorkStateScope, { label: string; help: string }> = {
+  set: {
+    label: "Mark done",
+    help: "Nothing in this work waits on anyone. Mark it done: it moves to Done as Completed, and agents can't write to it or start runs. It can be reopened later.",
+  },
+  issue: {
+    label: "Mark project done",
+    help: "Nothing in this project waits on anyone. Mark it and every set linked to it done: it moves to Done as Completed. It can be reopened later.",
+  },
+};
+/** The Mark done dialog: what it does, and its reason, which is optional. */
+export const MARK_DONE_DIALOG_TEXT =
+  "Completed work asks no one and starts no new runs. It moves to Done as Completed until a person reopens it.";
+export const MARK_DONE_REASON_LABEL = "Why (optional)";
 
 /** The Input changed flag's chip, on work rows and the document page: "Input changed · 2" (no count: the name alone). */
 export const INPUT_CHANGED_LABEL = "Input changed";

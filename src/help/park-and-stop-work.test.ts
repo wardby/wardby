@@ -19,6 +19,14 @@ describe("park and stop work help", () => {
     expect(top3(query)).toContain("park-and-stop-work");
   });
 
+  it.each(["complete_work", "mark project done", "mark done"])("finds %s (#721 recovery 4)", (query) => {
+    expect(top3(query)).toContain("park-and-stop-work");
+  });
+
+  it("finds the work_not_done error", () => {
+    expect(top3("work_not_done")).toContain("errors/work-not-done");
+  });
+
   it("finds the work_parked error", () => {
     expect(top3("work_parked")).toContain("errors/work-parked");
   });

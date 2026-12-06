@@ -2,6 +2,7 @@
  * The work index's tabs (spec §2): Waiting for me, Active (with Gone quiet) and Approved (paged), with filters, search
  * and the issue-key redirect, over the rows loader.ts reads. Nothing here logs.
  */
+import { isEndedWork } from "../documents/review-state.js";
 import { DEFAULT_WAITING_SORT, sortWaiting, type WaitingSort } from "./waiting-sort.js";
 import type { PrismaClient } from "#prisma";
 import {
@@ -189,7 +190,8 @@ async function tabList(
 
   // Stopped work has ended (#721): it leaves Waiting for me and Active for the Done tab's Stopped fold. Parked work
   // only pauses, and stays where it is.
-  const isStopped = (r: WorkRow) => r.workState === "stopped";
+  // Marked done (#721 recovery 4) has ended too: Done, in the same fold.
+  const isStopped = (r: WorkRow) => isEndedWork(r.workState);
   const open = rows.filter((r) => !r.state.done && !r.state.archived && !isStopped(r));
   const stopped = rows.filter((r) => isStopped(r) && !r.state.archived && !r.state.done);
   const fresh = (r: WorkRow) => now.getTime() - r.updatedAt.getTime() < QUIET_MS;
@@ -255,7 +257,7 @@ async function waitingSummary(
   );
   const briefs = await ownBriefs(db, shown, principalId, cipher, now);
   const reviewed = shown
-    .filter((l) => !l.row.state.archived && l.row.workState !== "stopped")
+    .filter((l) => !l.row.state.archived && !isEndedWork(l.row.workState))
     .flatMap((l) => l.reviewedByMe)
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.documentId.localeCompare(b.documentId));
   return {

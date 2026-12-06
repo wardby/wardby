@@ -11,7 +11,9 @@ import { createPrismaClient } from "../db.js";
 import { handleDocumentTool } from "../document-tools.js";
 import type { Viewer } from "../documents/access.js";
 import { setReviewActionHook } from "../documents/review-hooks.js";
-import { submitForReview } from "../documents/review.js";
+import { getReviewView, submitForReview } from "../documents/review.js";
+import { finishDocument } from "../documents/finish.js";
+import { listedStateLabels } from "../documents/state-facts.js";
 import { createDocument } from "../documents/service.js";
 import { createReviewRouterHook, type StartRouter } from "../review-routing/hook.js";
 import { drainQueuedReviewJobs } from "../review-routing/queue.js";
@@ -912,5 +914,59 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     expect(await call("doc_publish_version", { documentId: id, markdown: "# a\n", baseNumber: 1 })).toMatchObject({
       number: 2,
     });
+  });
+
+  it("Mark done (#721 recovery 4): only when nothing waits; Completed, not Stopped; reason optional and redacted; its documents say no one is asked; reopen", async () => {
+    const setId = await nativeSet();
+    const id = await doc(setId, "Notes");
+    const rowOf = async (tab: "active" | "approved") => {
+      const result = await listWork(db, owner.id, { tab, cipher });
+      return "rows" in result ? result.rows.find((r) => r.id === setId) : undefined;
+    };
+    // A draft still waits on its writer: not done yet (no Mark done), and nothing changes.
+    expect((await rowOf("active"))?.canComplete).toBe(false);
+    await expect(setWorkState(db, cipher, { target: { setId }, state: "completed", viewer: person() })).rejects.toThrow(
+      "work_not_done",
+    );
+    expect((await state(setId)).workState).toBeNull();
+    // Finished: nothing waits. Marked done without a reason.
+    await finishDocument(db, cipher, { documentId: id, viewer: person() });
+    expect((await rowOf("approved"))?.canComplete).toBe(true);
+    const runs = await setWorkState(db, cipher, { target: { setId }, state: "completed", viewer: person() });
+    expect(runs).toEqual({ runsStopped: 0, runsNotStopped: 0 });
+    expect(await state(setId)).toMatchObject({ workState: "completed", workStateReason: null });
+    const view = await getReviewView(db, id, person(), cipher);
+    expect(view.events[0]).toMatchObject({ kind: "completed" });
+    expect(view.stateLine).toMatchObject({ label: "Completed", sentence: "No one is being asked any more." });
+    expect((await listedStateLabels(db, [{ id, setId, state: "finished" }])).get(id)).toBe("Completed");
+    // Out of Active and Waiting for me.
+    expect((await rowsOf(owner.id, "active")).some((r) => r.id === setId)).toBe(false);
+    // Reopen, then done again with a reason holding the agent's secret value: stored redacted.
+    await setWorkState(db, cipher, { target: { setId }, state: null, viewer: person() });
+    expect((await state(setId)).workState).toBeNull();
+    await setWorkState(db, cipher, {
+      target: { setId },
+      state: "completed",
+      reason: `shipped ${SECRET}`,
+      viewer: person(),
+    });
+    expect((await state(setId)).workStateReason).not.toContain(SECRET);
+    // MCP complete_work, refused the same way with something open; reopen_work reopens it.
+    await setWorkState(db, cipher, { target: { setId }, state: null, viewer: person() });
+    expect(await handleWorkTool("complete_work", { setId })).toContain('\\"workState\\":\\"completed\\"');
+    expect(await handleWorkTool("reopen_work", { setId })).not.toContain(SECRET);
+    const open = await nativeSet();
+    await doc(open, "Draft");
+    await expect(handleWorkTool("complete_work", { setId: open })).rejects.toThrow("work_not_done");
+  });
+
+  it("documents of a stopped stage say Stopped and that no one is asked any more (#721 recovery 4)", async () => {
+    const setId = await nativeSet();
+    const id = await doc(setId, "Critique");
+    await submitForReview(db, cipher, { documentId: id, viewer: person(), reviewers: [owner.id] });
+    await setWorkState(db, cipher, { target: { setId }, state: "stopped", reason: "wrong brief", viewer: person() });
+    const view = await getReviewView(db, id, person(), cipher);
+    expect(view.stateLine).toMatchObject({ label: "Stopped", sentence: "No one is being asked any more." });
+    expect((await listedStateLabels(db, [{ id, setId, state: "in_review" }])).get(id)).toBe("Stopped");
   });
 });

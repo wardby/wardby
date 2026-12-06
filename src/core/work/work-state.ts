@@ -18,20 +18,21 @@ import { documentAccess, requireDocumentAccess, type Viewer } from "../documents
 import { notifyDocumentChange } from "../documents/events.js";
 import { redactForDocumentAgent } from "../documents/redact.js";
 import { actionTime, inReviewTx, readReview, record, storedNote, type Cipher } from "../documents/review.js";
-import { isReviewState } from "../documents/review-state.js";
+import { asWorkHold, isReviewState, type WorkHold } from "../documents/review-state.js";
+import { workingOnSets } from "./working.js";
 import { runReviewHooks } from "../documents/review-hooks.js";
 import { stopRunsOfWork, type RunStopper, type StopRunsResult } from "./stop-runs.js";
 
 /** What a person parks or stops: a set, or an issue (a WorkItem) and every set linked to it. */
 export type WorkStateTarget = { setId: string } | { workItemId: string };
-export type WorkState = "parked" | "stopped";
+export type WorkState = WorkHold;
 
 /** The longest reason, in characters. */
 export const MAX_WORK_STATE_REASON_CHARS = 500;
 
 type StateDb = Pick<Prisma.TransactionClient, "documentSet" | "workItem" | "document">;
 
-const asState = (v: string | null | undefined): WorkState | null => (v === "parked" || v === "stopped" ? v : null);
+const asState = asWorkHold;
 
 /** The state of a set or an issue: the set's own, else the issue's; null when active. */
 export async function workStateOf(
@@ -126,7 +127,7 @@ export async function routedStartRefused(
   const event = job
     ? await db.documentReviewEvent.findUnique({ where: { id: job.reviewEventId }, select: { kind: true } })
     : null;
-  return event?.kind !== "parked" && event?.kind !== "stopped";
+  return event?.kind !== "parked" && event?.kind !== "stopped" && event?.kind !== "completed";
 }
 
 const ACCESS_REFUSALS = new Set(["document_not_found", "document_access_denied"]);
@@ -275,9 +276,13 @@ export async function setWorkState(
   let raw: string | null = null;
   if (state) {
     raw = input.reason?.trim() ?? "";
-    if (raw === "") throw new Error("work_reason_required");
+    // A reason is optional to mark work done (#721 recovery 4); park and stop need one.
+    if (raw === "" && state !== "completed") throw new Error("work_reason_required");
     if (raw.length > MAX_WORK_STATE_REASON_CHARS) throw new Error("work_reason_too_long");
+    if (raw === "") raw = null;
   }
+  // Done only when nothing in it is waiting on a person or being worked on (completionBlockers).
+  if (state === "completed" && (await completionBlockers(db, setIds)) > 0) throw new Error("work_not_done");
 
   // A reason is redacted against the secret values of the set's agent and of its documents' agents.
   const agentsOf = async (ids: string[]): Promise<string[]> => [
@@ -328,6 +333,29 @@ export async function setWorkState(
     workItemId: issueId,
     who: { principalId: viewer.principalId, actsFor: viewer.actsFor, operator: viewer.operator },
   });
+}
+
+/** Document states that still wait on someone: a person's verdict, or a writer (a person or an agent). */
+const OPEN_STATES = ["draft", "in_review", "changes_requested"];
+
+/**
+ * How many things keep the sets from being marked done (#721 recovery 4): their live documents still open (a draft,
+ * one in review, or one sent back: waiting on a person or a writer), and the sets an agent works on now (a live
+ * working mark, failed ones aside). Zero means "Mark project done" applies. Counts only.
+ */
+export async function completionBlockers(db: PrismaClient, setIds: readonly string[]): Promise<number> {
+  if (setIds.length === 0) return 0;
+  const [open, working] = await Promise.all([
+    db.document.count({
+      where: {
+        reviewState: { in: OPEN_STATES },
+        removedFromPlan: false,
+        OR: [{ setId: { in: [...setIds] } }, { planSet: { is: { setId: { in: [...setIds] } } } }],
+      },
+    }),
+    workingOnSets(db, [...setIds]),
+  ]);
+  return open + [...working.values()].filter((m) => m.status !== "failed").length;
 }
 
 /** Whether `who` has write on the set or document: requireWorkWrite's rule, with its access refusals as false. */

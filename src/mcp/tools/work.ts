@@ -586,7 +586,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     });
 
   const workStateTool = (
-    name: "park_work" | "stop_work" | "reopen_work",
+    name: "park_work" | "stop_work" | "complete_work" | "reopen_work",
     state: WorkState | null,
     description: string,
   ) =>
@@ -604,7 +604,10 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
                 reason: {
                   type: "string",
                   maxLength: MAX_WORK_STATE_REASON_CHARS,
-                  description: "Why (required, at most 500 characters).",
+                  description:
+                    state === "completed"
+                      ? "Why (optional, at most 500 characters)."
+                      : "Why (required, at most 500 characters).",
                 },
               }
             : {}),
@@ -699,8 +702,13 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     "Stops a set (setId) or an issue (issue, with every set linked to it) unless a person reopens it. Like park_work, nothing new starts in it and agents may not write into it; unlike park_work, the runs still going for the work are stopped too (runs attributed to the issue, the sets' review-router runs, and runs with access to the sets' documents), and the work leaves Waiting for me and Active for Done (its Stopped fold). Only runs you could stop with stop_run (execute on the run's agent) are stopped; each is recorded as \"Stopped with its work\", never with your reason. Returns runsStopped and runsNotStopped (still running: you can't stop them, or the stop failed). A failed run stop never undoes the stop of the work, and reopen_work restarts no cancelled run. Needs write access, as park_work. reason is required.",
   );
   workStateTool(
+    "complete_work",
+    "completed",
+    "Marks a set (setId) or an issue (issue, with every set linked to it) done: the app's Mark project done. Only when nothing in it waits on a person or a writer (no draft, no document in review or with changes requested) and no agent works on it now; otherwise refused with work_not_done and nothing changes. Its work then reads Completed (not Stopped): like stop_work it leaves Waiting for me and Active for Done, nothing new starts in it and agents may not write into it, and each of its documents' state.label reads Completed with \"No one is being asked any more.\" No run is stopped (none is going). reason is optional (500 characters at most, stored redacted). Needs write access, as park_work. The review router is told once per set. reopen_work reopens it.",
+  );
+  workStateTool(
     "reopen_work",
     null,
-    "Unparks parked work or reopens stopped work (the app's Unpark and Reopen): a set (setId; this also clears a park that came from its issue), or an issue (issue; this clears only the sets that issue parked, not sets a person parked on their own). Needs write access, as park_work. The review router is told once per set.",
+    "Unparks parked work or reopens stopped or completed work (the app's Unpark and Reopen): a set (setId; this also clears a park that came from its issue), or an issue (issue; this clears only the sets that issue parked, not sets a person parked on their own). Needs write access, as park_work. The review router is told once per set.",
   );
 }

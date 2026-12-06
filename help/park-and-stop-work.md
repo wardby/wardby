@@ -1,13 +1,19 @@
 ---
 id: park-and-stop-work
-title: Park and stop work (park_work, stop_work, reopen_work)
-summary: A person parks or stops a set, or an issue and every set linked to it, with a reason. Nothing in it counts as Waiting, no router run starts for it and agents cannot write into it until a person unparks it (or reopens stopped work). Stop also stops the runs still going on the work and moves it to the Done tab. Refused with work_parked.
+title: Park, stop and complete work (park_work, stop_work, complete_work, reopen_work)
+summary: A person parks or stops a set, or an issue and every set linked to it, with a reason. Nothing in it counts as Waiting, no router run starts for it and agents cannot write into it until a person unparks it (or reopens stopped work). Stop also stops the runs still going on the work and moves it to the Done tab. Mark project done ends finished work as Completed. Refused with work_parked.
 audience: operator
 tags:
   [
     park_work,
     unpark,
     stop_work,
+    complete_work,
+    mark project done,
+    mark done,
+    completed,
+    close the project,
+    work_not_done,
     reopen_work,
     parked,
     stopped,
@@ -20,22 +26,24 @@ tags:
 appliesTo: ">=0.12.0"
 ---
 
-# Park and stop work
+# Park, stop and complete work
 
 Parking and stopping act on **work**, not on one document: a set, or an issue and every set linked to it. Both hold the work the same way and are cleared the same way: parked work is **unparked**, stopped work is **reopened**. They differ in two things:
 
 - **Park** pauses the work: it stays in **Active**, and runs already going on it carry on (their writes into the work are refused).
 - **Stop** ends the work: it also stops the runs still going on it, and the work leaves **Waiting for me** and **Active** for the **Stopped** section of the **Done** tab.
+- **Mark done** ends work that is finished: see [Mark project done](#mark-project-done). It reads **Completed**, not Stopped.
 
 Only a person parks, stops, unparks or reopens work, and only with write access to one of the set's documents (to every set and document linked to an issue). An agent, a guest or a share-link visitor is refused with `document_review_forbidden`. A work row offers **Park…**, **Stop…**, **Unpark** and **Reopen** only to someone who may use them: a reviewer with comment access sees none of them.
 
 ## Over MCP
 
-| Tool          | Scope             | Does                                                                                                                   |
-| ------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `park_work`   | `documents:write` | Park a set (`setId`) or an issue (`issue`, a ref such as `jira:PROJ-1`). `reason` is required, at most 500 characters. |
-| `stop_work`   | `documents:write` | The same, as stopped, and stops the work's runs still going: see [Stop stops runs](#stop-stops-runs).                  |
-| `reopen_work` | `documents:write` | Unpark a parked set or issue, or reopen a stopped one.                                                                 |
+| Tool            | Scope             | Does                                                                                                                   |
+| --------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `park_work`     | `documents:write` | Park a set (`setId`) or an issue (`issue`, a ref such as `jira:PROJ-1`). `reason` is required, at most 500 characters. |
+| `stop_work`     | `documents:write` | The same, as stopped, and stops the work's runs still going: see [Stop stops runs](#stop-stops-runs).                  |
+| `complete_work` | `documents:write` | Mark a set or an issue done (Completed): see [Mark project done](#mark-project-done). `reason` is optional.            |
+| `reopen_work`   | `documents:write` | Unpark a parked set or issue, or reopen a stopped or completed one.                                                    |
 
 You need write access to the set. For an issue you need write access to every set and every document linked to it, and for a reopen also to the sets the issue parked that were detached since: the issue's state refuses runs and agent writes for all of that work, whoever owns it. If you lack write access on any of them, the whole action is refused with `document_access_denied` (403) and nothing changes; ask their owners for write access, or park your own sets one by one. An issue with nothing linked that you can write answers `work_not_found`. The reason is stored redacted by exact value against the secret values of the set's agent and its documents' agents, and redacted again each time it is shown, against the agents the set has then (a document from another agent may have joined it). It is text people wrote: `list_work` rows carry `workState` (`parked` or `stopped`) in the structure and the reason in `titlesText`, wrapped as untrusted tool output.
 
@@ -60,6 +68,19 @@ On the [work index](work-index.md), each set row has **Park…** and **Stop…**
 Only the runs you could stop with `stop_run` are stopped (you can execute its agent, and either you started the run or your execute comes from your own or a Team's grant, not only from a grant to everyone; operators can stop any run); the rest keep running and are counted. The result carries `runsStopped` and `runsNotStopped`. Each stopped run records the fixed reason **Stopped with its work**, never the reason you gave for the stop. If a run cannot be stopped, the work is still stopped. Parking stops no runs.
 
 Reopening stopped work brings it back to **Waiting for me** or **Active**; the runs that were stopped are not started again.
+
+## Mark project done
+
+When nothing in the work waits on anyone, a person can end it as done instead of stopping it. The issue view offers **Mark project done** (beside **Stop…**, which stays) and a set's row offers **Mark done**, only when:
+
+- no document of the work is a draft, in review, or sent back with changes requested (nothing waits on a person or a writer), and
+- no agent is working on it now,
+
+and only to someone who may stop it (the same write access). `complete_work` is the same over MCP; `list_work` rows carry `canComplete`, and `get_project` has `park.canComplete`. The dialog's reason is optional (500 characters at most, stored redacted like any work reason). Otherwise the server refuses with [`work_not_done`](errors/work-not-done.md) and nothing changes.
+
+Completed work is held like stopped work: it leaves **Waiting for me** and **Active** for the **Done** tab (with the other closed work, not under **Stopped**), nothing new starts in it, agents cannot write into it, and its router is told once per set (a `completed` event). It reads **Completed** on its row, its project view and its strip (a done stage), and each of its documents' state reads **Completed** with "No one is being asked any more." No run is stopped: none is going. **Reopen** brings it back, as for stopped work.
+
+The documents of a **stopped** stage say the same: **Stopped**, with "No one is being asked any more."
 
 ## Issues and sets
 

@@ -262,7 +262,8 @@ async function workState(deps: WebDeps, m: Member, body: Record<string, unknown>
   if (!setId === !workItemId) throw new Error("invalid_request");
   const target = setId ? { setId } : { workItemId: workItemId as string };
   const state = body.state;
-  if (state !== "parked" && state !== "stopped" && state !== "open") throw new Error("invalid_request");
+  if (state !== "parked" && state !== "stopped" && state !== "completed" && state !== "open")
+    throw new Error("invalid_request");
   if (body.reason !== undefined && typeof body.reason !== "string") throw new Error("invalid_request");
   const runs = await setWorkState(
     deps.db,

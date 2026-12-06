@@ -117,7 +117,8 @@ const TABLE: [string, StateFacts, string, string | null][] = [
   ["real replacement", { state: "replaced", replacedByTitle: "v2 doc" }, "Closed · Replaced by v2 doc", null],
   ["accepted", { state: "approved" }, "Closed · Accepted", null],
   ["parked", { state: "in_review", workState: "parked" }, "Parked", null],
-  ["completed", { state: "approved", workState: "completed" }, "Completed", null],
+  ["completed", { state: "approved", workState: "completed" }, "Completed", "No one is being asked any more."],
+  ["stopped", { state: "approved", workState: "stopped" }, "Stopped", "No one is being asked any more."],
   [
     "with a next stage declared, nothing happening",
     { state: "draft", usuallyNext: "Critique" },

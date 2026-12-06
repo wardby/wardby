@@ -1566,6 +1566,44 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
+  it("mark_project_done: with nothing waiting, Mark project done ends the issue's work as Completed (not Stopped), and Reopen brings it back (#721 recovery 4)", async () => {
+    const me = await person("Dana Done");
+    const a = await agent(me.principalId);
+    const epic = await issue(97, "Done project");
+    const s = await set(me.principalId, a.id, "Done set");
+    const d = await doc(me.principalId, "Done doc", { agentId: a.id, setId: s });
+    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+    // A draft still waits on its writer: no Mark project done, Stop… stays.
+    let p = await open(me.cookie, `/d/?issue=jira:${projectKey}-97`);
+    const controls = p.locator(".p-head-actions");
+    await controls.getByRole("button", { name: "Stop…" }).waitFor();
+    expect(await controls.getByRole("button", { name: "Mark project done" }).count()).toBe(0);
+    await p.context().close();
+    // Finished: nothing waits on anyone.
+    await server.db.document.update({ where: { id: d }, data: { reviewState: "finished" } });
+    p = await open(me.cookie, `/d/?issue=jira:${projectKey}-97`);
+    const done = p.locator(".p-head-actions").getByRole("button", { name: "Mark project done" });
+    await done.waitFor();
+    expect(await p.locator(".p-head-actions").getByRole("button", { name: "Stop…" }).count()).toBe(1);
+    await done.click();
+    const dialog = p.locator("dialog.work-dialog");
+    expect(await dialog.locator("h2").textContent()).toBe("Mark project done");
+    // The reason is optional: submitted empty.
+    await dialog.getByRole("button", { name: "Mark project done", exact: true }).click();
+    await expect.poll(() => p.locator(".p-work .w-flag-completed").textContent()).toBe("Completed");
+    expect((await server.db.documentSet.findUnique({ where: { id: s }, select: { workState: true } }))?.workState).toBe(
+      "completed",
+    );
+    expect(await p.locator(".w-flag-stopped").count()).toBe(0);
+    const reopen = p.locator(".p-head-actions").getByRole("button", { name: "Reopen" });
+    await reopen.click();
+    await expect.poll(() => p.locator(".w-flag-completed").count()).toBe(0);
+    expect((await server.db.documentSet.findUnique({ where: { id: s }, select: { workState: true } }))?.workState).toBe(
+      null,
+    );
+    await p.context().close();
+  }, 90_000);
+
   it("input_changed_popover: the Input changed chip opens on click (never focus), lists the input with v1 → v2, and its footer's Dismiss flag clears it", async () => {
     const me = await person("Ivy Inputs");
     const a = await agent(me.principalId);

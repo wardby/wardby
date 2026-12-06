@@ -103,7 +103,9 @@ export interface WorkRowView {
   /** The viewer's open spot checks on the row's documents. */
   spotChecks: { id: string; documentId: string }[];
   /** Parked or stopped by a person; the reason is their text (stored redacted). */
-  workState: "parked" | "stopped" | null;
+  workState: "parked" | "stopped" | "completed" | null;
+  /** Mark done is the viewer's to use: nothing in it waits on anyone (#721 recovery 4); absent from an older server. */
+  canComplete?: boolean;
   workStateReason: string | null;
   /** Parked through its issue: the issue and the reason as redacted for this set (null for a set linked later). */
   parkedWith: { workItemId: string; provider: string; key: string; reason: string | null } | null;
@@ -300,7 +302,9 @@ export interface ProjectDetailView extends ProjectRowView {
   /** The issue's own Parked or Stopped mark (null for a project with no issue). */
   park: {
     workItemId: string;
-    state: "parked" | "stopped" | null;
+    state: "parked" | "stopped" | "completed" | null;
+    /** Mark project done (#721 recovery 4); absent from an older server. */
+    canComplete?: boolean;
     reason: string | null;
     /** Park…, Stop… or Reopen is the viewer's to use (write on every set and document linked to the issue). */
     canChange: boolean;
@@ -473,7 +477,7 @@ export class WorkApi {
   /** Park or Stop (with a reason) or Reopen ("open") a set, or an issue and the sets linked to it. */
   workState(
     target: { setId: string } | { workItemId: string },
-    state: "parked" | "stopped" | "open",
+    state: "parked" | "stopped" | "completed" | "open",
     reason?: string,
   ): Promise<{ ok: true; runsStopped?: number; runsNotStopped?: number }> {
     return this.request("POST", `${API}/work-state`, { ...target, state, ...(reason !== undefined ? { reason } : {}) });
@@ -523,6 +527,8 @@ const WORK_MESSAGES: Record<string, string> = {
   work_not_found: "That work isn't there any more, or you can't see it.",
   not_found: "That work isn't there any more, or you can't see it.",
   work_reason_required: "Say why: a reason is required.",
+  work_not_done:
+    "It can't be marked done yet: something in it still waits on a person or a writer, or an agent is working on it. Reload to see what.",
   work_reason_too_long: "That reason is too long (500 characters at most).",
   resume_nothing_failed: "Nothing failed here any more.",
   resume_in_progress: "This stage was already started again.",

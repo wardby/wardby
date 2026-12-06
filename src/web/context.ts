@@ -243,6 +243,7 @@ const STATUS = {
   pin_limit: 409,
   pin_not_linked: 409,
   work_reason_required: 400,
+  work_not_done: 409,
   resume_nothing_failed: 409,
   resume_in_progress: 409,
   resume_coding_unsupported: 409,
