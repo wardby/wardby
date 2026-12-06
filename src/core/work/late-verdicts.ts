@@ -17,6 +17,7 @@ import type { PrismaClient } from "#prisma";
 import type { Viewer } from "../documents/access.js";
 import { inputThreadsSendRefusal, readableInputs } from "../documents/input-threads.js";
 import { lateNotes } from "../documents/late-notes.js";
+import { documentsOfHeldWork } from "../documents/hold.js";
 import type { LateVerdictAsk } from "./waiting-summary-text.js";
 
 export type { LateVerdictAsk } from "./waiting-summary-text.js";
@@ -57,8 +58,11 @@ export async function lateVerdictAsks(
       })
     ).map((d) => [d.id, d]),
   );
+  // A document whose work is parked, stopped or marked done asks nobody (#721 X2): no late verdict item for it.
+  const ended = await documentsOfHeldWork(db, [...byDoc.keys()]);
   const out: LateVerdictAsk[] = [];
   for (const [documentId, reviewerIds] of byDoc) {
+    if (ended.has(documentId)) continue;
     const doc = docs.get(documentId);
     if (!doc) continue;
     // Only inputs this viewer reads (none for a document they cannot read): the panel's own list.

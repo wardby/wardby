@@ -365,6 +365,19 @@ async function heldWorkDocuments(
   return out;
 }
 
+/**
+ * The documents among `ids` whose work is parked, stopped or marked done (#721 X2): they show no hold, and none of
+ * their late verdict changes or late note notices either (late-verdicts.ts, input-threads.ts). Ids only.
+ */
+export async function documentsOfHeldWork(db: PrismaClient, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const docs = await db.document.findMany({
+    where: { id: { in: [...new Set(ids)] } },
+    select: { id: true, setId: true, planSet: { select: { setId: true } } },
+  });
+  return heldWorkDocuments(db, docs);
+}
+
 /** One document's hold, or null. */
 export async function documentHold(db: PrismaClient, documentId: string): Promise<DocumentHold | null> {
   return (await documentHolds(db, [documentId])).get(documentId) ?? null;
