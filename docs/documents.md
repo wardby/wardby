@@ -550,7 +550,14 @@ strip stage. A row's `waitingOn` line (rows, the project page and
 <people> to choose`), `Waiting for you` when it waits on the viewer, and
 `With <author>` while its author works on it (`With <author> · changes requested
 by <reviewers>` after a send-back, naming the reviewers whose current verdict
-asked for changes); it is empty for parked or stopped work. After a send-back
+asked for changes); it is empty for parked or stopped work. A document on hold
+waits on its owner, not its reviewers: `On hold · input changed · waiting for
+<owner>` (`· waiting for you` to the owner), and a feature with the viewer's
+own document on hold is never under Your features in progress. A document a
+person reopened says so under the viewer's row: `Reopened by <name>. Your
+approval is on v<n>.` (`reopenedText` in `list_work`; the second sentence only
+when the viewer approved an earlier version). A finished brief's badge detail
+says what its hand-off did (`stateDetail`). After a send-back
 while other reviewers still owe a verdict on the current version, it waits on
 them instead when the work has a review router (the router acts once every
 verdict is in): `Waiting for <reviewers> · changes requested by <reviewer>`,
@@ -1309,8 +1316,8 @@ finished hands it to <router>, which decides what starts next." and leads with
 the top bar shows the same button beside the review status (it opens the finish
 step, whose heading and confirm have the same name; it says first "This hands
 this document to <router>, which decides what happens next (for example
-starting an agent to work on it). You'll see it under Your features in progress.",
-then "It is finished without a review: nothing waits on it."), and the finished card says "Handed to
+starting an agent to work on it). You'll see it under Your features in progress.";
+never that nothing waits on it), and the finished card says "Handed to
 <router>." with "<router> is deciding what starts next…" and then what the
 router started,
 that it started nothing, or why it was not routed, as it arrives; if no outcome

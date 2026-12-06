@@ -826,8 +826,17 @@ export async function movingFeatures(
   if (!rows.some((r) => r.row.ask === null && r.docs.some((d) => d.ownerId === principalId))) return [];
   const bySet = new Map(rows.flatMap((r) => (r.setId ? [[r.setId, r] as const] : [])));
   const out: MovingFeature[] = [];
+  // The viewer's own documents on hold (#721 E6): an owner item (Waiting for me's held rows), so never a feature
+  // that needs nothing from them.
+  const heldMine = new Set(
+    rows
+      .flatMap((l) =>
+        l.row.documents.filter((d) => d.onHold && l.docs.some((x) => x.id === d.id && x.ownerId === principalId)),
+      )
+      .map((d) => d.id),
+  );
   for (const p of await allProjects(db, rows)) {
-    if (p.sets.some((r) => r.ask !== null)) continue;
+    if (p.sets.some((r) => r.ask !== null || r.documents.some((d) => heldMine.has(d.id)))) continue;
     // An agent at work on one of its sets now (#721 CG): the newest live mark. While one works the feature is moving
     // even when every set so far is done (a finished brief whose router is deciding, or the agent it started).
     const liveSet = p.sets

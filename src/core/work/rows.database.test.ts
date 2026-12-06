@@ -7,11 +7,14 @@ import {
   forceApprove,
   getReviewView,
   rejectDocument,
+  reopenDocument,
   reviewDocument,
   setArchived,
   submitForReview,
 } from "../documents/review.js";
-import { createDocument } from "../documents/service.js";
+import { createDocument, publishVersion } from "../documents/service.js";
+import { principalNames } from "../documents/comments.js";
+import { reopenedNoticeText } from "./state.js";
 import { createShareLink, registerGuest } from "../documents/share-links.js";
 import { loadWork } from "./loader.js";
 import { indexLanding, listWork, type WorkList } from "./rows.js";
@@ -638,6 +641,35 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(approverFlags).toMatchObject({ canApprove: false, canOpenReview: true });
     for (const d of (await rowsOf(readerId)).flatMap((r) => r.documents))
       expect(d).toMatchObject({ canApprove: false, canOpenReview: false, canChoose: false });
+  });
+
+  it("a document a person reopened says so in its reviewer's list: who, and the version their approval is on (#721 E-5)", async () => {
+    const as = (principalId: string) => ({ kind: "principal" as const, principalId });
+    const id = await doc("Reopened after approval");
+    await submitForReview(db, cipher, { documentId: id, viewer: as(ownerId), reviewers: [viewerId] });
+    await reviewDocument(db, cipher, { documentId: id, viewer: as(viewerId), verdict: "approve", versionNumber: 1 });
+    expect((await list(viewerId, { tab: "waiting" })).rows.some((r) => r.id === id)).toBe(false);
+    await reopenDocument(db, cipher, { documentId: id, viewer: as(ownerId) });
+    const ownerName = (await principalNames(db, [ownerId])).get(ownerId)!;
+    const row = (await list(viewerId, { tab: "waiting" })).rows.find((r) => r.id === id);
+    const d = row?.documents.find((x) => x.id === id);
+    expect(d?.asksYou).toBe(true);
+    expect(d?.reopened).toEqual({ by: ownerName, approvedVersion: 1 });
+    expect(reopenedNoticeText(d!.reopened!.by, d!.reopened!.approvedVersion)).toBe(
+      `Reopened by ${ownerName}. Your approval is on v1.`,
+    );
+    // A new version after the reopen starts a new round: the notice is gone.
+    await publishVersion(db, cipher, {
+      documentId: id,
+      markdown: "# Reopened\n\nRevised.\n",
+      via: "editor",
+      createdById: ownerId,
+    });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(ownerId), reviewers: [viewerId] }).catch(
+      () => undefined,
+    );
+    const later = (await list(viewerId, { tab: "waiting" })).rows.find((r) => r.id === id);
+    expect(later?.documents.find((x) => x.id === id)?.reopened).toBeUndefined();
   });
 
   it("Archive takes a set's rejected option too: archiving archiveIds takes the row off the index", async () => {

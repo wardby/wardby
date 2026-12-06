@@ -518,6 +518,26 @@ describe("Waiting for me: the row leads with the viewer's task", () => {
     expect(more.hidden).toBe(false);
   });
 
+  it("a document back because a person reopened it says who and where the viewer's approval is (#721 E-5)", () => {
+    const r = waitingRow();
+    const docs = r.documents.map((d) => (d.asksYou ? { ...d, reopened: { by: "Charli", approvedVersion: 1 } } : d));
+    const { host } = mount({ ...r, documents: docs }, { mine: true });
+    expect(texts(host, ".w-flag-reopened")).toEqual(["Reopened by Charli. Your approval is on v1."]);
+  });
+
+  it("a brief handed to its router: its badge's detail is what the hand-off did, not Finished's (#721 E-3)", () => {
+    const brief = docView("br", {
+      state: "finished",
+      superState: "closed",
+      stateLabel: "Handed to feature-router",
+      stateDetail: "Handed to feature-router: it is deciding what starts next…",
+    });
+    const { host } = mount(row({ kind: "document", documents: [brief] }), { expanded: new Set(["Row"]) });
+    const badge = host.querySelector<HTMLElement>(".w-doc-state")!;
+    expect(badge.dataset.tip).toBe("Handed to feature-router: it is deciding what starts next…");
+    expect(badge.textContent).not.toContain("didn't go through review");
+  });
+
   it("the summary is the viewer's task with its age, before the set's state badge", () => {
     const { host } = mount(waitingRow(), { mine: true });
     const head = host.querySelector(".w-head")!;

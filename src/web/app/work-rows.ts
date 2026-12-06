@@ -37,6 +37,7 @@ import {
   lastApproveLineText,
   moreInSetText,
   NEEDS_YOU_TEXT,
+  reopenedNoticeText,
   waitingOnText,
   yourTaskText,
 } from "../../core/work/state.js";
@@ -411,10 +412,11 @@ export function docBadge(
   d: Pick<
     WorkRowView["documents"][number],
     "state" | "label" | "statusPage" | "acceptedByAgent" | "partOf" | "changesWaiting" | "carried"
-  > & { stateLabel?: string | null },
+  > & { stateLabel?: string | null; stateDetail?: string },
   className: string,
 ): HTMLSpanElement {
-  const detail = d.statusPage ? null : stateBadgeDetail(d.state, d.acceptedByAgent);
+  // A brief handed to its router says what the hand-off did, never Finished's "didn't go through review" (#721 E-3).
+  const detail = d.statusPage ? null : (d.stateDetail ?? stateBadgeDetail(d.state, d.acceptedByAgent));
   return detailBadge(className, docBadgeText(d), detail);
 }
 
@@ -1118,6 +1120,21 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         parked.reason ? h("span", { class: "w-reason" }, ` — ${parked.reason}`) : null,
       ),
     );
+  // Back in the viewer's list because a person reopened it (#721 E-5): who, and the version their approval is on.
+  for (const d of own)
+    if (d.reopened)
+      append(
+        marks,
+        h(
+          "p",
+          { class: "w-flag w-flag-reopened" },
+          h(
+            "span",
+            {},
+            `${own.length > 1 ? `${d.title}: ` : ""}${reopenedNoticeText(d.reopened.by, d.reopened.approvedVersion)}`,
+          ),
+        ),
+      );
   if (row.inputChanged)
     append(
       marks,

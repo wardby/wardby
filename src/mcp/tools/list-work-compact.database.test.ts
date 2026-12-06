@@ -10,7 +10,7 @@ import { Client } from "@modelcontextprotocol/client";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
 import { createDocument } from "../../core/documents/service.js";
-import { reviewDocument, submitForReview } from "../../core/documents/review.js";
+import { reopenDocument, reviewDocument, submitForReview } from "../../core/documents/review.js";
 import { principalNames } from "../../core/documents/comments.js";
 import type { McpProviders, McpRequestContext } from "../context.js";
 import { buildMcpServer } from "../server.js";
@@ -152,6 +152,27 @@ describe.skipIf(!process.env.DATABASE_URL)("list_work compact rows (database)", 
     expect(out.json.titlesText).toContain(`${mixed}.requestedBy[0]: ${name(people.lee)}`);
     expect(out.json.titlesText).toContain(`${mixed}.waitingFor[0]: ${name(people.priya)}`);
     expect(reviewed.state).toMatchObject({ label: "Working · changes requested" });
+  });
+
+  it("a document a person reopened carries the page's line as reopenedText, in titlesText (#721 E-5)", async () => {
+    const asOwner = { kind: "principal" as const, principalId: people.owner.id };
+    const id = (await createDocument(db, cipher, { ownerId: people.owner.id, title: "Reopen", markdown: "# R" })).id;
+    await submitForReview(db, cipher, { documentId: id, viewer: asOwner, reviewers: [people.sam.id] });
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: { kind: "principal", principalId: people.sam.id },
+      verdict: "approve",
+      versionNumber: 1,
+    });
+    await reopenDocument(db, cipher, { documentId: id, viewer: asOwner });
+    const out = await (await connect(people.sam))("list_work", {});
+    const row = out.json.rows.find((r: { id: string }) => r.id === id);
+    expect(row).toBeDefined();
+    expect(row.reopenedText).toBeUndefined();
+    const ownerName = (await principalNames(db, [people.owner.id])).get(people.owner.id)!;
+    expect(out.json.titlesText).toContain(
+      `${id}.reopenedText: ${JSON.stringify(`Reopened by ${ownerName}. Your approval is on v1.`)}`,
+    );
   });
 
   it("takes id for documentId; refuses two different ones and an unknown key by name", async () => {

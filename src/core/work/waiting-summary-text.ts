@@ -262,6 +262,20 @@ export function ageText(at: Date, now: Date): string {
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
+ * How many things need the viewer (#721 E1): the waiting rows, their own briefs, late verdict changes and their
+ * documents on hold. The one count for the tab's badge, the items listed under it and the top line's "N things need
+ * you".
+ */
+export function waitingCount(s: {
+  needs: number;
+  briefs?: readonly unknown[];
+  lateVerdicts?: readonly unknown[];
+  held?: readonly unknown[];
+}): number {
+  return s.needs + (s.briefs?.length ?? 0) + (s.lateVerdicts?.length ?? 0) + (s.held?.length ?? 0);
+}
+
+/**
  * The top line: "2 things need you: your brief to finish and 1 more. Newest: Proposal, 3h. 2 of your features are in
  * progress; 1 document you reviewed is waiting for others." Each part is left out when it is 0; with nothing waiting,
  * "Nothing needs you right now." The second sentence never says the features are the things that need the viewer.
@@ -280,8 +294,8 @@ export function waitingSummaryText(
 ): string {
   const briefs = s.briefs ?? [];
   // Late verdict changes (#721 recovery 2) need the viewer as the waiting rows do: counted with them.
-  const others = s.needs + (s.lateVerdicts?.length ?? 0) + (s.held?.length ?? 0);
-  const total = others + briefs.length;
+  const total = waitingCount(s);
+  const others = total - briefs.length;
   const newest = s.newest ? ` Newest: ${s.newest.title}, ${ageText(s.newest.askedAt, now)}.` : "";
   // The viewer's own briefs are named first (#721 critique: counted, so the landing never says nothing needs them).
   const briefPart =

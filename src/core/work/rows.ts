@@ -23,7 +23,13 @@ import { lateVerdictAsks } from "./late-verdicts.js";
 import { heldAsks } from "./held.js";
 import { documentHolds } from "../documents/hold.js";
 import { usuallyNextOfSets } from "../documents/state-facts.js";
-import { landsOnWaiting, type LateVerdictAsk, type WaitingSummary } from "./waiting-summary-text.js";
+import {
+  type HeldAsk,
+  landsOnWaiting,
+  type LateVerdictAsk,
+  waitingCount,
+  type WaitingSummary,
+} from "./waiting-summary-text.js";
 import type { Cipher } from "../documents/review.js";
 
 export type { WorkRow } from "./loader.js";
@@ -214,9 +220,14 @@ async function tabList(
   );
   const approved = rows.filter(done);
 
+  // What else asks the viewer (their briefs, late verdict changes, their documents on hold): counted with the rows in
+  // the Waiting for me badge on every tab, as the top line counts them (#721 E1: one count, waitingCount).
+  const shown = loaded.rows.filter(matches);
+  const principalId = workViewer(who).principalId;
+  const asks = await waitingAsks(db, principalId, shown, opts.cipher, now);
   // The Projects count needs every project's chains walked: it comes with the Projects list only (listProjects).
   const counts: WorkCounts = {
-    waiting: waiting.length,
+    waiting: waitingCount({ needs: waiting.length, ...asks, briefs: asks.briefs.asks }),
     active: active.length,
     projects: null,
     approved: approved.length,
@@ -224,13 +235,12 @@ async function tabList(
   };
   const filters = filtersOf(loaded.rows);
   if (opts.tab === "waiting") {
-    const shown = loaded.rows.filter(matches);
     return {
       rows: waiting,
       next: null,
       counts,
       filters,
-      summary: await waitingSummary(db, workViewer(who).principalId, waiting, shown, opts.cipher, now),
+      summary: await waitingSummary(db, principalId, waiting, shown, asks, opts.cipher),
     };
   }
   if (opts.tab === "active") return { rows: active, quiet, next: null, counts, filters };
@@ -255,14 +265,14 @@ async function waitingSummary(
   principalId: string,
   waiting: WorkRow[],
   shown: LoadedRow[],
+  asks: WaitingAsks,
   cipher: Cipher | undefined,
-  now: Date,
 ): Promise<WaitingSummary> {
   const newestRow = waiting.reduce<WorkRow | null>(
     (a, r) => (r.askedAt && (!a || (a.askedAt as Date) < r.askedAt) ? r : a),
     null,
   );
-  const briefs = await ownBriefs(db, shown, principalId, cipher, now);
+  const briefs = asks.briefs;
   const reviewedRows = shown.filter(
     (l) => !l.row.state.archived && !isEndedWork(l.row.workState) && l.reviewedByMe.length > 0,
   );
@@ -292,15 +302,38 @@ async function waitingSummary(
     briefs: briefs.asks,
     // Late verdict changes on inputs of documents the viewer owns, or of inputs they own (#721 recovery 2). A change
     // to request changes that put its document on hold is that hold's cause: one notice, not two.
-    lateVerdicts: await withoutHeld(db, await lateVerdictAsks(db, principalId, now)),
+    lateVerdicts: asks.lateVerdicts,
     // The viewer's documents on hold (#721 hold and rerun): its owner decides.
-    held: await heldAsks(db, shown, principalId),
+    held: asks.held,
     // A finished brief still with its router is a feature already, before its first stage's set exists.
     moving: [...briefs.moving, ...(await movingFeatures(db, shown, principalId))].sort(
       (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id),
     ),
     reviewed,
   };
+}
+
+/** What asks the viewer besides the waiting rows: their own briefs, late verdict changes and documents on hold. */
+interface WaitingAsks {
+  briefs: Awaited<ReturnType<typeof ownBriefs>>;
+  lateVerdicts: LateVerdictAsk[];
+  held: HeldAsk[];
+}
+
+async function waitingAsks(
+  db: PrismaClient,
+  principalId: string,
+  shown: LoadedRow[],
+  cipher: Cipher | undefined,
+  now: Date,
+): Promise<WaitingAsks> {
+  const [briefs, lateVerdicts, held] = await Promise.all([
+    ownBriefs(db, shown, principalId, cipher, now),
+    // A change to request changes that put its document on hold is that hold's cause: one notice, not two.
+    lateVerdictAsks(db, principalId, now).then((asks) => withoutHeld(db, asks)),
+    heldAsks(db, shown, principalId),
+  ]);
+  return { briefs, lateVerdicts, held };
 }
 
 /** Late verdict changes, less those to request changes whose document is on hold (the hold says it). */

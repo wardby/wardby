@@ -87,6 +87,10 @@ export interface WorkRowView {
     carried?: true;
     /** The one state line's label (#721 proposal 2, core work/state.ts documentStateLine): shown as it is. */
     stateLabel?: string;
+    /** A finished brief handed to its router: its badge's detail, what the hand-off did (#721 E-3). */
+    stateDetail?: string;
+    /** Back in the viewer's list because a person reopened it (#721 E-5). */
+    reopened?: { by: string; approvedVersion: number | null };
   }[];
   rejectedCount: number;
   /** Archive: the viewer owns every member not archived yet (a rejected option included). */

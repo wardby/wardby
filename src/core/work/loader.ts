@@ -35,6 +35,7 @@ import { runFailed, type FailedRun } from "./run-failed.js";
 import {
   optionDecision,
   documentStateLine,
+  handoffDetailText,
   setState,
   waitingOnText,
   WAITING_FOR_YOUR_REVIEW_TEXT,
@@ -179,6 +180,18 @@ export interface WorkRow {
     carried?: true;
     /** The one state line's label (#721 proposal 2, work/state.ts documentStateLine): what every surface shows. */
     stateLabel: string;
+    /**
+     * A finished brief handed to its router (#721 E-3): its badge's detail, what the hand-off did (state.ts
+     * handoffDetailText), in place of Finished's "didn't go through review". Names and a stage label only. Absent
+     * otherwise.
+     */
+    stateDetail?: string;
+    /**
+     * Reopened since the viewer's approval (#721 E-5): back in their list because a person reopened it. `by` is that
+     * person's name; `approvedVersion` the version the viewer's approval is on (null when they gave none). Absent
+     * otherwise.
+     */
+    reopened?: { by: string; approvedVersion: number | null };
   }[];
   rejectedCount: number;
   /**
@@ -815,6 +828,34 @@ export async function loadWork(
   const keyOf = (r: { principalId: string | null; guestId: string | null }) =>
     r.principalId ?? (r.guestId ? `guest:${r.guestId}` : null);
   const nameOfKey = (k: string) => (k.startsWith("guest:") ? (guestNames.get(k) ?? "Guest") : nameOf(k));
+  // Reopened (#721 E-5): a document in review that the viewer reviews, whose current round a person's reopen started.
+  const reopenCandidates = loadedDocs.filter((d) => d.state === "in_review" && isListed(d.id)).map((d) => d.id);
+  const reopenedOf = new Map<string, { by: string; approvedVersion: number | null }>();
+  if (reopenCandidates.length) {
+    const rounds = await db.documentReviewEvent.findMany({
+      where: { documentId: { in: reopenCandidates }, kind: { in: ["submitted", "revised", "updated", "reopened"] } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      distinct: ["documentId"],
+      select: { documentId: true, kind: true, versionNumber: true, actorPrincipalId: true },
+    });
+    const reopeners = rounds.filter((e) => e.kind === "reopened" && e.actorPrincipalId !== null);
+    const reopenerNames = await principalNames(db, [
+      ...new Set(reopeners.map((e) => e.actorPrincipalId!).filter((id) => id !== principalId && !names.has(id))),
+    ]);
+    const version = new Map(loadedDocs.map((d) => [d.id, d.version]));
+    for (const e of reopeners) {
+      if (e.versionNumber !== version.get(e.documentId)) continue;
+      const id = e.actorPrincipalId!;
+      const mine = (reviewersOf.get(e.documentId) ?? []).find((r) => r.principalId === principalId);
+      reopenedOf.set(e.documentId, {
+        by: id === principalId ? YOU : (names.get(id) ?? reopenerNames.get(id) ?? "Former member"),
+        approvedVersion:
+          mine && mine.verdict === "approved" && mine.versionNumber !== null && mine.versionNumber < e.versionNumber
+            ? mine.versionNumber
+            : null,
+      });
+    }
+  }
   const keysOn = (d: LoadedDoc, verdict: "none" | "approved" | "changes_requested") =>
     (reviewersOf.get(d.id) ?? []).flatMap((r) => {
       const current = countsNow(r, d);
@@ -1080,7 +1121,12 @@ export async function loadWork(
         for (const d of members)
           if (!d.statusPage && superState(d.state) === "waiting" && !holds.has(d.id))
             for (const p of owedOn(d)) who.add(p);
-        waitingFor = { on: "review", who: [...who].map(nameOfKey) };
+        // Only held documents wait (#721 E6): on their owner, said with the hold, never "Waiting for reviewers".
+        const held = members.find((d) => holds.has(d.id) && !d.statusPage);
+        waitingFor =
+          who.size === 0 && held
+            ? { on: "hold", owner: nameOf(held.ownerId) }
+            : { on: "review", who: [...who].map(nameOfKey) };
       } else {
         // The agent working on it now (a live WorkingMark) has it, not the set's first writer (#721 MC4).
         const mark = setId ? working.get(setId) : undefined;
@@ -1195,6 +1241,10 @@ export async function loadWork(
           ...(changesWaiting.has(d.id) ? { changesWaiting: true } : {}),
           ...(carried.has(d.id) ? { carried: true } : {}),
           stateLabel: stateLabelOf(d),
+          ...(d.state === "finished" && facts.get(d.id)?.handoff
+            ? { stateDetail: handoffDetailText(facts.get(d.id)!.handoff!) }
+            : {}),
+          ...(reopenedOf.has(d.id) ? { reopened: reopenedOf.get(d.id)! } : {}),
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),

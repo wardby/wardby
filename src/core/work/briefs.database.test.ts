@@ -19,7 +19,7 @@ import { crumbsFor } from "./crumbs.js";
 import { getProject } from "./projects.js";
 import { setWorkState } from "./work-state.js";
 import { listWork, type WorkList } from "./rows.js";
-import { waitingSummaryText } from "./waiting-summary-text.js";
+import { waitingCount, waitingSummaryText } from "./waiting-summary-text.js";
 import { tooLateToTakeBackText } from "./state.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (database)", { timeout: 60_000 }, () => {
@@ -89,6 +89,12 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect(row.nextStageLabel).toMatch(/^Directions /);
     expect(row.nextStageLabel).not.toContain(SECRET);
     expect(list.summary!.briefs.every((b) => !b.name.includes("not yours"))).toBe(true);
+    // One count (#721 E1): the badge (counts.waiting, on every tab) is the items listed and the top line's number.
+    const needYou = waitingCount(list.summary!);
+    expect(list.counts.waiting).toBe(needYou);
+    expect(list.counts.waiting).toBeGreaterThan(list.rows.length);
+    expect(((await listWork(db, owner, { tab: "active" })) as WorkList).counts.waiting).toBe(needYou);
+    expect(waitingSummaryText(list.summary!, new Date())).toMatch(new RegExp(`^${needYou} things? needs? you`));
     // Counted in the top line.
     expect(waitingSummaryText({ ...list.summary!, newest: null, needs: 0 }, new Date())).toMatch(
       /^1 thing needs you: your brief to finish\./,

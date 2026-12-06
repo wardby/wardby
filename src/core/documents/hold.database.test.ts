@@ -19,7 +19,15 @@ import { startRouterRun } from "../review-routing/start.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import { listWork, type WorkList } from "../work/rows.js";
 import { heldRowText } from "../work/waiting-summary-text.js";
-import { DOCUMENT_ON_HOLD_TEXT, heldAskText, holdSentence, ON_HOLD_LABEL, rewritingLabel } from "../work/state.js";
+import {
+  DOCUMENT_ON_HOLD_TEXT,
+  heldAskText,
+  heldWaitingText,
+  holdSentence,
+  ON_HOLD_LABEL,
+  rewritingLabel,
+  YOU,
+} from "../work/state.js";
 import type { Viewer } from "./access.js";
 import { createThread, principalNames } from "./comments.js";
 import { documentHold, routerHeldBy } from "./hold.js";
@@ -202,6 +210,13 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
       }),
     );
     expect(ask.canRewrite).toBe(true);
+    // Work rows (and so Projects and the feature card) say the hold and its owner, never "Waiting for reviewers"
+    // (#721 E6): "…waiting for you" to the owner, the owner's name to anyone else.
+    const rowOf = (l: WorkList) => [...l.rows, ...(l.quiet ?? [])].find((r) => r.documents.some((doc) => doc.id === d));
+    const active = async (p: Principal) => (await listWork(db, p.id, { tab: "active", cipher })) as WorkList;
+    expect(rowOf(await active(owner))?.waitingOn).toBe(heldWaitingText(YOU));
+    expect(rowOf(await active(rev))?.waitingOn).toBe(heldWaitingText(ownerName));
+    expect(heldWaitingText(ownerName)).toBe(`${ON_HOLD_LABEL} · waiting for ${ownerName}`);
     // An editor is not asked (they see the page's actions).
     expect((await waiting(editor)).summary?.held ?? []).toEqual([]);
     const editorView = await getReviewView(db, d, as(editor), cipher);
