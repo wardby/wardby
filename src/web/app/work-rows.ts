@@ -727,12 +727,29 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   };
   const docActions = (d: WorkRowView["documents"][number]) => {
     const out: HTMLElement[] = [];
+    // Reading comes first: Open to review is the primary (filled) action, Approve the secondary one beside it (#721).
+    // Only where there is review work: a Closed or Archived document's title link is enough.
+    const openReview = d.canOpenReview && hasReviewWork(d.state);
+    if (openReview)
+      out.push(
+        h(
+          "a",
+          {
+            class: "w-open-review pill primary",
+            attrs: { href: withParam(d.pagePath, "tab", "review") },
+            data: key(`review-${d.id}`),
+          },
+          icon("reviewers"),
+          "Open to review",
+        ),
+      );
     if (d.canApprove) {
       const btn: HTMLButtonElement = h(
         "button",
         {
           type: "button",
-          class: "w-approve pill primary",
+          // Primary only when there is no Open to review beside it.
+          class: `w-approve pill ${openReview ? "neutral" : "primary"}`,
           data: key(`approve-${d.id}`),
           onClick: () => approve(d, btn),
         },
@@ -741,20 +758,6 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       );
       out.push(btn);
     }
-    // Only where there is review work: a Closed or Archived document's title link is enough.
-    if (d.canOpenReview && hasReviewWork(d.state))
-      out.push(
-        h(
-          "a",
-          {
-            class: "w-open-review pill neutral",
-            attrs: { href: withParam(d.pagePath, "tab", "review") },
-            data: key(`review-${d.id}`),
-          },
-          icon("reviewers"),
-          "Open to review",
-        ),
-      );
     return out.length ? h("span", { class: "w-doc-actions" }, ...out) : null;
   };
 

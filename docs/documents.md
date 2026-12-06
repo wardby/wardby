@@ -310,7 +310,10 @@ document for a reviewer asked on it who has not approved its current version
 (a version published meanwhile makes the approval fail, and the row says so),
 and **Open to review** opens its Review tab for someone who could request
 changes or reject there, only while the document is Waiting or has changes
-requested (a Closed or Archived document's title link is enough). **Choose…** on
+requested (a Closed or Archived document's title link is enough). Reading comes
+first: where both appear, **Open to review** is the primary (filled) button and
+comes first, and **Approve v`n`** is the secondary one beside it; the project
+view's rows are the same. **Choose…** on
 a row that is choosing between options opens the first undecided option with its
 choice step open, for someone who may choose. The rare and destructive actions
 sit in the row's **⋯** (More actions) menu at its far right: **Attach to

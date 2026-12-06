@@ -288,6 +288,11 @@ describe("row actions: per document", () => {
     const items = host.querySelectorAll(".w-docs li");
     expect(texts(items[0], "button")).toEqual(["Approve v3"]);
     expect(items[0].querySelector<HTMLAnchorElement>("a.w-open-review")?.getAttribute("href")).toBe("/d/a?tab=review");
+    // Reading first (#721): Open to review is the primary action and comes first; Approve is the secondary one.
+    const pair = [...items[0].querySelectorAll<HTMLElement>(".w-doc-actions > *")];
+    expect(pair.map((x) => x.textContent)).toEqual(["Open to review", "Approve v3"]);
+    expect(pair[0].classList.contains("primary")).toBe(true);
+    expect(pair[1].classList.contains("neutral")).toBe(true);
     expect(texts(items[1], "button")).toEqual([]);
     expect(items[1].querySelector("a.w-open-review")?.textContent).toBe("Open to review");
     expect(items[2].querySelector("button, a.w-open-review")).toBeNull();
