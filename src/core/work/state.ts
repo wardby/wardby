@@ -224,6 +224,13 @@ export const lastReviewerText = (router: string): string =>
 export const noteAfterStartText = (router: string): string =>
   `Saved. ${router} had already started, so it may not see this note.`;
 
+/**
+ * A note saved on a verdict whose router run waits behind the work's running one: that run's task was written with
+ * the verdict as it was, so it may not carry the note.
+ */
+export const noteQueuedText = (router: string): string =>
+  `Saved. ${router}'s next run already has this verdict queued, so it may not see this note.`;
+
 /** What the router does once the verdicts are in, without promising what it will start. */
 export const routerDecidesText = (router: string): string =>
   `When every reviewer has given a verdict, ${router} decides what comes next.`;

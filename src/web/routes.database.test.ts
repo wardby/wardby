@@ -278,7 +278,10 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       });
       // The page carries its document (so the first frame needs no request): what GET /d/api/<id> answers.
       const api = (await (await call(`/d/api/${docId}`, { jar })).json()) as Record<string, unknown>;
-      expect(boot.initial).toEqual(api);
+      // The routing view's clock (review.routing.now) is read per answer: the rest is the same.
+      const clockless = (v: unknown) =>
+        JSON.parse(JSON.stringify(v), (k, x: unknown) => (k === "now" ? undefined : x)) as unknown;
+      expect(clockless(boot.initial)).toEqual(clockless(api));
       expect((boot.initial as { document: { title: string } }).document.title).toBe("Plan <script>alert(1)</script>");
       // The bootstrap JSON never carries a raw "<" (it cannot close the script element).
       const raw = /window\.__WARDBY__ = (.*?);<\/script>/s.exec(html)![1];

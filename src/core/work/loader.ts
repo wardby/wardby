@@ -15,7 +15,7 @@ import { acceptedByAgentMany, rejectablePlacement, type ReviewView } from "../do
 import { isReviewState, outcome, superState, type Outcome, type SuperState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { documentRouter } from "../review-routing/lineage.js";
-import { AWAITING_VERDICTS, SETTLING } from "../review-routing/settle.js";
+import { AWAITING_VERDICTS, SETTLE_KINDS, SETTLING, SUPERSEDED } from "../review-routing/settle.js";
 import type { ReviewedByMe } from "./waiting-summary-text.js";
 import { runFailed, type FailedRun } from "./run-failed.js";
 import {
@@ -791,7 +791,8 @@ export async function loadWork(
   const candidates = opts.reviewed ? loadedDocs.filter(reviewedCandidate).map((d) => d.id) : [];
   if (candidates.length) {
     const newest = await db.documentReviewEvent.findMany({
-      where: { documentId: { in: candidates }, kind: { in: ["approved", "changes_requested"] } },
+      // A change of reviewers waits and settles as a verdict does (settle.ts).
+      where: { documentId: { in: candidates }, kind: { in: [...SETTLE_KINDS] } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       distinct: ["documentId"],
       select: { id: true, documentId: true },
@@ -808,7 +809,8 @@ export async function loadWork(
       if (!outcomeOf.has(e.id)) continue;
       const outcome = outcomeOf.get(e.id);
       if (outcome === SETTLING) settlingVerdict.add(e.documentId);
-      else if (outcome !== AWAITING_VERDICTS) routedVerdict.add(e.documentId);
+      // A superseded job gave way to another that settles the same verdicts (two at once): it says nothing itself.
+      else if (outcome !== AWAITING_VERDICTS && outcome !== SUPERSEDED) routedVerdict.add(e.documentId);
     }
   }
   /**

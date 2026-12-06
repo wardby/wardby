@@ -131,7 +131,7 @@ describe("reviewPayload: the last verdict's settle window (#721)", () => {
     me,
     commentCount: 0,
   });
-  const routed = (lastVerdict: { settling: boolean; mine: boolean } | null) =>
+  const routed = (lastVerdict: { settling: boolean; mine: boolean; started?: true; queued?: true } | null) =>
     ({
       ...view,
       state: "approved",
@@ -152,9 +152,16 @@ describe("reviewPayload: the last verdict's settle window (#721)", () => {
   });
 
   it("a note saved after the router started says it may not see it; otherwise nothing is added", () => {
-    const started = routed({ settling: false, mine: true });
+    const started = routed({ settling: false, mine: true, started: true });
     expect(reviewPayload(started, [], { noted: true }).reviewText).toContain(
       "Saved. feature-router had already started, so it may not see this note.",
+    );
+    expect(
+      reviewPayload(routed({ settling: false, mine: true, queued: true }), [], { noted: true }).reviewText,
+    ).toContain("Saved. feature-router's next run already has this verdict queued, so it may not see this note.");
+    // A router that never started (refused, failed): nothing about the router.
+    expect(reviewPayload(routed({ settling: false, mine: true }), [], { noted: true }).reviewText).not.toContain(
+      "feature-router",
     );
     const plain = reviewPayload(started);
     expect(plain.routerStartsSoon).toBe(false);

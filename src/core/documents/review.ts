@@ -30,8 +30,16 @@ import { preferIndexScans, withSerializableRetry } from "../serializable-retry.j
 import { documentAccess, requireDocumentAccess, type DocumentAccess, type Viewer } from "./access.js";
 import { mentionCandidates, principalNames } from "./comments.js";
 import { resolveRouter } from "../review-routing/lineage.js";
-import { AWAITING_VERDICTS, postponeSettling, SETTLING, SUPERSEDED } from "../review-routing/settle.js";
-import { lastReviewerText, noteAfterStartText, routerStartsSoonText } from "../work/state.js";
+import {
+  AWAITING_VERDICTS,
+  owedVerdicts,
+  postponeSettling,
+  SETTLE_KINDS,
+  SETTLE_LEASED,
+  SETTLING,
+  SUPERSEDED,
+} from "../review-routing/settle.js";
+import { lastReviewerText, noteAfterStartText, noteQueuedText, routerStartsSoonText } from "../work/state.js";
 import { earlierSetsOf } from "../work/earlier-sets.js";
 import { notifyDocumentChange } from "./events.js";
 import { planSetIsReport } from "../plans/report.js";
@@ -246,12 +254,17 @@ export interface ReviewRoutingView {
     waitingFor: string[];
   }[];
   /**
-   * The verdict on the current version that completed the reviewers, when its job exists (#721, settle.ts):
+   * The verdict (or change of reviewers) on the current version that completed the reviewers (#721, settle.ts):
    * `settling` while its router has not started yet (a note saved now still reaches it), `mine` when the viewer gave
-   * it. Null when no verdict has completed them.
+   * it. `pending` when it is the viewer's own verdict of the last few seconds whose job is still being recorded (it
+   * settles: every reviewer has given a verdict, and the document routes verdicts). `started` once its router run
+   * started (or is starting), `queued` while it waits behind the work's running router run with the task it had then.
+   * Null when no verdict has completed them, or the document's verdicts do not wait (a plan, a choice).
    */
-  lastVerdict: { settling: boolean; mine: boolean } | null;
+  lastVerdict: LastVerdict | null;
 }
+
+export type LastVerdict = { settling: boolean; mine: boolean; pending?: true; started?: true; queued?: true };
 
 const MAX_ROUTING_JOBS = 20;
 const MAX_ROUTING_CHILDREN_PER_JOB = 10;
@@ -852,13 +865,92 @@ export function routerStatusText(view: ReviewView, opts: { noted?: boolean } = {
   const router = view.routing?.router?.name;
   if (!router) return null;
   const last = view.routing?.lastVerdict ?? null;
-  if (opts.noted && last && !last.settling) return noteAfterStartText(router);
+  if (opts.noted && last?.started) return noteAfterStartText(router);
+  if (opts.noted && last?.queued) return noteQueuedText(router);
   const mine = view.reviewers.find((r) => r.me && r.current && r.verdict !== "none");
   if (!mine || view.reviewers.some((r) => !(r.current && r.verdict !== "none"))) return null;
-  // No job yet for the verdict that completed the reviewers: it is being recorded now, as the viewer's.
-  if (!last) return lastReviewerText(router);
-  if (!last.settling) return null;
+  if (!last?.settling) return null;
   return last.mine ? lastReviewerText(router) : `Every reviewer has given a verdict. ${routerStartsSoonText(router)}`;
+}
+
+/** How recent the viewer's own verdict may be to read as still being recorded (lastVerdict.pending). */
+const VERDICT_PENDING_MS = 15_000;
+
+/**
+ * routingView's lastVerdict (#721): the newest job of a verdict or change of reviewers on the current version that
+ * waits for no one, read directly (never capped by the Routing log's MAX_ROUTING_JOBS); else the viewer's own verdict
+ * of the last VERDICT_PENDING_MS with no job yet, when the document routes verdicts and no reviewer owes one.
+ */
+async function completingVerdict(
+  db: PrismaClient,
+  doc: {
+    reviewState: string;
+    option: string | null;
+    planSet: unknown;
+    set: { id: string } | null;
+    currentVersion: { number: number } | null;
+  },
+  documentId: string,
+  viewer: Viewer,
+): Promise<LastVerdict | null> {
+  const version = doc.currentVersion?.number;
+  if (version === undefined || doc.planSet) return null;
+  const events = await db.documentReviewEvent.findMany({
+    where: { documentId, versionNumber: version, kind: { in: [...SETTLE_KINDS] } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: MAX_ROUTING_JOBS,
+    select: { id: true, kind: true, createdAt: true, actorPrincipalId: true },
+  });
+  if (events.length === 0) return null;
+  const jobs = await db.reviewJob.findMany({
+    where: { reviewEventId: { in: events.map((e) => e.id) } },
+    select: { reviewEventId: true, outcome: true },
+  });
+  const outcomeOf = new Map(jobs.map((j) => [j.reviewEventId, j.outcome]));
+  const principalId = viewer.kind === "principal" ? viewer.principalId : null;
+  const isMine = (e: (typeof events)[number]) =>
+    e.kind !== "reviewers_changed" && principalId !== null && e.actorPrincipalId === principalId;
+  const completing = events.find((e) => {
+    const outcome = outcomeOf.get(e.id);
+    return outcome !== undefined && outcome !== AWAITING_VERDICTS && outcome !== SUPERSEDED;
+  });
+  // The newest action on the version is the viewer's own verdict of the last few seconds, still being recorded: it
+  // comes before an older completing one.
+  const newest = events[0];
+  const mineNow =
+    isMine(newest) && Date.now() - newest.createdAt.getTime() < VERDICT_PENDING_MS && !outcomeOf.has(newest.id)
+      ? newest
+      : undefined;
+  const newer = mineNow !== undefined;
+  if (newer && ["in_review", "changes_requested", "approved"].includes(doc.reviewState)) {
+    // A choice (choose_plan_option) declines the other options at the same moment and routes at once.
+    const chose =
+      doc.set !== null &&
+      (await db.documentReviewEvent.count({
+        where: {
+          kind: "rejected",
+          actorPrincipalId: principalId,
+          document: { setId: doc.set.id },
+          documentId: { not: documentId },
+          createdAt: {
+            gte: new Date(mineNow.createdAt.getTime() - 5_000),
+            lte: new Date(mineNow.createdAt.getTime() + 5_000),
+          },
+        },
+      })) > 0;
+    if (!chose && (await owedVerdicts(db, documentId)) === 0) return { settling: true, mine: true, pending: true };
+  }
+  if (!completing) return null;
+  const outcome = outcomeOf.get(completing.id);
+  return {
+    settling: outcome === SETTLING,
+    mine: isMine(completing),
+    // A combined job's action went into the router run it was combined into.
+    ...(outcome === "started" || outcome === "starting" || outcome === "combined" || outcome === SETTLE_LEASED
+      ? { started: true as const }
+      : {}),
+    ...(outcome === "queued" ? { queued: true as const } : {}),
+  };
 }
 
 /**
@@ -1435,7 +1527,7 @@ async function routingView(
   // nothing). A reviewer added later was not waited for by that verdict.
   const VERDICT_KINDS = ["approved", "changes_requested"];
   const jobEvents = await db.documentReviewEvent.findMany({
-    where: { id: { in: jobs.map((j) => j.reviewEventId) }, documentId, kind: { in: VERDICT_KINDS } },
+    where: { id: { in: jobs.map((j) => j.reviewEventId) }, documentId, kind: { in: [...SETTLE_KINDS] } },
     select: { id: true, versionNumber: true, createdAt: true, actorPrincipalId: true, actorGuestId: true },
   });
   const verdicts = jobEvents.length
@@ -1539,22 +1631,7 @@ async function routingView(
           jobEventIds: new Set(jobs.map((j) => j.reviewEventId)),
         })
       : null;
-  // The newest verdict on the current version whose job waits for no one: the one that completed the reviewers.
-  const currentVerdicts = new Map(
-    jobEvents.filter((e) => e.versionNumber === doc.currentVersion?.number).map((e) => [e.id, e]),
-  );
-  const completing = jobs.find((j) => currentVerdicts.has(j.reviewEventId) && j.outcome !== AWAITING_VERDICTS);
-  const completingEvent = completing ? currentVerdicts.get(completing.reviewEventId) : undefined;
-  const lastVerdict =
-    completing && completingEvent
-      ? {
-          settling: completing.outcome === SETTLING,
-          mine:
-            viewer.kind === "principal" &&
-            completingEvent.actorPrincipalId !== null &&
-            completingEvent.actorPrincipalId === viewer.principalId,
-        }
-      : null;
+  const lastVerdict = router ? await completingVerdict(db, doc, documentId, viewer) : null;
   return {
     router,
     finishRoutes,

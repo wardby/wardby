@@ -240,6 +240,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     const due = (jobId: string, ms: number) =>
       db.reviewJob.update({ where: { id: jobId }, data: { settleUntil: new Date(Date.now() + ms) } });
     const tick = () => drainSettledRouting(db, { startRouter, secretValues: (agentId) => secretValues(agentId) });
+    // A settling job a test leaves behind never starts in a later test's settle().
+    afterEach(async () => {
+      await db.reviewJob.updateMany({
+        where: { outcome: { in: ["settling", "settle_leased"] }, routerAgentId: { in: agents } },
+        data: { outcome: "superseded", settleUntil: null },
+      });
+    });
 
     it("no router run while a reviewer, a guest included, still owes a verdict; the last one waits out the window", async () => {
       install();
@@ -290,7 +297,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       expect(calls[1].jobId).toBe(last.id);
       expect((await db.reviewJob.findUniqueOrThrow({ where: { id: last.id } })).outcome).toBe("started");
       const after = await getReviewView(db, id, as(ann));
-      expect(after.routing?.lastVerdict).toEqual({ settling: false, mine: false });
+      expect(after.routing?.lastVerdict).toEqual({ settling: false, mine: false, started: true });
       expect(after.routing?.jobs.map((j) => j.outcome)).toEqual(["started", "awaiting_verdicts", "started"]);
 
       // A note saved after it started is still recorded, and review_document's caller is told so.
@@ -332,7 +339,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       expect(calls.at(-1)!.task).toContain("Priya's point: keep the totals line");
     });
 
-    it("a verdict changed inside the window replaces the settling one; a reopen before it starts drops it", async () => {
+    it("a verdict changed inside the window replaces the settling one; a new version before it starts drops it", async () => {
       install();
       const id = await doc({ title: "Changed mind" });
       await routed(id);
@@ -377,12 +384,159 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       install();
       await due(job.id, -1_000);
       // A leader that took it and died: its lease holds it until it runs out, then the next tick starts it.
-      await db.reviewJob.update({ where: { id: job.id }, data: { settleUntil: new Date(Date.now() + 60_000 * 4) } });
+      await db.reviewJob.update({
+        where: { id: job.id },
+        data: { outcome: "settle_leased", settleUntil: new Date(Date.now() + 60_000 * 4) },
+      });
       await tick();
       expect(calls.filter((c) => c.jobId === job.id)).toHaveLength(0);
+      // A note saved while it is leased does not move it, and is told the router had already started.
+      const noted = await reviewDocument(db, cipher, {
+        documentId: id,
+        viewer: as(ann),
+        verdict: "approve",
+        versionNumber: 1,
+        note: "while leased",
+      });
+      expect(noted.routing?.lastVerdict).toMatchObject({ settling: false, started: true });
       await due(job.id, -1_000);
       await drainQueuedRouting(db);
       expect(calls.filter((c) => c.jobId === job.id)).toHaveLength(1);
+      expect((await db.reviewJob.findUniqueOrThrow({ where: { id: job.id } })).outcome).toBe("started");
+    });
+
+    it("a leased job another path already decided is never reserved or started (a conditional reserve)", async () => {
+      install();
+      const id = await doc({ title: "Decided meanwhile" });
+      await routed(id);
+      await submit(id);
+      await approve(id);
+      await routed_();
+      const job = await jobOf(id, "approved");
+      // A newer settling verdict superseded it after the leader took it: the reserve finds it decided.
+      await db.reviewJob.update({ where: { id: job.id }, data: { outcome: "superseded", settleUntil: null } });
+      const { reserveRouterSlot } = await import("./queue.js");
+      expect(await reserveRouterSlot(db, { jobId: job.id, key: id, task: "t", documentIds: [id] })).toBe("gone");
+      expect((await db.reviewJob.findUniqueOrThrow({ where: { id: job.id } })).outcome).toBe("superseded");
+    });
+
+    it("a reject, force approval or archive inside the window ends the settling verdict: its router never starts", async () => {
+      install();
+      const setId = await nativeSet(`Ended ${s}`);
+      const rejected = await doc({ title: "Rejected meanwhile", setId, option: null });
+      const forced = await doc({ title: "Forced meanwhile" });
+      const archived = await doc({ title: "Archived meanwhile" });
+      await routed(forced);
+      await routed(archived);
+      for (const id of [rejected, forced, archived]) await submit(id);
+      await approve(rejected);
+      await reviewDocument(db, cipher, {
+        documentId: forced,
+        viewer: as(ann),
+        verdict: "request_changes",
+        versionNumber: 1,
+      });
+      await approve(archived);
+      await routed_();
+      const jobs = {
+        rejected: await jobOf(rejected, "approved"),
+        forced: await jobOf(forced, "changes_requested"),
+        archived: await jobOf(archived, "approved"),
+      };
+      for (const j of Object.values(jobs)) expect(j.outcome).toBe("settling");
+      await rejectDocument(db, cipher, { documentId: rejected, viewer: as(owner), note: "not this one" });
+      await forceApprove(db, cipher, { documentId: forced, viewer: as(owner), note: "shipping it" });
+      await setArchived(db, { documentId: archived, viewer: as(owner), archived: true });
+      await routed_();
+      const before = calls.map((c) => c.jobId);
+      for (const j of Object.values(jobs)) await due(j.id, -1_000);
+      await tick();
+      // Each action routed on its own; the settled verdicts start nothing more.
+      expect(calls.map((c) => c.jobId)).toEqual(before);
+      for (const j of Object.values(jobs)) {
+        expect((await db.reviewJob.findUniqueOrThrow({ where: { id: j.id } })).outcome).toBe("superseded");
+      }
+    });
+
+    it("removing the last reviewer who owed a verdict settles the others' verdicts", async () => {
+      install();
+      const id = await doc({ title: "Reviewer removed" });
+      await routed(id);
+      await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, bob.id] });
+      await approve(id);
+      await routed_();
+      expect((await jobOf(id, "approved")).outcome).toBe("awaiting_verdicts");
+      const before = calls.length;
+      // Edit reviewers (web or MCP: submit_for_review with the new list): Bob is no longer asked.
+      await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+      await routed_();
+      const changed = await jobOf(id, "reviewers_changed");
+      expect(changed.outcome).toBe("settling");
+      expect(calls.length).toBe(before);
+      // Ann's panel: every verdict is in and the router starts soon (her verdict was not the completing one).
+      expect((await getReviewView(db, id, as(ann))).routing?.lastVerdict).toEqual({ settling: true, mine: false });
+      await due(changed.id, -1_000);
+      await tick();
+      expect(calls.at(-1)!.jobId).toBe(changed.id);
+      expect(calls.at(-1)!.task).toContain("Every reviewer has given a verdict: Ann Lead approved (no note).");
+    });
+
+    it("the router's task lists every reviewer's verdict with its stored note", async () => {
+      install();
+      const id = await doc({ title: "Three reviewers" });
+      await routed(id);
+      await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, bob.id, owner.id] });
+      const verdict = (p: Principal, v: "approve" | "request_changes", note: string) =>
+        reviewDocument(db, cipher, { documentId: id, viewer: as(p), verdict: v, versionNumber: 1, note });
+      await verdict(ann, "approve", "fine by me");
+      await verdict(bob, "request_changes", `tighten the intro ${SECRET}`);
+      await verdict(owner, "approve", "ship after the intro");
+      await settle();
+      const task = calls.at(-1)!.task;
+      expect(task).toContain('Ann Lead approved — note: "fine by me"');
+      expect(task).toMatch(/requested changes — note: "tighten the intro \S+"/);
+      expect(task).toContain('Olive Owner approved — note: "ship after the intro"');
+      // Notes are stored redacted: a secret value never reaches the router's task.
+      expect(task).not.toContain(SECRET);
+    });
+
+    it("two completing verdicts routed at once leave one settling job", async () => {
+      const id = await doc({ title: "At once" });
+      await routed(id);
+      install();
+      await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, bob.id] });
+      await routed_();
+      // Both verdicts recorded before either routes (no hook), then both route at the same moment.
+      setReviewActionHook(undefined);
+      await approve(id);
+      await reviewDocument(db, cipher, { documentId: id, viewer: as(bob), verdict: "approve", versionNumber: 1 });
+      install();
+      const ids = (await eventsOf(id)).filter((e) => e.kind === "approved").map((e) => e.id);
+      await Promise.all(ids.map((e) => runReviewHooks(db, { documentId: id, eventIds: [e], actorId: null })));
+      await routed_();
+      const outcomes = (await db.reviewJob.findMany({ where: { reviewEventId: { in: ids } } })).map((j) => j.outcome);
+      expect(outcomes.sort()).toEqual(["settling", "superseded"]);
+    });
+
+    it("the viewer's own verdict still being recorded reads pending; it does not when a reviewer still owes one", async () => {
+      const id = await doc({ title: "Pending" });
+      await routed(id);
+      install();
+      await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, bob.id] });
+      await routed_();
+      setReviewActionHook(undefined); // no job is recorded for the verdicts below
+      await approve(id);
+      // Bob still owes one: nothing settles, whoever looks.
+      expect((await getReviewView(db, id, as(ann))).routing?.lastVerdict).toBeNull();
+      await reviewDocument(db, cipher, { documentId: id, viewer: as(bob), verdict: "approve", versionNumber: 1 });
+      expect((await getReviewView(db, id, as(bob))).routing?.lastVerdict).toEqual({
+        settling: true,
+        mine: true,
+        pending: true,
+      });
+      // Not the viewer's verdict: nothing is claimed for Ann or the owner.
+      expect((await getReviewView(db, id, as(ann))).routing?.lastVerdict).toBeNull();
+      expect((await getReviewView(db, id, as(owner))).routing?.lastVerdict).toBeNull();
     });
   });
 
@@ -955,12 +1109,16 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       seen.push(kind);
     };
     await step(() => submit(id), "submitted");
-    await step(
-      () => submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, owner.id] }),
-      "reviewers_changed",
+    // A change of reviewers while one still owes a verdict starts nothing: it waits as a verdict does (#721).
+    const before = calls.length;
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, owner.id] });
+    await settle();
+    expect(calls.length).toBe(before);
+    const changed = (await eventsOf(id)).find((e) => e.kind === "reviewers_changed")!;
+    expect((await db.reviewJob.findUniqueOrThrow({ where: { reviewEventId: changed.id } })).outcome).toBe(
+      "awaiting_verdicts",
     );
     // A verdict while another reviewer (the owner) still owes one starts nothing: its job waits for them (#721).
-    const before = calls.length;
     await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
     await settle();
     expect(calls.length).toBe(before);
@@ -986,7 +1144,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       "rejected",
       `Reject ${s}`,
     );
-    expect(seen).toHaveLength(7);
+    expect(seen).toHaveLength(6);
   });
 
   it("finished_routes_once_with_task_action_finished", async () => {

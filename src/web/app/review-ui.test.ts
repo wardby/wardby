@@ -1591,7 +1591,10 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
   });
 
   describe("the last verdict's settle window", () => {
-    const mountLast = (lastVerdict: { settling: boolean; mine: boolean } | null, jobs: unknown[] = []) => {
+    const mountLast = (
+      lastVerdict: { settling: boolean; mine: boolean; pending?: true; started?: true; queued?: true } | null,
+      jobs: unknown[] = [],
+    ) => {
       document.body.replaceChildren();
       const banner = document.createElement("div");
       const panel = document.createElement("div");
@@ -1626,8 +1629,12 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
         "You're the last reviewer. feature-router starts in about a minute: add or change your note before then.",
       );
       expect(panel.querySelector("textarea")).not.toBeNull();
-      // Just given, before its job is recorded: the same.
-      expect(card(mountLast(null).panel)).toContain("You're the last reviewer.");
+      // Just given, before its job is recorded: the server says it is pending, and the panel the same.
+      expect(card(mountLast({ settling: true, mine: true, pending: true }).panel)).toContain(
+        "You're the last reviewer.",
+      );
+      // No completing verdict the server knows of (a plan, say): no settle line, whoever gave the last verdict.
+      expect(card(mountLast(null).panel)).not.toContain("starts in about a minute");
     });
 
     it("another reviewer sees it starts soon; once started, the router decides what comes next", () => {
@@ -1635,7 +1642,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
         "Every reviewer has given a verdict. feature-router starts in about a minute.",
       );
       // Started: the accepted card no longer says it is about to.
-      const started = card(mountLast({ settling: false, mine: true }).panel);
+      const started = card(mountLast({ settling: false, mine: true, started: true }).panel);
       expect(started).not.toContain("starts in about a minute");
       expect(started).toContain("feature-router decides what comes next.");
     });
@@ -1658,8 +1665,39 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       expect(log).toContain("feature-router is waiting for Lee.");
     });
 
+    const saveNote = async (lastVerdict: object, expected: string) => {
+      const { panel, review } = mountLast({ settling: false, mine: true, started: true });
+      const base = payload(2);
+      review.mockResolvedValue({
+        review: {
+          ...base,
+          state: "approved",
+          reviewers: [
+            { ...reviewer("r1", "Ada", "approved", true), note: "late" },
+            reviewer("r2", "Lee Reviewer", "approved"),
+          ],
+          routing: { router: { id: "fr", name: "feature-router" }, jobs: [], lastVerdict },
+        },
+      });
+      const box = panel.querySelector<HTMLTextAreaElement>("textarea")!;
+      box.value = "late";
+      box.dispatchEvent(new Event("input"));
+      [...panel.querySelectorAll("button")].find((b) => b.textContent === "Save note")!.click();
+      await vi.waitFor(() => expect(panel.textContent).toContain(expected));
+      return panel.textContent ?? "";
+    };
+
+    it("a note saved while the run is queued says so; one whose router never started says only Saved", async () => {
+      await saveNote(
+        { settling: false, mine: true, queued: true },
+        "Saved. feature-router's next run already has this verdict queued, so it may not see this note.",
+      );
+      const refused = await saveNote({ settling: false, mine: true }, "Note saved");
+      expect(refused).not.toContain("may not see this note");
+    });
+
     it("a note saved after the router started says it may not see it", async () => {
-      const { panel, ui, review } = mountLast({ settling: false, mine: true });
+      const { panel, ui, review } = mountLast({ settling: false, mine: true, started: true });
       const base = payload(2);
       review.mockResolvedValue({
         review: {
@@ -1672,7 +1710,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
           routing: {
             router: { id: "fr", name: "feature-router" },
             jobs: [],
-            lastVerdict: { settling: false, mine: true },
+            lastVerdict: { settling: false, mine: true, started: true },
           },
         },
       });

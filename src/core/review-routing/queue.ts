@@ -12,6 +12,7 @@ import { routedIssue } from "./jobs.js";
 import type { StartRouter } from "./hook.js";
 import { workStateOf } from "../work/work-state.js";
 import { isWorkLevel } from "../documents/review-state.js";
+import { SETTLE_LEASED } from "./settle.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -50,23 +51,29 @@ const lockWork = (tx: Pick<PrismaClient, "$executeRaw">, key: string) =>
 
 /**
  * Reserves the work's router slot for `jobId` ("start": its outcome becomes "starting"), or queues the job with its
- * task and grants ("queued") when the work is busy.
+ * task and grants ("queued") when the work is busy. Only a job not yet decided (no outcome) or a settled verdict the
+ * leader leased (settle.ts) is reserved: one another path already decided (superseded meanwhile, say) is "gone", and
+ * starts nothing.
  */
 export async function reserveRouterSlot(
   db: QueueDb,
   input: { jobId: string; key: string; task: string; documentIds: string[] },
-): Promise<"start" | "queued"> {
+): Promise<"start" | "queued" | "gone"> {
   return db.$transaction(async (tx) => {
     await lockWork(tx, input.key);
+    const open = { id: input.jobId, OR: [{ outcome: null }, { outcome: SETTLE_LEASED }] };
     if (await busy(tx, input.key, input.jobId)) {
-      await tx.reviewJob.update({
-        where: { id: input.jobId },
-        data: { outcome: "queued", queuedTask: input.task, queuedDocumentIds: input.documentIds },
+      const queued = await tx.reviewJob.updateMany({
+        where: open,
+        data: { outcome: "queued", queuedTask: input.task, queuedDocumentIds: input.documentIds, settleUntil: null },
       });
-      return "queued";
+      return queued.count === 1 ? "queued" : "gone";
     }
-    await tx.reviewJob.update({ where: { id: input.jobId }, data: { outcome: "starting" } });
-    return "start";
+    const reserved = await tx.reviewJob.updateMany({
+      where: open,
+      data: { outcome: "starting", settleUntil: null },
+    });
+    return reserved.count === 1 ? "start" : "gone";
   });
 }
 

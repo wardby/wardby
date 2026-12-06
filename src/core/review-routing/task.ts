@@ -45,6 +45,11 @@ export interface RouterTaskInput {
   builderStarted: boolean;
   /** An agent closed a gate (agent_accepted, #721 §11): the agent, its level and the gate's tier. */
   agentAccepted?: { agentName: string; level: number; tier: number };
+  /**
+   * A settled last verdict (#721, settle.ts): every reviewer's verdict on the version, each with its stored (redacted)
+   * note as it was when the router started. Replaces the single note line.
+   */
+  verdicts?: { name: string; verdict: "approved" | "changes_requested"; note: string | null }[];
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -195,8 +200,17 @@ export function routerTask(input: RouterTaskInput): string {
     lines.push(`${agentAcceptedText(oneLine(a.agentName))}. ${agentAcceptedDetail(a.level, a.tier)}.`);
   }
   lines.push(`By: ${who}.`);
-  // One line: a multi-line note cannot imitate the task's own lines.
-  if (input.note) lines.push(`Note from ${who}: "${oneLine(input.note)}"`);
+  if (input.verdicts?.length) {
+    // One line: a multi-line note cannot imitate the task's own lines.
+    const each = input.verdicts.map((v) => {
+      const said = `${oneLine(v.name)} ${v.verdict === "approved" ? "approved" : "requested changes"}`;
+      return v.note ? `${said} — note: "${oneLine(v.note)}"` : `${said} (no note)`;
+    });
+    lines.push(`Every reviewer has given a verdict: ${each.join("; ")}.`);
+  } else if (input.note) {
+    // One line: a multi-line note cannot imitate the task's own lines.
+    lines.push(`Note from ${who}: "${oneLine(input.note)}"`);
+  }
   if (input.builderStarted) lines.push("The builder for this plan was already started.");
   lines.push(ROUTER_TASK_INSTRUCTION);
   return lines.join("\n");

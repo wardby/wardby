@@ -193,7 +193,7 @@ export interface ReviewPayload {
     /** The server's clock when the view was read. */
     now?: string;
     /** The verdict that completed the reviewers: settling until its router starts; mine when the viewer gave it. */
-    lastVerdict?: { settling: boolean; mine: boolean } | null;
+    lastVerdict?: { settling: boolean; mine: boolean; pending?: true; started?: true; queued?: true } | null;
     jobs: {
       at: string;
       eventId: string;

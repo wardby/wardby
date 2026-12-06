@@ -1870,7 +1870,15 @@ router about a minute later (the scheduler leader starts it on its next tick
 once the minute has passed, so it survives a restart). Saving a note on a
 verdict of that document, or changing a verdict, within that minute starts the
 minute again, so the router reads it; a verdict changed in it replaces the
-waiting one, and a new version drops it. Meanwhile the last reviewer's Review
+waiting one, and a new version, a reject, a force approval, a reopen or an
+archive drops it (each of those routes on its own). Changing the reviewers
+waits the same way: adding one who owes a verdict starts nothing, and removing
+the last reviewer who still owed one completes the others, so the router
+starts about a minute later. Two verdicts that complete the reviewers at the
+same moment start one router run. The router's task lists every reviewer's
+verdict on the version with its note as it is when the router starts ("Every
+reviewer has given a verdict: Sam approved — note: "…"; Lee requested changes
+— note: "…"."). Meanwhile the last reviewer's Review
 card says "You're the last reviewer. <router> starts in about a minute: add or
 change your note before then.", other reviewers see "<router> starts in about a
 minute.", and so do the Routing section, the Work row's **Waiting on others**
@@ -1878,9 +1886,12 @@ line, `list_work` (`routerStartsSoon`) and `review_document`/`get_document`
 (`routerStartsSoon`, and the line in `reviewText`). Once it has started the
 card says "<router> decides what comes next." A note saved after that is still
 recorded, and the page and `review_document` say "Saved. <router> had already
-started, so it may not see this note." Submits, finishes, rejects, force
-approvals, reopens, archives, choices and a plan's approval start the router as
-before.
+started, so it may not see this note.", or, while that run waits behind the
+work's running router run, "Saved. <router>'s next run already has this
+verdict queued, so it may not see this note."; when the router was refused or
+failed to start, only that the note was saved. Submits, finishes, rejects,
+force approvals, reopens, archives, choices and a plan's approval start the
+router as before.
 
 **One router run at a time.** A set (or a document outside one) has at most one
 router run starting or running. An action that arrives meanwhile waits (the

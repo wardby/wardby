@@ -22,6 +22,7 @@ import {
   lastReviewerText,
   namesText,
   noteAfterStartText,
+  noteQueuedText,
   routerStartsSoonText,
   waitingOnText,
   YOU,
@@ -618,14 +619,18 @@ export class ReviewPanel {
     const unsaved = h("span", { class: "rv-unsaved muted", role: "status" });
     const showUnsaved = () => {
       const dirty = !!given && this.noteTyped && this.note !== saved;
-      // A note saved after the verdict's router started is kept, and the panel says the run may not have read it.
-      const started = r.routing?.router && r.routing.lastVerdict && !r.routing.lastVerdict.settling;
+      // A note saved after the verdict's router started (or was queued with the verdict as it was) is kept, and the
+      // panel says the run may not have read it. A router that never started says only "Saved".
+      const router = r.routing?.router?.name;
+      const last = r.routing?.lastVerdict;
       unsaved.textContent = dirty
         ? NOTE_NOT_SAVED
         : this.noteSaved && given
-          ? started && r.routing?.router
-            ? noteAfterStartText(r.routing.router.name)
-            : NOTE_SAVED
+          ? router && last?.started
+            ? noteAfterStartText(router)
+            : router && last?.queued
+              ? noteQueuedText(router)
+              : NOTE_SAVED
           : "";
       unsaved.hidden = unsaved.textContent === "";
     };
@@ -796,7 +801,7 @@ export class ReviewPanel {
         const settle = this.settleLine();
         const lastVerdict = r.routing?.lastVerdict;
         if (settle) lines.push(text(settle));
-        else if (r.routing?.router && lastVerdict && !lastVerdict.settling && !r.forced)
+        else if (r.routing?.router && (lastVerdict?.started || lastVerdict?.queued) && !r.forced)
           lines.push(text(`${r.routing.router.name} decides what comes next.`));
         lines.push(
           text(can.reopen ? "Nothing to do here." : reviewerMayUnlock(r) ? ASK_TO_UNLOCK_BELOW : ASK_TO_REOPEN),
@@ -867,15 +872,15 @@ export class ReviewPanel {
             const router = r.routing?.router?.name ?? null;
             // Changes requested by the viewer while others still owe a verdict on a routed document: the router acts
             // once every verdict is in (the Work row's wording, core/work/state.ts).
-            // The verdict that completed the reviewers: its router waits out a settle window (core settle.ts). With
-            // no job for it yet, it is being recorded now, as the viewer's (core review.ts routerStatusText).
-            // (An older server sends no lastVerdict: then the card says what it always said.)
+            // The verdict that completed the reviewers: its router waits out a settle window (core settle.ts). The
+            // server says so (lastVerdict.settling), also for the viewer's own verdict still being recorded
+            // (pending, core review.ts completingVerdict).
             const last = r.routing?.lastVerdict;
-            const settling = pending.length === 0 && !!router && last !== undefined && (last === null || last.settling);
+            const settling = pending.length === 0 && !!router && last?.settling === true;
             if (settling) this.watchSettle();
             else this.settleAsks = 0;
             const lead =
-              settling && (last === null || last?.mine) && router
+              settling && last?.mine && router
                 ? lastReviewerText(router)
                 : mine === "changes_requested" && pending.length && router
                   ? waitingOnText({
@@ -912,19 +917,17 @@ export class ReviewPanel {
   /**
    * While the verdict that completed the reviewers waits out its settle window (core settle.ts), what that means: to
    * the reviewer who gave it, "You're the last reviewer. <router> starts in about a minute: add or change your note
-   * before then."; to anyone else, that it starts soon. With no job for it yet it is being recorded now, as the
-   * viewer's own (core review.ts routerStatusText). Null otherwise, and from an older server (no lastVerdict).
+   * before then."; to anyone else, that it starts soon. The server says when it settles (lastVerdict.settling, also
+   * while the viewer's own verdict is still being recorded). Null otherwise, and from an older server.
    */
   private settleLine(): string | null {
     const r = this.review;
     const router = r.routing?.router?.name;
     const last = r.routing?.lastVerdict;
-    if (!router || last === undefined || (last !== null && !last.settling) || r.forced) return null;
+    if (!router || !last?.settling || r.forced) return null;
     if (r.reviewers.length === 0 || r.reviewers.some((x) => !(x.current && x.verdict !== "none"))) return null;
-    const mine = r.reviewers.some((x) => x.me && x.current && x.verdict !== "none");
-    if (last === null && !mine) return null;
     this.watchSettle();
-    return last === null || last.mine ? lastReviewerText(router) : allVerdictsInText([], router, true);
+    return last.mine ? lastReviewerText(router) : allVerdictsInText([], router, true);
   }
 
   /**

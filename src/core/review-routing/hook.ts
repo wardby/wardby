@@ -30,7 +30,16 @@ import { resolveRouter } from "./lineage.js";
 import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
 import { routerTask } from "./task.js";
 import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
-import { AWAITING_VERDICTS, owedVerdicts, SETTLING, startSettling, SUPERSEDED, takeSettledJobs } from "./settle.js";
+import {
+  AWAITING_VERDICTS,
+  owedVerdicts,
+  SETTLE_KINDS,
+  SETTLE_LEASED,
+  settleVerdict,
+  stillSettles,
+  SUPERSEDED,
+  takeSettledJobs,
+} from "./settle.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -97,12 +106,12 @@ export async function drainSettledRouting(db: PrismaClient, deps: ReviewRouterDe
       }
       // Not routed after all (the router is gone, say): it never started, so it leaves the log.
       await db.reviewJob.updateMany({
-        where: { id: job.id, outcome: SETTLING },
+        where: { id: job.id, outcome: SETTLE_LEASED },
         data: { outcome: SUPERSEDED, settleUntil: null },
       });
     } catch (err) {
       await db.reviewJob
-        .updateMany({ where: { id: job.id, outcome: SETTLING }, data: { outcome: "route_failed" } })
+        .updateMany({ where: { id: job.id, outcome: SETTLE_LEASED }, data: { outcome: "route_failed" } })
         .catch(() => undefined);
       log.warn(
         { jobId: job.id, errorName: err instanceof Error ? err.name : typeof err },
@@ -268,27 +277,32 @@ async function route(
     : (action.actorId ?? (await agentActionStarter(db, firstEventId, null)));
   // A person's verdict on a routed document (#721): nothing starts while a reviewer still owes one on the current
   // version, and the verdict that completes them starts the router after a settle window (settle.ts), so a note
-  // added right after it is read. A plan's verdicts (its approval is claimed by the plan hook) and choices route as
+  // added right after it is read. A change of reviewers waits the same way (removing the last reviewer who owed a
+  // verdict completes the others). A plan's verdicts (its approval is claimed by the plan hook) and choices route as
   // before.
   const verdictOnly =
     !planSet &&
     !chose &&
     !action.stageClosed &&
-    events.every((e) => (e.kind === "approved" || e.kind === "changes_requested") && e.documentId === doc.id);
+    events.every((e) => SETTLE_KINDS.includes(e.kind) && e.documentId === doc.id);
   const key = set?.id ?? doc.id;
   let job: { id: string } | null;
   if (settled) {
-    // Still the decision it was: the reviewers it completed have not changed, nor the version it was given on.
-    const current = await db.document.findUnique({
-      where: { id: doc.id },
-      select: { currentVersion: { select: { number: true } } },
-    });
-    if (current?.currentVersion?.number !== events[0].versionNumber) {
-      await db.reviewJob.update({ where: { id: settled }, data: { outcome: SUPERSEDED, settleUntil: null } });
+    // Still the decision it was: nothing but verdicts happened since on the version it was given on, and no
+    // reviewer owes one again (one added meanwhile waits on its own job).
+    const last = events[events.length - 1];
+    if (!verdictOnly || !(await stillSettles(db, doc.id, last))) {
+      await db.reviewJob.updateMany({
+        where: { id: settled, outcome: SETTLE_LEASED },
+        data: { outcome: SUPERSEDED, settleUntil: null },
+      });
       return;
     }
     if ((await owedVerdicts(db, doc.id)) > 0) {
-      await db.reviewJob.update({ where: { id: settled }, data: { outcome: AWAITING_VERDICTS, settleUntil: null } });
+      await db.reviewJob.updateMany({
+        where: { id: settled, outcome: SETTLE_LEASED },
+        data: { outcome: AWAITING_VERDICTS, settleUntil: null },
+      });
       return;
     }
     job = { id: settled };
@@ -303,13 +317,13 @@ async function route(
     });
     if (!job) return;
     if (verdictOnly) {
-      if ((await owedVerdicts(db, doc.id)) > 0) {
-        await db.reviewJob.update({ where: { id: job.id }, data: { outcome: AWAITING_VERDICTS } });
-        log.info({ jobId: job.id, routerAgentId }, "router waits for the reviewers who still owe a verdict");
-      } else {
-        await startSettling(db, { jobId: job.id, documentId: doc.id, key });
-        log.info({ jobId: job.id, routerAgentId }, "router starts after the last verdict's settle window");
-      }
+      const settles = await settleVerdict(db, { jobId: job.id, documentId: doc.id, key });
+      log.info(
+        { jobId: job.id, routerAgentId },
+        settles === "awaiting"
+          ? "router waits for the reviewers who still owe a verdict"
+          : "router starts after the last verdict's settle window",
+      );
       return;
     }
   }
@@ -435,6 +449,10 @@ async function route(
       closeEvidence && typeof closeEvidence.level === "number" && typeof closeEvidence.tier === "number"
         ? { agentName: closer?.agent.name ?? "an agent", level: closeEvidence.level, tier: closeEvidence.tier }
         : null;
+    // A settled last verdict (#721): every reviewer's verdict on this version, each with its stored (redacted) note
+    // as it is now, so a note added in the settle window, or another reviewer's, reaches the router. A guest is "a
+    // guest", as in By.
+    const verdicts = verdictOnly ? await currentVerdicts(db, doc.id, events[0].versionNumber) : undefined;
     const task = routerTask({
       action: action.stageClosed ? "stage_closed" : chose ? "option_chosen" : events[events.length - 1].kind,
       // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their
@@ -454,6 +472,7 @@ async function route(
       note,
       builderStarted,
       ...(agentAccepted ? { agentAccepted } : {}),
+      ...(verdicts?.length ? { verdicts } : {}),
     });
     // One router decision at a time per piece of work (queue.ts): while its router run is running, this action
     // waits, and the next router run takes every action that waited.
@@ -465,6 +484,10 @@ async function route(
     });
     if (slot === "queued") {
       log.info({ jobId: job.id, routerAgentId }, "router run queued behind the work's running router run");
+      return;
+    }
+    if (slot === "gone") {
+      log.info({ jobId: job.id, routerAgentId }, "router not started: its action was already decided");
       return;
     }
     const started = await deps.startRouter({
@@ -488,6 +511,33 @@ async function route(
       "review routing failed",
     );
   }
+}
+
+/** Every reviewer's verdict on `version` of the document, oldest first, with its stored note. */
+async function currentVerdicts(
+  db: PrismaClient,
+  documentId: string,
+  version: number,
+): Promise<{ name: string; verdict: "approved" | "changes_requested"; note: string | null }[]> {
+  const rows = await db.documentReviewer.findMany({
+    where: {
+      documentId,
+      versionNumber: version,
+      verdict: { in: ["approved", "changes_requested"] },
+      verdictAt: { not: null },
+    },
+    orderBy: [{ verdictAt: "asc" }, { id: "asc" }],
+    select: { principalId: true, verdict: true, note: true },
+  });
+  const names = await principalNames(
+    db,
+    rows.flatMap((r) => (r.principalId ? [r.principalId] : [])),
+  );
+  return rows.map((r) => ({
+    name: r.principalId ? (names.get(r.principalId) ?? "a reviewer") : "a guest",
+    verdict: r.verdict === "approved" ? "approved" : "changes_requested",
+    note: r.note,
+  }));
 }
 
 /**
