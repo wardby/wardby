@@ -12,7 +12,7 @@
  * show them as text.
  */
 import type { PrismaClient } from "#prisma";
-import { workingOnSets } from "../work/working.js";
+import { liveOnSets } from "../work/working.js";
 import { optionGroup } from "./option-family.js";
 import { undecidedRounds } from "./undecided-rounds.js";
 import { stateBadge } from "./review-state.js";
@@ -76,7 +76,8 @@ export async function draftPartOf(db: Db, ids: readonly string[]): Promise<Map<s
   // A set an agent is working on now (working.ts: a live run that wrote it, a live router run of its review jobs, or
   // any run below those, such as the router's child revising a draft before it publishes) is Working: its drafts may be
   // the work in hand.
-  const marks = await workingOnSets(db, [...new Set(unwritten.map((d) => d.setId!))]);
+  // Real runs only (#721 R6-2): a router still about to decide keeps the draft part of its round, not "in hand".
+  const marks = await liveOnSets(db, [...new Set(unwritten.map((d) => d.setId!))]);
   const busy = (setId: string) => {
     const status = marks.get(setId)?.status;
     return status === "starting" || status === "working";

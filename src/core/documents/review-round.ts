@@ -6,7 +6,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { undecidedRounds } from "./undecided-rounds.js";
-import { workingOnSets } from "../work/working.js";
+import { liveOnSets } from "../work/working.js";
 import { documentRouter } from "../review-routing/lineage.js";
 
 export { undecidedRounds };
@@ -14,7 +14,7 @@ export { undecidedRounds };
 /**
  * The changes_requested documents among `docs` that wait rather than work (#721 WS): their round is undecided on a
  * routed document (a reviewer still owes a verdict and a router acts once every verdict is in, or the router has not
- * acted yet) and no agent is working on their set now (a live WorkingMark: workingOnSets' "starting" or "working").
+ * acted yet) and no agent is working on their set now (a live run: liveOnSets' "starting" or "working"; a router still about to decide is not one).
  * They read "Waiting · changes requested"; the rest "Working · changes requested" (the author's turn). Without a
  * router a send-back is the author's at once, as the Work row's "With <writer>" line says.
  */
@@ -32,7 +32,8 @@ export async function changesWaitingDocs(
   for (const [id, why] of [...undecided])
     if (why === "owed" && (await documentRouter(db, id)) === null) undecided.delete(id);
   const setIds = [...new Set(sentBack.flatMap((d) => (d.setId && undecided.has(d.id) ? [d.setId] : [])))];
-  const marks = await workingOnSets(db, setIds);
+  // Real runs only: a router still about to decide is the wait itself, not work under way (#721 R6-2).
+  const marks = await liveOnSets(db, setIds);
   const live = (setId: string | null) => {
     const m = setId ? marks.get(setId) : undefined;
     return m !== undefined && m.status !== "failed";

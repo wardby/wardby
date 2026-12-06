@@ -119,8 +119,12 @@ export async function routerPendingOnSets(db: PrismaClient, asked: string[]): Pr
   return out;
 }
 
-/** The marks of live and failed runs (workingOnSets, before a pending router decision is added). */
-async function liveOnSets(db: PrismaClient, asked: string[]): Promise<Map<string, WorkingMark>> {
+/**
+ * The marks of live and failed runs only (workingOnSets, before a pending router decision is added). For a check that
+ * must not count a router still about to decide as work under way (review-round.ts changesWaitingDocs: that minute is
+ * still the router's, so a sent-back document waits).
+ */
+export async function liveOnSets(db: PrismaClient, asked: string[]): Promise<Map<string, WorkingMark>> {
   const out = new Map<string, WorkingMark>();
   if (asked.length === 0) return out;
   // Stopped or done work has no agent at work (#721): the router told of the stop, or a run that could not be
