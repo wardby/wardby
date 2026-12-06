@@ -353,10 +353,10 @@ export function workStateDialog(
  * ("Finished by author — QA: Fail").
  */
 export function docBadgeText(
-  d: Pick<WorkRowView["documents"][number], "state" | "label" | "statusPage" | "acceptedByAgent">,
+  d: Pick<WorkRowView["documents"][number], "state" | "label" | "statusPage" | "acceptedByAgent" | "partOf">,
 ): string {
   if (d.statusPage) return "Status";
-  const text = stateBadge(d.state, { acceptedByAgent: d.acceptedByAgent ?? null });
+  const text = stateBadge(d.state, { acceptedByAgent: d.acceptedByAgent ?? null, partOf: d.partOf ?? null });
   return d.label ? `${text} — ${d.label}` : text;
 }
 

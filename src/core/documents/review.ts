@@ -41,6 +41,7 @@ import {
 } from "../review-routing/settle.js";
 import { lastReviewerText, noteAfterStartText, noteQueuedText, routerStartsSoonText } from "../work/state.js";
 import { earlierSetsOf } from "../work/earlier-sets.js";
+import { draftPartOf, partOfTitle } from "./draft-part-of.js";
 import { notifyDocumentChange } from "./events.js";
 import { planSetIsReport } from "../plans/report.js";
 import { groupFinishJobEventId, groupMembers, groupStillOpen } from "./alternative-group.js";
@@ -192,6 +193,12 @@ export interface ReviewView {
   flags: ReviewFlags;
   /** While an agent's close decides the state (#721 §11): who closed it, at which level and tier; else null. */
   acceptedByAgent: { agentName: string; level: number; tier: number } | null;
+  /**
+   * A draft whose set has moved on (draft-part-of.ts): the document in review it is part of (its title, when the
+   * viewer can read it) or its set's name. It reads "Draft · part of <this>", and offers no Finish and hand. Null
+   * otherwise, and for a share-link visitor.
+   */
+  partOf: string | null;
   /**
    * The document's set when it is in one and the viewer is a member: its id, gate and tier, and whether it is a report
    * set (plans/report.ts: never a gate, and its run's new version keeps a finished document finished). Null outside
@@ -871,6 +878,14 @@ export function routerStatusText(view: ReviewView, opts: { noted?: boolean } = {
   if (!mine || view.reviewers.some((r) => !(r.current && r.verdict !== "none"))) return null;
   if (!last?.settling) return null;
   return last.mine ? lastReviewerText(router) : `Every reviewer has given a verdict. ${routerStartsSoonText(router)}`;
+}
+
+/** The viewer's "part of" for a draft whose set has moved on (draft-part-of.ts), or null. */
+async function partOfFor(db: PrismaClient, documentId: string, viewer: Viewer): Promise<string | null> {
+  const p = (await draftPartOf(db, [documentId])).get(documentId);
+  if (!p) return null;
+  const readable = p.documentId !== null && (await documentAccess(db, p.documentId, viewer)) !== "none";
+  return partOfTitle(p, () => readable);
 }
 
 /** How recent the viewer's own verdict may be to read as still being recorded (lastVerdict.pending). */
@@ -1931,6 +1946,7 @@ export async function getReviewView(
         : null,
     replacedBy: state === "replaced" ? await replacedByOf(db, documentId, viewer) : null,
     acceptedByAgent: await acceptedByAgentOf(db, state, rule, events, visitor),
+    partOf: visitor || state !== "draft" ? null : await partOfFor(db, documentId, viewer),
     set:
       visitor || !doc.set
         ? null

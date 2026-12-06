@@ -145,14 +145,31 @@ a {
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
+/* In a narrow top bar the title gives way: it is cut with an ellipsis (min-width 0 on it and the trail), never
+   drawn under the review status or a Finish and hand button beside it. */
 .crumbs {
   display: flex;
   gap: 0.4rem;
   align-items: baseline;
   margin-right: auto;
   min-width: 0;
+  overflow: hidden;
+}
+/* The trail and the version pill keep their place; the trail's links give way first (cut, full text on hover),
+   then the title. */
+.crumbs > * {
+  flex: none;
+}
+.crumbs .crumb {
+  flex: 0 3 auto;
+  min-width: 1.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .crumbs .title {
+  flex: 0 1 auto;
+  min-width: 2rem;
   font-size: 1.05rem;
   overflow: hidden;
   text-overflow: ellipsis;

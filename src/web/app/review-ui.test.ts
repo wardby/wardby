@@ -1869,3 +1869,38 @@ describe("ReviewPanel: what a verdict does (#721 AV)", () => {
     expect(help(panel)).toBeNull();
   });
 });
+
+describe("ReviewPanel: a draft whose set has moved on (#721 AA)", () => {
+  it("reads Draft · part of <title>, and offers no Finish and hand in the card or the top bar", () => {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    new ReviewPanel(
+      {
+        api: { review: vi.fn() } as unknown as Api,
+        banner,
+        panel,
+        showReviewTab: vi.fn(),
+        showChanges: vi.fn(),
+        loadLatest: vi.fn(() => Promise.resolve()),
+        onLock: vi.fn(),
+        onState: vi.fn(),
+      },
+      {
+        ...payload(1),
+        state: "draft",
+        reviewers: [],
+        partOf: "Directions overview",
+        routing: { router: { id: "fr", name: "feature-router" }, jobs: [], finishRoutes: true },
+        can: { ...payload(1).can, submit: true, review: false },
+      },
+      1,
+    );
+    expect(banner.textContent).toContain("Draft · part of Directions overview");
+    expect(banner.querySelector(".rb-finish")).toBeNull();
+    const card = panel.querySelector(".rv-card")!.textContent ?? "";
+    expect(card).toContain("Draft · part of Directions overview. Nothing is being worked on it now.");
+    expect(panel.textContent).not.toContain("Finish and hand");
+  });
+});

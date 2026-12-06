@@ -114,7 +114,11 @@ export async function documentCard(
     title: doc.title,
     kind: content.format === "boards-v1" ? "design" : "document",
     state: review.state,
-    stateText: stateBadge(review.state, { declinedBy: review.declinedBy, acceptedByAgent: review.acceptedByAgent }),
+    stateText: stateBadge(review.state, {
+      declinedBy: review.declinedBy,
+      acceptedByAgent: review.acceptedByAgent,
+      partOf: review.partOf,
+    }),
     versionNumber: number,
     currentVersion: review.currentVersion,
     progress: { approved: review.progress.approved, total: review.progress.total },

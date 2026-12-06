@@ -152,9 +152,12 @@ export function stateBadge(
   opts: {
     declinedBy?: "person" | "choice" | null;
     acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
+    /** A draft whose set has moved on (draft-part-of.ts): what it is part of. */
+    partOf?: string | null;
   } = {},
 ): string {
   if (state === "changes_requested") return CHANGES_REQUESTED_TEXT;
+  if (state === "draft" && opts.partOf) return `Draft · part of ${opts.partOf}`;
   if (state === "approved" && opts.acceptedByAgent) {
     return `${SUPER_STATE_LABELS.closed} · ${agentAcceptedText(opts.acceptedByAgent.agentName)}`;
   }

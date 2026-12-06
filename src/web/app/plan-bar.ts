@@ -9,6 +9,7 @@
  * lists what they link to outside the set (set-inputs.ts), uncounted. An input opens with `?set=<id>`, and its page
  * shows this rail read-only (`asInput`), the input marked under Inputs.
  */
+import { draftPartOfText } from "../../core/documents/draft-part-of.js";
 import { planNoun, type PlanSetPayload } from "../../core/plans/page-payload.js";
 import { append, clear, h } from "./dom.js";
 import {
@@ -268,7 +269,9 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
       ? d.reviewState === "rejected"
         ? stateLabel("rejected")
         : "Removed"
-      : stateLabel(d.reviewState);
+      : d.partOf && d.reviewState === "draft"
+        ? draftPartOfText(d.partOf)
+        : stateLabel(d.reviewState);
     const state = h(
       d.pagePath ? "a" : "span",
       {

@@ -46,7 +46,7 @@ export const EVENT_LABEL: Record<string, string> = {
 
 /** What the viewer sees of a state: the fixed wording of core (Working / Waiting / Finished by author …), the label last. */
 type Badged = Pick<ReviewPayload, "state"> &
-  Partial<Pick<ReviewPayload, "declinedBy" | "replacedBy" | "acceptedByAgent" | "label">>;
+  Partial<Pick<ReviewPayload, "declinedBy" | "replacedBy" | "acceptedByAgent" | "label" | "partOf">>;
 
 /**
  * The state badge ("Finished by author — QA: Fail"): core's stateText, then the loop's label. A send-back reads
@@ -57,7 +57,11 @@ export function badgeText(r: Badged): string {
   const text =
     r.state === "replaced" && r.replacedBy
       ? `${stateText(r.state, null)} by ${r.replacedBy.title}`
-      : stateBadge(r.state, { declinedBy: r.declinedBy ?? null, acceptedByAgent: r.acceptedByAgent ?? null });
+      : stateBadge(r.state, {
+          declinedBy: r.declinedBy ?? null,
+          acceptedByAgent: r.acceptedByAgent ?? null,
+          partOf: r.partOf ?? null,
+        });
   return r.label ? `${text} — ${r.label}` : text;
 }
 

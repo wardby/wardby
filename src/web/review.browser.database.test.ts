@@ -496,7 +496,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     }, 90_000);
 
     it("with a router, Finish and hand to <router> leads the draft card and the top bar; the finished card shows the hand-off", async () => {
-      const d = await server.design({ title: "Handed", kind: "document", markdown: "# H\n\nx\n", access: "comment" });
+      const d = await server.design({
+        title: "Handed: a long direction title that needs more room than a narrow top bar has",
+        kind: "document",
+        markdown: "# H\n\nx\n",
+        access: "comment",
+      });
       const tag = d.documentId.slice(-8);
       const agent = (name: string, router: boolean) =>
         server.db.agent.create({
@@ -526,6 +531,27 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         // The top bar shows it too, as a visible button beside the status: it opens the finish step.
         const top = o.locator(".topbar .rb-finish");
         await expect.poll(() => top.textContent()).toBe(finishName);
+        // A narrow top bar cuts the title short: it never runs under the status or the button (#721 AA).
+        await o.setViewportSize({ width: 1000, height: 800 });
+        const title = (await o.locator(".topbar .crumbs .title").boundingBox())!;
+        for (const other of [".topbar .rb-status", ".topbar .rb-finish", ".topbar .page-actions"]) {
+          const b = (await o.locator(other).boundingBox())!;
+          const apart =
+            title.x + title.width <= b.x + 1 ||
+            b.x + b.width <= title.x + 1 ||
+            title.y + title.height <= b.y + 1 ||
+            b.y + b.height <= title.y + 1;
+          expect(apart, other).toBe(true);
+        }
+        const clipped = await o
+          .locator(".topbar .crumbs .title")
+          .evaluate(
+            (el) =>
+              el.scrollWidth > el.clientWidth &&
+              el.ownerDocument.defaultView!.getComputedStyle(el).textOverflow === "ellipsis",
+          );
+        expect(clipped).toBe(true);
+        await o.setViewportSize({ width: 1280, height: 800 });
         await top.click();
         await o.locator(".rv-form").getByRole("button", { name: finishName }).click();
         await expect.poll(() => o.locator(".topbar .rb-finish").count()).toBe(0);
@@ -562,6 +588,73 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       }
     }, 90_000);
 
+    it("a draft whose set has moved on reads Draft · part of <document in review>, with no Finish and hand", async () => {
+      const d = await server.design({
+        title: "Direction A",
+        kind: "document",
+        markdown: "# A\n\nx\n",
+        access: "comment",
+      });
+      const tag = d.documentId.slice(-8);
+      const owner = d.principalIds.owner;
+      const router = await server.db.agent.create({
+        data: {
+          name: `Feature router ${tag}`,
+          systemPrompt: "t",
+          model: "t",
+          budgetUsd: 1,
+          ownerId: owner,
+          router: true,
+        },
+      });
+      const set = await server.db.documentSet.create({
+        data: { agentId: router.id, ownerId: owner, name: `Directions ${tag}`, routerAgentId: router.id },
+      });
+      const overview = await createDocument(server.db, TEST_CIPHER, {
+        kind: "document",
+        ownerId: owner,
+        title: `Directions overview ${tag}`,
+        markdown: "# Overview\n",
+      });
+      try {
+        await server.db.document.updateMany({
+          where: { id: { in: [d.documentId, overview.id] } },
+          data: { setId: set.id },
+        });
+        await server.db.document.update({ where: { id: overview.id }, data: { reviewState: "in_review" } });
+        const o = await open(d.ownerCookie, d.documentId);
+        const status = o.locator(".topbar .rb-status");
+        await expect.poll(() => status.textContent()).toContain(`Draft · part of Directions overview ${tag}`);
+        expect(await o.locator(".topbar .rb-finish").count()).toBe(0);
+        // A narrow one-row top bar (#721 AA): the trail and title give way, and the version pill never runs under the
+        // status (it did between about 940 and 1060 px wide).
+        for (const width of [940, 1000, 1060, 1200]) {
+          await o.setViewportSize({ width, height: 800 });
+          const pill = (await o.locator(".topbar .crumbs > :last-child").boundingBox())!;
+          const state = (await status.boundingBox())!;
+          expect(pill.x + pill.width, `${width}px`).toBeLessThanOrEqual(state.x + 1);
+        }
+        await o.setViewportSize({ width: 1280, height: 800 });
+        await o.getByRole("tab", { name: "Review" }).click();
+        const card = o.locator(".rv-panel .rv-card");
+        await expect
+          .poll(() => card.textContent())
+          .toContain(`Draft · part of Directions overview ${tag}. Nothing is being worked on it now.`);
+        expect(await card.textContent()).not.toContain("Finish and hand");
+        // The set's rail says the same of the draft.
+        await expect
+          .poll(() => o.locator(".plan-rail").textContent())
+          .toContain(`Draft · part of Directions overview ${tag}`);
+      } finally {
+        await server.db.document.updateMany({
+          where: { id: { in: [d.documentId, overview.id] } },
+          data: { setId: null },
+        });
+        await server.db.document.deleteMany({ where: { id: overview.id } });
+        await server.db.documentSet.deleteMany({ where: { id: set.id } });
+        await server.db.agent.deleteMany({ where: { id: router.id } });
+      }
+    }, 90_000);
     it("a native option set shows the set bar on each option, and Choose on one rejects the other", async () => {
       const d = await server.design({
         title: "Concept A title",

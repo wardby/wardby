@@ -10,6 +10,7 @@
  * /frames only rewrites links in stored boards (frames.ts). Names only: no email of
  * any viewer, member or guest is ever part of a response. Review names and notes are stored redacted (review.ts).
  */
+import { draftPartOf, partOfTitle } from "../core/documents/draft-part-of.js";
 import { planSetIsReport } from "../core/plans/report.js";
 import type { ServerResponse } from "node:http";
 import { atLeast } from "../core/grants.js";
@@ -257,13 +258,27 @@ async function optionSetPayload(
 ): Promise<{ planSet: PlanSetPayload } | null> {
   const set = await readableOptionSet(deps.db, setId, viewer);
   if (!set) return null;
+  const bar = setBar(set.documents, documentId, viewer);
+  // A draft whose set has moved on reads "Draft · part of …" (draft-part-of.ts): the document named is one of the
+  // bar's (readable) members, else the set. None for a guest, whose view of the set is partial.
+  if (viewer.kind !== "guest") {
+    const partOf = await draftPartOf(
+      deps.db,
+      bar.documents.map((d) => d.id),
+    );
+    const readable = new Set(bar.documents.map((d) => d.id));
+    bar.documents = bar.documents.map((d) => {
+      const p = partOf.get(d.id);
+      return p ? { ...d, partOf: partOfTitle(p, (id) => readable.has(id)) } : d;
+    });
+  }
   return {
     planSet: {
       kind: "options",
       setId,
       name: set.name,
       number: 0,
-      ...setBar(set.documents, documentId, viewer),
+      ...bar,
       ...(await barInputs(deps, set.documents, viewer)),
     },
   };
@@ -396,6 +411,8 @@ export function reviewJson(view: ReviewView) {
     declinedBy: view.declinedBy,
     replacedBy: view.replacedBy,
     acceptedByAgent: view.acceptedByAgent,
+    // A draft whose set has moved on (draft-part-of.ts): what it is part of, as text.
+    partOf: view.partOf,
     label: view.label,
     labelOptions: view.labelOptions,
     flags: view.flags,

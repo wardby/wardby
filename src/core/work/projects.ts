@@ -607,6 +607,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         inputChangeCount: listed?.inputChangeCount ?? 0,
         statusPage: d.statusPage,
         acceptedByAgent: listed?.acceptedByAgent ?? null,
+        ...(listed?.partOf ? { partOf: listed.partOf } : {}),
       },
     ],
     rejectedCount: 0,

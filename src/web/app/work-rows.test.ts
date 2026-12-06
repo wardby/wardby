@@ -801,6 +801,8 @@ describe("review states on a row", () => {
   it("badges a document with core's wording and its label, and a status page as Status", () => {
     const d = (over: object) => docBadgeText({ state: "draft", label: null, statusPage: false, ...over });
     expect(d({})).toBe("Working");
+    // A draft whose set has moved on (#721 AA): what it is part of, not "Working".
+    expect(d({ partOf: "Directions overview" })).toBe("Draft · part of Directions overview");
     expect(d({ state: "finished", label: "QA: Fail" })).toBe("Finished by author — QA: Fail");
     expect(d({ state: "in_review" })).toBe("Waiting");
     expect(d({ state: "changes_requested", label: "Needs work" })).toBe(`${CHANGES_REQUESTED_TEXT} — Needs work`);

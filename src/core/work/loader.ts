@@ -4,6 +4,7 @@
  * plan-reachable), so a document the viewer cannot read is never added. rows.ts (tabs), projects.ts and crumbs.ts read
  * it. Queries are batched per call; nothing here logs.
  */
+import { draftPartOf, partOfTitle } from "../documents/draft-part-of.js";
 import type { PrismaClient } from "#prisma";
 import { actsForOwner, atLeast, grantedAccessMap, type Acting } from "../grants.js";
 import { documentAccess, type DocumentAccess } from "../documents/access.js";
@@ -140,6 +141,11 @@ export interface WorkRow {
     statusPage: boolean;
     /** While an agent's close decides it (#721 §11): who closed it, at which level and tier; else null. */
     acceptedByAgent: ReviewView["acceptedByAgent"];
+    /**
+     * A draft whose set has moved on (draft-part-of.ts): the document in review it is part of (its title, when the
+     * viewer reads it) or its set's name, as text; it reads "Draft · part of <this>". Absent otherwise.
+     */
+    partOf?: string;
   }[];
   rejectedCount: number;
   /**
@@ -595,6 +601,13 @@ export async function loadWork(
   }));
 
   const acceptedBy = await acceptedByAgentMany(db, loadedDocs);
+  // Drafts whose set has moved on: named by a document this viewer reads (one of the loaded ones), else the set.
+  const partOfRaw = await draftPartOf(
+    db,
+    loadedDocs.filter((d) => d.state === "draft" && d.setId !== null).map((d) => d.id),
+  );
+  const loadedIds = new Set(loadedDocs.map((d) => d.id));
+  const partOf = new Map([...partOfRaw].map(([id, p]) => [id, partOfTitle(p, (x) => loadedIds.has(x))]));
 
   // Group: a set's readable documents are one row; a document outside a set is its own row.
   const groups = new Map<string, typeof loadedDocs>();
@@ -1002,6 +1015,7 @@ export async function loadWork(
           inputChangeCount: changedBy.get(d.id)?.length ?? 0,
           statusPage: d.statusPage,
           acceptedByAgent: acceptedBy.get(d.id) ?? null,
+          ...(partOf.has(d.id) ? { partOf: partOf.get(d.id)! } : {}),
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),

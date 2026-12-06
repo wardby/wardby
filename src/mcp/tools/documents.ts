@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { draftPartOfText } from "../../core/documents/draft-part-of.js";
 import type { PrismaClient } from "#prisma";
 import type { WardbyMcpServer } from "../server.js";
 import { McpError } from "../errors.js";
@@ -292,6 +293,11 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
     );
   // The label is text an agent or person chose: reviewText only, never the structure.
   if (view.label) lines.push(`Label: ${JSON.stringify(view.label)}`);
+  // A draft whose set has moved on (draft-part-of.ts): the page's state words; the title is text.
+  if (view.partOf)
+    lines.push(
+      `${draftPartOfText(JSON.stringify(view.partOf))}. Nothing is being worked on it now; no finish to hand on.`,
+    );
   if (view.forced)
     lines.push(`${stateText("approved", null)} (forced by ${view.forced.byName}) · ${view.forced.notes.join(" · ")}`);
   // An agent's close: its name is text (reviewText only); level and tier are numbers (also structured).

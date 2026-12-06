@@ -97,6 +97,20 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
   const list = async (principalId: string, opts: Parameters<typeof listWork>[2]) =>
     (await listWork(db, principalId, opts)) as WorkList;
 
+  it("a draft whose set's overview is in review reads part of it (#721 AA): by title when readable, else the set", async () => {
+    const setId = await newSet("Directions AA");
+    const overview = await doc("Directions overview AA", { setId });
+    const draft = await doc("Direction A AA", { setId });
+    await setReview(overview, "in_review");
+    const ownRow = (await loadWork(db, ownerId)).rows.find((r) => r.setId === setId)!;
+    expect(ownRow.row.documents.find((d) => d.id === draft)?.partOf).toBe("Directions overview AA");
+    expect(ownRow.row.documents.find((d) => d.id === overview)?.partOf).toBeUndefined();
+    // A viewer who reads only the draft: the set's name, never the title of a document they cannot read.
+    await grant(draft, viewerId, "read");
+    const theirRow = (await loadWork(db, viewerId)).rows.find((r) => r.setId === setId)!;
+    expect(theirRow.row.documents.map((d) => [d.id, d.partOf])).toEqual([[draft, "Directions AA"]]);
+  });
+
   it("a viewer sees only rows and documents they can read; a set with an unreadable document shows the rest", async () => {
     const setId = await newSet("Mixed set");
     const a = await doc("Readable A", { setId });

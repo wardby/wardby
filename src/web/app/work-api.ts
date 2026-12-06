@@ -76,6 +76,8 @@ export interface WorkRowView {
     asksYou?: boolean;
     /** While an agent's close decides it: who closed it, at which level and tier (shown as core's wording). */
     acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
+    /** A draft whose set has moved on: what it is part of ("Draft · part of <this>"), as text. */
+    partOf?: string;
   }[];
   rejectedCount: number;
   /** Archive: the viewer owns every member not archived yet (a rejected option included). */
