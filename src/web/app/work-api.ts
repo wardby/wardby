@@ -131,6 +131,8 @@ export interface WaitingSummaryView {
     documentId: string;
     title: string;
     setName: string | null;
+    /** "<feature> · <title>" (core stage-title.ts docLinkText); absent from an older server. */
+    linkText?: string;
     pagePath: string;
     verdict: "approved" | "changes_requested";
     version: number;

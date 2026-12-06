@@ -5,7 +5,14 @@
  *
  * Every server string is set as text (dom.ts h()). A tracker URL is linked only when it parses as http: or https:.
  */
-import { indexStageTitle, indexStageTooltip, issueViewTitle, setNameTooltip } from "../../core/work/stage-title.js";
+import {
+  docFeatureName,
+  docLinkText,
+  indexStageTitle,
+  indexStageTooltip,
+  issueViewTitle,
+  setNameTooltip,
+} from "../../core/work/stage-title.js";
 import { relativeTime } from "./comments.js";
 import { timeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
@@ -834,6 +841,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   const others = lead ? row.documents.filter((d) => !d.asksYou) : [];
   const ordered = lead ? [...own, ...others] : row.documents;
   const folded: HTMLElement[] = [];
+  // On the work index a document link leads with its feature (#721 FN): "<feature> · <title>" unless the title holds it.
+  const feature = ctx.stageTitles ? null : docFeatureName(row);
   const docItem = (d: WorkRowView["documents"][number]) => {
     const li = h(
       "li",
@@ -849,7 +858,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           data: { focusKey: `row:${row.id}:doc-${d.id}` },
         },
         kindIcon(d.kind),
-        shown(d.title),
+        ctx.stageTitles ? shown(d.title) : docLinkText(feature, d.title),
       ),
       d.asksYou ? h("span", { class: "w-needs-you" }, NEEDS_YOU_TEXT) : null,
       h(

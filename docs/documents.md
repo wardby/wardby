@@ -304,6 +304,15 @@ show breadcrumbs back to the project and set (a guest sees only the title; on
 a phone they fold), and a document page in a set shows `<agent> is working on
 this set · started <n> min ago`.
 
+**Document links.** On the work index (every tab, and Waiting for me's
+**Waiting on others**), a document's link in a set reads "<feature> · <document
+title>" ("ux1-order-notes · Critique"): the feature is the set's name less a
+trailing repeat of its stage, and it is left out when the title already holds
+its words or the name is only the stage. `list_work` gives the same text as
+each document's `linkText` (and each **Waiting on others** row's), in
+`titlesText`. A project's own view keeps the plain titles: its rows share the
+feature.
+
 **Row actions.** A row offers only what the document page would offer the same
 person, under the same rules. In an expanded row, **Approve v`n`** appears on a
 document for a reviewer asked on it who has not approved its current version

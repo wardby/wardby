@@ -118,8 +118,15 @@ export function renderSummarySections(
           h(
             "div",
             { class: "w-moving-name" },
-            h("a", { class: "w-title-link", attrs: { href: r.pagePath }, onClick: navClick(nav, r.pagePath) }, r.title),
-            r.setName ? h("span", { class: "w-set-name muted" }, r.setName) : null,
+            // "<feature> · <title>" as one link (#721 FN); the set name beside it only when the link does not lead with it.
+            h(
+              "a",
+              { class: "w-title-link", attrs: { href: r.pagePath }, onClick: navClick(nav, r.pagePath) },
+              r.linkText ?? r.title,
+            ),
+            r.setName && (r.linkText ?? r.title) === r.title
+              ? h("span", { class: "w-set-name muted" }, r.setName)
+              : null,
           ),
           h(
             "div",

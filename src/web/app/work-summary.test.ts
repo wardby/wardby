@@ -97,6 +97,13 @@ describe("Waiting for me's summary", () => {
     );
   });
 
+  it("a reviewed row's link leads with its feature when the server says so, and then no set name beside it (#721 FN)", () => {
+    const host = draw(summary({ moving: [], reviewed: [{ ...reviewed, linkText: "ux1-order-notes · Critique" }] }));
+    const row = host.querySelector("section.w-reviewed li")!;
+    expect(row.querySelector("a.w-title-link")?.textContent).toBe("ux1-order-notes · Critique");
+    expect(row.querySelector(".w-set-name")).toBeNull();
+  });
+
   it("shows five rows, then Show all (n) expands in place", () => {
     const shown: ShownAll = new Set();
     let host = draw(summary({ moving: Array.from({ length: 7 }, (_, i) => feature(i)) }), shown);

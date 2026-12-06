@@ -413,6 +413,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     // Free text is lifted into the wrapped block and referenced by marker.
     expect(row).not.toHaveProperty("title");
     expect(mine.json.titlesText).toContain(`${setId}.title: "Wm set"`);
+    // Each document's link text as the work index shows it (#721 FN), lifted as text.
+    expect(mine.json.titlesText).toContain(`${docId}.linkText: "Wm set · Wm in set"`);
     expectWrapped(mine.json.titlesText);
     expect(JSON.stringify({ ...mine.json, titlesText: "" })).not.toContain("Wm set");
     // Enum and id strings stay structured.

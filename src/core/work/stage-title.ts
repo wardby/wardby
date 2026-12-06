@@ -67,3 +67,30 @@ export function stageIndex(stage: string | null, loopStages: readonly string[]):
   const i = loopStages.findIndex((s) => s.toLowerCase() === key);
   return i < 0 ? null : i;
 }
+
+/**
+ * The feature a document link on the work index leads with (#721 FN): a set's name less a trailing repeat of its
+ * stage (indexStageTitle), the whole name for a set without a stage; null for a document outside a set, or a set whose
+ * name only repeats its stage.
+ */
+export function docFeatureName(row: { kind: string; title: string; stage: string | null }): string | null {
+  if (row.kind !== "set") return null;
+  const staged = indexStageTitle(row);
+  return staged ? staged.setName : row.title || null;
+}
+
+/**
+ * A document link's text on the work index and in list_work (#721 FN): "<feature> · <title>", or the title alone when
+ * there is no feature or the title already holds its words (compared ignoring case and separators).
+ */
+export function docLinkText(feature: string | null, title: string): string {
+  if (!feature) return title;
+  const name = wordsOf(feature)
+    .map((w) => w.key)
+    .join(" ");
+  const own = wordsOf(title)
+    .map((w) => w.key)
+    .join(" ");
+  if (name === "" || ` ${own} `.includes(` ${name} `)) return title;
+  return `${feature} · ${title}`;
+}

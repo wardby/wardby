@@ -30,6 +30,8 @@ export interface ReviewedByMe {
   title: string;
   /** The set or feature name, in grey; null outside a set. */
   setName: string | null;
+  /** The link's text (stage-title.ts docLinkText): "<feature> · <title>", or the title when it holds the feature. */
+  linkText?: string;
   pagePath: string;
   verdict: "approved" | "changes_requested";
   version: number;

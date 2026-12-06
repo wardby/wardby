@@ -3,6 +3,7 @@ import { WORK_STATE_OPEN_TEXT, workStateControlText } from "../../core/work/work
 import { describe, expect, it, vi } from "vitest";
 import { agentAcceptedText, CHANGES_REQUESTED_TEXT } from "../../core/documents/review-state.js";
 import { icon } from "./icons.js";
+import { docFeatureName, docLinkText } from "../../core/work/stage-title.js";
 import { ApiError, workErrorMessage, type WorkApi, type WorkRowView } from "./work-api.js";
 import {
   archiveConfirmText,
@@ -484,7 +485,8 @@ describe("Waiting for me: the row leads with the viewer's task", () => {
     const items = [...docs.querySelectorAll<HTMLLIElement>(":scope > li")];
     expect(items[0].classList.contains("needs-you")).toBe(true);
     expect(items[0].querySelector(".w-needs-you")?.textContent).toBe("Needs you");
-    expect(items[0].querySelector("a")?.textContent).toBe("Checkout UI build notes");
+    // The link leads with the set's name (#721 FN).
+    expect(items[0].querySelector("a")?.textContent).toBe("Stories · Checkout UI build notes");
     expect(items.slice(1, 3).map((li) => li.hidden)).toEqual([true, true]);
     const more = host.querySelector<HTMLButtonElement>(".w-more-docs")!;
     expect(more.textContent).toBe("2 more in this set");
@@ -512,10 +514,25 @@ describe("Waiting for me: the row leads with the viewer's task", () => {
     const { host } = mount(waitingRow());
     expect(host.querySelector(".w-task")).toBeNull();
     expect([...host.querySelectorAll(".w-docs > li > a")].map((a) => a.textContent)).toEqual([
-      "Vault API contract",
-      "Checkout UI build notes",
-      "Design A",
+      "Stories · Vault API contract",
+      "Stories · Checkout UI build notes",
+      "Stories · Design A",
     ]);
+  });
+
+  it("a document link names its feature once (#721 FN): the set name less its stage, never twice", () => {
+    expect(
+      docLinkText(docFeatureName({ kind: "set", title: "ux1-order-notes-critique", stage: "Critique" }), "Critique"),
+    ).toBe("ux1-order-notes · Critique");
+    // A title that already holds the feature, a set named only by its stage, and a lone document: the title alone.
+    expect(docLinkText("ux1-order-notes", "ux1 order notes: directions overview")).toBe(
+      "ux1 order notes: directions overview",
+    );
+    expect(docFeatureName({ kind: "set", title: "Critique", stage: "Critique" })).toBeNull();
+    expect(docFeatureName({ kind: "document", title: "Notes", stage: null })).toBeNull();
+    // The issue view (stage titles) keeps the title alone: its rows share the feature.
+    const { host } = mount(waitingRow(), { stageTitles: true });
+    expect(host.querySelector(".w-docs > li > a")?.textContent).not.toContain("Stories ·");
   });
 });
 

@@ -4,6 +4,7 @@
  * plan-reachable), so a document the viewer cannot read is never added. rows.ts (tabs), projects.ts and crumbs.ts read
  * it. Queries are batched per call; nothing here logs.
  */
+import { docFeatureName, docLinkText } from "./stage-title.js";
 import { draftPartOf, partOfTitle } from "../documents/draft-part-of.js";
 import type { PrismaClient } from "#prisma";
 import { actsForOwner, atLeast, grantedAccessMap, type Acting } from "../grants.js";
@@ -1064,6 +1065,7 @@ export async function loadWork(
         documentId: d.id,
         title: d.title,
         setName: set ? row.title : null,
+        linkText: docLinkText(docFeatureName(row), d.title),
         pagePath: `/d/${d.id}`,
         verdict: mine,
         version: d.version,

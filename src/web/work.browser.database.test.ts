@@ -231,7 +231,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const p = await open(quiet.cookie);
     expect(await selectedTab(p)).toMatch(/^Waiting for me/);
     expect(await rowTitles(p)).toEqual([]);
-    expect(await p.locator("section.w-reviewed a.w-title-link").allTextContents()).toEqual(["Quiet story"]);
+    // The link leads with its set's name (#721 FN).
+    expect(await p.locator("section.w-reviewed a.w-title-link").allTextContents()).toEqual([
+      "Quiet stories · Quiet story",
+    ]);
     // Its title opens the document's own page.
     await p.locator("section.w-reviewed a.w-title-link").click();
     await p.waitForURL(`**/d/${d}`);
@@ -311,7 +314,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await toggle.click();
     expect(await toggle.getAttribute("aria-expanded")).toBe("true");
     const docs = p.locator(".w-row .w-docs a");
-    expect(await docs.allTextContents()).toEqual(["Concept A", "Concept B"]);
+    expect(await docs.allTextContents()).toEqual(["Concepts · Concept A", "Concepts · Concept B"]);
     expect(await docs.first().getAttribute("href")).toBe(`/d/${one}`);
 
     const quiet = p.getByRole("button", { name: /^Gone quiet/ });
