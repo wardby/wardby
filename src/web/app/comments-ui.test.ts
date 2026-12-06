@@ -3,6 +3,17 @@ import { describe, expect, it, vi } from "vitest";
 import type { Api, DocumentPayload, ThreadView } from "./api.js";
 import { CommentsUI, commentsByText } from "./comments-ui.js";
 import type { AnchorSurface } from "./surface.js";
+import {
+  alreadyInText,
+  CLOSED_OPEN_COMMENTS_TEXT,
+  quotesComment,
+  RESOLVE_HELP_TEXT,
+  SEND_AGAIN_TEXT,
+  sendAgainConfirmText,
+  sendFromNextText,
+  SEND_INSTRUCTION_LABEL,
+  sentToAgentText,
+} from "../../core/documents/input-thread-words.js";
 
 const thread = (id: string, status = "open"): ThreadView => ({
   id,
@@ -327,5 +338,158 @@ describe("CommentsUI: one person's threads", () => {
     const { ui } = setup([thread("1"), thread("2")]);
     ui.showBy({ name: "Lee", commentIds: ["c1"], total: 2 });
     expect(document.body.textContent).toContain("Comments by Lee on this version (the newest 1 of 2)");
+  });
+});
+
+describe("CommentsUI: #721 fix round (document page)", () => {
+  const writer = (threads: ThreadView[], extra: Partial<DocumentPayload> = {}) => {
+    const s = setup(threads);
+    const api = s.api as unknown as Record<string, unknown>;
+    api.send = vi.fn(() => Promise.resolve({ runId: "r1", status: "queued" }));
+    api.sendInputThreads = vi.fn(() => Promise.resolve({}));
+    const payload = {
+      ...s.payload,
+      document: { canSend: true, title: "Critique", agentName: "loop-critic" },
+      version: {
+        number: 2,
+        format: "markdown",
+        markdown: "# Critique\n\nThe card ignores screen-reader users entirely.\n",
+      },
+      me: { kind: "member", name: "Ana", access: "write" },
+      ...extra,
+    } as unknown as DocumentPayload;
+    api.load = async () => payload;
+    s.ui.apply(payload);
+    return {
+      ...s,
+      payload,
+      send: api.send as ReturnType<typeof vi.fn>,
+      sendInput: api.sendInputThreads as ReturnType<typeof vi.fn>,
+    };
+  };
+  const button = (name: string | RegExp) =>
+    [...document.querySelectorAll("button")].find((b) =>
+      typeof name === "string" ? b.textContent?.trim() === name : name.test(b.textContent ?? ""),
+    );
+
+  it("names the comment's ⋯ button by its number (E7), and says what Resolve does (D6)", () => {
+    const { handlers } = setup([thread("3")]);
+    handlers().activate("3");
+    const menu = document.querySelector<HTMLButtonElement>('.cpop button[data-act="menu"]');
+    expect(menu?.getAttribute("aria-label")).toBe("More actions for comment #3");
+    const resolve = document.querySelector<HTMLButtonElement>(".cpop .resolvebtn")!;
+    expect(resolve.title).toBe(RESOLVE_HELP_TEXT);
+    const help = document.getElementById(resolve.getAttribute("aria-describedby")!);
+    expect(help?.textContent).toBe(RESOLVE_HELP_TEXT);
+  });
+
+  it("Send selected opens a confirm with the threads and a note box; Send passes the note; then says it was sent (E1)", async () => {
+    const { send } = writer([thread("1"), thread("2")]);
+    // Each tick redraws the panel: ask for the boxes again.
+    for (const n of [0, 1]) document.querySelectorAll<HTMLInputElement>(".tp-row input[type=checkbox]")[n].click();
+    button(/^✦ Send selected to loop-critic \(2\)$/)!.click();
+    // Nothing is sent until Send.
+    expect(send).not.toHaveBeenCalled();
+    const confirm = document.querySelector(".tp-send-confirm")!;
+    expect(confirm.querySelector("h4")?.textContent).toBe("Send 2 comments to loop-critic:");
+    expect([...confirm.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["#1 “q1”", "#2 “q2”"]);
+    const note = confirm.querySelector("textarea")!;
+    expect(note.getAttribute("aria-label")).toBe(SEND_INSTRUCTION_LABEL);
+    note.value = "Keep it short";
+    note.dispatchEvent(new Event("input"));
+    button("Send")!.click();
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith(["1", "2"], "Keep it short"));
+    await vi.waitFor(() =>
+      expect(document.querySelector(".tp-sent-note")?.textContent).toBe(sentToAgentText(2, "loop-critic")),
+    );
+    expect(document.querySelector(".tp-send-confirm")).toBeNull();
+  });
+
+  it("Cancel closes the confirm and sends nothing (E1)", () => {
+    const { send } = writer([thread("1")]);
+    document.querySelector<HTMLInputElement>(".tp-row input[type=checkbox]")!.click();
+    button(/^✦ Send selected/)!.click();
+    button("Cancel")!.click();
+    expect(document.querySelector(".tp-send-confirm")).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("marks an input comment this document already quotes, and asks before sending it again (E13)", async () => {
+    const quoted = {
+      id: "it1",
+      number: 4,
+      createdAt: new Date().toISOString(),
+      input: { id: "in1", title: "Directions overview", kind: "document" as const },
+      place: "“card”",
+      comments: [
+        {
+          id: "ic1",
+          author: { kind: "member" as const, name: "Lee" },
+          body: "The card ignores screen-reader users entirely.",
+          createdAt: new Date().toISOString(),
+          editedAt: null,
+          mine: false,
+        },
+      ],
+    };
+    const fresh = {
+      ...quoted,
+      id: "it2",
+      number: 5,
+      comments: [{ ...quoted.comments[0], id: "ic2", body: "Add a map." }],
+    };
+    const { sendInput } = writer([], {
+      inputThreads: { threads: [quoted, fresh], total: 2, sendRefused: null },
+    });
+    const rows = [...document.querySelectorAll<HTMLElement>(".tp-input")];
+    expect(rows[0].querySelector(".tp-already-in")?.textContent).toBe(alreadyInText("Critique"));
+    expect(rows[1].querySelector(".tp-already-in")).toBeNull();
+    rows[0].querySelector<HTMLButtonElement>(".tp-input-acts button")!.click();
+    expect(sendInput).not.toHaveBeenCalled();
+    expect(document.querySelector(".tp-send-again p")?.textContent).toBe(
+      sendAgainConfirmText("Critique", "loop-critic"),
+    );
+    button(SEND_AGAIN_TEXT)!.click();
+    await vi.waitFor(() => expect(sendInput).toHaveBeenCalledWith(["it1"]));
+  });
+
+  it("a closed document with open comments says where to send them from, on the page and the comment (E6)", () => {
+    const s = setup([thread("1")]);
+    const closedNote = document.body.appendChild(document.createElement("div"));
+    const ui = new CommentsUI(
+      {
+        api: s.api,
+        surface: s.surface,
+        stage: document.body.appendChild(document.createElement("div")),
+        page: document.body.appendChild(document.createElement("div")),
+        panel: document.body.appendChild(document.createElement("div")),
+        count: document.body.appendChild(document.createElement("div")),
+        onViewer: () => undefined,
+        closedNote,
+      },
+      s.payload.me,
+    );
+    ui.apply({ ...s.payload, nextStage: { id: "n1", title: "Critique" } });
+    expect(closedNote.hidden).toBe(false);
+    expect(closedNote.textContent).toBe(`${CLOSED_OPEN_COMMENTS_TEXT} ${sendFromNextText("Critique")}`);
+    expect(closedNote.querySelector("a")?.getAttribute("href")).toBe("/d/n1?tab=comments#comments-on-inputs");
+    // Only open comments: all resolved, nothing to say.
+    ui.apply({
+      ...s.payload,
+      threads: [thread("1", "resolved")],
+      nextStage: { id: "n1", title: "Critique" },
+    });
+    expect(closedNote.hidden).toBe(true);
+  });
+});
+
+describe("quotesComment (#721 E13)", () => {
+  it("finds the whole comment or one long sentence of it, ignoring case, spacing and Markdown marks", () => {
+    const doc = "## Points\n\n> **The card ignores screen-reader users** entirely, says Lee.\n";
+    expect(quotesComment(doc, "the card ignores   screen-reader users")).toBe(true);
+    expect(quotesComment(doc, "Nice work. The card ignores screen-reader users entirely. Fix it?")).toBe(true);
+    expect(quotesComment(doc, "Add a map.")).toBe(false);
+    // Too short to tell.
+    expect(quotesComment(doc, "card")).toBe(false);
   });
 });

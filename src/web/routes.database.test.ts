@@ -9,11 +9,11 @@ import { JSDOM, VirtualConsole } from "jsdom";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../core/db.js";
-import { createDocument } from "../core/documents/service.js";
+import { createDocument, publishVersion } from "../core/documents/service.js";
 import { attachSecret, createSecret } from "../core/secrets.js";
 import { redeemLiveTicket } from "../core/documents/live/store.js";
 import { createShareLink, revokeShareLink } from "../core/documents/share-links.js";
-import { sendThreadsToAgent } from "../core/documents/agent-loop.js";
+import { MAX_SEND_INSTRUCTION_CHARS, sendThreadsToAgent } from "../core/documents/agent-loop.js";
 import { RateLimitError, type RateLimiter } from "../mcp/auth/self-hosted/rate-limit.js";
 import { buildMcpServer } from "../mcp/server.js";
 import { loggablePath, startHttpServer, type HttpServerHandle } from "../mcp/transport/streamable-http.js";
@@ -287,6 +287,27 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       const raw = /window\.__WARDBY__ = (.*?);<\/script>/s.exec(html)![1];
       expect(raw).not.toContain("<");
       expect(html).not.toContain(OWNER_EMAIL);
+    });
+
+    it("seenVersion (#721 D4): the version at my last visit when someone else published since, else none", async () => {
+      const doc = (await createDocument(db, cipher, { ownerId: owner.id, title: "Seen", markdown: "one" })).id;
+      const { jar } = await session(owner.id);
+      // Each visit as if two minutes after the one before (a visit is recorded at most once a minute): the last
+      // visit and the versions move back together.
+      const seen = async () => {
+        await db.$executeRaw`UPDATE "DocumentVisit" SET "visitedAt" = "visitedAt" - interval '2 minutes' WHERE "documentId" = ${doc}`;
+        await db.$executeRaw`UPDATE "DocumentVersion" SET "createdAt" = "createdAt" - interval '2 minutes' WHERE "documentId" = ${doc}`;
+        return bootstrapOf(await (await call(`/d/${doc}`, { jar })).text()).seenVersion;
+      };
+      // First visit: nothing seen before.
+      expect(await seen()).toBeUndefined();
+      // My own edit is not news.
+      await publishVersion(db, cipher, { documentId: doc, markdown: "two", via: "editor", createdById: owner.id });
+      expect(await seen()).toBeUndefined();
+      // Someone else's (or an agent's) is: v2 seen, v3 new; then seen.
+      await publishVersion(db, cipher, { documentId: doc, markdown: "three", via: "agent" });
+      expect(await seen()).toBe(2);
+      expect(await seen()).toBeUndefined();
     });
 
     it("still serves the page when its document cannot be put in the bootstrap: the app fetches it", async () => {
@@ -1128,6 +1149,33 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       });
       expect(unwired.status).toBe(501);
       expect(await db.comment.count({ where: { body: "unwired send" } })).toBe(0);
+    });
+
+    it("the send's note (#721 E1): trimmed and passed on; not a string or too long is 400 and nothing is sent", async () => {
+      const sends: Record<string, unknown>[] = [];
+      const sendThreads = async (input: Record<string, unknown>) => {
+        sends.push(input);
+        return { runId: "run-1" };
+      };
+      await withServer({ sendThreads }, async (base) => {
+        const m = await session(member.id);
+        const send = (instruction: unknown) =>
+          callAt(base, `/d/api/${docId}/send`, {
+            method: "POST",
+            jar: m.jar,
+            csrf: m.csrf,
+            body: { threadIds: [], instruction },
+          });
+        for (const bad of [42, "x".repeat(MAX_SEND_INSTRUCTION_CHARS + 1)]) {
+          const res = await send(bad);
+          expect(res.status).toBe(400);
+        }
+        expect(sends).toEqual([]);
+        await send("  Keep it short.  ");
+        await send("   ");
+        expect(sends[0]).toMatchObject({ instruction: "Keep it short." });
+        expect(sends[1]).not.toHaveProperty("instruction");
+      });
     });
   });
 

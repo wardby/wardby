@@ -10,6 +10,9 @@ tags:
     review,
     approve,
     reviewers,
+    help link,
+    based on,
+    what changed,
     inputs,
     set inputs,
     add reviewers,
@@ -70,6 +73,8 @@ A named reviewer can also request changes on a document every reviewer approved:
 
 To change your verdict, give the other one on the same version: after approving, **Request changes on vN** (or `review_document` with `request_changes` and the same `versionNumber`); after requesting changes, **Approve vN** (or `approve`). The newer verdict replaces yours, with its own note; your earlier verdict stays in History. To change only the note, save a new one under your verdict (or give the same verdict again with `note`). On a routed document a verdict changed before the router starts moves its start a minute later; after it started, the change is a new verdict the router hears about. A verdict cannot be changed on a force approved document, and a verdict on an older version counts for nothing until you give one on the current version.
 
+Under your verdict, one line says how long you can still change it: "You can change this until <router> starts the next stage." on a routed document (or "…until its owner starts the next stage." without a router). Once the next stage has started the line is gone: a change then is a late one (see above). After a force approval it reads "It can no longer change: the document was force-approved." `review_document`'s result says the same in `reviewText`.
+
 ## Reject
 
 A document of a set, a [plan](plan-documents.md) or a set made by a native agent (`doc_create` with `set`), can be **rejected** instead of approved, for example a design option nobody chose. The owner, the final approver or a named member reviewer chooses **Reject** in the Review tab (or calls `reject_document`) and gives a note, such as "Option B was chosen". The document becomes Rejected:
@@ -101,7 +106,7 @@ A writer reopens a rejected document for review to bring it back into its set: l
 
 ## Finished, replaced and the loop's marks on the page
 
-Besides the verdicts, the Review tab offers (only where the server allows it). The owner's are under **Owner actions**: the everyday ones first (Edit reviewers, Mark finished, Mark replaced by…, Reopen for review), then **Force approve**, **Archive** and **Make this set a gate** last, each with one line on what it does.
+Besides the verdicts, the Review tab offers (only where the server allows it). The owner's are under **Owner actions**: the everyday ones first (Edit reviewers, Mark finished, Mark replaced by…, Reopen for review), then **Force approve**, **Archive** and **Make this set a gate** last, each with one line on what it does. **Edit reviewers**: "Changes who is asked. People you add are asked for a verdict on the current version; people you remove are not asked any more." **Mark replaced by…**: "Closes it as replaced by a newer document: its reviewers are not asked any more and it becomes a read-only record." **Force approve**: "Approves the current version now, over the reviewers who have not approved; needs a note. No one else is asked." (on a routed document, "<router> then decides what comes next." follows). Parking and stopping work are on the Work page's rows, not on the document page.
 
 - **Mark finished** (the owner, on a draft outside a gate, a plan and a status page): a confirm step with an optional note, then the document is **Finished by author**. Nothing waits on it and it is not locked; publishing a new version puts it back to **Working**. On a document with a review router, finishing hands it to the router: the draft card says so and leads with **Finish and hand to <router>** (also a button in the top bar; the finish step is headed and confirmed with the same name), and the finished card shows what the router started (see [Route work from reviews](route-work-from-reviews.md)).
 - **Mark replaced by…**: pick a newer document of the same set, or paste a document link or id; the document becomes **Closed · Replaced by** that document, with a link. Reopen brings it back.
@@ -119,6 +124,13 @@ A locked document or design page shows a banner at the top saying why it can't b
 ## The page and the Viewer
 
 If you still owe a verdict on the current version, the page opens on the **Review** tab (a link that names another tab still wins). Every document and design page shows a banner with the state and the approval count (for example "Waiting · v4 · 1 of 3 reviewers approved"; in a set with a stage label whose work holds an earlier stage, such as a Critique of a Brief, the count names the document by it: "0 of 3 reviewers approved this Critique", on the page and in the get_document card) and a **Review** tab with the reviewers, their verdicts (with each reviewer's comments on the current version as a link, "Left 3 comments on this version", that opens the Comments panel on the threads holding those comments, "Comments by <name> on this version"; past 200 comments it shows the newest 200 and says so, "(the newest 200 of N)"; **Show all** goes back), the history, and the actions you may take: Start review, Edit reviewers, Approve, Request changes, Force approve, Reopen for review, Archive, Unarchive, Mark finished, Mark replaced by…. The Documents tab of the desktop Viewer lists each document's state as a chip.
+
+The page also shows:
+
+- **Help** at the end of the top bar, and beside the state on the Review tab: it opens the matching help article (this one, from the Review tab) in a new browser tab. Every article is at `/web/help/<id>` on your Wardby address; it needs no sign-in and shows only the help that ships with this release.
+- **vN is new: show what changed**, under the banner, when a version was published since your last visit by someone else (an agent included). **show what changed** opens History with the changes from the version you last saw to the current one. Versions you published yourself do not count.
+- **Based on: <brief>** beside the title, when the document's work started from a brief you can read; the brief is also listed first under **Inputs** in the set rail.
+- In **Your next step**, when you have no verdict on the current version: "Reopened by <name>. Your approval is on v3." (or "Your request for changes is on v3.") after a reopen, else your last verdict here ("You approved v3."), else a pointer to your verdict on one of its inputs ("You approved v2 of <input>", a link). The same pointer sits under your **No verdict yet** row in Reviewers.
 
 ### Choose the reviewers on the page
 
@@ -141,7 +153,7 @@ If you still owe a verdict on the current version, the page opens on the **Revie
 | `archive_document`       | owner                                                                   | `archived: true` or `false`                                                                                                                                                                                                                                                    |
 | `wait_for_review`        | `documents:read`                                                        | waits until the state differs from `state`, someone else comments, or `timeoutSeconds` (default 300, at most 600) passes; returns `changed` and `reason`                                                                                                                       |
 
-`get_document` and `list_documents` include `reviewState`; `get_document` and the review tools also return `superState`, `outcome`, `declinedBy`, `replacedBy` (the newer document's id) and `replacedByCarried` (true when a stage close carried the document into it: **Carried into**, said in `reviewText`), the `inputChanged` and `runFailed` flags (ids and versions only) and, for an agent's close, its level and tier. `get_document` also returns the reviewers, the final approver and the last 20 review events. For a document of a writer's set it also returns `set`: the set's documents you can read (ids, review states and versions; the set's name, stage label and titles as `Set` lines in `reviewText`, and each title by id in `set.titlesText`, wrapped as untrusted tool output), so you can open the other documents of the set. Only the owner gets the ids of people: each reviewer's `ref`, each event's `actorRef`, `finalApproverId`, and `reviewCandidates` (the people and guests that can be named); everyone else gets names and verdicts. Names and review notes come back only in `reviewText`, wrapped as untrusted tool output. Review notes are stored with the linked agent's secret values redacted.
+`get_document` and `list_documents` include `reviewState`; `get_document` and the review tools also return `superState`, `outcome`, `declinedBy`, `replacedBy` (the newer document's id) and `replacedByCarried` (true when a stage close carried the document into it: **Carried into**, said in `reviewText`), the `inputChanged` and `runFailed` flags (ids and versions only) and, for an agent's close, its level and tier. `get_document` also returns the reviewers, the final approver and the last 20 review events. For a document of a writer's set it also returns `set`: the set's documents you can read (ids, review states and versions; the set's name, stage label and titles as `Set` lines in `reviewText`, and each title by id in `set.titlesText`, wrapped as untrusted tool output), so you can open the other documents of the set. A document whose work started from a brief you can read also returns `basedOn.documentId`, with a "Based on:" line in `reviewText`. Only the owner gets the ids of people: each reviewer's `ref`, each event's `actorRef`, `finalApproverId`, and `reviewCandidates` (the people and guests that can be named); everyone else gets names and verdicts. Names and review notes come back only in `reviewText`, wrapped as untrusted tool output. Review notes are stored with the linked agent's secret values redacted.
 
 ## Make an agent session wait for approval
 

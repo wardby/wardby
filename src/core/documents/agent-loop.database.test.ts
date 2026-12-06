@@ -33,6 +33,7 @@ import {
   parseThreadReplies,
   reconcileFailedReply,
   reconcilingReply,
+  SENDER_NOTE_HEADING,
   sendThreadsToAgent,
   startReconcileRun,
   sweepUnansweredDocumentRuns,
@@ -259,6 +260,40 @@ describe.skipIf(!process.env.DATABASE_URL)("send threads to a coding agent (data
       expect(r.sentVersionNumber).toBe(1);
       expect(r.answeredRunId).toBeNull();
     }
+  });
+
+  it("the sender's note (#721 E1) goes after the threads in the untrusted context, redacted by exact value", async () => {
+    const docId = await linkedDoc();
+    const t1 = await thread(docId, "hello", "Warmer please");
+    const { runId } = await sendThreadsToAgent(db, deps, {
+      documentId: docId,
+      viewer: asWriter(),
+      threadIds: [t1.threadId],
+      instruction: `  Keep the British spelling; key ${SECRET}.  `,
+    });
+    const run = await db.run.findUniqueOrThrow({ where: { id: runId }, include: { codingRun: true } });
+    const task = run.codingRun!.request!;
+    const [instructions, context] = task.split(`<${UNTRUSTED_CONTEXT_TAG}>`);
+    expect(instructions).not.toContain("British spelling");
+    expect(context).toContain(`${SENDER_NOTE_HEADING}\nKeep the British spelling; key `);
+    expect(context.indexOf(SENDER_NOTE_HEADING)).toBeGreaterThan(context.indexOf("Warmer please"));
+    expect(task).not.toContain(SECRET);
+    // Not posted on the thread.
+    const comments = await db.comment.findMany({ where: { threadId: t1.threadId } });
+    expect(JSON.stringify(comments)).not.toContain("British spelling");
+  });
+
+  it("a blank note adds nothing to the task", async () => {
+    const docId = await linkedDoc();
+    const t1 = await thread(docId, "hello", "Warmer please");
+    const { runId } = await sendThreadsToAgent(db, deps, {
+      documentId: docId,
+      viewer: asWriter(),
+      threadIds: [t1.threadId],
+      instruction: "   ",
+    });
+    const run = await db.run.findUniqueOrThrow({ where: { id: runId }, include: { codingRun: true } });
+    expect(run.codingRun!.request).not.toContain(SENDER_NOTE_HEADING);
   });
 
   describe("a document linked to an agent with a plan setting is a plain linked-document send", () => {

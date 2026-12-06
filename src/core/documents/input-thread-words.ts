@@ -97,3 +97,56 @@ const SEND_FAILED_REASON: Record<string, string> = {
   lost: "the run was lost",
   cancelled: "the run was stopped",
 };
+
+/**
+ * A closed document with open comments (#721 E6): they go to no agent from it. Where the next stage exists, the way to
+ * send one is from that document's Comments on inputs: `SEND_FROM_NEXT_LEAD`, its title (a link), `SEND_FROM_NEXT_TAIL`.
+ */
+export const CLOSED_OPEN_COMMENTS_TEXT = "This document is closed: its open comments go to no agent from here.";
+export const SEND_FROM_NEXT_LEAD = "Send it from ";
+export const SEND_FROM_NEXT_TAIL = "'s Comments on inputs.";
+export const sendFromNextText = (title: string): string => `${SEND_FROM_NEXT_LEAD}${title}${SEND_FROM_NEXT_TAIL}`;
+
+/**
+ * An input's comment that this document already quotes (#721 E13): marked as carried, and sending it again asks first.
+ * `title` is this document's title.
+ */
+export const alreadyInText = (title: string): string => `Already in ${title}`;
+export const sendAgainConfirmText = (title: string, agent: string): string =>
+  `${title} already quotes this comment. Send it to ${agent} again?`;
+export const SEND_AGAIN_TEXT = "Send again";
+
+/** What Resolve does and who sees it (#721 D6): the line on the Resolve control. */
+export const RESOLVE_HELP_TEXT =
+  "Resolving closes this thread for everyone who can read the document. It moves to Resolved, and can be reopened.";
+
+/**
+ * Send selected's confirm (#721 E1): what goes, an optional note for the agent (redacted like comment text, in the
+ * run's task after the threads), Send / Cancel; then a plain confirmation.
+ */
+export const sendSelectedTitleText = (n: number, agent: string): string =>
+  `Send ${n} ${n === 1 ? "comment" : "comments"} to ${agent}`;
+export const SEND_INSTRUCTION_LABEL = "Anything else it should know? (optional)";
+export const sentToAgentText = (n: number, agent: string): string =>
+  `Sent ${n} ${n === 1 ? "comment" : "comments"} to ${agent}. It will reply here.`;
+
+/** Whether a comment's text already appears in a document's text (#721 E13): a sentence of it, or all of it. */
+export function quotesComment(documentText: string, comment: string): boolean {
+  const norm = (t: string) =>
+    t
+      .toLowerCase()
+      .replace(/[‘’]/g, "'")
+      .replace(/[“”]/g, '"')
+      .replace(/[*_`>#~[\]]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const doc = norm(documentText);
+  const body = norm(comment.replace(/@\[[^\]]*\]/g, " "));
+  if (body.length < 12) return false;
+  if (doc.includes(body)) return true;
+  // A sentence of 24 characters or more, quoted on its own.
+  return body
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.replace(/^["']+|["'.!?]+$/g, "").trim())
+    .some((s) => s.length >= 24 && doc.includes(s));
+}

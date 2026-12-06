@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkDestination } from "./link-open.js";
+import { linkDestination, opensOnPlainClick } from "./link-open.js";
 
 const O = "http://wardby.test";
 
@@ -39,5 +39,19 @@ describe("linkDestination", () => {
     for (const href of ["javascript:alert(1)", "data:text/html,x", "//evil.example/x", "api.md", "", "https://"]) {
       expect(linkDestination(href, null, O)).toBeNull();
     }
+  });
+});
+
+describe("opensOnPlainClick (#721 E14)", () => {
+  it("is true for a link to a Wardby document in this tab, by path or same-origin address", () => {
+    expect(opensOnPlainClick({ href: "/d/abc", newTab: false })).toBe(true);
+    expect(opensOnPlainClick({ href: "/d/abc?set=s1#x", newTab: false })).toBe(true);
+    expect(opensOnPlainClick({ href: "http://wardby.test/d/abc", newTab: false })).toBe(true);
+  });
+  it("is false for anything else: other sites, fragments, the work index, a new tab", () => {
+    expect(opensOnPlainClick({ href: "https://example.com/d/abc", newTab: true })).toBe(false);
+    expect(opensOnPlainClick({ href: "#top", newTab: false })).toBe(false);
+    expect(opensOnPlainClick({ href: "/d/", newTab: false })).toBe(false);
+    expect(opensOnPlainClick({ href: "/d/api/x/content", newTab: false })).toBe(false);
   });
 });

@@ -34,6 +34,11 @@ export interface PageBootstrap {
    * from the previous page lands on the drawn page, not an empty one). Absent: the app fetches it.
    */
   initial?: unknown;
+  /**
+   * The newest version that existed when the member last opened this page, when a newer one is current now (#721 D4):
+   * the page offers "v<n> is new: show what changed". Absent otherwise.
+   */
+  seenVersion?: number;
 }
 
 export { escapeHtml, scriptJson };

@@ -19,9 +19,11 @@ import {
   DOCUMENT_SWEEP_GRACE_MS,
   nativeSendTask,
   onDocumentRunFinished,
+  SENDER_NOTE_HEADING,
   sendThreadsToAgent,
   sweepUnansweredDocumentRuns,
 } from "./agent-loop.js";
+import { UNTRUSTED_CONTEXT_TAG } from "../untrusted-content.js";
 import { createThread } from "./comments.js";
 import { createDocument } from "./service.js";
 
@@ -163,6 +165,25 @@ describe.skipIf(!process.env.DATABASE_URL)("send threads to a native writer (dat
       expect(r.sentVersionNumber).toBe(1);
       expect(r.answeredRunId).toBeNull();
     }
+  });
+
+  it("the sender's note (#721 E1) follows the fixed task as untrusted context, redacted by exact value", async () => {
+    const docId = await writerDoc();
+    const t1 = await thread(docId, "hello", "Warmer please");
+    const ids = [t1.threadId];
+    const { runId } = await sendThreadsToAgent(db, deps, {
+      documentId: docId,
+      viewer: asWriter(),
+      threadIds: ids,
+      instruction: `Keep it short; key ${SECRET}`,
+    });
+    const run = await db.run.findUniqueOrThrow({ where: { id: runId } });
+    const task = run.taskOverride!;
+    expect(task.startsWith(nativeSendTask(docId, 1, ids))).toBe(true);
+    const [instructions, context] = task.split(`<${UNTRUSTED_CONTEXT_TAG}>`);
+    expect(instructions).not.toContain("Keep it short");
+    expect(context).toContain(`${SENDER_NOTE_HEADING}\nKeep it short; key `);
+    expect(task).not.toContain(SECRET);
   });
 
   it("a succeeded run: only an unanswered thread gets the no-reply note; nothing resolved or published; the sweep adds nothing", async () => {

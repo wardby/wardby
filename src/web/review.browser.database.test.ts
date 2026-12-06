@@ -1705,7 +1705,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await page.context().close();
     }, 90_000);
 
-    it("opens links: a click edits, the card and ⌘/Ctrl-click open; Wardby pages in this tab, others in a new one", async () => {
+    it("opens links: a click edits, the card and ⌘/Ctrl-click open; a document link opens on a click; Wardby pages in this tab, others in a new one", async () => {
       const d = await server.design({
         title: "Links",
         kind: "document",
@@ -1730,14 +1730,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const local = page.locator(".editor .ProseMirror a", { hasText: "the wireframes" });
       const site = page.locator(".editor .ProseMirror a", { hasText: "the site" });
 
-      // A plain click places the cursor: the page stays, and the card shows where the link goes.
-      await local.click();
+      // A plain click on another site's link places the cursor: the page stays, and the card shows where it goes.
+      await site.click();
       expect(new URL(page.url()).pathname).toBe(`/d/${d.documentId}`);
       const card = page.locator(".link-card");
       await expect.poll(() => card.isVisible()).toBe(true);
-      expect(await card.locator(".link-card-href").textContent()).toBe("/d/elsewhere");
-      expect(await card.getByRole("link", { name: "Open" }).getAttribute("href")).toBe("/d/elsewhere");
-      expect(await card.getByRole("link", { name: "Open" }).getAttribute("target")).toBeNull();
+      expect(await card.locator(".link-card-href").textContent()).toBe("https://example.com/x");
+      expect(await card.getByRole("link", { name: "Open" }).getAttribute("rel")).toBe("noopener noreferrer");
 
       // Another site opens in a new tab, without an opener.
       const mod = process.platform === "darwin" ? "Meta" : "Control";
@@ -1745,11 +1744,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect
         .poll(() => page.evaluate(() => (globalThis as unknown as { opened: string[] }).opened))
         .toEqual(["https://example.com/x"]);
-      await site.click();
-      expect(await card.getByRole("link", { name: "Open" }).getAttribute("rel")).toBe("noopener noreferrer");
 
-      // A Wardby page opens in this tab.
-      await local.click({ modifiers: [mod] });
+      // A link to another document opens on a plain click even while editing (#721 E14), in this tab.
+      await page.goto(`${server.origin}/d/${d.documentId}`);
+      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await local.click();
       await expect.poll(() => new URL(page.url()).pathname).toBe("/d/elsewhere");
       await context.close();
     }, 90_000);

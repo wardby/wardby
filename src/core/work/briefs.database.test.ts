@@ -16,6 +16,9 @@ import { attachSecret, createSecret } from "../secrets.js";
 import { reviewPayload } from "../../mcp/tools/documents.js";
 import { reviewJson } from "../../web/api.js";
 import { crumbsFor } from "./crumbs.js";
+import { briefOfSet } from "./feature-names.js";
+import { documentPayload } from "../../web/api.js";
+import type { WebDeps } from "../../web/context.js";
 import { getProject } from "./projects.js";
 import { setWorkState } from "./work-state.js";
 import { listWork, type WorkList } from "./rows.js";
@@ -533,5 +536,52 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     ).rejects.toThrow();
     await setWorkState(db, cipher, { target: { work: setId }, state: "completed", viewer: asOwner });
     expect((await db.documentSet.findUniqueOrThrow({ where: { id: setId } })).workState).toBe("completed");
+  });
+  it("Based on: <brief> (#721 E2) and the brief first under Inputs (E11), for a reader of the brief only", async () => {
+    const title = `Brief: based on ${s}`;
+    const b = await brief(owner, title);
+    await finishDocument(db, cipher, { documentId: b, viewer: asOwner });
+    const run = await db.run.create({ data: { agentId: router, status: "succeeded" } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: (await newestFinish(b)).id,
+        documentId: b,
+        routerAgentId: router,
+        routerRunId: run.id,
+        outcome: "started",
+      },
+    });
+    const child = await db.run.create({ data: { agentId: writer, parentRunId: run.id, status: "succeeded" } });
+    const setId = (
+      await db.documentSet.create({
+        data: {
+          agentId: writer,
+          ownerId: owner,
+          name: `based-on-${s}`,
+          createdByRunId: child.id,
+          routerAgentId: router,
+          stage: "Directions",
+        },
+      })
+    ).id;
+    const doc = (
+      await createDocument(db, cipher, {
+        ownerId: owner,
+        title: "Directions",
+        markdown: "# d",
+        agentId: writer,
+        setId,
+        runId: child.id,
+      })
+    ).id;
+    expect(await briefOfSet(db, setId, asOwner)).toEqual({ id: b, title });
+    expect(await briefOfSet(db, setId, { kind: "principal", principalId: other })).toBeNull();
+    const web = { db, cipher } as unknown as WebDeps;
+    const page = await documentPayload(web, doc, asOwner, false);
+    expect(page.basedOn).toEqual({ id: b, title });
+    const inputs = (page as { planSet?: { inputs?: { id: string; stateLabel?: string }[] } }).planSet?.inputs ?? [];
+    expect(inputs[0]).toMatchObject({ id: b, stateLabel: "Started Directions" });
+    // Not on the brief itself.
+    expect((await documentPayload(web, b, asOwner, false)).basedOn).toBeUndefined();
   });
 });

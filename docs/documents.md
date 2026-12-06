@@ -84,7 +84,7 @@ review panel when nothing else is happening). Every tool that takes
 | `list_comment_threads`, `get_comment_thread`                 | `documents:read`  | Read threads (`open`, `resolved`, `sent`, `mine`, `all`); `list_comment_threads` also lists open threads and late verdict notes on the document's inputs (`inputThreads`)                     |
 | `reply_to_thread`, `resolve_thread`                          | `documents:write` | Reply (needs `comment`), resolve                                                                                                                                                              |
 | `create_share_link`, `list_share_links`, `revoke_share_link` | write / read      | Manage share links (owner, or writer: own links)                                                                                                                                              |
-| `send_threads_to_agent`                                      | `documents:write` | Start a coding run from threads (`threadIds`, and threads on its inputs with `inputThreadIds`); also needs `runs:trigger`                                                                     |
+| `send_threads_to_agent`                                      | `documents:write` | Start a coding run from threads (`threadIds`, and threads on its inputs with `inputThreadIds`, an optional `instruction` note); also needs `runs:trigger`                                     |
 | `submit_for_review`                                          | `documents:write` | Submit a document you own for review, or replace its reviewers (`reviewers`, `finalApproverId`, `note`)                                                                                       |
 | `review_document`                                            | `documents:write` | Give a verdict as a named reviewer (`approve` or `request_changes`, on `versionNumber`)                                                                                                       |
 | `force_approve_document`                                     | `documents:write` | Owner or final approver approves the current version over missing verdicts (`note` required)                                                                                                  |
@@ -234,6 +234,14 @@ editing, a click places the cursor: Cmd-click (Ctrl-click) opens the link, as
 does **Open** on the card shown when the cursor is in a link. Wardby pages
 open in the same tab and other sites in a new tab; links with other schemes
 open nothing.
+A link to another document or design (`/d/<id>`) opens with a plain click
+while editing too, unless text is selected.
+
+**Based on.** When a set's work started from a brief (the first stage handed to
+a review router), each document of the set shows **Based on: <brief>** beside
+its title and lists the brief first under **Inputs**, for a viewer who can read
+the brief. `get_document` returns it as `basedOn.documentId`, with a
+"Based on:" line in `reviewText`.
 
 ## Work index
 
@@ -2426,6 +2434,14 @@ changed meanwhile (see [When the document changed while the agent
 worked](#when-the-document-changed-while-the-agent-worked)), and the agent
 replies on each thread and resolves those it addressed.
 
+The page shows what a send carries before it starts: the threads by number and
+first words, and an optional note ("Anything else it should know?"). Over MCP
+the note is `send_threads_to_agent`'s `instruction` (at most 2,000 characters;
+longer is `invalid_request` on the page API and a validation error over MCP).
+The note is added to the task after the threads, inside the untrusted context,
+and redacted against the agent's secret values like the rest of the task. It is
+not stored as a comment; it is kept only in the run's task.
+
 Limits: 30 sends per document per hour, a document up to 60,000 characters,
 one run per thread at a time. The document owner must keep `execute` on the
 agent and remain allowed to give it task text (its owner, or the owner's
@@ -2788,6 +2804,14 @@ editor's telemetry is switched off. Changing requests need a matching `Origin`
 and a per-session CSRF header. Session cookies are `__Host-` prefixed, HttpOnly
 and Secure on HTTPS. Share tokens are in the URL path, so keep that path out of
 any proxy log you cannot protect.
+
+**Help pages.** `GET /web/help/<id>` (and `/web/help/errors/<code>`) shows one
+article of the help bundled with this release, the same text `search_help` and
+`get_help_article` return; the page's **Help** links open it. It needs no
+sign-in and carries nothing about the instance or the viewer: raw HTML in an
+article is shown as text, images are left out, and only links to other
+articles, `http(s)` and `mailto` stay links. It is served with the same headers
+as document pages.
 
 Review notes are redacted against the linked agent's secret values before they are stored, and returned to MCP as untrusted text. Review events carry ids, states, version numbers and notes only.
 

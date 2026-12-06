@@ -19,6 +19,11 @@ tags:
     tables,
     table columns,
     squished tables,
+    help,
+    based on,
+    brief,
+    document links,
+    what changed,
   ]
 appliesTo: ">=0.10.0"
 ---
@@ -35,7 +40,9 @@ A document is a Markdown file (or a [design](designs.md): a set of HTML boards) 
 4. Share: `grant_access` with `resourceType: "document"` at `read`, `comment` or `write` for a person, or a [share link](document-share-links.md) for people who have no account (**Share** in the page's top bar copies a comment link; owners and writers).
 5. `publish_version` replaces the content (the page also saves versions). Pass `baseNumber`, the version you read: a newer version published since refuses the call with `document_version_conflict`.
 
-To link one document or design from another, use its page path in a Markdown link, such as `[Wireframes](/d/<documentId>)`: it works on any host that serves Wardby. Saving Markdown that links to a placeholder address (`example.com`, `.org`, `.net` or the `.example` domain) or to a Wardby page by its full address returns a warning saying so (in `warnings`); the version is still saved. In the page, a link opens with a plain click when the page is read-only; while editing, a click places the cursor, so Cmd-click (Ctrl-click on Windows and Linux) opens it, or use **Open** on the card that shows where a link goes when the cursor is in it. A Wardby page opens in the same tab, any other site in a new tab.
+To link one document or design from another, use its page path in a Markdown link, such as `[Wireframes](/d/<documentId>)`: it works on any host that serves Wardby. Saving Markdown that links to a placeholder address (`example.com`, `.org`, `.net` or the `.example` domain) or to a Wardby page by its full address returns a warning saying so (in `warnings`); the version is still saved. In the page, a link opens with a plain click when the page is read-only; while editing, a click places the cursor, so Cmd-click (Ctrl-click on Windows and Linux) opens it, or use **Open** on the card that shows where a link goes when the cursor is in it. A link to another document or design (`/d/<id>`) is the exception: a plain click opens it while editing too, unless text is selected. A Wardby page opens in the same tab, any other site in a new tab.
+
+The top bar ends with **Help**, which opens this article (on a design, [Designs](designs.md)) in a new tab; the Review tab has its own **Help** for reviewing. A document whose work started from a brief you can read shows **Based on: _brief_** beside its title, a link to the brief, and lists the brief first under **Inputs** in the set rail. When someone else published since your last visit, **vN is new: show what changed** under the banner opens History on what changed since the version you saw.
 
 ## Tools
 

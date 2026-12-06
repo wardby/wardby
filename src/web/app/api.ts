@@ -32,6 +32,11 @@ export interface Bootstrap {
   logoutUrl: string;
   /** The document as load() would answer it, written into the page: the first frame is drawn without a request. */
   initial?: DocumentPayload;
+  /**
+   * The newest version that existed when the viewer last opened this page, when a newer one is current now (#721 D4):
+   * the page offers "v<n> is new: show what changed". Members only; absent otherwise.
+   */
+  seenVersion?: number;
 }
 
 export interface CommentView {
@@ -147,6 +152,20 @@ export interface DocumentPayload {
   crumbs?: { label: string; href: string | null }[];
   /** The agent working on the document's set (members only). */
   working?: { agentName: string; startedAt: string; status: "starting" | "working" | "failed" } | null;
+  /** The brief its work started from, when the viewer reads it (#721 E2): "Based on: <title>" beside the title. */
+  basedOn?: { id: string; title: string };
+  /**
+   * A closed document's next stage the viewer reads (#721 E6): the stage it was carried into, else the newest document
+   * written from it. Its open comments are sent from there (Comments on inputs).
+   */
+  nextStage?: { id: string; title: string };
+  /** The viewer's verdicts on the document's inputs, while they have none here (#721 E5): "You approved v1 of …". */
+  earlierVerdicts?: {
+    documentId: string;
+    title: string;
+    verdict: "approved" | "changes_requested";
+    version: number;
+  }[];
 }
 
 import type { ReviewState } from "../../core/documents/review-state.js";
@@ -578,8 +597,9 @@ export class Api {
     return this.request("POST", this.doc("/share-links"), {});
   }
 
-  send(threadIds: string[]): Promise<unknown> {
-    return this.request("POST", this.doc("/send"), { threadIds });
+  /** Sends threads to the document's agent; `instruction` is the sender's optional note for it (#721 E1). */
+  send(threadIds: string[], instruction?: string): Promise<unknown> {
+    return this.request("POST", this.doc("/send"), { threadIds, ...(instruction?.trim() ? { instruction } : {}) });
   }
 
   /** Brings open threads on the document's inputs in as new threads here and sends them to its agent in one run. */
