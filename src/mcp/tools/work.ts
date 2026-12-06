@@ -23,6 +23,7 @@ import { MAX_PIN_NOTE_CHARS, pinDocument } from "../../core/work/pins.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
 import { listedStateBlocks, usuallyNextOfSets } from "../../core/documents/state-facts.js";
 import { doThisAfterText, reopenedNoticeText, usuallyNextText, type StateBlock } from "../../core/work/state.js";
+import { WORK_STATE_CONTROL_LINES } from "../../core/work/work-state-wording.js";
 import type { PrismaClient } from "#prisma";
 import {
   nextStageText,
@@ -687,6 +688,8 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
               ? { work: target.work }
               : { issue: input.issue }),
           workState: state,
+          // What it did and how it is undone, as the app's line under Park… and Stop… says it (#721 D3; fixed words).
+          ...(state === "parked" || state === "stopped" ? { workStateText: WORK_STATE_CONTROL_LINES[state] } : {}),
           // A stop ends the work's runs still going: those you could stop with stop_run, and a count of the rest.
           ...(state === "stopped" ? runs : {}),
         });
@@ -735,12 +738,12 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   workStateTool(
     "park_work",
     "parked",
-    "Parks a set (setId) or an issue (issue, with every set linked to it): nothing new starts in it and agents may not write into it until a person unparks it (reopen_work); runs already going are left to finish, and the work stays in Active. Only people park work. Needs write access to the set; for an issue, to every set and document linked to it (document_access_denied when you lack it on any, and nothing changes). reason is required (500 characters at most, stored redacted). The review router is told once per set. reopen_work unparks it.",
+    "Parks a set (setId) or an issue (issue, with every set linked to it): nothing new starts in it and agents may not write into it until a person unparks it (reopen_work); runs already going are left to finish, and the work stays in Active. Only people park work. Needs write access to the set; for an issue, to every set and document linked to it (document_access_denied when you lack it on any, and nothing changes). reason is required (500 characters at most, stored redacted). The review router is told once per set. reopen_work unparks it. Returns workStateText, the line the app shows under Park…: what it did and how it is undone.",
   );
   workStateTool(
     "stop_work",
     "stopped",
-    "Stops a set (setId) or an issue (issue, with every set linked to it) unless a person reopens it. Like park_work, nothing new starts in it and agents may not write into it; unlike park_work, the runs still going for the work are stopped too (runs attributed to the issue, the sets' review-router runs, and runs with access to the sets' documents), and the work leaves Waiting for me and Active for Done (its Stopped fold). Only runs you could stop with stop_run (execute on the run's agent) are stopped; each is recorded as \"Stopped with its work\", never with your reason. Returns runsStopped and runsNotStopped (still running: you can't stop them, or the stop failed). A failed run stop never undoes the stop of the work, and reopen_work restarts no cancelled run. Needs write access, as park_work. reason is required.",
+    "Stops a set (setId) or an issue (issue, with every set linked to it) unless a person reopens it. Like park_work, nothing new starts in it and agents may not write into it; unlike park_work, the runs still going for the work are stopped too (runs attributed to the issue, the sets' review-router runs, and runs with access to the sets' documents), and the work leaves Waiting for me and Active for Done (its Stopped fold). Only runs you could stop with stop_run (execute on the run's agent) are stopped; each is recorded as \"Stopped with its work\", never with your reason. Returns runsStopped and runsNotStopped (still running: you can't stop them, or the stop failed). A failed run stop never undoes the stop of the work, and reopen_work restarts no cancelled run. Needs write access, as park_work. reason is required. Returns workStateText, the line the app shows under Stop…: what it did and how it is undone.",
   );
   workStateTool(
     "complete_work",

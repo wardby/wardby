@@ -29,6 +29,17 @@ export const WORK_STATE_CONTROL_HELP: Record<WorkStateScope, Record<WorkStateCon
   },
 };
 
+/**
+ * The short line under each control (#721 D3), so Park and Stop read as different at a glance: what it does and how it
+ * is undone. True to work-state.ts: both ask no one and start nothing new; Park leaves runs already going to finish,
+ * Stop stops them; parked work is unparked, stopped work reopened (its stopped runs are not restarted). The same
+ * words for a set and an issue, and in park_work / stop_work results (`workStateText`).
+ */
+export const WORK_STATE_CONTROL_LINES: Record<WorkStateControl, string> = {
+  parked: "Pauses it: nothing new starts, no one is asked. Unpark to resume.",
+  stopped: "Ends it: running agents stop, no one is asked. Reopen to undo.",
+};
+
 /** The label and the explanation of one control. */
 export function workStateControlText(scope: WorkStateScope, state: WorkStateControl): { label: string; help: string } {
   return { label: WORK_STATE_CONTROL_LABELS[state], help: WORK_STATE_CONTROL_HELP[scope][state] };

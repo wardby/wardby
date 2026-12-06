@@ -26,6 +26,7 @@ import {
   MARK_DONE_DIALOG_TEXT,
   MARK_DONE_REASON_LABEL,
   MARK_DONE_TEXT,
+  WORK_STATE_CONTROL_LINES,
   WORK_STATE_OPEN_TEXT,
   workStateControlText,
   type WorkStateScope,
@@ -505,17 +506,18 @@ export function iconButton(opts: {
 
 /**
  * Park… and Stop… (the set row's, and the issue's on its page): the icon followed by its label, each opening its
- * reason dialog. The label is the accessible name; what the control does (core work-state-wording.ts, one source for
+ * reason dialog, with one short line under it saying what it does and how it is undone (#721 D3), so the two read as
+ * different. The label is the accessible name; what the control does (core work-state-wording.ts, one source for
  * rows and the issue) is its tooltip and its accessible description.
  */
 export function parkStopButtons(
   focusKey: (control: "park" | "stop") => string,
   open: (state: "parked" | "stopped") => void,
   scope: WorkStateScope = "set",
-): HTMLButtonElement[] {
+): HTMLElement[] {
   const button = (state: "parked" | "stopped", control: "park" | "stop") => {
     const { label, help } = workStateControlText(scope, state);
-    return h(
+    const btn = h(
       "button",
       {
         type: "button",
@@ -527,6 +529,12 @@ export function parkStopButtons(
       },
       icon(control),
       h("span", { class: "w-btn-label" }, label),
+    );
+    return h(
+      "span",
+      { class: `w-work-control w-work-control-${control}` },
+      btn,
+      h("span", { class: "w-control-note muted", aria: { hidden: "true" } }, WORK_STATE_CONTROL_LINES[state]),
     );
   };
   return [button("parked", "park"), button("stopped", "stop")];

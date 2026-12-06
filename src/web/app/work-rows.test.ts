@@ -617,8 +617,15 @@ describe("row actions: the ⋯ menu", () => {
     expect(texts(menu, '[role="menuitem"]')).toEqual(["Detach", "Archive"]);
     expect(menu.querySelector('[data-focus-key="row:s1:more-detach"]')?.classList.contains("danger")).toBe(true);
     // Nothing of the menu's is inline, and the menu is the line's last control.
-    const inline = [...host.querySelectorAll(".w-actions > button, .w-actions > a")].map((b) => b.textContent);
+    const inline = [
+      ...host.querySelectorAll(".w-actions > button, .w-actions > a, .w-actions > .w-work-control > button"),
+    ].map((b) => b.textContent);
     expect(inline).toEqual(["Park…", "Stop…"]);
+    // Each with its short line under it (#721 D3).
+    expect([...host.querySelectorAll(".w-actions .w-control-note")].map((n) => n.textContent)).toEqual([
+      "Pauses it: nothing new starts, no one is asked. Unpark to resume.",
+      "Ends it: running agents stop, no one is asked. Reopen to undo.",
+    ]);
     expect(host.querySelector(".w-actions")!.lastElementChild?.classList.contains("w-overflow")).toBe(true);
   });
 

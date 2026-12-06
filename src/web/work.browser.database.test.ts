@@ -9,6 +9,7 @@ import {
   DISMISS_FLAG_LABEL,
   SET_DISMISS_FLAG_NOTE,
   WORK_STATE_CONTROL_HELP,
+  WORK_STATE_CONTROL_LINES,
   WORK_STATE_OPEN_TEXT,
 } from "../core/work/work-state-wording.js";
 import { existsSync } from "node:fs";
@@ -1423,6 +1424,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await p.locator(".w-row").getByRole("button", { name: "Stop…" }).first().getAttribute("title")).toBe(
       WORK_STATE_CONTROL_HELP.set.stopped,
     );
+    // A short line under each, visible on the issue header and the rows alike (#721 D3).
+    expect(await issueControls.locator(".w-control-note").allTextContents()).toEqual([
+      WORK_STATE_CONTROL_LINES.parked,
+      WORK_STATE_CONTROL_LINES.stopped,
+    ]);
+    expect(await p.locator(".w-row .w-control-note").first().isVisible()).toBe(true);
     // Keyboard focus shows a visible outline (reached by the keyboard, so :focus-visible applies).
     await parkButton.focus();
     await p.keyboard.press("Tab");

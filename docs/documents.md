@@ -599,8 +599,11 @@ that repeats its title, its writer, version, age and Open), then **Pinned**
 **Unpin**; focus then moves to the next entry's toggle, or to the Pinned heading
 when none are left), then the strip and the Work list, where a status page is
 badged **Status** and every document has a pin toggle button at its right end
-(**Pin**, or a filled **Unpin** when pinned); Park… and Stop… show their icon and label, with a
-tooltip that says what each does. All of these call the
+(**Pin**, or a filled **Unpin** when pinned); Park… and Stop… show their icon and label, a
+short line under each (`Pauses it: nothing new starts, no one is asked. Unpark
+to resume.` and `Ends it: running agents stop, no one is asked. Reopen to
+undo.`, also `workStateText` in the `park_work` and `stop_work` results), and a
+tooltip that says more. All of these call the
 same core functions as the MCP tools, through `/web/api/work/work-state`,
 `/resume`, `/spot-check` and `/pin` (same-origin, CSRF-checked, members only)
 and the document API's review actions `finish`, `replace`, `clear_input`,

@@ -880,6 +880,18 @@ button.w-labeled-btn {
 button.w-labeled-btn .icon {
   flex: none;
 }
+/* Park… and Stop… with the short line under each (#721 D3): what it does and how it is undone. */
+.w-work-control {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 15rem;
+}
+.w-control-note {
+  font-size: 0.75em;
+  line-height: 1.3;
+  padding: 0 6px;
+}
 
 /* The page or design icon left of a document title (kind-icon.ts). */
 .w-docs .plan-kind,

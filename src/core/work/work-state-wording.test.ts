@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   WORK_STATE_CONTROL_HELP,
   WORK_STATE_CONTROL_LABELS,
+  WORK_STATE_CONTROL_LINES,
   WORK_STATE_OPEN_TEXT,
   workStateControlText,
 } from "./work-state-wording.js";
@@ -28,6 +29,16 @@ describe("Park… and Stop… wording", () => {
     );
     for (const scope of ["set", "issue"] as const)
       for (const help of Object.values(WORK_STATE_CONTROL_HELP[scope])) expect(help).toMatch(/You'll be asked why\.$/);
+  });
+
+  it("says under each control what it does and how it is undone, so the two read as different (#721 D3)", () => {
+    expect(WORK_STATE_CONTROL_LINES).toEqual({
+      parked: "Pauses it: nothing new starts, no one is asked. Unpark to resume.",
+      stopped: "Ends it: running agents stop, no one is asked. Reopen to undo.",
+    });
+    // Each names the control that undoes it.
+    expect(WORK_STATE_CONTROL_LINES.parked).toContain(WORK_STATE_OPEN_TEXT.parked.label);
+    expect(WORK_STATE_CONTROL_LINES.stopped).toContain(WORK_STATE_OPEN_TEXT.stopped.label);
   });
 
   it("clears a park with Unpark (explained) and a stop with Reopen", () => {
