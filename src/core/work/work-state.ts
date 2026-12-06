@@ -380,7 +380,10 @@ export async function canChangeIssueWork(
   issueId: string,
   who: WorkWho,
   reopening: boolean,
+  /** The caller as setWorkState sees them: an agent or a share link is refused there, so never offered here. */
+  viewer?: Viewer,
 ): Promise<boolean> {
+  if (viewer && (viewer.kind !== "principal" || viewer.shareLinkId)) return false;
   try {
     await requireIssueWrite(db, issueId, who, reopening);
     return true;

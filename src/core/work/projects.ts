@@ -29,6 +29,7 @@ import {
 import { pinsFor, statusDocsFor, type PinnedDoc, type StatusDoc } from "./pins.js";
 import { issueAgentIds, redactReasons } from "./park-reason.js";
 import { canChangeIssueWork } from "./work-state.js";
+import type { Viewer } from "../documents/access.js";
 import type { Cipher } from "../documents/review.js";
 import { coarseChild, setState, waitingOnText, withWorkState, type SetState, type WaitingOn } from "./state.js";
 import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
@@ -818,6 +819,8 @@ export async function getProject(
   ref: { issue: { provider: string; key: string } } | { work: string },
   /** Redacts the park reasons on read, the issue's and each set's; without one every reason is left out. */
   cipher?: Cipher,
+  /** The caller as the server checks them (an agent or a share link can never park, stop or reopen: park.canChange). */
+  actor?: Viewer,
 ): Promise<ProjectView | null> {
   const viewer = workViewer(who);
   const { rows } = await loadWork(db, viewer, cipher);
@@ -830,14 +833,14 @@ export async function getProject(
     const focus = { workItemId: item.id, ...item };
     const found = await assemble(db, await membership(db, rows, focus), rows);
     const project = found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus, viewer));
-    return project ? { ...project, ...(await pageExtras(db, project, item.id, viewer, cipher)) } : null;
+    return project ? { ...project, ...(await pageExtras(db, project, item.id, viewer, cipher, actor)) } : null;
   }
   const projects = await allProjects(db, rows);
   const chain =
     projects.find((p) => (!p.issue && p.id === ref.work) || p.strip.stages.some((s) => s.setId === ref.work)) ??
     projects.find((p) => p.sets.some((r) => r.id === ref.work)) ??
     null;
-  return chain ? { ...chain, ...(await pageExtras(db, chain, null, viewer, cipher)) } : null;
+  return chain ? { ...chain, ...(await pageExtras(db, chain, null, viewer, cipher, actor)) } : null;
 }
 
 /** The block, the pins and the status pages of a project's page: computed for the one project only. */
@@ -847,6 +850,7 @@ async function pageExtras(
   workItemId: string | null,
   viewer: WorkViewer,
   cipher: Cipher | undefined,
+  actor: Viewer | undefined,
 ): Promise<Pick<ProjectView, "block" | "pinned" | "status" | "park">> {
   const setIds = [
     ...new Set([
@@ -868,7 +872,7 @@ async function pageExtras(
         workItemId,
         state,
         reason: state ? await parkReason(db, cipher, workItemId, item?.workStateReason ?? null) : null,
-        canChange: await canChangeIssueWork(db, workItemId, viewer, state !== null),
+        canChange: await canChangeIssueWork(db, workItemId, viewer, state !== null, actor),
       }
     : null;
   return { block, pinned, status, park };

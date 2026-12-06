@@ -872,6 +872,15 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
       expect(await workStateOf(db, { workItemId: itemId })).toBe("parked");
       await grantWrite(lone);
       expect(await canChange()).toBe(true);
+      // An agent or a share link is refused by setWorkState, so never offered the buttons.
+      for (const actor of [
+        { kind: "agent" as const, agentId: writer, runId: "r-none" },
+        { kind: "principal" as const, principalId: owner.id, shareLinkId: "link-none" },
+      ]) {
+        expect(
+          (await getProject(db, owner.id, { issue: { provider: "jira", key } }, cipher, actor))?.park?.canChange,
+        ).toBe(false);
+      }
       await issueAs(null);
       expect(await workStateOf(db, { workItemId: itemId })).toBeNull();
       expect((await state(setB)).workState).toBeNull();

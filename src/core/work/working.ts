@@ -92,7 +92,9 @@ export async function workingOnSets(db: PrismaClient, setIds: string[]): Promise
 
   // The router runs of the sets' review jobs (a live one is the router deciding), and each run's parent in the tree.
   const routerRuns = new Set(jobs.flatMap((j) => (j.routerRunId ? [j.routerRunId] : [])));
-  const seeds = new Set(setsOfRun.keys());
+  // The sets each run counts toward on its own (it wrote a version there, or is a set's router run), before the
+  // tree walk adds its ancestors' sets: a run started by one set's router can be another set's writer in this call.
+  const directSets = new Map([...setsOfRun].map(([id, sets]) => [id, new Set(sets)]));
   const parentOf = new Map<string, string>();
   // One query per level, walking down the run tree.
   let frontier = [...setsOfRun.keys()];
@@ -103,7 +105,7 @@ export async function workingOnSets(db: PrismaClient, setIds: string[]): Promise
     });
     const next: string[] = [];
     for (const c of children) {
-      if (!seeds.has(c.id) && c.parentRunId) parentOf.set(c.id, c.parentRunId);
+      if (c.parentRunId) parentOf.set(c.id, c.parentRunId);
       const before = setsOfRun.get(c.id)?.size ?? 0;
       for (const s of setsOfRun.get(c.parentRunId as string) ?? []) add(c.id, s);
       if ((setsOfRun.get(c.id)?.size ?? 0) > before) next.push(c.id);
@@ -118,20 +120,29 @@ export async function workingOnSets(db: PrismaClient, setIds: string[]): Promise
     select: { id: true, status: true, startedAt: true, finishedAt: true, agent: { select: { name: true } } },
   });
   const runById = new Map(runs.map((r) => [r.id, r]));
-  /** The path from the live run's seed (a set's writer run or a router run) down to it: [seed, …, live]. */
+  /** The path from the top of the live run's tree (as loaded) down to it: [top, …, live]. */
   const pathTo = (id: string): string[] => {
     const path = [id];
     for (let at = parentOf.get(id); at && path.length <= MAX_DEPTH && !path.includes(at); at = parentOf.get(at))
       path.unshift(at);
     return path;
   };
-  const stageOf = (live: RunRow): { named: RunRow; kind: "deciding" | "next" | "revising" } => {
+  const counts = (runId: string, setId: string) => directSets.get(runId)?.has(setId) === true;
+  /**
+   * What the set's live run is doing: walk up to the set's router run, if any. The router itself is deciding; the
+   * agent it started (the top-level run below it) writes the next stage, or revises when it has written into this set.
+   * With no router above it, the set's own topmost writer run is revising.
+   */
+  const stageOf = (live: RunRow, setId: string): { named: RunRow; kind: "deciding" | "next" | "revising" } => {
     const path = pathTo(live.id);
-    const seed = path[0];
-    if (routerRuns.has(seed) && path.length === 1) return { named: live, kind: "deciding" };
-    // Below a router: the agent it started (the top-level run below it); below a writer: that writer's run.
-    const namedId = routerRuns.has(seed) ? path[1] : seed;
-    return { named: runById.get(namedId) ?? live, kind: routerRuns.has(seed) ? "next" : "revising" };
+    const r = path.findIndex((id) => routerRuns.has(id) && counts(id, setId));
+    if (r === path.length - 1) return { named: live, kind: "deciding" };
+    if (r >= 0) {
+      const namedId = path[r + 1];
+      return { named: runById.get(namedId) ?? live, kind: counts(namedId, setId) ? "revising" : "next" };
+    }
+    const writer = path.find((id) => counts(id, setId)) ?? live.id;
+    return { named: runById.get(writer) ?? live, kind: "revising" };
   };
   const childrenOf = new Map<string, string[]>();
   for (const [child, parent] of parentOf) childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), child]);
@@ -148,7 +159,7 @@ export async function workingOnSets(db: PrismaClient, setIds: string[]): Promise
   for (const [setId, rows] of bySet) {
     const live = newest(rows.filter(isLive));
     if (live) {
-      const { named, kind } = stageOf(live);
+      const { named, kind } = stageOf(live, setId);
       out.set(setId, {
         ...liveMark(live),
         stage: { kind, agentName: named.agent.name, startedAt: named.startedAt, published: false },

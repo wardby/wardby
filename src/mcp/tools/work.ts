@@ -338,7 +338,9 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       if (!!input.issue === !!input.work)
         throw new McpError(400, "invalid_request: give exactly one of issue and work");
       const ref = input.issue ? { issue: refOf(input.issue) } : { work: input.work! };
-      const found = await mapped(() => getProject(ctx.db, viewerOf(ctx), ref, ctx.providers.secrets));
+      const found = await mapped(() =>
+        getProject(ctx.db, viewerOf(ctx), ref, ctx.providers.secrets, documentViewerOf(ctx)),
+      );
       if (!found) throw new McpError(404, "work_not_found");
       return textResult(
         present({

@@ -104,8 +104,29 @@ describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout:
     expect(mark?.agentName).toBe(router);
     expect(mark?.stage).toEqual({ kind: "next", agentName: writer, startedAt, published: false });
     // The started agent publishes the next document (in another set): the next document exists.
-    await doc(started, await newSet());
+    const nextSet = await newSet();
+    await doc(started, nextSet);
     expect((await workingOnSets(db, [setId])).get(setId)?.stage).toMatchObject({ kind: "next", published: true });
+    // Both sets in one call (a project loads its sets together): the started agent is the next set's writer too,
+    // and the reviewed set still reads it as the router's next stage, published.
+    const both = await workingOnSets(db, [setId, nextSet]);
+    expect(both.get(setId)?.stage).toEqual({ kind: "next", agentName: writer, startedAt, published: true });
+    expect(both.get(nextSet)?.stage).toMatchObject({ kind: "revising", agentName: writer, startedAt });
+  });
+
+  it("an agent the router started to revise this set's document reads as revising, not the next stage (#721 CG)", async () => {
+    const setId = await newSet();
+    const routerRun = await run(router, "running");
+    await db.reviewJob.create({
+      data: { reviewEventId: `ev-${randomUUID()}`, setId, routerAgentId: router, routerRunId: routerRun },
+    });
+    const reviser = await run(writer, "running", { parentRunId: routerRun });
+    await doc(reviser, setId);
+    expect((await workingOnSets(db, [setId])).get(setId)?.stage).toMatchObject({
+      kind: "revising",
+      agentName: writer,
+      published: false,
+    });
   });
 
   it("a router run for the set's review, and a run two levels below it, mark the set", async () => {
