@@ -73,6 +73,7 @@ import {
   MARK_REPLACED_EXPLAIN_TEXT,
   reopenedByText,
   verdictChangeText,
+  doThisAfterText,
 } from "../../core/work/state.js";
 import { helpLink } from "./help-link.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
@@ -711,6 +712,20 @@ export class ReviewPanel {
       if (until) box.append(h("p", { class: "rv-change-until muted" }, until));
     }
     if (!c.review && !c.approve && !c.changes) return box;
+    // Review order (#721 E3): the input still in review to do first, above the verdict buttons, linked. The server
+    // gives it only to a reviewer who still owes a verdict on this version.
+    if (r.doAfter && myCurrentVerdict(r) === "none") {
+      const [before, after] = doThisAfterText("\u0000").split("\u0000");
+      box.append(
+        h(
+          "p",
+          { class: "rv-do-after" },
+          before,
+          h("a", { attrs: { href: r.doAfter.pagePath } }, r.doAfter.title),
+          after,
+        ),
+      );
+    }
     // Once the viewer's verdict on this version is in, the box edits that verdict's note (Save note); a note typed
     // and not saved stays in the box, marked "Not saved", until it is saved or used with the other verdict.
     const mine = c.review ? "none" : myCurrentVerdict(r);

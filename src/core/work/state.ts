@@ -744,6 +744,13 @@ export const reopenedNoticeText = (by: string, approvedVersion: number | null): 
  * input puts the document on hold instead.)
  */
 export const doThisAfterText = (inputTitle: string): string => `Do this after ${inputTitle}.`;
+/**
+ * On an input's own page (#721 E6): a document written from it is on hold because of it. The hold's own words, as
+ * its Work row says them: "Critique: On hold · input changed · waiting for Frank", or while its agent rewrites it
+ * "Critique: With loop-critic · rewriting".
+ */
+export const dependentHoldText = (title: string, owner: string, rewriting: string | null): string =>
+  `${title}: ${rewriting ? rewritingLabel(rewriting) : heldWaitingText(owner)}`;
 /** A reviewer's own note on an earlier version, shown read-only above an empty note box (#721 recovery 2). */
 export const earlierNoteText = (version: number): string => `Your note on v${version}:`;
 

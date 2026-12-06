@@ -100,6 +100,8 @@ import {
 import { listedStateBlocks } from "../../core/documents/state-facts.js";
 import {
   DOCUMENT_ON_HOLD_TEXT,
+  dependentHoldText,
+  doThisAfterText,
   noRewriteText,
   forceOnHoldText,
   ON_HOLD_LABEL,
@@ -349,6 +351,12 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
   }
   // Take it back is too late once its router started an agent (#721 recovery 3, X3): the page's line, with why.
   if (view.takeBackTooLate) lines.push(view.takeBackTooLate);
+  // Review order (#721 E3) and a document written from this one on hold (#721 E6): the page's lines (titles are text).
+  if (view.doAfter) lines.push(`${doThisAfterText(view.doAfter.title)} (documentId ${view.doAfter.documentId})`);
+  if (view.dependentHold) {
+    const d = view.dependentHold;
+    lines.push(`${dependentHoldText(d.title, d.owner, d.rewriting)} (documentId ${d.documentId})`);
+  }
   for (const r of view.reviewers) {
     const verdict =
       r.verdict === "none"

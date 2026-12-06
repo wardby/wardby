@@ -569,10 +569,15 @@ waits on its owner, not its reviewers: `On hold · input changed · waiting for
 the owner too), and a feature with the viewer's own document on hold is never
 under Your features in progress. While its agent rewrites it, it waits on that
 agent instead: `With <agent> · rewriting`, and the feature is back under Your
-features in progress until the run ends. On Waiting for me, an item written from another listed item
+features in progress until the run ends. The input's own page shows that hold
+at the end of its status line, to people who can read the held document:
+`<title>: On hold · input changed · waiting for <owner>` (or `<title>: With
+<agent> · rewriting`; also in `reviewText`). On Waiting for me, an item written from another listed item
 (one of its inputs) comes right after it, whatever the sort, with `Do this
 after <input title>.` (`afterText` and `after.documentId` in `list_work`;
-display only). A document a
+display only). Its review panel shows the same line above the verdict buttons
+to a reviewer who still owes a verdict, whenever one of its inputs is still in
+review and readable to them, even one they do not review (`reviewText` too). A document a
 person reopened says so under the viewer's row while it asks the viewer for a
 verdict: `Reopened by <name>. Your approval is on v<n>.` (`reopenedText` in
 `list_work`; the second sentence only when the viewer approved an earlier

@@ -577,6 +577,9 @@ export function reviewJson(view: ReviewView) {
     })),
     // The document written from this one (late-note wording): title, owner and agent names, readers of it only.
     writtenFrom: view.writtenFrom,
+    // Review order (#721 E3) and a document written from this one on hold (#721 E6): titles the viewer reads, names.
+    doAfter: view.doAfter,
+    dependentHold: view.dependentHold,
     // The one state line (#721 proposal 2): the label every surface shows and the review panel's sentence.
     stateLine: view.stateLine,
     // Why a finished brief can no longer be taken back (#721 X3): the owner's, agent names only.
