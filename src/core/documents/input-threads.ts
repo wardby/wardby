@@ -376,7 +376,15 @@ export async function inputThreadsSendRefusal(
 export async function sendWithInputThreads(
   db: PrismaClient,
   deps: DocumentAgentDeps,
-  input: { documentId: string; viewer: Viewer; threadIds: string[]; inputThreadIds?: string[]; rewrite?: boolean },
+  input: {
+    documentId: string;
+    viewer: Viewer;
+    threadIds: string[];
+    inputThreadIds?: string[];
+    rewrite?: boolean;
+    /** The sender's note (#721 E1): in the run's task after the threads, redacted (agent-loop.ts). */
+    instruction?: string;
+  },
 ): Promise<SendResult> {
   // On hold (#721 hold and rerun, hold.ts): any send is the rewrite, one run carrying what was selected.
   const hold = await documentHold(db, input.documentId);
@@ -397,7 +405,7 @@ const REWRITE_LOCK_TIMEOUT_MS = 60_000;
 async function claimRewrite(
   db: PrismaClient,
   deps: DocumentAgentDeps,
-  input: { documentId: string; viewer: Viewer; threadIds: string[]; inputThreadIds?: string[] },
+  input: { documentId: string; viewer: Viewer; threadIds: string[]; inputThreadIds?: string[]; instruction?: string },
 ): Promise<SendResult> {
   return db.$transaction(
     async (tx) => {
@@ -432,7 +440,7 @@ type SendResult = {
 async function rewriteHeldDocument(
   db: PrismaClient,
   deps: DocumentAgentDeps,
-  input: { documentId: string; viewer: Viewer; threadIds: string[]; inputThreadIds?: string[] },
+  input: { documentId: string; viewer: Viewer; threadIds: string[]; inputThreadIds?: string[]; instruction?: string },
   hold: DocumentHold,
 ): Promise<SendResult> {
   const { documentId, viewer } = input;
@@ -465,6 +473,7 @@ async function rewriteHeldDocument(
       viewer,
       threadIds: [...new Set([...input.threadIds, made.threadId])],
       inputThreadIds: [...new Set([...(input.inputThreadIds ?? []), ...lateIds])],
+      ...(input.instruction ? { instruction: input.instruction } : {}),
     });
   } catch (err) {
     await removeUnsent(db, documentId, [made.threadId]);
@@ -478,13 +487,21 @@ async function rewriteHeldDocument(
 async function sendNow(
   db: PrismaClient,
   deps: DocumentAgentDeps,
-  input: { documentId: string; viewer: Viewer; threadIds: string[]; inputThreadIds?: string[] },
+  input: { documentId: string; viewer: Viewer; threadIds: string[]; inputThreadIds?: string[]; instruction?: string },
 ): Promise<SendResult> {
   const { documentId, viewer } = input;
   const fromIds = [...new Set(input.inputThreadIds ?? [])];
   const own = [...new Set(input.threadIds)];
   if (fromIds.length === 0) {
-    return { ...(await sendThreadsToAgent(db, deps, { documentId, viewer, threadIds: own })), broughtIn: [] };
+    return {
+      ...(await sendThreadsToAgent(db, deps, {
+        documentId,
+        viewer,
+        threadIds: own,
+        ...(input.instruction ? { instruction: input.instruction } : {}),
+      })),
+      broughtIn: [],
+    };
   }
   if (own.length + fromIds.length > MAX_THREADS_PER_SEND) throw new Error("comment_not_found");
   await assertSendable(db, documentId, viewer);
@@ -547,6 +564,7 @@ async function sendNow(
       documentId,
       viewer,
       threadIds: [...own, ...broughtIn.map((b) => b.threadId)],
+      ...(input.instruction ? { instruction: input.instruction } : {}),
     });
   } catch (err) {
     await removeUnsent(

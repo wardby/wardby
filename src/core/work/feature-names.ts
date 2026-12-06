@@ -48,3 +48,25 @@ export async function briefFeatureNames(
 export async function briefFeatureNameOf(db: PrismaClient, setId: string, viewer: Viewer): Promise<string | null> {
   return (await briefFeatureNames(db, [setId], viewer)).get(setId) ?? null;
 }
+
+/**
+ * The brief a set's work started from (#721 E2, E11): its chain back to the first set, whose root run is a job on a
+ * brief. Only a brief the viewer can read, and not archived; null otherwise (and for work an issue names). Id and title.
+ */
+export async function briefOfSet(
+  db: PrismaClient,
+  setId: string,
+  viewer: Viewer,
+): Promise<{ id: string; title: string } | null> {
+  if (viewer.kind !== "principal") return null;
+  const chain = (await walkChains(db, [setId])).get(setId);
+  if (!chain || chain.issue) return null;
+  const briefId = (await briefsOfRootRuns(db, await rootRunsOfSets(db, [chain.firstSetId]))).get(chain.firstSetId);
+  if (!briefId) return null;
+  const brief = await db.document.findFirst({
+    where: { id: briefId, reviewState: { not: "archived" } },
+    select: { id: true, title: true },
+  });
+  if (!brief || (await documentAccess(db, brief.id, viewer)) === "none") return null;
+  return brief;
+}

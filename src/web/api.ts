@@ -10,7 +10,7 @@
  * /frames only rewrites links in stored boards (frames.ts). Names only: no email of
  * any viewer, member or guest is ever part of a response. Review names and notes are stored redacted (review.ts).
  */
-import { briefFeatureNameOf } from "../core/work/feature-names.js";
+import { briefFeatureNameOf, briefOfSet } from "../core/work/feature-names.js";
 import { draftPartOf, partOfTitle } from "../core/documents/draft-part-of.js";
 import { listedStateMarks } from "../core/documents/state-facts.js";
 import { planSetIsReport } from "../core/plans/report.js";
@@ -30,7 +30,7 @@ import {
   reply,
   setThreadStatus,
 } from "../core/documents/comments.js";
-import { MAX_THREADS_PER_SEND } from "../core/documents/agent-loop.js";
+import { MAX_SEND_INSTRUCTION_CHARS, MAX_THREADS_PER_SEND } from "../core/documents/agent-loop.js";
 import { documentLinkSendable, nativeWriterSendable } from "../core/documents/agent-link.js";
 import { BOARD_ID } from "../core/documents/boards/ids.js";
 import { versionFrames } from "../core/documents/boards/frames.js";
@@ -57,6 +57,7 @@ import { finishDocument, handToRouterAgain, stopHandoff, takeBackFinish } from "
 import { replaceDocuments } from "../core/documents/replace.js";
 import { clearInputChange } from "../core/documents/input-changed.js";
 import { inputThreadsSendRefusal, listInputThreads } from "../core/documents/input-threads.js";
+import { writtenFrom } from "../core/documents/late-notes.js";
 import { MAX_LABEL_CHARS, setDocumentLabel } from "../core/documents/labels.js";
 import { setGate, setGateTier } from "../core/documents/set-flags.js";
 import type { VersionWarning } from "../core/documents/warnings.js";
@@ -193,6 +194,19 @@ export async function documentPayload(
   const lateNotices = fromInputs?.notices ?? [];
   const working =
     member && document.setId ? ((await workingOnSets(deps.db, [document.setId])).get(document.setId) ?? null) : null;
+  // The brief the document's work started from (#721 E2): "Based on: <brief>" beside the title, and the brief under
+  // Inputs in the rail (E11). A brief the viewer reads only; never on the brief itself.
+  const brief = member && document.setId ? await briefOfSet(deps.db, document.setId, viewer) : null;
+  const basedOn = brief && brief.id !== documentId ? brief : null;
+  if (basedOn && plan?.planSet && !plan.planSet.asInput)
+    plan.planSet = await withBriefInput(deps, plan.planSet, basedOn);
+  // A closed document's next stage (#721 E6): where its open comments can be sent from (that document's Comments on
+  // inputs). The stage it was carried into, else the newest document written from it the viewer reads.
+  const nextStage = member && isLocked(review.state) ? await nextStageOf(deps, documentId, viewer, review) : null;
+  // A reviewer with no verdict here yet: their verdicts on its inputs, as a pointer (#721 E5).
+  const earlierVerdicts = review.reviewers.some((r) => r.me && r.verdict === "none")
+    ? await earlierVerdictsOf(deps, documentId, viewer)
+    : [];
   return {
     document: {
       id: document.id,
@@ -221,7 +235,92 @@ export async function documentPayload(
     review: reviewJson(review),
     crumbs,
     working,
+    ...(basedOn ? { basedOn } : {}),
+    ...(nextStage ? { nextStage } : {}),
+    ...(earlierVerdicts.length ? { earlierVerdicts } : {}),
     ...(plan ? plan : {}),
+  };
+}
+
+/** How many of the viewer's verdicts on inputs the page gets (the first is shown). */
+const EARLIER_VERDICTS_MAX = 3;
+
+/**
+ * The viewer's own verdicts on the documents this one links to as inputs (set-inputs.ts), the inputs they read only,
+ * newest first (#721 E5). A person's own verdicts, titles and versions: nothing anyone else wrote.
+ */
+async function earlierVerdictsOf(
+  deps: WebDeps,
+  documentId: string,
+  viewer: Viewer,
+): Promise<{ documentId: string; title: string; verdict: "approved" | "changes_requested"; version: number }[]> {
+  if (viewer.kind !== "principal" || viewer.shareLinkId !== undefined) return [];
+  const inputs = await readableSetInputs(deps.db, [documentId], viewer);
+  if (inputs.length === 0) return [];
+  const rows = await deps.db.documentReviewer.findMany({
+    where: {
+      documentId: { in: inputs.map((d) => d.id) },
+      principalId: viewer.principalId,
+      verdict: { in: ["approved", "changes_requested"] },
+      versionNumber: { not: null },
+    },
+    orderBy: [{ verdictAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
+    take: EARLIER_VERDICTS_MAX,
+    select: { documentId: true, verdict: true, versionNumber: true },
+  });
+  const titles = new Map(inputs.map((d) => [d.id, d.title]));
+  return rows.map((r) => ({
+    documentId: r.documentId,
+    title: titles.get(r.documentId) ?? "",
+    verdict: r.verdict === "approved" ? "approved" : "changes_requested",
+    version: r.versionNumber ?? 0,
+  }));
+}
+
+/** The stage a closed document's points went on to (#721 E6), as the viewer reads it: id and title, or null. */
+async function nextStageOf(
+  deps: WebDeps,
+  documentId: string,
+  viewer: Viewer,
+  review: { replacedBy: { id: string; title: string } | null },
+): Promise<{ id: string; title: string } | null> {
+  if (review.replacedBy) return { id: review.replacedBy.id, title: review.replacedBy.title };
+  const next = await writtenFrom(deps.db, documentId, viewer);
+  return next ? { id: next.id, title: next.title } : null;
+}
+
+/**
+ * The rail's inputs with the brief the work started from (#721 E11), first, on every stage of its chain: the stages
+ * after the first link to the stage before, not to the brief. Kept as it is when the brief is already listed.
+ */
+async function withBriefInput(
+  deps: WebDeps,
+  planSet: PlanSetPayload,
+  brief: { id: string; title: string },
+): Promise<PlanSetPayload> {
+  const inputs = planSet.inputs ?? [];
+  if (inputs.some((d) => d.id === brief.id) || planSet.documents.some((d) => d.id === brief.id)) return planSet;
+  const row = await deps.db.document.findUnique({
+    where: { id: brief.id },
+    select: { setId: true, reviewState: true },
+  });
+  if (!row) return planSet;
+  const marks = await listedStateMarks(deps.db, [{ id: brief.id, setId: row.setId, state: row.reviewState }]);
+  return {
+    ...planSet,
+    inputs: [
+      {
+        id: brief.id,
+        title: brief.title,
+        kind: "document",
+        reviewState: row.reviewState,
+        pagePath: `/d/${brief.id}`,
+        ...(marks.changesWaiting.has(brief.id) ? { changesWaiting: true as const } : {}),
+        ...(marks.carried.has(brief.id) ? { carried: true as const } : {}),
+        ...(marks.labels.has(brief.id) ? { stateLabel: marks.labels.get(brief.id)! } : {}),
+      },
+      ...inputs,
+    ],
   };
 }
 
@@ -986,6 +1085,13 @@ export async function postSend(
   // Rewrite a document on hold (#721 hold and rerun): its own thread goes with it, so none is needed.
   if (body.rewrite !== undefined && body.rewrite !== true) invalid();
   const rewrite = body.rewrite === true;
+  // The sender's note (#721 E1): optional text, redacted in the run's task like the threads (agent-loop.ts).
+  if (
+    body.instruction !== undefined &&
+    (typeof body.instruction !== "string" || body.instruction.length > MAX_SEND_INSTRUCTION_CHARS)
+  )
+    invalid();
+  const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
   if (ids.length + inputIds.length > MAX_THREADS_PER_SEND) invalid();
   await requireDocumentAccess(deps.db, documentId, viewer, "write");
   if (!deps.sendThreads) throw new Error("document_send_not_available");
@@ -994,6 +1100,7 @@ export async function postSend(
     threadIds: ids,
     ...(inputIds.length ? { inputThreadIds: inputIds } : {}),
     ...(rewrite ? { rewrite: true } : {}),
+    ...(instruction ? { instruction } : {}),
     viewer,
   });
   sendWebJson(res, 200, result ?? { ok: true });

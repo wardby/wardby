@@ -93,6 +93,10 @@ export const SEND_RATE_BUCKET = "document-send";
 const SEND_RATE_WINDOW_MS = 60 * 60 * 1000;
 /** Threads one send may carry. */
 export const MAX_THREADS_PER_SEND = 50;
+/** The longest note a sender may add to a send ("Anything else it should know?", #721 E1). */
+export const MAX_SEND_INSTRUCTION_CHARS = 2000;
+/** Where the sender's note sits in the run's task: after the threads, in the untrusted context (#721 E1). */
+export const SENDER_NOTE_HEADING = "Note from the person who sent these threads:";
 
 export const AGENT_RUN_FAILED_REPLY = "The agent run failed; the document was not changed.";
 export const AGENT_NO_REPLY = "The agent did not reply to this thread.";
@@ -212,13 +216,15 @@ function buildTask(
   threads: Awaited<ReturnType<typeof listThreads>>,
   agentInstructions: string,
   redact: (text: string) => string,
+  /** The sender's note (#721 E1): after the threads, redacted with them. */
+  note: string | null = null,
 ): string {
   const task = redact(instructions);
   const documentPart = redact(`${documentText}\n\n${THREADS_HEADING}\n`);
   const used = byteLength(composeTaskOverride(task, documentPart)) + byteLength(agentInstructions.trim());
   const room = MAX_CODING_TASK_BYTES - TASK_RESERVE_BYTES - used;
   if (room < MIN_THREADS_BYTES) throw new Error("document_too_large_for_agent");
-  const text = redact(threadsText(threads, formatFor(kind)));
+  const text = redact(`${threadsText(threads, formatFor(kind))}${note ? `\n\n${SENDER_NOTE_HEADING}\n${note}` : ""}`);
   const byChars = text.length > MAX_UNTRUSTED_BODY_CHARS ? text.slice(0, MAX_UNTRUSTED_BODY_CHARS) : text;
   const fitted = truncateText(byChars, room, byteLength, THREADS_CUT_MARKER);
   const threadsPart =
@@ -568,7 +574,13 @@ export async function assertSendable(db: PrismaClient, documentId: string, viewe
 export async function sendThreadsToAgent(
   db: PrismaClient,
   deps: DocumentAgentDeps,
-  input: { documentId: string; viewer: Viewer; threadIds: string[] },
+  input: {
+    documentId: string;
+    viewer: Viewer;
+    threadIds: string[];
+    /** The sender's note ("Anything else it should know?", #721 E1): in the task after the threads, redacted. */
+    instruction?: string;
+  },
 ): Promise<{ runId: string; status: string }> {
   const link = await sendableLink(db, input.documentId, input.viewer);
   const { doc } = link;
@@ -584,10 +596,11 @@ export async function sendThreadsToAgent(
   );
   if (threads.length !== ids.length) throw new Error("comment_thread_closed");
   // A native writer reads the threads and the document itself with its doc_* tools.
+  const note = sendInstruction(input.instruction);
   const task =
     link.kind === "native"
-      ? nativeSendTask(doc.id, version.number, ids)
-      : await codingSendTask(db, deps, link, { number: version.number, content }, threads);
+      ? await nativeTaskWithNote(db, deps, doc.agentId, nativeSendTask(doc.id, version.number, ids), note)
+      : await codingSendTask(db, deps, link, { number: version.number, content }, threads, note);
 
   const run = await startDocumentRun(db, deps, { link, ids, versionNumber: version.number, task, reconcileOf: null });
   // Refused or failed at dispatch: the run is already over, so the threads get their reply now.
@@ -602,6 +615,7 @@ async function codingSendTask(
   link: CodingSendableLink,
   version: { number: number; content: VersionContent },
   threads: Awaited<ReturnType<typeof listThreads>>,
+  note: string | null = null,
 ): Promise<string> {
   const { doc, ef, path, baseRef } = link;
   const context = await ef.sendContext(deps, { repository: doc.repository, path, baseRef }, version);
@@ -618,7 +632,31 @@ async function codingSendTask(
     threads,
     link.agent.systemPrompt,
     (text) => redactExactSecretValues(text, secretValues),
+    note,
   );
+}
+
+/** A send's note as given: trimmed, empty as none, cut to MAX_SEND_INSTRUCTION_CHARS. */
+function sendInstruction(text: string | undefined): string | null {
+  const t = text?.trim() ?? "";
+  return t === "" ? null : t.slice(0, MAX_SEND_INSTRUCTION_CHARS);
+}
+
+/**
+ * A native writer's task with the sender's note (#721 E1): the note is a person's words, like a comment, so it goes in
+ * the untrusted context after the fixed task, redacted by exact value against the agent's secret values (the task is
+ * stored in the run record). No note: the task as it is.
+ */
+async function nativeTaskWithNote(
+  db: PrismaClient,
+  deps: DocumentAgentDeps,
+  agentId: string | null,
+  task: string,
+  note: string | null,
+): Promise<string> {
+  if (!note) return task;
+  const secretValues = agentId ? await taskSecretValues(db, deps.cipher, agentId) : [];
+  return composeTaskOverride(task, redactExactSecretValues(`${SENDER_NOTE_HEADING}\n${note}`, secretValues));
 }
 
 /** The note posted on each thread when a reconcile run starts on version `n`. */

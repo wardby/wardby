@@ -41,6 +41,8 @@ export type SendThreads = (input: {
   inputThreadIds?: string[];
   /** Rewrite a document on hold (#721 hold and rerun): refused with document_not_on_hold when it is not. */
   rewrite?: boolean;
+  /** The sender's note ("Anything else it should know?", #721 E1): in the run's task after the threads, redacted. */
+  instruction?: string;
   viewer: Viewer;
 }) => Promise<unknown>;
 

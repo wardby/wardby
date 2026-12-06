@@ -100,6 +100,7 @@ import { DEFAULT_ASSETS_ROOT, readPageAssets, serveStatic, STATIC_PREFIX } from 
 import { matchWorkRoute } from "./work-routes.js";
 import { recordVisit } from "../core/work/visits.js";
 import { notifyThreadChange } from "../core/documents/dependents.js";
+import { HELP_PAGE, sendHelpPage } from "./help-page.js";
 
 const routesLog = logger.child({ module: "web" });
 
@@ -196,6 +197,14 @@ export async function handleWebRequest(
     await guardJson(res, () => registerGuestRoute(req, res, m![1], body, deps));
     return true;
   }
+  // The bundled help as pages (#721 D1): the "Help" links on the document page and the review panel.
+  if (method === "GET" && (m = HELP_PAGE.exec(path))) {
+    const id = m[1];
+    await guardPage(res, async () => {
+      if (!(await sendHelpPage(res, id, deps.assetsRoot))) sendErrorPage(res, 404, "not_found");
+    });
+    return true;
+  }
   if (method === "GET" && path === "/web/login") {
     await guardPage(res, () => login(req, res, url, deps), "web_login_failed");
     return true;
@@ -287,6 +296,8 @@ async function documentPage(
   const ctx = await resolveContext(req, deps);
   if (ctx.kind === "none") return sendRedirect(res, loginUrl(`/d/${id}`));
   if ((await documentAccess(deps.db, id, ctx.viewer)) === "none") throw new Error("document_not_found");
+  // The version the member saw when they last opened the page (#721 D4), read before this visit is recorded.
+  const seenVersion = ctx.kind === "member" ? await seenVersionOf(deps, ctx.principalId, id) : null;
   // Recently opened (work index): members only, after the access check; a failed write never fails the page.
   if (ctx.kind === "member") {
     await recordVisit(deps.db, ctx.principalId, id).catch((err: unknown) =>
@@ -303,6 +314,7 @@ async function documentPage(
     viewer: await describeViewer(deps, id, ctx.viewer),
     loginUrl: loginUrl(`/d/${id}`),
     logoutUrl: LOGOUT_URL,
+    ...(seenVersion !== null ? { seenVersion } : {}),
   };
   // The document itself, for the first frame; if building it fails, the page fetches it as before.
   try {
@@ -317,6 +329,41 @@ async function documentPage(
     );
   }
   sendDocumentPage(res, { title: doc.title, bootstrap, bundle, ...assets });
+}
+
+/**
+ * The newest version of the document that existed at the member's last visit, or one they wrote themselves since
+ * (#721 D4), when the current version is newer than that; null otherwise (no earlier visit, nothing new). A failed
+ * read never fails the page.
+ */
+async function seenVersionOf(deps: WebDeps, principalId: string, documentId: string): Promise<number | null> {
+  try {
+    const visit = await deps.db.documentVisit.findUnique({
+      where: { principalId_documentId: { principalId, documentId } },
+      select: { visitedAt: true },
+    });
+    if (!visit) return null;
+    const seen = await deps.db.documentVersion.findFirst({
+      where: { documentId, createdAt: { lte: visit.visitedAt } },
+      orderBy: { number: "desc" },
+      select: { number: true },
+    });
+    if (!seen) return null;
+    // Versions since then that this member wrote are not news to them.
+    const newer = await deps.db.documentVersion.findFirst({
+      where: {
+        documentId,
+        number: { gt: seen.number },
+        OR: [{ createdById: null }, { createdById: { not: principalId } }],
+      },
+      orderBy: { number: "desc" },
+      select: { number: true },
+    });
+    return newer ? seen.number : null;
+  } catch (err) {
+    routesLog.warn({ errorName: err instanceof Error ? err.name : typeof err }, "could not read the last visit");
+    return null;
+  }
 }
 
 const linkLevel = (permission: string) =>

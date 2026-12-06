@@ -1192,3 +1192,69 @@ export function rewriteThreadBody(h: {
     );
   return lines.join("\n");
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The document page and its review panel (#721 fix round, builder 1): findable or explained in place. One wording for
+// the page and, where it applies, MCP (review_document, get_document).
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The page header's and the review panel's link to the matching help article (#721 D1). */
+export const HELP_LINK_TEXT = "Help";
+/** Its accessible name, which says where it goes. */
+export const helpLinkLabel = (topic: string): string => `Help: ${topic}`;
+
+/**
+ * After the viewer's verdict (#721 D2): how long it can still change, true to the rule. Before the router's run (or,
+ * without a router, the owner) starts the next stage it changes in place; after that a change is still recorded but
+ * comes late (verdictChangeLateText says so beside the buttons); a force approval is final.
+ */
+export const verdictChangeUntilText = (who: string | null): string =>
+  `You can change this until ${who ?? "its owner"} starts the next stage.`;
+export const VERDICT_FINAL_TEXT = "It can no longer change: the document was force-approved.";
+export function verdictChangeText(i: {
+  router: string | null;
+  /** The verdict's router already started (or queued it): a change now is a late one. */
+  started: boolean;
+  forced: boolean;
+}): string | null {
+  if (i.forced) return VERDICT_FINAL_TEXT;
+  if (i.started) return null;
+  return verdictChangeUntilText(i.router);
+}
+
+/** The owner actions' one-line explanations (#721 D3): who is asked, what starts or stops. */
+export const forceExplainText = (router: string | null): string =>
+  `Approves the current version now, over the reviewers who have not approved; needs a note. No one else is asked.${
+    router ? ` ${router} then decides what comes next.` : ""
+  }`;
+export const EDIT_REVIEWERS_EXPLAIN_TEXT =
+  "Changes who is asked. People you add are asked for a verdict on the current version; people you remove are not asked any more.";
+export const MARK_REPLACED_EXPLAIN_TEXT =
+  "Closes it as replaced by a newer document: its reviewers are not asked any more and it becomes a read-only record.";
+
+/** "Based on: <brief>" beside the title of every document whose chain starts at a brief (#721 E2). */
+export const BASED_ON_LEAD = "Based on: ";
+export const basedOnText = (title: string): string => `${BASED_ON_LEAD}${title}`;
+
+/** A newer version than the one the viewer last saw (#721 D4): "v3 is new: show what changed". */
+export const newVersionLead = (version: number): string => `v${version} is new: `;
+export const SHOW_WHAT_CHANGED_TEXT = "show what changed";
+
+/**
+ * A document back on the viewer's list because it was reopened (#721 E5): who reopened it, and where their verdict is.
+ * "Reopened by Dana Owner. Your approval is on v1."
+ */
+export const reopenedByText = (
+  name: string,
+  mine: { verdict: "approved" | "changes_requested"; version: number } | null,
+): string =>
+  `Reopened by ${name}.${
+    mine ? ` Your ${mine.verdict === "approved" ? "approval" : "request for changes"} is on v${mine.version}.` : ""
+  }`;
+/** The viewer's earlier verdict as a pointer, instead of a bare "No verdict yet" (#721 E5): "You approved v1". */
+export const earlierVerdictText = (
+  verdict: "approved" | "changes_requested",
+  version: number,
+  title: string | null = null,
+): string =>
+  `You ${verdict === "approved" ? "approved" : "requested changes on"} v${version}${title ? ` of ${title}` : ""}`;
