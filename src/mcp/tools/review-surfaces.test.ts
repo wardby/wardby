@@ -117,3 +117,47 @@ describe("workListCard", () => {
     expect(JSON.stringify(card)).not.toContain(SECRET);
   });
 });
+
+describe("reviewPayload: the last verdict's settle window (#721)", () => {
+  const reviewer = (me: boolean) => ({
+    id: me ? "r1" : "r2",
+    ref: me ? "p1" : "p2",
+    kind: "member",
+    name: me ? "Ann" : "Lee",
+    verdict: "approved",
+    versionNumber: 2,
+    note: null,
+    current: true,
+    me,
+    commentCount: 0,
+  });
+  const routed = (lastVerdict: { settling: boolean; mine: boolean } | null) =>
+    ({
+      ...view,
+      state: "approved",
+      reviewers: [reviewer(true), reviewer(false)],
+      acceptedByAgent: null,
+      routing: { router: { id: "fr", name: "feature-router" }, jobs: [], lastVerdict },
+    }) as unknown as ReviewView;
+
+  it("tells the last reviewer the router starts in about a minute, in the page's words", () => {
+    const out = reviewPayload(routed({ settling: true, mine: true }));
+    expect(out.routerStartsSoon).toBe(true);
+    expect(out.reviewText).toContain(
+      "You're the last reviewer. feature-router starts in about a minute: add or change your note before then.",
+    );
+    expect(reviewPayload(routed({ settling: true, mine: false })).reviewText).toContain(
+      "Every reviewer has given a verdict. feature-router starts in about a minute.",
+    );
+  });
+
+  it("a note saved after the router started says it may not see it; otherwise nothing is added", () => {
+    const started = routed({ settling: false, mine: true });
+    expect(reviewPayload(started, [], { noted: true }).reviewText).toContain(
+      "Saved. feature-router had already started, so it may not see this note.",
+    );
+    const plain = reviewPayload(started);
+    expect(plain.routerStartsSoon).toBe(false);
+    expect(plain.reviewText).not.toContain("feature-router");
+  });
+});

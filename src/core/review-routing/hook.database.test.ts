@@ -27,11 +27,12 @@ import { groupFinishJobEventId } from "../documents/alternative-group.js";
 import { replaceDocuments } from "../documents/replace.js";
 import { closeStage } from "../documents/close-stage.js";
 import { createDocument, publishVersion } from "../documents/service.js";
+import { createShareLink, registerGuest } from "../documents/share-links.js";
 import { createPlanReviewHook, setPlanReviewHook } from "../plans/approval.js";
 import { createPlanSetFixture } from "../plans/build.test-support.js";
 import { publishPlanFromRun } from "../plans/publish.js";
 import { reviewRouterStarter } from "../../providers/executor/composition.js";
-import { createReviewRouterHook, drainQueuedRouting, type StartRouter } from "./hook.js";
+import { createReviewRouterHook, drainQueuedRouting, drainSettledRouting, type StartRouter } from "./hook.js";
 
 const SECRET = "s3cret-router-789";
 
@@ -103,8 +104,21 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       }),
     );
   /** Awaits the background routing of every action so far. */
-  const settle = async () => {
+  const routed_ = async () => {
     while (pending.length) await Promise.all(pending.splice(0));
+  };
+  /**
+   * Awaits the background routing, then lets each last verdict's settle window pass at once (settle.ts) and starts
+   * its router as the leader's tick would: most tests here are about what the router hears, not when.
+   */
+  const settle = async () => {
+    await routed_();
+    await db.reviewJob.updateMany({
+      where: { outcome: "settling", routerAgentId: { in: agents } },
+      data: { settleUntil: new Date(Date.now() - 1000) },
+    });
+    await drainSettledRouting(db, { startRouter, secretValues: (agentId) => secretValues(agentId) });
+    await routed_();
   };
 
   afterEach(() => {
@@ -216,6 +230,160 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls).toHaveLength(2);
     expect(await db.reviewJob.count({ where: { documentId: id } })).toBe(2);
     expect((await eventsOf(id)).find((e) => e.kind === "approved")!.note).toBe("Looks right");
+  });
+
+  describe("the last verdict's settle window (#721)", () => {
+    const jobOf = async (id: string, kind: string, nth = 0) => {
+      const e = (await eventsOf(id)).filter((x) => x.kind === kind)[nth];
+      return db.reviewJob.findUniqueOrThrow({ where: { reviewEventId: e.id } });
+    };
+    const due = (jobId: string, ms: number) =>
+      db.reviewJob.update({ where: { id: jobId }, data: { settleUntil: new Date(Date.now() + ms) } });
+    const tick = () => drainSettledRouting(db, { startRouter, secretValues: (agentId) => secretValues(agentId) });
+
+    it("no router run while a reviewer, a guest included, still owes a verdict; the last one waits out the window", async () => {
+      install();
+      const id = await doc({ title: "Settled spec" });
+      await routed(id);
+      const link = await createShareLink(db, { documentId: id, viewer: as(owner), permission: "comment" });
+      const { guestId } = await registerGuest(db, { shareLinkId: link.id, name: "Gwen" });
+      const guest: Viewer = { kind: "guest", guestId, shareLinkId: link.id, permission: "comment" };
+      await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, `guest:${guestId}`] });
+      await routed_();
+      expect(calls).toHaveLength(1); // the submit
+      await approve(id);
+      await routed_();
+      expect(calls).toHaveLength(1);
+      expect((await jobOf(id, "approved")).outcome).toBe("awaiting_verdicts");
+      // The page's Routing log says who it waits for, and runs nothing.
+      const view = await getReviewView(db, id, as(owner));
+      expect(view.routing?.jobs[0]).toMatchObject({ outcome: "awaiting_verdicts", waitingFor: ["Gwen (guest)"] });
+      expect(view.routing?.lastVerdict).toBeNull();
+
+      // The guest's verdict completes the reviewers: settling, started by no one yet.
+      await reviewDocument(db, cipher, { documentId: id, viewer: guest, verdict: "approve", versionNumber: 1 });
+      await routed_();
+      const last = await jobOf(id, "approved", 1);
+      expect(last.outcome).toBe("settling");
+      expect(last.settleUntil!.getTime()).toBeGreaterThan(Date.now() + 50_000);
+      await tick();
+      expect(calls).toHaveLength(1);
+      expect((await getReviewView(db, id, as(ann))).routing?.lastVerdict).toEqual({ settling: true, mine: false });
+
+      // Ann saves a note inside the window: it starts a full window from now again.
+      await due(last.id, 5_000);
+      await reviewDocument(db, cipher, {
+        documentId: id,
+        viewer: as(ann),
+        verdict: "approve",
+        versionNumber: 1,
+        note: "Keep the totals line",
+      });
+      const moved = await db.reviewJob.findUniqueOrThrow({ where: { id: last.id } });
+      expect(moved.settleUntil!.getTime()).toBeGreaterThan(Date.now() + 50_000);
+
+      // Past the window, the leader's tick starts it once, reading the verdicts as they are now.
+      await due(last.id, -1_000);
+      await tick();
+      await tick();
+      expect(calls).toHaveLength(2);
+      expect(calls[1].jobId).toBe(last.id);
+      expect((await db.reviewJob.findUniqueOrThrow({ where: { id: last.id } })).outcome).toBe("started");
+      const after = await getReviewView(db, id, as(ann));
+      expect(after.routing?.lastVerdict).toEqual({ settling: false, mine: false });
+      expect(after.routing?.jobs.map((j) => j.outcome)).toEqual(["started", "awaiting_verdicts", "started"]);
+
+      // A note saved after it started is still recorded, and review_document's caller is told so.
+      const noted = await reviewDocument(db, cipher, {
+        documentId: id,
+        viewer: as(ann),
+        verdict: "approve",
+        versionNumber: 1,
+        note: "One more thing",
+      });
+      expect(noted.noted).toBe(true);
+      expect(
+        (await db.documentReviewer.findFirstOrThrow({ where: { documentId: id, principalId: ann.id } })).note,
+      ).toBe("One more thing");
+      await tick();
+      expect(calls).toHaveLength(2);
+    });
+
+    it("the router's task carries the last reviewer's note saved inside the window", async () => {
+      install();
+      const id = await doc({ title: "Noted later" });
+      await routed(id);
+      await submit(id);
+      await approve(id);
+      await routed_();
+      const job = await jobOf(id, "approved");
+      expect(job.outcome).toBe("settling");
+      expect((await getReviewView(db, id, as(ann))).routing?.lastVerdict).toEqual({ settling: true, mine: true });
+      await reviewDocument(db, cipher, {
+        documentId: id,
+        viewer: as(ann),
+        verdict: "approve",
+        versionNumber: 1,
+        note: "Priya's point: keep the totals line",
+      });
+      await due(job.id, -1_000);
+      await tick();
+      expect(calls.at(-1)!.jobId).toBe(job.id);
+      expect(calls.at(-1)!.task).toContain("Priya's point: keep the totals line");
+    });
+
+    it("a verdict changed inside the window replaces the settling one; a reopen before it starts drops it", async () => {
+      install();
+      const id = await doc({ title: "Changed mind" });
+      await routed(id);
+      await submit(id);
+      await approve(id);
+      await routed_();
+      const first = await jobOf(id, "approved");
+      await reviewDocument(db, cipher, {
+        documentId: id,
+        viewer: as(ann),
+        verdict: "request_changes",
+        versionNumber: 1,
+      });
+      await routed_();
+      expect((await db.reviewJob.findUniqueOrThrow({ where: { id: first.id } })).outcome).toBe("superseded");
+      const second = await jobOf(id, "changes_requested");
+      expect(second.outcome).toBe("settling");
+      // A superseded verdict's job leaves the Routing log.
+      expect((await getReviewView(db, id, as(owner))).routing?.jobs.map((j) => j.outcome)).toEqual([
+        "settling",
+        "started",
+      ]);
+      // A new version before the window ends: the verdict no longer decides anything, and nothing starts.
+      await publishVersion(db, cipher, { documentId: id, markdown: "# Spec\n\nv2", via: "mcp" });
+      await routed_();
+      const before = calls.length;
+      await db.reviewJob.update({ where: { id: second.id }, data: { settleUntil: new Date(Date.now() - 1_000) } });
+      await tick();
+      expect(calls.length).toBe(before);
+      expect((await db.reviewJob.findUniqueOrThrow({ where: { id: second.id } })).outcome).toBe("superseded");
+    });
+
+    it("survives a restart: the settling job is a row the next leader's tick starts; a taken one is leased", async () => {
+      install();
+      const id = await doc({ title: "Restarted" });
+      await routed(id);
+      await submit(id);
+      await approve(id);
+      await routed_();
+      const job = await jobOf(id, "approved");
+      // A new process: a new hook (nothing kept in memory), and the window has passed.
+      install();
+      await due(job.id, -1_000);
+      // A leader that took it and died: its lease holds it until it runs out, then the next tick starts it.
+      await db.reviewJob.update({ where: { id: job.id }, data: { settleUntil: new Date(Date.now() + 60_000 * 4) } });
+      await tick();
+      expect(calls.filter((c) => c.jobId === job.id)).toHaveLength(0);
+      await due(job.id, -1_000);
+      await drainQueuedRouting(db);
+      expect(calls.filter((c) => c.jobId === job.id)).toHaveLength(1);
+    });
   });
 
   it("falls back to the writer's reviewRouter, read at action time", async () => {
@@ -791,10 +959,14 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       () => submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, owner.id] }),
       "reviewers_changed",
     );
-    await step(
-      () =>
-        reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 }),
-      "changes_requested",
+    // A verdict while another reviewer (the owner) still owes one starts nothing: its job waits for them (#721).
+    const before = calls.length;
+    await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
+    await settle();
+    expect(calls.length).toBe(before);
+    const requested = (await eventsOf(id)).find((e) => e.kind === "changes_requested")!;
+    expect((await db.reviewJob.findUniqueOrThrow({ where: { reviewEventId: requested.id } })).outcome).toBe(
+      "awaiting_verdicts",
     );
     await step(
       () => forceApprove(db, cipher, { documentId: id, viewer: as(owner), note: "ship it" }),
@@ -814,7 +986,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       "rejected",
       `Reject ${s}`,
     );
-    expect(seen).toHaveLength(8);
+    expect(seen).toHaveLength(7);
   });
 
   it("finished_routes_once_with_task_action_finished", async () => {

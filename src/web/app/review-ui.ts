@@ -18,7 +18,14 @@ import { icon, type IconName } from "./icons.js";
 import { reviewersApprovedText, stateBadgeDetail } from "../../core/documents/review-state.js";
 import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL } from "../../core/work/work-state-wording.js";
 import type { InputChangesView } from "../../core/work/input-changes-view.js";
-import { namesText, waitingOnText, YOU } from "../../core/work/state.js";
+import {
+  lastReviewerText,
+  namesText,
+  noteAfterStartText,
+  routerStartsSoonText,
+  waitingOnText,
+  YOU,
+} from "../../core/work/state.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
 
 /** The state chip: core's badge wording, with an agent's level and tier read after it and shown on hover. */
@@ -88,8 +95,10 @@ export const routingWaitingText = (router: string, names: readonly string[]): st
  * After the verdict that completes the reviewers, on a routed document: "Every reviewer has given a verdict. Lee
  * requested changes. feature-router decides what comes next." (`changes`: who requested changes, "You" first).
  */
-export const allVerdictsInText = (changes: readonly string[], router: string): string =>
-  `Every reviewer has given a verdict.${changes.length ? ` ${namesText(changes)} requested changes.` : ""} ${router} decides what comes next.`;
+export const allVerdictsInText = (changes: readonly string[], router: string, settling = false): string =>
+  `Every reviewer has given a verdict.${changes.length ? ` ${namesText(changes)} requested changes.` : ""} ${
+    settling ? routerStartsSoonText(router) : `${router} decides what comes next.`
+  }`;
 /** The review panel's owner section (#721 S): everyday actions first, then the weightier ones, each explained. */
 export const OWNER_ACTIONS = "Owner actions";
 export const FORCE_EXPLAIN =
@@ -131,6 +140,9 @@ const ROUTING_FRESH_MS = 60_000;
 
 /** How often, and how many times, a finished card asks again while its routing outcome has not arrived. */
 const ROUTING_POLL_MS = 3000;
+/** The settle window's asks (watchSettle): every 15 s, for up to 3 minutes. */
+const SETTLE_POLL_MS = 15_000;
+const SETTLE_POLLS = 12;
 const ROUTING_POLLS = 20;
 
 /** A job waiting for, or taken by, the work's one router run at a time (review-routing/queue.ts). */
@@ -215,6 +227,9 @@ export class ReviewPanel {
   /** The finished card waiting for its routing outcome: the event it waits for, and how often it asked again. */
   private routingWatch: { eventId: string; count: number } | null = null;
   private routingTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Asks again while the last verdict's router waits out its settle window, so the card says when it started. */
+  private settleTimer: ReturnType<typeof setTimeout> | undefined;
+  private settleAsks = 0;
 
   constructor(
     private readonly host: ReviewHost,
@@ -512,12 +527,16 @@ export class ReviewPanel {
               : [
                   j.outcome === null || j.outcome === "starting"
                     ? " Routing…"
-                    : j.outcome in ROUTING_WAIT
-                      ? ` ${ROUTING_WAIT[j.outcome]}`
-                      : j.outcome === "started"
-                        ? // Started nothing while reviewers were still to give a verdict: it was waiting for them.
-                          ` ${j.waitingFor?.length ? routingWaitingText(j.routerName, j.waitingFor) : routingNothingText(j.routerName)}`
-                        : ` ${ROUTING_REFUSAL[j.outcome] ?? "Not routed."}`,
+                    : j.outcome === "settling"
+                      ? ` ${routerStartsSoonText(j.routerName)}`
+                      : j.outcome === "awaiting_verdicts"
+                        ? ` ${j.waitingFor?.length ? routingWaitingText(j.routerName, j.waitingFor) : routingNothingText(j.routerName)}`
+                        : j.outcome in ROUTING_WAIT
+                          ? ` ${ROUTING_WAIT[j.outcome]}`
+                          : j.outcome === "started"
+                            ? // Started nothing while reviewers were still to give a verdict: it was waiting for them.
+                              ` ${j.waitingFor?.length ? routingWaitingText(j.routerName, j.waitingFor) : routingNothingText(j.routerName)}`
+                            : ` ${ROUTING_REFUSAL[j.outcome] ?? "Not routed."}`,
                 ]),
           ),
         ),
@@ -599,7 +618,15 @@ export class ReviewPanel {
     const unsaved = h("span", { class: "rv-unsaved muted", role: "status" });
     const showUnsaved = () => {
       const dirty = !!given && this.noteTyped && this.note !== saved;
-      unsaved.textContent = dirty ? NOTE_NOT_SAVED : this.noteSaved && given ? NOTE_SAVED : "";
+      // A note saved after the verdict's router started is kept, and the panel says the run may not have read it.
+      const started = r.routing?.router && r.routing.lastVerdict && !r.routing.lastVerdict.settling;
+      unsaved.textContent = dirty
+        ? NOTE_NOT_SAVED
+        : this.noteSaved && given
+          ? started && r.routing?.router
+            ? noteAfterStartText(r.routing.router.name)
+            : NOTE_SAVED
+          : "";
       unsaved.hidden = unsaved.textContent === "";
     };
     const note = h("textarea", {
@@ -764,6 +791,13 @@ export class ReviewPanel {
               ? h("p", {}, `Accepted v${r.currentVersion} by ${by.actorName}, ${on}`, timeEl(by.createdAt, ago), ".")
               : text(`Accepted v${r.currentVersion}.`),
         ];
+        // The last approval on a routed document: its router starts after the settle window (core settle.ts).
+        // Once it has started, the router decides what comes next (never a promised agent).
+        const settle = this.settleLine();
+        const lastVerdict = r.routing?.lastVerdict;
+        if (settle) lines.push(text(settle));
+        else if (r.routing?.router && lastVerdict && !lastVerdict.settling && !r.forced)
+          lines.push(text(`${r.routing.router.name} decides what comes next.`));
         lines.push(
           text(can.reopen ? "Nothing to do here." : reviewerMayUnlock(r) ? ASK_TO_UNLOCK_BELOW : ASK_TO_REOPEN),
         );
@@ -833,20 +867,29 @@ export class ReviewPanel {
             const router = r.routing?.router?.name ?? null;
             // Changes requested by the viewer while others still owe a verdict on a routed document: the router acts
             // once every verdict is in (the Work row's wording, core/work/state.ts).
+            // The verdict that completed the reviewers: its router waits out a settle window (core settle.ts). With
+            // no job for it yet, it is being recorded now, as the viewer's (core review.ts routerStatusText).
+            // (An older server sends no lastVerdict: then the card says what it always said.)
+            const last = r.routing?.lastVerdict;
+            const settling = pending.length === 0 && !!router && last !== undefined && (last === null || last.settling);
+            if (settling) this.watchSettle();
+            else this.settleAsks = 0;
             const lead =
-              mine === "changes_requested" && pending.length && router
-                ? waitingOnText({
-                    on: "verdicts",
-                    who: pending,
-                    requestedBy: [YOU, ...changes],
-                    approvedBy: [],
-                    router,
-                  })
-                : pending.length === 0 && router
-                  ? allVerdictsInText(mine === "changes_requested" ? ["You", ...changes] : changes, router)
-                  : mine === "changes_requested"
-                    ? REVIEWED_CHANGES
-                    : reviewedApproved(pending, changes);
+              settling && (last === null || last?.mine) && router
+                ? lastReviewerText(router)
+                : mine === "changes_requested" && pending.length && router
+                  ? waitingOnText({
+                      on: "verdicts",
+                      who: pending,
+                      requestedBy: [YOU, ...changes],
+                      approvedBy: [],
+                      router,
+                    })
+                  : pending.length === 0 && router
+                    ? allVerdictsInText(mine === "changes_requested" ? ["You", ...changes] : changes, router, settling)
+                    : mine === "changes_requested"
+                      ? REVIEWED_CHANGES
+                      : reviewedApproved(pending, changes);
             return card("wait", "Your review", text(lead), this.verdictBox(false));
           }
           const prompt = !choosable
@@ -864,6 +907,24 @@ export class ReviewPanel {
         return card("wait", "Waiting", text(waiting.length ? `${lead} Waiting for ${waiting.join(", ")}.` : lead));
       }
     }
+  }
+
+  /**
+   * While the verdict that completed the reviewers waits out its settle window (core settle.ts), what that means: to
+   * the reviewer who gave it, "You're the last reviewer. <router> starts in about a minute: add or change your note
+   * before then."; to anyone else, that it starts soon. With no job for it yet it is being recorded now, as the
+   * viewer's own (core review.ts routerStatusText). Null otherwise, and from an older server (no lastVerdict).
+   */
+  private settleLine(): string | null {
+    const r = this.review;
+    const router = r.routing?.router?.name;
+    const last = r.routing?.lastVerdict;
+    if (!router || last === undefined || (last !== null && !last.settling) || r.forced) return null;
+    if (r.reviewers.length === 0 || r.reviewers.some((x) => !(x.current && x.verdict !== "none"))) return null;
+    const mine = r.reviewers.some((x) => x.me && x.current && x.verdict !== "none");
+    if (last === null && !mine) return null;
+    this.watchSettle();
+    return last === null || last.mine ? lastReviewerText(router) : allVerdictsInText([], router, true);
   }
 
   /**
@@ -984,6 +1045,21 @@ export class ReviewPanel {
         });
     }, ROUTING_POLL_MS);
     this.routingTimer = timer;
+  }
+
+  /**
+   * While the last verdict's router waits out its settle window (lastVerdict.settling), asks for the review again
+   * every SETTLE_POLL_MS, at most SETTLE_POLLS times, so the card moves on to "decides what comes next" once it starts.
+   */
+  private watchSettle(): void {
+    if (this.settleTimer !== undefined || this.settleAsks >= SETTLE_POLLS) return;
+    const timer = setTimeout(() => {
+      this.settleTimer = undefined;
+      if (!this.host.panel.isConnected) return;
+      this.settleAsks += 1;
+      void this.host.loadLatest().catch(() => undefined);
+    }, SETTLE_POLL_MS);
+    this.settleTimer = timer;
   }
 
   /** "Plan" and "Owner actions": every other action the viewer may take, as plain buttons; a heading only when it has some. */

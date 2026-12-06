@@ -30,6 +30,8 @@ import { preferIndexScans, withSerializableRetry } from "../serializable-retry.j
 import { documentAccess, requireDocumentAccess, type DocumentAccess, type Viewer } from "./access.js";
 import { mentionCandidates, principalNames } from "./comments.js";
 import { resolveRouter } from "../review-routing/lineage.js";
+import { AWAITING_VERDICTS, postponeSettling, SETTLING, SUPERSEDED } from "../review-routing/settle.js";
+import { lastReviewerText, noteAfterStartText, routerStartsSoonText } from "../work/state.js";
 import { earlierSetsOf } from "../work/earlier-sets.js";
 import { notifyDocumentChange } from "./events.js";
 import { planSetIsReport } from "../plans/report.js";
@@ -243,6 +245,12 @@ export interface ReviewRoutingView {
      */
     waitingFor: string[];
   }[];
+  /**
+   * The verdict on the current version that completed the reviewers, when its job exists (#721, settle.ts):
+   * `settling` while its router has not started yet (a note saved now still reaches it), `mine` when the viewer gave
+   * it. Null when no verdict has completed them.
+   */
+  lastVerdict: { settling: boolean; mine: boolean } | null;
 }
 
 const MAX_ROUTING_JOBS = 20;
@@ -789,7 +797,7 @@ export async function reviewDocument(
     versionNumber: number;
     note?: string;
   },
-): Promise<ReviewView> {
+): Promise<ReviewView & { noted?: true }> {
   const viewer = input.viewer;
   if (viewer.kind === "agent") return denyAgent(db, input.documentId, viewer);
   const doc = await requireDocumentAccess(db, input.documentId, viewer, "comment");
@@ -815,8 +823,12 @@ export async function reviewDocument(
     eventIds,
   );
   // A note added to a verdict that already counts is not a new review action: open pages refresh, and no hook runs
-  // (no routing job; a router run that already read this verdict does not run again for its note).
-  if (changed === "noted") await notifyDocumentChange(db, input.documentId, "review");
+  // (no routing job; a router run that already read this verdict does not run again for its note). A last verdict
+  // still in its settle window waits a full window again from now, so the router reads the note (settle.ts).
+  if (changed === "noted") {
+    await postponeSettling(db, input.documentId);
+    await notifyDocumentChange(db, input.documentId, "review");
+  }
   if (changed === true) {
     await notifyDocumentChange(db, input.documentId, "review");
     // Spec §7b: the verdict that approves a plan set's last document notifies or starts a build.
@@ -826,7 +838,27 @@ export async function reviewDocument(
       actorId: input.viewer.kind === "principal" ? input.viewer.principalId : null,
     });
   }
-  return getReviewView(db, input.documentId, input.viewer, cipher);
+  const view = await getReviewView(db, input.documentId, input.viewer, cipher);
+  // A note saved on the verdict already given: the caller says whether the router had already read it.
+  return changed === "noted" ? { ...view, noted: true } : view;
+}
+
+/**
+ * What the viewer's verdict means for a routed document's router now (#721, settle.ts), in the page's words, for
+ * review_document and get_document: the last reviewer's settle window, or a note saved after the router started.
+ * Null when there is nothing to say (no router, a verdict still owed, or the viewer gave none on this version).
+ */
+export function routerStatusText(view: ReviewView, opts: { noted?: boolean } = {}): string | null {
+  const router = view.routing?.router?.name;
+  if (!router) return null;
+  const last = view.routing?.lastVerdict ?? null;
+  if (opts.noted && last && !last.settling) return noteAfterStartText(router);
+  const mine = view.reviewers.find((r) => r.me && r.current && r.verdict !== "none");
+  if (!mine || view.reviewers.some((r) => !(r.current && r.verdict !== "none"))) return null;
+  // No job yet for the verdict that completed the reviewers: it is being recorded now, as the viewer's.
+  if (!last) return lastReviewerText(router);
+  if (!last.settling) return null;
+  return last.mine ? lastReviewerText(router) : `Every reviewer has given a verdict. ${routerStartsSoonText(router)}`;
 }
 
 /**
@@ -1357,12 +1389,14 @@ async function routingView(
       routerAgentId: true,
       option: true,
       reviewState: true,
+      currentVersion: { select: { number: true } },
       versions: { where: { number: 1 }, select: { runId: true } },
       set: setSelect,
       planSet: { select: { set: setSelect } },
     },
   });
-  if (!doc) return { router: null, finishRoutes: false, finishJobEventId: null, now: new Date(), jobs: [] };
+  if (!doc)
+    return { router: null, finishRoutes: false, finishJobEventId: null, now: new Date(), jobs: [], lastVerdict: null };
   // A plan set's shared set carries its router; a native option set is its own home (as the hook reads it).
   const set = doc.planSet ? doc.planSet.set : doc.set;
   const routerId = await resolveRouter(
@@ -1385,7 +1419,13 @@ async function routingView(
     ? await db.agent.findUnique({ where: liveAgentWhere({ id: routerId }), select: { id: true, name: true } })
     : null;
   const jobs = await db.reviewJob.findMany({
-    where: set ? { OR: [{ documentId }, { setId: set.id }] } : { documentId },
+    // A superseded verdict's job never started anything: a newer verdict on the document took its place.
+    where: {
+      AND: [
+        set ? { OR: [{ documentId }, { setId: set.id }] } : { documentId },
+        { OR: [{ outcome: null }, { outcome: { not: SUPERSEDED } }] },
+      ],
+    },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: MAX_ROUTING_JOBS,
     select: { createdAt: true, reviewEventId: true, outcome: true, routerRunId: true, routerAgentId: true },
@@ -1396,7 +1436,7 @@ async function routingView(
   const VERDICT_KINDS = ["approved", "changes_requested"];
   const jobEvents = await db.documentReviewEvent.findMany({
     where: { id: { in: jobs.map((j) => j.reviewEventId) }, documentId, kind: { in: VERDICT_KINDS } },
-    select: { id: true, versionNumber: true, createdAt: true },
+    select: { id: true, versionNumber: true, createdAt: true, actorPrincipalId: true, actorGuestId: true },
   });
   const verdicts = jobEvents.length
     ? await db.documentReviewEvent.findMany({
@@ -1499,10 +1539,27 @@ async function routingView(
           jobEventIds: new Set(jobs.map((j) => j.reviewEventId)),
         })
       : null;
+  // The newest verdict on the current version whose job waits for no one: the one that completed the reviewers.
+  const currentVerdicts = new Map(
+    jobEvents.filter((e) => e.versionNumber === doc.currentVersion?.number).map((e) => [e.id, e]),
+  );
+  const completing = jobs.find((j) => currentVerdicts.has(j.reviewEventId) && j.outcome !== AWAITING_VERDICTS);
+  const completingEvent = completing ? currentVerdicts.get(completing.reviewEventId) : undefined;
+  const lastVerdict =
+    completing && completingEvent
+      ? {
+          settling: completing.outcome === SETTLING,
+          mine:
+            viewer.kind === "principal" &&
+            completingEvent.actorPrincipalId !== null &&
+            completingEvent.actorPrincipalId === viewer.principalId,
+        }
+      : null;
   return {
     router,
     finishRoutes,
     finishJobEventId,
+    lastVerdict,
     now: new Date(),
     jobs: await Promise.all(
       jobs.map(async (j) => ({

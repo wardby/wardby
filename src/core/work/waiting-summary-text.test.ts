@@ -98,3 +98,12 @@ describe("the index's landing tab", () => {
     expect(landsOnWaiting({ counts: { waiting: 0 } })).toBe(false);
   });
 });
+
+describe("Waiting on others: the router line", () => {
+  const r = { approvedBy: [], requestedBy: [], waitingFor: [], router: "feature-router" };
+  it("starts soon during the last verdict's settle window, then decides what comes next", () => {
+    expect(othersNextText({ ...r, routerStartsSoon: true })).toBe("feature-router starts in about a minute.");
+    expect(othersNextText(r)).toBe("feature-router decides what comes next.");
+    expect(othersNextText({ ...r, waitingFor: ["Lee"], routerStartsSoon: true })).toBe("");
+  });
+});

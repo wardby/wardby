@@ -136,6 +136,8 @@ export interface WaitingSummaryView {
     requestedBy: string[];
     waitingFor: string[];
     router: string | null;
+    /** The last verdict is in and its router starts in about a minute (its settle window). */
+    routerStartsSoon?: boolean;
     updatedAt: string;
   }[];
 }

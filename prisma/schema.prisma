@@ -3551,8 +3551,12 @@ model ReviewJob {
   startsUsed        Int      @default(0)
   startedById       String?
   /// "started", "starting" (a router run is being started), "queued" (waiting for the set's running router run),
-  /// "combined" (started as part of combinedIntoId's run), or a refusal code (review_router_invalid, run_refused, ...).
+  /// "combined" (started as part of combinedIntoId's run), "settling" (the last verdict, starting at settleUntil),
+  /// "awaiting_verdicts" (a verdict while reviewers still owed one: no run), "superseded" (a newer verdict on the
+  /// document took its place before it started), or a refusal code (review_router_invalid, run_refused, ...).
   outcome           String?
+  /// A settling job starts once this has passed (the scheduler leader's tick); a note or verdict change moves it.
+  settleUntil       DateTime?
   /// A queued job's router task and document grants, kept until the set's next router run takes it.
   queuedTask        String?
   queuedDocumentIds String[] @default([])

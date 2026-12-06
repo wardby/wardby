@@ -15,6 +15,7 @@ import { acceptedByAgentMany, rejectablePlacement, type ReviewView } from "../do
 import { isReviewState, outcome, superState, type Outcome, type SuperState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { documentRouter } from "../review-routing/lineage.js";
+import { AWAITING_VERDICTS, SETTLING } from "../review-routing/settle.js";
 import type { ReviewedByMe } from "./waiting-summary-text.js";
 import { runFailed, type FailedRun } from "./run-failed.js";
 import {
@@ -786,6 +787,7 @@ export async function loadWork(
   // A routed verdict already handled: the newest verdict on each candidate has a routing job (its router has acted,
   // so "decides what comes next" no longer applies).
   const routedVerdict = new Set<string>();
+  const settlingVerdict = new Set<string>();
   const candidates = opts.reviewed ? loadedDocs.filter(reviewedCandidate).map((d) => d.id) : [];
   if (candidates.length) {
     const newest = await db.documentReviewEvent.findMany({
@@ -797,11 +799,17 @@ export async function loadWork(
     const jobs = newest.length
       ? await db.reviewJob.findMany({
           where: { reviewEventId: { in: newest.map((e) => e.id) } },
-          select: { reviewEventId: true },
+          select: { reviewEventId: true, outcome: true },
         })
       : [];
-    const withJob = new Set(jobs.map((j) => j.reviewEventId));
-    for (const e of newest) if (withJob.has(e.id)) routedVerdict.add(e.documentId);
+    // A job waiting for verdicts started nothing yet; one in its settle window starts soon (settle.ts).
+    const outcomeOf = new Map(jobs.map((j) => [j.reviewEventId, j.outcome]));
+    for (const e of newest) {
+      if (!outcomeOf.has(e.id)) continue;
+      const outcome = outcomeOf.get(e.id);
+      if (outcome === SETTLING) settlingVerdict.add(e.documentId);
+      else if (outcome !== AWAITING_VERDICTS) routedVerdict.add(e.documentId);
+    }
   }
   /**
    * The verdicts line for documents sent back (changes requested) that reviewers still owe a verdict on: who it
@@ -1049,6 +1057,7 @@ export async function loadWork(
         // Named only once every verdict is in: what the router does then (waiting-summary-text.ts othersNextText).
         // Not once its router has acted on the last verdict (a routing job exists for it).
         router: waitingFor.length === 0 && !routedVerdict.has(d.id) ? docRouterName(d) : null,
+        routerStartsSoon: settlingVerdict.has(d.id),
         updatedAt: d.updatedAt,
       });
     }

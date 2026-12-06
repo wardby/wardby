@@ -1590,6 +1590,103 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
     );
   });
 
+  describe("the last verdict's settle window", () => {
+    const mountLast = (lastVerdict: { settling: boolean; mine: boolean } | null, jobs: unknown[] = []) => {
+      document.body.replaceChildren();
+      const banner = document.createElement("div");
+      const panel = document.createElement("div");
+      document.body.append(banner, panel);
+      const review = vi.fn();
+      const ui = new ReviewPanel(
+        {
+          api: { review } as unknown as Api,
+          banner,
+          panel,
+          showReviewTab: vi.fn(),
+          showChanges: vi.fn(),
+          loadLatest: vi.fn(() => Promise.resolve()),
+          onLock: vi.fn(),
+          onState: vi.fn(),
+        },
+        {
+          ...payload(2),
+          state: "approved",
+          reviewers: [reviewer("r1", "Ada", "approved", true), reviewer("r2", "Lee Reviewer", "approved")],
+          routing: { router: { id: "fr", name: "feature-router" }, jobs: jobs as never[], lastVerdict },
+        },
+        2,
+      );
+      return { panel, ui, review };
+    };
+    const card = (panel: HTMLElement) => panel.querySelector(".rv-card")!.textContent ?? "";
+
+    it("the last reviewer is told the router starts in about a minute, with the note box to add to it", () => {
+      const { panel } = mountLast({ settling: true, mine: true });
+      expect(card(panel)).toContain(
+        "You're the last reviewer. feature-router starts in about a minute: add or change your note before then.",
+      );
+      expect(panel.querySelector("textarea")).not.toBeNull();
+      // Just given, before its job is recorded: the same.
+      expect(card(mountLast(null).panel)).toContain("You're the last reviewer.");
+    });
+
+    it("another reviewer sees it starts soon; once started, the router decides what comes next", () => {
+      expect(card(mountLast({ settling: true, mine: false }).panel)).toContain(
+        "Every reviewer has given a verdict. feature-router starts in about a minute.",
+      );
+      // Started: the accepted card no longer says it is about to.
+      const started = card(mountLast({ settling: false, mine: true }).panel);
+      expect(started).not.toContain("starts in about a minute");
+      expect(started).toContain("feature-router decides what comes next.");
+    });
+
+    it("the Routing log shows a settling job as starting soon, and one waiting for verdicts by who it waits for", () => {
+      const job = (outcome: string, waitingFor: string[] = []) => ({
+        at: new Date().toISOString(),
+        eventId: outcome,
+        outcome,
+        routerName: "feature-router",
+        started: [],
+        waitingFor,
+      });
+      const { panel } = mountLast({ settling: true, mine: false }, [
+        job("settling"),
+        job("awaiting_verdicts", ["Lee"]),
+      ]);
+      const log = panel.querySelector(".rv-events")!.textContent ?? "";
+      expect(log).toContain("feature-router starts in about a minute.");
+      expect(log).toContain("feature-router is waiting for Lee.");
+    });
+
+    it("a note saved after the router started says it may not see it", async () => {
+      const { panel, ui, review } = mountLast({ settling: false, mine: true });
+      const base = payload(2);
+      review.mockResolvedValue({
+        review: {
+          ...base,
+          state: "approved",
+          reviewers: [
+            { ...reviewer("r1", "Ada", "approved", true), note: "late" },
+            reviewer("r2", "Lee Reviewer", "approved"),
+          ],
+          routing: {
+            router: { id: "fr", name: "feature-router" },
+            jobs: [],
+            lastVerdict: { settling: false, mine: true },
+          },
+        },
+      });
+      const box = panel.querySelector<HTMLTextAreaElement>("textarea")!;
+      box.value = "late";
+      box.dispatchEvent(new Event("input"));
+      [...panel.querySelectorAll("button")].find((b) => b.textContent === "Save note")!.click();
+      void ui;
+      await vi.waitFor(() =>
+        expect(panel.textContent).toContain("Saved. feature-router had already started, so it may not see this note."),
+      );
+    });
+  });
+
   it("the Routing log says a router that started nothing was waiting for the reviewers still to give a verdict", () => {
     const job = (eventId: string, waitingFor: string[]) => ({
       at: new Date().toISOString(),

@@ -192,6 +192,8 @@ export interface ReviewPayload {
     finishJobEventId?: string | null;
     /** The server's clock when the view was read. */
     now?: string;
+    /** The verdict that completed the reviewers: settling until its router starts; mine when the viewer gave it. */
+    lastVerdict?: { settling: boolean; mine: boolean } | null;
     jobs: {
       at: string;
       eventId: string;

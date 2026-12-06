@@ -30,6 +30,7 @@ import { resolveRouter } from "./lineage.js";
 import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
 import { routerTask } from "./task.js";
 import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
+import { AWAITING_VERDICTS, owedVerdicts, SETTLING, startSettling, SUPERSEDED, takeSettledJobs } from "./settle.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -52,15 +53,63 @@ export interface ReviewRouterDeps {
   secretValues: (agentId: string) => Promise<readonly string[]>;
 }
 
-/** The starter of the hook last created, for the leader's drain of queued actions (queue.ts). */
-let queuedStarter: StartRouter | null = null;
+/** The deps of the hook last created, for the leader's drain of settled and queued actions (settle.ts, queue.ts). */
+let routeDeps: ReviewRouterDeps | null = null;
 
 /**
- * Starts the router runs that queued review actions wait for (one per piece of work whose router run has ended).
- * The scheduler leader calls it on each tick; a no-op until a review router hook exists.
+ * Starts the router runs that wait on the leader: each last verdict whose settle window has passed (settle.ts), then
+ * the queued review actions (one per piece of work whose router run has ended). The scheduler leader calls it on each
+ * tick; a no-op until a review router hook exists. Never throws.
  */
 export async function drainQueuedRouting(db: PrismaClient): Promise<number> {
-  return queuedStarter ? drainQueuedReviewJobs(db, queuedStarter) : 0;
+  if (!routeDeps) return 0;
+  await drainSettledRouting(db, routeDeps);
+  return drainQueuedReviewJobs(db, routeDeps.startRouter);
+}
+
+/** Routes each settled last verdict as it would have been routed at once, reading its notes now. */
+export async function drainSettledRouting(db: PrismaClient, deps: ReviewRouterDeps): Promise<void> {
+  let taken: { id: string; reviewEventId: string }[];
+  try {
+    taken = await takeSettledJobs(db);
+  } catch (err) {
+    log.warn({ errorName: err instanceof Error ? err.name : typeof err }, "settled review routing failed");
+    return;
+  }
+  for (const job of taken) {
+    try {
+      const event = await db.documentReviewEvent.findUnique({
+        where: { id: job.reviewEventId },
+        select: { documentId: true, actorPrincipalId: true, actorRunId: true },
+      });
+      if (event) {
+        await route(
+          db,
+          deps,
+          {
+            documentId: event.documentId,
+            eventIds: [job.reviewEventId],
+            actorId: event.actorPrincipalId,
+            ...(event.actorRunId ? { actorRunId: event.actorRunId } : {}),
+          },
+          { settledJobId: job.id },
+        );
+      }
+      // Not routed after all (the router is gone, say): it never started, so it leaves the log.
+      await db.reviewJob.updateMany({
+        where: { id: job.id, outcome: SETTLING },
+        data: { outcome: SUPERSEDED, settleUntil: null },
+      });
+    } catch (err) {
+      await db.reviewJob
+        .updateMany({ where: { id: job.id, outcome: SETTLING }, data: { outcome: "route_failed" } })
+        .catch(() => undefined);
+      log.warn(
+        { jobId: job.id, errorName: err instanceof Error ? err.name : typeof err },
+        "settled review routing failed",
+      );
+    }
+  }
 }
 
 export function createReviewRouterHook(deps: {
@@ -68,7 +117,7 @@ export function createReviewRouterHook(deps: {
   secretValues: ReviewRouterDeps["secretValues"];
   track?: (work: Promise<void>) => void;
 }): ReviewActionHook {
-  queuedStarter = deps.startRouter;
+  routeDeps = { startRouter: deps.startRouter, secretValues: deps.secretValues };
   return async (db, action) => {
     if (action.eventIds.length === 0 || action.deferRouting) return;
     const work = route(db, deps, action).catch((err: unknown) => {
@@ -92,7 +141,14 @@ function choiceWords(note: string | null, option: string): string | null {
   return note.startsWith(prefix) ? note.slice(prefix.length) : note;
 }
 
-async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAction): Promise<void> {
+async function route(
+  db: PrismaClient,
+  deps: ReviewRouterDeps,
+  action: ReviewAction,
+  /** A last verdict whose settle window passed (drainSettledRouting): route it on its own job, as it is now. */
+  opts: { settledJobId?: string } = {},
+): Promise<void> {
+  const settled = opts.settledJobId ?? null;
   const events = await db.documentReviewEvent.findMany({
     where: { id: { in: action.eventIds } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -150,7 +206,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     const claimed = action.planApprovalClaimed === true;
     if (approvalsOnly && !claimed) return;
     builderStarted = claimed && onApproved(planSet.agent) === "build";
-  } else if (set) {
+  } else if (set && !settled) {
     // Every action keeps the native set's approval current (a reopen ends it); each approval routes on its own.
     await claimSetApproval(db, { kind: "documents", setId: set.id }, action.actorId);
   }
@@ -210,15 +266,53 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
   const startedById = rootJobId
     ? await agentActionStarter(db, firstEventId, rootJobId)
     : (action.actorId ?? (await agentActionStarter(db, firstEventId, null)));
-  const job = await claimJob(db, {
-    reviewEventId: firstEventId,
-    documentId: set ? null : doc.id,
-    setId: set?.id ?? null,
-    routerAgentId,
-    startedById,
-    rootJobId,
-  });
-  if (!job) return;
+  // A person's verdict on a routed document (#721): nothing starts while a reviewer still owes one on the current
+  // version, and the verdict that completes them starts the router after a settle window (settle.ts), so a note
+  // added right after it is read. A plan's verdicts (its approval is claimed by the plan hook) and choices route as
+  // before.
+  const verdictOnly =
+    !planSet &&
+    !chose &&
+    !action.stageClosed &&
+    events.every((e) => (e.kind === "approved" || e.kind === "changes_requested") && e.documentId === doc.id);
+  const key = set?.id ?? doc.id;
+  let job: { id: string } | null;
+  if (settled) {
+    // Still the decision it was: the reviewers it completed have not changed, nor the version it was given on.
+    const current = await db.document.findUnique({
+      where: { id: doc.id },
+      select: { currentVersion: { select: { number: true } } },
+    });
+    if (current?.currentVersion?.number !== events[0].versionNumber) {
+      await db.reviewJob.update({ where: { id: settled }, data: { outcome: SUPERSEDED, settleUntil: null } });
+      return;
+    }
+    if ((await owedVerdicts(db, doc.id)) > 0) {
+      await db.reviewJob.update({ where: { id: settled }, data: { outcome: AWAITING_VERDICTS, settleUntil: null } });
+      return;
+    }
+    job = { id: settled };
+  } else {
+    job = await claimJob(db, {
+      reviewEventId: firstEventId,
+      documentId: set ? null : doc.id,
+      setId: set?.id ?? null,
+      routerAgentId,
+      startedById,
+      rootJobId,
+    });
+    if (!job) return;
+    if (verdictOnly) {
+      if ((await owedVerdicts(db, doc.id)) > 0) {
+        await db.reviewJob.update({ where: { id: job.id }, data: { outcome: AWAITING_VERDICTS } });
+        log.info({ jobId: job.id, routerAgentId }, "router waits for the reviewers who still owe a verdict");
+      } else {
+        await startSettling(db, { jobId: job.id, documentId: doc.id, key });
+        log.info({ jobId: job.id, routerAgentId }, "router starts after the last verdict's settle window");
+      }
+      return;
+    }
+  }
   try {
     // A router run that continues a job is a start of that job (spec §4): counted on the root, refused past it.
     if (rootJobId) {
@@ -365,7 +459,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     // waits, and the next router run takes every action that waited.
     const slot = await reserveRouterSlot(db, {
       jobId: job.id,
-      key: set?.id ?? doc.id,
+      key,
       task,
       documentIds: [...documentIds, ...inputIds],
     });

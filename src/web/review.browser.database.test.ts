@@ -8,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createThread, reply } from "../core/documents/comments.js";
 import { createDocument, publishVersion } from "../core/documents/service.js";
 import { reopenDocument, reviewDocument, setArchived, submitForReview } from "../core/documents/review.js";
+import { setReviewActionHook } from "../core/documents/review-hooks.js";
+import { createReviewRouterHook, drainSettledRouting, type StartRouter } from "../core/review-routing/hook.js";
 import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
 
 const CANVAS = "iframe.gjs-frame";
@@ -100,6 +102,76 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await o.keyboard.type(" again");
       await expect.poll(() => shownVersion(o), { timeout: 10_000 }).toBe("v3");
       expect(await o.locator(".save").textContent()).toBe("Saved");
+    }, 90_000);
+
+    it("the last reviewer is told the router starts in about a minute; a note saved then is in what it reads", async () => {
+      const d = await server.design({ title: "Critique", kind: "document", markdown: "# C\n\nx\n", access: "comment" });
+      const router = await server.db.agent.create({
+        data: {
+          name: `settle-router-${d.documentId.slice(-6)}`,
+          systemPrompt: "t",
+          model: "t",
+          budgetUsd: 1,
+          ownerId: d.principalIds.owner,
+          router: true,
+        },
+      });
+      await server.db.document.update({ where: { id: d.documentId }, data: { routerAgentId: router.id } });
+      const calls: Parameters<StartRouter>[0][] = [];
+      const deps = {
+        startRouter: (async (input) => {
+          calls.push(input);
+          const run = await server.db.run.create({ data: { agentId: input.routerAgentId, status: "succeeded" } });
+          return { runId: run.id };
+        }) satisfies StartRouter,
+        secretValues: async () => [] as string[],
+      };
+      setReviewActionHook(createReviewRouterHook(deps));
+      try {
+        await submitForReview(server.db, TEST_CIPHER, {
+          documentId: d.documentId,
+          viewer: owner(d.principalIds),
+          reviewers: [d.principalIds.first, d.principalIds.second],
+        });
+        await reviewDocument(server.db, TEST_CIPHER, {
+          documentId: d.documentId,
+          viewer: { kind: "principal", principalId: d.principalIds.second },
+          verdict: "approve",
+          versionNumber: 1,
+        });
+        const a = await open(d.cookie, d.documentId);
+        await a.getByRole("tab", { name: "Review" }).click();
+        await a.getByRole("button", { name: "Approve v1", exact: true }).click();
+        const panel = a.locator(".rv-panel");
+        await expect
+          .poll(() => panel.textContent())
+          .toContain(
+            `You're the last reviewer. ${router.name} starts in about a minute: add or change your note before then.`,
+          );
+        await a.getByRole("textbox", { name: "Add a note to your approval" }).fill("Keep the totals line");
+        await a.getByRole("button", { name: "Save note" }).click();
+        await expect.poll(() => panel.textContent()).toContain("Note saved");
+        expect(calls.filter((c) => c.routerAgentId === router.id && c.task.includes("approved"))).toHaveLength(0);
+        // The window passes (made to pass here); the leader's tick starts the router with the note in its task.
+        await server.db.reviewJob.updateMany({
+          where: { routerAgentId: router.id, outcome: "settling" },
+          data: { settleUntil: new Date(Date.now() - 1000) },
+        });
+        await drainSettledRouting(server.db, deps);
+        const started = calls.filter((c) => c.task.includes("Review action: approved"));
+        expect(started).toHaveLength(1);
+        expect(started[0].task).toContain("Keep the totals line");
+        await a.reload();
+        await a.getByRole("tab", { name: "Review" }).click();
+        await expect.poll(() => panel.textContent()).toContain(`${router.name} decides what comes next.`);
+        await a.context().close();
+      } finally {
+        setReviewActionHook(undefined);
+        await server.db.reviewJob.deleteMany({ where: { routerAgentId: router.id } });
+        await server.db.document.update({ where: { id: d.documentId }, data: { routerAgentId: null } });
+        await server.db.run.deleteMany({ where: { agentId: router.id } });
+        await server.db.agent.delete({ where: { id: router.id } });
+      }
     }, 90_000);
 
     it("Input changed on the document page is the work index's chip: its popover lists the input, and its footer's Dismiss flag clears it", async () => {

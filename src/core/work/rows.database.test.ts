@@ -1016,6 +1016,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       });
       await db.reviewJob.create({ data: { reviewEventId: event.id, routerAgentId: router, documentId: hDoc } });
       expect((await reviewedH())?.router).toBeNull();
+      // While that last verdict waits out its settle window (review-routing/settle.ts), the router starts soon.
+      await db.reviewJob.updateMany({ where: { reviewEventId: event.id }, data: { outcome: "settling" } });
+      expect(await reviewedH()).toMatchObject({ router, routerStartsSoon: true });
 
       // The index lands on Waiting for me when a quiet section has rows, even with nothing asking; else on Active.
       const quietId = (await db.principal.create({ data: { subject: `wr-quiet-${s}` } })).id;

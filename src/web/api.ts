@@ -403,12 +403,19 @@ export function reviewJson(view: ReviewView) {
     routing: view.routing
       ? {
           router: view.routing.router,
+          // Every field the page reads (review-ui.ts): whether a finish reaches the router, which job carried a
+          // group's finish, the server's clock, who each verdict waited for, and the last verdict's settle window.
+          finishRoutes: view.routing.finishRoutes,
+          finishJobEventId: view.routing.finishJobEventId,
+          now: view.routing.now.toISOString(),
+          lastVerdict: view.routing.lastVerdict,
           jobs: view.routing.jobs.map((j) => ({
             at: j.at.toISOString(),
             eventId: j.eventId,
             outcome: j.outcome,
             routerName: j.routerName,
             started: j.started.map((c) => ({ agentName: c.agentName, task: c.task })),
+            waitingFor: j.waitingFor,
           })),
         }
       : null,

@@ -1858,6 +1858,27 @@ own run, not as part of the agent's, so a handoff from draft to review to the
 next agent needs no one to start it. Each action routes once; a failure to
 start the router never fails or undoes the action.
 
+**Verdicts wait for every reviewer.** A person's approval or request for
+changes on a routed document (outside a plan, and not a choice) starts no
+router run while any reviewer, share-link guests included, still owes a verdict
+on the current version: the Routing section shows "<router> is waiting for
+<reviewers>." for it. The verdict that completes the reviewers starts the
+router about a minute later (the scheduler leader starts it on its next tick
+once the minute has passed, so it survives a restart). Saving a note on a
+verdict of that document, or changing a verdict, within that minute starts the
+minute again, so the router reads it; a verdict changed in it replaces the
+waiting one, and a new version drops it. Meanwhile the last reviewer's Review
+card says "You're the last reviewer. <router> starts in about a minute: add or
+change your note before then.", other reviewers see "<router> starts in about a
+minute.", and so do the Routing section, the Work row's **Waiting on others**
+line, `list_work` (`routerStartsSoon`) and `review_document`/`get_document`
+(`routerStartsSoon`, and the line in `reviewText`). Once it has started the
+card says "<router> decides what comes next." A note saved after that is still
+recorded, and the page and `review_document` say "Saved. <router> had already
+started, so it may not see this note." Submits, finishes, rejects, force
+approvals, reopens, archives, choices and a plan's approval start the router as
+before.
+
 **One router run at a time.** A set (or a document outside one) has at most one
 router run starting or running. An action that arrives meanwhile waits (the
 Routing section shows "Waiting"); when that run ends, the scheduler leader
@@ -1970,7 +1991,9 @@ router run already started agents keeps showing them when a later start is
 refused (the router gets the refusal as its tool result). When a reviewer's
 verdict is the last one on a routed document, the Review tab's card says
 "Every reviewer has given a verdict." (and who requested changes) followed by
-"<router> decides what comes next."
+"<router> starts in about a minute." (to the reviewer who gave it, "You're the
+last reviewer. …"), then "<router> decides what comes next." once it has
+started (see **Verdicts wait for every reviewer** above).
 
 ## Agent levels and gate tiers
 

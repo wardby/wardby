@@ -4,7 +4,7 @@
  * and wording only, shared by the web page and list_work, so both say the same. No database access, nothing logged.
  */
 import type { StripStage } from "./strip.js";
-import { namesText } from "./state.js";
+import { namesText, routerStartsSoonText } from "./state.js";
 
 /** One feature the viewer owns that is in progress and waits on nothing from them (a project, as the Projects tab). */
 export interface MovingFeature {
@@ -39,6 +39,8 @@ export interface ReviewedByMe {
   waitingFor: string[];
   /** The router review actions reach (named only when routing would run it); null for none. */
   router: string | null;
+  /** The last verdict is in and its router waits out the settle window (review-routing/settle.ts): not started yet. */
+  routerStartsSoon?: boolean;
   updatedAt: Date;
 }
 
@@ -117,7 +119,7 @@ export const myVerdictText = (verdict: ReviewedByMe["verdict"], version: number)
   verdict === "approved" ? `You approved v${version}` : `You requested changes on v${version}`;
 
 /** The other reviewers' state, in the review panel's words: "Lee requested changes · waiting for Priya". */
-type Others = Pick<ReviewedByMe, "approvedBy" | "requestedBy" | "waitingFor" | "router">;
+type Others = Pick<ReviewedByMe, "approvedBy" | "requestedBy" | "waitingFor" | "router" | "routerStartsSoon">;
 
 export function othersStateText(r: Others): string {
   return [
@@ -127,6 +129,13 @@ export function othersStateText(r: Others): string {
   ].join(" · ");
 }
 
-/** Once every verdict is in on a routed document: "<router> decides what comes next." (never a promised agent). */
+/**
+ * Once every verdict is in on a routed document: "<router> starts in about a minute." during the last verdict's settle
+ * window, then "<router> decides what comes next." (never a promised agent).
+ */
 export const othersNextText = (r: Others): string =>
-  r.router && r.waitingFor.length === 0 ? `${r.router} decides what comes next.` : "";
+  r.router && r.waitingFor.length === 0
+    ? r.routerStartsSoon
+      ? routerStartsSoonText(r.router)
+      : `${r.router} decides what comes next.`
+    : "";

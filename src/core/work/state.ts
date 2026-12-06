@@ -215,6 +215,15 @@ export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {
 export const namesText = (names: readonly string[]): string =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
+/** The last verdict's router, in its settle window (review-routing/settle.ts): it has not started yet. */
+export const routerStartsSoonText = (router: string): string => `${router} starts in about a minute.`;
+/** To the reviewer whose verdict completed the reviewers, while its router has not started. */
+export const lastReviewerText = (router: string): string =>
+  `You're the last reviewer. ${router} starts in about a minute: add or change your note before then.`;
+/** A note saved on a verdict whose router had already started: recorded, but the run may have read the verdict first. */
+export const noteAfterStartText = (router: string): string =>
+  `Saved. ${router} had already started, so it may not see this note.`;
+
 /** What the router does once the verdicts are in, without promising what it will start. */
 export const routerDecidesText = (router: string): string =>
   `When every reviewer has given a verdict, ${router} decides what comes next.`;
