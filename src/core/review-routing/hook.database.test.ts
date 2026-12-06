@@ -357,11 +357,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       expect((await db.reviewJob.findUniqueOrThrow({ where: { id: first.id } })).outcome).toBe("superseded");
       const second = await jobOf(id, "changes_requested");
       expect(second.outcome).toBe("settling");
-      // A superseded verdict's job leaves the Routing log.
-      expect((await getReviewView(db, id, as(owner))).routing?.jobs.map((j) => j.outcome)).toEqual([
-        "settling",
-        "started",
-      ]);
+      // routing_log_only_grows (#721 E8): a superseded verdict's job stays in the Routing log, settled, with no decision.
+      const log = async () =>
+        (await getReviewView(db, id, as(owner))).routing?.jobs.map((j) => [j.outcome, j.decision ?? null]);
+      const firstRead = await log();
+      expect(firstRead?.map((j) => j[0])).toEqual(["settling", "superseded", "started"]);
+      expect(firstRead?.[1]?.[1]).toBeNull();
+      expect(await log()).toEqual(firstRead);
       // A new version before the window ends: the verdict no longer decides anything, and nothing starts.
       await publishVersion(db, cipher, { documentId: id, markdown: "# Spec\n\nv2", via: "mcp" });
       await routed_();

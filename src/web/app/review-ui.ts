@@ -44,6 +44,7 @@ import {
   REJECT_MEANING_TEXT,
   routerNextText,
   routerStartsSoonText,
+  ROUTING_SUPERSEDED,
   afterVerdictText,
   allVerdictsInText,
   earlierNoteText,
@@ -132,6 +133,8 @@ const ROUTING_REFUSAL: Record<string, string> = {
   run_failed: "Not routed: the router's run failed to start.",
   route_failed: "Not routed: something went wrong starting the router.",
   taken_back: "Not routed: its owner took it back before the router started anything.",
+  // A settling verdict a later action replaced before its minute was up (#721 E8): it stays in the log, settled.
+  superseded: ROUTING_SUPERSEDED,
 };
 
 /** The Routing log's heading, which "See what <router> did" brings into view. */
@@ -629,7 +632,8 @@ export class ReviewPanel {
                   ),
                 )
               : [
-                  j.outcome === null || j.outcome === "starting"
+                  // settle_leased: its minute is up and the router is being started now (#721 E8).
+                  j.outcome === null || j.outcome === "starting" || j.outcome === "settle_leased"
                     ? " Routing…"
                     : j.outcome === "settling"
                       ? ` ${routerStartsSoonText(j.routerName)}`
@@ -1261,7 +1265,12 @@ export class ReviewPanel {
     const exhausted = watch !== null && watch.count >= ROUTING_POLLS;
     if (job) {
       const name = job.routerName;
-      if (job.outcome === null || job.outcome === "starting" || job.outcome in ROUTING_WAIT) {
+      if (
+        job.outcome === null ||
+        job.outcome === "starting" ||
+        job.outcome === "settle_leased" ||
+        job.outcome in ROUTING_WAIT
+      ) {
         const now = job.outcome === "queued" || job.outcome === "combined" ? ROUTING_WAIT[job.outcome] : null;
         const lines = [handed(name), now ?? routingDecidingText(name)];
         if (exhausted) lines.push(ROUTING_NO_OUTCOME);

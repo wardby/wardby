@@ -1751,13 +1751,9 @@ async function routingView(
     ? await db.agent.findUnique({ where: liveAgentWhere({ id: routerId }), select: { id: true, name: true } })
     : null;
   const jobs = await db.reviewJob.findMany({
-    // A superseded verdict's job never started anything: a newer verdict on the document took its place.
-    where: {
-      AND: [
-        set ? { OR: [{ documentId }, { setId: set.id }] } : { documentId },
-        { OR: [{ outcome: null }, { outcome: { not: SUPERSEDED } }] },
-      ],
-    },
+    // A superseded verdict's job never started anything (a later action on the document took its place), but it stays
+    // in the log (#721 E8): the log only grows, so an entry that read "starts in about a minute" never vanishes.
+    where: set ? { OR: [{ documentId }, { setId: set.id }] } : { documentId },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: MAX_ROUTING_JOBS,
     select: {

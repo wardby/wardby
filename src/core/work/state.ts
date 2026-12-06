@@ -1224,3 +1224,9 @@ export function rewriteThreadBody(h: {
     );
   return lines.join("\n");
 }
+
+/**
+ * A routing log entry whose verdict waited out its minute but a later action on the document (a newer verdict, a
+ * reject, a new version) took its place before the router started (#721 E8): the entry stays, with this final line.
+ */
+export const ROUTING_SUPERSEDED = "Not started: a later action on this document took its place.";

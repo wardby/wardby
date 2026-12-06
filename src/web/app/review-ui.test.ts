@@ -2041,6 +2041,27 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       expect(log).toContain("feature-router is waiting for Lee.");
     });
 
+    it("routing_log_only_grows: a taken settling job reads Routing…, a replaced one stays with a final line", () => {
+      const job = (outcome: string) => ({
+        at: new Date().toISOString(),
+        eventId: outcome,
+        outcome,
+        routerName: "feature-router",
+        started: [],
+        waitingFor: [],
+      });
+      const { panel } = mountLast({ settling: false, mine: false, started: true }, [
+        job("settle_leased"),
+        job("superseded"),
+      ]);
+      const items = [...panel.querySelectorAll(".rv-events li")].map((li) => li.textContent ?? "");
+      expect(items).toHaveLength(2);
+      expect(items[0]).toContain("Routing…");
+      expect(items[1]).toContain("Not started: a later action on this document took its place.");
+      expect(items.join(" ")).not.toContain("Not routed.");
+      expect(items.join(" ")).not.toContain("starts in about a minute");
+    });
+
     const saveNote = async (lastVerdict: object, expected: string) => {
       const { panel, review } = mountLast({ settling: false, mine: true, started: true });
       const base = payload(2);
