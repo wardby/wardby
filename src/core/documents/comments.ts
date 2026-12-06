@@ -19,6 +19,7 @@ import { redactExactSecretValues } from "../secret-spans.js";
 import { logger } from "../logger.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { notifyThreadChange } from "./dependents.js";
+import { sendStatusText } from "./input-thread-words.js";
 
 type Cipher = Parameters<typeof loadAgentSecretValues>[1];
 const log = logger.child({ module: "documents-comments" });
@@ -91,6 +92,12 @@ export interface BroughtIntoView {
   number: number;
   /** That document's agent's name (members only), or null. */
   agentName: string | null;
+  /**
+   * The send's run while it runs or once it ended without succeeding, in fixed words from its status
+   * (input-thread-words.ts sendStatusText, #721): "<agent> is still working on this." or "Sending to <agent> failed:
+   * <reason>.". Absent once it succeeded.
+   */
+  sendText?: string;
 }
 
 const FORMER_MEMBER = "Former member";
@@ -384,7 +391,7 @@ export async function listThreads(
       status: true,
       anchor: true,
       sentAt: true,
-      broughtInto: { select: { documentId: true, number: true } },
+      broughtInto: { select: { documentId: true, number: true, sentRunId: true } },
       comments: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
@@ -449,6 +456,17 @@ export async function listThreads(
     threads.flatMap((t) => t.broughtInto),
     viewer,
   );
+  // Each send's run status (status only, never its error text): shown where the thread was sent from (#721).
+  const sendRunIds = [
+    ...new Set(threads.flatMap((t) => t.broughtInto.flatMap((b) => (b.sentRunId ? [b.sentRunId] : [])))),
+  ];
+  const sendStatus = new Map(
+    sendRunIds.length && sentOn.size
+      ? (await db.run.findMany({ where: { id: { in: sendRunIds } }, select: { id: true, status: true } })).map(
+          (r) => [r.id, r.status as string] as const,
+        )
+      : [],
+  );
   const fmt = formatFor(doc.kind);
   const views: ThreadView[] = threads.flatMap((t) => {
     // Deleted comments after the last live one are left out; a thread with none live is left out whole.
@@ -470,7 +488,7 @@ export async function listThreads(
         status: t.status,
         anchor,
         sentAt: t.sentAt,
-        ...broughtIntoOf(t.broughtInto, sentOn),
+        ...broughtIntoOf(t.broughtInto, sentOn, sendStatus),
         startedByMe: wroteAsSelf(t.comments[0], viewer),
         comments: t.comments.slice(0, lastLive + 1).map((c): ThreadCommentView => {
           const body = bodyOf.get(c.id);
@@ -527,12 +545,23 @@ async function broughtIntoViews(
 }
 
 function broughtIntoOf(
-  links: { documentId: string; number: number }[],
+  links: { documentId: string; number: number; sentRunId: string | null }[],
   shown: Map<string, { title: string; agentName: string | null }>,
+  sendStatus: ReadonlyMap<string, string> = new Map(),
 ): { broughtInto?: BroughtIntoView[] } {
   const views = links.flatMap((l) => {
     const d = shown.get(l.documentId);
-    return d ? [{ documentId: l.documentId, title: d.title, number: l.number, agentName: d.agentName }] : [];
+    if (!d) return [];
+    const sendText = sendStatusText(d.agentName, l.sentRunId ? (sendStatus.get(l.sentRunId) ?? null) : null);
+    return [
+      {
+        documentId: l.documentId,
+        title: d.title,
+        number: l.number,
+        agentName: d.agentName,
+        ...(sendText ? { sendText } : {}),
+      },
+    ];
   });
   return views.length ? { broughtInto: views } : {};
 }

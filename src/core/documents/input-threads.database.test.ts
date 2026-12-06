@@ -249,7 +249,28 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
     const seen = async (viewer: Viewer) =>
       (await listThreads(db, { documentId: a.id, viewer, filter: "all" })).find((t) => t.id === a.thread.threadId)
         ?.broughtInto;
-    expect(await seen(as(writer))).toEqual([{ documentId: docId, title: "Critique", number: 2, agentName }]);
+    // send_status_on_origin_thread (#721): the send's run, by status only, on the thread it was sent from.
+    const statusOf = async (status: "running" | "failed" | "succeeded", error: string | null = null) => {
+      await db.run.update({ where: { id: out.runId }, data: { status, error } });
+      return seen(as(writer));
+    };
+    expect(await statusOf("running")).toEqual([
+      {
+        documentId: docId,
+        title: "Critique",
+        number: 2,
+        agentName,
+        sendText: `${agentName} is still working on this.`,
+      },
+    ]);
+    // A failure reads fixed words; the run's error text (here a fake secret value) never reaches it.
+    const failed = await statusOf("failed", `boom ${SECRET}`);
+    expect(failed?.[0]?.sendText).toBe(`Sending to ${agentName} failed: the run failed.`);
+    expect(JSON.stringify(failed)).not.toContain(SECRET);
+    const failedMcp = await (await connect(writer))("list_comment_threads", { documentId: a.id, filter: "all" });
+    expect(failedMcp.json.threadsText).toContain(`Sending to ${agentName} failed: the run failed.`);
+    expect(failedMcp.json.threadsText).not.toContain(`boom`);
+    expect(await statusOf("succeeded")).toEqual([{ documentId: docId, title: "Critique", number: 2, agentName }]);
     const inputOnly = await db.principal.create({ data: { subject: `it-inputonly-${s}` } });
     extraPrincipals.push(inputOnly.id);
     await grant("document", a.id, inputOnly, "read");

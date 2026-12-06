@@ -526,6 +526,8 @@ export class CommentsUI {
         const link = h("a", { attrs: { href: `/d/${encodeURIComponent(b.documentId)}#thread-${b.number}` } }, b.title);
         const [before, after] = broughtIntoText(b, "\u0000").split("\u0000");
         pop.el.append(h("p", { class: "muted tp-sent-on" }, before, link, after));
+        // The send's run still going, or ended without succeeding (#721): fixed words from its status.
+        if (b.sendText) pop.el.append(h("p", { class: "muted tp-send-status" }, b.sendText));
       }
     }
     if (t?.comments.length) {

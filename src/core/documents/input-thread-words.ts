@@ -76,3 +76,24 @@ export function originalLine(body: string): { rest: string; documentId: string; 
   if (!m) return null;
   return { rest: body.slice(0, m.index), documentId: m[2] ?? m[3], title: m[1] ?? null };
 }
+
+/**
+ * A send's run, on the input thread it was sent from (#721 P3-frank-5), in fixed words from its run status only (never
+ * the run's error text): "<agent> is still working on this." while it runs, "Sending to <agent> failed: <reason>."
+ * when it ended without succeeding, else null.
+ */
+export function sendStatusText(agentName: string | null, status: string | null): string | null {
+  const agent = agentName ?? "its agent";
+  if (status === "pending" || status === "running") return `${agent} is still working on this.`;
+  const reason = status ? SEND_FAILED_REASON[status] : undefined;
+  return reason ? `Sending to ${agent} failed: ${reason}.` : null;
+}
+
+/** A run status that ended without succeeding, in plain words (the run's help article titles). */
+const SEND_FAILED_REASON: Record<string, string> = {
+  failed: "the run failed",
+  refused: "the run was refused",
+  budget_exhausted: "the run used up its budget",
+  lost: "the run was lost",
+  cancelled: "the run was stopped",
+};

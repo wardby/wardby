@@ -63,7 +63,7 @@ export interface ThreadView {
   startedByMe: boolean;
   comments: ThreadCommentView[];
   /** Where it was sent on as a comment on an input: documents the viewer can read only (server side). */
-  broughtInto?: { documentId: string; title: string; number: number; agentName: string | null }[];
+  broughtInto?: { documentId: string; title: string; number: number; agentName: string | null; sendText?: string }[];
 }
 
 /** A thread's live comments (no placeholders). */

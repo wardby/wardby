@@ -2479,7 +2479,10 @@ by the input's title), anchored on the text of the first link to the input
 secret values like any comment. A send copies the input's comments to everyone
 who can read this document, guests of its share links included. An input thread
 is brought into a document once: a second send of it, even at the same moment,
-is refused with `comment_thread_already_sent`. The new threads and any of the
+is refused with `comment_thread_already_sent`. On the input's thread, a reader
+of this document also sees the send's run: "<agent> is still working on this."
+while it runs, or "Sending to <agent> failed: <reason>." (fixed words from the
+run's status, never its error text) when it ended without succeeding. The new threads and any of the
 document's own threads go to the agent in one run. If the send is refused before
 a run is recorded (for example the task is too large for the agent), the new
 threads are removed again. A run that is recorded but refused or fails at once
