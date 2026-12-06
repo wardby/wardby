@@ -86,6 +86,7 @@ A declined stage close says the loop went another way, not that the work was poo
 - The router's own close does not start the router again: it made the decision. A person's close is routed once, as "stage closed" on the set.
 - The work index: the set leaves **Active** for **Done**, and **Waiting for me** drops it.
 - Open pages of those documents lock in place, as on any close.
+- Open comments on the closed documents stay where they are. The document built on them lists them under **From inputs** in its Comments panel, where a person sends one to its agent: see [Comments on a document's inputs](input-comments.md).
 
 ## Refusals
 

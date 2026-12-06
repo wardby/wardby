@@ -9,7 +9,6 @@ import { documentAccess, refuseAgentViewer, requireDocumentAccess } from "./acce
 import type { Viewer } from "./access.js";
 import { DOCUMENT_WRITE_ATTEMPTS, MAX_COMMENT_CHARS } from "./limits.js";
 import { parseGuestMentions, parseMentionRefs } from "./mentions.js";
-import { notifyDocumentChange } from "./events.js";
 import { displayNameFor } from "./names.js";
 import { profileNames } from "./profiles.js";
 import { MANIFEST_PATH } from "./boards/format.js";
@@ -18,6 +17,7 @@ import { formatFor, type Anchor } from "./formats/index.js";
 import { documentSecretValues, redactForDocumentAgent } from "./redact.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { logger } from "../logger.js";
+import { notifyThreadChange } from "./dependents.js";
 
 type Cipher = Parameters<typeof loadAgentSecretValues>[1];
 const log = logger.child({ module: "documents-comments" });
@@ -145,7 +145,14 @@ function authorFields(viewer: Viewer): { authorId: string | null; guestId: strin
 export async function createThread(
   db: CommentDb,
   cipher: Cipher,
-  input: { documentId: string; viewer: Viewer; anchor: unknown; body: string },
+  input: {
+    documentId: string;
+    viewer: Viewer;
+    anchor: unknown;
+    body: string;
+    /** The input document's thread this one brings in (input-threads.ts); absent for a new comment. */
+    fromThreadId?: string;
+  },
 ): Promise<{ threadId: string; number: number; mentionsWithoutAccess: string[] }> {
   const doc = await requireDocumentAccess(db, input.documentId, input.viewer, "comment");
   // Agents reply to threads, they never open them. Checked after access, so an agent without access sees not found.
@@ -174,7 +181,13 @@ export async function createThread(
           const last = await tx.commentThread.aggregate({ where: { documentId: doc.id }, _max: { number: true } });
           const number = (last._max.number ?? 0) + 1;
           const thread = await tx.commentThread.create({
-            data: { documentId: doc.id, number, versionId: doc.currentVersionId!, anchor },
+            data: {
+              documentId: doc.id,
+              number,
+              versionId: doc.currentVersionId!,
+              anchor,
+              ...(input.fromThreadId ? { fromThreadId: input.fromThreadId } : {}),
+            },
           });
           await tx.comment.create({ data: { threadId: thread.id, body, ...authorFields(input.viewer) } });
           return { threadId: thread.id, number };
@@ -183,7 +196,7 @@ export async function createThread(
       ),
     { attempts: DOCUMENT_WRITE_ATTEMPTS },
   );
-  await notifyDocumentChange(db, doc.id, "thread");
+  await notifyThreadChange(db, doc.id, "thread");
   return { ...created, mentionsWithoutAccess: await mentionsWithoutAccess(db, doc.id, input.body) };
 }
 
@@ -204,7 +217,7 @@ export async function reply(
     body = await redactForDocumentAgent(db, cipher, input.viewer.agentId, body);
   }
   const c = await db.comment.create({ data: { threadId: thread.id, body, ...authorFields(input.viewer) } });
-  await notifyDocumentChange(db, doc.id, "comment");
+  await notifyThreadChange(db, doc.id, "comment");
   return { commentId: c.id, mentionsWithoutAccess: await mentionsWithoutAccess(db, doc.id, input.body) };
 }
 
@@ -266,7 +279,7 @@ export async function setThreadStatus(
       resolvedById: input.status === "resolved" && input.viewer.kind === "principal" ? input.viewer.principalId : null,
     },
   });
-  await notifyDocumentChange(db, thread.documentId, "thread");
+  await notifyThreadChange(db, thread.documentId, "thread");
 }
 
 async function ownComment(db: CommentDb, commentId: string, viewer: Viewer) {
@@ -288,13 +301,13 @@ export async function editComment(
   const { c, doc } = await ownComment(db, input.commentId, input.viewer);
   const body = await redactForDocumentAgent(db, cipher, doc.agentId, input.body);
   await db.comment.update({ where: { id: c.id }, data: { body, editedAt: new Date() } });
-  await notifyDocumentChange(db, doc.id, "comment");
+  await notifyThreadChange(db, doc.id, "comment");
 }
 
 export async function deleteComment(db: CommentDb, input: { commentId: string; viewer: Viewer }): Promise<void> {
   const { c, doc } = await ownComment(db, input.commentId, input.viewer);
   await db.comment.update({ where: { id: c.id }, data: { deletedAt: new Date() } });
-  await notifyDocumentChange(db, doc.id, "comment");
+  await notifyThreadChange(db, doc.id, "comment");
 }
 
 export async function listThreads(
@@ -506,6 +519,6 @@ export async function postAgentReply(
     data: { threadId: input.threadId, runId: input.runId, viaId: input.viaId, body },
     select: { id: true, thread: { select: { documentId: true } } },
   });
-  await notifyDocumentChange(db, c.thread.documentId, "comment");
+  await notifyThreadChange(db, c.thread.documentId, "comment");
   return { commentId: c.id };
 }

@@ -68,6 +68,17 @@ export function liveComments(t: Pick<ThreadView, "comments">): CommentView[] {
   return t.comments.filter((c): c is CommentView => !c.deleted);
 }
 
+/** An open thread on one of the document's inputs (the Comments panel's "From inputs" section). */
+export interface InputThreadView {
+  id: string;
+  number: number;
+  createdAt: string;
+  input: { id: string; title: string; kind: "document" | "design" };
+  /** Where on the input (the server's anchor label). */
+  place: string;
+  comments: ThreadCommentView[];
+}
+
 export interface DocumentPayload {
   document: {
     id: string;
@@ -84,6 +95,11 @@ export interface DocumentPayload {
   version: PayloadVersion;
   me: Viewer;
   threads: ThreadView[];
+  /**
+   * Open comments on the document's inputs not yet brought in (members only; absent when there are none): the newest
+   * 50, how many in all, and why they can't be sent to this document's agent now (an error code), or null.
+   */
+  inputThreads?: { threads: InputThreadView[]; total: number; sendRefused: string | null };
   /** Names for @[guest:id] mentions in these threads (this document's own guests only). */
   mentionedGuests?: { guestId: string; name: string }[];
   review: ReviewPayload;
@@ -478,6 +494,11 @@ export class Api {
     return this.request("POST", this.doc("/send"), { threadIds });
   }
 
+  /** Brings open threads on the document's inputs in as new threads here and sends them to its agent in one run. */
+  sendInputThreads(inputThreadIds: string[]): Promise<unknown> {
+    return this.request("POST", this.doc("/send"), { threadIds: [], inputThreadIds });
+  }
+
   reply(threadId: string, body: string): Promise<unknown> {
     return this.request("POST", `/d/api/threads/${encodeURIComponent(threadId)}/replies`, { body });
   }
@@ -531,6 +552,7 @@ const MESSAGES: Record<string, string> = {
   comment_thread_closed: "This thread is resolved. Reopen it to reply.",
   comment_too_long: "That comment is too long.",
   comment_anchor_invalid: "That selection can't be commented on.",
+  input_thread_target_unsupported: "Comments from inputs can be sent from a text document only, not a design.",
   comment_not_found: "That comment no longer exists. Reload to see the latest.",
   document_too_large: "The document is too large to save.",
   board_format_invalid: "This edit can't be saved.",
@@ -568,6 +590,10 @@ const MESSAGES: Record<string, string> = {
 };
 
 export function errorMessage(err: unknown): string {
-  const code = err instanceof ApiError ? err.code : "internal_error";
+  return codeMessage(err instanceof ApiError ? err.code : "internal_error");
+}
+
+/** The fixed text for an error code the server named (errorMessage's words). */
+export function codeMessage(code: string): string {
   return MESSAGES[code] ?? `Something went wrong (${code}).`;
 }

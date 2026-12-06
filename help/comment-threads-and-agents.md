@@ -42,7 +42,7 @@ A [design](designs.md) links to a repository **directory** instead of a file: `k
 
 ## Sending
 
-A person with `write` access selects open threads in the page and chooses "send to agent" (or ticks **Send to agent** when writing a new comment or a reply, or types **@agent** in it, which ticks the box and is offered first in the @ list with the agent's name: the reply is posted first, then the thread is sent with it; where sending is not possible the comment is posted with a note that it was not sent), or calls `send_threads_to_agent` with `documentId` and `threadIds` (up to 50). Wardby starts one coding run with trigger `comment`, gives the agent the current Markdown, the threads and the file path (all wrapped as untrusted content), and asks it to edit the file. The task text is redacted against the agent's current secret values at send time. A document that is approved, rejected or archived cannot be sent (`document_locked`). A deleted comment with replies after it goes in the task as "Comment deleted", with no text or author; a thread whose comments were all deleted cannot be sent ([`comment_not_found`](errors/comment-not-found.md)), and if that happens while the agent works, the agent's reply on it is not posted.
+A person with `write` access selects open threads in the page and chooses "send to agent" (or ticks **Send to agent** when writing a new comment or a reply, or types **@agent** in it, which ticks the box and is offered first in the @ list with the agent's name: the reply is posted first, then the thread is sent with it; where sending is not possible the comment is posted with a note that it was not sent), or calls `send_threads_to_agent` with `documentId` and `threadIds` (up to 50). Open comments on the document's inputs can be sent too, from the panel's **From inputs** section or with `inputThreadIds`: see the help article `input-comments` (Comments on a document's inputs). Wardby starts one coding run with trigger `comment`, gives the agent the current Markdown, the threads and the file path (all wrapped as untrusted content), and asks it to edit the file. The task text is redacted against the agent's current secret values at send time. A document that is approved, rejected or archived cannot be sent (`document_locked`). A deleted comment with replies after it goes in the task as "Comment deleted", with no text or author; a thread whose comments were all deleted cannot be sent ([`comment_not_found`](errors/comment-not-found.md)), and if that happens while the agent works, the agent's reply on it is not posted.
 
 When the run ends:
 
@@ -77,5 +77,6 @@ A native agent can be a document's writer too: see [Documents from native agents
 ## Related
 
 - [Documents](documents.md)
+- `input-comments`: Comments on a document's inputs (send a comment left on an input to this document's agent)
 - [Documents from native agents](native-agent-documents.md) (a native writer takes sends too)
 - [Review and approve documents](document-review.md) (an approved, rejected or archived document takes no agent edit)

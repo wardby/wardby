@@ -33,10 +33,10 @@ import {
   parseElementAnchor,
   type ElementAnchor,
 } from "../../../core/documents/element-anchors.js";
-import { notifyDocumentChange } from "../../../core/documents/events.js";
 import { mapBase } from "../../../core/documents/boards/live/version-map.js";
 import type { WebDeps } from "../../context.js";
 import { SERVER_ORIGIN, type LiveFormat, type LiveVersion } from "./types.js";
+import { notifyThreadChange } from "../../../core/documents/dependents.js";
 
 const MANIFEST = "manifest.json";
 
@@ -419,7 +419,7 @@ export function boardsFormat(
       } finally {
         for (const b of boards.values()) b?.close();
       }
-      if (changed > 0) await notifyDocumentChange(db, documentId, "thread");
+      if (changed > 0) await notifyThreadChange(db, documentId, "thread");
     },
 
     message(documentId, doc, from, payload) {

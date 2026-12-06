@@ -6,14 +6,17 @@
  */
 import {
   ApiError,
+  codeMessage,
   errorMessage,
   type Anchor,
   type Api,
   liveComments,
   type DocumentPayload,
+  type InputThreadView,
   type ThreadView,
   type Viewer,
 } from "./api.js";
+import { kindIcon, kindTitle } from "./kind-icon.js";
 import {
   candidateFrom,
   decodeMentions,
@@ -43,6 +46,19 @@ export const commentsByText = (name: string, shown?: number, total?: number): st
   shown !== undefined && total !== undefined && total > shown
     ? `Comments by ${name} on this version (the newest ${shown} of ${total})`
     : `Comments by ${name} on this version`;
+
+/** The Comments panel's section of open comments on the document's inputs. */
+export const INPUT_THREADS_HEADING = "From inputs";
+/** Past the cap (only the newest reach the page): says so rather than seem complete. */
+export const inputThreadsCapText = (shown: number, total: number): string => `The newest ${shown} of ${total}.`;
+/**
+ * Why the input comments can't be sent from here (the send's own refusal code): the error's own words, and for a
+ * reader without write access who can't send at all, who can.
+ */
+export const inputSendRefusedText = (code: string): string =>
+  code === "document_access_denied"
+    ? "Only an editor of this document can send these to its agent."
+    : codeMessage(code);
 
 const isMine = (t: ThreadView) => t.startedByMe || liveComments(t).some((c) => c.mine);
 
@@ -126,6 +142,10 @@ export class CommentsUI {
   private panelError = "";
   /** True while the Edits tray shows an earlier version: no comment button, badges or new comments. */
   private suspended = false;
+  /** Open comments on the document's inputs (the "From inputs" section), from the page payload. */
+  private inputThreads: NonNullable<DocumentPayload["inputThreads"]> | null = null;
+  /** The input thread being sent now (its button waits). */
+  private sendingInput: string | null = null;
   /** The newer document that replaced this one, when the viewer can read it (the server says so): the panel's note. */
   private replacedBy: { id: string; title: string; carried?: boolean } | null = null;
 
@@ -190,6 +210,7 @@ export class CommentsUI {
     // Closed · Replaced (#721 RC): the server sends replacedBy only when the viewer can read the newer document.
     this.replacedBy = payload.review?.state === "replaced" ? (payload.review.replacedBy ?? null) : null;
     this.threads = payload.threads;
+    this.inputThreads = payload.inputThreads ?? null;
     for (const g of payload.mentionedGuests ?? []) this.names.set(`guest:${g.guestId}`, `${g.name} (guest)`);
     for (const id of [...this.checked]) if (!this.threads.some((t) => t.id === id)) this.checked.delete(id);
     this.render();
@@ -980,6 +1001,24 @@ export class CommentsUI {
     }
   }
 
+  /** Brings one input thread in as a thread here and sends it to the document's agent (one run). */
+  private async sendInputThread(t: InputThreadView): Promise<void> {
+    if (this.sendingInput) return;
+    this.sendingInput = t.id;
+    this.panelError = "";
+    this.renderPanel();
+    try {
+      await this.host.api.sendInputThreads([t.id]);
+      this.sendingInput = null;
+      await this.reload();
+    } catch (err) {
+      this.sendingInput = null;
+      this.panelError = errorMessage(err);
+      // The thread may exist here even when the send was refused after it was made: show the current lists.
+      await this.reload().catch(() => this.renderPanel());
+    }
+  }
+
   private flashPanel(message: string): void {
     this.panelError = message;
     this.renderPanel();
@@ -1215,6 +1254,8 @@ export class CommentsUI {
       rows.append(row);
     }
     panel.append(rows);
+    const fromInputs = this.renderInputThreads();
+    if (fromInputs) panel.append(fromInputs);
     panel.append(
       h(
         "div",
@@ -1224,6 +1265,77 @@ export class CommentsUI {
           : "J / K: next / previous · Esc: close",
       ),
     );
+  }
+
+  /**
+   * "From inputs (N)": the open comments on the document's inputs, each with its input, place and comments, a link to
+   * it on the input, and Send to the agent when this document can be sent to (else one line saying why). None when
+   * there are none.
+   */
+  private renderInputThreads(): HTMLElement | null {
+    const list = this.inputThreads;
+    if (!list || list.total === 0) return null;
+    const agent = this.agentName ?? "agent";
+    const refused = list.sendRefused;
+    const section = h(
+      "section",
+      { class: "tp-inputs", aria: { label: "Comments from inputs" } },
+      h("h3", { class: "tp-inputs-h" }, `${INPUT_THREADS_HEADING} (${list.total})`),
+    );
+    if (list.total > list.threads.length) {
+      section.append(h("p", { class: "muted tp-inputs-note" }, inputThreadsCapText(list.threads.length, list.total)));
+    }
+    if (refused) section.append(h("p", { class: "muted tp-inputs-note", role: "note" }, inputSendRefusedText(refused)));
+    const rows = h("div", { class: "tp-list" });
+    for (const t of list.threads) {
+      const sending = this.sendingInput === t.id;
+      rows.append(
+        h(
+          "div",
+          { class: "tp-row tp-input", data: { id: t.id } },
+          h(
+            "div",
+            { class: "a" },
+            kindIcon(t.input.kind),
+            h("span", { attrs: { title: kindTitle(t.input.kind, t.input.title) } }, t.input.title),
+          ),
+          h("div", { class: "m" }, t.place),
+          ...t.comments.map((c) =>
+            c.deleted
+              ? h("div", { class: "t muted" }, "Comment deleted")
+              : h(
+                  "div",
+                  { class: "tp-input-c" },
+                  h("strong", {}, `${c.author.name}${c.author.viaName ? ` via ${c.author.viaName}` : ""}: `),
+                  renderBody(c.body, this.names),
+                ),
+          ),
+          h(
+            "div",
+            { class: "tp-input-acts" },
+            h(
+              "a",
+              { attrs: { href: `/d/${encodeURIComponent(t.input.id)}#thread-${t.number}` } },
+              `Open in ${t.input.title}`,
+            ),
+            refused
+              ? null
+              : h(
+                  "button",
+                  {
+                    type: "button",
+                    class: "primary",
+                    disabled: this.sendingInput !== null,
+                    onClick: () => void this.sendInputThread(t),
+                  },
+                  sending ? "Sending…" : `✦ Send to ${agent}`,
+                ),
+          ),
+        ),
+      );
+    }
+    section.append(rows);
+    return section;
   }
 
   scheduleLayout(): void {

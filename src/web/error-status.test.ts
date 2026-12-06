@@ -6,6 +6,7 @@ import { errorCode } from "./context.js";
 
 const EXPECTED: Record<string, number> = {
   comment_thread_closed: 409,
+  input_thread_target_unsupported: 400,
   comment_thread_already_sent: 409,
   document_too_large_for_agent: 413,
   document_agent_unavailable: 403,

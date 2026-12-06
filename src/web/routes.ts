@@ -38,7 +38,6 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { logger } from "../core/logger.js";
 import { documentAccess, type Viewer } from "../core/documents/access.js";
-import { notifyDocumentChange } from "../core/documents/events.js";
 import { principalNames } from "../core/documents/comments.js";
 import { registerGuest, resolveShareToken } from "../core/documents/share-links.js";
 import { readCookie } from "../mcp/auth/self-hosted/cookies.js";
@@ -100,6 +99,7 @@ import { postLiveTicket } from "./live/ticket.js";
 import { DEFAULT_ASSETS_ROOT, readPageAssets, serveStatic, STATIC_PREFIX } from "./static.js";
 import { matchWorkRoute } from "./work-routes.js";
 import { recordVisit } from "../core/work/visits.js";
+import { notifyThreadChange } from "../core/documents/dependents.js";
 
 const routesLog = logger.child({ module: "web" });
 
@@ -399,7 +399,7 @@ async function registerGuestRoute(
   if (own && guestId === own.guestId) {
     const guest = await deps.db.documentGuest.findUnique({ where: { id: guestId }, select: { name: true } });
     // Open pages redraw the threads, so the guest's earlier comments show the new name.
-    await notifyDocumentChange(deps.db, resolved.document.id, "thread");
+    await notifyThreadChange(deps.db, resolved.document.id, "thread");
     sendWebJson(res, 200, { csrf: own.csrf, me: { kind: "guest", name: guest?.name ?? name, access: "comment" } });
     return;
   }

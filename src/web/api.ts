@@ -55,6 +55,7 @@ import { isLocked } from "../core/documents/review-state.js";
 import { finishDocument } from "../core/documents/finish.js";
 import { replaceDocuments } from "../core/documents/replace.js";
 import { clearInputChange } from "../core/documents/input-changed.js";
+import { inputThreadsSendRefusal, listInputThreads } from "../core/documents/input-threads.js";
 import { MAX_LABEL_CHARS, setDocumentLabel } from "../core/documents/labels.js";
 import { setGate, setGateTier } from "../core/documents/set-flags.js";
 import type { VersionWarning } from "../core/documents/warnings.js";
@@ -174,6 +175,16 @@ export async function documentPayload(
   // The breadcrumb trail (crumbsFor gives a guest the plain title), and the agent working on the document's set:
   // members only, as the lock banner withholds agent names from guests.
   const crumbs = await crumbsFor(deps.db, documentId, viewer, contextSetId);
+  // Open comments on the document's inputs (input-threads.ts): the Comments panel's "From inputs" section, with why
+  // they can't be sent from here when they can't (the send's own check). None for a guest.
+  const fromInputs = viewer.kind === "guest" ? null : await listInputThreads(deps.db, { documentId, viewer });
+  const inputThreads =
+    fromInputs && fromInputs.total > 0
+      ? {
+          ...fromInputs,
+          sendRefused: await inputThreadsSendRefusal(deps.db, documentId, viewer),
+        }
+      : null;
   const working =
     member && document.setId ? ((await workingOnSets(deps.db, [document.setId])).get(document.setId) ?? null) : null;
   return {
@@ -198,6 +209,7 @@ export async function documentPayload(
     },
     me,
     threads,
+    ...(inputThreads ? { inputThreads } : {}),
     mentionedGuests,
     review: reviewJson(review),
     crumbs,
@@ -896,14 +908,27 @@ export async function postSend(
   viewer: Viewer,
   body: Record<string, unknown>,
 ): Promise<void> {
-  const ids = body.threadIds;
-  if (!Array.isArray(ids) || ids.length > MAX_THREADS_PER_SEND || !ids.every((id) => typeof id === "string")) {
-    invalid();
-  }
+  const ids = idList(body.threadIds ?? []);
+  // Open threads on the document's inputs, brought in and sent in the same run (input-threads.ts).
+  const inputIds = idList(body.inputThreadIds ?? []);
+  if (ids.length + inputIds.length > MAX_THREADS_PER_SEND) invalid();
   await requireDocumentAccess(deps.db, documentId, viewer, "write");
   if (!deps.sendThreads) throw new Error("document_send_not_available");
-  const result = await deps.sendThreads({ documentId, threadIds: ids as string[], viewer });
+  const result = await deps.sendThreads({
+    documentId,
+    threadIds: ids,
+    ...(inputIds.length ? { inputThreadIds: inputIds } : {}),
+    viewer,
+  });
   sendWebJson(res, 200, result ?? { ok: true });
+}
+
+/** A JSON array of ids (strings), at most MAX_THREADS_PER_SEND; anything else is invalid_request. */
+function idList(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > MAX_THREADS_PER_SEND || !value.every((id) => typeof id === "string")) {
+    return invalid();
+  }
+  return value;
 }
 
 /** A positive integer query parameter, or undefined when absent; anything else is invalid_request. */

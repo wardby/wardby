@@ -65,10 +65,10 @@ directory.
 | `list_document_versions`                                     | `documents:read`  | List versions, newest first: who, how, when, the run and threads it answered                                                                                                                  |
 | `restore_document_version`                                   | `documents:write` | Publish an earlier version's content as a new version (needs `write`)                                                                                                                         |
 | `list_documents`                                             | `documents:read`  | Documents you own or were granted (200 newest; `truncated` past that)                                                                                                                         |
-| `list_comment_threads`, `get_comment_thread`                 | `documents:read`  | Read threads (`open`, `resolved`, `sent`, `mine`, `all`)                                                                                                                                      |
+| `list_comment_threads`, `get_comment_thread`                 | `documents:read`  | Read threads (`open`, `resolved`, `sent`, `mine`, `all`); `list_comment_threads` also lists open threads on the document's inputs (`inputThreads`)                                            |
 | `reply_to_thread`, `resolve_thread`                          | `documents:write` | Reply (needs `comment`), resolve                                                                                                                                                              |
 | `create_share_link`, `list_share_links`, `revoke_share_link` | write / read      | Manage share links (owner, or writer: own links)                                                                                                                                              |
-| `send_threads_to_agent`                                      | `documents:write` | Start a coding run from threads; also needs `runs:trigger`                                                                                                                                    |
+| `send_threads_to_agent`                                      | `documents:write` | Start a coding run from threads (`threadIds`, and threads on its inputs with `inputThreadIds`); also needs `runs:trigger`                                                                     |
 | `submit_for_review`                                          | `documents:write` | Submit a document you own for review, or replace its reviewers (`reviewers`, `finalApproverId`, `note`)                                                                                       |
 | `review_document`                                            | `documents:write` | Give a verdict as a named reviewer (`approve` or `request_changes`, on `versionNumber`)                                                                                                       |
 | `force_approve_document`                                     | `documents:write` | Owner or final approver approves the current version over missing verdicts (`note` required)                                                                                                  |
@@ -2303,6 +2303,37 @@ and comment text before they are stored, so a pasted secret does not become
 document content. The file an agent run writes, and its replies, are also
 checked for token-shaped values (provider keys, Git host tokens) before they are
 published.
+
+### Comments on a document's inputs
+
+A document's Comments panel also lists, under **From inputs (N)**, the open
+comments on its inputs: exactly the documents its set's Inputs rail lists (what
+the set's open documents link to by page path, outside the set), or, for a
+document in no set, what its own current version links to. Only inputs the
+viewer can read count, and a share-link guest sees none. Listed are threads
+that are open, have a comment that is not deleted, and were not already brought
+into this document; the newest 50, with the total. Each entry names the input,
+the place on it (the quoted text, or a design's board and element) and its
+comments, links to the thread on the input (`/d/<input id>#thread-<number>`),
+and offers **Send to _agent_** when a send of this document's own threads would
+be allowed (otherwise one line says why). The section updates live on thread
+and comment changes of the inputs.
+
+A send is checked first like any send, so a refused one creates nothing. Then a
+new thread is started on this document by the sender, quoting the input's
+comments (`From <author>'s comment on "<input title>" (<place>):`, each comment
+as `<author>: <text>`, then `Original: /d/<input id>`), anchored on the text of
+the first link to the input (else the document's first line) and redacted
+against this document's agent's secret values like any comment. The new
+threads and any of the document's own threads go to the agent in one run, and
+the sender replies on the input's thread `Sent to <agent> on "<title>" as #<n>.`
+without resolving it. If the send is refused after the thread exists, the
+thread stays open on this document and can be sent again. Over MCP,
+`list_comment_threads` returns `inputThreads`, `inputThreadsTotal` and the
+wrapped `inputThreadsText`, and `send_threads_to_agent` takes `inputThreadIds`
+(1 to 50 ids together with `threadIds`) and answers `broughtIn`. Only a text
+document takes threads from its inputs; a design answers
+`input_thread_target_unsupported`. See the help article `input-comments`.
 
 ### Sending design threads
 

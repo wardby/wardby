@@ -29,12 +29,18 @@ const webLog = logger.child({ module: "web" });
 export type WebCipher = Parameters<typeof loadAgentSecretValues>[1];
 
 /**
- * Sends threads to the document's agent (src/core/documents/agent-loop.ts
- * sendThreadsToAgent, wired in src/mcp/index.ts); absent = 501. Contract: every caller has already required `write` access
+ * Sends threads to the document's agent (src/core/documents/input-threads.ts
+ * sendWithInputThreads, wired in src/mcp/index.ts); absent = 501. Contract: every caller has already required `write` access
  * on the document for this viewer (requireDocumentAccess), and an
  * implementation re-checks it before starting a run.
  */
-export type SendThreads = (input: { documentId: string; threadIds: string[]; viewer: Viewer }) => Promise<unknown>;
+export type SendThreads = (input: {
+  documentId: string;
+  threadIds: string[];
+  /** Open threads on the document's inputs to bring in and send in the same run (input-threads.ts). */
+  inputThreadIds?: string[];
+  viewer: Viewer;
+}) => Promise<unknown>;
 
 export interface WebDeps {
   db: PrismaClient;
@@ -207,6 +213,7 @@ const STATUS = {
   board_format_invalid: 400,
   document_format_mismatch: 400,
   comment_anchor_invalid: 400,
+  input_thread_target_unsupported: 400,
   comment_too_long: 400,
   document_not_agent_linked: 400,
   document_repo_link_invalid: 400,

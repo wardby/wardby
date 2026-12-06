@@ -2184,3 +2184,34 @@ button.ic-chip .icon {
   margin: 0.4rem 0;
   font-size: 13px;
 }
+
+/* ---- Comments panel: open comments on the document's inputs ---- */
+.tp-inputs {
+  border-top: 1px solid var(--border);
+  padding-top: 0.6rem;
+}
+.tp-inputs-h {
+  font-size: 0.82rem;
+  margin: 0;
+  padding: 0 0.9rem;
+}
+.tp-inputs-note {
+  font-size: 0.76rem;
+  margin: 0.3rem 0 0;
+  padding: 0 0.9rem;
+}
+.tp-row.tp-input {
+  cursor: default;
+}
+.tp-input-c {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.tp-input-acts {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+}

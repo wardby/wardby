@@ -70,7 +70,6 @@ import {
 } from "./agent-link.js";
 import { authorLabel, HAS_LIVE_COMMENT, listThreads, postAgentReply } from "./comments.js";
 import { contentHash, type VersionContent } from "./content.js";
-import { notifyDocumentChange } from "./events.js";
 import { holdsVersionState } from "./live/store.js";
 import { loadContent } from "./files.js";
 import { mergeContent } from "./merge.js";
@@ -80,6 +79,7 @@ import { getDocument, publishVersion } from "./service.js";
 import { withHtmlEscapedForms } from "./formats/boards.js";
 import { formatFor, type DocumentFormat } from "./formats/index.js";
 import { liveAgentWhere } from "../live-agent.js";
+import { notifyThreadChange } from "./dependents.js";
 
 export { currentDocumentHeading, MAX_SEND_MARKDOWN_CHARS, REPLIES_FENCE } from "./agent-formats.js";
 
@@ -503,8 +503,16 @@ async function startDocumentRun(
   }
   if (!dispatched) throw new Error("document_send_failed");
   // The threads are marked sent (committed with the run).
-  await notifyDocumentChange(db, doc.id, "thread");
+  await notifyThreadChange(db, doc.id, "thread");
   return dispatched.run;
+}
+
+/**
+ * Refuses, with the same code a send would, when `viewer` may not send this document's threads to its agent now
+ * (sendableLink: write access, not locked, a sendable agent link). Reads nothing else and starts nothing.
+ */
+export async function assertSendable(db: PrismaClient, documentId: string, viewer: Viewer): Promise<void> {
+  await sendableLink(db, documentId, viewer);
 }
 
 export async function sendThreadsToAgent(
@@ -900,7 +908,7 @@ async function answerEdit(
         where: { id: t.id, status: { in: ["open", "outdated"] } },
         data: { status: "resolved", resolvedById: null },
       });
-      if (resolved.count > 0) await notifyDocumentChange(db, t.documentId, "thread");
+      if (resolved.count > 0) await notifyThreadChange(db, t.documentId, "thread");
     }
   }
 }

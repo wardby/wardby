@@ -27,6 +27,9 @@ import { logger } from "../logger.js";
 import { actionTime, inReviewTx, readReview, record } from "./review.js";
 import { isReviewState } from "./review-state.js";
 import { linkedDocumentIds, SET_INPUTS_MAX } from "./set-inputs.js";
+import { dependentsOf } from "./dependents.js";
+
+export { DEPENDENTS_NOTIFY_MAX, dependentsOf } from "./dependents.js";
 
 type Db = Pick<PrismaClient, "document">;
 
@@ -83,25 +86,6 @@ export async function inputVersionsAfterWrite(
   const kept = snapshot(row?.currentVersion?.inputVersions);
   return Object.fromEntries(Object.entries(current).map(([id, n]) => [id, kept[id] ?? n]));
 }
-
-/**
- * The documents whose current version records `inputId` as an input (the ones an edit of it may flag), at most
- * `limit`. Uses the GIN index on `DocumentVersion.inputVersions`.
- */
-export async function dependentsOf(
-  db: Pick<PrismaClient, "$queryRaw">,
-  inputId: string,
-  limit = DEPENDENTS_NOTIFY_MAX,
-): Promise<string[]> {
-  const rows = await db.$queryRaw<{ id: string }[]>`
-    SELECT d."id" FROM "DocumentVersion" v JOIN "Document" d ON d."currentVersionId" = v."id"
-    WHERE v."inputVersions" ? ${inputId} AND d."id" <> ${inputId}
-    LIMIT ${limit}`;
-  return rows.map((r) => r.id);
-}
-
-/** The most dependents one publish notifies (each is one id-only document event). */
-export const DEPENDENTS_NOTIFY_MAX = 200;
 
 /**
  * After a new version of `inputId` commits: a `review` event (ids and a kind only, events.ts) for each document built

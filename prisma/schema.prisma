@@ -3209,9 +3209,9 @@ model DocumentExport {
 }
 
 model CommentThread {
-  id                String    @id @default(cuid())
+  id                String          @id @default(cuid())
   documentId        String
-  document          Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document          Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
   /// per-document display number (#1, #2...)
   number            Int
   /// version it was created on
@@ -3219,7 +3219,7 @@ model CommentThread {
   /// see src/core/documents/anchors.ts TextAnchor
   anchor            Json
   /// open | resolved | outdated
-  status            String    @default("open")
+  status            String          @default("open")
   sentAt            DateTime?
   sentById          String?
   sentRunId         String?
@@ -3230,13 +3230,18 @@ model CommentThread {
   /// set when sentRunId is a reconcile run: the earlier run whose conflicted edit it re-applies (one reconcile per send)
   reconcileOfRunId  String?
   resolvedById      String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  /// the input document's thread this one was brought in from (a person sent it to this document's agent)
+  fromThreadId      String?
+  fromThread        CommentThread?  @relation("CommentThreadFrom", fields: [fromThreadId], references: [id], onDelete: SetNull)
+  broughtInto       CommentThread[] @relation("CommentThreadFrom")
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
   comments          Comment[]
 
   @@unique([documentId, number])
   @@index([documentId, status])
   @@index([sentRunId])
+  @@index([fromThreadId])
 }
 
 model Comment {
@@ -3539,16 +3544,16 @@ model DocumentSet {
 
 /// One review action that reached a router: once per action; counts the agents its work starts (spec §2, §4).
 model ReviewJob {
-  id                String   @id @default(cuid())
-  reviewEventId     String   @unique
+  id                String    @id @default(cuid())
+  reviewEventId     String    @unique
   documentId        String?
   setId             String?
   routerAgentId     String
-  routerAgent       Agent    @relation(fields: [routerAgentId], references: [id], onDelete: Cascade)
+  routerAgent       Agent     @relation(fields: [routerAgentId], references: [id], onDelete: Cascade)
   routerRunId       String?
   /// The person's job this one continues (an agent's own action inside routed work); null for a person's action.
   rootJobId         String?
-  startsUsed        Int      @default(0)
+  startsUsed        Int       @default(0)
   startedById       String?
   /// "started", "starting" (a router run is being started), "queued" (waiting for the set's running router run),
   /// "combined" (started as part of combinedIntoId's run), "settling" (the last verdict, starting at settleUntil),
@@ -3559,11 +3564,11 @@ model ReviewJob {
   settleUntil       DateTime?
   /// A queued job's router task and document grants, kept until the set's next router run takes it.
   queuedTask        String?
-  queuedDocumentIds String[] @default([])
+  queuedDocumentIds String[]  @default([])
   /// The queued job whose one router run this job's action was combined into.
   combinedIntoId    String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   @@index([routerRunId])
   @@index([rootJobId])
