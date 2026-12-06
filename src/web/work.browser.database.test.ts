@@ -311,6 +311,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // One tablist in two captioned groups: Documents, then Projects.
     expect(await r.locator(".work-tab-caption").allTextContents()).toEqual(["Documents", "Projects"]);
     expect(await r.locator('[role="tablist"]').count()).toBe(1);
+    // #721 E12: the Projects tab opens on a click on its own label, and on its group's caption above it.
+    await r.getByRole("tab", { name: /^Projects/ }).click();
+    await expect.poll(() => selectedTab(r)).toMatch(/^Projects/);
+    expect(new URL(r.url()).searchParams.get("tab")).toBe("projects");
+    await r.getByRole("tab", { name: /^Active/ }).click();
+    await expect.poll(() => selectedTab(r)).toMatch(/^Active/);
+    await r.locator(".work-tab-caption", { hasText: "Projects" }).click();
+    await expect.poll(() => selectedTab(r)).toMatch(/^Projects/);
 
     // The asker owes nothing, but their work moves on without them: Waiting for me still, for that section.
     const o = await open(asker.cookie);
@@ -362,7 +370,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await quiet.click();
     expect(await quiet.getAttribute("aria-expanded")).toBe("true");
     expect(await p.locator(".quiet .w-title").allTextContents()).toEqual(["Old idea"]);
-    expect(await p.locator(".quiet").getByRole("link", { name: "Open" }).getAttribute("href")).toBe(`/d/${quietDoc}`);
+    // No extra Open (#721 E2): the title opens the document.
+    expect(await p.locator(".quiet").getByRole("link", { name: "Open", exact: true }).count()).toBe(0);
+    expect(await p.locator(".quiet a.w-title-link").getAttribute("href")).toBe(`/d/${quietDoc}`);
     await menuItem(p.locator(".quiet"), "Archive");
     await expect
       .poll(() => p.locator(".quiet .w-confirm").textContent())

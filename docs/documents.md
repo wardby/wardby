@@ -317,7 +317,7 @@ at a time with **Show all (n)**:
 - **Your briefs**: a brief is a document outside any set and plan with a review
   router to hand it to. A brief the viewer owns that is not finished reads
   **Your brief: <title without "Brief:"> · Finish it to start the loop (next:
-  <stage>)** with **Open**; the stage is the one after **Brief** in the
+  <stage>)**, its name opening it; the stage is the one after **Brief** in the
   router's `loopStages` (else its first), redacted against the router's secret
   values, and left out without them. A finished brief whose router's run ended
   having started no agent reads **<router> ran and started no agent** with
@@ -1337,7 +1337,9 @@ on every surface: **Handed to <router>** ("<router> is choosing the first
 stage.", then "<agent> is working · started 1 min ago."), **Started <stage>**
 once the first stage is written, or "<router> ran and started no agent." with
 **See what <router> did** and **Hand to <router> again**; its card has no
-"Nothing waits on it" and no Submit while the hand-off is in progress, and
+"Nothing waits on it" and no Submit once it is handed to its router, even after
+the router started nothing (to have it reviewed, **Take it back** to a draft
+first, while no agent has started; or **Hand to <router> again**), and
 `get_document` gives it as `handoff`. One
 alternative of a set whose group still has a Working or Waiting member is not
 handed to the router on its own: its draft card offers **Mark finished** under
@@ -1504,8 +1506,8 @@ Refusals are
 `document_finish_refused` (409) with a reason: `gate`, `submitted`, `state`,
 `author`, `plan` or `status_page`.
 
-A finished document can be submitted for review as it is (Finished to
-Waiting): by whoever may submit a draft, the owner (`submit_for_review`, or
+A finished document (other than a brief handed to its router, above) can be
+submitted for review as it is (Finished to Waiting): by whoever may submit a draft, the owner (`submit_for_review`, or
 **Submit for review** on the Review tab) or an agent with write
 (`doc_submit_for_review`). Its current version is reviewed with no new version,
 the event is **submitted**, and reviewers and the review router are told as for

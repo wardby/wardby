@@ -88,12 +88,9 @@ export function renderBriefRows(
           { class: "w-meta muted" },
           ...dotted(
             h("span", { class: "w-brief-ask" }, briefAskText(b)),
+            // A brief to finish: its name opens it, no extra Open (#721 E2).
             b.briefAsk === "finish"
-              ? h(
-                  "a",
-                  { class: "w-open-stage", attrs: { href: b.pagePath }, onClick: navClick(nav, b.pagePath) },
-                  "Open",
-                )
+              ? null
               : h(
                   "a",
                   {

@@ -224,7 +224,9 @@ describe("Waiting for me's summary", () => {
     const list = renderBriefRows(s, nav, handAgain)!;
     const [finish, nothing] = [...list.querySelectorAll("li")];
     expect(finish.querySelector("a.p-name")?.textContent).toBe("Your brief: gift messages on orders");
-    expect(finish.querySelector(".w-meta")?.textContent).toBe("Finish it to start the loop (next: Directions) · Open");
+    expect(finish.querySelector(".w-meta")?.textContent).toBe("Finish it to start the loop (next: Directions)");
+    // No extra Open (#721 E2): its name opens it.
+    expect(finish.querySelector("a.w-open-stage")).toBeNull();
     expect(nothing.querySelector(".w-meta")?.textContent).toBe(
       "feature-router ran and started no agent · See what feature-router did · Hand to feature-router again",
     );

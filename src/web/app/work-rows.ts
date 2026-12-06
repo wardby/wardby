@@ -1261,14 +1261,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       drawConfirm();
       return;
     }
-    if (ctx.quiet) {
-      const first = row.documents[0];
-      if (first)
-        append(
-          actions,
-          h("a", { class: "pill neutral", attrs: { href: first.pagePath }, data: key("open") }, icon("page"), "Open"),
-        );
-    }
+    // Gone quiet: no extra Open; the row's title opens its document (#721 E2).
     // Choose…: the first option the viewer may choose, its page opened on the choice step.
     const choice = row.state.tone === "choose" ? row.documents.find((d) => d.canChoose) : undefined;
     if (choice)

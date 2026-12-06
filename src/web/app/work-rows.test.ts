@@ -701,11 +701,11 @@ describe("row looks", () => {
       { quiet: true },
     );
     const actions = [
-      ...host.querySelectorAll<HTMLElement>(
-        ".w-approve, .w-open-review, [data-focus-key='row:s1:open'], [data-focus-key='row:s1:choose']",
-      ),
+      ...host.querySelectorAll<HTMLElement>(".w-approve, .w-open-review, [data-focus-key='row:s1:choose']"),
     ];
-    expect(actions).toHaveLength(4);
+    expect(actions).toHaveLength(3);
+    // Gone quiet has no extra Open (#721 E2): the title opens the document.
+    expect(host.querySelector("[data-focus-key='row:s1:open']")).toBeNull();
     for (const a of actions) expect(a.classList.contains("pill")).toBe(true);
     host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:more-archive"]')!.click();
     for (const b of host.querySelectorAll(".w-confirm button")) expect(b.classList.contains("pill")).toBe(true);
