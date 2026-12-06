@@ -173,7 +173,7 @@ export interface ReviewerPayload {
   /** The note was saved after the document written from this one (or the router) started: "added after …". */
   noteLate?: { title: string | null; router: string | null };
   /** A verdict changed after the document written from this one was started (#721 recovery 2). */
-  verdictLate?: { title: string | null; router: string | null };
+  verdictLate?: { title: string | null; router: string | null; heldFor?: string | null };
 }
 
 export interface ReviewEventPayload {

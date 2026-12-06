@@ -1027,11 +1027,23 @@ export const lateVerdictBodyHead = (
 /** Waiting for me's ask, to the owners of the input and of the document written from it. */
 export const lateVerdictAskText = (reviewer: string, to: "approved" | "changes_requested", next: string): string =>
   `${verdictChangedClause(reviewer, to)} after ${next} was started`;
-/** Beside a reviewer whose verdict changed after the document written from this one was started. */
-export const verdictChangedAfterText = (late: { title: string | null; router: string | null }): string =>
-  late.title !== null
-    ? `changed after ${late.title} was started: it does not see the change`
-    : `changed after ${late.router ?? "the router"} started: its run does not see the change`;
+/**
+ * Beside a reviewer whose verdict changed after the document written from this one was started. Once that change put
+ * the next document on hold (#721 E7), the one stable after-change line names the hold instead.
+ */
+export const verdictChangedAfterText = (late: {
+  title: string | null;
+  router: string | null;
+  heldFor?: string | null;
+}): string =>
+  late.title !== null && late.heldFor
+    ? verdictChangeHeldText(late.title, late.heldFor)
+    : late.title !== null
+      ? `changed after ${late.title} was started: it does not see the change`
+      : `changed after ${late.router ?? "the router"} started: its run does not see the change`;
+/** After a verdict change put the next document on hold (#721 E7): stable, the same on every reload. */
+export const verdictChangeHeldText = (next: string, owner: string): string =>
+  `Too late for the run already started. ${next} is on hold for ${owner}, who will see your change.`;
 /** Before a reviewer changes a verdict whose router already started (the same rule as the late-note warning). */
 export const verdictChangeLateText = (router: string, next: WrittenFrom | null = null, toChanges = false): string =>
   next

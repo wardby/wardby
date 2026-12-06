@@ -20,7 +20,15 @@ import { attachSecret, createSecret } from "../secrets.js";
 import { listWork, type WorkList } from "../work/rows.js";
 import { setWorkState } from "../work/work-state.js";
 import { heldRowText } from "../work/waiting-summary-text.js";
-import { DOCUMENT_ON_HOLD_TEXT, heldAskText, holdSentence, ON_HOLD_LABEL, rewritingLabel } from "../work/state.js";
+import {
+  DOCUMENT_ON_HOLD_TEXT,
+  heldAskText,
+  holdSentence,
+  ON_HOLD_LABEL,
+  rewritingLabel,
+  verdictChangedAfterText,
+  verdictChangeHeldText,
+} from "../work/state.js";
 import type { Viewer } from "./access.js";
 import { createThread, principalNames } from "./comments.js";
 import { documentHold, routerHeldBy } from "./hold.js";
@@ -230,6 +238,17 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     const list = await waiting(owner);
     expect((list.summary?.lateVerdicts ?? []).some((a) => a.documentId === d)).toBe(false);
     expect((list.summary?.held ?? []).some((a) => a.documentId === d)).toBe(true);
+    // verdict_change_names_hold (E7): on the input, the after-change line names the hold, the same on every read.
+    const title = `Critique ${s.slice(0, 4)}`;
+    for (let i = 0; i < 2; i++) {
+      const input = await getReviewView(db, x, as(owner), cipher);
+      const late = input.reviewers.find((r) => r.verdict === "changes_requested")?.verdictLate;
+      expect(late).toEqual({ title, router: null, heldFor: ownerName });
+      expect(verdictChangedAfterText(late!)).toBe(
+        `Too late for the run already started. ${title} is on hold for ${ownerName}, who will see your change.`,
+      );
+      expect(reviewPayload(input).reviewText).toContain(verdictChangeHeldText(title, ownerName));
+    }
 
     // Back to approve: no hold (good news is only a late item).
     const y = await overview(`Directions overview C ${s.slice(0, 4)}`);

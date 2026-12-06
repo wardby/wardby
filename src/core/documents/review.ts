@@ -156,7 +156,8 @@ export interface ReviewerView {
    * was started, or before one exists after the router started (#721 recovery 2; state.ts verdictChangedAfterText):
    * that document, or the router's run, does not see the change. Absent otherwise.
    */
-  verdictLate?: { title: string | null; router: string | null };
+  /** heldFor: the change put that document on hold for its owner (#721 E7), whose name it is. */
+  verdictLate?: { title: string | null; router: string | null; heldFor?: string | null };
 }
 
 export interface ReviewEventView {
@@ -2473,6 +2474,14 @@ export async function getReviewView(
         r.verdictLate = written
           ? { title: written.title, router: null }
           : { title: null, router: routing!.router!.name };
+    }
+    // A change that put the document written from this one on hold says so (#721 E7): one stable line.
+    const changedHere = reviewerViews.filter((r) => r.verdictLate?.title && r.verdict === "changes_requested");
+    if (written && changedHere.length > 0) {
+      const hold = await documentHold(db, written.id);
+      for (const r of changedHere)
+        if (hold?.verdicts.some((v) => v.inputId === documentId && v.reviewerId === r.id))
+          r.verdictLate = { ...r.verdictLate!, heldFor: written.owner };
     }
   }
   const view: Omit<ReviewView, "stateLine" | "stateBlock"> = {

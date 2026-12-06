@@ -356,7 +356,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
       // A verdict changed after it was started (#721 recovery 2): the page's words.
       (r.verdictLate ? ` (${verdictChangedAfterText(r.verdictLate)})` : "");
     lines.push(
-      `Reviewer ${owner ? `${r.ref} ` : ""}${JSON.stringify(r.name)}: ${verdict}${r.note ? ` — note: ${r.note}${late}` : ""}`,
+      // A verdict change is said whether or not it has a note (#721 E7).
+      `Reviewer ${owner ? `${r.ref} ` : ""}${JSON.stringify(r.name)}: ${verdict}${r.note ? ` — note: ${r.note}` : ""}${late}`,
     );
   }
   if (view.finalApprover)
