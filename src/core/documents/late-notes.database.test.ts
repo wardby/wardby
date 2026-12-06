@@ -396,6 +396,10 @@ describe.skipIf(!process.env.DATABASE_URL)("late verdict notes (database)", { ti
     expect(waitingSummaryText({ ...waiting.summary!, needs: 0, newest: null, briefs: [] }, new Date())).toMatch(
       new RegExp(`^${n} things? needs? you\\.`),
     );
+    // The badge is one count on every tab (#721 E1): Active counts the late verdict changes without building them.
+    const active = (await listWork(db, docOwner.id, { tab: "active", cipher })) as WorkList;
+    expect(active.counts.waiting).toBe(waiting.counts.waiting);
+    expect(JSON.stringify(active)).not.toContain(SECRET);
     // Names, titles and ids only: the note (and the secret value in it) never reaches the row.
     expect(JSON.stringify(waiting)).not.toContain(SECRET);
     expect(JSON.stringify(waiting)).not.toContain("Changed: rotate");

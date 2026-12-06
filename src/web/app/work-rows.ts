@@ -26,6 +26,7 @@ import {
   MARK_DONE_DIALOG_TEXT,
   MARK_DONE_REASON_LABEL,
   MARK_DONE_TEXT,
+  WORK_STATE_CONTROL_LINES,
   WORK_STATE_OPEN_TEXT,
   workStateControlText,
   type WorkStateScope,
@@ -36,7 +37,9 @@ import {
   doneCountText,
   lastApproveLineText,
   moreInSetText,
+  doThisAfterText,
   NEEDS_YOU_TEXT,
+  reopenedNoticeText,
   waitingOnText,
   yourTaskText,
   stopWorkResultText,
@@ -410,10 +413,11 @@ export function docBadge(
   d: Pick<
     WorkRowView["documents"][number],
     "state" | "label" | "statusPage" | "acceptedByAgent" | "partOf" | "changesWaiting" | "carried"
-  > & { stateLabel?: string | null },
+  > & { stateLabel?: string | null; stateDetail?: string },
   className: string,
 ): HTMLSpanElement {
-  const detail = d.statusPage ? null : stateBadgeDetail(d.state, d.acceptedByAgent);
+  // A brief handed to its router says what the hand-off did, never Finished's "didn't go through review" (#721 E-3).
+  const detail = d.statusPage ? null : (d.stateDetail ?? stateBadgeDetail(d.state, d.acceptedByAgent));
   return detailBadge(className, docBadgeText(d), detail);
 }
 
@@ -501,17 +505,18 @@ export function iconButton(opts: {
 
 /**
  * Park… and Stop… (the set row's, and the issue's on its page): the icon followed by its label, each opening its
- * reason dialog. The label is the accessible name; what the control does (core work-state-wording.ts, one source for
+ * reason dialog, with one short line under it saying what it does and how it is undone (#721 D3), so the two read as
+ * different. The label is the accessible name; what the control does (core work-state-wording.ts, one source for
  * rows and the issue) is its tooltip and its accessible description.
  */
 export function parkStopButtons(
   focusKey: (control: "park" | "stop") => string,
   open: (state: "parked" | "stopped") => void,
   scope: WorkStateScope = "set",
-): HTMLButtonElement[] {
+): HTMLElement[] {
   const button = (state: "parked" | "stopped", control: "park" | "stop") => {
     const { label, help } = workStateControlText(scope, state);
-    return h(
+    const btn = h(
       "button",
       {
         type: "button",
@@ -523,6 +528,12 @@ export function parkStopButtons(
       },
       icon(control),
       h("span", { class: "w-btn-label" }, label),
+    );
+    return h(
+      "span",
+      { class: `w-work-control w-work-control-${control}` },
+      btn,
+      h("span", { class: "w-control-note muted", aria: { hidden: "true" } }, WORK_STATE_CONTROL_LINES[state]),
     );
   };
   return [button("parked", "park"), button("stopped", "stop")];
@@ -1117,6 +1128,39 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         parked.reason ? h("span", { class: "w-reason" }, ` — ${parked.reason}`) : null,
       ),
     );
+  // Review order (#721 E3): its document was written from another waiting row's, listed first: "Do this after <it>.".
+  if (ctx.mine && row.after)
+    append(
+      marks,
+      h(
+        "p",
+        { class: "w-flag w-flag-after" },
+        h(
+          "a",
+          {
+            attrs: { href: row.after.pagePath },
+            data: key("after"),
+            onClick: navClick(ctx.nav, row.after.pagePath),
+          },
+          doThisAfterText(row.after.title),
+        ),
+      ),
+    );
+  // Back in the viewer's list because a person reopened it (#721 E-5): who, and the version their approval is on.
+  for (const d of own)
+    if (d.reopened)
+      append(
+        marks,
+        h(
+          "p",
+          { class: "w-flag w-flag-reopened" },
+          h(
+            "span",
+            {},
+            `${own.length > 1 ? `${d.title}: ` : ""}${reopenedNoticeText(d.reopened.by, d.reopened.approvedVersion)}`,
+          ),
+        ),
+      );
   if (row.inputChanged)
     append(
       marks,
@@ -1224,14 +1268,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       drawConfirm();
       return;
     }
-    if (ctx.quiet) {
-      const first = row.documents[0];
-      if (first)
-        append(
-          actions,
-          h("a", { class: "pill neutral", attrs: { href: first.pagePath }, data: key("open") }, icon("page"), "Open"),
-        );
-    }
+    // Gone quiet: no extra Open; the row's title opens its document (#721 E2).
     // Choose…: the first option the viewer may choose, its page opened on the choice step.
     const choice = row.state.tone === "choose" ? row.documents.find((d) => d.canChoose) : undefined;
     if (choice)

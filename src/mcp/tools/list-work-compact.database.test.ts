@@ -9,8 +9,9 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
-import { createDocument } from "../../core/documents/service.js";
-import { reviewDocument, submitForReview } from "../../core/documents/review.js";
+import { createDocument, publishVersion } from "../../core/documents/service.js";
+import { heldWaitingText } from "../../core/work/state.js";
+import { reopenDocument, reviewDocument, submitForReview } from "../../core/documents/review.js";
 import { principalNames } from "../../core/documents/comments.js";
 import type { McpProviders, McpRequestContext } from "../context.js";
 import { buildMcpServer } from "../server.js";
@@ -152,6 +153,92 @@ describe.skipIf(!process.env.DATABASE_URL)("list_work compact rows (database)", 
     expect(out.json.titlesText).toContain(`${mixed}.requestedBy[0]: ${name(people.lee)}`);
     expect(out.json.titlesText).toContain(`${mixed}.waitingFor[0]: ${name(people.priya)}`);
     expect(reviewed.state).toMatchObject({ label: "Working · changes requested" });
+  });
+
+  it("a document a person reopened carries the page's line as reopenedText, in titlesText (#721 E-5)", async () => {
+    const asOwner = { kind: "principal" as const, principalId: people.owner.id };
+    const id = (await createDocument(db, cipher, { ownerId: people.owner.id, title: "Reopen", markdown: "# R" })).id;
+    await submitForReview(db, cipher, { documentId: id, viewer: asOwner, reviewers: [people.sam.id] });
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: { kind: "principal", principalId: people.sam.id },
+      verdict: "approve",
+      versionNumber: 1,
+    });
+    await reopenDocument(db, cipher, { documentId: id, viewer: asOwner });
+    const out = await (await connect(people.sam))("list_work", {});
+    const row = out.json.rows.find((r: { id: string }) => r.id === id);
+    expect(row).toBeDefined();
+    expect(row.reopenedText).toBeUndefined();
+    const ownerName = (await principalNames(db, [people.owner.id])).get(people.owner.id)!;
+    expect(out.json.titlesText).toContain(
+      `${id}.reopenedText: ${JSON.stringify(`Reopened by ${ownerName}. Your approval is on v1.`)}`,
+    );
+    // Only the viewer's own asks carry it: the owner (who reopened it, and reviews nothing) lists it without one.
+    const mine = await (await connect(people.owner))("list_work", { tab: "active" });
+    expect(mine.json.rows.some((r: { id: string }) => r.id === id)).toBe(true);
+    expect(mine.json.titlesText ?? "").not.toContain(`${id}.reopenedText`);
+    // Once the reviewer has given their verdict on the reopened version, the notice is gone.
+    const current = await db.documentVersion.findFirstOrThrow({
+      where: { documentId: id },
+      orderBy: { number: "desc" },
+      select: { number: true },
+    });
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: { kind: "principal", principalId: people.sam.id },
+      verdict: "approve",
+      versionNumber: current.number,
+    });
+    const after = await (await connect(people.sam))("list_work", { tab: "active" });
+    expect(after.json.titlesText ?? "").not.toContain(`${id}.reopenedText`);
+  });
+
+  it("a held row's waitingFor names its owner, as waitingOn does (#721 E6)", async () => {
+    const asOwner = { kind: "principal" as const, principalId: people.owner.id };
+    const input = (await createDocument(db, cipher, { ownerId: people.owner.id, title: "Held in", markdown: "# A" }))
+      .id;
+    const held = (
+      await createDocument(db, cipher, {
+        ownerId: people.owner.id,
+        title: "Held out",
+        markdown: `# B\n\nFrom [the input](/d/${input}).`,
+      })
+    ).id;
+    await submitForReview(db, cipher, { documentId: held, viewer: asOwner, reviewers: [people.lee.id] });
+    await publishVersion(db, cipher, {
+      documentId: input,
+      markdown: "# A again",
+      via: "editor",
+      createdById: people.owner.id,
+    });
+    const out = await (await connect(people.lee))("list_work", { tab: "active" });
+    const row = out.json.rows.find((r: { id: string }) => r.id === held);
+    expect(row).toBeDefined();
+    const ownerName = (await principalNames(db, [people.owner.id])).get(people.owner.id)!;
+    expect(out.json.titlesText).toContain(`${held}.waitingFor[0]: ${JSON.stringify(ownerName)}`);
+    expect(out.json.titlesText).toContain(`${held}.waitingOn: ${JSON.stringify(heldWaitingText(ownerName))}`);
+  });
+
+  it("review order: the input's row first, the later one with after and afterText in titlesText (#721 E3)", async () => {
+    const asOwner = { kind: "principal" as const, principalId: people.owner.id };
+    const input = (await createDocument(db, cipher, { ownerId: people.owner.id, title: "E3 input", markdown: "# I" }))
+      .id;
+    const later = (
+      await createDocument(db, cipher, {
+        ownerId: people.owner.id,
+        title: "E3 later",
+        markdown: `# L\n\nFrom [it](/d/${input}).`,
+      })
+    ).id;
+    for (const id of [input, later])
+      await submitForReview(db, cipher, { documentId: id, viewer: asOwner, reviewers: [people.lee.id] });
+    const out = await (await connect(people.lee))("list_work", {});
+    const ids = out.json.rows.map((r: { id: string }) => r.id).filter((id: string) => [input, later].includes(id));
+    expect(ids).toEqual([input, later]);
+    const row = out.json.rows.find((r: { id: string }) => r.id === later);
+    expect(row.after).toMatchObject({ documentId: input });
+    expect(out.json.titlesText).toContain(`${later}.afterText: ${JSON.stringify("Do this after E3 input.")}`);
   });
 
   it("takes id for documentId; refuses two different ones and an unknown key by name", async () => {

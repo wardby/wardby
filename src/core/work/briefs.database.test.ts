@@ -22,7 +22,7 @@ import type { WebDeps } from "../../web/context.js";
 import { getProject } from "./projects.js";
 import { setWorkState } from "./work-state.js";
 import { listWork, type WorkList } from "./rows.js";
-import { waitingSummaryText } from "./waiting-summary-text.js";
+import { waitingCount, waitingSummaryText } from "./waiting-summary-text.js";
 import { tooLateRouterStartedText, tooLateToTakeBackText } from "./state.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (database)", { timeout: 60_000 }, () => {
@@ -92,6 +92,12 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect(row.nextStageLabel).toMatch(/^Directions /);
     expect(row.nextStageLabel).not.toContain(SECRET);
     expect(list.summary!.briefs.every((b) => !b.name.includes("not yours"))).toBe(true);
+    // One count (#721 E1): the badge (counts.waiting, on every tab) is the items listed and the top line's number.
+    const needYou = waitingCount(list.summary!);
+    expect(list.counts.waiting).toBe(needYou);
+    expect(list.counts.waiting).toBeGreaterThan(list.rows.length);
+    expect(((await listWork(db, owner, { tab: "active" })) as WorkList).counts.waiting).toBe(needYou);
+    expect(waitingSummaryText(list.summary!, new Date())).toMatch(new RegExp(`^${needYou} things? needs? you`));
     // Counted in the top line.
     expect(waitingSummaryText({ ...list.summary!, newest: null, needs: 0 }, new Date())).toMatch(
       /^1 thing needs you: your brief to finish\./,
@@ -113,9 +119,12 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     });
     let list = await waiting();
     const feature = list.summary!.moving.find((m) => m.id === id)!;
-    expect(feature).toMatchObject({ name: `loyalty ${s}`, waitingOn: `${router} is choosing the first stage.` });
+    expect(feature).toMatchObject({ name: `loyalty ${s}`, waitingOn: `${router} is deciding what starts next…` });
     expect(feature.stages.map((st) => st.label)).toEqual(["Brief"]);
     expect(list.summary!.briefs.some((b) => b.documentId === id)).toBe(false);
+    // K1 (#721): while its router decides, the brief's work is in progress: on Active, never on Done.
+    expect(((await listWork(db, owner, { tab: "active" })) as WorkList).rows.some((r) => r.id === id)).toBe(true);
+    expect(((await listWork(db, owner, { tab: "approved" })) as WorkList).rows.some((r) => r.id === id)).toBe(false);
 
     // The router's run took the finish and ended having started nothing: it asks the owner.
     const finish = await db.documentReviewEvent.findFirstOrThrow({

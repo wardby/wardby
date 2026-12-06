@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type { WorkApi, WorkListView } from "./work-api.js";
-import { NO_QUERY, throttle, WorkIndex } from "./work-index.js";
+import { NO_QUERY, PROJECTS_INTRO_TEXT, throttle, WorkIndex } from "./work-index.js";
 
 const list = (title: string, waiting: number): WorkListView => ({
   rows: [
@@ -143,6 +143,22 @@ describe("WorkIndex loads", () => {
     await flush();
     expect(count()?.textContent).toBe("3");
     expect(projectCount).toHaveBeenCalledTimes(1);
+  });
+
+  it("the Projects tab opens with one line saying what it lists and why to use it (#721 D5)", async () => {
+    const api = {
+      list: () => Promise.resolve(list("Row", 0)),
+      recent: () => Promise.resolve({ rows: [] }),
+      projects: () => Promise.resolve({ rows: [], next: null, openCount: 0 }),
+      projectCount: () => Promise.resolve({ projects: 0 }),
+    } as unknown as WorkApi;
+    const index = new WorkIndex(api, { go: () => undefined, refresh: () => undefined, now: () => Date.now() });
+    document.body.append(index.el);
+    await index.show("projects", NO_QUERY);
+    await flush();
+    const first = index.el.querySelector<HTMLElement>(".panel-content > *");
+    expect(first?.classList.contains("w-projects-intro")).toBe(true);
+    expect(first?.textContent).toBe(PROJECTS_INTRO_TEXT);
   });
 
   it("a failed count request leaves the badge as it was", async () => {
@@ -303,6 +319,12 @@ describe("the tab row", () => {
     expect(go).toHaveBeenLastCalledWith("/d/?tab=approved");
     key("End");
     expect(go).toHaveBeenLastCalledWith("/d/?tab=projects");
+    // A click on a caption opens its group's first tab (#721 E12: "Projects" over the Projects tab did nothing).
+    go.mockClear();
+    captions[1].click();
+    expect(go).toHaveBeenLastCalledWith("/d/?tab=projects");
+    captions[0].click();
+    expect(go).toHaveBeenLastCalledWith("/d/?tab=waiting");
   });
 });
 

@@ -244,7 +244,7 @@ export interface ReviewPayload {
   acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
   /** A draft whose set has moved on: what it is part of ("Draft · part of <this>"). */
   partOf?: string | null;
-  /** partOf is a sibling whose review round is open: no Finish and hand (Mark finished stays under Owner actions). */
+  /** partOf is a sibling whose review round is open: no Start review, Finish and hand or Mark finished (#721 E2). */
   partOfRound?: boolean;
   /** Sent back with nobody working on it yet: "Waiting · changes requested" (#721 WS). Older servers leave it out. */
   changesWaiting?: boolean;

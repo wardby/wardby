@@ -66,7 +66,9 @@ describe("Waiting for me's summary", () => {
   it("a feature row: the name to the project, its set name, chips up to the current stage, who it is with, nothing for you, Open <stage>", () => {
     const host = draw(summary({ reviewed: [] }));
     const section = host.querySelector<HTMLElement>("section.w-moving")!;
-    expect(section.querySelector("h3")?.textContent).toBe("Your features");
+    expect(section.querySelector("h3")?.textContent).toBe("Your features in progress");
+    // "Nothing needed from you" on the heading's own line, to its right (#721 E8).
+    expect(section.querySelector(".w-quiet-headline .w-quiet-note")?.textContent).toBe("Nothing needed from you");
     const row = section.querySelector("li")!;
     expect(row.querySelector<HTMLAnchorElement>("a.p-name")?.getAttribute("href")).toBe("/d/?work=p1");
     expect(row.querySelector(".w-set-name")?.textContent).toBe("feature-1");
@@ -171,7 +173,7 @@ describe("Waiting for me's summary", () => {
     expect(draw(summary({ moving: [{ ...feature(1), canTakeBack: true }] })).querySelector(".w-take-back")).toBeNull();
   });
 
-  it("a late verdict change asks with Send on and Open, and counts in the top line (#721 recovery 2)", () => {
+  it("a late verdict change asks with Send on (its title opens it, no extra Open), and counts in the top line (#721 recovery 2)", () => {
     const sendOn = vi.fn();
     const ask = {
       id: "rev-1",
@@ -191,8 +193,10 @@ describe("Waiting for me's summary", () => {
     );
     ul.querySelector<HTMLButtonElement>("button.w-send-on")!.click();
     expect(sendOn).toHaveBeenCalledWith("crit-1", "rev-1");
-    expect(ul.querySelector("a.w-open-stage")?.getAttribute("href")).toBe("/d/crit-1");
-    // The input's owner who does not own the document: Open only.
+    // No Open beside it: the title link opens the document (#721 E2).
+    expect(ul.querySelector("a.w-open-stage")).toBeNull();
+    expect(ul.querySelector("a.p-name")?.getAttribute("href")).toBe("/d/crit-1");
+    // The input's owner who does not own the document: the title only.
     const openOnly = renderLateVerdictRows({ ...s, lateVerdicts: [{ ...ask, canSend: false }] }, nav, sendOn)!;
     expect(openOnly.querySelector("button.w-send-on")).toBeNull();
     expect(renderSummaryLine(s, NOW).textContent).toBe("1 thing needs you.");
@@ -220,7 +224,9 @@ describe("Waiting for me's summary", () => {
     const list = renderBriefRows(s, nav, handAgain)!;
     const [finish, nothing] = [...list.querySelectorAll("li")];
     expect(finish.querySelector("a.p-name")?.textContent).toBe("Your brief: gift messages on orders");
-    expect(finish.querySelector(".w-meta")?.textContent).toBe("Finish it to start the loop (next: Directions) · Open");
+    expect(finish.querySelector(".w-meta")?.textContent).toBe("Finish it to start the loop (next: Directions)");
+    // No extra Open (#721 E2): its name opens it.
+    expect(finish.querySelector("a.w-open-stage")).toBeNull();
     expect(nothing.querySelector(".w-meta")?.textContent).toBe(
       "feature-router ran and started no agent · See what feature-router did · Hand to feature-router again",
     );

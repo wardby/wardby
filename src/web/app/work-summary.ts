@@ -1,6 +1,6 @@
 /**
- * Waiting for me's summary (#721 X): the top line, then (after the waiting rows) the quieter "Moving on without you"
- * (the viewer's features that need nothing from them) and "Waiting for others" (documents they gave a verdict on, with
+ * Waiting for me's summary (#721 X): the top line, then (after the waiting rows) the quieter "Your features in
+ * progress" (the viewer's features that need nothing from them, "Nothing needed from you" beside the heading) and "Waiting for others" (documents they gave a verdict on, with
  * no outcome yet). Wording is core's (waiting-summary-text.ts), shared with list_work. A section with no rows is not
  * drawn. Every server string is set as text.
  */
@@ -10,6 +10,7 @@ import {
   heldRowText,
   lateVerdictRowText,
   MOVING_HEADING,
+  MOVING_NOTE,
   MOVING_SHOWN,
   myVerdictText,
   nextStageText,
@@ -87,12 +88,9 @@ export function renderBriefRows(
           { class: "w-meta muted" },
           ...dotted(
             h("span", { class: "w-brief-ask" }, briefAskText(b)),
+            // A brief to finish: its name opens it, no extra Open (#721 E2).
             b.briefAsk === "finish"
-              ? h(
-                  "a",
-                  { class: "w-open-stage", attrs: { href: b.pagePath }, onClick: navClick(nav, b.pagePath) },
-                  "Open",
-                )
+              ? null
               : h(
                   "a",
                   {
@@ -118,8 +116,8 @@ export function renderBriefRows(
 
 /**
  * Late verdict changes that ask the viewer (#721 recovery 2), after the briefs: "<Reviewer> changed their verdict to
- * request changes after <document> was started", with Send on (the document's owner, when a send is possible now)
- * and Open (the document's Comments on inputs list it).
+ * request changes after <document> was started", with Send on (the document's owner, when a send is possible now);
+ * its title opens the document (its Comments on inputs list it).
  */
 export function renderLateVerdictRows(
   s: WaitingSummaryView,
@@ -152,7 +150,7 @@ export function renderLateVerdictRows(
                   SEND_ON_TEXT,
                 )
               : null,
-            h("a", { class: "w-open-stage", attrs: { href: a.pagePath }, onClick: navClick(nav, a.pagePath) }, "Open"),
+            // No Open beside it: the title link opens the document (#721 E2).
           ),
         ),
       ),
@@ -171,7 +169,7 @@ export interface HeldActions {
 /**
  * The viewer's documents on hold (#721 hold and rerun), after the briefs: "<Critique> is on hold: <input> changed.
  * Rewrite it, or send it to review as is?", with Rewrite with <agent> (when a send is possible now; otherwise the line
- * says so) and Review as is, each confirmed in place before anything happens.
+ * says so) and Review as is, each confirmed in place before anything happens; its title opens the document.
  */
 export function renderHeldRows(s: WaitingSummaryView, nav: WorkNav, actions: HeldActions | null): HTMLElement | null {
   const asks = s.held ?? [];
@@ -201,7 +199,7 @@ export function renderHeldRows(s: WaitingSummaryView, nav: WorkNav, actions: Hel
                   REVIEW_AS_IS_TEXT,
                 )
               : null,
-            h("a", { class: "w-open-stage", attrs: { href: a.pagePath }, onClick: navClick(nav, a.pagePath) }, "Open"),
+            // No Open beside it: the title link opens the document (#721 E2).
           ),
           status,
         );
@@ -275,7 +273,7 @@ export function renderSummarySections(
   takeBack: ((documentId: string) => void) | null = null,
 ): HTMLElement[] {
   const out: HTMLElement[] = [];
-  const section = (key: "moving" | "reviewed", heading: string, items: HTMLLIElement[]) => {
+  const section = (key: "moving" | "reviewed", heading: string, items: HTMLLIElement[], note: string | null = null) => {
     const all = shownAll.has(key);
     const list = h("ul", { class: "w-quiet-list" }, ...(all ? items : items.slice(0, MOVING_SHOWN)));
     const more =
@@ -297,7 +295,15 @@ export function renderSummarySections(
       h(
         "section",
         { class: `w-quiet w-${key}`, aria: { label: heading } },
-        h("h3", { class: "w-quiet-head" }, heading),
+        // A note stays on the heading's line, to its right (#721 E8: no second line).
+        note
+          ? h(
+              "div",
+              { class: "w-quiet-headline" },
+              h("h3", { class: "w-quiet-head" }, heading),
+              h("span", { class: "w-quiet-note muted" }, note),
+            )
+          : h("h3", { class: "w-quiet-head" }, heading),
         list,
         more,
       ),
@@ -351,6 +357,7 @@ export function renderSummarySections(
           ),
         ),
       ),
+      MOVING_NOTE,
     );
   if (s.reviewed.length)
     section(

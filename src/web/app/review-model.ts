@@ -16,6 +16,7 @@ import {
   isLocked,
   isReviewState,
   NOT_CHOSEN_TEXT,
+  offersFinish,
   reviewersApprovedText,
   stateBadge,
   replacedByText,
@@ -140,7 +141,8 @@ export interface StateControls {
 export function stateControls(r: ReviewPayload): StateControls {
   const gateSet = r.set?.gate === true;
   return {
-    finish: r.can.finish === true && r.state === "draft",
+    // Not for a draft that is part of a document in review (#721 E2: core offersFinish).
+    finish: offersFinish(r),
     replace: r.can.replace === true,
     clearInput: r.can.clearInputChange === true && (r.flags?.inputChanged.length ?? 0) > 0,
     // A report set is never made a gate: only a gate it somehow has may be removed (the server's can.gate agrees).

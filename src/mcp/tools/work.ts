@@ -22,7 +22,14 @@ import { getProject, listProjects } from "../../core/work/projects.js";
 import { MAX_PIN_NOTE_CHARS, pinDocument } from "../../core/work/pins.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
 import { listedStateBlocks, usuallyNextOfSets } from "../../core/documents/state-facts.js";
-import { stopWorkResultText, usuallyNextText, type StateBlock } from "../../core/work/state.js";
+import {
+  doThisAfterText,
+  reopenedNoticeText,
+  stopWorkResultText,
+  usuallyNextText,
+  type StateBlock,
+} from "../../core/work/state.js";
+import { WORK_STATE_CONTROL_LINES } from "../../core/work/work-state-wording.js";
 import type { PrismaClient } from "#prisma";
 import {
   nextStageText,
@@ -289,6 +296,8 @@ async function rowExtras(
   return { blocks, next };
 }
 
+const reopenedLine = (r: { by: string; approvedVersion: number | null }) => reopenedNoticeText(r.by, r.approvedVersion);
+
 /**
  * A compact list_work row (#721 change 7 item 3): what an assistant needs to say what waits on whom. Names, titles and
  * lines are text (lifted into titlesText); `state` (ids, enums and the label) goes in after lifting (attachStates).
@@ -296,7 +305,16 @@ async function rowExtras(
 function compactRow(r: WorkRow, x: Awaited<ReturnType<typeof rowExtras>>) {
   const nextStage = r.kind === "set" ? (x.next.get(r.id) ?? null) : null;
   const counted = r.documents.filter((d) => !d.statusPage && d.state !== "archived");
-  const who = r.waitingFor && "who" in r.waitingFor ? r.waitingFor.who : [];
+  // Who it waits on, as names: a held row's owner and a rewriting row's agent too (#721 E6), as waitingOn says.
+  const who = !r.waitingFor
+    ? []
+    : "who" in r.waitingFor
+      ? r.waitingFor.who
+      : r.waitingFor.on === "hold"
+        ? [r.waitingFor.owner]
+        : r.waitingFor.on === "rewriting"
+          ? [r.waitingFor.agent]
+          : [];
   return {
     id: r.id,
     ...(r.kind === "set" ? { setId: r.id } : { documentId: r.id }),
@@ -311,9 +329,21 @@ function compactRow(r: WorkRow, x: Awaited<ReturnType<typeof rowExtras>>) {
     // the agent working now.
     ...(nextStage ? { usuallyNext: { stageLabel: nextStage }, usuallyNextText: usuallyNextText(nextStage) } : {}),
     href: r.kind === "set" ? `/work?set=${r.id}` : `/d/${r.id}`,
+    // Review order (#721 E3): written from another listed row's document, listed first; the line as text (lifted).
+    ...(r.after ? { after: { documentId: r.after.documentId }, afterText: doThisAfterText(r.after.title) } : {}),
+    // Back in your list because a person reopened it (#721 E-5): the page's line, as text (lifted).
+    ...(r.kind === "document" && r.documents[0]?.reopened
+      ? { reopenedText: reopenedLine(r.documents[0].reopened) }
+      : {}),
     // A lone document's row is the document itself; a set lists its documents (their pages are /d/<documentId>).
     ...(r.kind === "set"
-      ? { documents: r.documents.map((d) => ({ documentId: d.id, ...(d.asksYou ? { asksYou: true } : {}) })) }
+      ? {
+          documents: r.documents.map((d) => ({
+            documentId: d.id,
+            ...(d.asksYou ? { asksYou: true } : {}),
+            ...(d.reopened ? { reopenedText: reopenedLine(d.reopened) } : {}),
+          })),
+        }
       : {}),
   };
 }
@@ -356,11 +386,11 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
       "tab is waiting (needs you; the default when left out; newest first, or as sort says), active (with a quiet list of work untouched for 14 days) or approved (the Done tab: closed work, paged; its first page also lists stopped work). " +
       "Filters: issue (a ref), agentId, repository, label (a loop label set on one of its documents), q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
-      "On the waiting tab (the default) it also returns summaryText first, the page's top line wrapped as untrusted tool output, and summary, as the page's Waiting for me shows them: summary.needs (the rows that need you, equal to counts.waiting) and summary.newest (the newest of them and when it was asked); summary.briefs, your own briefs that ask you something, counted in the top line (documentId, name, pagePath, router, briefAsk: finish, with nextStageLabel the stage the loop starts with, or nothing, when its router's run started no agent, with routerRunId: finish_document with handAgain: true hands it again; briefText, lifted, is the row's line); summary.held, your documents on hold (an input changed, or a reviewer of one changed their verdict to request changes, after it was written; its reviewers are not asked until you decide), counted in the top line (documentId, pagePath, agent, canRewrite, version, hold.inputs with from and to versions; heldText, lifted, is the row's line: send_threads_to_agent with rewrite: true rewrites it with its agent, clear_input_change sends it to review as is); summary.moving, your features (open projects whose first stage, or whose brief, is a document you own and that ask nothing of you, and a brief you finished while its router decides, newest activity first: name, setName, href to the project, stages up to the current one with the brief first when the work started from one, waitingOn, and open, the current stage's document in review); and summary.reviewed, documents waiting for others (your verdict on the current version, still in review or with changes requested, asking nothing of you: title, setName, linkText, pagePath, verdict (yours), version, approvedBy, requestedBy and waitingFor (the other reviewers: you are never among them) and router, named once every verdict is in and until it has acted on the last one, with routerStartsSoon true while the router waits out the minute after the last verdict, when a note saved on a verdict still reaches it, and usuallyNext, in titlesText, the stage that usually follows in its router's loop). A moving or reviewed item with an agent at work on it now carries nextStage (agentName, startedAt, kind: deciding, next or revising) and nextStageText (lifted to titlesText). " +
+      "On the waiting tab (the default) it also returns summaryText first, the page's top line wrapped as untrusted tool output, and summary, as the page's Waiting for me shows them: summary.needs (the rows that need you; counts.waiting, on every tab, is those rows plus summary.briefs, summary.lateVerdicts and summary.held: the page's badge and its top line's count) and summary.newest (the newest of them and when it was asked); summary.briefs, your own briefs that ask you something, counted in the top line (documentId, name, pagePath, router, briefAsk: finish, with nextStageLabel the stage the loop starts with, or nothing, when its router's run started no agent, with routerRunId: finish_document with handAgain: true hands it again; briefText, lifted, is the row's line); summary.held, your documents on hold (an input changed, or a reviewer of one changed their verdict to request changes, after it was written; its reviewers are not asked until you decide), counted in the top line (documentId, pagePath, agent, canRewrite, version, hold.inputs with from and to versions; heldText, lifted, is the row's line: send_threads_to_agent with rewrite: true rewrites it with its agent, clear_input_change sends it to review as is); summary.moving, Your features in progress (open projects, a project whose router is deciding what starts next included even when every stage so far is done, whose first stage, or whose brief, is a document you own and that ask nothing of you, and a brief you finished while its router decides, newest activity first: name, setName, href to the project, stages up to the current one with the brief first when the work started from one, waitingOn, and open, the current stage's document in review); and summary.reviewed, documents waiting for others (your verdict on the current version, still in review or with changes requested, asking nothing of you: title, setName, linkText, pagePath, verdict (yours), version, approvedBy, requestedBy and waitingFor (the other reviewers: you are never among them) and router, named once every verdict is in and until it has acted on the last one, with routerStartsSoon true while the router waits out the minute after the last verdict, when a note saved on a verdict still reaches it, and usuallyNext, in titlesText, the stage that usually follows in its router's loop). A moving or reviewed item with an agent at work on it now carries nextStage (agentName, startedAt, kind: deciding, next or revising) and nextStageText (lifted to titlesText). " +
       'A row\'s decision (in titlesText) is what the newest router run on its set decided, in the document Routing log\'s words ("Moved on: … (<router> decided).", "<router> is deciding what starts next…"); absent when no router acted on it. ' +
       'Each row document\'s linkText is how the page links it: "<feature> · <title>" unless the title already holds the feature (text, in titlesText). ' +
       'Rows are compact by default: id, setId or documentId, state (label, super, outcome: read state.label first), asksYou (review, choose, spot_check or null), waitingFor (names, in titlesText), usuallyNext.stageLabel and usuallyNextText ("Usually next in this loop: …", never a promise; summary.*.nextStage is something else: the agent working now), href, and a set\'s documents with their state. Pass detail: true for the full rows described below. Lists of names (approvedBy, requestedBy, waitingFor) are given in titlesText as <id>.<field>[i] and left out of the structure. ' +
-      'A row document can carry changesWaiting true (sent back, nobody working on it yet) and carried true (a replaced document the loop carried into a later stage, not a replacement); its stateLabel (in titlesText) is the label the page shows, from one function on every surface (e.g. "In review · 1 of 3 verdicts in", "Carried into Critique"). ' +
+      'A row document can carry changesWaiting true (sent back, nobody working on it yet) and carried true (a replaced document the loop carried into a later stage, not a replacement); its stateLabel (in titlesText) is the label the page shows, from one function on every surface (e.g. "In review · 1 of 3 verdicts in", "Carried into Critique"). On the waiting tab a row whose document was written from the document of another listed row (one of its inputs) comes right after that row, whatever the sort, and carries after (documentId of the input) and afterText (in titlesText): "Do this after <input title>.". A document back in your list because a person reopened it carries reopenedText while it asks you for a verdict (in titlesText; on a compact lone-document row, the row carries it): "Reopened by <name>. Your approval is on v<n>." (the second sentence only when you approved an earlier version); each document of a full row has reopened (by, approvedVersion). A finished brief handed to its router carries stateDetail (in titlesText), what the hand-off did, e.g. "<router> started <agent>.". ' +
       `Returns rows, quiet, stopped, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
     inputSchema: {
       type: "object",
@@ -461,7 +491,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "list_projects",
     permission: "documents:read",
-    description: `The work index's Projects: open projects (done: true lists the finished ones), newest change first, each with its issue ref, stage strip and who it waits on, and openCount (how many open projects you can see). Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
+    description: `The work index's Projects: open projects (done: true lists the finished ones; a project is never finished while an agent is at work on it, its router deciding what starts next included), newest change first, each with its issue ref, stage strip and who it waits on, and openCount (how many open projects you can see). Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { done: { type: "boolean" }, cursor: { type: "string" } } },
     handler: async (args: unknown, ctx) => {
       const input = listProjectsArgs.parse(args ?? {});
@@ -664,6 +694,8 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
               ? { work: target.work }
               : { issue: input.issue }),
           workState: state,
+          // What it did and how it is undone, as the app's line under Park… and Stop… says it (#721 D3; fixed words).
+          ...(state === "parked" || state === "stopped" ? { workStateText: WORK_STATE_CONTROL_LINES[state] } : {}),
           // A stop ends the work's runs still going: those you could stop with stop_run, and a count of the rest.
           ...(state === "stopped"
             ? { ...runs, stoppedText: stopWorkResultText(runs.runsStopped, runs.runsNotStopped) }
@@ -714,12 +746,12 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   workStateTool(
     "park_work",
     "parked",
-    "Parks a set (setId) or an issue (issue, with every set linked to it): nothing new starts in it and agents may not write into it until a person unparks it (reopen_work); runs already going are left to finish, and the work stays in Active. Only people park work. Needs write access to the set; for an issue, to every set and document linked to it (document_access_denied when you lack it on any, and nothing changes). reason is required (500 characters at most, stored redacted). The review router is told once per set. reopen_work unparks it.",
+    "Parks a set (setId) or an issue (issue, with every set linked to it): nothing new starts in it and agents may not write into it until a person unparks it (reopen_work); runs already going are left to finish, and the work stays in Active. Only people park work. Needs write access to the set; for an issue, to every set and document linked to it (document_access_denied when you lack it on any, and nothing changes). reason is required (500 characters at most, stored redacted). The review router is told once per set. reopen_work unparks it. Returns workStateText, the line the app shows under Park…: what it did and how it is undone.",
   );
   workStateTool(
     "stop_work",
     "stopped",
-    "Stops a set (setId) or an issue (issue, with every set linked to it) unless a person reopens it. Like park_work, nothing new starts in it and agents may not write into it; unlike park_work, the runs still going for the work are stopped too (runs attributed to the issue, the sets' review-router runs, and runs with access to the sets' documents), and the work leaves Waiting for me and Active for Done (its Stopped fold). Only runs you could stop with stop_run (execute on the run's agent) are stopped; each is recorded as \"Stopped with its work\", never with your reason. Returns runsStopped and runsNotStopped (still running: you can't stop them, or the stop failed; they can no longer write into the work), and stoppedText, the app's words for it (\"Stopped. Nothing was running.\" when nothing was). A failed run stop never undoes the stop of the work, and reopen_work restarts no cancelled run. Needs write access, as park_work. reason is required.",
+    "Stops a set (setId) or an issue (issue, with every set linked to it) unless a person reopens it. Like park_work, nothing new starts in it and agents may not write into it; unlike park_work, the runs still going for the work are stopped too (runs attributed to the issue, the sets' review-router runs, and runs with access to the sets' documents), and the work leaves Waiting for me and Active for Done (its Stopped fold). Only runs you could stop with stop_run (execute on the run's agent) are stopped; each is recorded as \"Stopped with its work\", never with your reason. Returns runsStopped and runsNotStopped (still running: you can't stop them, or the stop failed; they can no longer write into the work), and stoppedText, the app's words for it (\"Stopped. Nothing was running.\" when nothing was). A failed run stop never undoes the stop of the work, and reopen_work restarts no cancelled run. Needs write access, as park_work. reason is required. Returns workStateText, the line the app shows under Stop…: what it did and how it is undone.",
   );
   workStateTool(
     "complete_work",

@@ -71,7 +71,7 @@ export interface WorkRowView {
     canApprove: boolean;
     /** Set when Approve would be the last verdict owed on a routed document: the row opens the panel's step instead. */
     approveHandsTo?: string | null;
-    /** Open to review: the viewer could request changes or reject on the document's Review tab. */
+    /** Open to review: a current reviewer, to the Review tab (#721 E2). */
     canOpenReview: boolean;
     /** An option of an open choice the viewer may make (Choose…). */
     canChoose: boolean;
@@ -87,7 +87,13 @@ export interface WorkRowView {
     carried?: true;
     /** The one state line's label (#721 proposal 2, core work/state.ts documentStateLine): shown as it is. */
     stateLabel?: string;
+    /** A finished brief handed to its router: its badge's detail, what the hand-off did (#721 E-3). */
+    stateDetail?: string;
+    /** Back in the viewer's list because a person reopened it (#721 E-5). */
+    reopened?: { by: string; approvedVersion: number | null };
   }[];
+  /** Review order (#721 E3): written from another waiting row's document, which is listed first. */
+  after?: { rowId: string; documentId: string; title: string; pagePath: string } | null;
   rejectedCount: number;
   /** Archive: the viewer owns every member not archived yet (a rejected option included). */
   canArchive: boolean;

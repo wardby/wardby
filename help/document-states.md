@@ -148,10 +148,11 @@ agent is working on now, or one reworked since the group was handed on, stays
 "Working". Its page, the set's rail, Work rows, `get_document`'s `reviewText`
 and `list_work` (`partOf`, in `titlesText`) say the same, and its Review tab
 says "Nothing is being worked on it now." (**Start review** stays for its
-owner). While that other document's review round is open, the draft's page
-offers no **Finish and hand to <router>** (finishing it would start the router
-in the middle of that review); **Mark finished** stays under **Owner
-actions**. In the routed-group case, **Finish and hand to <router>** stays only
+owner only when that document is not in review). While that other document's
+review round is open, the draft is reviewed through it: its page offers no
+**Start review**, no **Finish and hand to <router>** (finishing it would start
+the router in the middle of that review) and no **Mark finished**, and the
+`get_document` card offers no **Submit for review**. In the routed-group case, **Finish and hand to <router>** stays only
 when finishing the draft would hand it to the router (for example, the last
 open alternative of its group); otherwise it is not offered. Once the round is
 decided (every verdict is in and the router acted, even if it started nothing),

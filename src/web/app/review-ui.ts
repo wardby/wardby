@@ -20,6 +20,7 @@ import {
   carriedEventText,
   REPLACED_BANNER_LEAD,
   reviewersApprovedText,
+  offersSubmit,
   stateBadgeDetail,
 } from "../../core/documents/review-state.js";
 import { DRAFT_PART_OF_NOTE, draftPartOfText } from "../../core/documents/draft-part-of.js";
@@ -28,7 +29,6 @@ import type { InputChangesView } from "../../core/work/input-changes-view.js";
 import {
   approveAndHandText,
   reopenMeaningText,
-  FINISHED_WITHOUT_REVIEW_TEXT,
   finishHandsToText,
   usuallyNextText,
   LAST_REVIEWER_TITLE,
@@ -84,7 +84,9 @@ import { inputChangedFlag } from "./input-changed-popover.js";
  * CSS tip instead (detail-badge.ts).
  */
 function badgeChip(r: ReviewPayload): HTMLSpanElement {
-  const detail = stateBadgeDetail(r.state, r.acceptedByAgent);
+  // A brief handed to its router: what the hand-off did, never Finished's "didn't go through review" (#721 E-3).
+  const handed = r.state === "finished" && r.routing?.handoff ? (r.stateLine?.sentence ?? null) : undefined;
+  const detail = handed !== undefined ? handed : stateBadgeDetail(r.state, r.acceptedByAgent);
   const text = badgeText(r);
   const chip = detailBadge(`chip review-chip state-${r.state}`, text, detail);
   if (!detail) chip.title = text;
@@ -1051,7 +1053,8 @@ export class ReviewPanel {
             "draft",
             "Not in review yet",
             partOf,
-            can.submit ? this.button(PICKER.start, () => void this.openSubmit(), "tonal", "send") : null,
+            // Part of a document in review: it is reviewed through that one, no Start review (#721 E2).
+            offersSubmit(r) ? this.button(PICKER.start, () => void this.openSubmit(), "tonal", "send") : null,
           );
         if (router) {
           return card(
@@ -1141,13 +1144,8 @@ export class ReviewPanel {
             can.stopHandoff
               ? this.button(STOP_THE_WORK_TEXT, () => this.open("stop_handoff"), "neutral", "stop")
               : null,
+            // Handed to its router: no "Want it reviewed?" offer (#721 E2: core offersSubmit).
             text(finishedRepublishText(r.set?.report === true)),
-            hand.nothing && can.submit
-              ? text("Want it reviewed? Submit it: reviewers get this version as it is.")
-              : null,
-            hand.nothing && can.submit
-              ? this.button(PICKER.submit, () => void this.openSubmit(), "neutral", "send")
-              : null,
           );
         }
         return card(
@@ -1315,7 +1313,7 @@ export class ReviewPanel {
     const r = this.review;
     const router = r.routing?.router ?? null;
     // While a sibling's review round is open (partOfRound) finishing would start the router mid-review: no hand-off
-    // here (Mark finished stays under Owner actions). A draft of a routed group keeps it when finishing routes (finishRoutes).
+    // here, nor Mark finished (#721 E2: core offersFinish). A draft of a routed group keeps it when finishing routes (finishRoutes).
     if (this.lastChoice || r.state !== "draft" || !router || r.routing?.finishRoutes === false || r.partOfRound)
       return null;
     return stateControls(r).finish ? router : null;
@@ -1662,9 +1660,10 @@ export class ReviewPanel {
       h(
         "p",
         {},
-        // A finish that reaches the router says first what starts (#721 FH), then that it skips review.
+        // A finish that reaches the router says what starts (#721 FH); never "nothing waits on it", which its router
+        // makes untrue (#721 E-3).
         handsTo
-          ? `${finishHandsToText(handsTo)}${routing?.usuallyNext ? ` ${usuallyNextText(routing.usuallyNext)}` : ""} ${FINISHED_WITHOUT_REVIEW_TEXT} ${finishedRepublishText(this.review.set?.report === true)}`
+          ? `${finishHandsToText(handsTo)}${routing?.usuallyNext ? ` ${usuallyNextText(routing.usuallyNext)}` : ""} ${finishedRepublishText(this.review.set?.report === true)}`
           : `This closes the document as finished without a review: nothing waits on it${
               this.review.routing?.router
                 ? `. ${groupWaitText(this.review.routing.router.name)}`

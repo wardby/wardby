@@ -6,6 +6,7 @@ import { isEndedWork } from "../documents/review-state.js";
 import { DEFAULT_WAITING_SORT, sortWaiting, type WaitingSort } from "./waiting-sort.js";
 import type { PrismaClient } from "#prisma";
 import {
+  inProgress,
   issueHref,
   loadWork,
   pageByTime,
@@ -22,7 +23,13 @@ import { lateVerdictAsks } from "./late-verdicts.js";
 import { heldAsks } from "./held.js";
 import { documentHolds } from "../documents/hold.js";
 import { usuallyNextOfSets } from "../documents/state-facts.js";
-import { landsOnWaiting, type LateVerdictAsk, type WaitingSummary } from "./waiting-summary-text.js";
+import {
+  type HeldAsk,
+  landsOnWaiting,
+  type LateVerdictAsk,
+  waitingCount,
+  type WaitingSummary,
+} from "./waiting-summary-text.js";
 import type { Cipher } from "../documents/review.js";
 
 export type { WorkRow } from "./loader.js";
@@ -41,7 +48,8 @@ export interface WorkList {
   filters: WorkFilters;
   /**
    * Waiting for me only (#721 X): the top line's counts and the two quiet sections, from the same rows as the list:
-   * `summary.needs` is `rows.length` is `counts.waiting`.
+   * `summary.needs` is `rows.length`, and `counts.waiting` is waitingCount(summary): the rows plus the briefs, late
+   * verdict changes and documents on hold it lists (#721 E1).
    */
   summary?: WaitingSummary;
 }
@@ -195,7 +203,10 @@ async function tabList(
   // only pauses, and stays where it is.
   // Marked done (#721 recovery 4) has ended too: Done, in the same fold.
   const isStopped = (r: WorkRow) => isEndedWork(r.workState);
-  const open = rows.filter((r) => !r.state.done && !r.state.archived && !isStopped(r));
+  // Done work with an agent at work on it now (its router deciding what starts next, or the agent it started), or a
+  // finished brief still with its router, is in progress (#721 K1): Active, never Done, until that run ends.
+  const done = (r: WorkRow) => r.state.done && !inProgress(r);
+  const open = rows.filter((r) => !done(r) && !r.state.archived && !isStopped(r));
   const stopped = rows.filter((r) => isStopped(r) && !r.state.archived && !r.state.done);
   const fresh = (r: WorkRow) => now.getTime() - r.updatedAt.getTime() < QUIET_MS;
   const byNewest = (a: WorkRow, b: WorkRow) =>
@@ -204,29 +215,39 @@ async function tabList(
     .filter(fresh)
     .sort((a, b) => Number(isLive(b.working)) - Number(isLive(a.working)) || byNewest(a, b));
   const quiet = open.filter((r) => !fresh(r)).sort(byNewest);
+  // Review order is shown on Waiting for me only: the other tabs count these rows, they do not list them.
+  const asking = rows.filter((r) => r.ask !== null && !r.state.archived && !isStopped(r));
   const waiting = sortWaiting(
-    rows.filter((r) => r.ask !== null && !r.state.archived && !isStopped(r)),
+    opts.tab === "waiting" ? await withReviewOrder(db, asking) : asking,
     opts.sort ?? DEFAULT_WAITING_SORT,
   );
-  const approved = rows.filter((r) => r.state.done);
+  const approved = rows.filter(done);
 
+  // What else asks the viewer (their briefs, late verdict changes, their documents on hold): counted with the rows in
+  // the Waiting for me badge on every tab, as the top line counts them (#721 E1: one count, waitingCount). Waiting for
+  // me builds each ask; the other tabs only count them (waitingAskCounts: no secrets read, no per-item checks).
+  const shown = loaded.rows.filter(matches);
+  const principalId = workViewer(who).principalId;
+  const asks = opts.tab === "waiting" ? await waitingAsks(db, principalId, shown, opts.cipher, now) : null;
+  const askCounts = asks
+    ? { briefs: asks.briefs.asks, lateVerdicts: asks.lateVerdicts, held: asks.held }
+    : await waitingAskCounts(db, principalId, shown, now);
   // The Projects count needs every project's chains walked: it comes with the Projects list only (listProjects).
   const counts: WorkCounts = {
-    waiting: waiting.length,
+    waiting: waitingCount({ needs: waiting.length, ...askCounts }),
     active: active.length,
     projects: null,
     approved: approved.length,
     stopped: stopped.length,
   };
   const filters = filtersOf(loaded.rows);
-  if (opts.tab === "waiting") {
-    const shown = loaded.rows.filter(matches);
+  if (asks) {
     return {
       rows: waiting,
       next: null,
       counts,
       filters,
-      summary: await waitingSummary(db, workViewer(who).principalId, waiting, shown, opts.cipher, now),
+      summary: await waitingSummary(db, principalId, waiting, shown, asks, opts.cipher),
     };
   }
   if (opts.tab === "active") return { rows: active, quiet, next: null, counts, filters };
@@ -251,14 +272,14 @@ async function waitingSummary(
   principalId: string,
   waiting: WorkRow[],
   shown: LoadedRow[],
+  asks: WaitingAsks,
   cipher: Cipher | undefined,
-  now: Date,
 ): Promise<WaitingSummary> {
   const newestRow = waiting.reduce<WorkRow | null>(
     (a, r) => (r.askedAt && (!a || (a.askedAt as Date) < r.askedAt) ? r : a),
     null,
   );
-  const briefs = await ownBriefs(db, shown, principalId, cipher, now);
+  const briefs = asks.briefs;
   const reviewedRows = shown.filter(
     (l) => !l.row.state.archived && !isEndedWork(l.row.workState) && l.reviewedByMe.length > 0,
   );
@@ -288,15 +309,93 @@ async function waitingSummary(
     briefs: briefs.asks,
     // Late verdict changes on inputs of documents the viewer owns, or of inputs they own (#721 recovery 2). A change
     // to request changes that put its document on hold is that hold's cause: one notice, not two.
-    lateVerdicts: await withoutHeld(db, await lateVerdictAsks(db, principalId, now)),
+    lateVerdicts: asks.lateVerdicts,
     // The viewer's documents on hold (#721 hold and rerun): its owner decides.
-    held: await heldAsks(db, shown, principalId),
+    held: asks.held,
     // A finished brief still with its router is a feature already, before its first stage's set exists.
     moving: [...briefs.moving, ...(await movingFeatures(db, shown, principalId))].sort(
       (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id),
     ),
     reviewed,
   };
+}
+
+/**
+ * Review order (#721 E3): a waiting row whose asking document was written from another waiting row's asking document
+ * (that document is one of its current version's inputs) carries `after`, the input, so it is listed after it with
+ * "Do this after <input title>.". Display only: who is asked, and the verdict rules, are unchanged.
+ */
+async function withReviewOrder(db: PrismaClient, waiting: WorkRow[]): Promise<WorkRow[]> {
+  if (waiting.length < 2) return waiting;
+  const rowOfDoc = new Map<string, WorkRow>();
+  for (const r of waiting) for (const d of r.documents) if (d.asksYou) rowOfDoc.set(d.id, r);
+  if (rowOfDoc.size < 2) return waiting;
+  const docs = await db.document.findMany({
+    where: { id: { in: [...rowOfDoc.keys()] } },
+    select: { id: true, currentVersion: { select: { inputVersions: true } } },
+  });
+  const afterOf = new Map<string, NonNullable<WorkRow["after"]>>();
+  for (const d of docs) {
+    const row = rowOfDoc.get(d.id)!;
+    if (afterOf.has(row.id)) continue;
+    const iv = d.currentVersion?.inputVersions;
+    const inputs = iv && typeof iv === "object" && !Array.isArray(iv) ? Object.keys(iv) : [];
+    for (const inputId of inputs) {
+      const inputRow = rowOfDoc.get(inputId);
+      if (!inputRow || inputRow.id === row.id) continue;
+      const input = inputRow.documents.find((x) => x.id === inputId)!;
+      afterOf.set(row.id, { rowId: inputRow.id, documentId: input.id, title: input.title, pagePath: input.pagePath });
+      break;
+    }
+  }
+  return afterOf.size ? waiting.map((r) => (afterOf.has(r.id) ? { ...r, after: afterOf.get(r.id)! } : r)) : waiting;
+}
+
+/** What asks the viewer besides the waiting rows: their own briefs, late verdict changes and documents on hold. */
+interface WaitingAsks {
+  briefs: Awaited<ReturnType<typeof ownBriefs>>;
+  lateVerdicts: LateVerdictAsk[];
+  held: HeldAsk[];
+}
+
+async function waitingAsks(
+  db: PrismaClient,
+  principalId: string,
+  shown: LoadedRow[],
+  cipher: Cipher | undefined,
+  now: Date,
+): Promise<WaitingAsks> {
+  const [briefs, lateVerdicts, held] = await Promise.all([
+    ownBriefs(db, shown, principalId, cipher, now),
+    // A change to request changes that put its document on hold is that hold's cause: one notice, not two.
+    lateVerdictAsks(db, principalId, now).then((asks) => withoutHeld(db, asks)),
+    heldAsks(db, shown, principalId),
+  ]);
+  return { briefs, lateVerdicts, held };
+}
+
+/**
+ * What waitingAsks would list, for the Waiting for me count on the other tabs (#721 E1): the same asks, each built only
+ * as far as deciding it counts. The briefs without a cipher (their next stage, read from the router's secrets, is
+ * display only), the late verdict changes without their send checks, and the viewer's documents on hold from the
+ * loaded rows (on hold, not being rewritten: the documents heldAsks lists).
+ */
+async function waitingAskCounts(
+  db: PrismaClient,
+  principalId: string,
+  shown: LoadedRow[],
+  now: Date,
+): Promise<{ briefs: readonly unknown[]; lateVerdicts: readonly unknown[]; held: readonly unknown[] }> {
+  const [briefs, lateVerdicts] = await Promise.all([
+    ownBriefs(db, shown, principalId, undefined, now),
+    lateVerdictAsks(db, principalId, now, { sendChecks: false }).then((asks) => withoutHeld(db, asks)),
+  ]);
+  const held = shown.flatMap((l) =>
+    l.row.documents.filter(
+      (d) => d.onHold && !d.holdRewriting && l.docs.some((x) => x.id === d.id && x.ownerId === principalId),
+    ),
+  );
+  return { briefs: briefs.asks, lateVerdicts, held };
 }
 
 /** Late verdict changes, less those to request changes whose document is on hold (the hold says it). */

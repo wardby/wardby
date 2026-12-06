@@ -219,7 +219,11 @@ export type WaitingOn =
    */
   | { on: "verdicts"; who: string[]; requestedBy: string[]; approvedBy: string[]; router: string | null }
   | { on: "author"; who: string; changesRequested: boolean; requestedBy?: string[] }
-  | { on: "children"; detail: string };
+  | { on: "children"; detail: string }
+  /** On hold (#721 E6): its reviewers are not asked; its owner (YOU for the viewer) decides. */
+  | { on: "hold"; owner: string }
+  /** On hold while its agent rewrites it (#721 E6): it waits on that agent's run, said as the state line says it. */
+  | { on: "rewriting"; agent: string };
 
 /** The viewer, as the loader names them among the people a row waits on. */
 export const YOU = "you";
@@ -257,6 +261,10 @@ export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {
     }
     case "children":
       return `Waiting for children · ${w.detail}`;
+    case "hold":
+      return heldWaitingText(w.owner);
+    case "rewriting":
+      return rewritingLabel(w.agent);
   }
 }
 
@@ -277,7 +285,7 @@ export const lastReviewerText = (router: string): string =>
  * The page's confirm step and finish_document's description say it.
  */
 export const finishHandsToText = (router: string): string =>
-  `This hands this document to ${router}, which decides what happens next (for example starting an agent to work on it). You'll see it under Your features.`;
+  `This hands this document to ${router}, which decides what happens next (for example starting an agent to work on it). You'll see it under ${YOUR_FEATURES_HEADING}.`;
 /** The finish's second sentence: no review, nothing waits on it. */
 export const FINISHED_WITHOUT_REVIEW_TEXT = "It is finished without a review: nothing waits on it.";
 
@@ -717,6 +725,28 @@ export const partOfSentence = (title: string): string => `Reviewed through ${tit
 export const choosingFirstStageText = (router: string): string => `${router} is choosing the first stage.`;
 /** A finish handoff whose router run ended having started no agent (#721 proposal 1). */
 export const ranStartedNothingText = (router: string): string => `${router} ran and started no agent.`;
+/**
+ * A finished brief's badge detail (tooltip and accessible description) while handed to its router (#721 E-3): what
+ * the hand-off did, never "Its author closed it. It didn't go through review.", which reads as a failure.
+ */
+export function handoffDetailText(h: NonNullable<StateFacts["handoff"]>): string {
+  if (h.nothing) return ranStartedNothingText(h.router);
+  if (h.agent) return `${h.router} started ${h.agent.name}.`;
+  if (h.started) return `${h.router} started the ${h.started}.`;
+  return `${handedToLabel(h.router)}: it is deciding what starts next…`;
+}
+/**
+ * A document back in a reviewer's list because a person reopened it (#721 E-5), on Work rows and in list_work:
+ * "Reopened by Charli. Your approval is on v1." (the second sentence only when the viewer approved an earlier version).
+ */
+export const reopenedNoticeText = (by: string, approvedVersion: number | null): string =>
+  `Reopened by ${by}.${approvedVersion !== null ? ` Your approval is on v${approvedVersion}.` : ""}`;
+/**
+ * Review order (#721 E3, option A): a Waiting for me item whose document was written from another item's document
+ * (its input) is listed after it, with this line. Display only. (The "changed since" variant is not used: a changed
+ * input puts the document on hold instead.)
+ */
+export const doThisAfterText = (inputTitle: string): string => `Do this after ${inputTitle}.`;
 /** A reviewer's own note on an earlier version, shown read-only above an empty note box (#721 recovery 2). */
 export const earlierNoteText = (version: number): string => `Your note on v${version}:`;
 
@@ -733,8 +763,13 @@ export const finishToStartText = (next: string | null): string =>
   `Finish it to start the loop${next ? ` (next: ${next})` : ""}`;
 /** The lead of a brief's row in Waiting for me. */
 export const YOUR_BRIEF_LEAD = "Your brief: ";
-/** The section of Waiting for me with the viewer's own features (#721 critique: never "Moving on without you"). */
-export const YOUR_FEATURES_HEADING = "Your features";
+/**
+ * The section of Waiting for me with the viewer's own features (#721 critique: never "Moving on without you"; E8: "in
+ * progress", with NOTHING_NEEDED_FROM_YOU_TEXT beside it on the same line).
+ */
+export const YOUR_FEATURES_HEADING = "Your features in progress";
+/** Beside YOUR_FEATURES_HEADING, in quieter text: why the section asks nothing (#721 E8). */
+export const NOTHING_NEEDED_FROM_YOU_TEXT = "Nothing needed from you";
 /** A finish whose router started nothing: where to see what it did, and how to hand it again (#721 proposal 1). */
 export const seeWhatDidText = (router: string): string => `See what ${router} did`;
 export const handAgainText = (router: string): string => `Hand to ${router} again`;
@@ -1149,6 +1184,12 @@ export function forceOnHoldText(h: HoldFacts): string {
   const what = names.length === 1 ? `${names[0] ?? AN_INPUT} changed` : `${names.length} inputs changed`;
   return `This is on hold because ${what}. Approving now hands the old version on.`;
 }
+/**
+ * A held document's "waiting on" line on Work rows, the feature card and Projects (#721 E6): the hold's label and its
+ * owner, never "Waiting for reviewers" (they are not asked) nor "Nothing for you to do" beside the owner's own item.
+ */
+export const heldWaitingText = (owner: string): string =>
+  `${ON_HOLD_LABEL} · ${owner === YOU ? "waiting for you" : `waiting for ${owner}`}`;
 /** The owner's two actions. */
 export const rewriteWithText = (agent: string): string => `Rewrite with ${agent}`;
 export const REVIEW_AS_IS_TEXT = "Review as is";

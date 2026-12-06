@@ -11,7 +11,9 @@ import { Client } from "@modelcontextprotocol/client";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
 import { chooseCandidates, type SetKind } from "../../core/documents/choose-candidates.js";
-import { getReviewView } from "../../core/documents/review.js";
+import { finishDocument } from "../../core/documents/finish.js";
+import { getReviewView, submitForReview } from "../../core/documents/review.js";
+import { createDocument } from "../../core/documents/service.js";
 import { reviewerChip } from "../../core/documents/reviewer-chip.js";
 import { parseManifest } from "../../core/documents/boards/format.js";
 import { readableOptionSet, readablePlanSet, type PlanSetDocumentView } from "../../core/plans/set-view.js";
@@ -255,6 +257,44 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     expect(firsts[0]).toBe("document_access_denied");
     expect(firsts[1].startsWith("document_version_conflict: ")).toBe(true);
     expect(firsts.map(shortCode)).toEqual(["document_access_denied", "document_version_conflict", undefined]);
+  });
+
+  it("no Submit where it does not apply (#721 E2): a brief handed to its router, a draft whose set is in review", async () => {
+    const callOwner = await connect(owner);
+    const asOwner = { kind: "principal" as const, principalId: owner.id };
+    const router = (
+      await db.agent.create({
+        data: { name: `carddata-router-${s}`, systemPrompt: "p", model: "m", budgetUsd: 1, ownerId: owner.id, router: true },
+      })
+    ).id;
+    try {
+      // A finished document with no router may still be submitted as it is; a brief handed to its router may not.
+      const plain = (await createDocument(db, cipher, { ownerId: owner.id, title: "Plain", markdown: "# P" })).id;
+      await finishDocument(db, cipher, { documentId: plain, viewer: asOwner });
+      expect((await callOwner("get_document", { documentId: plain })).card!.canSubmit).toBe(true);
+      const brief = (await createDocument(db, cipher, { ownerId: owner.id, title: "Brief: chips", markdown: "# B" })).id;
+      await db.document.update({ where: { id: brief }, data: { routerAgentId: router } });
+      await finishDocument(db, cipher, { documentId: brief, viewer: asOwner });
+      expect((await callOwner("get_document", { documentId: brief })).card!.canSubmit).toBe(false);
+
+      // A draft of a set whose other document is in review (part of that round): no Submit.
+      const setId = (
+        await db.documentSet.create({ data: { agentId, ownerId: owner.id, name: `round-${s}` }, select: { id: true } })
+      ).id;
+      const inReview = (
+        await createDocument(db, cipher, { ownerId: owner.id, title: "Option A", markdown: "# A", setId })
+      ).id;
+      const draft = (
+        await createDocument(db, cipher, { ownerId: owner.id, title: "Option B", markdown: "# B", setId })
+      ).id;
+      expect((await callOwner("get_document", { documentId: draft })).card!.canSubmit).toBe(true);
+      await submitForReview(db, cipher, { documentId: inReview, viewer: asOwner, reviewers: [reviewer.id] });
+      expect((await callOwner("get_document", { documentId: draft })).card!.canSubmit).toBe(false);
+    } finally {
+      await db.document.updateMany({ where: { routerAgentId: router }, data: { routerAgentId: null } });
+      await db.reviewJob.deleteMany({ where: { routerAgentId: router } });
+      await db.agent.delete({ where: { id: router } });
+    }
   });
 
   it("reviewer chips in the page's wording, the final approver, and Submit for the owner", async () => {

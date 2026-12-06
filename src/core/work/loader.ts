@@ -35,6 +35,7 @@ import { runFailed, type FailedRun } from "./run-failed.js";
 import {
   optionDecision,
   documentStateLine,
+  handoffDetailText,
   setState,
   waitingOnText,
   WAITING_FOR_YOUR_REVIEW_TEXT,
@@ -43,6 +44,7 @@ import {
   withWorkState,
   type DocState,
   type SetState,
+  type StateFacts,
   type WorkDoc,
 } from "./state.js";
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
@@ -138,8 +140,8 @@ export interface WorkRow {
     pagePath: string;
     /**
      * The row actions (computed as the document page's Review tab offers them, review.ts reviewView): Approve
-     * v<version> (an asked reviewer who has not approved the current version); Open to review (they could request
-     * changes or reject there); Choose… (an open choice the viewer may make: the Waiting for me rule).
+     * v<version> (an asked reviewer who has not approved the current version); Open to review (a current reviewer, #721
+     * E2; never only for Reject); Choose… (an open choice the viewer may make: the Waiting for me rule).
      */
     canApprove: boolean;
     /**
@@ -163,6 +165,8 @@ export interface WorkRow {
     inputChangeCount: number;
     /** On hold (#721 hold and rerun, hold.ts): in review, an input changed after it was written; its owner decides. */
     onHold: boolean;
+    /** On hold and its agent is rewriting it now (hold.ts `rewriting`): it waits on that run, not on its owner. */
+    holdRewriting?: true;
     /** A status page (#721 §4): never counted, never waiting; the project page badges it "Status". */
     statusPage: boolean;
     /** While an agent's close decides it (#721 §11): who closed it, at which level and tier; else null. */
@@ -178,6 +182,18 @@ export interface WorkRow {
     carried?: true;
     /** The one state line's label (#721 proposal 2, work/state.ts documentStateLine): what every surface shows. */
     stateLabel: string;
+    /**
+     * A finished brief handed to its router (#721 E-3): its badge's detail, what the hand-off did (state.ts
+     * handoffDetailText), in place of Finished's "didn't go through review". Names and a stage label only. Absent
+     * otherwise.
+     */
+    stateDetail?: string;
+    /**
+     * Reopened since the viewer's approval (#721 E-5): back in their list because a person reopened it. `by` is that
+     * person's name; `approvedVersion` the version the viewer's approval is on (null when they gave none). Absent
+     * otherwise.
+     */
+    reopened?: { by: string; approvedVersion: number | null };
   }[];
   rejectedCount: number;
   /**
@@ -252,11 +268,29 @@ export interface WorkRow {
   inputChangeCount: number;
   /** A document of the row is on hold (#721 hold and rerun). */
   onHold: boolean;
+  /**
+   * Review order on Waiting for me (#721 E3, rows.ts withReviewOrder): the row's document was written from another
+   * waiting row's document (its input), listed first; the row reads "Do this after <input title>.". Absent otherwise.
+   */
+  after?: { rowId: string; documentId: string; title: string; pagePath: string } | null;
+  /**
+   * A finished brief whose router is still deciding (#721 K1): handed to its router, which has started nothing yet and
+   * whose run has not ended. Its work is in progress (Active, an open project), never Finished. Absent otherwise.
+   */
+  handoffPending?: true;
   /** Run failed (#721): the set's latest run ended badly (ids and a status only); null for none, and for a lone document. */
   runFailed: FailedRun | null;
   /** The viewer may Resume stage (resume-stage.ts): the set's run failed, its work is active and they may execute the agent. */
   canResume: boolean;
 }
+
+/** A brief's hand-off still with its router: nothing started, and its run has not ended with nothing (#721 K1). */
+const handoffDeciding = (h: StateFacts["handoff"] | undefined): boolean =>
+  !!h && h.started === null && !h.nothing && !h.agent;
+
+/** Work moving now without a person (#721 K1): an agent at work on it, or a finished brief its router is deciding. */
+export const inProgress = (r: Pick<WorkRow, "working" | "handoffPending">): boolean =>
+  (r.working !== null && r.working.status !== "failed") || r.handoffPending === true;
 
 /** How many readable documents the index reads at most (listDocumentsFor's limit); the result says when it was hit. */
 export const WORK_DOCUMENT_LIMIT = 5000;
@@ -775,8 +809,9 @@ export async function loadWork(
     return {
       // review-model.ts verdictControls: Approve while not approved and the viewer's current verdict is not approve.
       canApprove: can.review && d.state !== "approved" && mine !== "approved",
-      // Request changes (unless that is the viewer's current verdict), or Reject.
-      canOpenReview: (can.review && mine !== "changes_requested") || can.reject,
+      // Open to review: a current reviewer only (#721 E2). It lands on the Review tab, which the title link does not;
+      // everyone else opens the document by its title (an owner's or a final approver's Reject included).
+      canOpenReview: can.review,
       canChoose: inOpenChoice.has(d.id) && can.choose,
     };
   };
@@ -801,6 +836,42 @@ export async function loadWork(
   const keyOf = (r: { principalId: string | null; guestId: string | null }) =>
     r.principalId ?? (r.guestId ? `guest:${r.guestId}` : null);
   const nameOfKey = (k: string) => (k.startsWith("guest:") ? (guestNames.get(k) ?? "Guest") : nameOf(k));
+  // Reopened (#721 E-5): a document in review whose current version the viewer still owes a verdict on, whose current
+  // round a person's reopen started. Only the current version's round events are read (the reopen that matters made
+  // it), so a long review history is never loaded; the row shows it only while it asks the viewer (asksYou).
+  const reopenCandidates = loadedDocs.filter((d) => {
+    const mine = d.state === "in_review" ? mineOf(d) : undefined;
+    return !!mine && !countsNow(mine, d);
+  });
+  const reopenedOf = new Map<string, { by: string; approvedVersion: number | null }>();
+  if (reopenCandidates.length) {
+    const rounds = await db.documentReviewEvent.findMany({
+      where: {
+        OR: reopenCandidates.map((d) => ({ documentId: d.id, versionNumber: d.version })),
+        kind: { in: ["submitted", "revised", "updated", "reopened"] },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      distinct: ["documentId"],
+      select: { documentId: true, kind: true, versionNumber: true, actorPrincipalId: true },
+    });
+    const reopeners = rounds.filter((e) => e.kind === "reopened" && e.actorPrincipalId !== null);
+    const reopenerNames = await principalNames(db, [
+      ...new Set(reopeners.map((e) => e.actorPrincipalId!).filter((id) => id !== principalId && !names.has(id))),
+    ]);
+    const version = new Map(loadedDocs.map((d) => [d.id, d.version]));
+    for (const e of reopeners) {
+      if (e.versionNumber !== version.get(e.documentId)) continue;
+      const id = e.actorPrincipalId!;
+      const mine = (reviewersOf.get(e.documentId) ?? []).find((r) => r.principalId === principalId);
+      reopenedOf.set(e.documentId, {
+        by: id === principalId ? YOU : (names.get(id) ?? reopenerNames.get(id) ?? "Former member"),
+        approvedVersion:
+          mine && mine.verdict === "approved" && mine.versionNumber !== null && mine.versionNumber < e.versionNumber
+            ? mine.versionNumber
+            : null,
+      });
+    }
+  }
   const keysOn = (d: LoadedDoc, verdict: "none" | "approved" | "changes_requested") =>
     (reviewersOf.get(d.id) ?? []).flatMap((r) => {
       const current = countsNow(r, d);
@@ -1066,7 +1137,17 @@ export async function loadWork(
         for (const d of members)
           if (!d.statusPage && superState(d.state) === "waiting" && !holds.has(d.id))
             for (const p of owedOn(d)) who.add(p);
-        waitingFor = { on: "review", who: [...who].map(nameOfKey) };
+        // Only held documents wait (#721 E6): on their owner, said with the hold, never "Waiting for reviewers". A hold
+        // whose agent is rewriting it waits on that agent, as its state line says, not on the owner.
+        const heldOn = members.filter((d) => holds.has(d.id) && !d.statusPage);
+        const held = heldOn.find((d) => !holds.get(d.id)!.rewriting);
+        const rewriting = heldOn.map((d) => holds.get(d.id)!.rewriting).find((rw) => rw !== null);
+        waitingFor =
+          who.size === 0 && held
+            ? { on: "hold", owner: nameOf(held.ownerId) }
+            : who.size === 0 && rewriting
+              ? { on: "rewriting", agent: rewriting.name }
+              : { on: "review", who: [...who].map(nameOfKey) };
       } else {
         // The agent working on it now (a live WorkingMark) has it, not the set's first writer (#721 MC4).
         const mark = setId ? working.get(setId) : undefined;
@@ -1175,12 +1256,17 @@ export async function loadWork(
           inputChanged: changedBy.has(d.id) && !holds.has(d.id),
           inputChangeCount: holds.has(d.id) ? 0 : (changedBy.get(d.id)?.length ?? 0),
           onHold: holds.has(d.id),
+          ...(holds.get(d.id)?.rewriting ? { holdRewriting: true as const } : {}),
           statusPage: d.statusPage,
           acceptedByAgent: acceptedBy.get(d.id) ?? null,
           ...(partOf.has(d.id) ? { partOf: partOf.get(d.id)! } : {}),
           ...(changesWaiting.has(d.id) ? { changesWaiting: true } : {}),
           ...(carried.has(d.id) ? { carried: true } : {}),
           stateLabel: stateLabelOf(d),
+          ...(d.state === "finished" && facts.get(d.id)?.handoff
+            ? { stateDetail: handoffDetailText(facts.get(d.id)!.handoff!) }
+            : {}),
+          ...(reopenedOf.has(d.id) && asking.has(d.id) ? { reopened: reopenedOf.get(d.id)! } : {}),
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),
@@ -1222,6 +1308,7 @@ export async function loadWork(
         0,
       ),
       onHold: members.some((d) => holds.has(d.id)),
+      ...(setId === null && handoffDeciding(facts.get(first.id)?.handoff) ? { handoffPending: true as const } : {}),
       runFailed: failed,
       canResume: failed !== null && !workState && executable.has(failed.agentId),
     };

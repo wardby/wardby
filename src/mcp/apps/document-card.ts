@@ -146,6 +146,8 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     // Open only an https link; any other (a local server, say) is shown as text to copy.
     const https = HTTPS.test(sc.pageUrl || "");
     $("open").hidden = !https;
+    // "Open to review" only for a current reviewer (#721 E2); anyone else just opens the page.
+    $("open").textContent = sc.canReview ? "Open to review ↗" : "Open ↗";
     renderReviewers(sc.reviewers || [], sc.finalApprover);
     // The page's rule (review-ui.ts): a draft offers submitting; in review the owner may Edit reviewers.
     $("submit").hidden = !sc.canSubmit;

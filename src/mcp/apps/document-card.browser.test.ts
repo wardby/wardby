@@ -315,6 +315,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
     await expect.poll(async () => (await calls(page, "ui/open-link")).map((c) => c.params?.url)).toEqual([
       "https://w.example/d/1",
     ]);
+    // Anyone but a current reviewer just opens the page (#721 E2).
+    await sendCard(page, card({ pageUrl: "https://w.example/d/1", canReview: false }));
+    await expect.poll(() => text(frame, "#open")).toBe("Open ↗");
     await sendCard(page, card({ pageUrl: "http://localhost:3421/d/1" }));
     await expect.poll(() => visible(frame, "#url")).toBe(true);
     expect(await visible(frame, "#open")).toBe(false);

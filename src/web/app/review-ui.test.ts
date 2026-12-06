@@ -843,8 +843,9 @@ describe("ReviewPanel: review states", () => {
     expect(card.querySelector("[role=status]")?.textContent).toBe("feature-router ran and started no agent.");
     expect(card.textContent).not.toContain("Nothing waits on it");
     expect(button(panel, "See what feature-router did")).toBeDefined();
-    // Nothing is in progress: Submit is offered again.
-    expect(button(panel, "Submit for review")).toBeDefined();
+    // Already handed to its router: no "Want it reviewed?" offer (#721 E2); Hand again (or Take it back) instead.
+    expect(button(panel, "Submit for review")).toBeUndefined();
+    expect(card.textContent).not.toContain("Want it reviewed?");
     button(panel, "Hand to feature-router again")!.click();
     await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "hand_again" }));
   });
@@ -1032,7 +1033,7 @@ describe("ReviewPanel: review states", () => {
       finish.click();
       // What starts comes first (#721 FH), then that it skips review.
       expect(panel.querySelector(".rv-form p")?.textContent).toMatch(
-        /^This hands this document to Loop router, which decides what happens next \(for example starting an agent to work on it\)\. You'll see it under Your features\. It is finished without a review: nothing waits on it\./,
+        /^This hands this document to Loop router, which decides what happens next \(for example starting an agent to work on it\)\. You'll see it under Your features in progress\. A new version/,
       );
       // The finish step's heading, name and confirm say where it goes too.
       expect(panel.querySelector(".rv-form h3")?.textContent).toBe("Finish and hand to Loop router");
@@ -2470,7 +2471,7 @@ describe("ReviewPanel: a draft whose set has moved on (#721 AA)", () => {
     expect(card).toContain("Finish and hand to feature-router");
   });
 
-  it("while a sibling's review round is open (partOfRound), offers no Finish and hand; Mark finished stays in Manage", () => {
+  it("while a sibling's review round is open (partOfRound), offers no Finish and hand, Start review or Mark finished (#721 E2)", () => {
     document.body.replaceChildren();
     const banner = document.createElement("div");
     const panel = document.createElement("div");
@@ -2502,7 +2503,9 @@ describe("ReviewPanel: a draft whose set has moved on (#721 AA)", () => {
     const card = panel.querySelector(".rv-card")!.textContent ?? "";
     expect(card).toContain("Part of Directions overview. Nothing is being worked on it now.");
     expect(panel.textContent).not.toContain("Finish and hand");
-    expect([...panel.querySelectorAll("button")].some((b) => b.textContent?.includes("Mark finished"))).toBe(true);
+    // Reviewed through the document in review: neither Mark finished nor Start review (#721 E2).
+    expect([...panel.querySelectorAll("button")].some((b) => b.textContent?.includes("Mark finished"))).toBe(false);
+    expect([...panel.querySelectorAll("button")].some((b) => b.textContent?.includes("Start review"))).toBe(false);
   });
 });
 

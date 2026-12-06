@@ -9,6 +9,7 @@ import {
   DISMISS_FLAG_LABEL,
   SET_DISMISS_FLAG_NOTE,
   WORK_STATE_CONTROL_HELP,
+  WORK_STATE_CONTROL_LINES,
   WORK_STATE_OPEN_TEXT,
 } from "../core/work/work-state-wording.js";
 import { existsSync } from "node:fs";
@@ -198,7 +199,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(order.findIndex((c) => c.includes("w-moving"))).toBeGreaterThan(order.findIndex((c) => c === "rows"));
     expect(await p.locator(".w-reviewed").count()).toBe(0);
     const moving = p.locator("section.w-moving");
-    expect(await moving.locator("h3").textContent()).toBe("Your features");
+    expect(await moving.locator("h3").textContent()).toBe("Your features in progress");
     const rows = moving.locator("li.w-moving-row");
     expect(await rows.locator("a.p-name").allTextContents()).toEqual(["ux-reorder", "ux1-order-notes"]);
     const notes = rows.nth(1);
@@ -311,6 +312,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // One tablist in two captioned groups: Documents, then Projects.
     expect(await r.locator(".work-tab-caption").allTextContents()).toEqual(["Documents", "Projects"]);
     expect(await r.locator('[role="tablist"]').count()).toBe(1);
+    // #721 E12: the Projects tab opens on a click on its own label, and on its group's caption above it.
+    await r.getByRole("tab", { name: /^Projects/ }).click();
+    await expect.poll(() => selectedTab(r)).toMatch(/^Projects/);
+    expect(new URL(r.url()).searchParams.get("tab")).toBe("projects");
+    await r.getByRole("tab", { name: /^Active/ }).click();
+    await expect.poll(() => selectedTab(r)).toMatch(/^Active/);
+    await r.locator(".work-tab-caption", { hasText: "Projects" }).click();
+    await expect.poll(() => selectedTab(r)).toMatch(/^Projects/);
 
     // The asker owes nothing, but their work moves on without them: Waiting for me still, for that section.
     const o = await open(asker.cookie);
@@ -362,7 +371,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await quiet.click();
     expect(await quiet.getAttribute("aria-expanded")).toBe("true");
     expect(await p.locator(".quiet .w-title").allTextContents()).toEqual(["Old idea"]);
-    expect(await p.locator(".quiet").getByRole("link", { name: "Open" }).getAttribute("href")).toBe(`/d/${quietDoc}`);
+    // No extra Open (#721 E2): the title opens the document.
+    expect(await p.locator(".quiet").getByRole("link", { name: "Open", exact: true }).count()).toBe(0);
+    expect(await p.locator(".quiet a.w-title-link").getAttribute("href")).toBe(`/d/${quietDoc}`);
     await menuItem(p.locator(".quiet"), "Archive");
     await expect
       .poll(() => p.locator(".quiet .w-confirm").textContent())
@@ -1413,6 +1424,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await p.locator(".w-row").getByRole("button", { name: "Stop…" }).first().getAttribute("title")).toBe(
       WORK_STATE_CONTROL_HELP.set.stopped,
     );
+    // A short line under each, visible on the issue header and the rows alike (#721 D3).
+    expect(await issueControls.locator(".w-control-note").allTextContents()).toEqual([
+      WORK_STATE_CONTROL_LINES.parked,
+      WORK_STATE_CONTROL_LINES.stopped,
+    ]);
+    expect(await p.locator(".w-row .w-control-note").first().isVisible()).toBe(true);
     // Keyboard focus shows a visible outline (reached by the keyboard, so :focus-visible applies).
     await parkButton.focus();
     await p.keyboard.press("Tab");

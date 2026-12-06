@@ -17,6 +17,7 @@ import {
   issueHref,
   loadWork,
   pageByTime,
+  inProgress,
   SET_LABEL_PLAN_SELECT,
   setLabelOf,
   workViewer,
@@ -825,8 +826,20 @@ export async function movingFeatures(
   if (!rows.some((r) => r.row.ask === null && r.docs.some((d) => d.ownerId === principalId))) return [];
   const bySet = new Map(rows.flatMap((r) => (r.setId ? [[r.setId, r] as const] : [])));
   const out: MovingFeature[] = [];
+  // The viewer's own documents on hold (#721 E6): an owner item (Waiting for me's held rows), so never a feature
+  // that needs nothing from them. A hold its agent is rewriting asks nothing of them yet (held.ts skips it too), so
+  // its feature stays here.
+  const heldMine = new Set(
+    rows
+      .flatMap((l) =>
+        l.row.documents.filter(
+          (d) => d.onHold && !d.holdRewriting && l.docs.some((x) => x.id === d.id && x.ownerId === principalId),
+        ),
+      )
+      .map((d) => d.id),
+  );
   for (const p of await allProjects(db, rows)) {
-    if (p.sets.some((r) => r.ask !== null)) continue;
+    if (p.sets.some((r) => r.ask !== null || r.documents.some((d) => heldMine.has(d.id)))) continue;
     // An agent at work on one of its sets now (#721 CG): the newest live mark. While one works the feature is moving
     // even when every set so far is done (a finished brief whose router is deciding, or the agent it started).
     const liveSet = p.sets
@@ -880,12 +893,19 @@ export async function movingFeatures(
 }
 
 /**
+ * An open project: its strip not done, or an agent at work on it now (its router deciding what starts next, or the
+ * agent it started), or a brief of it still with its router (#721 K1): never Finished while that run is live.
+ */
+export const projectOpen = (p: Pick<ProjectDetail, "strip" | "sets">): boolean =>
+  !p.strip.done || p.sets.some(inProgress);
+
+/**
  * The Projects count alone, for the badge on the index's other tabs: the open projects the viewer can see, never
  * filtered, counted as listProjects counts its `openCount`.
  */
 export async function countOpenProjects(db: PrismaClient, who: WorkWho): Promise<number> {
   const { rows } = await loadWork(db, who);
-  return (await allProjects(db, rows)).filter((p) => !p.strip.done).length;
+  return (await allProjects(db, rows)).filter(projectOpen).length;
 }
 
 /** The Projects tab: open projects (or the Done group), newest change first, paged by a cursor on (updatedAt, id). */
@@ -897,7 +917,7 @@ export async function listProjects(
 ): Promise<{ rows: ProjectRow[]; next: string | null; openCount: number }> {
   const { rows } = await loadWork(db, who);
   const all = await allProjects(db, rows);
-  const projects = all.filter((p) => p.strip.done === opts.done);
+  const projects = all.filter((p) => projectOpen(p) !== opts.done);
   const { page, next } = pageByTime(
     projects,
     (p) => p.updatedAt,
@@ -909,7 +929,7 @@ export async function listProjects(
   return {
     rows: page.map((p) => toProjectRow(withCompletable(p, opts.viewerMayAct !== false))),
     next,
-    openCount: all.filter((p) => !p.strip.done).length,
+    openCount: all.filter(projectOpen).length,
   };
 }
 

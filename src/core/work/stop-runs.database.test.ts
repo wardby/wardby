@@ -22,6 +22,7 @@ import { listWork, type WorkList } from "./rows.js";
 import { stopWorkResultText } from "./state.js";
 import { STOPPED_WITH_WORK_REASON, type RunStopper } from "./stop-runs.js";
 import { setWorkState } from "./work-state.js";
+import { WORK_STATE_CONTROL_LINES } from "./work-state-wording.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("stopping work stops its runs (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -307,6 +308,7 @@ describe.skipIf(!process.env.DATABASE_URL)("stopping work stops its runs (databa
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       setId,
       workState: "stopped",
+      workStateText: WORK_STATE_CONTROL_LINES.stopped,
       runsStopped: 1,
       runsNotStopped: 0,
       // The app's words for what the stop did (#721 E9).

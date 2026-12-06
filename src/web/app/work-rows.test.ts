@@ -518,6 +518,36 @@ describe("Waiting for me: the row leads with the viewer's task", () => {
     expect(more.hidden).toBe(false);
   });
 
+  it("review order: a row written from another waiting row's document links to it, Do this after <it> (#721 E3)", () => {
+    const after = { rowId: "s0", documentId: "in1", title: "Directions overview", pagePath: "/d/in1" };
+    const { host } = mount({ ...waitingRow(), after }, { mine: true });
+    const link = host.querySelector<HTMLAnchorElement>(".w-flag-after a")!;
+    expect(link.textContent).toBe("Do this after Directions overview.");
+    expect(link.getAttribute("href")).toBe("/d/in1");
+    // Elsewhere (not Waiting for me) the line is not drawn.
+    expect(mount({ ...waitingRow(), after }).host.querySelector(".w-flag-after")).toBeNull();
+  });
+
+  it("a document back because a person reopened it says who and where the viewer's approval is (#721 E-5)", () => {
+    const r = waitingRow();
+    const docs = r.documents.map((d) => (d.asksYou ? { ...d, reopened: { by: "Charli", approvedVersion: 1 } } : d));
+    const { host } = mount({ ...r, documents: docs }, { mine: true });
+    expect(texts(host, ".w-flag-reopened")).toEqual(["Reopened by Charli. Your approval is on v1."]);
+  });
+
+  it("a brief handed to its router: its badge's detail is what the hand-off did, not Finished's (#721 E-3)", () => {
+    const brief = docView("br", {
+      state: "finished",
+      superState: "closed",
+      stateLabel: "Handed to feature-router",
+      stateDetail: "Handed to feature-router: it is deciding what starts next…",
+    });
+    const { host } = mount(row({ kind: "document", documents: [brief] }), { expanded: new Set(["Row"]) });
+    const badge = host.querySelector<HTMLElement>(".w-doc-state")!;
+    expect(badge.dataset.tip).toBe("Handed to feature-router: it is deciding what starts next…");
+    expect(badge.textContent).not.toContain("didn't go through review");
+  });
+
   it("the summary is the viewer's task with its age, before the set's state badge", () => {
     const { host } = mount(waitingRow(), { mine: true });
     const head = host.querySelector(".w-head")!;
@@ -587,8 +617,15 @@ describe("row actions: the ⋯ menu", () => {
     expect(texts(menu, '[role="menuitem"]')).toEqual(["Detach", "Archive"]);
     expect(menu.querySelector('[data-focus-key="row:s1:more-detach"]')?.classList.contains("danger")).toBe(true);
     // Nothing of the menu's is inline, and the menu is the line's last control.
-    const inline = [...host.querySelectorAll(".w-actions > button, .w-actions > a")].map((b) => b.textContent);
+    const inline = [
+      ...host.querySelectorAll(".w-actions > button, .w-actions > a, .w-actions > .w-work-control > button"),
+    ].map((b) => b.textContent);
     expect(inline).toEqual(["Park…", "Stop…"]);
+    // Each with its short line under it (#721 D3).
+    expect([...host.querySelectorAll(".w-actions .w-control-note")].map((n) => n.textContent)).toEqual([
+      "Pauses it: nothing new starts, no one is asked. Unpark to resume.",
+      "Ends it: running agents stop, no one is asked. Reopen to undo.",
+    ]);
     expect(host.querySelector(".w-actions")!.lastElementChild?.classList.contains("w-overflow")).toBe(true);
   });
 
@@ -671,11 +708,11 @@ describe("row looks", () => {
       { quiet: true },
     );
     const actions = [
-      ...host.querySelectorAll<HTMLElement>(
-        ".w-approve, .w-open-review, [data-focus-key='row:s1:open'], [data-focus-key='row:s1:choose']",
-      ),
+      ...host.querySelectorAll<HTMLElement>(".w-approve, .w-open-review, [data-focus-key='row:s1:choose']"),
     ];
-    expect(actions).toHaveLength(4);
+    expect(actions).toHaveLength(3);
+    // Gone quiet has no extra Open (#721 E2): the title opens the document.
+    expect(host.querySelector("[data-focus-key='row:s1:open']")).toBeNull();
     for (const a of actions) expect(a.classList.contains("pill")).toBe(true);
     host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:more-archive"]')!.click();
     for (const b of host.querySelectorAll(".w-confirm button")) expect(b.classList.contains("pill")).toBe(true);

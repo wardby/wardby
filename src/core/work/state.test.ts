@@ -10,6 +10,9 @@ import {
   doneCountText,
   moreInSetText,
   withWorkState,
+  handoffDetailText,
+  heldWaitingText,
+  reopenedNoticeText,
   type DocState,
   type WorkDoc,
   type WaitingOn,
@@ -321,5 +324,28 @@ describe("waitingOnText: sent back while reviewers still owe a verdict", () => {
     expect(waitingOnText(w({ who: ["Sam", "Priya", "Ada"], requestedBy: ["Lee"] }))).toBe(
       "Waiting for Sam, Priya and Ada · changes requested by Lee",
     );
+  });
+});
+
+describe("list wording added in #721's fix round (E-3, E-5, E6)", () => {
+  it("a brief's hand-off as its badge detail, never Finished's 'didn't go through review'", () => {
+    const h = { router: "feature-router", started: null };
+    expect(handoffDetailText(h)).toBe("Handed to feature-router: it is deciding what starts next…");
+    expect(handoffDetailText({ ...h, agent: { name: "loop-explorer", startedAt: new Date() } })).toBe(
+      "feature-router started loop-explorer.",
+    );
+    expect(handoffDetailText({ ...h, started: "Directions" })).toBe("feature-router started the Directions.");
+    expect(handoffDetailText({ ...h, nothing: true })).toBe("feature-router ran and started no agent.");
+  });
+
+  it("a reopened document: who reopened it, and the version the viewer's approval is on", () => {
+    expect(reopenedNoticeText("Charli", 1)).toBe("Reopened by Charli. Your approval is on v1.");
+    expect(reopenedNoticeText("Charli", null)).toBe("Reopened by Charli.");
+  });
+
+  it("a held document waits on its owner, with the hold's label (never 'Waiting for reviewers')", () => {
+    expect(waitingOnText({ on: "hold", owner: "Frank" })).toBe("On hold · input changed · waiting for Frank");
+    expect(waitingOnText({ on: "hold", owner: YOU })).toBe("On hold · input changed · waiting for you");
+    expect(heldWaitingText("Frank")).toBe(waitingOnText({ on: "hold", owner: "Frank" }));
   });
 });

@@ -31,6 +31,8 @@ export async function lateVerdictAsks(
   db: PrismaClient,
   principalId: string,
   now: Date = new Date(),
+  /** `sendChecks: false`: for a count only (the other tabs' badge), so canSend is false and no send check runs. */
+  opts: { sendChecks?: boolean } = {},
 ): Promise<LateVerdictAsk[]> {
   const since = new Date(now.getTime() - LATE_VERDICT_DAYS * 24 * 3600_000);
   const candidates = await db.$queryRaw<{ documentId: string; reviewerId: string }[]>`
@@ -67,7 +69,10 @@ export async function lateVerdictAsks(
     const late = await lateNotes(db, documentId, inputs);
     const items = late.open.filter((n) => n.changedTo !== null && reviewerIds.has(n.id));
     if (items.length === 0) continue;
-    const canSend = doc.ownerId === principalId && (await inputThreadsSendRefusal(db, documentId, viewer)) === null;
+    const canSend =
+      opts.sendChecks !== false &&
+      doc.ownerId === principalId &&
+      (await inputThreadsSendRefusal(db, documentId, viewer)) === null;
     for (const n of items) {
       out.push({
         id: n.id,

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
+import { WORK_STATE_CONTROL_LINES } from "../../core/work/work-state-wording.js";
 import type { ProjectDetailView, WorkApi, WorkRowView } from "./work-api.js";
 import { defaultOpen, needsYouItems, withoutTitleLine, WorkProject } from "./work-project.js";
 
@@ -163,6 +164,11 @@ describe("the project page's Status and Pinned sections", () => {
     expect(parked.querySelector('[data-focus-key="issue-reopen"]')).toBeNull();
     const writer = await draw(project({}));
     expect(writer.querySelector('[data-focus-key="issue-park"]')).not.toBeNull();
+    // One short line under each, so Park and Stop read as different (#721 D3).
+    expect([...writer.querySelectorAll(".w-control-note")].map((n) => n.textContent)).toEqual([
+      WORK_STATE_CONTROL_LINES.parked,
+      WORK_STATE_CONTROL_LINES.stopped,
+    ]);
   });
 });
 
