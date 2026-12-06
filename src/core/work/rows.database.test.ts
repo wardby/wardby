@@ -16,6 +16,7 @@ import { createShareLink, registerGuest } from "../documents/share-links.js";
 import { loadWork } from "./loader.js";
 import { indexLanding, listWork, type WorkList } from "./rows.js";
 import { nextStageText } from "./waiting-summary-text.js";
+import { listProjects } from "./projects.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 120_000 }, () => {
   const db = createPrismaClient();
@@ -1069,6 +1070,15 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       const deciding = (await list(danaId, { tab: "waiting" })).summary!.moving.find((m) => m.id === d1);
       expect(deciding?.nextStage).toMatchObject({ agentName: router, kind: "deciding" });
       expect(deciding?.stages.map((st) => [st.label, st.mark])).toEqual([["Brief", "done"]]);
+      expect(nextStageText(deciding!.nextStage!, new Date())).toBe(`${router} is deciding what starts next…`);
+      // K1 (#721): while that router run is live the feature is in progress: on Active, never on Done, and an open
+      // project (never under Finished projects).
+      expect((await list(danaId, { tab: "active" })).rows.some((r) => r.id === d1)).toBe(true);
+      expect((await list(danaId, { tab: "approved" })).rows.some((r) => r.id === d1)).toBe(false);
+      const openIds = (await listProjects(db, danaId, { done: false })).rows.map((p) => p.id);
+      const doneIds = (await listProjects(db, danaId, { done: true })).rows.map((p) => p.id);
+      expect(openIds).toContain(d1);
+      expect(doneIds).not.toContain(d1);
       const critic = `wr-critic-${s}`;
       await db.agent.create({
         data: { id: critic, name: critic, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId },

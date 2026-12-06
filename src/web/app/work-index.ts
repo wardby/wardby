@@ -74,6 +74,10 @@ const EMPTY: Record<Tab, string> = {
   approved: "Nothing approved yet.",
 };
 
+/** The Projects tab's first line (#721 D5): what it lists, and why to use it. */
+export const PROJECTS_INTRO_TEXT =
+  "Each feature or issue as one row, with its stages so far and who it waits on. Use it to see where a whole piece of work stands; Waiting for me lists what needs you.";
+
 const monthOf = (iso: string) => new Date(iso).toLocaleString("en", { month: "long", year: "numeric" });
 const sameQuery = (a: WorkQuery, b: WorkQuery) =>
   a.q === b.q && a.agent === b.agent && a.repo === b.repo && a.label === b.label;
@@ -254,10 +258,24 @@ export class WorkIndex {
     const groupEls = new Map<string, HTMLElement>();
     for (const g of TAB_GROUPS) {
       const captionId = `tab-group-${g.id}`;
+      // The caption sits over its tabs and reads as their label: a click on it opens the group's first tab (#721 E12:
+      // "Projects" over the Projects tab did nothing when clicked). Keyboard users reach the tabs themselves.
+      const first = TABS.find((t) => t.group === g.id)!;
       const el = h(
         "div",
         { class: `work-tab-group group-${g.id}`, role: "presentation" },
-        h("span", { class: "work-tab-caption", attrs: { id: captionId }, aria: { hidden: "true" } }, g.caption),
+        h(
+          "span",
+          {
+            class: "work-tab-caption",
+            attrs: { id: captionId },
+            aria: { hidden: "true" },
+            onClick: () => {
+              if (first.id !== this.tab) this.nav.go(indexHref(first.id, this.query));
+            },
+          },
+          g.caption,
+        ),
         h("div", { class: "work-tab-row", role: "presentation" }),
       );
       groupEls.set(g.id, el);
@@ -949,6 +967,7 @@ export class WorkIndex {
     const projects = this.projects as Paged<ProjectRowView>;
     append(
       this.content,
+      h("p", { class: "muted w-projects-intro" }, PROJECTS_INTRO_TEXT),
       projects.rows.length
         ? h("ul", { class: "rows projects" }, ...projects.rows.map((p) => renderProjectRow(p, this.nav, this.api)))
         : h("p", { class: "empty muted" }, EMPTY.projects),

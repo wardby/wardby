@@ -1,7 +1,7 @@
 /**
  * Waiting for me's summary (#721 X): the top line, the viewer's own briefs (proposal 1: one to finish, or one whose
- * router started nothing), "Your features" (features the viewer owns that need nothing from them) and "Waiting on
- * others" (documents the viewer gave a verdict on, with no outcome yet). Shapes and wording only, shared by the web
+ * router started nothing), "Your features in progress" (features the viewer owns that need nothing from them) and
+ * "Waiting for others" (documents the viewer gave a verdict on, with no outcome yet). Shapes and wording only, shared by the web
  * page and list_work, so both say the same. No database access, nothing logged.
  */
 import type { StripStage } from "./strip.js";
@@ -15,9 +15,10 @@ import {
   namesText,
   nextAgentText,
   ranStartedNothingText,
-  routerDecidingText,
+  routerDecidingNowText,
   routerStartsSoonText,
   usuallyNextText,
+  NOTHING_NEEDED_FROM_YOU_TEXT,
   YOUR_BRIEF_LEAD,
   YOUR_FEATURES_HEADING,
 } from "./state.js";
@@ -88,14 +89,15 @@ export function nextStageOf(mark: WorkingMark | null | undefined): NextStageWork
 
 /**
  * The live line, in the state line's own sentences (#721 critique: one author, state.ts), without the full stop:
- * "feature-router is deciding what comes next", "loop-critic is writing the next stage · started 3 min ago", or, for
+ * "feature-router is deciding what starts next…", "loop-critic is writing the next stage · started 3 min ago", or, for
  * the set's own writer, "pm-writer is working · started 3 min ago". Shared by the page and list_work.
  */
 export function nextStageText(w: NextStageWork, now: Date): string {
   const at = { name: w.agentName, startedAt: new Date(w.startedAt) };
   const sentence =
     w.kind === "deciding"
-      ? routerDecidingText(w.agentName)
+      ? // E5's one wording while a router's run is going (#721 K1), on the document, Work and Projects alike.
+        routerDecidingNowText(w.agentName)
       : w.kind === "next"
         ? nextAgentText({ ...at, stage: null }, now)
         : agentWorkingText(at, now);
@@ -241,6 +243,8 @@ export function landsOnWaiting(list: {
 export const MOVING_SHOWN = 5;
 /** The sections' headings. */
 export const MOVING_HEADING = YOUR_FEATURES_HEADING;
+/** Beside MOVING_HEADING on its line, quieter (#721 E8): never a second line, never an icon. */
+export const MOVING_NOTE = NOTHING_NEEDED_FROM_YOU_TEXT;
 export const REVIEWED_HEADING = "Waiting for others";
 /** The muted end of a feature row: nothing is asked of the viewer (no tick: it is not done). */
 export const NOTHING_FOR_YOU_TEXT = "Nothing for you to do";

@@ -43,6 +43,7 @@ import {
   withWorkState,
   type DocState,
   type SetState,
+  type StateFacts,
   type WorkDoc,
 } from "./state.js";
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "./waiting-age.js";
@@ -252,11 +253,24 @@ export interface WorkRow {
   inputChangeCount: number;
   /** A document of the row is on hold (#721 hold and rerun). */
   onHold: boolean;
+  /**
+   * A finished brief whose router is still deciding (#721 K1): handed to its router, which has started nothing yet and
+   * whose run has not ended. Its work is in progress (Active, an open project), never Finished. Absent otherwise.
+   */
+  handoffPending?: true;
   /** Run failed (#721): the set's latest run ended badly (ids and a status only); null for none, and for a lone document. */
   runFailed: FailedRun | null;
   /** The viewer may Resume stage (resume-stage.ts): the set's run failed, its work is active and they may execute the agent. */
   canResume: boolean;
 }
+
+/** A brief's hand-off still with its router: nothing started, and its run has not ended with nothing (#721 K1). */
+const handoffDeciding = (h: StateFacts["handoff"] | undefined): boolean =>
+  !!h && h.started === null && !h.nothing && !h.agent;
+
+/** Work moving now without a person (#721 K1): an agent at work on it, or a finished brief its router is deciding. */
+export const inProgress = (r: Pick<WorkRow, "working" | "handoffPending">): boolean =>
+  (r.working !== null && r.working.status !== "failed") || r.handoffPending === true;
 
 /** How many readable documents the index reads at most (listDocumentsFor's limit); the result says when it was hit. */
 export const WORK_DOCUMENT_LIMIT = 5000;
@@ -1222,6 +1236,7 @@ export async function loadWork(
         0,
       ),
       onHold: members.some((d) => holds.has(d.id)),
+      ...(setId === null && handoffDeciding(facts.get(first.id)?.handoff) ? { handoffPending: true as const } : {}),
       runFailed: failed,
       canResume: failed !== null && !workState && executable.has(failed.agentId),
     };

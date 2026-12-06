@@ -198,7 +198,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(order.findIndex((c) => c.includes("w-moving"))).toBeGreaterThan(order.findIndex((c) => c === "rows"));
     expect(await p.locator(".w-reviewed").count()).toBe(0);
     const moving = p.locator("section.w-moving");
-    expect(await moving.locator("h3").textContent()).toBe("Your features");
+    expect(await moving.locator("h3").textContent()).toBe("Your features in progress");
     const rows = moving.locator("li.w-moving-row");
     expect(await rows.locator("a.p-name").allTextContents()).toEqual(["ux-reorder", "ux1-order-notes"]);
     const notes = rows.nth(1);

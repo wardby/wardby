@@ -110,9 +110,12 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     });
     let list = await waiting();
     const feature = list.summary!.moving.find((m) => m.id === id)!;
-    expect(feature).toMatchObject({ name: `loyalty ${s}`, waitingOn: `${router} is choosing the first stage.` });
+    expect(feature).toMatchObject({ name: `loyalty ${s}`, waitingOn: `${router} is deciding what starts next…` });
     expect(feature.stages.map((st) => st.label)).toEqual(["Brief"]);
     expect(list.summary!.briefs.some((b) => b.documentId === id)).toBe(false);
+    // K1 (#721): while its router decides, the brief's work is in progress: on Active, never on Done.
+    expect(((await listWork(db, owner, { tab: "active" })) as WorkList).rows.some((r) => r.id === id)).toBe(true);
+    expect(((await listWork(db, owner, { tab: "approved" })) as WorkList).rows.some((r) => r.id === id)).toBe(false);
 
     // The router's run took the finish and ended having started nothing: it asks the owner.
     const finish = await db.documentReviewEvent.findFirstOrThrow({

@@ -277,7 +277,7 @@ export const lastReviewerText = (router: string): string =>
  * The page's confirm step and finish_document's description say it.
  */
 export const finishHandsToText = (router: string): string =>
-  `This hands this document to ${router}, which decides what happens next (for example starting an agent to work on it). You'll see it under Your features.`;
+  `This hands this document to ${router}, which decides what happens next (for example starting an agent to work on it). You'll see it under ${YOUR_FEATURES_HEADING}.`;
 /** The finish's second sentence: no review, nothing waits on it. */
 export const FINISHED_WITHOUT_REVIEW_TEXT = "It is finished without a review: nothing waits on it.";
 
@@ -733,8 +733,13 @@ export const finishToStartText = (next: string | null): string =>
   `Finish it to start the loop${next ? ` (next: ${next})` : ""}`;
 /** The lead of a brief's row in Waiting for me. */
 export const YOUR_BRIEF_LEAD = "Your brief: ";
-/** The section of Waiting for me with the viewer's own features (#721 critique: never "Moving on without you"). */
-export const YOUR_FEATURES_HEADING = "Your features";
+/**
+ * The section of Waiting for me with the viewer's own features (#721 critique: never "Moving on without you"; E8: "in
+ * progress", with NOTHING_NEEDED_FROM_YOU_TEXT beside it on the same line).
+ */
+export const YOUR_FEATURES_HEADING = "Your features in progress";
+/** Beside YOUR_FEATURES_HEADING, in quieter text: why the section asks nothing (#721 E8). */
+export const NOTHING_NEEDED_FROM_YOU_TEXT = "Nothing needed from you";
 /** A finish whose router started nothing: where to see what it did, and how to hand it again (#721 proposal 1). */
 export const seeWhatDidText = (router: string): string => `See what ${router} did`;
 export const handAgainText = (router: string): string => `Hand to ${router} again`;

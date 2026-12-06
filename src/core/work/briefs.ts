@@ -22,7 +22,7 @@ import { liveAgentWhere } from "../live-agent.js";
 import { parseLoopStages } from "../review-routing/loop-rules.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import type { LoadedRow } from "./loader.js";
-import { BRIEF_STAGE_LABEL, briefFeatureName, documentStateLine } from "./state.js";
+import { BRIEF_STAGE_LABEL, briefFeatureName, documentStateLine, routerDecidingNowText } from "./state.js";
 import type { StripStage } from "./strip.js";
 import type { MovingFeature, OwnBrief } from "./waiting-summary-text.js";
 
@@ -144,7 +144,8 @@ export async function ownBriefs(
       setName: null,
       href: d.pagePath,
       stages: [briefStage(d.pagePath, line.label)],
-      waitingOn: line.sentence ?? line.label,
+      // While its router decides (#721 K1), E5's one wording: "<router> is deciding what starts next…".
+      waitingOn: h.agent ? (line.sentence ?? line.label) : routerDecidingNowText(h.router),
       open: { stage: BRIEF_STAGE_LABEL, pagePath: d.pagePath },
       nextStage: null,
       // Take it back (finish.ts takeBackFinish): the owner's, until the router starts an agent.

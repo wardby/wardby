@@ -125,6 +125,10 @@
   color: var(--muted);
   padding: 0.2rem 0.7rem 0;
   user-select: none;
+  cursor: pointer;
+}
+.w-projects-intro {
+  margin: 0 0 0.6rem;
 }
 .work-tab-row {
   display: flex;
@@ -1168,6 +1172,19 @@ button.w-more-docs {
 }
 .w-quiet {
   margin-top: 1.4rem;
+}
+.w-quiet-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.6rem;
+  margin: 0 0 0.4rem;
+}
+.w-quiet-headline .w-quiet-head {
+  margin: 0;
+}
+.w-quiet-note {
+  font-size: 0.78rem;
 }
 .w-quiet-head {
   margin: 0 0 0.4rem;

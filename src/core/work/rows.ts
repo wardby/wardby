@@ -6,6 +6,7 @@ import { isEndedWork } from "../documents/review-state.js";
 import { DEFAULT_WAITING_SORT, sortWaiting, type WaitingSort } from "./waiting-sort.js";
 import type { PrismaClient } from "#prisma";
 import {
+  inProgress,
   issueHref,
   loadWork,
   pageByTime,
@@ -195,7 +196,10 @@ async function tabList(
   // only pauses, and stays where it is.
   // Marked done (#721 recovery 4) has ended too: Done, in the same fold.
   const isStopped = (r: WorkRow) => isEndedWork(r.workState);
-  const open = rows.filter((r) => !r.state.done && !r.state.archived && !isStopped(r));
+  // Done work with an agent at work on it now (its router deciding what starts next, or the agent it started), or a
+  // finished brief still with its router, is in progress (#721 K1): Active, never Done, until that run ends.
+  const done = (r: WorkRow) => r.state.done && !inProgress(r);
+  const open = rows.filter((r) => !done(r) && !r.state.archived && !isStopped(r));
   const stopped = rows.filter((r) => isStopped(r) && !r.state.archived && !r.state.done);
   const fresh = (r: WorkRow) => now.getTime() - r.updatedAt.getTime() < QUIET_MS;
   const byNewest = (a: WorkRow, b: WorkRow) =>
@@ -208,7 +212,7 @@ async function tabList(
     rows.filter((r) => r.ask !== null && !r.state.archived && !isStopped(r)),
     opts.sort ?? DEFAULT_WAITING_SORT,
   );
-  const approved = rows.filter((r) => r.state.done);
+  const approved = rows.filter(done);
 
   // The Projects count needs every project's chains walked: it comes with the Projects list only (listProjects).
   const counts: WorkCounts = {

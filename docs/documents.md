@@ -245,17 +245,17 @@ their own, with the same ownership (Archive) as on their pages. A deleted
 agent is not named on rows or offered as a filter; its documents stay.
 
 The tabs are grouped as **Documents** (Waiting for me, Active, Done) and
-**Projects**; on a phone the groups stack, the strip scrolls sideways instead of
+**Projects** (a click on a group's caption opens its first tab); on a phone the groups stack, the strip scrolls sideways instead of
 wrapping, and a row's actions take their own line with the **⋯** menu at its
 right end. A set waiting with nothing closed yet reads `Waiting 1` (no zero
 count).
 
-| Tab            | Shows                                                                                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------------- |
-| Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                                 |
-| Active         | Work in progress, parked work included. Work untouched for 14 days is listed under **Gone quiet**.            |
-| Done           | Closed work, 25 rows a page; stopped work under **Stopped**. Its id in `list_work` stays `approved`.          |
-| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Finished projects**. |
+| Tab            | Shows                                                                                                                                                                                                                                                          |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                                                                                                                                                                                  |
+| Active         | Work in progress, parked work included, and closed work while an agent is at work on it (its router deciding what starts next, or the agent it started) or while a finished brief's router decides. Work untouched for 14 days is listed under **Gone quiet**. |
+| Done           | Closed work, 25 rows a page; stopped work under **Stopped**. Its id in `list_work` stays `approved`.                                                                                                                                                           |
+| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Finished projects** (never while a router run for the project is going). Its first line says what the tab lists and when to use it.                                   |
 
 The index opens on Waiting for me when it has anything to show (work waiting
 on the viewer, or a row in one of its quieter sections below), and on Active
@@ -325,8 +325,10 @@ at a time with **Show all (n)**:
   owns it only; `finish_document` with `handAgain: true`, refused with
   `document_finish_refused` `not_needed` otherwise). Other people's drafts and
   a set's drafts are never listed.
-- **Your features**: the viewer's features (projects, as the Projects
-  tab groups work) that are in progress and ask nothing of them. A feature is
+- **Your features in progress** (heading), with **Nothing needed from you**
+  beside it on the same line in quieter text: the viewer's features (projects,
+  as the Projects tab groups work) that are in progress and ask nothing of
+  them. (The section was called "Moving on without you" before.) A feature is
   theirs when they own its brief or a document of its first stage. Work started
   from a brief has the brief as its first stage (**Brief**, with its state
   label, such as **Started Directions**) and is named after the brief's title
@@ -335,7 +337,7 @@ at a time with **Show all (n)**:
   rule: a set's creating run traced up to its root run is the router run of
   the brief's finish job. A brief just finished is listed at once, before any
   set exists, with the brief as its only stage and the line "<router> is
-  choosing the first stage.", then "<agent> is working · started 1 min ago."
+  deciding what starts next…" while its router decides, then "<agent> is working · started 1 min ago."
   Until its router starts an agent, that row and the brief's Review tab offer
   **Take it back**: the brief's routing is cancelled (or the router's run,
   still going with no agent started, is stopped under `stop_run`'s rule) and it
@@ -358,7 +360,7 @@ at a time with **Show all (n)**:
   is all parked or stopped, is never here. While an agent is at work on one of
   its sets (a live run, as the working marker shows it), the row says who and
   since when in place of who it is with, in the review panel's own sentences:
-  "<router> is deciding what comes next", "<agent> is writing the next stage ·
+  "<router> is deciding what starts next…", "<agent> is writing the next stage ·
   started 3 min ago" for an agent the router started (until that agent has
   written the next document), or "<writer> is working · started 3 min ago" for
   the set's own writer. Which one is read from
@@ -375,7 +377,7 @@ at a time with **Show all (n)**:
   on a document with a review router and until the router has acted on the
   last one, **<router> decides what comes next.** While an agent is at work on
   its set, the row says so instead of the other reviewers' state, in the same
-  words as **Your features**. A row leaves when the
+  words as **Your features in progress**. A row leaves when the
   document gets an outcome; whatever the router starts next arrives in Waiting
   for me as usual.
 
@@ -1307,7 +1309,7 @@ finished hands it to <router>, which decides what starts next." and leads with
 the top bar shows the same button beside the review status (it opens the finish
 step, whose heading and confirm have the same name; it says first "This hands
 this document to <router>, which decides what happens next (for example
-starting an agent to work on it). You'll see it under Your features.",
+starting an agent to work on it). You'll see it under Your features in progress.",
 then "It is finished without a review: nothing waits on it."), and the finished card says "Handed to
 <router>." with "<router> is deciding what starts next…" and then what the
 router started,

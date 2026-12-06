@@ -17,6 +17,7 @@ import {
   issueHref,
   loadWork,
   pageByTime,
+  inProgress,
   SET_LABEL_PLAN_SELECT,
   setLabelOf,
   workViewer,
@@ -880,12 +881,19 @@ export async function movingFeatures(
 }
 
 /**
+ * An open project: its strip not done, or an agent at work on it now (its router deciding what starts next, or the
+ * agent it started), or a brief of it still with its router (#721 K1): never Finished while that run is live.
+ */
+export const projectOpen = (p: Pick<ProjectDetail, "strip" | "sets">): boolean =>
+  !p.strip.done || p.sets.some(inProgress);
+
+/**
  * The Projects count alone, for the badge on the index's other tabs: the open projects the viewer can see, never
  * filtered, counted as listProjects counts its `openCount`.
  */
 export async function countOpenProjects(db: PrismaClient, who: WorkWho): Promise<number> {
   const { rows } = await loadWork(db, who);
-  return (await allProjects(db, rows)).filter((p) => !p.strip.done).length;
+  return (await allProjects(db, rows)).filter(projectOpen).length;
 }
 
 /** The Projects tab: open projects (or the Done group), newest change first, paged by a cursor on (updatedAt, id). */
@@ -897,7 +905,7 @@ export async function listProjects(
 ): Promise<{ rows: ProjectRow[]; next: string | null; openCount: number }> {
   const { rows } = await loadWork(db, who);
   const all = await allProjects(db, rows);
-  const projects = all.filter((p) => p.strip.done === opts.done);
+  const projects = all.filter((p) => projectOpen(p) !== opts.done);
   const { page, next } = pageByTime(
     projects,
     (p) => p.updatedAt,
@@ -909,7 +917,7 @@ export async function listProjects(
   return {
     rows: page.map((p) => toProjectRow(withCompletable(p, opts.viewerMayAct !== false))),
     next,
-    openCount: all.filter((p) => !p.strip.done).length,
+    openCount: all.filter(projectOpen).length,
   };
 }
 

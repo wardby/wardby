@@ -1,6 +1,6 @@
 /**
- * Waiting for me's summary (#721 X): the top line, then (after the waiting rows) the quieter "Moving on without you"
- * (the viewer's features that need nothing from them) and "Waiting for others" (documents they gave a verdict on, with
+ * Waiting for me's summary (#721 X): the top line, then (after the waiting rows) the quieter "Your features in
+ * progress" (the viewer's features that need nothing from them, "Nothing needed from you" beside the heading) and "Waiting for others" (documents they gave a verdict on, with
  * no outcome yet). Wording is core's (waiting-summary-text.ts), shared with list_work. A section with no rows is not
  * drawn. Every server string is set as text.
  */
@@ -10,6 +10,7 @@ import {
   heldRowText,
   lateVerdictRowText,
   MOVING_HEADING,
+  MOVING_NOTE,
   MOVING_SHOWN,
   myVerdictText,
   nextStageText,
@@ -275,7 +276,7 @@ export function renderSummarySections(
   takeBack: ((documentId: string) => void) | null = null,
 ): HTMLElement[] {
   const out: HTMLElement[] = [];
-  const section = (key: "moving" | "reviewed", heading: string, items: HTMLLIElement[]) => {
+  const section = (key: "moving" | "reviewed", heading: string, items: HTMLLIElement[], note: string | null = null) => {
     const all = shownAll.has(key);
     const list = h("ul", { class: "w-quiet-list" }, ...(all ? items : items.slice(0, MOVING_SHOWN)));
     const more =
@@ -297,7 +298,15 @@ export function renderSummarySections(
       h(
         "section",
         { class: `w-quiet w-${key}`, aria: { label: heading } },
-        h("h3", { class: "w-quiet-head" }, heading),
+        // A note stays on the heading's line, to its right (#721 E8: no second line).
+        note
+          ? h(
+              "div",
+              { class: "w-quiet-headline" },
+              h("h3", { class: "w-quiet-head" }, heading),
+              h("span", { class: "w-quiet-note muted" }, note),
+            )
+          : h("h3", { class: "w-quiet-head" }, heading),
         list,
         more,
       ),
@@ -351,6 +360,7 @@ export function renderSummarySections(
           ),
         ),
       ),
+      MOVING_NOTE,
     );
   if (s.reviewed.length)
     section(
