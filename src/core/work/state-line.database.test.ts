@@ -169,8 +169,8 @@ describe.skipIf(!process.env.DATABASE_URL)("one state line on every surface (dat
     const rowDecision = async () =>
       (await loadWork(db, owner)).rows.find((r) => r.row.id === directions)?.row.decision ?? null;
     // Nothing started, nobody owed: "started nothing".
-    expect(await decision()).toBe(`${router} started nothing.`);
-    expect(await rowDecision()).toBe(`${router} started nothing.`);
+    expect(await decision()).toBe(`Nothing started after this (${router} decided).`);
+    expect(await rowDecision()).toBe(`Nothing started after this (${router} decided).`);
     // While its run is still going: deciding, never "started nothing" (E5).
     await db.run.update({ where: { id: run }, data: { status: "running" } });
     expect(await decision()).toBe(`${router} is deciding what starts next…`);

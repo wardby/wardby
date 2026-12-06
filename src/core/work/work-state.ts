@@ -413,7 +413,19 @@ export async function setWorkState(
       setIds.push(setId);
     }
   }
+  // A wrap-up leaves a stage a person already stopped as Stopped (#721 R7-5): it ended for a reason, not as done.
+  const keptStopped = wrapUp
+    ? new Set(
+        (
+          await db.documentSet.findMany({
+            where: { id: { in: setIds }, workState: "stopped" },
+            select: { id: true },
+          })
+        ).map((s) => s.id),
+      )
+    : new Set<string>();
   for (const setId of setIds) {
+    if (keptStopped.has(setId)) continue;
     const reason = await redact([...new Set([...issueAgents, ...(await agentsOf([setId]))])]);
     const applied = await applyToSet(db, cipher, { setId, state, reason, viewer, byIssueId: issueId });
     if (!applied || applied.documentIds.length === 0) continue;

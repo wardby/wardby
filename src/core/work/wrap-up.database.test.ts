@@ -1,7 +1,7 @@
 /**
  * One wrap-up for a whole project (#721 R6-1): Mark project done (complete_work with an issue or `work`) is offered to
  * the owner while the project still has open stages, and ends it whatever is open: its runs still going stop, as a
- * stop's do, no one is asked any more, and the work reads Finished. A single stage's Mark done still needs nothing
+ * stop's do, no one is asked any more, and the work reads Done; a stage already stopped stays Stopped. A single stage's Mark done still needs nothing
  * open (work_not_done). Skipped without DATABASE_URL.
  */
 import { randomUUID } from "node:crypto";
@@ -14,6 +14,7 @@ import { linkWork } from "./issue-links.js";
 import { getProject, listProjects } from "./projects.js";
 import { listWork, type WorkList } from "./rows.js";
 import { setWorkState } from "./work-state.js";
+import { runFailed } from "./run-failed.js";
 import { closedReviewText } from "./waiting-summary-text.js";
 import { WORK_ENDED_REVIEW_SENTENCE } from "./state.js";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -102,7 +103,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
   const workState = (id: string) =>
     db.documentSet.findUniqueOrThrow({ where: { id }, select: { workState: true } }).then((x) => x.workState);
 
-  it("an issue's project with a review open and its router running: offered, and wraps up as Finished", async () => {
+  it("an issue's project with a review open and its router running: offered, and wraps up as Done", async () => {
     const item = await db.workItem.create({
       data: { provider: "jira", key: `WU${s.toUpperCase()}-1`, scopeKey: `WU${s.toUpperCase()}` },
     });
@@ -138,13 +139,61 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
     expect(stopped).toContain(run.id);
     expect(await workState(done)).toBe("completed");
     expect(await workState(open)).toBe("completed");
-    // Its documents read Finished, no one is asked any more, and the project is under Finished projects.
+    // Its documents read Done, no one is asked any more, and the project is under Done projects.
     const view = await getReviewView(db, critique, person(), cipher);
     // A document still in review says its open reviews are no longer needed (#721 R6-4).
     expect(view.stateLine).toMatchObject({ label: "Done", sentence: WORK_ENDED_REVIEW_SENTENCE });
     const after = (await listWork(db, riley, { tab: "waiting", cipher })) as WorkList;
     expect(after.rows.some((r) => r.id === open)).toBe(false);
     expect((await getProject(db, owner, key, cipher, person()))?.park?.state).toBe("completed");
+  });
+
+  it("a project that has ended (every stage done, nothing at work) is never offered Mark project done (#721 R7-1)", async () => {
+    const item = await db.workItem.create({
+      data: { provider: "jira", key: `WU${s.toUpperCase()}-7`, scopeKey: `WU${s.toUpperCase()}` },
+    });
+    items.push(item.id);
+    const only = await newSet("ended");
+    await db.document.update({ where: { id: await doc(only, "Proposal") }, data: { reviewState: "approved" } });
+    await linkWork(db, { setId: only }, item.id, "person");
+    const project = await getProject(db, owner, { issue: { provider: "jira", key: item.key } }, cipher, person());
+    expect(project?.park?.canComplete).toBe(false);
+  });
+
+  it("wrap-up keeps a stopped stage Stopped, and a run it stopped is no Run failed (#721 R7-5)", async () => {
+    const item = await db.workItem.create({
+      data: { provider: "jira", key: `WU${s.toUpperCase()}-8`, scopeKey: `WU${s.toUpperCase()}` },
+    });
+    items.push(item.id);
+    const halted = await newSet("halted");
+    await doc(halted, "Proposal");
+    await setWorkState(db, cipher, {
+      target: { setId: halted },
+      state: "stopped",
+      reason: "not needed",
+      viewer: person(),
+    });
+    const open = await newSet("open");
+    const critique = await doc(open, "Critique");
+    await submitForReview(db, cipher, { documentId: critique, viewer: person(), reviewers: [riley] });
+    const run = await db.run.create({ data: { agentId: router, status: "running" } });
+    const event = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: critique } });
+    await db.reviewJob.create({
+      data: { reviewEventId: event.id, setId: open, routerAgentId: router, routerRunId: run.id, outcome: "started" },
+    });
+    for (const setId of [halted, open]) await linkWork(db, { setId }, item.id, "person");
+
+    await setWorkState(
+      db,
+      cipher,
+      { target: { workItemId: item.id }, state: "completed", viewer: person() },
+      { runStopper },
+    );
+    expect(await workState(halted)).toBe("stopped");
+    expect(await workState(open)).toBe("completed");
+    // The run the wrap-up stopped ends as a person's stop does; ended work never reads Run failed.
+    await db.run.update({ where: { id: run.id }, data: { status: "cancelled" } });
+    expect((await runFailed(db, [open, halted])).get(open)).toBeNull();
   });
 
   it("issue-less work: offered on the Projects row, the project page and the owner's feature card while open", async () => {

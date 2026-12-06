@@ -6,7 +6,8 @@
  * (`Run.error === "work_parked"`); a later run that did not fail (running, or succeeded) ends it.
  *
  * The result carries ids and the status only: a run's error text is never read out of here. Batched: a fixed number
- * of queries whatever the number of sets.
+ * of queries whatever the number of sets. Work a person ended (stopped, or marked done) never carries the flag (#721
+ * R7-5): its runs were ended on purpose, and nothing resumes there.
  */
 import type { PrismaClient } from "#prisma";
 
@@ -35,8 +36,8 @@ export async function runFailed(db: Db, setIds: string[]): Promise<Map<string, F
       select: { runId: true, document: { select: { setId: true, planSet: { select: { setId: true } } } } },
     }),
     db.documentSet.findMany({
-      where: { id: { in: setIds }, createdByRunId: { not: null } },
-      select: { id: true, createdByRunId: true },
+      where: { id: { in: setIds } },
+      select: { id: true, createdByRunId: true, workState: true },
     }),
     db.reviewJob.findMany({
       where: { setId: { in: setIds }, routerRunId: { not: null } },
@@ -49,6 +50,7 @@ export async function runFailed(db: Db, setIds: string[]): Promise<Map<string, F
   };
   for (const v of versions) add(v.document.setId ?? v.document.planSet?.setId, v.runId);
   for (const s of sets) add(s.id, s.createdByRunId);
+  for (const s of sets) if (s.workState === "stopped" || s.workState === "completed") candidates.delete(s.id);
   for (const j of jobs) add(j.setId, j.routerRunId);
   const runIds = [...new Set([...candidates.values()].flatMap((c) => [...c]))];
   if (runIds.length === 0) return out;

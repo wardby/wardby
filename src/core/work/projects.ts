@@ -29,7 +29,7 @@ import {
 } from "./loader.js";
 import { pinsFor, statusDocsFor, type PinnedDoc, type StatusDoc } from "./pins.js";
 import { issueAgentIds, redactReasons } from "./park-reason.js";
-import { canChangeIssueWork } from "./work-state.js";
+import { canChangeIssueWork, completionBlockers } from "./work-state.js";
 import type { Viewer } from "../documents/access.js";
 import type { Cipher } from "../documents/review.js";
 import { coarseChild, setState, waitingOnText, withWorkState, type SetState, type WaitingOn } from "./state.js";
@@ -792,7 +792,11 @@ const toProjectRow = ({ sets: _s, children: _c, ...row }: ProjectDetail): Projec
 function chainCompletable(p: ProjectDetail, viewerMayAct: boolean): boolean {
   if (p.issue || !viewerMayAct) return false;
   const sets = p.sets.filter((r) => r.kind === "set" && !r.state.archived);
-  return sets.length > 0 && sets.every((r) => r.canHold) && sets.some((r) => !isEndedWork(r.workState));
+  // Only while the project is open (#721 R7-1): a project that has ended (every stage done, nothing at work) has nothing
+  // to wrap up, so Mark project done is never offered on it.
+  return (
+    projectOpen(p) && sets.length > 0 && sets.every((r) => r.canHold) && sets.some((r) => !isEndedWork(r.workState))
+  );
 }
 const withCompletable = (p: ProjectDetail, viewerMayAct: boolean): ProjectDetail =>
   chainCompletable(p, viewerMayAct) ? { ...p, canComplete: true } : p;
@@ -1018,7 +1022,15 @@ async function pageExtras(
       }
     : null;
   // The project's wrap-up (#721 R6-1): offered whatever is still open in it; it stops the runs still going.
-  if (park && state === null && park.canChange) park.canComplete = true;
+  // Never on a project that has already ended (#721 R7-1): offered while its strip is open, an agent works on it, or
+  // anything linked to the issue (a lone document too) still waits on someone.
+  if (
+    park &&
+    state === null &&
+    park.canChange &&
+    (projectOpen(project) || (await completionBlockers(db, setIds, { workItemId })) > 0)
+  )
+    park.canComplete = true;
   return { block, pinned, status, park };
 }
 

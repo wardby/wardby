@@ -234,7 +234,9 @@ describe("buildStrip", () => {
       ],
       children: [],
     });
-    expect(r.stages[1]).toMatchObject({ label: null, href: null, mark: "progress", sub: "", here: true });
+    // No nameless Current (#721 R7-1); the strip still knows where the work is.
+    expect(r.stages[1]).toMatchObject({ label: null, href: null, mark: "progress", sub: "", here: false });
+    expect(r.here).toBe("b");
   });
   it("empty strip is not done", () => {
     expect(buildStrip({ stages: [], children: [] })).toMatchObject({ done: false, here: null });

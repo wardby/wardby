@@ -985,7 +985,7 @@ export type RouterDecision =
 /**
  * The decision in one line, outcome first (the critique: reviewers read the outcome, not the router):
  * "Moved on: loop-critic is writing the Critique (feature-router decided).", "Sent back: loop-explorer is revising
- * it (feature-router decided).", "feature-router is waiting for Sam and Priya.", "feature-router started nothing.".
+ * it (feature-router decided).", "feature-router is waiting for Sam and Priya.", "Nothing started after this (feature-router decided).".
  */
 export function decisionText(router: string, d: RouterDecision): string {
   switch (d.kind) {
@@ -996,7 +996,8 @@ export function decisionText(router: string, d: RouterDecision): string {
     case "waiting":
       return `${router} is waiting for ${namesText(d.who)}.`;
     case "nothing":
-      return `${router} started nothing.`;
+      // Said as an outcome (#721 R7-1): nothing comes after this stage. The project's own surfaces then read Done.
+      return `Nothing started after this (${router} decided).`;
     case "started":
       return `${router} started ${d.agent}.`;
     case "deciding":
@@ -1006,7 +1007,7 @@ export function decisionText(router: string, d: RouterDecision): string {
 
 /**
  * While a router's run is going and has started nothing yet (#721 E5): one wording on the document, Work and Projects.
- * "<router> started nothing." only once that run has ended.
+ * "Nothing started after this (<router> decided)." only once that run has ended.
  */
 export const routerDecidingNowText = (router: string): string => `${router} is deciding what starts next…`;
 

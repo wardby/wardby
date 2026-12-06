@@ -129,8 +129,10 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
   const hereIdx = stages.findIndex((s) => s.mark !== "done" && s.mark !== "stopped");
   let here: string | null = null;
   if (hereIdx >= 0) {
-    stages[hereIdx].here = true;
     here = stages[hereIdx].setId ?? CHILDREN_STAGE_KEY;
+    // Marked Current only when the viewer can name it (#721 R7-1): a stage they cannot read keeps the project open
+    // (and `here` for the caller) but shows no nameless "Current".
+    stages[hereIdx].here = stages[hereIdx].label !== null;
   }
   return {
     stages,

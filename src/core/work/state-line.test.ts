@@ -170,7 +170,7 @@ describe("what the router decided, the next stage, and the state in structure (#
     expect(decisionText(router, { kind: "waiting", who: ["Sam", "Priya"] })).toBe(
       "feature-router is waiting for Sam and Priya.",
     );
-    expect(decisionText(router, { kind: "nothing" })).toBe("feature-router started nothing.");
+    expect(decisionText(router, { kind: "nothing" })).toBe("Nothing started after this (feature-router decided).");
   });
 
   it("names the stage after this one, the first for a brief, and none after the last", async () => {
