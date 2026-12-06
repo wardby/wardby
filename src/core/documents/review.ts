@@ -1565,12 +1565,15 @@ async function routingView(
     take: MAX_ROUTING_JOBS,
     select: { createdAt: true, reviewEventId: true, outcome: true, routerRunId: true, routerAgentId: true },
   });
-  // Who each verdict on this document was still waiting for: the reviewers already on the document then, with no
+  // Who each verdict (or submit) on this document was still waiting for: the reviewers already on the document then, with no
   // verdict event on its version at or before it (a router acts once every verdict is in; until then it starts
   // nothing). A reviewer added later was not waited for by that verdict.
   const VERDICT_KINDS = ["approved", "changes_requested"];
+  // A submit (or a new version in review, a reopen) waits for every reviewer the same way (#721 RL): its router run
+  // that starts nothing reads "<router> is waiting for <names>.", not "started nothing".
+  const ROUND_KINDS = [...SETTLE_KINDS, "submitted", "revised", "updated", "reopened"];
   const jobEvents = await db.documentReviewEvent.findMany({
-    where: { id: { in: jobs.map((j) => j.reviewEventId) }, documentId, kind: { in: [...SETTLE_KINDS] } },
+    where: { id: { in: jobs.map((j) => j.reviewEventId) }, documentId, kind: { in: ROUND_KINDS } },
     select: { id: true, versionNumber: true, createdAt: true, actorPrincipalId: true, actorGuestId: true },
   });
   const verdicts = jobEvents.length

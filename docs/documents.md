@@ -2133,7 +2133,9 @@ entry point. The page's
 Review tab has a **Routing** section: the router (or "No router: review actions
 start nothing."), each action's outcome ("<router> started <agent>", or
 "<router> started nothing."; for a verdict made while other reviewers had
-still to give theirs, "<router> is waiting for <reviewers>." instead), the
+still to give theirs, or a submit, new version or reopen whose router run
+started nothing while the reviewers owed their verdicts, "<router> is waiting
+for <reviewers>." instead), the
 agents started (the 10 newest per action)
 with the first line of their task folded under **Task for <agent>**, with secret values
 removed, and a sentence when a start was refused (`route_failed`, `run_refused`, `run_failed`,

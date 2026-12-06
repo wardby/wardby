@@ -95,6 +95,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("routed: owed, then the last verdict's settle window, wait; once the router acted it is the author's turn", async () => {
       const d = await inReview(`Routed ${s}`, true);
+      // RL: the submit's router run started nothing while both reviewers owed a verdict: it was waiting for them.
+      const submitJob = (await getReviewView(db, d.id, person(owner))).routing?.jobs.at(-1);
+      expect(submitJob).toMatchObject({ outcome: "started", started: [] });
+      expect(submitJob?.waitingFor).toHaveLength(2);
       await verdict(d.id, lee, "request_changes");
       expect((await undecidedRounds(db, [d.id])).get(d.id)).toBe("owed");
       expect(await waits(d)).toBe(true);
